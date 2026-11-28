@@ -26,6 +26,10 @@ struct Asked {
 
 type Wake = Arc<dyn Fn() + Send + Sync>;
 
+/// The local references an attach makes: the loader, the class's name, the
+/// class, the view, and what an exception's text takes.
+const LOCAL_REFS: i32 = 8;
+
 /// The adapter's side, on the activity's thread.
 struct Heard {
     asked: Arc<Mutex<Asked>>,
@@ -87,26 +91,39 @@ impl Accessibility {
             Ok(env) => env,
             Err(e) => return log::warn!("the accessibility tree is not on the screen: {e}"),
         };
-        if let Err(e) = self.try_attach(&mut env, android.context()) {
-            // What Java threw says why, and is not left pending for the
-            // next call from this thread.
-            let thrown = env
-                .exception_occurred()
-                .ok()
-                .filter(|t| !t.is_null())
-                .and_then(|t| {
-                    env.exception_clear().ok()?;
-                    let text = env
-                        .call_method(&t, "toString", "()Ljava/lang/String;", &[])
-                        .and_then(|v| v.l())
-                        .ok()?;
-                    env.get_string(&JString::from(text)).ok().map(String::from)
-                });
-            let _ = env.exception_clear();
-            match thrown {
-                Some(thrown) => log::warn!("the accessibility tree is not on the screen: {thrown}"),
-                None => log::warn!("the accessibility tree is not on the screen: {e}"),
+        let context = android.context();
+        // In a frame of its own: this thread stays attached for good, so the
+        // local references made here (the loader, the class, the view) are
+        // otherwise never let go of, and an ended activity's view would be
+        // kept alive by them.
+        let attached = env.with_local_frame(LOCAL_REFS, |env| -> Result<()> {
+            if let Err(e) = self.try_attach(env, context) {
+                // What Java threw says why, and is not left pending for the
+                // next call from this thread.
+                let thrown = env
+                    .exception_occurred()
+                    .ok()
+                    .filter(|t| !t.is_null())
+                    .and_then(|t| {
+                        env.exception_clear().ok()?;
+                        let text = env
+                            .call_method(&t, "toString", "()Ljava/lang/String;", &[])
+                            .and_then(|v| v.l())
+                            .ok()?;
+                        env.get_string(&JString::from(text)).ok().map(String::from)
+                    });
+                let _ = env.exception_clear();
+                match thrown {
+                    Some(thrown) => {
+                        log::warn!("the accessibility tree is not on the screen: {thrown}");
+                    }
+                    None => log::warn!("the accessibility tree is not on the screen: {e}"),
+                }
             }
+            Ok(())
+        });
+        if let Err(e) = attached {
+            log::warn!("the accessibility tree is not on the screen: {e}");
         }
     }
 
