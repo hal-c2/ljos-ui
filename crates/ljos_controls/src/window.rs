@@ -1037,12 +1037,20 @@ fn window_for(engine: &Engine, item: ObjectId) -> Option<ObjectId> {
 /// from, which the overlay names as its parent: the window itself. For an
 /// `ApplicationWindow` that is not its `contentItem`, which lies between
 /// the header and the footer (Qt 6.11.2 reads the same).
-fn bind_attached(engine: &Engine, item: ObjectId, att: ObjectId) -> Result<(), EngineError> {
+///
+/// `item` says which item's window is meant: the item itself, or for a
+/// popup the item it is placed in at the time (tracked).
+fn bind_attached(
+    engine: &Engine,
+    item: impl Fn(&Engine) -> Option<ObjectId> + Copy + 'static,
+    att: ObjectId,
+) -> Result<(), EngineError> {
     let e = engine;
+    let window_for = move |e: &Engine| item(e).and_then(|i| window_for(e, i));
     e.bind_initial(att, WindowAttached::WINDOW.index, move |e| {
         // A top that is no `Window` is what the items hang from, but what
         // shows it is the window made for it, when something asks.
-        window_for(e, item).map_or(Value::Null, |w| {
+        window_for(e).map_or(Value::Null, |w| {
             let shown = if is_a::<Window>(e, w) {
                 w
             } else {
@@ -1052,12 +1060,12 @@ fn bind_attached(engine: &Engine, item: ObjectId, att: ObjectId) -> Result<(), E
         })
     })?;
     e.bind_initial(att, WindowAttached::CONTENT_ITEM.index, move |e| {
-        window_for(e, item).map_or(Value::Null, Value::Object)
+        window_for(e).map_or(Value::Null, Value::Object)
     })?;
     // These say the same of a plain root as its window would, so that an
     // item asking only them makes none. Once there is one, it says.
     let told = move |e: &Engine| {
-        let w = window_for(e, item)?;
+        let w = window_for(e)?;
         Some(if is_a::<Window>(e, w) {
             (w, true)
         } else {
@@ -1086,7 +1094,14 @@ fn bind_attached(engine: &Engine, item: ObjectId, att: ObjectId) -> Result<(), E
 pub(crate) fn register(engine: &Engine) {
     engine.on_attached_created_of::<WindowAttached>(|e, item, att| {
         if is_item(e, item) {
-            check(e, "Window", bind_attached(e, item, att));
+            check(e, "Window", bind_attached(e, move |_| Some(item), att));
+        } else if is_a::<crate::popup::Popup>(e, item) {
+            // Qt 6.11: `Window.` on a Popup answers no window and warns
+            // that only an item has one. A popup is shown in the window of
+            // the item it is placed in, so that is the window it answers.
+            let popup = item;
+            let parent = move |e: &Engine| object(e, popup, crate::popup::Popup::PARENT.index);
+            check(e, "Window", bind_attached(e, parent, att));
         }
         true
     });
