@@ -2263,9 +2263,11 @@ ApplicationWindow {
                             picture = ""
                             pictureNote = ""
                         }
+                        // Before `picked`: its change starts the watcher,
+                        // which follows the new one only once it is not gone.
+                        pickedGone = false
                         picked = handle
                         pickedName = name || handle
-                        pickedGone = false
                         pickWaits = true
                         inspect(false)
                     }
