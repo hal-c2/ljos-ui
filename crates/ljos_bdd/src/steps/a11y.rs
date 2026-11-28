@@ -10,10 +10,12 @@ use super::StepResult;
 
 // The tree is built once something reads it and then follows every change;
 // without this step a scenario's first `Then` would be that first reader,
-// and would only ever see a tree built in one go.
+// and would only ever see a tree built in one go. Before anything is
+// loaded it waits for the load, so it reads in the order a scenario says
+// it: listening, then the file is loaded.
 #[given("an assistive technology is listening")]
 fn listening(w: &mut LjosWorld) -> StepResult {
-    w.each(|b| b.a11y_tree().map(drop))
+    w.listen()
 }
 
 #[when(regex = r#"^an assistive technology focuses the "([^"]+)" named "([^"]*)"$"#)]

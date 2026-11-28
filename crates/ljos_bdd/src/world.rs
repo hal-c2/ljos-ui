@@ -36,6 +36,11 @@ pub struct LjosWorld {
     /// The feature file the scenario is written in, which the steps that
     /// name files beside it resolve their paths from.
     feature: Option<std::path::PathBuf>,
+    /// An assistive technology listens: the tree is read as soon as
+    /// something is loaded, and from then on follows every change.
+    listening: bool,
+    /// Something was loaded, so a listener can read its tree now.
+    loaded: bool,
 }
 
 impl LjosWorld {
@@ -51,7 +56,27 @@ impl LjosWorld {
             editor: Vec::new(),
             side_streams: crate::side_streams::SideStreams::default(),
             feature: None,
+            listening: false,
+            loaded: false,
         }
+    }
+
+    /// An assistive technology listens from here on: the tree is read
+    /// now, or, with nothing loaded yet, once something is.
+    ///
+    /// # Errors
+    /// A backend cannot give its tree.
+    pub fn listen(&mut self) -> Result<(), String> {
+        self.listening = true;
+        if self.loaded {
+            self.read_tree()
+        } else {
+            Ok(())
+        }
+    }
+
+    fn read_tree(&mut self) -> Result<(), String> {
+        self.each(|b| b.a11y_tree().map(drop))
     }
 
     /// Called from the `before` hook with the feature file's path.
@@ -194,7 +219,12 @@ impl LjosWorld {
     /// The entry is unknown or a backend fails.
     pub fn load(&mut self, entry: &str) -> Result<(), String> {
         let files = self.files_for(entry)?;
-        self.each(|b| b.load(&files, entry))
+        self.each(|b| b.load(&files, entry))?;
+        self.loaded = true;
+        if self.listening {
+            self.read_tree()?;
+        }
+        Ok(())
     }
 
     /// Like [`Self::load`], but the load must fail with an error of the application's own
