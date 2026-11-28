@@ -575,6 +575,12 @@ fn sync(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
             }
         }
         object_model_changed(e, model);
+        // The container says which item is current, whatever rows the
+        // view saw arrive or go before it: a repeater's items come one by
+        // one, after the view has laid out its first.
+        if let Some(view) = view {
+            ljos_quick::view_keep_current(e, view);
+        }
         if let Some((view, held)) = view.zip(held) {
             crate::util::set_derived(e, view, ItemView::CURRENT_INDEX.index, held)?;
         }

@@ -112,3 +112,41 @@ Feature: TabBar
     And the property "autoExclusive" of "one" is true
     And the property "focusPolicy" of "one" is 11
     And the property "focusPolicy" of "bar" is 0
+
+  Scenario: A bar that declares its current index keeps it
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtQuick.Controls.Basic
+      Item {
+        width: 400; height: 100
+        TabBar {
+          objectName: "declared"; currentIndex: 1
+          TabButton { text: "A" }
+          TabButton { objectName: "b"; text: "B" }
+        }
+      }
+      """
+    Then the property "currentIndex" of "declared" is 1
+    And the property "checked" of "b" is true
+    And the log has no warning matching "Binding loop"
+
+  @api-QtQuick.Repeater
+  Scenario: A bar filled by a repeater keeps its declared current index
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtQuick.Controls.Basic
+      Item {
+        width: 400; height: 100
+        TabBar {
+          objectName: "repeated"; currentIndex: 1
+          Repeater {
+            model: ["A", "B", "C"]
+            TabButton { required property string modelData; text: modelData }
+          }
+        }
+      }
+      """
+    Then the property "currentIndex" of "repeated" is 1
+    And the log has no warning matching "Binding loop"
