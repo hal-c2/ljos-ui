@@ -264,7 +264,9 @@ fn motion_singleton() -> String {
         s,
         "\n    // What an entrance grows from and an exit shrinks to.\n    \
          readonly property real enterScale: {}\n    \
-         readonly property real pressScale: {}\n",
+         // A press gives only where movement is welcome; with reduced motion\n    \
+         // the control keeps its size and its fill says it is pressed.\n    \
+         readonly property real pressScale: reduced ? 1 : {}\n",
         number(motion::ENTER_SCALE),
         number(motion::PRESS_SCALE)
     );
@@ -441,8 +443,8 @@ fn move_behavior() -> String {
 fn press_behavior() -> String {
     behavior(
         "// A control giving under a press: `PressBehavior on scale {}` with\n\
-         // `scale: pressed ? Motion.pressScale : 1`. With reduced motion it is\n\
-         // there at once.\n",
+         // `scale: pressed ? Motion.pressScale : 1`. With reduced motion\n\
+         // `Motion.pressScale` is 1: nothing gives, and nothing jumps.\n",
         motion::press(),
     )
 }

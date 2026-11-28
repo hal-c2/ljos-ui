@@ -73,3 +73,36 @@ Feature: The design module built in
     Then the property "opened" of "p" is true
     And the property "opacity" of "p" is 1
     And the property "scale" of "p" is 1
+
+  # A press is movement: with reduced motion the control keeps its size and
+  # its fill alone says it is pressed, rather than jumping to a smaller one.
+  Scenario: With reduced motion a press keeps the control's size
+    Given the system setting "reduced motion" is true
+    And the QML:
+      """qml
+      import QtQuick
+      import Ljos.Design
+      Item {
+        id: root; objectName: "root"
+        property bool down: false
+        property real press: Motion.pressScale
+        Rectangle {
+          objectName: "r"; width: 40; height: 20
+          scale: root.down ? Motion.pressScale : 1
+          PressBehavior on scale {}
+        }
+      }
+      """
+    Then the property "press" of "root" is 1
+    When the property "down" of "root" is set to true
+    And 16 milliseconds pass
+    Then the property "scale" of "r" is 1
+
+  Scenario: Without reduced motion a press gives
+    Given the QML:
+      """qml
+      import QtQuick
+      import Ljos.Design
+      Item { objectName: "root"; property real press: Motion.pressScale }
+      """
+    Then the property "press" of "root" is 0.97
