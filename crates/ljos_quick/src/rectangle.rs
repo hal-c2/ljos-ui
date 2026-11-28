@@ -209,14 +209,17 @@ impl Default for RectangleBorder {
 #[derive(Clone, Debug, PartialEq)]
 pub struct RectanglePaint {
     pub color: Color,
-    pub radius: f64,
-    /// Corner radii in `(top-left, top-right, bottom-right, bottom-left)` order.
+    /// Corner radii in `(top-left, top-right, bottom-right, bottom-left)`
+    /// order, each `radius` unless the corner has its own. `radius` itself
+    /// is not kept: every item's record holds a paint, so what is not
+    /// painted from costs every item.
     pub radii: [f64; 4],
     pub border_width: f64,
     pub border_color: Color,
     /// The border's dashes in pixels and where in them it starts, or
-    /// `None` for a solid border (see [`RectangleBorder::dash`]).
-    pub border_dash: Option<(Vec<f64>, f64)>,
+    /// `None` for a solid border (see [`RectangleBorder::dash`]). Boxed:
+    /// every item's record holds a paint, and few borders are dashed.
+    pub border_dash: Option<Box<(Vec<f64>, f64)>>,
     pub antialiasing: bool,
     /// The gradient that is painted instead of `color`, when there is one
     /// and it has stops.
@@ -280,24 +283,32 @@ impl RectanglePaint {
         } else {
             0.0
         };
-        let pattern: Vec<f64> = match engine.plain(&engine.read(obj, border_dash)) {
-            Value::List(l) => l.iter().map(Value::to_number).collect(),
-            _ => Vec::new(),
+        // Most borders are solid and never given a pattern: reading the
+        // default would make an empty list for every rectangle each time
+        // it is painted, so only whether it was given is read until it is.
+        let dash_given = !matches!(
+            engine.provenance_tracked(obj, border_dash),
+            Some(ljos_engine::Provenance::Default) | None
+        );
+        let pattern: Vec<f64> = if dash_given {
+            match engine.plain(&engine.read(obj, border_dash)) {
+                Value::List(l) => l.iter().map(Value::to_number).collect(),
+                _ => Vec::new(),
+            }
+        } else {
+            Vec::new()
         };
-        // Most borders are solid: their offset is not read, so it is no
-        // dependency of theirs.
         let border_dash = if pattern.is_empty() || width <= 0.0 {
             None
         } else {
             let offset = engine.read(obj, border_dash_offset).to_number();
-            crate::shapes::dashes(&pattern, offset, width)
+            crate::shapes::dashes(&pattern, offset, width).map(Box::new)
         };
         RectanglePaint {
             color: match engine.read(obj, Rectangle::COLOR.index) {
                 ljos_engine::Value::Color(c) => c,
                 _ => Color::TRANSPARENT,
             },
-            radius,
             radii,
             border_width: width,
             border_color: match engine.read(obj, border_color) {
@@ -317,10 +328,14 @@ impl RectanglePaint {
         let half = size.width.min(size.height) / 2.0;
         let radii = self.radii.map(|r| r.clamp(0.0, half) as f32);
         let visible = self.border_width > 0.0 && self.border_color.a > 0;
-        let dashed = visible
-            .then(|| self.border_dash.as_ref())
-            .flatten()
-            .and_then(|(lengths, offset)| {
+        // A border too wide to leave a line to dash fills the rectangle,
+        // as a solid one does.
+        let dashed = self
+            .border_dash
+            .as_ref()
+            .filter(|_| visible)
+            .and_then(|dash| {
+                let (lengths, offset) = &**dash;
                 dashed_border(rect, radii, self.border_width, lengths, *offset)
             });
         let border = (visible && dashed.is_none()).then(|| RenderBorder {
