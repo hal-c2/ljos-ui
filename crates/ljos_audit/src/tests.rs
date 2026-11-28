@@ -718,6 +718,30 @@ fn what_is_wrong_in_an_open_popup_is_found() {
     assert_eq!(f.place.as_deref(), Some("file:///Main.qml:11:9"));
 }
 
+/// The finding says what a reader announces for the dialog: "dialog", or
+/// "alert dialog" for one whose role says it is an alert.
+#[test]
+fn an_unnamed_dialog_is_reported_as_a_reader_announces_it() {
+    let said = |role: &str| {
+        let report = run(&page(&format!(
+            r##"
+    Dialog {{
+        {role}
+        standardButtons: Dialog.Ok
+        Component.onCompleted: open()
+    }}"##
+        )));
+        let found: Vec<_> = report.of("a11y-unnamed-dialog").collect();
+        assert_eq!(found.len(), 1, "{role}:\n{report}");
+        found[0].message.clone()
+    };
+    let plain = said("");
+    assert!(plain.contains("says only \"dialog\""), "{plain}");
+    let alert = said("Accessible.role: Accessible.AlertDialog");
+    assert!(alert.starts_with("the alert dialog has no name"), "{alert}");
+    assert!(alert.contains("says only \"alert dialog\""), "{alert}");
+}
+
 #[test]
 fn tab_goes_round_inside_an_open_popup() {
     // The stops of a popup are a round of their own: one that Tab is sent
