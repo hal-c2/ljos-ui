@@ -519,4 +519,17 @@ pub(crate) fn register(engine: &Engine) {
         check(e, "ToolTip", attached_created(e, owner, att));
         true
     });
+    ljos_quick::register_accessible_description(engine, described_by_tool_tip);
+}
+
+/// An item with a tool tip is described by the tool tip's text, as
+/// ARIA's tooltip pattern describes the element a tool tip is for by it
+/// (`aria-describedby`), shown or not: a reader that comes to the item
+/// says it at once, rather than after the delay a pointer waits. Qt 6.11
+/// says nothing of it (`Accessible.description` stays empty); what the
+/// author wrote as the description wins, as it is asked first.
+fn described_by_tool_tip(e: &Engine, item: ObjectId) -> Option<String> {
+    let att = e.existing_attached_object(item, &attacher())?;
+    let text = e.read(att, ToolTipAttached::TEXT.index).to_js_string();
+    (!text.is_empty()).then(|| text.to_string())
 }

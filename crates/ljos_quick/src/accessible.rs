@@ -415,6 +415,40 @@ fn accessible_item(engine: &Engine, obj: ObjectId) -> Option<AccessibleItem> {
     engine.extension::<AccessibleItems>().types.of(engine, obj)
 }
 
+/// Says what describes an item whose author gave it no description and
+/// whose type said none: the text of something that is about the item
+/// though it is not in it, as ARIA's `aria-describedby` points at a tool
+/// tip. Runs inside the effect that describes the item, so the node
+/// follows whatever it reads. `None` says it knows nothing.
+pub type AccessibleDescription = fn(&Engine, ObjectId) -> Option<String>;
+
+#[derive(Default)]
+struct DescriptionSources {
+    sources: RefCell<Vec<AccessibleDescription>>,
+}
+
+/// Makes the accessibility pass ask `source` for the description of an
+/// exposed item that has none. The sources are asked in the order they
+/// were registered, and the first that answers describes the item.
+pub fn register_accessible_description(engine: &Engine, source: AccessibleDescription) {
+    engine
+        .extension::<DescriptionSources>()
+        .sources
+        .borrow_mut()
+        .push(source);
+}
+
+fn description_from_elsewhere(engine: &Engine, obj: ObjectId) -> Option<String> {
+    // Copied out: a source may make an attached object, whose listeners
+    // may register.
+    let sources = engine
+        .extension::<DescriptionSources>()
+        .sources
+        .borrow()
+        .clone();
+    sources.into_iter().find_map(|source| source(engine, obj))
+}
+
 /// A part of an item that is a node of its own inside the item's node: a
 /// link in a text. An assistive technology can go to it and press it; a
 /// press is a click at [`AccessiblePart::at`], so whatever a pointer click
@@ -1421,6 +1455,11 @@ fn describe(e: &Engine, obj: ObjectId, is_text: bool) -> Option<NodeData> {
     };
     if let Some(hooks) = accessible_item(e, obj) {
         (hooks.describe)(e, obj, &mut data);
+    }
+    if data.description.is_empty()
+        && let Some(description) = description_from_elsewhere(e, obj)
+    {
+        data.description = description;
     }
     if data.range.is_none() && ranged(qt_role) {
         data.range = own_range(e, obj);
