@@ -497,18 +497,35 @@ fn swap_across(engine: &Engine, obj: ObjectId, which: Which, with: &mut Across) 
 /// children arrived and which moved.
 #[derive(Debug, Default)]
 struct Memory {
-    /// Where each child was put, as the layout last wrote it.
-    at: HashMap<ObjectId, [f64; 2]>,
-    /// The first layout was done.
-    populated: bool,
-    /// Children a transition is moving, and the place it takes them to.
-    going: HashMap<ObjectId, [f64; 2]>,
+    moves: Moves,
     /// A child anchored along the axis made the last pass give up.
     gave_up: bool,
     /// What the pass a Row or Column made as it was completed read, until
     /// the next pass: one that reads the same is the scene's first polish
     /// of it, which Qt does not make, and is left out with its warning.
     completed: Option<Box<Inputs>>,
+}
+
+/// Where the children of something that places them were put, so that it
+/// knows which arrived and which moved: a positioner's, and an arrangement
+/// of `Ljos.Layout` (layouts/arrangement.rs).
+#[derive(Debug, Default)]
+pub(crate) struct Moves {
+    /// Where each child was put, as the layout last wrote it.
+    at: HashMap<ObjectId, [f64; 2]>,
+    /// The first layout was done.
+    populated: bool,
+    /// Children a transition is moving, and the place it takes them to.
+    going: HashMap<ObjectId, [f64; 2]>,
+}
+
+impl Moves {
+    /// A pass placed `kept` and nothing else: the first is done, and a
+    /// child that left is new when it comes back.
+    pub(crate) fn placed(&mut self, kept: impl Fn(ObjectId) -> bool) {
+        self.populated = true;
+        self.at.retain(|id, _| kept(*id));
+    }
 }
 
 /// What a Row's or Column's pass reads, to tell a pass that would do what
@@ -949,8 +966,7 @@ fn run(engine: &Engine, obj: ObjectId, which: Which, completing: bool) -> Result
         }
         if let Some(mem) = memory.take() {
             let mut mem = mem;
-            mem.populated = true;
-            mem.at.retain(|id, _| placed.iter().any(|p| p.id == *id));
+            mem.moves.placed(|id| placed.iter().any(|p| p.id == id));
             with_memory(engine, obj, which, |m| *m = mem);
         }
         let across = match which {
@@ -1215,7 +1231,7 @@ fn arrive(
     obj: ObjectId,
     which: Which,
     mem: &mut Memory,
-    [populate, add, moved]: &[Option<ObjectId>; 3],
+    moves: &[Option<ObjectId>; 3],
     item: ObjectId,
     index: usize,
     dest: [f64; 2],
@@ -1238,6 +1254,37 @@ fn arrive(
         Which::Column => [cross(0), dest[1]],
         Which::Grid | Which::Flow => dest,
     };
+    let differs = |a: [f64; 2]| match which {
+        Which::Row => a[0] != dest[0],
+        Which::Column => a[1] != dest[1],
+        Which::Grid | Which::Flow => a != dest,
+    };
+    arrive_at(
+        engine,
+        obj,
+        &mut mem.moves,
+        moves,
+        item,
+        index,
+        dest,
+        differs,
+    )
+}
+
+/// Sees to a child of `obj` that is placed at `dest`, as [`arrive`] says:
+/// `populate` on the first pass, `add` for one it did not place before,
+/// `move` for one placed elsewhere (as `differs` from where it was).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn arrive_at(
+    engine: &Engine,
+    obj: ObjectId,
+    mem: &mut Moves,
+    [populate, add, moved]: &[Option<ObjectId>; 3],
+    item: ObjectId,
+    index: usize,
+    dest: [f64; 2],
+    differs: impl Fn([f64; 2]) -> bool,
+) -> bool {
     let before = mem.at.insert(item, dest);
     if crate::animation::driver::has_run(engine, item) {
         if mem.going.get(&item) == Some(&dest) {
@@ -1246,11 +1293,6 @@ fn arrive(
         crate::views::view_transition::forget(engine, obj, item);
         mem.going.remove(&item);
     }
-    let differs = |a: [f64; 2]| match which {
-        Which::Row => a[0] != dest[0],
-        Which::Column => a[1] != dest[1],
-        Which::Grid | Which::Flow => a != dest,
-    };
     let t = if !mem.populated {
         *populate
     } else {

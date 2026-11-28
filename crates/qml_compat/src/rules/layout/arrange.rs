@@ -46,8 +46,9 @@
 //! A `Row` positioner is lowered unless a child says something through
 //! `Layout.` (Qt's ignores it, Ljós's would not), a child sets its own
 //! position across the row (Qt's leaves it, Ljós's sets it), a child is
-//! anchored, or the file uses what only a positioner has (`add`, `move`,
-//! `populate`, `Positioner`, `effectiveLayoutDirection`, `forceLayout`). A
+//! anchored, or the file uses what only a positioner has
+//! (`positioningComplete`, `Positioner`, `effectiveLayoutDirection`,
+//! `forceLayout`); its `add`, `move` and `populate` are the arrangement's. A
 //! child that is a file of the project or an inline component is held to
 //! the same by what its root binds.
 //!
@@ -209,13 +210,11 @@ const LAYOUT_SPACING: &str = "5";
 const ZERO_IMPLICIT: &[&str] = &["Item", "Rectangle", "MouseArea"];
 
 /// Members only a positioner has, which Ljós's arrangement does not.
-const POSITIONER_ONLY: &[&str] = &[
-    "add",
-    "move",
-    "populate",
-    "onPositioningComplete",
-    "positioningComplete",
-];
+const POSITIONER_ONLY: &[&str] = &["onPositioningComplete", "positioningComplete"];
+
+/// A positioner's transitions: Ljós's arrangement has them too, and a
+/// `Flow` keeps the file for them still (see [`Layout::FlowOnly`]).
+const TRANSITIONS: &[&str] = &["add", "move", "populate"];
 
 /// Names a script or another object reads of a positioner only.
 const POSITIONER_ONLY_NAMES: &[&str] = &["effectiveLayoutDirection", "forceLayout", "Positioner."];
@@ -341,9 +340,12 @@ impl Arrange<'_, '_> {
     fn positioner(&mut self, object: &QmlObject<'_>) -> Result<(), Kept> {
         let qt = self.shape.qt();
         for (name, binding) in bindings(object) {
-            if POSITIONER_ONLY.contains(&name.as_str()) {
+            let flow = self.shape == Shape::Flow;
+            if POSITIONER_ONLY.contains(&name.as_str())
+                || (flow && TRANSITIONS.contains(&name.as_str()))
+            {
                 // Ljós's `Flow` is Qt's, and has them.
-                let why = if self.shape == Shape::Flow {
+                let why = if flow {
                     Layout::FlowOnly { name }
                 } else {
                     Layout::PositionerOnly { name, qt }

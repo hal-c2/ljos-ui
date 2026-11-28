@@ -39,7 +39,7 @@ use crate::item::{
     write_placed,
 };
 use crate::mirroring::mirrored;
-use crate::positioners::flow;
+use crate::positioners::{Moves, flow};
 
 /// `Box.direction`.
 pub mod direction {
@@ -71,6 +71,53 @@ pub struct Arrangement {
     /// `Qt.RightToLeft`, and the other way round when it is mirrored.
     #[qml(notify, enumeration = "Qt.LayoutDirection")]
     pub layout_direction: i32,
+    /// The transitions it runs for its children, as a positioner's:
+    /// `populate` for those it has when it is first laid out, `add` for one
+    /// that joins later (made, or made visible), `move` for one it places
+    /// somewhere else, so siblings slide when one goes. Under reduced
+    /// motion the slide is at its end at once and a fade still fades
+    /// (docs/design/motion.md).
+    #[qml(notify)]
+    pub populate: Option<ObjectId>,
+    #[qml(notify)]
+    pub add: Option<ObjectId>,
+    #[qml(notify, rename = "move")]
+    pub move_transition: Option<ObjectId>,
+}
+
+/// `[populate, add, move]` of an arrangement, or `None` when it has none:
+/// most have none, and they place their children without keeping where.
+pub(super) fn transitions(e: &Engine, obj: ObjectId) -> Option<[Option<ObjectId>; 3]> {
+    if !is_a::<Arrangement>(e, obj) {
+        return None;
+    }
+    let read = |p: PropIndex| e.read(obj, p).as_object();
+    let all = [
+        read(Arrangement::POPULATE.index),
+        read(Arrangement::ADD.index),
+        read(Arrangement::MOVE_TRANSITION.index),
+    ];
+    all.iter().any(Option::is_some).then_some(all)
+}
+
+/// Puts `c`, the `index`th child placed, at `at`: through the transition
+/// that is for it, if there is one, and else as `place` does.
+pub(super) fn place_at(
+    e: &Engine,
+    obj: ObjectId,
+    moves: Option<(&mut Moves, &[Option<ObjectId>; 3])>,
+    c: ObjectId,
+    index: usize,
+    at: [f64; 2],
+    place: impl Fn(PropIndex, f64) -> Result<(), EngineError>,
+) -> Result<(), EngineError> {
+    if let Some((mem, ts)) = moves
+        && crate::positioners::arrive_at(e, obj, mem, ts, c, index, at, |was| was != at)
+    {
+        return Ok(());
+    }
+    place(Item::X.index, at[0])?;
+    place(Item::Y.index, at[1])
 }
 
 /// `Row` (Ljos.Layout): children side by side.
@@ -675,30 +722,38 @@ pub(super) fn line(
         Value::Real(hints[V].pref),
     )?;
     show_own_minimum(e, obj, &hints)?;
-    let props = [
-        Item::X.index,
-        Item::Y.index,
-        Item::WIDTH.index,
-        Item::HEIGHT.index,
-    ];
-    e.batch(|| -> Result<(), EngineError> {
+    let sides = [Item::WIDTH.index, Item::HEIGHT.index];
+    // Taken out while the transitions run, and put back after.
+    let mut moves = match transitions(e, obj) {
+        Some(ts) => Some((state(e, obj, |s| std::mem::take(&mut s.moves))?, ts)),
+        None => None,
+    };
+    let placed = e.batch(|| -> Result<(), EngineError> {
         let mut at = 0.0;
-        for ((c, s), given) in shown.iter().zip(&sizes).zip(&given) {
+        for (i, ((c, s), given)) in shown.iter().zip(&sizes).zip(&given).enumerate() {
             let mut p = [0.0; 2];
             p[main] = if rtl { room - at - s[main] } else { at } + lead[main];
             p[cross] = lead[cross];
             at += s[main] + spacing;
             // A size equal to the child's own is not written.
-            let given = [false, false, given[H], given[V]];
-            for ((prop, v), given) in props.into_iter().zip([p[0], p[1], s[0], s[1]]).zip(given) {
+            for ((prop, v), given) in sides.iter().zip([s[0], s[1]]).zip(*given) {
                 if given {
-                    write_given_size(e, *c, prop, Value::Real(v))?;
+                    write_given_size(e, *c, *prop, Value::Real(v))?;
                 } else {
-                    write_placed(e, *c, prop, Value::Real(v))?;
+                    write_placed(e, *c, *prop, Value::Real(v))?;
                 }
             }
+            let at = moves.as_mut().map(|(m, ts)| (m, &*ts));
+            place_at(e, obj, at, *c, i, p, |prop, v| {
+                write_placed(e, *c, prop, Value::Real(v))
+            })?;
         }
         Ok(())
-    })?;
+    });
+    if let Some((mut mem, _)) = moves {
+        mem.placed(|id| shown.contains(&id));
+        state(e, obj, |s| s.moves = mem)?;
+    }
+    placed?;
     Ok(changed)
 }

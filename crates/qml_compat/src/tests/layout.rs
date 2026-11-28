@@ -637,8 +637,8 @@ fn where_a_positioner_and_the_arrangement_disagree_the_file_is_kept() {
             "`anchors.left` on a child",
         ),
         (
-            "Row { add: Transition { } }",
-            "`add` is a member of Qt's `Row`",
+            "Row { onPositioningComplete: {} }",
+            "`onPositioningComplete` is a member of Qt's `Row`",
         ),
         (
             "Column { Text { text: Positioner.index } }",
@@ -649,6 +649,21 @@ fn where_a_positioner_and_the_arrangement_disagree_the_file_is_kept() {
         let reason = kept_for(&format!("import QtQuick\n{body}\n"));
         assert!(reason.contains(why), "{body}: {reason}");
     }
+}
+
+/// A positioner's transitions are the arrangement's too: the row is lowered
+/// and keeps them as written.
+#[test]
+fn a_row_with_transitions_is_lowered() {
+    let text = lowered(
+        "import QtQuick\nRow {\n    move: Transition { NumberAnimation { properties: \"x\" } }\n    \
+         Rectangle { width: 4; height: 4 }\n}\n",
+    );
+    assert!(text.contains("import Ljos.Layout"), "{text}");
+    assert!(
+        text.contains("move: Transition { NumberAnimation { properties: \"x\" } }"),
+        "{text}"
+    );
 }
 
 /// A file that arranges children with Qt's positioners imports
