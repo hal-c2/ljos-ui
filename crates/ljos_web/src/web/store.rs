@@ -13,6 +13,7 @@ use wasm_bindgen::JsValue;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 use super::item::ItemPaint;
+use super::list::{ListHooks, QmlList};
 use super::value::QmlValue;
 
 #[wasm_bindgen]
@@ -144,6 +145,27 @@ pub trait QmlType: Any {
     fn web_read(&self, _index: u32) -> JsValue {
         JsValue::UNDEFINED
     }
+    /// The list field of a `#[qml(list)]` property, by its number.
+    fn web_list(&self, _index: u32) -> Option<&QmlList> {
+        None
+    }
+    fn web_list_mut(&mut self, _index: u32) -> Option<&mut QmlList> {
+        None
+    }
+    /// The hooks of a list property, `None` when the number is no list's.
+    fn web_list_hooks(_index: u32) -> Option<ListHooks>
+    where
+        Self: Sized,
+    {
+        None
+    }
+    /// The name of a list property, which its face slot goes by.
+    fn web_list_name(_index: u32) -> Option<&'static str>
+    where
+        Self: Sized,
+    {
+        None
+    }
 }
 
 /// What a native type can build on: a base's properties are slots of the
@@ -183,7 +205,8 @@ type Setter<T> = fn(&Cx<'_>, T) -> Result<(), EngineError>;
 #[derive(Debug)]
 pub struct Prop<T: 'static> {
     pub(super) name: &'static str,
-    index: u32,
+    /// As natively: what the engine's list and notify calls take.
+    pub index: PropIndex,
     pub(super) get: Option<Getter<T>>,
     pub(super) set: Option<Setter<T>>,
     _t: PhantomData<fn() -> T>,
@@ -205,7 +228,7 @@ impl<T> Prop<T> {
     ) -> Self {
         Self {
             name,
-            index,
+            index: PropIndex(index),
             get: Some(get),
             set: Some(set),
             _t: PhantomData,
@@ -215,7 +238,7 @@ impl<T> Prop<T> {
     pub const fn slot(name: &'static str, index: u32) -> Self {
         Self {
             name,
-            index,
+            index: PropIndex(index),
             get: None,
             set: None,
             _t: PhantomData,
@@ -223,7 +246,7 @@ impl<T> Prop<T> {
     }
 
     pub const fn index(&self) -> PropIndex {
-        PropIndex(self.index)
+        self.index
     }
 
     pub const fn name(&self) -> &'static str {
@@ -233,11 +256,28 @@ impl<T> Prop<T> {
 
 type ReadOf = fn(&Rc<dyn Any>, u32) -> JsValue;
 
+type ListRead = fn(&Rc<dyn Any>, u32) -> Result<Option<QmlList>, EngineError>;
+type ListEdit = fn(
+    &Rc<dyn Any>,
+    u32,
+    &mut dyn FnMut(&mut Vec<ObjectId>) -> bool,
+) -> Result<Option<bool>, EngineError>;
+
+/// A type's lists, as the slot reaches them without knowing the type.
+#[derive(Clone, Copy)]
+struct ListsOf {
+    read: ListRead,
+    edit: ListEdit,
+    hooks: fn(u32) -> Option<ListHooks>,
+    name: fn(u32) -> Option<&'static str>,
+}
+
 struct Slot {
     data: Option<Rc<dyn Any>>,
     ty: TypeId,
     ty_name: &'static str,
     read: Option<ReadOf>,
+    lists: Option<ListsOf>,
     face: Option<JsValue>,
     listener: Option<Function>,
     pub(super) paint: Option<Rc<dyn ItemPaint>>,
@@ -302,6 +342,88 @@ fn reader<T: QmlType>(data: &Rc<dyn Any>, index: u32) -> JsValue {
     }
 }
 
+fn list_reader<T: QmlType>(data: &Rc<dyn Any>, index: u32) -> Result<Option<QmlList>, EngineError> {
+    let Some(cell) = data.downcast_ref::<RefCell<T>>() else {
+        return Ok(None);
+    };
+    let this = cell
+        .try_borrow()
+        .map_err(|_| EngineError::Invoke("the object is being changed".to_owned()))?;
+    Ok(this.web_list(index).cloned())
+}
+
+fn list_editor<T: QmlType>(
+    data: &Rc<dyn Any>,
+    index: u32,
+    edit: &mut dyn FnMut(&mut Vec<ObjectId>) -> bool,
+) -> Result<Option<bool>, EngineError> {
+    let Some(cell) = data.downcast_ref::<RefCell<T>>() else {
+        return Ok(None);
+    };
+    let mut this = cell
+        .try_borrow_mut()
+        .map_err(|_| EngineError::Invoke("the object is lent".to_owned()))?;
+    Ok(this.web_list_mut(index).map(|list| edit(list.edit())))
+}
+
+fn not_a_list(id: ObjectId, prop: PropIndex) -> EngineError {
+    let ty = at(id, |slot| slot.ty_name).unwrap_or("object");
+    EngineError::WrongType {
+        ty: ty.to_owned(),
+        expected: format!("a list property {}", prop.0),
+    }
+}
+
+fn lists_of(id: ObjectId) -> Result<(Rc<dyn Any>, ListsOf), EngineError> {
+    at(id, |slot| slot.data.clone().zip(slot.lists))
+        .ok_or(EngineError::DeadObject(id))?
+        .ok_or_else(|| EngineError::WrongType {
+            ty: at(id, |slot| slot.ty_name).unwrap_or("object").to_owned(),
+            expected: "a native type with list properties".to_owned(),
+        })
+}
+
+/// A list property as it is. Inside a paint item's `read` it is tracked.
+pub(super) fn read_list(id: ObjectId, prop: PropIndex) -> Result<QmlList, EngineError> {
+    let (data, lists) = lists_of(id)?;
+    if let Some(name) = (lists.name)(prop.0) {
+        track(id, name);
+    }
+    (lists.read)(&data, prop.0)?.ok_or_else(|| not_a_list(id, prop))
+}
+
+/// Changes a list property where it is, and tells the face when it changed.
+pub(super) fn edit_list(
+    id: ObjectId,
+    prop: PropIndex,
+    mut edit: impl FnMut(&mut Vec<ObjectId>) -> bool,
+) -> Result<bool, EngineError> {
+    let _call = Call::enter();
+    let (data, lists) = lists_of(id)?;
+    let changed = (lists.edit)(&data, prop.0, &mut edit)?.ok_or_else(|| not_a_list(id, prop))?;
+    if changed {
+        Cx::new(&ENGINE, id).notify(prop);
+    }
+    Ok(changed)
+}
+
+pub(super) fn list_hooks(id: ObjectId, prop: PropIndex) -> Result<ListHooks, EngineError> {
+    let (_, lists) = lists_of(id)?;
+    (lists.hooks)(prop.0).ok_or_else(|| not_a_list(id, prop))
+}
+
+/// Inside a paint item's `read`, a list read reads the list's face slot, so
+/// that adding or taking out an object paints again, as natively a list read
+/// is tracked. `with` is not, there as here.
+fn track(id: ObjectId, name: &str) {
+    if !TRACKING.with(Cell::get) {
+        return;
+    }
+    if let Some(face) = face_of(id) {
+        let _ = Reflect::get(&face, &JsValue::from_str(name));
+    }
+}
+
 /// What a wrapper's constructor does: the registered maker if there is one,
 /// which is a singleton's or a hand-off's, else what a type is made with.
 /// A type's `Default` if it has one. The inherent `get` wins where the bound
@@ -347,6 +469,12 @@ fn insert_data<T: QmlType>(data: Rc<dyn Any>) -> ObjectId {
         ty: TypeId::of::<T>(),
         ty_name: T::NAME,
         read: Some(reader::<T>),
+        lists: Some(ListsOf {
+            read: list_reader::<T>,
+            edit: list_editor::<T>,
+            hooks: T::web_list_hooks,
+            name: T::web_list_name,
+        }),
         face: None,
         listener: None,
         paint: None,
@@ -411,6 +539,7 @@ pub(super) fn id_of(value: &JsValue) -> Option<ObjectId> {
         ty: TypeId::of::<()>(),
         ty_name: "object",
         read: None,
+        lists: None,
         face: Some(value.clone()),
         listener: None,
         paint: None,
@@ -564,13 +693,11 @@ impl<'e> Cx<'e> {
 
     /// Tells of a property a `with_mut` changed behind its setter.
     pub fn notify(&self, index: PropIndex) {
-        let value = at(self.this, |slot| {
-            let read = slot.read?;
-            Some(read(slot.data.as_ref()?, index.0))
-        })
-        .flatten();
-        if let Some(value) = value {
-            tell(self.this, index.0, value);
+        // Read with the store let go: an object's value (a list, an
+        // `ObjectId`) is its face, which the store is asked for.
+        let reading = at(self.this, |slot| Some((slot.read?, slot.data.clone()?))).flatten();
+        if let Some((read, data)) = reading {
+            tell(self.this, index.0, read(&data, index.0));
         }
     }
 }
