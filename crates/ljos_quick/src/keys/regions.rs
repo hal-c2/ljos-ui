@@ -1,10 +1,12 @@
 //! F6 and Shift+F6: the keyboard goes from one part of a window to the
 //! next, as WAI-ARIA's keyboard practice has it for a modeless dialog or a
-//! pane beside the content. The parts are the window's content and the
-//! shown popups of its layer that did not take the keyboard (a region of
-//! notifications, a palette); Tab stays inside each. Entering a part
-//! gives the keyboard back to where it was when it last left, else to its
-//! first Tab stop.
+//! pane beside the content. The parts are the window's content and every
+//! shown popup of its layer, stacked (a region of notifications, a
+//! palette), whether or not it took the keyboard; with a modal popup
+//! shown, only it and the popups above it ([`crate::layer::regions`] and
+//! the overlay's [`crate::LayerRegions`]). Tab stays inside each. Entering
+//! a part gives the keyboard back to where it was when it last left, else
+//! to its first Tab stop.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
