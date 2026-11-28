@@ -329,3 +329,34 @@ Feature: What the controls say about their state
     Scenario: A button that says it is open is expanded
       When the property "Accessible.expanded" of "more" is set to true
       Then the "button" named "More" is expanded
+
+  # ARIA's tab and AccessKit's tab role carry selected, not checked:
+  # https://www.w3.org/TR/wai-aria-1.2/#tab
+  Rule: The current tab is the selected one
+
+    Background:
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Item {
+          width: 400; height: 100
+          TabBar {
+            objectName: "bar"; width: 300
+            TabButton { text: "One" }
+            TabButton { text: "Two" }
+          }
+        }
+        """
+      And an assistive technology is listening
+
+    @api-QtQuick.Controls.TabBar.currentIndex
+    Scenario: The current tab is selected and the others are not
+      Then the "tab" named "One" is selected
+      And the "tab" named "Two" is not selected
+      And the "tab" named "One" is not checkable
+
+    Scenario: A tab that becomes current is selected
+      When the property "currentIndex" of "bar" is set to 1
+      Then the "tab" named "Two" is selected
+      And the "tab" named "One" is not selected
