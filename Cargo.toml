@@ -81,6 +81,10 @@ accesskit = "0.25.0"
 # takes them. Packages of their own reached by path, so a dependent of Ljós
 # needs no `[patch]`; the code still says `accesskit_winit`.
 accesskit_winit = { package = "ljos_accesskit_winit", version = "0.34.1", path = "vendor/accesskit_winit" }
+# AccessKit's Android adapter for the same accesskit (TalkBack). It brings
+# its own jni (0.21); its delegate class comes from the dex it embeds, so the
+# application's template needs no Java of AccessKit's.
+accesskit_android = { version = "0.9.1", features = ["embedded-dex"] }
 vello_cpu = "0.3"
 # ljos_3d's renderer (QtQuick3D). The version egui-wgpu 0.37 is built on, so
 # the 3D pass draws with the device egui already has; without wgpu's default

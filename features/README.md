@@ -651,7 +651,10 @@ phone or emulator on adb (`ANDROID_SERIAL` picks one of several). It installs on
 in the application's own directory, so a scenario takes no build; the steps ask the application's
 inspector over adb. It provides `@android`; a scenario that also names `@headless` runs headless.
 The pointer, keys, the platform's clipboard and pictures are not yet driven on the phone, so their
-steps are pending there. A secret goes through the application's own store: the scenario
+steps are pending there. The accessibility steps read the tree the system's services read
+(TalkBack's), as UI Automator dumps it: a node's role is the one whose Android class it has (a
+`ToggleButton` is read as a "switch"), its name its description, else its text, and its value its
+text when it has a description; the actions of an assistive technology are not driven there. A secret goes through the application's own store: the scenario
 application makes a `ScenarioSecrets` over `ljos_secrets` and puts it in the root's scope as
 `scenarioSecrets`, and the runner calls it there through the inspector's scripts.
 

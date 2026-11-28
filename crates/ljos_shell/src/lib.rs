@@ -40,6 +40,8 @@ pub use tools::{InspectorAccess, InspectorAddress, InspectorOptions};
 
 #[cfg(all(feature = "android", target_os = "android"))]
 pub mod android;
+#[cfg(all(feature = "android", target_os = "android"))]
+mod android_a11y;
 #[cfg(target_os = "macos")]
 mod appkit_drag;
 #[cfg(target_os = "macos")]
