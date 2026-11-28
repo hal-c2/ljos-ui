@@ -112,15 +112,21 @@ pub(super) fn place(engine: &Engine, popup: ObjectId) -> Result<(), EngineError>
                     num(engine, popup, Popup::Y.index),
                 )
             });
-            if let Some((px, py)) = state.placed.get() {
-                let (mut x, mut y) = state.requested.get();
-                if now.0 != px {
-                    x = now.0;
+            // Before it is first placed, what `x` and `y` read is only
+            // what was asked for: a binding that changed before then (the
+            // window it opened in came after `open()`) is followed too.
+            match state.placed.get() {
+                Some((px, py)) => {
+                    let (mut x, mut y) = state.requested.get();
+                    if now.0 != px {
+                        x = now.0;
+                    }
+                    if now.1 != py {
+                        y = now.1;
+                    }
+                    state.requested.set((x, y));
                 }
-                if now.1 != py {
-                    y = now.1;
-                }
-                state.requested.set((x, y));
+                None => state.requested.set(now),
             }
             let (x, y) = state.requested.get();
             let pos = to_scene(kurbo::Point::new(x, y));

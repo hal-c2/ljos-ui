@@ -1092,3 +1092,54 @@ fn a_mirrored_menu_by_the_left_edge_opens_its_sub_menu_on_the_right() {
     // where it fits.
     assert_eq!(sub_menu_x_of_mirrored_menu(10.0), 119.0);
 }
+
+/// `x` of `p` once the scene of `source` has come to rest, the root made
+/// before any scene shows it, as `ljos render` makes it.
+fn x_opened_before_the_scene(source: &str) -> (f64, f64) {
+    let e = engine();
+    let root = load(&e, source);
+    let mut s = scene(&e, root);
+    settle(&mut s, &e, Time::ZERO);
+    let p = find(&e, root, "p");
+    let item = ljos_controls::popup_item(&e, p).unwrap();
+    (
+        e.read_by_name(p, "x").to_number(),
+        e.read_by_name(item, "x").to_number(),
+    )
+}
+
+#[test]
+fn a_popup_opened_before_its_scene_follows_a_size_its_window_gives() {
+    let follows = |x: &str, rest: &str| {
+        x_opened_before_the_scene(&format!(
+            r#"
+import QtQuick
+import QtQuick.Controls.Basic
+Item {{
+    id: root
+    width: 400; height: 300
+    readonly property real w: c.Window.width
+    Popup {{
+        id: p; objectName: "p"; {rest}
+        x: {x}; width: 200; height: 100
+        contentItem: Rectangle {{ id: c }}
+    }}
+    Component.onCompleted: p.open()
+}}"#
+        ))
+    };
+    assert_eq!(follows("root.w - 100", ""), (300.0, 300.0), "a property");
+    assert_eq!(
+        follows("c.Window.width - 100", ""),
+        (300.0, 300.0),
+        "the content's window"
+    );
+    assert_eq!(
+        follows(
+            "(parent?.width ?? 0) / 2 - width / 2",
+            "parent: Overlay.overlay"
+        ),
+        (100.0, 100.0),
+        "the overlay"
+    );
+}
