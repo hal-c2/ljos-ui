@@ -49,8 +49,8 @@ pub struct Overlay {}
 #[derive(Debug, Default, QmlObject)]
 #[qml(name = "OverlayAttached")]
 pub struct OverlayAttached {
-    /// The overlay of the window the item is in.
-    #[qml(notify, readonly)]
+    /// The overlay of the window the item is in, an item.
+    #[qml(notify, readonly, holds = "Item")]
     pub overlay: Option<ObjectId>,
     /// The component of the shade behind the popup while it is modal.
     #[qml(notify, object = "Component")]

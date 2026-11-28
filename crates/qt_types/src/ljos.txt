@@ -792,12 +792,12 @@ module Ljos.Design
 		prop loopScreen QtQml.int named readonly
 		prop loopScreenFrequent QtQml.int named readonly
 		prop press QtQml.int named readonly
-		prop easeOut QtQml.var named readonly
-		prop easeOutSoft QtQml.var named readonly
-		prop easeInOut QtQml.var named readonly
-		prop decelerate QtQml.var named readonly
-		prop drawer QtQml.var named readonly
-		prop linear QtQml.var named readonly
+		prop easeOut QtQml.real named list readonly
+		prop easeOutSoft QtQml.real named list readonly
+		prop easeInOut QtQml.real named list readonly
+		prop decelerate QtQml.real named list readonly
+		prop drawer QtQml.real named list readonly
+		prop linear QtQml.real named list readonly
 		prop enterScale QtQml.real named readonly
 		prop pressScale QtQml.real named readonly
 		prop gestureSmallSpring QtQml.real named readonly
@@ -9067,7 +9067,7 @@ module QtQuick.Templates
 		prop contentItem QtQuick.Item named pointer
 		prop contentData QtQml.var named list
 		prop contentChildren QtQml.var named list
-		prop parent QtQml.QtObject named pointer reset
+		prop parent QtQuick.Item named pointer reset
 		prop visible QtQml.bool named
 		prop opened QtQml.bool named readonly
 		prop modal QtQml.bool named
@@ -9664,7 +9664,7 @@ module QtQuick.Templates
 		signal textRoleChanged
 	type QtQuick.Templates.OverlayAttached OverlayAttached
 		is uncreatable
-		prop overlay QtQml.QtObject named pointer readonly
+		prop overlay QtQuick.Item named pointer readonly
 		prop modal QtQml.Component named pointer
 		prop modeless QtQml.Component named pointer
 		signal overlayChanged

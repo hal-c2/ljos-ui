@@ -268,8 +268,9 @@ pub struct Popup {
     #[qml(notify, list)]
     pub content_children: QmlList,
     /// The item the popup is placed from: the one that declares it until
-    /// another is given.
-    #[qml(notify, reset = ljos_engine::Reset::FollowFromCreation(natural_parent))]
+    /// another is given. Always an item, which the type table says so a
+    /// checker reads `parent.width` as an item's.
+    #[qml(notify, holds = "Item", reset = ljos_engine::Reset::FollowFromCreation(natural_parent))]
     pub parent: Option<ObjectId>,
     #[qml(notify)]
     pub visible: bool,

@@ -948,7 +948,7 @@ mod tests {
                 Kind::Color => "color",
                 Kind::Int { .. } => "int",
                 Kind::Real { .. } => "real",
-                Kind::Curve => "var",
+                Kind::Curve => "list<real>",
             };
             assert_eq!(ty, want, "{}.{}", spec.singleton, spec.name);
         }
