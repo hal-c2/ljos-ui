@@ -1673,6 +1673,9 @@ impl Backend for AndroidBackend {
     /// UI Automator reads it: the application's nodes, with their Android
     /// classes as roles.
     fn a11y_tree(&mut self) -> Result<super::A11yNode> {
+        // What a step before changed is in the tree the system reads once
+        // the pass after it has run.
+        self.settle()?;
         let phone = self.phone()?.clone();
         // The first service to read asks the application for its tree,
         // which it gives at its next pass: until then the system has the

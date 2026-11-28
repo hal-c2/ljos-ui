@@ -17,7 +17,7 @@
 Feature: A screen reader on a phone reads the application
   TalkBack and the system's other accessibility services see the
   application's controls by their roles and names, with their states and
-  their text, and nothing of what is hidden.
+  their text, and nothing of what is hidden until it is shown.
 
   Background:
     Given the QML:
@@ -30,7 +30,7 @@ Feature: A screen reader on a phone reads the application
           Button { text: "Send" }
           CheckBox { text: "Subscribe"; checked: true }
           TextField { Accessible.name: "Message"; text: "hello" }
-          Button { text: "Hidden"; visible: false }
+          Button { objectName: "later"; text: "Later"; visible: false }
         }
       }
       """
@@ -45,5 +45,7 @@ Feature: A screen reader on a phone reads the application
   Scenario: A field's text is read with its name
     Then the "textinput" named "Message" has the value "hello"
 
-  Scenario: What is hidden is not read
-    Then the accessibility tree has no "button" named "Hidden"
+  Scenario: What is hidden is not read until it is shown
+    Then the accessibility tree has no "button" named "Later"
+    When the property "visible" of "later" is set to true
+    Then the accessibility tree has a "button" named "Later"
