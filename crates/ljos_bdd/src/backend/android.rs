@@ -136,6 +136,43 @@ impl Shown {
     }
 }
 
+/// The window with the input focus, from `dumpsys window`'s
+/// `mCurrentFocus=Window{… u0 <component>}` line: what a tap reaches.
+fn focused_window(dump: &str) -> Option<&str> {
+    dump.lines()
+        .find_map(|l| l.trim().strip_prefix("mCurrentFocus="))
+        .map(str::trim)
+        .filter(|w| *w != "null")
+}
+
+/// Whether `window` is the system's question of a permission.
+fn is_question(window: &str) -> bool {
+    window.contains("/com.android.permissioncontroller.permission.ui.GrantPermissionsActivity")
+}
+
+/// Whether the activity in front, by `dumpsys activity activities`, is
+/// `package`'s: back from a question, it has been told the answer, which
+/// the system hands it before it resumes.
+fn package_in_front(activities: &str, package: &str) -> bool {
+    activities
+        .lines()
+        .find(|l| l.contains("topResumedActivity") || l.contains("ResumedActivity:"))
+        .is_some_and(|l| l.contains(&format!(" {package}/")))
+}
+
+/// What the input dispatcher said it did not deliver, among `logcat`'s
+/// lines: a tap it sent nowhere names the window that swallowed it.
+fn dropped_touches(logcat: &str) -> Vec<&str> {
+    logcat
+        .lines()
+        .filter(|l| l.contains("Not sending touch"))
+        .filter_map(|l| {
+            l.split_once("InputDispatcher: ")
+                .map(|(_, said)| said.trim())
+        })
+        .collect()
+}
+
 /// The record of the activity in front: what tells one started activity
 /// from another of the same class.
 fn front_record(activities: &str) -> Option<&str> {
@@ -1635,29 +1672,39 @@ impl Platform for AndroidBackend {
     fn answer_permission(&mut self, name: &str, granted: bool) -> Result<()> {
         let phone = self.phone()?.clone();
         let how = if granted { "grants" } else { "denies" };
-        let shown = |phone: &Phone| -> Result<(Vec<ScreenNode>, String)> {
+        let shown = |phone: &Phone| -> Result<(Vec<ScreenNode>, String, String)> {
             let nodes = phone.screen()?;
-            Ok((nodes, phone.shell("dumpsys activity activities")?))
+            Ok((
+                nodes,
+                phone.shell("dumpsys activity activities")?,
+                phone.shell("dumpsys window | grep mCurrentFocus")?,
+            ))
         };
         // Where to tap and what was asked, from the one screen: read again
-        // while it moves, as the answer's is after it.
+        // while it moves, as the answer's is after it. Only once the
+        // question has the input focus: before, a tap goes to the window
+        // under it, which takes none (the input dispatcher says "Not
+        // sending touch gesture to … ActivityRecordInputSink").
         let found = seen_until(
             Instant::now() + PICKER,
             ASKING,
             || shown(&phone),
-            |(nodes, activities): &(Vec<ScreenNode>, String)| {
-                (permission_asked(nodes) == Some(name))
-                    .then(|| permission_button(nodes, granted))
-                    .flatten()
-                    .map(|at| (at, Shown::of(nodes, activities)))
+            |(nodes, activities, focus): &(Vec<ScreenNode>, String, String)| {
+                (permission_asked(nodes) == Some(name)
+                    && focused_window(focus).is_some_and(is_question))
+                .then(|| permission_button(nodes, granted))
+                .flatten()
+                .map(|at| (at, Shown::of(nodes, activities)))
             },
         )?;
         let Some((at, asked)) = found else {
             return Err(BackendError::Failed(format!(
-                "the phone showed no question of the {name:?} permission with a button that {how} it within {} s",
+                "the phone showed no question of the {name:?} permission with a button that {how} it, \
+                 and the input focus, within {} s",
                 PICKER.as_secs()
             )));
         };
+        let tapped_at = phone.shell("date +%s.%N")?.trim().to_owned();
         phone.tap(at)?;
         // The answer is taken once its question is gone. The application
         // need not be in front then: a request it queued behind this one
@@ -1667,13 +1714,48 @@ impl Platform for AndroidBackend {
             Instant::now() + PICKER,
             ASKING,
             || shown(&phone),
-            |(nodes, activities): &(Vec<ScreenNode>, String)| {
+            |(nodes, activities, _): &(Vec<ScreenNode>, String, String)| {
                 Shown::of(nodes, activities).answers(&asked).then_some(())
             },
         )?;
         if answered.is_none() {
+            let focus = phone
+                .shell("dumpsys window | grep mCurrentFocus")
+                .map(|f| focused_window(&f).unwrap_or("nothing").to_owned())
+                .unwrap_or_else(|e| format!("unknown ({e})"));
+            let dropped = match since_query(&tapped_at) {
+                Some(query) => phone
+                    .shell(&format!("{query} -b system -s InputDispatcher:W"))
+                    .map(|log| dropped_touches(&log).join("; "))
+                    .unwrap_or_else(|e| format!("unknown ({e})")),
+                None => format!("unknown (the phone's clock read {tapped_at:?})"),
+            };
             return Err(BackendError::Failed(format!(
-                "the question of the {name:?} permission was still asked {} s after it was answered",
+                "the question of the {name:?} permission was still asked {} s after it was \
+                 answered with a tap at {at:?}; the input focus is on {focus}, and the touches \
+                 the system did not deliver since the tap: [{dropped}]",
+                PICKER.as_secs()
+            )));
+        }
+        // The system tells the application the answer before it resumes it,
+        // and the application asks a question it queued only once it has
+        // been told the one before: either says the answer is the
+        // application's. Then it has taken it in once it settles.
+        let told = seen_until(
+            Instant::now() + PICKER,
+            ASKING,
+            || shown(&phone),
+            |(nodes, activities, _): &(Vec<ScreenNode>, String, String)| {
+                (package_in_front(activities, &phone.id)
+                    || (permission_asked(nodes).is_some()
+                        && Shown::of(nodes, activities).answers(&asked)))
+                .then_some(())
+            },
+        )?;
+        if told.is_none() {
+            return Err(BackendError::Failed(format!(
+                "the {name:?} permission's question is gone, but the application was not back in \
+                 front, nor another question asked, {} s later: the answer did not reach it",
                 PICKER.as_secs()
             )));
         }
@@ -1688,6 +1770,18 @@ const FORGET_EVENTS: &str = "logcat -b events -c";
 /// main and crash logs since `since`, the phone's clock in seconds: to the
 /// millisecond, as logcat takes it (`-t`, which implies `-d`). None for
 /// what is not a user or a time, so that nothing else reaches the shell.
+/// `logcat -d` of what was logged since `since`, the phone's clock in
+/// seconds (`date +%s.%N`), to the millisecond; None for what is not a time.
+fn since_query(since: &str) -> Option<String> {
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let (seconds, fraction) = since.split_once('.').unwrap_or((since, ""));
+    if !digits(seconds) || !(fraction.is_empty() || digits(fraction)) {
+        return None;
+    }
+    let millis: String = fraction.chars().chain("000".chars()).take(3).collect();
+    Some(format!("logcat -d -t {seconds}.{millis}"))
+}
+
 fn abort_query(uid: &str, since: &str) -> Option<String> {
     let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
     if !digits(uid) {
@@ -2457,11 +2551,12 @@ fn forwards_port(listed: &str, serial: &str, port: u16) -> bool {
 mod tests {
     use super::{
         AndroidBackend, BackendError, FORGET_EVENTS, Setting, Shown, Watched, abort_query,
-        badge_in, clipboard_call, display_turn, download_path, forwards_port, front_record,
-        is_dont_keep, kept_permissions, locked_to, not_idle, not_put_back, percent_decoded,
-        permission_asked, permission_button, picker_shown, picture_size, port_taken_here, quoted,
-        restored, scenario_dir, screen_nodes, screens_kept, secrets_answer, secrets_call,
-        seen_until, stays_idle, tear_down, trimmed_bytes, url_port,
+        badge_in, clipboard_call, display_turn, download_path, dropped_touches, focused_window,
+        forwards_port, front_record, is_dont_keep, is_question, kept_permissions, locked_to,
+        not_idle, not_put_back, package_in_front, percent_decoded, permission_asked,
+        permission_button, picker_shown, picture_size, port_taken_here, quoted, restored,
+        scenario_dir, screen_nodes, screens_kept, secrets_answer, secrets_call, seen_until,
+        since_query, stays_idle, tear_down, trimmed_bytes, url_port,
     };
     use serde_json::{Value, json};
     use std::time::Instant;
@@ -3307,5 +3402,48 @@ ACTIVITY MANAGER URI PERMISSIONS (dumpsys activity permissions)
         assert!(!forwards_port(listed, "emulator-558", 39001));
         assert_eq!(url_port("http://127.0.0.1:39001/mcp"), Some(39001));
         assert_eq!(url_port("http://127.0.0.1/mcp"), None);
+    }
+
+    // As Android 16's `dumpsys window | grep mCurrentFocus` and logcat tell
+    // them on the CI emulator, where a deny tap was swallowed (run
+    // 46187660576).
+    #[test]
+    fn a_tap_waits_for_the_question_to_have_the_focus() {
+        let question = "  mCurrentFocus=Window{40c654 u0 com.google.android.permissioncontroller/\
+                        com.android.permissioncontroller.permission.ui.GrantPermissionsActivity}";
+        assert!(focused_window(question).is_some_and(is_question));
+        let app = "  mCurrentFocus=Window{4de71ef u0 dev.ljos.app/dev.ljos.LjosActivity}";
+        assert!(!focused_window(app).is_some_and(is_question));
+        assert_eq!(focused_window("  mCurrentFocus=null"), None);
+        assert_eq!(focused_window(""), None);
+    }
+
+    #[test]
+    fn a_swallowed_tap_is_told_by_the_window_that_took_it() {
+        let log = "11-28 21:08:51.445   654   782 W InputDispatcher: Not sending touch gesture \
+                   to 1fe6306 ActivityRecordInputSink com.google.android.permissioncontroller/\
+                   com.android.permissioncontroller.permission.ui.GrantPermissionsActivity because \
+                   it has config NO_INPUT_CHANNEL\n\
+                   11-28 21:08:51.446   654   782 I InputDispatcher: something else";
+        let dropped = dropped_touches(log);
+        assert_eq!(dropped.len(), 1);
+        assert!(dropped[0].contains("ActivityRecordInputSink"));
+        assert!(dropped[0].contains("NO_INPUT_CHANNEL"));
+        assert!(dropped_touches("").is_empty());
+        assert_eq!(
+            since_query("1764364131.445123456").as_deref(),
+            Some("logcat -d -t 1764364131.445")
+        );
+        assert_eq!(since_query("now; reboot"), None);
+    }
+
+    #[test]
+    fn the_answer_is_the_application_s_once_it_is_in_front() {
+        let back = "  topResumedActivity=ActivityRecord{98820531 u0 dev.ljos.app/dev.ljos.LjosActivity t33}";
+        assert!(package_in_front(back, "dev.ljos.app"));
+        assert!(!package_in_front(back, "dev.ljos"));
+        let asking = "  topResumedActivity=ActivityRecord{25250735 u0 com.google.android.permissioncontroller/\
+                      com.android.permissioncontroller.permission.ui.GrantPermissionsActivity t33}";
+        assert!(!package_in_front(asking, "dev.ljos.app"));
     }
 }
