@@ -103,7 +103,9 @@ QtObject {
 
     // What an entrance grows from and an exit shrinks to.
     readonly property real enterScale: 0.95
-    readonly property real pressScale: 0.97
+    // A press gives only where movement is welcome; with reduced motion
+    // the control keeps its size and its fill says it is pressed.
+    readonly property real pressScale: reduced ? 1 : 0.97
 
     // SpringAnimation numbers for what follows a finger, in pixels.
     readonly property real gestureSmallSpring: 7.018
