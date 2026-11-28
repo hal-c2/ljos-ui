@@ -160,6 +160,28 @@ fn a_use_the_name_cannot_be_taken_from_keeps_the_file() {
             name: "Text".into()
         }
     );
+    // A function of the file's objects is a name of its scripts too.
+    let source = "import QtQuick as Q\nQ.Item {\n  function Text() { }\n  property int a: Q.Text.AlignLeft\n}\n";
+    assert_eq!(
+        aliased_cause(source),
+        (
+            Aliased::Local {
+                name: "Text".into()
+            },
+            source.find("Q.Text").unwrap()
+        )
+    );
+    // Without `Q.` the two lines would be one.
+    let source = "import QtQuick as Q\nQ.Item { property int a: Q.\n  Text.AlignLeft }\n";
+    assert_eq!(
+        aliased_cause(source),
+        (
+            Aliased::Read {
+                qualifier: "Q".into()
+            },
+            source.find("Q.\n").unwrap()
+        )
+    );
     assert_eq!(
         aliased_cause("import QtQuick as Q\nimport \"parts\" as Q\nQ.Item { }\n").0,
         Aliased::Shared {
