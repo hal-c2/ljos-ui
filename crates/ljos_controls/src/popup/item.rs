@@ -25,7 +25,7 @@ use ljos_render::kurbo;
 use super::{Popup, popup_of};
 use crate::containers::{Page, Pane};
 use crate::control::{Control, ignore, no_key};
-use crate::util::{flag, set_derived};
+use crate::util::{author_set, bind_default, flag, set_derived};
 
 /// The item of a popup.
 #[derive(Debug, Default, QmlObject)]
@@ -106,12 +106,68 @@ pub(crate) fn set_role(engine: &Engine, popup: ObjectId, role: Role) -> Result<(
 }
 
 fn role_of_item(engine: &Engine, item: ObjectId, role: Role) -> Result<(), EngineError> {
+    // A role the popup's author gave it is the one it has, whatever kind
+    // of popup it is ([`follow_accessible`]).
+    if popup_of(engine, item)
+        .and_then(|p| own_role(engine, p))
+        .is_some()
+    {
+        return Ok(());
+    }
     let att = engine.attached_object(item, &MetaRef::Static(Accessible::static_meta()))?;
     engine.write_derived(
         att,
         AccessibleAttached::ROLE.index,
         Value::Int(role.qt_value()),
     )
+}
+
+/// The `Accessible` object the author wrote on the popup itself, if they
+/// did, and whether it gives a role.
+fn own_role(engine: &Engine, popup: ObjectId) -> Option<ObjectId> {
+    engine
+        .existing_attached_object(popup, &MetaRef::Static(Accessible::static_meta()))
+        .filter(|own| author_set(engine, *own, AccessibleAttached::ROLE.index))
+}
+
+/// Makes what the author wrote on the popup's own `Accessible` (a QML
+/// `Popup` is not an item, so it has no node) what its item says: a name
+/// wins over the one the item gives itself (a dialog's title), the
+/// description is said, and a role replaces the one of the popup's kind.
+/// A popup given `Accessible.NoRole` has no node, and what is in it is
+/// in the node of what holds it; one given `Accessible.Pane` is a pane,
+/// not a dialog. Runs once the popup is complete, when what its author
+/// wrote is there.
+pub(super) fn follow_accessible(
+    engine: &Engine,
+    popup: ObjectId,
+    item: ObjectId,
+) -> Result<(), EngineError> {
+    let attacher = MetaRef::Static(Accessible::static_meta());
+    let att = engine.attached_object(item, &attacher)?;
+    let own = engine.existing_attached_object(popup, &attacher);
+    bind_default(engine, att, AccessibleAttached::NAME.index, move |e| {
+        let name = own.map(|own| e.read(own, AccessibleAttached::NAME.index));
+        match name {
+            Some(name) if !name.to_js_string().is_empty() => name,
+            _ => e.read(item, Page::TITLE.index),
+        }
+    })?;
+    let Some(own) = own else {
+        return Ok(());
+    };
+    bind_default(
+        engine,
+        att,
+        AccessibleAttached::DESCRIPTION.index,
+        move |e| e.read(own, AccessibleAttached::DESCRIPTION.index),
+    )?;
+    if own_role(engine, popup).is_some() {
+        engine.bind(att, AccessibleAttached::ROLE.index, move |e| {
+            e.read(own, AccessibleAttached::ROLE.index)
+        })?;
+    }
+    Ok(())
 }
 
 /// Tells an assistive technology that nothing outside the popup can be
