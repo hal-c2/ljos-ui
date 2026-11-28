@@ -333,8 +333,15 @@ pub fn qt_role_keys() -> Vec<(&'static str, i32)> {
 
 /// The lower-case word for an AccessKit role, as tests and tools name
 /// roles: `button`, `checkbox`, `label`, `progressindicator`.
+///
+/// AccessKit's `Splitter` is ARIA's `separator`, the only role it has for a
+/// line between parts, moved or not; that is the word a screen reader and a
+/// web author know it by, so it is the word here too.
 pub fn role_word(role: Ak) -> String {
-    format!("{role:?}").to_ascii_lowercase()
+    match role {
+        Ak::Splitter => "separator".to_owned(),
+        _ => format!("{role:?}").to_ascii_lowercase(),
+    }
 }
 
 #[cfg(test)]
@@ -751,5 +758,6 @@ mod tests {
         assert_eq!(role_word(Ak::CheckBox), "checkbox");
         assert_eq!(role_word(Ak::Label), "label");
         assert_eq!(role_word(Ak::ProgressIndicator), "progressindicator");
+        assert_eq!(role_word(Ak::Splitter), "separator");
     }
 }

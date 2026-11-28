@@ -31,7 +31,7 @@ Feature: What each role is to an assistive technology
       | TitleBar             | titlebar          |
       | MenuBar              | menubar           |
       | ScrollBar            | scrollbar         |
-      | Grip                 | splitter          |
+      | Grip                 | separator         |
       | Sound                | audio             |
       | AlertMessage         | alert             |
       | Window               | window            |
@@ -46,7 +46,7 @@ Feature: What each role is to an assistive technology
       | Dialog               | dialog            |
       | Border               | genericcontainer  |
       | Grouping             | group             |
-      | Separator            | splitter          |
+      | Separator            | separator         |
       | ToolBar              | toolbar           |
       | StatusBar            | status            |
       | Table                | table             |
@@ -85,7 +85,7 @@ Feature: What each role is to an assistive technology
       | ButtonDropGrid       | button            |
       | PageTabList          | tablist           |
       | Clock                | time              |
-      | Splitter             | splitter          |
+      | Splitter             | separator         |
       | LayeredPane          | genericcontainer  |
       | Terminal             | terminal          |
       | Desktop              | pane              |
