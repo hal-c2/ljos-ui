@@ -22,10 +22,11 @@ use ljos_engine::{
     OverrideId, PropIndex, Provenance, QmlObject, QmlType, RestoreMode, Timer, Url, Value,
     WriteKind, qml_impl,
 };
+use ljos_quick::focus::{FocusReason, force_active_focus};
 use ljos_quick::keys::{KeyItem, Shortcut, key, register_key_item};
 use ljos_quick::{
-    DOUBLE_CLICK_INTERVAL, Item, KeyEvent, PointerEvent, PointerItem, child_items, contains_point,
-    is_item, register_pointer_item,
+    DOUBLE_CLICK_INTERVAL, Item, KeyEvent, Modifiers, PointerEvent, PointerItem, child_items,
+    contains_point, is_item, register_pointer_item,
 };
 use ljos_render::kurbo;
 use ljos_runtime::Time;
@@ -907,6 +908,9 @@ fn key_press(engine: &Engine, obj: ObjectId, ev: &KeyEvent) -> bool {
     if let Some(menu) = menu_of(engine, obj) {
         return crate::menu::key_press(engine, menu, ev);
     }
+    if radio_arrow(engine, obj, ev) {
+        return true;
+    }
     if !takes_key(engine, obj, ev) || !takes_input(engine, obj) {
         return false;
     }
@@ -922,6 +926,102 @@ fn key_press(engine: &Engine, obj: ObjectId, ev: &KeyEvent) -> bool {
     set_pressed(engine, obj, true);
     emit(engine, obj, "pressed");
     true
+}
+
+/// An arrow in a set of radio buttons checks the next one or the one
+/// before, and the keyboard goes with it, wrapping at the ends: the radio
+/// group of the WAI-ARIA Authoring Practices. Down and Right go on, Up and
+/// Left go back; Left and Right swap where the layout is mirrored. A
+/// button that is disabled or hidden is passed over. The move is a choice
+/// as a press of Space is, so it says `toggled` and `clicked`, and the
+/// group says `clicked`. Tab still stops at each button.
+/// Qt 6.11: an arrow does nothing on a RadioButton and goes on to the parent.
+fn radio_arrow(engine: &Engine, obj: ObjectId, ev: &KeyEvent) -> bool {
+    if !is_a::<RadioButton>(engine, obj)
+        || !takes_input(engine, obj)
+        || ev
+            .modifiers
+            .intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::META)
+    {
+        return false;
+    }
+    let mirrored = engine.untrack(|| ljos_quick::is_mirrored(engine, obj));
+    let forward = match ev.key {
+        key::DOWN => true,
+        key::UP => false,
+        key::RIGHT => !mirrored,
+        key::LEFT => mirrored,
+        _ => return false,
+    };
+    let set = radio_set(engine, obj);
+    let Some(at) = set.iter().position(|o| *o == obj) else {
+        return false;
+    };
+    let n = set.len();
+    let to = (1..n)
+        .map(|k| {
+            if forward {
+                (at + k) % n
+            } else {
+                (at + n - k) % n
+            }
+        })
+        .map(|i| set[i])
+        .find(|o| {
+            engine.untrack(|| {
+                flag(engine, *o, Item::ENABLED.index) && flag(engine, *o, Item::VISIBLE.index)
+            })
+        });
+    let Some(to) = to else {
+        return false;
+    };
+    ljos_quick::focus::moving_by_key(engine);
+    force_active_focus(engine, to, FocusReason::Other);
+    if !engine.untrack(|| flag(engine, to, AbstractButton::CHECKED.index)) {
+        check(engine, "checked", set_checked(engine, to, true));
+        emit(engine, to, "toggled");
+    }
+    if !engine.is_alive(to) {
+        return true;
+    }
+    emit(engine, to, "clicked");
+    let group = state_of(engine, to).and_then(|s| s.group.get());
+    if let Some(g) = group.filter(|g| engine.is_alive(*g) && engine.is_alive(to)) {
+        group::button_clicked(engine, g, to);
+    }
+    true
+}
+
+/// The radio buttons `obj` is one of, in order: those of its exclusive
+/// group, else the exclusive ones beside it in no group, as
+/// [`checked_changed`] makes them exclusive.
+fn radio_set(engine: &Engine, obj: ObjectId) -> Vec<ObjectId> {
+    let radio = |o: &ObjectId| is_a::<RadioButton>(engine, *o);
+    let group = state_of(engine, obj).and_then(|s| s.group.get());
+    if let Some(g) = group.filter(|g| engine.is_alive(*g)) {
+        if !group::is_exclusive(engine, g) {
+            return Vec::new();
+        }
+        return group::members(engine, g)
+            .into_iter()
+            .filter(radio)
+            .collect();
+    }
+    if !engine.untrack(|| flag(engine, obj, AbstractButton::AUTO_EXCLUSIVE.index)) {
+        return Vec::new();
+    }
+    let Some(parent) = engine.untrack(|| engine.visual_parent(obj)) else {
+        return Vec::new();
+    };
+    engine
+        .untrack(|| child_items(engine, parent))
+        .into_iter()
+        .filter(radio)
+        .filter(|o| {
+            engine.untrack(|| flag(engine, *o, AbstractButton::AUTO_EXCLUSIVE.index))
+                && state_of(engine, *o).is_none_or(|s| s.group.get().is_none())
+        })
+        .collect()
 }
 
 /// The key up is the click.

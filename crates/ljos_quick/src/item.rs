@@ -164,6 +164,11 @@ pub struct Item {
     /// Why the item last gained active focus (a `Qt.FocusReason`).
     #[qml(skip)]
     pub(crate) focus_reason: i32,
+    /// The item last gained active focus by a key that moves within a
+    /// group (an arrow in a tab bar or a radio group): its reason is
+    /// `Other`, as in Qt, but the keyboard brought it.
+    #[qml(skip)]
+    pub(crate) focus_by_key: bool,
 }
 
 impl Default for Item {
@@ -213,6 +218,7 @@ impl Default for Item {
             follows_implicit: [Weak::new(), Weak::new()],
             focus_parent: None,
             focus_reason: crate::focus::FocusReason::Other as i32,
+            focus_by_key: false,
         }
     }
 }

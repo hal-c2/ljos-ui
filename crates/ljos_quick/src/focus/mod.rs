@@ -26,8 +26,8 @@ mod window;
 pub use scope::{FocusScope, is_focus_scope, register_focus_scope};
 pub use tab::{next_item_in_focus_chain, tab_order_builds};
 pub use tree::{
-    active_focus_item, focus_reason, force_active_focus, is_window_active, scope_focus_item,
-    tree_focus_item, watch_active_focus_item, window_roots,
+    active_focus_item, focus_by_key, focus_reason, force_active_focus, is_window_active,
+    moving_by_key, scope_focus_item, tree_focus_item, watch_active_focus_item, window_roots,
 };
 pub use window::{Window, WindowAttached};
 
