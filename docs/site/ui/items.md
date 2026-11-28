@@ -94,6 +94,8 @@ You can set `radius` to a value larger than the box, or round individual corners
 
 `antialiasing` is `false` for a plain `Item` and for a `Rectangle` with `radius: 0`, and `true` for a `Rectangle` with a radius or corner radius (as well as for `Text`). Once you assign a value to `antialiasing`, your value stays even if the radius changes. `smooth` is `true` on every item by default and can be set to `false` on a `Rectangle`.
 
+To draw the border in dashes, list their lengths in `border.dash`: dash, gap, dash, gap, each in border widths, as a `ShapePath`'s `dashPattern` counts them. `border.dash: [3, 2]` on a 1 pixel border draws 3 pixels on and 2 off, and `[1, 1]` draws a dotted line. The dashes follow the rounded corners, and they are stretched or shrunk a little so that a whole number of them goes around the box. `border.dashOffset` moves them along it, also in border widths. The fill shows between the dashes. The default, an empty list, draws a solid border. Qt's `Rectangle` has no dashed border; this is Ljós's own.
+
 ## Transforms, coordinate mapping, Flipable and layers
 
 Every item has `rotation`, `scale`, `transformOrigin` (`Item.TopLeft`, `Top`, `TopRight`, `Left`, `Center`, `Right`, `BottomLeft`, `Bottom`, `BottomRight`) and a `transform` list. Entries in `transform` are applied in order after the item's own `rotation` and `scale`. The available transform types are:

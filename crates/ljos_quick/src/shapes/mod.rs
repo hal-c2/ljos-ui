@@ -27,6 +27,7 @@ pub use path::{
 pub(crate) use shape::takes_pointer;
 pub use shape::{Shape, ShapePaint};
 pub use shape_path::ShapePath;
+pub(crate) use shape_path::dashes;
 
 use ljos_engine::Engine;
 

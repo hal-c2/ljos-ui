@@ -37,6 +37,10 @@ extern "C" {
     fn set_line_cap(this: &Ctx, value: &str);
     #[wasm_bindgen(structural, method, setter = miterLimit)]
     fn set_miter_limit(this: &Ctx, value: f64);
+    #[wasm_bindgen(structural, method, js_name = setLineDash)]
+    fn set_line_dash(this: &Ctx, segments: &JsValue);
+    #[wasm_bindgen(structural, method, setter = lineDashOffset)]
+    fn set_line_dash_offset(this: &Ctx, value: f64);
     #[wasm_bindgen(structural, method, setter = globalAlpha)]
     fn set_alpha(this: &Ctx, value: f64);
     #[wasm_bindgen(structural, method, setter = imageSmoothingEnabled)]
@@ -430,10 +434,20 @@ pub(super) fn replay(ctx: &Ctx, ops: &[DrawOp]) {
                             Cap::Round => "round",
                             Cap::Square => "square",
                         });
-                        if !s.dash_pattern.is_empty() {
-                            unsupported("dashed stroke");
+                        let dashed = !s.dash_pattern.is_empty();
+                        if dashed {
+                            let segments: Array =
+                                s.dash_pattern.iter().map(|d| JsValue::from(*d)).collect();
+                            ctx.set_line_dash(&segments);
+                            ctx.set_line_dash_offset(s.dash_offset);
                         }
                         ctx.stroke();
+                        // The dashes are the context's until they are taken
+                        // back, and no other stroke has any.
+                        if dashed {
+                            ctx.set_line_dash(&Array::new());
+                            ctx.set_line_dash_offset(0.0);
+                        }
                     }
                 }
             }
