@@ -6,9 +6,9 @@ use ljos_engine::{
 };
 use std::sync::Arc;
 
-use ljos_render::kurbo::{self, BezPath, Cap, Join, ParamCurveArclen, Stroke};
+use ljos_render::kurbo::{self, BezPath};
 use ljos_render::{
-    Border as RenderBorder, Brush, DisplayListBuilder, DrawOp, Paint, Rgba, ShapeStyle,
+    Border as RenderBorder, Brush, DisplayListBuilder, DrawOp, FillRule, Paint, Rgba, ShapeStyle,
 };
 
 use crate::gradient::{GradientPaint, as_gradient};
@@ -347,7 +347,7 @@ impl RectanglePaint {
             Some(g) => g.paint(rect),
             None => Paint::Solid(to_rgba(self.color)),
         };
-        // A dashed border is a stroke over the fill, which shows between
+        // A dashed border is drawn over the fill, which shows between
         // its dashes, as a CSS dashed border shows the background.
         if border.is_some() || !fill.is_invisible() {
             out.push(DrawOp::Rect {
@@ -358,74 +358,188 @@ impl RectanglePaint {
                 aa: self.antialiasing,
             });
         }
-        if let Some((path, stroke)) = dashed {
+        // A pattern of dashes of no length draws nothing.
+        if let Some(path) = dashed.filter(|p| !p.is_empty()) {
             out.shape(
                 path,
-                ShapeStyle::Stroke(stroke),
+                ShapeStyle::Fill(FillRule::NonZero),
                 Brush::Solid(to_rgba(self.border_color)),
             );
         }
     }
 }
 
-/// The line through the middle of a border `width` wide inside `rect`, and
-/// the dashed stroke that draws it, or `None` when the border leaves no
-/// line to dash (it fills the rectangle).
+/// The dashes of a border `width` wide inside `rect`, as one outline to
+/// fill (empty when every dash has no length), or `None` when the border leaves no line to dash (it fills the
+/// rectangle).
 ///
-/// The line starts where the top edge leaves the top-left corner and goes
-/// clockwise. Its pattern is stretched or shrunk, by at most half a period
-/// over the whole line, so that a whole number of periods goes around it
-/// and the last gap meets the first dash.
+/// The dashes are laid along the line through the middle of the border,
+/// from where the top edge leaves the top-left corner, clockwise. The
+/// pattern is stretched or shrunk, by at most half a period over the whole
+/// line, so that a whole number of periods goes around it and the last gap
+/// meets the first dash. Each dash is the part of the border across from
+/// it: a quadrilateral along an edge, a ring sector around a rounded
+/// corner. A corner whose radius is less than half the border width has
+/// no length on the line; a dash going through it fills it, and its outer
+/// edge keeps the radius, as a solid border's does. A stroke cannot: its
+/// outer corner is at least half its width round, or square.
 fn dashed_border(
     rect: kurbo::Rect,
     radii: [f32; 4],
     width: f64,
     lengths: &[f64],
     offset: f64,
-) -> Option<(Arc<BezPath>, Arc<Stroke>)> {
+) -> Option<Arc<BezPath>> {
     let half = width / 2.0;
     let line = rect.inflate(-half, -half);
     if line.width() <= 0.0 || line.height() <= 0.0 {
         return None;
     }
-    let limit = line.width().min(line.height()) / 2.0;
-    let [tl, tr, br, bl] = radii.map(|r| (f64::from(r) - half).clamp(0.0, limit));
-    let mut path = BezPath::new();
-    path.move_to((line.x0 + tl, line.y0));
-    path.line_to((line.x1 - tr, line.y0));
-    corner(&mut path, (line.x1 - tr, line.y0 + tr), tr, -90.0);
-    path.line_to((line.x1, line.y1 - br));
-    corner(&mut path, (line.x1 - br, line.y1 - br), br, 0.0);
-    path.line_to((line.x0 + bl, line.y1));
-    corner(&mut path, (line.x0 + bl, line.y1 - bl), bl, 90.0);
-    path.line_to((line.x0, line.y0 + tl));
-    corner(&mut path, (line.x0 + tl, line.y0 + tl), tl, 180.0);
-    path.close_path();
-    let around: f64 = path.segments().map(|s| s.arclen(1e-3)).sum();
+    // `radii` are the outer ones, at most half the shorter side of `rect`,
+    // so the line's are at most half its shorter side.
+    let [tl, tr, br, bl] = radii.map(|r| f64::from(r).max(0.0));
+    let on = |r: f64| (r - half).max(0.0);
+    use Piece::{Corner, Edge};
+    let pieces = [
+        Edge((line.x0 + on(tl), line.y0), (line.x1 - on(tr), line.y0)),
+        Corner((line.x1 - on(tr), line.y0 + on(tr)), tr, -90.0),
+        Edge((line.x1, line.y0 + on(tr)), (line.x1, line.y1 - on(br))),
+        Corner((line.x1 - on(br), line.y1 - on(br)), br, 0.0),
+        Edge((line.x1 - on(br), line.y1), (line.x0 + on(bl), line.y1)),
+        Corner((line.x0 + on(bl), line.y1 - on(bl)), bl, 90.0),
+        Edge((line.x0, line.y1 - on(bl)), (line.x0, line.y0 + on(tl))),
+        Corner((line.x0 + on(tl), line.y0 + on(tl)), tl, 180.0),
+    ];
+    let length = |p: &Piece| match *p {
+        Edge(a, b) => kurbo::Point::from(a).distance(b.into()),
+        Corner(_, r, _) => on(r) * std::f64::consts::FRAC_PI_2,
+    };
+    let around: f64 = pieces.iter().map(length).sum();
     let period: f64 = lengths.iter().sum();
     let times = (around / period).round().max(1.0);
     let stretch = around / (times * period);
-    let stroke = Stroke::new(width)
-        .with_join(Join::Miter)
-        .with_caps(Cap::Butt)
-        .with_dashes(offset * stretch, lengths.iter().map(|d| d * stretch));
-    Some((Arc::new(path), Arc::new(stroke)))
+    // The dashes along the line, as where each starts and ends; the first
+    // may start up to a period before 0 and the last end after `around`,
+    // which is at least a period long.
+    let mut dashes = Vec::new();
+    let mut at = -(offset * stretch).rem_euclid(period * stretch);
+    'out: loop {
+        for pair in lengths.chunks(2) {
+            let (dash, gap) = (pair[0] * stretch, pair.get(1).map_or(0.0, |g| g * stretch));
+            if at >= around {
+                break 'out;
+            }
+            if dash > 0.0 {
+                dashes.push((at, at + dash));
+            }
+            at += dash + gap;
+        }
+    }
+    // Whether a dash goes on past `s`, a point of no length.
+    let through = |s: f64| {
+        [s - around, s, s + around]
+            .iter()
+            .any(|&s| dashes.iter().any(|&(a, b)| a < s && s < b))
+    };
+    let mut path = BezPath::new();
+    let mut from = 0.0;
+    for piece in &pieces {
+        let to = from + length(piece);
+        match *piece {
+            Edge(a, b) if to > from => {
+                let (a, b) = (kurbo::Point::from(a), kurbo::Point::from(b));
+                let d = (b - a) / (to - from);
+                // Outward: the line goes clockwise, so the outside is on
+                // its left.
+                let out = kurbo::Vec2::new(d.y, -d.x) * half;
+                for (s0, s1) in clip(&dashes, around, from, to) {
+                    let p0 = a + d * (s0 - from);
+                    let p1 = a + d * (s1 - from);
+                    path.move_to(p0 + out);
+                    path.line_to(p1 + out);
+                    path.line_to(p1 - out);
+                    path.line_to(p0 - out);
+                    path.close_path();
+                }
+            }
+            Corner(c, r, start) if to > from => {
+                let c = kurbo::Point::from(c);
+                let mid = on(r);
+                for (s0, s1) in clip(&dashes, around, from, to) {
+                    let a0 = start.to_radians() + (s0 - from) / mid;
+                    let a1 = start.to_radians() + (s1 - from) / mid;
+                    arc(&mut path, c, mid + half, a0, a1 - a0, true);
+                    let inner = mid - half;
+                    if inner > 0.0 {
+                        arc(&mut path, c, inner, a1, a0 - a1, false);
+                    } else {
+                        path.line_to(c);
+                    }
+                    path.close_path();
+                }
+            }
+            Corner(c, r, start) if through(from) => {
+                // The square the two edges' dashes leave out, its outer
+                // corner rounded by `r`, which is at most `half`.
+                let c = kurbo::Point::from(c);
+                let start = start.to_radians();
+                let u0 = kurbo::Vec2::from_angle(start);
+                let u1 = kurbo::Vec2::from_angle(start + std::f64::consts::FRAC_PI_2);
+                path.move_to(c + u0 * half);
+                path.line_to(c + u0 * half + u1 * (half - r));
+                let q = c + (u0 + u1) * (half - r);
+                arc(&mut path, q, r, start, std::f64::consts::FRAC_PI_2, false);
+                path.line_to(c + u1 * half);
+                path.line_to(c);
+                path.close_path();
+            }
+            _ => {}
+        }
+        from = to;
+    }
+    Some(Arc::new(path))
 }
 
-/// A quarter circle clockwise around `center` from `start` degrees (0 is
-/// to the right, 90 down), or nothing for a square corner.
-fn corner(path: &mut BezPath, center: (f64, f64), radius: f64, start: f64) {
-    if radius <= 0.0 {
-        return;
+/// A part of the line through the middle of a border: an edge from one
+/// point to another, or the corner around a centre whose outer radius is
+/// given, a quarter turn clockwise from the angle given in degrees (0 is
+/// to the right, 90 down).
+enum Piece {
+    Edge((f64, f64), (f64, f64)),
+    Corner((f64, f64), f64, f64),
+}
+
+/// The parts of `dashes` between `from` and `to` on a line `around` long
+/// that starts again where it ends.
+fn clip(
+    dashes: &[(f64, f64)],
+    around: f64,
+    from: f64,
+    to: f64,
+) -> impl Iterator<Item = (f64, f64)> + '_ {
+    // A dash over either end goes on at the other.
+    [-around, 0.0, around].into_iter().flat_map(move |shift| {
+        dashes
+            .iter()
+            .map(move |&(a, b)| ((a + shift).max(from), (b + shift).min(to)))
+            .filter(|(a, b)| b > a)
+    })
+}
+
+/// An arc of radius `r` around `c` from angle `start`, turning `sweep`
+/// (radians, clockwise when positive); begun with a move when `first`,
+/// else joined to where the path is.
+fn arc(path: &mut BezPath, c: kurbo::Point, r: f64, start: f64, sweep: f64, first: bool) {
+    let p = c + kurbo::Vec2::from_angle(start) * r;
+    if first {
+        path.move_to(p);
+    } else {
+        path.line_to(p);
     }
-    let arc = kurbo::Arc::new(
-        center,
-        (radius, radius),
-        start.to_radians(),
-        std::f64::consts::FRAC_PI_2,
-        0.0,
-    );
-    arc.to_cubic_beziers(0.01, |p1, p2, p| path.curve_to(p1, p2, p));
+    if r > 0.0 {
+        kurbo::Arc::new(c, (r, r), start, sweep, 0.0)
+            .to_cubic_beziers(0.01, |p1, p2, p| path.curve_to(p1, p2, p));
+    }
 }
 
 /// Engine colour (16-bit straight channels) to render colour. An invalid
