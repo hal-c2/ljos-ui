@@ -1766,10 +1766,6 @@ impl Platform for AndroidBackend {
 /// What clears the system's events log as a scenario loads.
 const FORGET_EVENTS: &str = "logcat -b events -c";
 
-/// The logcat that reads what the application's user (`uid`) logged in the
-/// main and crash logs since `since`, the phone's clock in seconds: to the
-/// millisecond, as logcat takes it (`-t`, which implies `-d`). None for
-/// what is not a user or a time, so that nothing else reaches the shell.
 /// `logcat -d` of what was logged since `since`, the phone's clock in
 /// seconds (`date +%s.%N`), to the millisecond; None for what is not a time.
 fn since_query(since: &str) -> Option<String> {
@@ -1782,6 +1778,10 @@ fn since_query(since: &str) -> Option<String> {
     Some(format!("logcat -d -t {seconds}.{millis}"))
 }
 
+/// The logcat that reads what the application's user (`uid`) logged in the
+/// main and crash logs since `since`, the phone's clock in seconds: to the
+/// millisecond, as logcat takes it (`-t`, which implies `-d`). None for
+/// what is not a user or a time, so that nothing else reaches the shell.
 fn abort_query(uid: &str, since: &str) -> Option<String> {
     let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
     if !digits(uid) {
