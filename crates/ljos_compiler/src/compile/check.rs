@@ -1261,7 +1261,11 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     /// A member written on the object `owner`, by its path.
     fn binding(&mut self, owner: usize, path: &[&'a str], value: &QmlBindingValue<'a>) {
         let last = path[path.len() - 1];
-        if let Some(signal) = handled(last) {
+        let target = self.member_of_path(owner, path);
+        // A property named `onIcon` is set by `onIcon:`, as in Qt.
+        if target.is_none()
+            && let Some(signal) = handled(last)
+        {
             let sig = self.handler_signal(owner, &path[..path.len() - 1], &signal);
             self.handler(sig, value);
             return;
@@ -1269,7 +1273,6 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         if path == ["args"] && self.task_args(owner, value) {
             return;
         }
-        let target = self.member_of_path(owner, path);
         let target = target
             .filter(|own| own.ty != Ty::ERROR)
             .map(|own| (own.ty, self.qml_word(&own)));

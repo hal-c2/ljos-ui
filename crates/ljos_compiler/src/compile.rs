@@ -755,6 +755,10 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
         }
         if let [name] = path
             && let Some(signal) = handled(name)
+            && !matches!(
+                self.tree.lookup(self.types, owner, name),
+                Lookup::Found(Member::Property(_))
+            )
         {
             let changed = signal.strip_suffix("Changed").is_some_and(|property| {
                 matches!(
@@ -1267,7 +1271,10 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
     ) {
         let at = self.place[owner];
         let name_span = self.span(name_span);
-        let signal = handled(&name).filter(|_| may_handle);
+        // `onIcon:` sets a property named `onIcon` where the object has
+        // one, as in Qt; it handles a signal only where it does not.
+        let signal = handled(&name)
+            .filter(|_| may_handle && self.member_type(owner, &slot, &name).is_none());
         let target = self.describe(owner, &slot, &name);
         match value {
             QmlBindingValue::Expression(_) | QmlBindingValue::Statement(_) if signal.is_some() => {
