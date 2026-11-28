@@ -9,7 +9,7 @@
 //!
 //! | Step | What runs |
 //! |---|---|
-//! | the library | `cargo ndk -t <abi> -P 26 -o <project>/app/src/main/jniLibs build -p <package>`, each ABI |
+//! | the library | `cargo ndk -t <abi> -P 26 build --lib -p <package>`, each ABI, then its `lib<name>.so` alone copied into `<project>/app/src/main/jniLibs/<abi>/` |
 //! | the project | the template, filled, in `<target>/android/<package>/` |
 //! | the package | `gradle -p <project> assembleDebug` (or `assembleRelease`), on `JAVA_HOME`'s JDK |
 //! | `run` | `adb install -r <apk>`, then `adb shell am start -n <id>/dev.ljos.LjosActivity` |
@@ -32,6 +32,15 @@ const MIN_SDK: u32 = 26;
 
 /// The ABIs Ljós builds, as Android names them.
 const ABIS: [&str; 2] = ["arm64-v8a", "x86_64"];
+
+/// The Rust target an ABI's library is built for, under which cargo puts it.
+fn rust_target(abi: &str) -> Option<&'static str> {
+    match abi {
+        "arm64-v8a" => Some("aarch64-linux-android"),
+        "x86_64" => Some("x86_64-linux-android"),
+        _ => None,
+    }
+}
 
 /// The activity the template's manifest declares.
 const ACTIVITY: &str = "dev.ljos.LjosActivity";
@@ -869,8 +878,11 @@ impl Build {
         keep_only_abis(&jni, &abis)?;
         for abi in &abis {
             let mut c = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
-            c.args(["ndk", "-t", abi, "-P", &MIN_SDK.to_string(), "-o"])
-                .arg(&jni)
+            // Without `-o`: cargo-ndk would copy every cdylib of the build,
+            // a dependency's too, and stops at one that is not a `.so`,
+            // which a build dependency's is on a macOS computer
+            // (`oxc_sourcemap`'s, under the QML compiler of a `build.rs`).
+            c.args(["ndk", "-t", abi, "-P", &MIN_SDK.to_string()])
                 // Only the library the package is made of: a binary of the
                 // package for the desktop need not build for a phone.
                 .args(["build", "--lib", "-p", &package.name])
@@ -885,6 +897,8 @@ impl Build {
                 &mut c,
                 "cargo ndk (cargo install cargo-ndk, and the NDK r27 or newer)",
             )?;
+            let profile = if self.release { "release" } else { "debug" };
+            copy_library(&package, abi, profile, &jni)?;
         }
         if let Some(sdk) = android_sdk() {
             std::fs::write(
@@ -947,8 +961,31 @@ fn keep_only_abis(jni: &Path, abis: &[&str]) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Copies the package's own library, as cargo built it for `abi` with
+/// `profile`, into `jni/<abi>/`, and nothing else of the build.
+fn copy_library(package: &Package, abi: &str, profile: &str, jni: &Path) -> anyhow::Result<()> {
+    let target = rust_target(abi).with_context(|| format!("no Android ABI {abi}"))?;
+    let file = format!("lib{}.so", package.lib);
+    let built = package.target_dir.join(target).join(profile).join(&file);
+    let dir = jni.join(abi);
+    std::fs::create_dir_all(&dir).with_context(|| format!("making {}", dir.display()))?;
+    let to = dir.join(&file);
+    // Unchanged, it keeps its time, so Gradle has nothing to redo.
+    let same = |a: &Path, b: &Path| -> bool {
+        let (Ok(a), Ok(b)) = (std::fs::metadata(a), std::fs::metadata(b)) else {
+            return false;
+        };
+        a.len() == b.len() && a.modified().ok() <= b.modified().ok()
+    };
+    if !same(&built, &to) {
+        std::fs::copy(&built, &to)
+            .with_context(|| format!("copying {} to {}", built.display(), to.display()))?;
+    }
+    Ok(())
+}
+
 /// Writes the filled template into `project`, leaving what Gradle and
-/// cargo-ndk put there before.
+/// the library builds put there before.
 fn write_project(project: &Path, fill: &Fill) -> anyhow::Result<()> {
     for (path, text) in TEMPLATE {
         let to = project.join(path);
@@ -1028,6 +1065,43 @@ mod tests {
             lib_name: String::from("ljos_example_android_hello"),
             permissions: vec![String::from("android.permission.CAMERA")],
         }
+    }
+
+    #[test]
+    fn only_the_package_library_is_packed() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("target/aarch64-linux-android/debug");
+        std::fs::create_dir_all(out.join("deps")).unwrap();
+        std::fs::write(out.join("libapp.so"), b"app").unwrap();
+        // A dependency's cdylib, which cargo-ndk's `-o` copied too.
+        std::fs::write(out.join("deps/libdep-1234.so"), b"dep").unwrap();
+        let package = Package {
+            name: String::from("app"),
+            lib: String::from("app"),
+            target_dir: dir.path().join("target"),
+            permissions: Vec::new(),
+        };
+        let jni = dir.path().join("jniLibs");
+        copy_library(&package, "arm64-v8a", "debug", &jni).unwrap();
+        let packed: Vec<_> = std::fs::read_dir(jni.join("arm64-v8a"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(packed, ["libapp.so"]);
+        assert_eq!(
+            std::fs::read(jni.join("arm64-v8a/libapp.so")).unwrap(),
+            b"app"
+        );
+        // Built again, the new library replaces the old.
+        std::fs::write(out.join("libapp.so"), b"app, again").unwrap();
+        copy_library(&package, "arm64-v8a", "debug", &jni).unwrap();
+        assert_eq!(
+            std::fs::read(jni.join("arm64-v8a/libapp.so")).unwrap(),
+            b"app, again"
+        );
+        // Not built: said so, by the file looked for.
+        let missing = copy_library(&package, "x86_64", "debug", &jni).unwrap_err();
+        assert!(format!("{missing:#}").contains("x86_64-linux-android/debug/libapp.so"));
     }
 
     #[test]
