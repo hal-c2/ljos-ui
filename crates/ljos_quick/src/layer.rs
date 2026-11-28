@@ -48,6 +48,12 @@ pub type LayerTake = fn(&Engine, ObjectId, kurbo::Point, &PointerEvent) -> Optio
 /// would have it; it is what the layer can give the keyboard back to.
 pub type LayerFocus = fn(&Engine, ObjectId, ObjectId);
 
+/// The layer and the parts of its window F6 moves the keyboard between:
+/// the window's content first, then the layer's shown direct children in
+/// the order they are stacked. The layer's maker takes out of the list
+/// what the keyboard may not go to (all that is beneath something modal).
+pub type LayerRegions = fn(&Engine, ObjectId, &mut Vec<ObjectId>);
+
 /// A direct child of a layer and the layer: what the child inherits from
 /// in place of the layer, as the window's content would pass it on. A
 /// layer lies above the tree of its window, but whatever made it may say
@@ -64,6 +70,7 @@ struct Layers {
     take: Cell<Option<LayerTake>>,
     focus: Cell<Option<LayerFocus>>,
     inherit: Cell<Option<LayerInherit>>,
+    regions: Cell<Option<LayerRegions>>,
     /// Bumped when a layer comes or goes, for bindings that found none.
     epoch: Cell<Option<NodeId>>,
 }
@@ -105,6 +112,42 @@ pub fn set_layer(engine: &Engine, top: ObjectId, layer: ObjectId) {
         crate::item::bump_node(engine, n);
     }
     engine.request_wake();
+}
+
+/// Says who takes out of a window's parts what F6 may not go to
+/// ([`LayerRegions`]).
+pub fn set_layer_regions(engine: &Engine, regions: LayerRegions) {
+    engine.extension::<Layers>().regions.set(Some(regions));
+}
+
+/// The parts of the window whose tree hangs from `top` that F6 moves the
+/// keyboard between ([`LayerRegions`]); just `top` when it has no layer.
+/// Untracked: asked as a key is pressed.
+pub(crate) fn regions(engine: &Engine, top: ObjectId) -> Vec<ObjectId> {
+    engine.untrack(|| {
+        let mut out = vec![top];
+        let Some(layer) = layer_of(engine, top) else {
+            return out;
+        };
+        let mut children: Vec<_> = crate::tree::child_items(engine, layer)
+            .into_iter()
+            .filter(|c| {
+                engine
+                    .read(*c, crate::item::Item::VISIBLE.index)
+                    .to_boolean()
+            })
+            .collect();
+        // Stacked: by `z`, and in the order they were added where it ties.
+        children.sort_by(|a, b| {
+            let z = |o: &ObjectId| engine.read(*o, crate::item::Item::Z.index).to_number();
+            z(a).total_cmp(&z(b))
+        });
+        out.extend(children);
+        if let Some(f) = engine.extension::<Layers>().regions.get() {
+            f(engine, layer, &mut out);
+        }
+        out
+    })
 }
 
 /// Says who answers what an item of a layer inherits ([`LayerInherit`]).

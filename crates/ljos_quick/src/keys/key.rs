@@ -48,6 +48,8 @@ pub const SCROLL_LOCK: i32 = 0x0100_0026;
 pub const F1: i32 = 0x0100_0030;
 /// The edit key on most desktops.
 pub const F2: i32 = 0x0100_0031;
+/// Moves the keyboard between the parts of a window.
+pub const F6: i32 = 0x0100_0035;
 /// With Shift, the context menu key of most desktops.
 pub const F10: i32 = 0x0100_0039;
 pub const F35: i32 = 0x0100_0052;

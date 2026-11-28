@@ -132,6 +132,11 @@ fn step(order: &[ObjectId], at: usize, forward: bool) -> ObjectId {
     }]
 }
 
+/// Whether Tab stops at `item` in the tree under `root`.
+pub(crate) fn is_stop(engine: &Engine, root: ObjectId, item: ObjectId) -> bool {
+    order(engine, root).contains(&item)
+}
+
 /// Where Tab (`forward`) or Shift+Tab goes from `from` in the tree under
 /// `root`. With no `from`, the first or the last item of the order. `None`
 /// when Tab stops nowhere.

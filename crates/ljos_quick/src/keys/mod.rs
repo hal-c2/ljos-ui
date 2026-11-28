@@ -13,6 +13,7 @@ mod event;
 mod filter;
 pub mod key;
 mod modifiers;
+mod regions;
 mod sequence;
 mod shortcut;
 mod standard;
