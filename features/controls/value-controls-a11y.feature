@@ -52,7 +52,7 @@ Feature: Value controls to an assistive technology
       | dial   | slider            | Gain    |
       | bar    | progressindicator | Copying |
       | busy   | meter             | Working |
-      | sep    | splitter          | Gap     |
+      | sep    | separator         | Gap     |
       | pages  | meter             | Pages   |
       | delay  | button            | Launch  |
       | round  | button            | +       |
