@@ -393,12 +393,18 @@ fn ten_listview_delegates() {
     // that list, one pointer: 16 bytes a delegate's text. A row's way back
     // from a resource fault (its backoff, boxed at the first fault) is one
     // pointer a row: 128 bytes here, the row list's room for 16.
+    // A Rectangle's `border.dash` and `border.dashOffset` are 48 bytes a
+    // delegate's rectangle, kept in its border group. A border that is not
+    // dashed reads only whether `border.dash` was given, which its paint
+    // follows so that a pattern given later is drawn: a value and about an
+    // allocation a delegate. The graph's pages then grow at another count,
+    // which keeps 3.7 kB less here.
     assert_eq!(
         b,
         Budget {
             objects: 30,
             graph: Census {
-                values: 40,
+                values: 50,
                 bindings: 60,
                 effects: 30,
                 scopes: 20,
@@ -409,8 +415,8 @@ fn ten_listview_delegates() {
                 names: 0,
                 atoms: 0,
             },
-            allocations: 1209,
-            bytes: 155352,
+            allocations: 1218,
+            bytes: 152136,
         }
     );
 }
@@ -447,14 +453,16 @@ fn ten_wrapped_listview_delegates() {
     // room (MEM3). The scene's list of what moved, reused, one fewer (MIR).
     // A row's way back from a resource fault (its backoff, boxed at the
     // first fault) is one pointer a row: 128 bytes here, the row list's
-    // room for 16.
+    // room for 16. A rectangle's `border.dash` and `border.dashOffset`
+    // are 48 bytes more, and whether `border.dash` was given, which its
+    // paint follows, a value and two allocations a delegate.
     // 23.2 kB kept a delegate.
     assert_eq!(
         b,
         Budget {
             objects: 30,
             graph: Census {
-                values: 20,
+                values: 30,
                 bindings: 50,
                 effects: 20,
                 scopes: 20,
@@ -465,8 +473,8 @@ fn ten_wrapped_listview_delegates() {
                 names: 0,
                 atoms: 0,
             },
-            allocations: 1231,
-            bytes: 207649,
+            allocations: 1251,
+            bytes: 208849,
         }
     );
 }
@@ -609,13 +617,17 @@ fn bytes_a_thousand_instances_keep() {
     // context's file, which an id a Bound inline component reads stops at,
     // is 8 bytes an instance. A delegate row's way back from a resource
     // fault, boxed at the first, is 8 bytes more one-line and wrapped
-    // (20.9 and 23.2 kB before). The rest
+    // (20.9 and 23.2 kB before). A Rectangle's `border.dash` and
+    // `border.dashOffset` are 48 bytes a rectangle, one-line and wrapped,
+    // and the value its paint follows to see `border.dash` given; the
+    // graph's pages fill at another count, 0.2 kB more one-line (20.9 and
+    // 23.2 kB before). The rest
     // is mostly the graph's nodes, the objects and the text's runs.
     assert_eq!(
         kept,
         Kept {
-            one_line: 20914,
-            wrapped: 23221,
+            one_line: 21182,
+            wrapped: 23270,
             plain: 11151,
         }
     );
