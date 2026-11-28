@@ -2314,6 +2314,10 @@ ApplicationWindow {
                             var values = objects.valuesOwed
                             objects.valuesOwed = false
                             objects.pictureOwed = false
+                            // Owed before it was destroyed: asking would
+                            // only show its refusal once more.
+                            if (objects.pickedGone)
+                                return
                             if (values)
                                 objects.inspect(shot)
                             else if (shot)
@@ -2332,8 +2336,12 @@ ApplicationWindow {
                         // no row is drawn from past its end.
                         if (!ok) {
                             pickedGone = String(r).indexOf("stale_ref") >= 0
-                            if (pickedGone)
+                            if (pickedGone) {
+                                askAgain.stop()
+                                valuesOwed = false
+                                pictureOwed = false
                                 watcher.start()
+                            }
                             shownOf = ""
                             propRows = 0
                             props = []
