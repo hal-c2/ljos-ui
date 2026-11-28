@@ -166,3 +166,25 @@ Feature: A dashed Rectangle border
     Then the pixel at 21, 21 of the window is "#000000"
     And the pixel at 80, 40 of the window is "#000000"
     And the pixel at 33, 21 of the window is not "#000000"
+
+  Scenario: A border too wide to leave a line to dash is drawn solid
+    # A 40 pixel border on a box 40 high leaves no line through its middle,
+    # so there is nothing to dash: it fills the box, as a solid one does.
+    Given the QML:
+      """qml
+      import QtQuick
+      Rectangle {
+        width: 200; height: 100
+        color: "#000000"
+        Rectangle {
+          x: 20; y: 20; width: 120; height: 40
+          color: "transparent"
+          border.width: 40; border.color: "#ff0000"
+          border.dash: [2, 2]
+        }
+      }
+      """
+    Then the pixel at 25, 21 of the window is "#ff0000"
+    And the pixel at 33, 21 of the window is "#ff0000"
+    And the pixel at 80, 40 of the window is "#ff0000"
+    And the pixel at 139, 59 of the window is "#ff0000"
