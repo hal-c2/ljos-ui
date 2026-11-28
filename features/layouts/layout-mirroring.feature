@@ -119,6 +119,34 @@ Feature: LayoutMirroring
         | alone | 200 |
         | under | 60  |
 
+    Scenario: An ancestor that starts to mirror later mirrors children that already asked
+      Reading `LayoutMirroring.enabled` gives an item its own object, which
+      says nothing yet; an ancestor that is given mirroring afterwards still
+      reaches what is anchored in the item.
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          objectName: "top"
+          width: 200; height: 100
+          property bool flip: false
+          onFlipChanged: {
+            LayoutMirroring.enabled = flip
+            LayoutMirroring.childrenInherit = true
+          }
+          Item {
+            objectName: "box"; width: 200; height: 50
+            property bool seen: LayoutMirroring.enabled
+            Item { objectName: "e"; width: 40; anchors.left: parent.left }
+          }
+        }
+        """
+      When 100 milliseconds pass
+      Then the property "x" of "e" is 0
+      When the property "flip" of "top" is set to true
+      And 100 milliseconds pass
+      Then the property "x" of "e" is 160
+
     Scenario Outline: Mirroring without childrenInherit stays on the item itself
       Given the QML:
         """qml
