@@ -1192,6 +1192,10 @@ enum Pending {
     /// focused as it is again once no other such read waits
     /// ([`Dev::focused`]); then as the one inside.
     Focused(Box<Pending>),
+    /// What every page of the view is to get so that its questions come
+    /// to the view, named as the log names it: refused, every question
+    /// goes to Chromium unasked, and nothing else would say so.
+    Setup(&'static str),
     Ignore,
 }
 
@@ -3257,6 +3261,7 @@ fn dev_result(shared: &Shared, id: i32, success: bool, result: Json) {
     let mut answered = Vec::new();
     let mut booted = false;
     let mut heard = None;
+    let mut refused = None;
     {
         let mut dev = Shared::lock(&shared.dev);
         let mut pending = dev.pending.remove(&id);
@@ -3305,7 +3310,8 @@ fn dev_result(shared: &Shared, id: i32, success: bool, result: Json) {
             // Asked again when the next page is in.
             Some(Pending::Forgot) => Shared::lock(&shared.boot).forgetting = false,
             Some(Pending::Heard(origin, kind)) => heard = Some((origin, kind)),
-            Some(Pending::Ignore | Pending::Focused(_)) | None => {}
+            Some(Pending::Setup(what)) if !success => refused = Some(setup_refused(what, &result)),
+            Some(Pending::Ignore | Pending::Setup(_) | Pending::Focused(_)) | None => {}
         }
     }
     for (script, success) in answered {
@@ -3318,6 +3324,19 @@ fn dev_result(shared: &Shared, id: i32, success: bool, result: Json) {
     if let Some((origin, kind)) = heard {
         kept(shared, &origin, kind);
     }
+    if let Some(note) = refused {
+        shared.sink.send(Ev::Note(note));
+    }
+}
+
+/// What the engine's log says when Chromium refused `what` (see
+/// [`Pending::Setup`]), with Chromium's own reason.
+fn setup_refused(what: &str, result: &Json) -> String {
+    let why = result["message"].as_str().unwrap_or("no reason given");
+    format!(
+        "WebEngineView: Chromium refused {what} ({why}), and the view is not asked: \
+         Chromium answers every page's question itself"
+    )
 }
 
 /// A main frame began: if it is the view's first page and `adding` of
@@ -3987,12 +4006,12 @@ fn attach(shared: &Arc<Shared>, browser: ::cef::Browser, start: &Start, made: Ma
         out.push(dev.call(
             "Runtime.addBinding",
             json!({ "name": ASKING }),
-            Pending::Ignore,
+            Pending::Setup(ASKING),
         ));
         out.push(dev.call(
             "Page.addScriptToEvaluateOnNewDocument",
             json!({ "source": ask_first_script(shared.keep) }),
-            Pending::Ignore,
+            Pending::Setup("the script that asks the view first"),
         ));
         let p = &start.profile;
         if !p.user_agent.is_empty() || !p.accept_language.is_empty() {
@@ -5171,6 +5190,44 @@ mod tests {
     /// it something.
     fn busy_since(platform: &Platform) -> Option<Instant> {
         platform.promises().iter().find(|p| p.busy).map(|p| p.since)
+    }
+
+    #[test]
+    fn what_every_page_gets_refused_is_logged_and_what_is_done_is_not() {
+        let engine = Engine::new();
+        let geometry = Geometry {
+            width: 200.0,
+            height: 100.0,
+            scale: 1.0,
+        };
+        let sink = Sink::new(&engine, ObjectId::default());
+        let shared = Shared::new(Keep::Always, sink, geometry, 1.0);
+        let (binding, script) = {
+            let mut dev = Shared::lock(&shared.dev);
+            let _ = dev.call("Runtime.addBinding", json!({}), Pending::Setup(ASKING));
+            let binding = dev.next_id;
+            let _ = dev.call(
+                "Page.addScriptToEvaluateOnNewDocument",
+                json!({}),
+                Pending::Setup("the script"),
+            );
+            (binding, dev.next_id)
+        };
+        dev_result(&shared, script, true, json!({ "identifier": "1" }));
+        assert_eq!(shared.sink.notes(), Vec::<String>::new());
+        dev_result(
+            &shared,
+            binding,
+            false,
+            json!({ "code": -32000, "message": "no target" }),
+        );
+        assert_eq!(
+            shared.sink.notes(),
+            [format!(
+                "WebEngineView: Chromium refused {ASKING} (no target), and the view is not asked: \
+                 Chromium answers every page's question itself"
+            )]
+        );
     }
 
     #[test]
