@@ -970,17 +970,10 @@ fn copy_library(package: &Package, abi: &str, profile: &str, jni: &Path) -> anyh
     let dir = jni.join(abi);
     std::fs::create_dir_all(&dir).with_context(|| format!("making {}", dir.display()))?;
     let to = dir.join(&file);
-    // Unchanged, it keeps its time, so Gradle has nothing to redo.
-    let same = |a: &Path, b: &Path| -> bool {
-        let (Ok(a), Ok(b)) = (std::fs::metadata(a), std::fs::metadata(b)) else {
-            return false;
-        };
-        a.len() == b.len() && a.modified().ok() <= b.modified().ok()
-    };
-    if !same(&built, &to) {
-        std::fs::copy(&built, &to)
-            .with_context(|| format!("copying {} to {}", built.display(), to.display()))?;
-    }
+    // Always: Gradle knows an unchanged library by its bytes, and one of
+    // another profile is never mistaken for it.
+    std::fs::copy(&built, &to)
+        .with_context(|| format!("copying {} to {}", built.display(), to.display()))?;
     Ok(())
 }
 
@@ -1073,8 +1066,10 @@ mod tests {
         let out = dir.path().join("target/aarch64-linux-android/debug");
         std::fs::create_dir_all(out.join("deps")).unwrap();
         std::fs::write(out.join("libapp.so"), b"app").unwrap();
-        // A dependency's cdylib, which cargo-ndk's `-o` copied too.
+        // A dependency's cdylib, which cargo-ndk's `-o` copied too, and
+        // another library beside the package's.
         std::fs::write(out.join("deps/libdep-1234.so"), b"dep").unwrap();
+        std::fs::write(out.join("libother.so"), b"other").unwrap();
         let package = Package {
             name: String::from("app"),
             lib: String::from("app"),
