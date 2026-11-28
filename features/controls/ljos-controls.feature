@@ -383,6 +383,8 @@ Feature: Ljós's controls as Basic draws them: the module Ljos.Controls.Basic
         1 files, 0 lowered, 1 kept
         """
 
+    # The controls under another name are read as without it (compat-lowering.feature), so they
+    # are kept for the style that runs, as `import QtQuick.Controls` is above.
     @ljos-only @headless
     Scenario: A style of its own, and the controls under another name, keep the file
       Given the file "Styled.qml":
@@ -400,7 +402,7 @@ Feature: Ljós's controls as Basic draws them: the module Ljos.Controls.Basic
       When the author runs "ljos migrate ."
       Then the command prints:
         """
-        kept ./Named.qml:2:1: it imports `QtQuick.Controls` under a name
+        kept ./Named.qml:2:1: it imports `QtQuick.Controls`, which is the Fusion style where it runs, and Ljos.Controls.Basic is Basic
         kept ./Styled.qml:2:1: it imports `QtQuick.Controls.Material`, which is not lowered yet
         2 files, 0 lowered, 2 kept
         """

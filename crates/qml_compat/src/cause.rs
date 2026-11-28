@@ -165,6 +165,9 @@ pub enum Cause {
     Animated(Animated),
     Row(Row),
     Layout(Layout),
+    /// A module of Qt's imported under a name (`import QtQuick as Q`) that
+    /// the file is not lowered without (`crate::unalias`).
+    Aliased(Aliased),
     /// A file lowered alone that `with`, which is kept, uses.
     Group {
         with: String,
@@ -671,6 +674,7 @@ impl fmt::Display for Cause {
             Cause::Animated(animated) => animated.fmt(f),
             Cause::Row(row) => row.fmt(f),
             Cause::Layout(layout) => layout.fmt(f),
+            Cause::Aliased(aliased) => aliased.fmt(f),
             Cause::Group { with, cause } => {
                 write!(f, "it is used by `{with}.qml`, which is kept: {cause}")
             }
@@ -1205,5 +1209,69 @@ impl fmt::Display for Xhr {
 impl From<Xhr> for Cause {
     fn from(xhr: Xhr) -> Self {
         Cause::Xhr(xhr)
+    }
+}
+
+/// Why a module of Qt's imported under a name keeps its file: the pass
+/// writes `Q.Item` as `Item` under the import without its name, which says
+/// the same only where nothing else in the file is, or reads, what `Item`
+/// or `Q` would then be.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Aliased {
+    /// `Q.Name` where none of the modules imported as `Q` has a type
+    /// `Name`.
+    NotAType { qualifier: String, name: String },
+    /// `Q` read other than as `Q.Type`: as a value, `Q[…]`, `Q.A.B`.
+    Read { qualifier: String },
+    /// A script binds `name`, which `Q.Name` would read once written
+    /// without its `Q.`.
+    Local { name: String },
+    /// `Q` is also the name of an import the pass keeps as it is.
+    Shared { qualifier: String, uri: String },
+    /// The file names `name` without its qualifier, as Qt does not find
+    /// it: written without `Q.`, the other uses would make it a type.
+    Bare { name: String, qualifier: String },
+    /// `Q.Name` written as `Name` would be another type: an import after
+    /// it, or an inline component of the file, has that name.
+    Shadowed { name: String, qualifier: String },
+}
+
+impl std::fmt::Display for Aliased {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Aliased::NotAType { qualifier, name } => {
+                write!(
+                    f,
+                    "`{qualifier}.{name}` is not a type of the modules it imports as `{qualifier}`"
+                )
+            }
+            Aliased::Read { qualifier } => write!(
+                f,
+                "it reads `{qualifier}`, which it imports a module of Qt's as, other than as `{qualifier}.Type`"
+            ),
+            Aliased::Local { name } => write!(
+                f,
+                "a script binds `{name}`, which a type of a module it imports under a name would be written as"
+            ),
+            Aliased::Shared { qualifier, uri } => write!(
+                f,
+                "it imports `{uri}` as `{qualifier}` too, the name it imports a module of Qt's as"
+            ),
+            Aliased::Bare { name, qualifier } => write!(
+                f,
+                "it names `{name}` without `{qualifier}.`, which Qt does not find: written without its name, the import would give it"
+            ),
+            Aliased::Shadowed { name, qualifier } => write!(
+                f,
+                "`{qualifier}.{name}` written as `{name}` would be another type of the file's"
+            ),
+        }
+    }
+}
+
+impl From<Aliased> for Cause {
+    fn from(aliased: Aliased) -> Self {
+        Cause::Aliased(aliased)
     }
 }

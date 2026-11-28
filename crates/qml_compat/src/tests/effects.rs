@@ -21,8 +21,8 @@ Item {\n\
         )
     );
     assert_eq!(
-        kept_for("import QtQuick\nimport QtQuick.Effects as E\nE.MultiEffect { }\n"),
-        "it imports `QtQuick.Effects` under a name"
+        lowered("import QtQuick\nimport QtQuick.Effects as E\nE.MultiEffect { }\n"),
+        lowered("import QtQuick\nimport QtQuick.Effects\nMultiEffect { }\n")
     );
 }
 

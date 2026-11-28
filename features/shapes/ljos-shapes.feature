@@ -128,9 +128,10 @@ Feature: Shapes in Ljós's API
         }
         """
 
-    # `S.Shape` names a module the file names, which `Ljos.Ui` has no name for.
+    # `S.Shape` is `Shape` (compat-lowering.feature): the name goes, as Ljos.Ui holds the shapes
+    # and the items both, which a name of one module could not.
     @ljos-only @headless
-    Scenario: QtQuick.Shapes imported under a name keeps the file
+    Scenario: QtQuick.Shapes imported under a name is lowered as without it
       Given the file "Main.qml":
         """qml
         import QtQuick
@@ -139,11 +140,18 @@ Feature: Shapes in Ljós's API
           S.Shape { S.ShapePath { PathSvg { path: "M 0 0 L 10 10" } } }
         }
         """
-      When the author runs "ljos migrate ."
+      When the author runs "ljos migrate --write ."
       Then the command prints:
         """
-        kept ./Main.qml:2:1: it imports `QtQuick.Shapes` under a name
-        1 files, 0 lowered, 1 kept
+        lowered ./Main.qml (4 edits)
+        1 files, 1 lowered, 0 kept
+        """
+      And the file "Main.qml" is:
+        """qml
+        import Ljos.Ui
+        Item {
+          Shape { ShapePath { PathSvg { path: "M 0 0 L 10 10" } } }
+        }
         """
 
   Rule: A rectangle's gradient is lowered with it, as the shapes' is

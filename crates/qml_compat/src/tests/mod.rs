@@ -1,5 +1,6 @@
 use super::*;
 
+mod aliased;
 mod controls;
 mod core;
 mod dialogs;
@@ -185,7 +186,7 @@ fn what_the_pass_cannot_type_keeps_the_file() {
         kept_for("import QtQuick\nimport QtQuick.Controls\nItem { }\n")
             .contains("QtQuick.Controls")
     );
-    assert!(kept_for("import QtQuick as Q\nQ.Item { }\n").contains("under a name"));
+    assert!(kept_for("import QtQuick as Q\nQ.Item { Item { } }\n").contains("without `Q.`"));
     assert!(
         kept_for("import QtQuick\nRectangle { function f() { let color = 1; return color } }\n")
             .contains("a local is called `color`")
@@ -228,10 +229,11 @@ fn cause_of(source: &str) -> Cause {
 fn a_file_is_kept_for_its_imports() {
     assert_eq!(cause_of("import QtQuick\nItem {\n"), Cause::Unparsed);
     assert_eq!(
-        cause_of("import QtQuick as Q\nQ.Item { }\n"),
-        Cause::ImportedUnderName {
-            uri: "QtQuick".into()
-        }
+        cause_of("import QtQuick as Q\nQ.Item { Item { } }\n"),
+        Cause::Aliased(Aliased::Bare {
+            name: "Item".into(),
+            qualifier: "Q".into()
+        })
     );
     assert_eq!(
         cause_of("import QtQuick\nimport QtQuick.Controls.Material\nButton { }\n"),

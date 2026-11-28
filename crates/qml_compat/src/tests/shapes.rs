@@ -26,8 +26,8 @@ Shape {\n\
         )
     );
     assert_eq!(
-        kept_for("import QtQuick\nimport QtQuick.Shapes as S\nS.Shape { }\n"),
-        "it imports `QtQuick.Shapes` under a name"
+        lowered("import QtQuick\nimport QtQuick.Shapes as S\nS.Shape { }\n"),
+        lowered("import QtQuick\nimport QtQuick.Shapes\nShape { }\n")
     );
 }
 
