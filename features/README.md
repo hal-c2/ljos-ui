@@ -590,6 +590,7 @@ leaves items out fails rather than check part of them.
 | `When the application is observed` | the observer opens on the application, in a window of its own |
 | `When the observer's window is W by H pixels` | its window is given that size, as a window manager or a page holding it would |
 | `When the observer's "locator" is clicked` | once the observer shows it |
+| `When the observer's last shown "locator" is clicked` | of what it finds drawn whole inside its window, the last in reading order (in a list that follows its end, the newest row in view), once there is one |
 | `When the observer is given the keys "Tab Right Return"` | its window is first given the keyboard, then the chords, separated by spaces, are pressed one after another on what has focus |
 | `When the observer's "locator" is clicked while the application turns every call away` | every call to the application is turned away (429) from just before the click, by a listener of the test's own that its token file names meanwhile, until the observer's status shows, whole, that the values are asked again in a moment; fails when it does not within 2.5 s. The inspector's own limit is not what refuses here |
 | `When the observer's "a" is clicked while the application turns every call away, and its "b" is put away meanwhile` | as above; fails when `b` is still found a second after calls began to be turned away, while no answer about what was clicked can have come |

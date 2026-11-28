@@ -110,13 +110,14 @@ Feature: What the observer lists stays readable in a narrow window
 
   # The ticker wakes the application every 50 ms. The list of wakes
   # follows the newest, and only the newest keep what they did, so the
-  # newest timer wake is the one opened.
+  # newest timer wake in view is the one opened: the list lays out a new
+  # row below its view a frame before it scrolls to it.
   Scenario Outline: A wake opened leaves room for the list of wakes
     When the application is observed
     And the observer's window is <width> by 800 pixels
     And the observer's "role=tab[name=\"Wakes\"]" is clicked
     And the observer's "role=button[name=\"Record\"]" is clicked
-    And the observer's "role=list[name=\"Wakes\"] >> role=listitem[name*=\"timer\"] >> nth=-1" is clicked
+    And the observer's last shown "role=list[name=\"Wakes\"] >> role=listitem[name*=\"timer\"]" is clicked
     Then the observer has "role=button[name=\"Close\"]"
     And the observer's "role=list[name=\"Wakes\"]" is at least 300 pixels wide
 
