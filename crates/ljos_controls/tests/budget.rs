@@ -266,6 +266,8 @@ fn a_closed_combo_box() {
     report(
         "ComboBox",
         r#"ComboBox { model: ["a", "b", "c"]; popup.objectName: "NAME" }"#,
-        [26, 104, 217, 114],
+        // A Rectangle's paint follows whether
+        // `border.dash` was given: one value each, three here.
+        [26, 107, 217, 114],
     );
 }
