@@ -4,7 +4,12 @@ use ljos_engine::{
     Color, Cx, Engine, EngineError, LogLevel, ObjectFlags, ObjectId, QmlObject, Value, WriteKind,
     qml_impl,
 };
-use ljos_render::{Border as RenderBorder, DisplayListBuilder, DrawOp, Paint, Rgba, kurbo};
+use std::sync::Arc;
+
+use ljos_render::kurbo::{self, BezPath, Cap, Join, ParamCurveArclen, Stroke};
+use ljos_render::{
+    Border as RenderBorder, Brush, DisplayListBuilder, DrawOp, Paint, Rgba, ShapeStyle,
+};
 
 use crate::gradient::{GradientPaint, as_gradient};
 use crate::item::{Item, is_unset};
@@ -178,6 +183,14 @@ pub struct RectangleBorder {
     pub width: f64,
     #[qml(notify)]
     pub color: Color,
+    /// Dash, gap, dash, gap, each in border widths, as a ShapePath's
+    /// `dashPattern` counts them. Empty, the border is solid. Ljós's own:
+    /// Qt's Rectangle has no dashed border.
+    #[qml(notify)]
+    pub dash: Vec<Value>,
+    /// Where in `dash` the border starts, in border widths.
+    #[qml(notify)]
+    pub dash_offset: f64,
 }
 
 impl Default for RectangleBorder {
@@ -185,6 +198,8 @@ impl Default for RectangleBorder {
         Self {
             width: 1.0,
             color: Color::BLACK,
+            dash: Vec::new(),
+            dash_offset: 0.0,
         }
     }
 }
@@ -199,32 +214,41 @@ pub struct RectanglePaint {
     pub radii: [f64; 4],
     pub border_width: f64,
     pub border_color: Color,
+    /// The border's dashes in pixels and where in them it starts, or
+    /// `None` for a solid border (see [`RectangleBorder::dash`]).
+    pub border_dash: Option<(Vec<f64>, f64)>,
     pub antialiasing: bool,
     /// The gradient that is painted instead of `color`, when there is one
     /// and it has stops.
     pub gradient: Option<GradientPaint>,
 }
 
-/// `border.width` and `border.color` of a Rectangle: leaves of a group,
-/// at an index that holds on every type made from it.
-fn border_props() -> [ljos_engine::PropIndex; 2] {
+/// `border.width`, `border.color`, `border.dash` and `border.dashOffset`
+/// of a Rectangle: leaves of a group, at an index that holds on every type
+/// made from it.
+fn border_props() -> [ljos_engine::PropIndex; 4] {
     use ljos_engine::QmlType;
     use std::sync::OnceLock;
-    static PROPS: OnceLock<[ljos_engine::PropIndex; 2]> = OnceLock::new();
+    static PROPS: OnceLock<[ljos_engine::PropIndex; 4]> = OnceLock::new();
     *PROPS.get_or_init(|| {
         let m = <Rectangle as QmlType>::static_meta();
         let leaf = |name| {
             m.property_index(name)
                 .expect("Rectangle has a border group")
         };
-        [leaf("border.width"), leaf("border.color")]
+        [
+            leaf("border.width"),
+            leaf("border.color"),
+            leaf("border.dash"),
+            leaf("border.dashOffset"),
+        ]
     })
 }
 
 impl RectanglePaint {
     /// Reads the paint properties (tracked).
     pub fn read(engine: &Engine, obj: ObjectId) -> Self {
-        let [border_width, border_color] = border_props();
+        let [border_width, border_color, border_dash, border_dash_offset] = border_props();
         let radius = engine.read(obj, Rectangle::RADIUS.index).to_number();
         let assigned = |p: ljos_engine::PropIndex| {
             !matches!(
@@ -251,6 +275,23 @@ impl RectanglePaint {
         } else {
             radius > 0.0 || radii.iter().any(|r| *r > 0.0)
         };
+        let width = if has_border {
+            engine.read(obj, border_width).to_number()
+        } else {
+            0.0
+        };
+        let pattern: Vec<f64> = match engine.plain(&engine.read(obj, border_dash)) {
+            Value::List(l) => l.iter().map(Value::to_number).collect(),
+            _ => Vec::new(),
+        };
+        // Most borders are solid: their offset is not read, so it is no
+        // dependency of theirs.
+        let border_dash = if pattern.is_empty() || width <= 0.0 {
+            None
+        } else {
+            let offset = engine.read(obj, border_dash_offset).to_number();
+            crate::shapes::dashes(&pattern, offset, width)
+        };
         RectanglePaint {
             color: match engine.read(obj, Rectangle::COLOR.index) {
                 ljos_engine::Value::Color(c) => c,
@@ -258,15 +299,12 @@ impl RectanglePaint {
             },
             radius,
             radii,
-            border_width: if has_border {
-                engine.read(obj, border_width).to_number()
-            } else {
-                0.0
-            },
+            border_width: width,
             border_color: match engine.read(obj, border_color) {
                 ljos_engine::Value::Color(c) => c,
                 _ => Color::TRANSPARENT,
             },
+            border_dash,
             antialiasing,
             gradient: as_gradient(engine, &engine.read(obj, Rectangle::GRADIENT.index))
                 .and_then(|g| GradientPaint::of(engine, g)),
@@ -278,7 +316,14 @@ impl RectanglePaint {
         // Qt clamps the radius to half the shorter side.
         let half = size.width.min(size.height) / 2.0;
         let radii = self.radii.map(|r| r.clamp(0.0, half) as f32);
-        let border = (self.border_width > 0.0 && self.border_color.a > 0).then(|| RenderBorder {
+        let visible = self.border_width > 0.0 && self.border_color.a > 0;
+        let dashed = visible
+            .then(|| self.border_dash.as_ref())
+            .flatten()
+            .and_then(|(lengths, offset)| {
+                dashed_border(rect, radii, self.border_width, lengths, *offset)
+            });
+        let border = (visible && dashed.is_none()).then(|| RenderBorder {
             width: self.border_width as f32,
             paint: Paint::Solid(to_rgba(self.border_color)),
         });
@@ -287,17 +332,85 @@ impl RectanglePaint {
             Some(g) => g.paint(rect),
             None => Paint::Solid(to_rgba(self.color)),
         };
-        if border.is_none() && fill.is_invisible() {
-            return;
+        // A dashed border is a stroke over the fill, which shows between
+        // its dashes, as a CSS dashed border shows the background.
+        if border.is_some() || !fill.is_invisible() {
+            out.push(DrawOp::Rect {
+                rect,
+                radii,
+                fill,
+                border,
+                aa: self.antialiasing,
+            });
         }
-        out.push(DrawOp::Rect {
-            rect,
-            radii,
-            fill,
-            border,
-            aa: self.antialiasing,
-        });
+        if let Some((path, stroke)) = dashed {
+            out.shape(
+                path,
+                ShapeStyle::Stroke(stroke),
+                Brush::Solid(to_rgba(self.border_color)),
+            );
+        }
     }
+}
+
+/// The line through the middle of a border `width` wide inside `rect`, and
+/// the dashed stroke that draws it, or `None` when the border leaves no
+/// line to dash (it fills the rectangle).
+///
+/// The line starts where the top edge leaves the top-left corner and goes
+/// clockwise. Its pattern is stretched or shrunk, by at most half a period
+/// over the whole line, so that a whole number of periods goes around it
+/// and the last gap meets the first dash.
+fn dashed_border(
+    rect: kurbo::Rect,
+    radii: [f32; 4],
+    width: f64,
+    lengths: &[f64],
+    offset: f64,
+) -> Option<(Arc<BezPath>, Arc<Stroke>)> {
+    let half = width / 2.0;
+    let line = rect.inflate(-half, -half);
+    if line.width() <= 0.0 || line.height() <= 0.0 {
+        return None;
+    }
+    let limit = line.width().min(line.height()) / 2.0;
+    let [tl, tr, br, bl] = radii.map(|r| (f64::from(r) - half).clamp(0.0, limit));
+    let mut path = BezPath::new();
+    path.move_to((line.x0 + tl, line.y0));
+    path.line_to((line.x1 - tr, line.y0));
+    corner(&mut path, (line.x1 - tr, line.y0 + tr), tr, -90.0);
+    path.line_to((line.x1, line.y1 - br));
+    corner(&mut path, (line.x1 - br, line.y1 - br), br, 0.0);
+    path.line_to((line.x0 + bl, line.y1));
+    corner(&mut path, (line.x0 + bl, line.y1 - bl), bl, 90.0);
+    path.line_to((line.x0, line.y0 + tl));
+    corner(&mut path, (line.x0 + tl, line.y0 + tl), tl, 180.0);
+    path.close_path();
+    let around: f64 = path.segments().map(|s| s.arclen(1e-3)).sum();
+    let period: f64 = lengths.iter().sum();
+    let times = (around / period).round().max(1.0);
+    let stretch = around / (times * period);
+    let stroke = Stroke::new(width)
+        .with_join(Join::Miter)
+        .with_caps(Cap::Butt)
+        .with_dashes(offset * stretch, lengths.iter().map(|d| d * stretch));
+    Some((Arc::new(path), Arc::new(stroke)))
+}
+
+/// A quarter circle clockwise around `center` from `start` degrees (0 is
+/// to the right, 90 down), or nothing for a square corner.
+fn corner(path: &mut BezPath, center: (f64, f64), radius: f64, start: f64) {
+    if radius <= 0.0 {
+        return;
+    }
+    let arc = kurbo::Arc::new(
+        center,
+        (radius, radius),
+        start.to_radians(),
+        std::f64::consts::FRAC_PI_2,
+        0.0,
+    );
+    arc.to_cubic_beziers(0.01, |p1, p2, p| path.curve_to(p1, p2, p));
 }
 
 /// Engine colour (16-bit straight channels) to render colour. An invalid

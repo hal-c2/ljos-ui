@@ -178,7 +178,7 @@ fn color(engine: &Engine, obj: ObjectId, p: ljos_engine::Prop<Color>) -> Color {
 
 /// The dashes of a stroke `width` wide: lengths and where in them the
 /// stroke starts, or `None` for a line without gaps.
-fn dashes(pattern: &[f64], offset: f64, width: f64) -> Option<(Vec<f64>, f64)> {
+pub(crate) fn dashes(pattern: &[f64], offset: f64, width: f64) -> Option<(Vec<f64>, f64)> {
     let mut lengths: Vec<f64> = pattern
         .iter()
         .map(|v| {

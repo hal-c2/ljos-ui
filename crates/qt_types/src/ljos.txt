@@ -2092,8 +2092,12 @@ module Ljos.Ui
 		is uncreatable
 		prop width QtQml.real named
 		prop color QtQuick.color named
+		prop dash QtQml.var named list
+		prop dashOffset QtQml.real named
 		signal widthChanged
 		signal colorChanged
+		signal dashChanged
+		signal dashOffsetChanged
 
 module Qt.labs.folderlistmodel
 	FolderListModel Qt.labs.folderlistmodel.FolderListModel
@@ -6214,8 +6218,12 @@ module QtQuick
 		is uncreatable
 		prop width QtQml.real named
 		prop color QtQuick.color named
+		prop dash QtQml.var named list
+		prop dashOffset QtQml.real named
 		signal widthChanged
 		signal colorChanged
+		signal dashChanged
+		signal dashOffsetChanged
 	type QtQuick.SafeAreaAttached SafeAreaAttached
 		is uncreatable
 		prop margins QtQuick.SafeMargins pointer readonly
