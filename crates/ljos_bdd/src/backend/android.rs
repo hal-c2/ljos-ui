@@ -491,6 +491,150 @@ fn screen_nodes(xml: &str) -> Vec<ScreenNode> {
         .collect()
 }
 
+/// How long the application has to give the system its accessibility tree
+/// once a service asked for it.
+const A11Y_TREE: Duration = Duration::from_secs(10);
+
+/// The application's nodes of a UI Automator dump, as one window: what a
+/// screen reader can read of the application. A node of another package
+/// (the system's bars) is left out, and its children are lifted to its
+/// parent.
+fn screen_tree(xml: &str, package: &str) -> super::A11yNode {
+    let mut open: Vec<Option<super::A11yNode>> = Vec::new();
+    let mut window = super::A11yNode {
+        role: "window".into(),
+        ..super::A11yNode::default()
+    };
+    let mut rest = xml;
+    loop {
+        let opens = rest.find("<node ");
+        let closes = rest.find("</node>");
+        let node = match (opens, closes) {
+            (Some(o), c) if c.is_none_or(|c| o < c) => {
+                let after = &rest[o + "<node ".len()..];
+                let end = after.find('>').unwrap_or(after.len());
+                let tag = format!(" {}", &after[..end]);
+                rest = after.get(end + 1..).unwrap_or_default();
+                let node = (attribute(&tag, "package").as_deref() == Some(package))
+                    .then(|| screen_node(&tag));
+                if !tag.ends_with('/') {
+                    open.push(node);
+                    continue;
+                }
+                node
+            }
+            (_, Some(c)) => {
+                rest = &rest[c + "</node>".len()..];
+                match open.pop() {
+                    Some(node) => node,
+                    None => continue,
+                }
+            }
+            _ => break,
+        };
+        let parent = open
+            .iter_mut()
+            .rev()
+            .find_map(Option::as_mut)
+            .unwrap_or(&mut window);
+        parent.children.push(node.unwrap_or_default());
+    }
+    lift_empty(&mut window);
+    window
+}
+
+/// Takes out the nodes left as `default()` for another package's, putting
+/// their children in their place.
+fn lift_empty(node: &mut super::A11yNode) {
+    let children = std::mem::take(&mut node.children);
+    for mut child in children {
+        lift_empty(&mut child);
+        if child.role.is_empty() {
+            node.children.append(&mut child.children);
+        } else {
+            node.children.push(child);
+        }
+    }
+}
+
+/// Whether a node or one below it has a name: what a screen reader has to
+/// read.
+fn has_something(node: &super::A11yNode) -> bool {
+    !node.name.is_empty() || node.children.iter().any(has_something)
+}
+
+/// An attribute of a dump's node tag, unescaped.
+fn attribute(tag: &str, name: &str) -> Option<String> {
+    let (_, after) = tag.split_once(&format!(" {name}=\""))?;
+    let raw = after.split('"').next()?;
+    Some(
+        raw.replace("&quot;", "\"")
+            .replace("&apos;", "'")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&amp;", "&"),
+    )
+}
+
+/// One node of the dump as an assistive technology's node: its role the
+/// role whose Android class it was given, its name what it is described
+/// as, and its text its value when it has a name besides.
+fn screen_node(tag: &str) -> super::A11yNode {
+    let at = |name| attribute(tag, name).unwrap_or_default();
+    let yes = |name| attribute(tag, name).as_deref() == Some("true");
+    let (desc, text) = (at("content-desc"), at("text"));
+    let (name, value) = if desc.is_empty() {
+        (text, String::new())
+    } else {
+        (desc, text)
+    };
+    let states = [
+        ("checkable", yes("checkable")),
+        ("checked", yes("checked")),
+        ("selected", yes("selected")),
+        ("disabled", !yes("enabled")),
+    ]
+    .into_iter()
+    .filter(|(_, is)| *is)
+    .map(|(state, _)| state.to_owned())
+    .collect();
+    super::A11yNode {
+        role: role_of_class(&at("class")).to_owned(),
+        name,
+        value,
+        focused: yes("focused"),
+        states,
+        ..super::A11yNode::default()
+    }
+}
+
+/// The role a node of the class `class` was, as AccessKit's Android adapter
+/// gives roles their classes. A switch and a button that toggles are both a
+/// ToggleButton there, read here as a switch; a node of no class of these is
+/// "generic", a view that only holds others.
+fn role_of_class(class: &str) -> &'static str {
+    match class.rsplit('.').next().unwrap_or_default() {
+        "Button" => "button",
+        "ToggleButton" => "switch",
+        "CheckBox" => "checkbox",
+        "RadioButton" => "radiobutton",
+        "RadioGroup" => "radiogroup",
+        "EditText" => "textinput",
+        "SeekBar" => "slider",
+        "ProgressBar" => "progressindicator",
+        "Spinner" => "combobox",
+        "TextView" => "label",
+        "ImageView" => "image",
+        "ListView" => "list",
+        "GridView" => "grid",
+        "TabWidget" => "tablist",
+        "MenuItem" => "menuitem",
+        "Dialog" => "dialog",
+        "WebView" => "rootwebarea",
+        _ => "generic",
+    }
+}
+
 /// The device the scenarios run on, when there is one.
 #[must_use]
 pub fn device() -> Option<String> {
@@ -1473,8 +1617,31 @@ impl Backend for AndroidBackend {
         Err(not_yet("the pointer on the phone"))
     }
 
+    /// The tree the system's accessibility services read, TalkBack's, as
+    /// UI Automator reads it: the application's nodes, with their Android
+    /// classes as roles.
     fn a11y_tree(&mut self) -> Result<super::A11yNode> {
-        Err(not_yet("the accessibility tree on the phone"))
+        let phone = self.phone()?.clone();
+        // The first service to read asks the application for its tree,
+        // which it gives at its next pass: until then the system has the
+        // screen's views and nothing of the application's.
+        let until = Instant::now() + A11Y_TREE;
+        loop {
+            let xml = phone.shell(&format!(
+                "rm -f {SCREEN} && uiautomator dump {SCREEN} >/dev/null && cat {SCREEN}"
+            ));
+            let late = Instant::now() > until;
+            match xml.map(|xml| screen_tree(&xml, &phone.id)) {
+                Ok(tree) if late || tree.children.iter().any(has_something) => return Ok(tree),
+                Err(e) if late => {
+                    return Err(BackendError::Failed(format!(
+                        "the system's accessibility tree was not read: {e}"
+                    )));
+                }
+                _ => {}
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
     }
 
     fn log(&mut self) -> Result<Vec<LogEntry>> {
@@ -2555,8 +2722,8 @@ mod tests {
         forwards_port, front_record, is_dont_keep, is_question, kept_permissions, locked_to,
         not_idle, not_put_back, package_in_front, percent_decoded, permission_asked,
         permission_button, picker_shown, picture_size, port_taken_here, quoted, restored,
-        scenario_dir, screen_nodes, screens_kept, secrets_answer, secrets_call, seen_until,
-        since_query, stays_idle, tear_down, trimmed_bytes, url_port,
+        scenario_dir, screen_nodes, screen_tree, screens_kept, secrets_answer, secrets_call,
+        seen_until, since_query, stays_idle, tear_down, trimmed_bytes, url_port,
     };
     use serde_json::{Value, json};
     use std::time::Instant;
@@ -3445,5 +3612,35 @@ ACTIVITY MANAGER URI PERMISSIONS (dumpsys activity permissions)
         let asking = "  topResumedActivity=ActivityRecord{25250735 u0 com.google.android.permissioncontroller/\
                       com.android.permissioncontroller.permission.ui.GrantPermissionsActivity t33}";
         assert!(!package_in_front(asking, "dev.ljos.app"));
+    }
+
+    #[test]
+    fn a_screen_reader_reads_the_application_nodes_by_class_and_description() {
+        // As UI Automator dumps an application whose view AccessKit's
+        // delegate answers for: the system's own nodes around it.
+        let xml = concat!(
+            r#"<hierarchy rotation="0">"#,
+            r#"<node class="android.widget.FrameLayout" package="com.android.systemui" text="" content-desc="">"#,
+            r#"<node class="android.widget.FrameLayout" package="dev.ljos.app" text="" content-desc="" enabled="true">"#,
+            r#"<node class="android.view.View" package="dev.ljos.app" text="" content-desc="" enabled="true">"#,
+            r#"<node class="android.widget.Button" package="dev.ljos.app" text="" content-desc="Send" checkable="false" checked="false" enabled="true" focused="true" />"#,
+            r#"<node class="android.widget.CheckBox" package="dev.ljos.app" text="" content-desc="Subscribe" checkable="true" checked="true" enabled="true" />"#,
+            r#"<node class="android.widget.EditText" package="dev.ljos.app" text="a &amp; b" content-desc="Message" enabled="true" />"#,
+            r#"<node class="android.widget.TextView" package="dev.ljos.app" text="" content-desc="Hello" enabled="false" />"#,
+            "</node></node></node></hierarchy>",
+        );
+        let window = screen_tree(xml, "dev.ljos.app");
+        assert_eq!(window.role, "window");
+        let send = window.find("button", "Send").unwrap();
+        assert!(send.focused);
+        assert!(send.states.is_empty(), "{:?}", send.states);
+        let boxed = window.find("checkbox", "Subscribe").unwrap();
+        assert_eq!(boxed.states, ["checkable", "checked"]);
+        assert_eq!(window.find("textinput", "Message").unwrap().value, "a & b");
+        assert_eq!(window.find("label", "Hello").unwrap().states, ["disabled"]);
+        // The system's frame is left out; what it held is the window's.
+        assert_eq!(window.children.len(), 1);
+        assert_eq!(window.children[0].role, "generic");
+        assert!(screen_tree(xml, "dev.ljos.other").children.is_empty());
     }
 }

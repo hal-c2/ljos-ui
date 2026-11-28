@@ -80,6 +80,17 @@ public class LjosActivity extends GameActivity {
     }
 
     /**
+     * The view the application's accessibility tree hangs from, for the
+     * system's screen readers: the surface it draws in, of the activity on
+     * screen. Null between one activity and the next. The native side puts
+     * AccessKit's delegate on it (ljos_shell's android_a11y).
+     */
+    public static View accessibilityHost() {
+        LjosActivity activity = current();
+        return activity == null ? null : activity.mSurfaceView;
+    }
+
+    /**
      * The combining accent a dead key left waiting for the next key, or 0.
      * Only while a field is being edited: otherwise the keys reach the
      * application, which composes them itself (ljos_host's DeadKey).

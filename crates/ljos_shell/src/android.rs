@@ -29,6 +29,7 @@ use ljos_host::{
 use ljos_runtime::SystemClock;
 use ndk::native_window::NativeWindow;
 
+use crate::android_a11y::Accessibility;
 use crate::desktop::use_fonts;
 use crate::platform::Display;
 use crate::soft_keyboard::SoftKeyboard;
@@ -241,7 +242,15 @@ struct Phone<M, S> {
     wanted: bool,
     /// When the last pass without a surface ran, which paces the next.
     last_undrawn: Option<Instant>,
+    /// The tree the system's accessibility services read (TalkBack).
+    a11y: Accessibility,
 }
+
+/// The scene's accessibility tree, grafted into egui's: one window, so one
+/// id, of the same family as the desktop's.
+const SCENE_TREE: egui::accesskit::TreeId = egui::accesskit::TreeId(
+    egui::accesskit::Uuid::from_u128(0x6c6a_6f73_7368_656c_6c00_0000_0000_0001),
+);
 
 /// How long after a frame that could not be drawn it is tried again, and
 /// how many times.
@@ -282,6 +291,11 @@ where
                 }
             });
         }
+        let a11y = {
+            let due = Arc::clone(&due);
+            let waker = waker.clone();
+            Accessibility::new(Arc::new(move || ask(&due, &waker, Instant::now())))
+        };
         Self {
             stage: Stage::Waiting(config, setup),
             ctx,
@@ -306,6 +320,7 @@ where
             color_heard: None,
             wanted: false,
             last_undrawn: None,
+            a11y,
         }
     }
 
@@ -329,7 +344,7 @@ where
             })
         };
         let hosting = Hosting {
-            tree: None,
+            tree: Some(SCENE_TREE),
             changed: None,
             wake,
             display: Display::Other,
@@ -385,6 +400,8 @@ where
             }
             self.start();
         }
+        // The activity may be a new one, whose view has no tree yet.
+        self.a11y.attach();
         host.request_redraw(WINDOW);
     }
 
@@ -658,6 +675,7 @@ where
             (self.px[1] as f32 / scale - keyboard).max(1.0),
         );
         let began = Instant::now();
+        self.a11y.hear(&self.ctx, &mut self.events);
         let mut raw = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
             focused: self.focused,
@@ -670,7 +688,7 @@ where
             .or_default()
             .native_pixels_per_point = Some(scale);
         IN_PASS.set(true);
-        let output = self.ctx.run_ui(raw, |ui| {
+        let mut output = self.ctx.run_ui(raw, |ui| {
             app.begin_pass();
             // After the pass's messages, which may have changed the root,
             // and before anything is painted under the old choice.
@@ -679,6 +697,11 @@ where
         });
         IN_PASS.set(false);
         self.asked = app.view_mut().take_asked().map(|after| began + after);
+        let root = output.platform_output.accesskit_update.take();
+        if self.a11y.tell(root, app.view_mut()) {
+            // The pass after says where the focus is.
+            self.asked = Some(self.asked.map_or(began, |asked| asked.min(began)));
+        }
         let root = app.view().scene().root();
         if root != self.color_heard {
             self.color_heard = root;

@@ -144,6 +144,9 @@ ndk = { workspace = true, optional = true }
 log = { workspace = true, optional = true }
 raw-window-handle = { workspace = true, optional = true }
 android_logger = { workspace = true, optional = true }
+# The tree the system's accessibility services read (src/android_a11y.rs).
+accesskit_android = { workspace = true, optional = true }
+ndk-context = { workspace = true, optional = true }
 # The process ends by `_exit` (`end_process`).
 libc.workspace = true
 
@@ -151,7 +154,7 @@ libc.workspace = true
 default = ["media", "media-audio", "media-camera"]
 # The Android shell (src/android.rs): the application on a thread of its
 # own, lent a surface by each activity. Only does anything on Android.
-android = ["ljos_host/android", "dep:android-activity", "dep:ndk", "dep:log", "dep:raw-window-handle", "dep:android_logger"]
+android = ["ljos_host/android", "dep:android-activity", "dep:ndk", "dep:log", "dep:raw-window-handle", "dep:android_logger", "dep:accesskit_android", "dep:ndk-context"]
 # QtMultimedia: video through the render tree, sound to a null sink
 # unless `media-audio` is on too.
 media = ["dep:ljos_media"]
