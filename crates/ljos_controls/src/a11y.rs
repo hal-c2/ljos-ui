@@ -117,7 +117,10 @@ pub(crate) fn pane_defaults(engine: &Engine, obj: ObjectId) -> Result<(), Engine
     if is_a::<GroupBox>(engine, obj) {
         defaults(engine, obj, Role::Grouping, Some(GroupBox::TITLE.index))
     } else if is_a::<Page>(engine, obj) {
-        defaults(engine, obj, Role::PageTab, Some(Page::TITLE.index))
+        // A popup's item is named by the popup, whose own name comes
+        // before the title (`popup::item::follow_accessible`).
+        let title = (!is_a::<crate::popup::PopupItem>(engine, obj)).then_some(Page::TITLE.index);
+        defaults(engine, obj, Role::PageTab, title)
     } else if is_a::<ToolBar>(engine, obj) {
         defaults(engine, obj, Role::ToolBar, None)
     } else if is_a::<Frame>(engine, obj) {

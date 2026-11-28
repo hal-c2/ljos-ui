@@ -623,6 +623,7 @@ fn init_popup(e: &Engine, popup: ObjectId) -> Result<(), EngineError> {
 
     let item = item::create(e, popup)?;
     state.item.set(Some(item));
+    item::follow_accessible(e, popup, item)?;
 
     // What the item works out is what the popup reads.
     for (out, from) in [

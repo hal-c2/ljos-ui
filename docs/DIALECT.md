@@ -1850,7 +1850,10 @@ heavier; `Card`, a frame on the `surface` with the large radius;
 `Popover`, a popup beside its parent (`edge`: `Edge.Bottom` by default,
 `Edge.Top`, `Edge.Left` or `Edge.Right`, and the other side where the
 window has no room; `side` says where it opens, `gap` how far; a reader
-meets it as a dialog, so give it an `Accessible.name`); `SplitButton`
+meets it as a dialog, so give it an `Accessible.name`, or an
+`Accessible.role` when it is not one: `Accessible.Pane`, or
+`Accessible.NoRole` for one whose content, a field's list say, is all a
+reader needs); `SplitButton`
 (`text`, `iconName`, `compact`, `menu`, `menuName`, `clicked`,
 `menuRequested`), an action and a chevron that opens a menu of its other
 options; and `EmptyState` (`status` `"empty"`, `"loading"` or `"error"`,
