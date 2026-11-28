@@ -273,6 +273,9 @@ pub(crate) struct ViewState {
     /// came or went before the current one, and qml6 tells its new
     /// number with the layout, not at the change.
     pub current_due: Cell<Option<i32>>,
+    /// A key moved the current row: the item that becomes current is
+    /// given focus by the keyboard ([`crate::focus::moving_by_key`]).
+    pub key_moved: Cell<bool>,
     /// The first row in sight after the last pass and where it starts:
     /// what stays put when rows come and go before it.
     pub anchor: Cell<(usize, f64)>,
@@ -462,6 +465,7 @@ impl Default for ViewState {
             slots_stale: Cell::new(false),
             count_untold: Cell::new(false),
             current_due: Cell::new(None),
+            key_moved: Cell::new(false),
             last_places: RefCell::default(),
             moves_rows: Cell::default(),
             vt_places: RefCell::default(),

@@ -165,7 +165,13 @@ fn press(e: &Engine, view: ObjectId, event: &KeyEvent) -> bool {
         }
     };
     // A key that moves nothing goes on to whoever is next.
-    step(e, view, to)
+    // Set before the step: the move may reach the current item at once.
+    st.key_moved.set(true);
+    let moved = step(e, view, to);
+    if !moved {
+        st.key_moved.set(false);
+    }
+    moved
 }
 
 fn ignore(_: &Engine, _: ObjectId, _: &KeyEvent) -> bool {
@@ -325,6 +331,12 @@ pub(crate) fn sync(
     st.current_span.set(item.and(span));
     pass::put_object(e, view, ItemView::CURRENT_ITEM, item);
     if let Some(item) = item.filter(|i| was != Some(*i)) {
+        // A pass may come between the key and the move (the container's
+        // own index catches up first), so the key holds until the item
+        // changes; the next key sets it again.
+        if st.key_moved.take() {
+            crate::focus::moving_by_key(e);
+        }
         give_focus(e, item);
     }
 

@@ -543,6 +543,16 @@ pub fn view_layout_passes(e: &Engine, view: ObjectId) -> u64 {
     state_of(e, view).map_or(0, |st| st.passes.get())
 }
 
+/// Rows that came or went since the last layout move no current row:
+/// what fills the view says which row is current. A container keeps its
+/// current index when it gains an item (qml6), so the view it shows its
+/// items in must not count that item as pushing its current row on.
+pub fn view_keep_current(e: &Engine, view: ObjectId) {
+    if let Some(st) = state_of(e, view) {
+        st.current_due.set(None);
+    }
+}
+
 /// The row `item` is the delegate of in `view`.
 pub fn view_index_of(e: &Engine, view: ObjectId, item: ObjectId) -> Option<usize> {
     state_of(e, view)?.delegates()?.index_of(item)
