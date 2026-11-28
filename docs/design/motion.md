@@ -72,6 +72,13 @@ When the system asks for reduced motion (`Qt.styleHints.accessibility.motionPref
 On Ljós the runtime does this for every animation, whether the component asks or not:
 
 - What moves (a place, a size, a scale, a turn, a scroll, how far a Drawer is in) is at its end at once.
+- A number the application declares (`property real f`) counts as one that moves. Its animation is at its end at once, because a binding may well make an `x` of it, and a value shown at once hides nothing. A number that only fades something lets an opacity carry it, and then it still fades:
+
+  ```qml
+  Item { id: carrier }
+  property real f: carrier.opacity
+  NumberAnimation { target: carrier; property: "opacity"; from: 0; to: 1; duration: 150 }
+  ```
 - A press gives only where movement is welcome. With reduced motion `Motion.pressScale` is 1: the control keeps its size and its fill says it is pressed (`scale: pressed ? Motion.pressScale : 1` with `PressBehavior on scale {}`).
 - A fade or a change of colour keeps its curve and lasts at most `limits::motion::REDUCED_FADE_MAX_MS`; a shorter one keeps its own length.
 - A popup, menu, dialog or drawer, and a StackView page, whose way in or out would move it and does not fade it, fades instead: in where it ends, out where it is. A fade the transition has is kept, and capped. `opened`, `closed` and the page signals come in the same order, when the fade ends.
