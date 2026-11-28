@@ -28,7 +28,8 @@ fn popup_named(cx: &Cx, popup: ObjectId) -> bool {
 pub(crate) fn check(cx: &mut Cx) {
     let e = cx.engine;
     for (key, _, data) in cx.nodes().iter() {
-        if data.qt_role != Role::Dialog || !data.name.trim().is_empty() {
+        if !matches!(data.qt_role, Role::Dialog | Role::AlertDialog) || !data.name.trim().is_empty()
+        {
             continue;
         }
         if !data.labelled_by.is_empty() {
