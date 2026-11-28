@@ -1944,8 +1944,8 @@ one more import of the controls: it becomes `import Ljos.Controls.Basic` on its
 line when the file imports no other controls, and an empty line when it
 does. `ColorDialog`, `FontDialog` and `MessageDialog`, and their enums
 (`MessageDialog.Ok`), keep the file with "`ColorDialog` is not in
-Ljos.Controls.Basic yet"; the dialogs under a name (`as D`) keep it as an aliased
-controls import does. Since the lowered file imports `Ljos.Controls.Basic`, a file of
+Ljos.Controls.Basic yet"; the dialogs under a name (`as D`) are lowered as
+imported without it (§6.1). Since the lowered file imports `Ljos.Controls.Basic`, a file of
 the project named as one of its types (`Button.qml` beside a file of
 dialogs) keeps the file (§6.3).
 
@@ -1980,8 +1980,8 @@ until M3's enum cleanup and §4.13's text renames reach them.
 DECISION: `Ljos.Controls` does not bring `Ljos.Ui` with it; a file imports
 both, as a Qt file imports `QtQuick` and the controls.
 
-DECISION: a controls import under a name (`as C`) keeps the file, as an
-aliased `QtQuick` does.
+DECISION: a controls import under a name (`as C`) is lowered as the same
+import without it (§6.1), as an aliased `QtQuick` is.
 
 Not yet: in a file in Ljós's API (checked, no `pragma Scripts:
 JavaScript`), the checker does not follow an attached object read off
@@ -3505,15 +3505,42 @@ is to a name of the Ljós API, and the text keeps every line. The edits are:
 `QtQuick.Layouts`, `QtQuick.Shapes`, `QtQuick.Effects`, the controls
 (`QtQuick.Controls.Basic`, and `QtQuick.Controls` where the program starts
 with Basic), `QtQuick.Dialogs`' file and folder dialogs and `QtQml` are
-lowered (§4.6, §4.14, §4.16). `QtQuick.Window` leaves its line empty, since
+lowered (§4.6, §4.14, §4.16), and so is each of them, but the layouts and
+`QtQuick.Window`, imported under a name (below). `QtQuick.Window` leaves its line empty, since
 `Ljos.Ui` has what it names. A module of the project, and a directory
 imported by path, are files of the project: the file is lowered with them
 (§6.2). An import of the program's own types stays as written, beside
 `import Ljos.Ui`, where the pass is given their description
 (`locals.natives()`). Any other module import (`QtQuick.Controls.Material`,
-an aliased `QtQuick`, `QtQuick.Shapes`, `QtQuick.Window` or `QtQml`, a
-module of the project imported under a name, or one whose types are native
-and not described) keeps the file. So does a type of `QtQuick.Shapes` that
+an aliased `QtQuick.Layouts` or `QtQuick.Window`, a module of the project
+imported under a name, or one whose types are native and not described)
+keeps the file.
+
+A module of Qt's the pass lowers, imported under a name
+(`import QtQuick as Q`), is lowered as imported without it: the import
+loses its `as Q`, and each `Q.Name` is `Name`, as a type
+(`Q.Rectangle { }`, `property Q.Item p`, `signal s(Q.Item to)`), an
+attached group or a type's signal (`Q.Keys.onPressed`,
+`Q.Component.onCompleted`), an enum or `Qt` (`Q.Text.AlignRight`,
+`Q.Qt.rgba`) and in a script (`x instanceof Q.Item`). The edits are of the
+file as written, so `ljos migrate` writes the file without the name.
+
+DECISION: the name goes, rather than staying on the Ljós import. An import
+under a name in Ljós holds one module, and `QtQuick` is `Ljos.Ui`,
+`Ljos.Core` and `Ljos.Layout`; `Q.Timer` would need a second qualifier the
+file never had. Without the name, the lowered file is the one a person
+would write.
+
+That says the same only where nothing else in the file is or would be what
+`Name` is, so these keep the file, and say where: a type the file names
+bare that Qt finds only as `Q.Name` (`Item { }` beside `Q.Item`, which
+Qt 6.11.2 does not load, "Item is not a type"; the import without its name
+would mend it), `Q.Name` where no module imported as `Q` has `Name`, `Q`
+read as a value (`property var m: Q`, `Q[name]`), a script that binds
+`Name` (`let Text = 1` beside `Q.Text.AlignLeft`), `Q` also the name of an
+import that stays as written (`import "parts" as Q`), and `Name` another
+type once written without `Q.` (an inline component `Name`, or an import
+after Qt's that has it). So does a type of `QtQuick.Shapes` that
 `Ljos.Ui` doesn't have, made or read through (`` `X` is not in Ljos.Ui yet
 ``). A file kept for a module Ljós's API has nothing of yet
 (`QtQuick.Templates`, `QtQuick3D`, `QtMultimedia`, `QtQuick.Pdf`) says what
@@ -3650,6 +3677,7 @@ reason says which and to what.
 | `import QtQuick.Controls` in a program that starts with a style other than Basic | Lowered once Ljós has that style's controls (M6) |
 | A module of the project whose types are native (C++ with no QML file here) | Kept while its types are not described to the pass |
 | A module of the project imported under a name (`import Gauges as G`) | Kept until the pass follows a qualified type |
+| A module of Qt's imported under a name whose uses cannot lose it (`Item` beside `Q.Item`, `Q` read as a value, `Name` another type without `Q.`; §6.1) | Kept until the author writes the file one way; the reason says which use |
 | A file in Ljós's API binds on the file's type a name lowering renames (`color` on a `Rectangle`) | Lowered with that binding renamed to Ljós's name (`fill`) by hand, as the reason says |
 | `createQmlObject` read off something other than `Qt`, or `Qt.createComponent` with a mode, a parent or a module | Kept. `Qt.createQmlObject(t, p, place)` is `Component.createFromText`; its text runs as written, and is lowered only if the pass runs at that call too (M5) |
 | A name built at run time (`obj[name]`, `"col" + "or"`) | Kept for good. A static analysis cannot follow it |
