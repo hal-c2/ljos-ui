@@ -25,6 +25,7 @@ fn composite(data: &NodeData) -> bool {
             | Role::PopupMenu
             | Role::MenuBar
             | Role::Dialog
+            | Role::AlertDialog
             | Role::ToolBar
             | Role::List
             | Role::Table

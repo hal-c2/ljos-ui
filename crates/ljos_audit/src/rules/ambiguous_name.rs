@@ -27,6 +27,7 @@ fn in_context(data: &NodeData) -> bool {
             | Role::PopupMenu
             | Role::MenuBar
             | Role::Dialog
+            | Role::AlertDialog
     )
 }
 

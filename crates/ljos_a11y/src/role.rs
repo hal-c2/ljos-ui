@@ -2,7 +2,7 @@
 //!
 //! The names and numbers are the documented `QAccessible::Role` enum
 //! (doc.qt.io/qt-6/qaccessible.html), which is what `Accessible.role`
-//! takes in QML. The mapping is the table in
+//! takes in QML, and Ljós's own roles past them (`AlertDialog`). The mapping is the table in
 //! `docs/research/05-accessibility-and-localisation.md` §2.4.
 
 use accesskit::Role as Ak;
@@ -121,8 +121,17 @@ roles! {
     Note = 0x41B => Some(Ak::Note),
     ComplementaryContent = 0x42C => Some(Ak::Complementary),
     BlockQuote = 0x431 => Some(Ak::Blockquote),
+    // Ljós's own roles, which Qt does not list, take numbers from 0xF000
+    // up: past every number Qt documents, below `UserRole`.
+    // A dialog that asks for an answer to an alert (ARIA's `alertdialog`).
+    AlertDialog = 0xF000 => Some(Ak::AlertDialog),
     UserRole = 0xFFFF => Some(Ak::Unknown),
 }
+
+/// The roles Ljós adds to Qt's, with their numbers: Qt has no role for
+/// them, and an application written for Qt never names one.
+#[cfg(test)]
+const LJOS_ROLES: &[(&str, i32)] = &[("AlertDialog", 0xF000)];
 
 /// Keys Qt gives a second name: `Accessible.PushButton` is
 /// `Accessible.Button`.
@@ -476,12 +485,21 @@ mod tests {
         }
         for r in ROLES {
             assert!(
-                DOCUMENTED.iter().any(|(key, _)| *key == r.key),
-                "Accessible.{} is not a documented role",
+                DOCUMENTED
+                    .iter()
+                    .chain(LJOS_ROLES)
+                    .any(|(key, qt)| *key == r.key && *qt == r.qt),
+                "Accessible.{} is neither a documented role nor Ljós's own",
                 r.key
             );
         }
-        assert_eq!(ROLES.len(), DOCUMENTED.len());
+        assert_eq!(ROLES.len(), DOCUMENTED.len() + LJOS_ROLES.len());
+        for (key, _) in LJOS_ROLES {
+            assert!(
+                !DOCUMENTED.iter().any(|(k, _)| k == key),
+                "Accessible.{key} is Qt's"
+            );
+        }
     }
 
     #[test]
@@ -616,6 +634,14 @@ mod tests {
             assert_eq!(role.editable_by_default(), role == Role::EditableText);
             assert_eq!(role.read_only_by_default(), role == Role::StaticText);
         }
+    }
+
+    #[test]
+    fn an_alert_dialog_is_ljos_own() {
+        assert_eq!(Role::AlertDialog.accesskit(), Some(Ak::AlertDialog));
+        assert_eq!(Role::from_qt(0xF000), Some(Role::AlertDialog));
+        assert!(Role::AlertDialog.qt_value() < Role::UserRole.qt_value());
+        assert_eq!(role_word(Ak::AlertDialog), "alertdialog");
     }
 
     #[test]
