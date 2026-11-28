@@ -3,11 +3,15 @@
 
 mod event;
 pub mod item;
+mod list;
+mod model;
 mod paint;
 mod store;
 mod text;
 mod value;
 
+pub use list::{ListAppend, ListHooks, ListInsert, ListRemove, QmlList};
+pub use model::{ItemModel, ModelChange, ModelListener, ModelListeners, RowKey};
 pub use store::{
     Atom, ConvertError, Cx, ENGINE, Engine, EngineError, ModuleDef, ObjectId, Prop, PropIndex,
     QmlSingleton, QmlType, SignalIndex, SingletonScope, Version, WebBase,
@@ -36,8 +40,9 @@ impl QtObject {
 pub mod prelude {
     pub use super::item::Item;
     pub use super::{
-        Atom, ConvertError, Cx, Engine, EngineError, ObjectId, Prop, PropIndex, QmlObject, QmlType,
-        QmlValue, QtObject, SignalIndex, Value, Version, qml_impl, qml_singleton,
+        Atom, ConvertError, Cx, Engine, EngineError, ItemModel, ModelChange, ModelListener,
+        ModelListeners, ObjectId, Prop, PropIndex, QmlList, QmlObject, QmlType, QmlValue, QtObject,
+        RowKey, SignalIndex, Value, Version, qml_impl, qml_singleton,
     };
 }
 

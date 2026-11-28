@@ -145,7 +145,11 @@ pub(crate) fn derive(input: &DeriveInput, w: &TokenStream2) -> Result<TokenStrea
     let mut group_get = Vec::new();
     let mut group_set = Vec::new();
     let mut props = Vec::new();
-    let mut refused = Vec::new();
+    let mut list_ref = Vec::new();
+    let mut list_mut = Vec::new();
+    let mut list_hooks = Vec::new();
+    let mut list_names = Vec::new();
+    let mut list_named = Vec::new();
     let mut index = 0u32;
 
     for field in &fields.named {
@@ -175,14 +179,26 @@ pub(crate) fn derive(input: &DeriveInput, w: &TokenStream2) -> Result<TokenStrea
         );
         let at = index;
         index += 1;
-        if a.list || a.append.is_some() || a.insert.is_some() || a.remove.is_some() {
-            let said = format!(
-                "`{ty}.{ident}` is a #[qml(list)], which has no web counterpart yet: a Vec<T> property crosses as an array (docs/LJOS_WEB.md A22)"
-            );
-            refused.push(quote!(
-                const _: () = ::core::compile_error!(#said);
-            ));
-            continue;
+        if a.list {
+            list_ref.push(quote!(#at => ::core::option::Option::Some(&self.#ident),));
+            list_mut.push(quote!(#at => ::core::option::Option::Some(&mut self.#ident),));
+            let hook = |p: &Option<syn::Path>| match p {
+                Some(path) => {
+                    let path = self_to(path, ty);
+                    quote!(::core::option::Option::Some(#path))
+                }
+                None => quote!(::core::option::Option::None),
+            };
+            let (append, insert, remove) = (hook(&a.append), hook(&a.insert), hook(&a.remove));
+            list_hooks.push(quote! {
+                #at => ::core::option::Option::Some(#w::ListHooks {
+                    append: #append,
+                    insert: #insert,
+                    remove: #remove,
+                }),
+            });
+            list_names.push(quote!(#name => #at,));
+            list_named.push(quote!(#at => ::core::option::Option::Some(#name),));
         }
         if a.group {
             let inner = if a.lazy { boxed_inner(fty) } else { None };
@@ -321,9 +337,10 @@ pub(crate) fn derive(input: &DeriveInput, w: &TokenStream2) -> Result<TokenStrea
             );
         });
         props.push(format!(
-            "{{\"name\":{},\"kind\":{},\"readonly\":{},\"constant\":{},\"notify\":{},\"required\":{},\"write\":{},\"enum\":{},\"flags\":{},\"object\":{}}}",
+            "{{\"name\":{},\"kind\":{},\"list\":{},\"readonly\":{},\"constant\":{},\"notify\":{},\"required\":{},\"write\":{},\"enum\":{},\"flags\":{},\"object\":{}}}",
             json(&name),
-            json(kind_of(fty)),
+            json(if a.list { "var" } else { kind_of(fty) }),
+            a.list,
             a.readonly,
             a.constant,
             a.notify,
@@ -369,8 +386,27 @@ pub(crate) fn derive(input: &DeriveInput, w: &TokenStream2) -> Result<TokenStrea
         props.join(","),
     ));
 
+    // A child declared inside, for the list property `name`: what the face
+    // does with the objects its default list is given. Only a type with a
+    // list has it.
+    let list_append = (!list_names.is_empty()).then(|| {
+        quote! {
+            #[wasm_bindgen(js_name = __ljos_list_append)]
+            pub fn __list_append(&self, name: &str, item: #js) -> ::core::result::Result<(), #js> {
+                let _call = #prv::Call::enter();
+                let index: u32 = match name {
+                    #(#list_names)*
+                    _ => return ::core::result::Result::Ok(()),
+                };
+                let item = <#w::ObjectId as #w::QmlValue>::from_js(&item)
+                    .map_err(#w::EngineError::from)?;
+                #w::ENGINE.list_append(self.id, #w::PropIndex(index), item)?;
+                ::core::result::Result::Ok(())
+            }
+        }
+    });
+
     Ok(quote! {
-        #(#refused)*
         #base_check
         #line
 
@@ -453,6 +489,7 @@ pub(crate) fn derive(input: &DeriveInput, w: &TokenStream2) -> Result<TokenStrea
                     _ => false,
                 })
             }
+            #list_append
             #(#methods)*
         }
 
@@ -468,6 +505,30 @@ pub(crate) fn derive(input: &DeriveInput, w: &TokenStream2) -> Result<TokenStrea
                 match index {
                     #(#reads)*
                     _ => #js::UNDEFINED,
+                }
+            }
+            fn web_list(&self, index: u32) -> ::core::option::Option<&#w::QmlList> {
+                match index {
+                    #(#list_ref)*
+                    _ => ::core::option::Option::None,
+                }
+            }
+            fn web_list_mut(&mut self, index: u32) -> ::core::option::Option<&mut #w::QmlList> {
+                match index {
+                    #(#list_mut)*
+                    _ => ::core::option::Option::None,
+                }
+            }
+            fn web_list_hooks(index: u32) -> ::core::option::Option<#w::ListHooks> {
+                match index {
+                    #(#list_hooks)*
+                    _ => ::core::option::Option::None,
+                }
+            }
+            fn web_list_name(index: u32) -> ::core::option::Option<&'static str> {
+                match index {
+                    #(#list_named)*
+                    _ => ::core::option::Option::None,
                 }
             }
         }
@@ -750,13 +811,34 @@ mod tests {
     }
 
     #[test]
-    fn a_list_is_refused_naming_the_field() {
+    fn a_list_is_a_field_the_engine_edits_by_number() {
         let input: DeriveInput = syn::parse_quote! {
-            struct L { #[qml(list)] rows: Vec<u32> }
+            #[qml(default = "marks")]
+            struct L {
+                #[qml(notify)] scale: f64,
+                #[qml(notify, list, append = Self::added)] marks: QmlList,
+            }
         };
-        let out = derive(&input, &w()).unwrap().to_string();
-        assert!(out.contains("compile_error"), "{out}");
-        assert!(out.contains("`L.rows`"), "{out}");
+        let out = compact(&derive(&input, &w()).unwrap());
+        assert!(!out.contains("compile_error"), "{out}");
+        assert!(
+            out.contains("1u32=>::core::option::Option::Some(&mutself.marks)"),
+            "{out}"
+        );
+        assert!(
+            out.contains("append:::core::option::Option::Some(<L>::added)"),
+            "{out}"
+        );
+        assert!(out.contains("insert:::core::option::Option::None"), "{out}");
+        assert!(out.contains("\"marks\"=>1u32"), "{out}");
+        assert!(
+            out.contains("1u32=>::core::option::Option::Some(\"marks\")"),
+            "{out}"
+        );
+        assert!(out.contains("js_name=__ljos_list_append"), "{out}");
+        let line = derive(&input, &w()).unwrap().to_string();
+        assert!(line.contains(r#"\"list\":true"#), "{line}");
+        assert!(line.contains(r#"\"default\":\"marks\""#), "{line}");
     }
 
     #[test]

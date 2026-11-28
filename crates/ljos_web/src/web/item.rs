@@ -10,6 +10,7 @@ use js_sys::Function;
 use wasm_bindgen::JsValue;
 use wasm_bindgen::prelude::wasm_bindgen;
 
+use super::list::QmlList;
 use super::paint::{Ctx, replay};
 use super::store::{
     self, ENGINE, Engine, ObjectId, Prop, QmlType, by_ref_face, paint_of, set_paint, tracking,
@@ -66,6 +67,12 @@ impl Item {
     pub const ENABLED: Prop<bool> = Prop::slot("enabled", 0);
     pub const ROTATION: Prop<f64> = Prop::slot("rotation", 0);
     pub const SCALE: Prop<f64> = Prop::slot("scale", 0);
+    /// The objects declared inside that are not items, in the order made.
+    pub const RESOURCES: Prop<QmlList> = Prop::slot("resources", 0);
+    /// The visual children, in stacking order.
+    pub const CHILDREN: Prop<QmlList> = Prop::slot("children", 0);
+    /// `resources` then `children`: the default list.
+    pub const DATA: Prop<QmlList> = Prop::slot("data", 0);
 }
 
 /// What an item shows, read from its properties.
