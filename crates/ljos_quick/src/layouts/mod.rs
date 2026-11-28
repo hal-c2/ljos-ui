@@ -569,6 +569,8 @@ struct State {
     arranged: Option<(f64, f64)>,
     placed: Vec<(ObjectId, Geometry)>,
     runs: u64,
+    /// Where an arrangement with transitions last put its children.
+    moves: crate::positioners::Moves,
 }
 
 /// The size a box last gave a child along each axis the child said nothing
@@ -1307,29 +1309,32 @@ fn arrange(e: &Engine, obj: ObjectId) -> Result<(), EngineError> {
     let Some((plan, placed)) = work else {
         return Ok(());
     };
-    e.batch(|| -> Result<(), EngineError> {
-        for (c, g) in &placed {
+    // Taken out while the transitions run, and put back after.
+    let mut moves = match arrangement::transitions(e, obj) {
+        Some(ts) => Some((state(e, obj, |s| std::mem::take(&mut s.moves))?, ts)),
+        None => None,
+    };
+    let done = e.batch(|| -> Result<(), EngineError> {
+        for (i, (c, g)) in placed.iter().enumerate() {
             if !e.is_alive(*c) {
                 continue;
             }
-            let props = [
-                Item::X.index,
-                Item::Y.index,
-                Item::WIDTH.index,
-                Item::HEIGHT.index,
-            ];
             // A size given a child that follows its implicit size.
             let gives = given_to(e, *c)
                 .filter(|g| g.by == obj)
                 .map_or([false; 2], |g| g.at.map(|v| !v.is_nan()));
-            let given = [false, false, gives[H], gives[V]];
-            for ((p, v), given) in props.into_iter().zip(g).zip(given) {
+            let sides = [Item::WIDTH.index, Item::HEIGHT.index];
+            for ((p, v), given) in sides.into_iter().zip(&g[2..]).zip(gives) {
                 if given {
                     write_given_size(e, *c, p, Value::Real(*v))?;
                 } else {
                     write_placed(e, *c, p, Value::Real(*v))?;
                 }
             }
+            let at = moves.as_mut().map(|(m, ts)| (m, &*ts));
+            arrangement::place_at(e, obj, at, *c, i, [g[0], g[1]], |p, v| {
+                write_placed(e, *c, p, Value::Real(v))
+            })?;
             proxy::sync_placed_proxy(e, *c, g[2], g[3])?;
         }
         if plan.kind == Kind::Stack && visible {
@@ -1341,7 +1346,12 @@ fn arrange(e: &Engine, obj: ObjectId) -> Result<(), EngineError> {
             }
         }
         Ok(())
-    })?;
+    });
+    if let Some((mut mem, _)) = moves {
+        mem.placed(|id| placed.iter().any(|(c, _)| *c == id));
+        state(e, obj, |s| s.moves = mem)?;
+    }
+    done?;
     for c in plan.cells.iter().filter(|c| c.layout) {
         if e.is_alive(c.item) {
             arrange(e, c.item)?;
