@@ -80,10 +80,12 @@ fn the_bench_application(w: &mut LjosWorld, id: String) -> StepResult {
     application_files(w, "bench", &id, &["data"])
 }
 
-// A directory beside the feature file, every file of it at its own path,
-// as the example step stages one. A suite kept outside this repository
-// (a component library, an application) runs its scenarios on the files
-// it ships next to them, with no copy in a doc string.
+// A directory beside the feature file, under its own name, every file of
+// it at its own path below that: `"../components"` gives
+// `components/Button.qml`, so a scenario imports it as an application
+// does (`import "components"`). A suite kept outside this repository (a
+// component library, an application) runs its scenarios on the files it
+// ships next to them, with no copy in a doc string.
 #[given(regex = r#"^the files of the directory "([^"]+)"$"#)]
 fn the_directory(w: &mut LjosWorld, dir: String) -> StepResult {
     let beside = w
@@ -93,7 +95,13 @@ fn the_directory(w: &mut LjosWorld, dir: String) -> StepResult {
     if !beside.is_dir() {
         return Err(format!("{} is no directory", beside.display()));
     }
-    stage_tree(w, &beside, &[])
+    let name = beside
+        .canonicalize()
+        .map_err(|e| format!("{}: {e}", beside.display()))?
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .ok_or_else(|| format!("{} has no name", beside.display()))?;
+    stage_tree(w, &beside, &name, &[])
 }
 
 fn application_files(w: &mut LjosWorld, tree: &str, id: &str, skip: &[&str]) -> StepResult {
@@ -101,16 +109,28 @@ fn application_files(w: &mut LjosWorld, tree: &str, id: &str, skip: &[&str]) -> 
         .join("../..")
         .join(tree)
         .join(id);
-    stage_tree(w, &root, skip)
+    stage_tree(w, &root, "", skip)
 }
 
-fn stage_tree(w: &mut LjosWorld, root: &std::path::Path, skip: &[&str]) -> StepResult {
+/// Every file under `root` but those under `skip`, each named from `root`
+/// and below `under` when that is not empty.
+fn stage_tree(
+    w: &mut LjosWorld,
+    root: &std::path::Path,
+    under: &str,
+    skip: &[&str],
+) -> StepResult {
     let mut found = Vec::new();
     example_files(root, root, skip, &mut found)?;
     if found.is_empty() {
         return Err(format!("{} has no files", root.display()));
     }
     for (name, bytes) in found {
+        let name = if under.is_empty() {
+            name
+        } else {
+            format!("{under}/{name}")
+        };
         // `ljos run` installs the catalogues of `i18n/` beside the main
         // file, so the application speaks its languages here as well.
         if name.starts_with("i18n/") && name.ends_with(".po") {
