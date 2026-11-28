@@ -314,10 +314,17 @@ impl Value {
     }
 
     pub fn to_number(&self) -> f64 {
-        // `+value`: JavaScript's own ToNumber.
-        self.0
-            .as_f64()
-            .unwrap_or_else(|| self.0.unchecked_into_f64())
+        // JavaScript's `Number(v)`, called so that what it throws for (a
+        // symbol) is NaN, as the desktop's `to_number` never fails: `+v`
+        // would throw through the wasm with the store borrowed.
+        self.0.as_f64().unwrap_or_else(|| {
+            js_sys::Reflect::get(&js_sys::global(), &JsValue::from_str("Number"))
+                .ok()
+                .map(js_sys::Function::from)
+                .and_then(|f| f.call1(&JsValue::NULL, &self.0).ok())
+                .and_then(|n| n.as_f64())
+                .unwrap_or(f64::NAN)
+        })
     }
 
     pub fn to_js_string(&self) -> Atom {
