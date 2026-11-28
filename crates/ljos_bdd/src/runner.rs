@@ -178,6 +178,7 @@ pub fn run() -> bool {
                     .cloned()
                     .collect();
                 world.prepare(for_oracle(&tags), surface_of(&tags, phone));
+                world.set_feature(feature.path.clone());
                 if changes_files(feature, rule, scenario) {
                     world.watch_files();
                 }

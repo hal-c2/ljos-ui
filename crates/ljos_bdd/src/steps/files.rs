@@ -80,13 +80,33 @@ fn the_bench_application(w: &mut LjosWorld, id: String) -> StepResult {
     application_files(w, "bench", &id, &["data"])
 }
 
+// A directory beside the feature file, every file of it at its own path,
+// as the example step stages one. A suite kept outside this repository
+// (a component library, an application) runs its scenarios on the files
+// it ships next to them, with no copy in a doc string.
+#[given(regex = r#"^the files of the directory "([^"]+)"$"#)]
+fn the_directory(w: &mut LjosWorld, dir: String) -> StepResult {
+    let beside = w
+        .feature_dir()
+        .ok_or("the scenario's feature file has no directory")?
+        .join(&dir);
+    if !beside.is_dir() {
+        return Err(format!("{} is no directory", beside.display()));
+    }
+    stage_tree(w, &beside, &[])
+}
+
 fn application_files(w: &mut LjosWorld, tree: &str, id: &str, skip: &[&str]) -> StepResult {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
         .join(tree)
         .join(id);
+    stage_tree(w, &root, skip)
+}
+
+fn stage_tree(w: &mut LjosWorld, root: &std::path::Path, skip: &[&str]) -> StepResult {
     let mut found = Vec::new();
-    example_files(&root, &root, skip, &mut found)?;
+    example_files(root, root, skip, &mut found)?;
     if found.is_empty() {
         return Err(format!("{} has no files", root.display()));
     }
