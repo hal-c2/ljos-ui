@@ -370,8 +370,8 @@ impl RectanglePaint {
 }
 
 /// The dashes of a border `width` wide inside `rect`, as one outline to
-/// fill (empty when every dash has no length), or `None` when the border leaves no line to dash (it fills the
-/// rectangle).
+/// fill (empty when every dash has no length), or `None` when the border
+/// leaves no line to dash (it fills the rectangle).
 ///
 /// The dashes are laid along the line through the middle of the border,
 /// from where the top edge leaves the top-left corner, clockwise. The
