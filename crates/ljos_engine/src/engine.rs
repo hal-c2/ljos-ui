@@ -105,6 +105,10 @@ pub(crate) struct Inner {
     pub(crate) log: RefCell<LogState>,
     /// The JS host, made on first use.
     pub(crate) js: RefCell<Option<Rc<crate::js::JsState>>>,
+    /// The plugins, by the URL their files are under, longest first, and
+    /// how many times they changed ([`Engine::add_plugin`]).
+    pub(crate) plugins: RefCell<Vec<(String, ljos_js::HeapOwner)>>,
+    pub(crate) plugins_changed: Cell<u32>,
     pub(crate) loader: RefCell<crate::loader::LoaderState>,
     pub(crate) aot: crate::incubator::aot::State,
     pub(crate) timers: RefCell<crate::qtqml::TimerState>,
@@ -323,6 +327,8 @@ impl Engine {
             completing: Cell::new(0),
             log: RefCell::new(LogState::default()),
             js: RefCell::new(None),
+            plugins: RefCell::new(Vec::new()),
+            plugins_changed: Cell::new(0),
             loader: RefCell::new(crate::loader::LoaderState::default()),
             aot: crate::incubator::aot::State::default(),
             timers: RefCell::new(crate::qtqml::TimerState::default()),

@@ -2563,6 +2563,8 @@ impl Engine {
         let b = file.ir.expr(expr);
         // A fault in it is one of the object it belongs to (fault.rs).
         let _origin = self.origin(inst.resolve(b.scope));
+        // And what its script makes is its plugin's, if it is in one.
+        let _owner = self.charge_script_to(file);
         let plans = file.plans();
         let planned = plans.args(&file.ir, expr.index());
         if args.is_empty()

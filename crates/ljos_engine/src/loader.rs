@@ -897,6 +897,10 @@ pub(crate) struct LoadedFile {
     /// The compiled code the file was matched to, when it first ran an
     /// expression ([`crate::aot`]).
     pub(crate) aot: crate::incubator::aot::LinkedCell,
+    /// Whose the script heap its script fills is, and the change of the
+    /// plugins it was found for ([`crate::Engine::add_plugin`]); found
+    /// when its script first runs after a change.
+    pub(crate) heap_owner: Cell<(u32, ljos_js::HeapOwner)>,
 }
 
 impl LoadedFile {
@@ -933,6 +937,7 @@ impl LoadedFile {
             enum_numbers: RefCell::default(),
             size: OnceCell::new(),
             aot: OnceCell::new(),
+            heap_owner: Cell::new((0, ljos_js::HeapOwner::HOST)),
         }
     }
 

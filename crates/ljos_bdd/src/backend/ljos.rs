@@ -223,6 +223,10 @@ pub struct LjosBackend {
     /// Bindings are worked out when they are read, as `ljos run` runs
     /// them, rather than when they are installed and after every change.
     bindings_when_read: bool,
+    /// [`Application::script_heap_limit`].
+    script_heap_limit: Option<usize>,
+    /// [`Application::plugin_under`]: the directory and its quota.
+    plugins: Vec<(String, Option<usize>)>,
     /// [`Application::windows_of_their_own`].
     windows_of_their_own: bool,
     /// [`ljos_quick::texts_measured`] when the scenario started counting.
@@ -512,6 +516,18 @@ impl LjosBackend {
         }
         if self.bindings_when_read {
             live.engine.set_eager_bindings(false);
+        }
+        if let Some(limit) = self.script_heap_limit.take()
+            && !live.engine.set_script_heap_limit(Some(limit))
+        {
+            return Err(failed("the script heap could not be limited"));
+        }
+        for (dir, quota) in self.plugins.drain(..) {
+            // Scenario files live at `file:///<name>`.
+            let root = format!("file:///{}/", dir.trim_matches('/'));
+            if !live.engine.add_plugin(&root, quota) {
+                return Err(failed(format!("{root} could not be made a plugin")));
+            }
         }
         if self.windows_of_their_own {
             ljos_controls::WindowSystem::of(&live.engine).set_host(|| {});
@@ -1967,6 +1983,26 @@ impl Application for LjosBackend {
             ));
         }
         self.bindings_when_read = true;
+        Ok(())
+    }
+
+    fn script_heap_limit(&mut self, bytes: usize) -> Result<()> {
+        if self.live.is_some() {
+            return Err(failed(
+                "the script heap is limited before the QML is loaded",
+            ));
+        }
+        self.script_heap_limit = Some(bytes);
+        Ok(())
+    }
+
+    fn plugin_under(&mut self, dir: &str, quota: Option<usize>) -> Result<()> {
+        if self.live.is_some() {
+            return Err(failed(
+                "a plugin is said to be one before the QML is loaded",
+            ));
+        }
+        self.plugins.push((dir.to_owned(), quota));
         Ok(())
     }
 
