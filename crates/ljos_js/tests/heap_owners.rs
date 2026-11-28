@@ -186,3 +186,44 @@ fn a_host_has_at_most_255_owners() {
     }
     assert!(host.add_heap_owner("one more", None).is_none());
 }
+
+/// Keeps `mib` buffers of 1 MiB in `globalThis.kept`, made by `owner`.
+fn keep(host: &JsHost, owner: HeapOwner, mib: usize) {
+    run_as(
+        host,
+        owner,
+        &format!(
+            "globalThis.kept ??= []; while (kept.length < {mib}) kept.push(new ArrayBuffer(1048576))"
+        ),
+    )
+    .unwrap();
+}
+
+fn warned(host: &JsHost, owner: HeapOwner) -> bool {
+    let owners = host.heap_owners();
+    owners.iter().find(|o| o.owner == owner).unwrap().warned
+}
+
+#[test]
+fn an_owner_past_three_quarters_of_its_quota_is_warned_of_until_below_five_eighths() {
+    let host = host(64);
+    let plugin = host.add_heap_owner("plugin", Some(16 * MIB)).unwrap();
+    keep(&host, plugin, 11);
+    host.collect_now();
+    assert!(!warned(&host, plugin), "{:?}", host.heap_owners());
+    // Past 12 MiB of 16 after collecting.
+    keep(&host, plugin, 14);
+    host.collect_now();
+    assert!(warned(&host, plugin), "{:?}", host.heap_owners());
+    // Between five eighths and three quarters: still warned of, not again.
+    run_as(&host, HeapOwner::HOST, "kept.length = 11").unwrap();
+    host.collect_now();
+    assert!(warned(&host, plugin), "{:?}", host.heap_owners());
+    // Below 10 MiB: the next time past three quarters is warned of again.
+    run_as(&host, HeapOwner::HOST, "kept.length = 8").unwrap();
+    host.collect_now();
+    assert!(!warned(&host, plugin), "{:?}", host.heap_owners());
+    keep(&host, plugin, 14);
+    host.collect_now();
+    assert!(warned(&host, plugin), "{:?}", host.heap_owners());
+}
