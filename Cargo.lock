@@ -5051,6 +5051,7 @@ dependencies = [
  "js-sys",
  "ljos_macros",
  "ljos_render",
+ "serde_json",
  "wasm-bindgen",
 ]
 

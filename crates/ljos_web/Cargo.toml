@@ -16,6 +16,7 @@ ljos_macros = { path = "../ljos_macros", features = ["web"] }
 ljos_render = { path = "../ljos_render", default-features = false }
 wasm-bindgen.workspace = true
 js-sys.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true
