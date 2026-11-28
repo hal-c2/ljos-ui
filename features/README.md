@@ -648,7 +648,7 @@ application makes a `ScenarioSecrets` over `ljos_secrets` and puts it in the roo
 | `When the user goes to the home screen` / `When the user opens the application again` | the application leaves the screen and comes back, from its icon or the recent applications |
 | `When the user turns the phone to landscape` / `… to portrait` | a quarter turn, or back |
 | `When the user presses Back` | the system's Back, as a button or a swipe |
-| `When the system ends the application's screen` | as a system short of memory ends a hidden application's screen and keeps the application (Android's activity destroyed, its process kept) |
+| `When the system ends the application's screen` | as a system short of memory ends a hidden application's screen and keeps the application (Android's activity destroyed, its process kept). On Android the runner turns on "Don't keep activities" in the Settings application for it and off again after; the developer options it is under stay on, since turning them off turns adb off |
 | `Then the application is in front` / `Then the application is in the background` | which one the user sees |
 | `Then the application is no longer running` | its process has ended, so the next start is a new process with a new application |
 | `Then the system has not found the application unresponsive` | no "not responding" since the scenario started |
