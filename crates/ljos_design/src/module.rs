@@ -253,7 +253,12 @@ fn motion_singleton() -> String {
     );
     s.push_str("    // easing.bezierCurve lists, for easing.type: Easing.BezierSpline.\n");
     for c in motion::CURVES {
-        let _ = writeln!(s, "    readonly property var {}: {}", c.name, c.qml_list());
+        let _ = writeln!(
+            s,
+            "    readonly property list<real> {}: {}",
+            c.name,
+            c.qml_list()
+        );
     }
     let _ = writeln!(
         s,

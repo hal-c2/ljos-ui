@@ -94,12 +94,12 @@ QtObject {
     readonly property int press: 100
 
     // easing.bezierCurve lists, for easing.type: Easing.BezierSpline.
-    readonly property var easeOut: [0.23, 1, 0.32, 1, 1, 1]
-    readonly property var easeOutSoft: [0.165, 0.84, 0.44, 1, 1, 1]
-    readonly property var easeInOut: [0.77, 0, 0.175, 1, 1, 1]
-    readonly property var decelerate: [0.05, 0.7, 0.1, 1, 1, 1]
-    readonly property var drawer: [0.32, 0.72, 0, 1, 1, 1]
-    readonly property var linear: [0, 0, 1, 1, 1, 1]
+    readonly property list<real> easeOut: [0.23, 1, 0.32, 1, 1, 1]
+    readonly property list<real> easeOutSoft: [0.165, 0.84, 0.44, 1, 1, 1]
+    readonly property list<real> easeInOut: [0.77, 0, 0.175, 1, 1, 1]
+    readonly property list<real> decelerate: [0.05, 0.7, 0.1, 1, 1, 1]
+    readonly property list<real> drawer: [0.32, 0.72, 0, 1, 1, 1]
+    readonly property list<real> linear: [0, 0, 1, 1, 1, 1]
 
     // What an entrance grows from and an exit shrinks to.
     readonly property real enterScale: 0.95
