@@ -2175,8 +2175,12 @@ impl Device for AndroidBackend {
         // of memory; told to end every screen it hides, it does so at
         // once. The application is hidden again the way the user hid it.
         let phone = self.phone()?.clone();
-        // The option's screen is reached only with developer settings on.
-        self.save(&phone, "global", "development_settings_enabled")?;
+        // The option's screen is reached only with developer settings on,
+        // which `always_finish` turns on and the tidying leaves on: turned
+        // off, they take adb with them (the system turns its debugging off
+        // too, for good, until the phone is wiped), and the runner reaches
+        // the phone only through adb. A phone found with them off is an
+        // emulator, whose adb works without them.
         self.finishing = true;
         phone.always_finish(true)?;
         let ended = (|| {
