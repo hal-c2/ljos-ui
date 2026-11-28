@@ -104,9 +104,10 @@ impl Qt {
 /// (`import QtQuick as Q`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum UnderName {
-    /// The file is kept: its types are named through the name, which the
-    /// lowered file would have to say of Ljós's module.
-    Keeps,
+    /// The pass takes the name away and lowers the import as without it
+    /// (`crate::unalias`): its types are named through the name, which the
+    /// lowered file would have to say of several modules of Ljós's.
+    Drops,
     /// It is any module's import, which the pass does not lower.
     IsAnother,
 }
@@ -158,7 +159,7 @@ pub(crate) const ROWS: &[Row] = &[
     Row {
         uri: "QtQuick",
         qt: Qt::Quick,
-        under_name: UnderName::Keeps,
+        under_name: UnderName::Drops,
         styled: false,
         described: Described::Always,
         lowers_to: Ljos::Ui,
@@ -168,7 +169,7 @@ pub(crate) const ROWS: &[Row] = &[
     Row {
         uri: "QtQml",
         qt: Qt::Qml,
-        under_name: UnderName::Keeps,
+        under_name: UnderName::Drops,
         styled: false,
         described: Described::Always,
         lowers_to: Ljos::Core,
@@ -179,7 +180,7 @@ pub(crate) const ROWS: &[Row] = &[
     Row {
         uri: "QtQml.Models",
         qt: Qt::Models,
-        under_name: UnderName::Keeps,
+        under_name: UnderName::Drops,
         styled: false,
         described: Described::No,
         lowers_to: Ljos::Models,
@@ -202,7 +203,7 @@ pub(crate) const ROWS: &[Row] = &[
     Row {
         uri: "QtQuick.Shapes",
         qt: Qt::Shapes,
-        under_name: UnderName::Keeps,
+        under_name: UnderName::Drops,
         styled: false,
         described: Described::WhereImported,
         lowers_to: Ljos::Ui,
@@ -213,7 +214,7 @@ pub(crate) const ROWS: &[Row] = &[
     Row {
         uri: "QtQuick.Effects",
         qt: Qt::Effects,
-        under_name: UnderName::Keeps,
+        under_name: UnderName::Drops,
         styled: false,
         described: Described::WhereImported,
         lowers_to: Ljos::Ui,
@@ -236,7 +237,7 @@ pub(crate) const ROWS: &[Row] = &[
     Row {
         uri: "QtQuick.Controls",
         qt: Qt::Controls,
-        under_name: UnderName::Keeps,
+        under_name: UnderName::Drops,
         styled: true,
         described: Described::WithLjos,
         lowers_to: Ljos::Controls,
@@ -246,7 +247,7 @@ pub(crate) const ROWS: &[Row] = &[
     Row {
         uri: "QtQuick.Controls.Basic",
         qt: Qt::Controls,
-        under_name: UnderName::Keeps,
+        under_name: UnderName::Drops,
         styled: false,
         described: Described::WithLjos,
         lowers_to: Ljos::Controls,
@@ -258,7 +259,7 @@ pub(crate) const ROWS: &[Row] = &[
     Row {
         uri: QT_DIALOGS,
         qt: Qt::Dialogs,
-        under_name: UnderName::Keeps,
+        under_name: UnderName::Drops,
         styled: false,
         described: Described::WithLjos,
         lowers_to: Ljos::Controls,
@@ -422,6 +423,18 @@ impl Modules {
     /// Says that the file names a type of `ljos`'s.
     pub(crate) fn names(&self, ljos: Ljos) {
         self.named[ljos as usize].set(true);
+    }
+
+    /// Which of Ljós's modules the file names a type of, so far: what
+    /// [`restore`](Self::restore) puts back after a look that names none.
+    pub(crate) fn named_so_far(&self) -> [bool; Ljos::ALL.len()] {
+        std::array::from_fn(|index| self.named[index].get())
+    }
+
+    pub(crate) fn restore(&self, named: [bool; Ljos::ALL.len()]) {
+        for (flag, was) in self.named.iter().zip(named) {
+            flag.set(was);
+        }
     }
 
     /// Whether the file names a type of `ljos`'s.

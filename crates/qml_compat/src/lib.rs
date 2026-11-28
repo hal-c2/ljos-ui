@@ -31,6 +31,7 @@ mod rows;
 mod rules;
 mod scope;
 mod tables;
+mod unalias;
 
 use std::{
     collections::{BTreeSet, HashSet},
@@ -403,6 +404,50 @@ fn lower_parsed(
         // The compiler says what is wrong with the file as written.
         return kept(Cause::Unparsed, 0);
     }
+    match unalias::unalias(source, &parsed.document) {
+        None => lower_unaliased(source, parsed, stem, locals, named, &[]),
+        Some(Err(kept)) => Outcome::Kept(kept),
+        Some(Ok(unaliased)) => {
+            let allocator = Allocator::default();
+            let again = qml_syntax::parse(&allocator, &unaliased.text);
+            if !again.is_ok() {
+                return kept(Cause::Unparsed, 0);
+            }
+            let outcome = lower_unaliased(
+                &unaliased.text,
+                &again,
+                stem,
+                locals,
+                named,
+                &unaliased.named,
+            );
+            match outcome {
+                Outcome::Unchanged => Outcome::Unchanged,
+                Outcome::Kept(Kept { cause, at }) => kept(cause, unaliased.at(at)),
+                Outcome::Lowered(mut lowered) => {
+                    lowered.changes = unaliased.compose(&lowered.changes);
+                    debug_assert_eq!(qml_edit::splice(source, &lowered.changes), lowered.text);
+                    for message in &mut lowered.messages {
+                        message.at = unaliased.at(message.at);
+                    }
+                    Outcome::Lowered(lowered)
+                }
+            }
+        }
+    }
+}
+
+/// [`lower_parsed`] of a file that imports none of Qt's modules under a
+/// name, or of one that did ([`unalias`]): `aliased` are the names it
+/// wrote as `Q.Name`, which must be the same types written without `Q.`.
+fn lower_unaliased(
+    source: &str,
+    parsed: &qml_syntax::Parsed<'_>,
+    stem: Option<&str>,
+    locals: &dyn Locals,
+    named: &BTreeSet<String>,
+    aliased: &[unalias::Named],
+) -> Outcome {
     let modules = match Modules::new() {
         Ok(modules) => modules,
         Err(module) => return kept(Cause::NoDescription { module }, 0),
@@ -428,6 +473,7 @@ fn lower_parsed(
         members: qt_members::Members::default(),
         copies: Vec::new(),
         root_at: parsed.document.root.span.start,
+        aliased,
         inline_roots: Vec::new(),
         unqualified: Vec::new(),
         aimed: Vec::new(),
@@ -546,6 +592,29 @@ fn root_in(parsed: &qml_syntax::Parsed<'_>) -> Option<Root> {
             QmlImportSource::Path(_) => None,
         })
         .collect();
+    // `Q.Item` of `import QtQuick as Q` is `Item` of `QtQuick`, which is
+    // how the pass writes it ([`unalias`]).
+    if let Some((qualifier, name)) = root.type_name.split_once('.')
+        && !name.contains('.')
+    {
+        let under: Vec<String> = parsed
+            .document
+            .imports
+            .iter()
+            .filter(|import| import.alias.as_ref().is_some_and(|a| a.name == qualifier))
+            .filter_map(|import| match &import.source {
+                QmlImportSource::Module(uri) => Some(uri.to_string()),
+                QmlImportSource::Path(_) => None,
+            })
+            .collect();
+        let keeps = |uri: &String| {
+            modules::row(uri).is_some_and(|row| row.under_name == modules::UnderName::Drops)
+        };
+        if !under.is_empty() && under.iter().all(keeps) {
+            root.type_name = name.to_owned();
+            root.imports.extend(under);
+        }
+    }
     root.imports_a_dir = parsed.document.imports.iter().any(|import| {
         import.alias.is_none()
             && matches!(&import.source, QmlImportSource::Path(path) if !group::is_script(path))
@@ -615,6 +684,8 @@ enum Ty {
 
 struct Pass<'s> {
     source: &'s str,
+    /// The names the file wrote as `Q.Name` ([`unalias`]).
+    aliased: &'s [unalias::Named],
     /// What a name means in the file.
     scope: scope::Scope<'s>,
     /// Every name the file's scripts read unqualified, or a binding's name
@@ -735,6 +806,30 @@ impl<'s> Pass<'s> {
 
     /// Whether the file imports a Qt module the pass lowers, one whose
     /// import takes a line, and so has something to lower.
+    /// Each name the file wrote as `Q.Name` is, written as `Name`, the
+    /// type of Qt's it was: no import after Qt's has another of that name.
+    fn unaliased(&self) -> Result<(), Kept> {
+        // Looking a name up says the file names it, which the look alone
+        // does not: the lowered file imports what it names as it would
+        // written without `Q.`.
+        let named = self.scope.modules.named_so_far();
+        let found = self.aliased.iter().try_for_each(|aliased| {
+            match self.scope.ty(&aliased.name, aliased.at, 0)? {
+                Ty::Exact(ty) if std::ptr::eq(ty, aliased.ty) => Ok(()),
+                _ => Err(Kept {
+                    cause: Aliased::Shadowed {
+                        name: aliased.name.clone(),
+                        qualifier: aliased.qualifier.clone(),
+                    }
+                    .into(),
+                    at: aliased.at,
+                }),
+            }
+        });
+        self.scope.modules.restore(named);
+        found
+    }
+
     fn document(&mut self, document: &QmlDocument<'_>) -> Result<bool, Kept> {
         let qt_imports = self.scope.read(&document.imports)?;
         let lines = modules::lines(&qt_imports.iter().map(|(row, _)| *row).collect::<Vec<_>>());
@@ -763,6 +858,7 @@ impl<'s> Pass<'s> {
             });
         }
         self.collect(&document.root);
+        self.unaliased()?;
         let mut names = gesture::Names::default();
         names.object(&document.root);
         self.read = names.0;

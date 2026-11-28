@@ -137,9 +137,11 @@ impl<'s> Scope<'s> {
             };
             let uri = name.to_string();
             let row = modules::row(&uri).filter(|row| {
-                import.alias.is_none() || row.under_name == modules::UnderName::Keeps
+                import.alias.is_none() || row.under_name == modules::UnderName::Drops
             });
             if let Some(row) = row {
+                // Taken away before the pass where this build describes
+                // the module (`crate::unalias`).
                 if import.alias.is_some() {
                     return Err(no(Cause::ImportedUnderName { uri }, at));
                 }
