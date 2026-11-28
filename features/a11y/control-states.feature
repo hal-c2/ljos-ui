@@ -304,3 +304,28 @@ Feature: What the controls say about their state
     @api-QtQuick.Controls.ScrollBar.position
     Scenario: A scroll bar says where it is between its ends
       Then the "scrollbar" named "Down" is at 0 in the range 0 to 0.75
+
+  # aria-expanded is a state of a button too:
+  # https://www.w3.org/TR/wai-aria-1.2/#aria-expanded
+  Rule: A button says whether what it opens is open
+
+    Background:
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Item {
+          width: 400; height: 100
+          Button { objectName: "more"; text: "More"; Accessible.expanded: false }
+        }
+        """
+      And an assistive technology is listening
+
+    @api-QtQuick.Accessible.expanded
+    Scenario: A button that says it is shut can be expanded and is not
+      Then the "button" named "More" is expandable
+      And the "button" named "More" is not expanded
+
+    Scenario: A button that says it is open is expanded
+      When the property "Accessible.expanded" of "more" is set to true
+      Then the "button" named "More" is expanded
