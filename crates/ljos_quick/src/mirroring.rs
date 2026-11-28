@@ -60,13 +60,33 @@ fn epoch(engine: &Engine) -> Option<NodeId> {
     slot.0.get()
 }
 
-/// Tells everything that asked [`mirrored`] to ask again when an item gets
-/// its `LayoutMirroring` object.
+/// Tells everything that asked [`mirrored`] to ask again when an item's
+/// `LayoutMirroring` object starts to say something: its own `enabled`,
+/// or `childrenInherit`. A walk that went past the item before it had one
+/// did not read it, and the epoch tells it to look again.
+///
+/// Not when the object is only made: a binding that reads
+/// `LayoutMirroring.enabled` makes one that says nothing, and telling
+/// every anchor, positioner and layout of the application to ask again
+/// for each such read made a view of N of them cost N² walks
+/// (`features/layouts/layout-mirroring.feature`).
 pub(crate) fn register(engine: &Engine) {
-    engine.on_attached_created_of::<LayoutMirroringAttached>(|e, _, _| {
-        if let Some(node) = epoch(e) {
-            crate::item::bump_node(e, node);
-        }
+    engine.on_attached_created_of::<LayoutMirroringAttached>(|e, _, att| {
+        let told = Cell::new(false);
+        let _ = e.effect_in(att, move |e| {
+            if told.get() {
+                return;
+            }
+            let says = !is_unset_tracked(e, att, LayoutMirroringAttached::ENABLED.index)
+                || e.read(att, LayoutMirroringAttached::CHILDREN_INHERIT.index)
+                    .to_boolean();
+            if says {
+                told.set(true);
+                if let Some(node) = epoch(e) {
+                    e.untrack(|| crate::item::bump_node(e, node));
+                }
+            }
+        });
         true
     });
 }
