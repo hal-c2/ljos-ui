@@ -1827,6 +1827,9 @@ pub struct OwnerUse {
     pub held: usize,
     /// `None` when it is held to the heap's limit only.
     pub quota: Option<usize>,
+    /// A collection left it past three quarters of its quota, and it has
+    /// not been below five eighths of it since.
+    pub warned: bool,
 }
 
 /// [`JsHost::heap_pressure`].
@@ -3163,22 +3166,23 @@ impl JsHost {
 
     /// The owners added, with what each holds, nearest its quota first.
     pub fn heap_owners(&self) -> Vec<OwnerUse> {
-        let names: Vec<String> = self
+        let entries: Vec<(String, bool)> = self
             .owners
             .borrow()
             .iter()
-            .map(|o| o.name.clone())
+            .map(|o| (o.name.clone(), o.warned))
             .collect();
-        let mut uses: Vec<OwnerUse> = names
+        let mut uses: Vec<OwnerUse> = entries
             .into_iter()
             .enumerate()
-            .map(|(i, name)| {
+            .map(|(i, (name, warned))| {
                 let owner = HeapOwner(i as u8 + 1);
                 OwnerUse {
                     owner,
                     name,
                     held: self.heap_held_by(owner),
                     quota: self.heap_quota_of(owner),
+                    warned,
                 }
             })
             .collect();

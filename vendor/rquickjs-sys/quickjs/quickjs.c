@@ -2167,7 +2167,7 @@ void js_free_rt(JSRuntime *rt, void *ptr)
 void *js_realloc_rt(JSRuntime *rt, void *ptr, size_t size)
 {
     size_t old_size;
-    unsigned int old_owner;
+    unsigned int old_owner, new_owner;
     JSMallocState *s;
 
     if (!ptr) {
@@ -2188,11 +2188,14 @@ void *js_realloc_rt(JSRuntime *rt, void *ptr, size_t size)
        malloc_size past the cap. */
     if (size > old_size && js_over_malloc_cap(rt, size - old_size))
         return NULL;
-    /* Ljós: a block is charged to whoever sized it last, so growing one
-       another owner made takes all of it from the current owner's quota. */
+    /* Ljós: a block is charged to whoever grew it last, so growing one
+       another owner made takes all of it from the current owner's quota.
+       Shrinking one leaves it its owner's: the application trimming what
+       a plugin made does not take the plugin's charge off it. */
     old_owner = container_of(ptr, JSMallocBlockHeader, user_data)->owner;
+    new_owner = size > old_size ? rt->malloc_owner : old_owner;
     if (size > old_size &&
-        js_over_owner_quota(rt, old_owner == rt->malloc_owner ?
+        js_over_owner_quota(rt, old_owner == new_owner ?
                             size - old_size : size + MALLOC_OVERHEAD))
         return NULL;
 
@@ -2202,7 +2205,8 @@ void *js_realloc_rt(JSRuntime *rt, void *ptr, size_t size)
 
     s->malloc_size += js_arena_usable_size(rt, ptr) - old_size;
     rt->owner_held[old_owner] -= old_size + MALLOC_OVERHEAD;
-    js_charge_owner(rt, ptr, js_arena_usable_size(rt, ptr) + MALLOC_OVERHEAD);
+    container_of(ptr, JSMallocBlockHeader, user_data)->owner = new_owner;
+    rt->owner_held[new_owner] += js_arena_usable_size(rt, ptr) + MALLOC_OVERHEAD;
     if (s->malloc_size > rt->malloc_peak)
         rt->malloc_peak = s->malloc_size;
     return ptr;
