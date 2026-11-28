@@ -95,13 +95,27 @@ fn the_directory(w: &mut LjosWorld, dir: String) -> StepResult {
     if !beside.is_dir() {
         return Err(format!("{} is no directory", beside.display()));
     }
-    let name = beside
-        .canonicalize()
-        .map_err(|e| format!("{}: {e}", beside.display()))?
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .ok_or_else(|| format!("{} has no name", beside.display()))?;
+    let name =
+        directory_name(&beside).ok_or_else(|| format!("{} has no name", beside.display()))?;
     stage_tree(w, &beside, &name, &[])
+}
+
+/// The name a scenario gave the directory, its `..` and `.` taken away by
+/// the path alone: a link keeps the name written, as `import "components"`
+/// looks for it, though the files are those of the directory it leads to.
+fn directory_name(path: &std::path::Path) -> Option<String> {
+    use std::path::Component;
+    let mut names: Vec<&std::ffi::OsStr> = Vec::new();
+    for part in path.components() {
+        match part {
+            Component::Normal(name) => names.push(name),
+            Component::ParentDir => {
+                names.pop()?;
+            }
+            Component::CurDir | Component::RootDir | Component::Prefix(_) => {}
+        }
+    }
+    names.last().map(|n| n.to_string_lossy().into_owned())
 }
 
 fn application_files(w: &mut LjosWorld, tree: &str, id: &str, skip: &[&str]) -> StepResult {
@@ -116,7 +130,7 @@ fn application_files(w: &mut LjosWorld, tree: &str, id: &str, skip: &[&str]) -> 
 /// and below `under` when that is not empty.
 fn stage_tree(w: &mut LjosWorld, root: &std::path::Path, under: &str, skip: &[&str]) -> StepResult {
     let mut found = Vec::new();
-    example_files(root, root, skip, &mut found)?;
+    example_files(root, root, skip, &mut Vec::new(), &mut found)?;
     if found.is_empty() {
         return Err(format!("{} has no files", root.display()));
     }
@@ -146,10 +160,33 @@ fn stage_tree(w: &mut LjosWorld, root: &std::path::Path, under: &str, skip: &[&s
 
 /// Every file under `dir`, named from `root`, except under the
 /// directories of `root` that `skip` names, which are not read at all.
+/// `within` holds the directories this one is inside, as they resolve: a
+/// link back to one of them is a loop and is not followed, while a link to
+/// a directory elsewhere is read as that directory.
 fn example_files(
     root: &std::path::Path,
     dir: &std::path::Path,
     skip: &[&str],
+    within: &mut Vec<std::path::PathBuf>,
+    found: &mut Vec<(String, Vec<u8>)>,
+) -> Result<(), String> {
+    let resolved = dir
+        .canonicalize()
+        .map_err(|e| format!("{}: {e}", dir.display()))?;
+    if within.contains(&resolved) {
+        return Ok(());
+    }
+    within.push(resolved);
+    let read = example_entries(root, dir, skip, within, found);
+    within.pop();
+    read
+}
+
+fn example_entries(
+    root: &std::path::Path,
+    dir: &std::path::Path,
+    skip: &[&str],
+    within: &mut Vec<std::path::PathBuf>,
     found: &mut Vec<(String, Vec<u8>)>,
 ) -> Result<(), String> {
     let entries = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -166,7 +203,7 @@ fn example_files(
                 .strip_prefix(root)
                 .is_ok_and(|rel| skip.iter().any(|dir| rel == std::path::Path::new(dir)));
             if !skipped {
-                example_files(root, &path, skip, found)?;
+                example_files(root, &path, skip, within, found)?;
             }
         } else {
             let name = path
@@ -590,4 +627,57 @@ pub(super) fn feature_file(dir: &str, name: &str) -> Result<Vec<u8>, String> {
         .join(dir)
         .join(name);
     std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{directory_name, example_files};
+    use std::path::Path;
+
+    #[test]
+    fn a_directory_is_named_as_written() {
+        let name = |p: &str| directory_name(Path::new(p));
+        assert_eq!(
+            name("/repo/features/../components").as_deref(),
+            Some("components")
+        );
+        assert_eq!(name("/repo/features/./parts/").as_deref(), Some("parts"));
+        assert_eq!(name("/repo/kit/.."), Some("repo".into()));
+        assert_eq!(name("/.."), None);
+    }
+
+    fn names(root: &Path) -> Vec<String> {
+        let mut found = Vec::new();
+        example_files(root, root, &[], &mut Vec::new(), &mut found).unwrap();
+        found.into_iter().map(|(name, _)| name).collect()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_back_to_an_enclosing_directory_is_not_followed() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = dir.path().join("app");
+        std::fs::create_dir(&app).unwrap();
+        std::fs::write(app.join("Main.qml"), "Item {}").unwrap();
+        std::os::unix::fs::symlink(&app, app.join("loop")).unwrap();
+        assert_eq!(names(&app), ["Main.qml"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_to_a_directory_elsewhere_is_read_under_its_own_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let kit = dir.path().join("shared-kit");
+        let app = dir.path().join("app");
+        std::fs::create_dir(&kit).unwrap();
+        std::fs::create_dir(&app).unwrap();
+        std::fs::write(kit.join("Button.qml"), "Item {}").unwrap();
+        std::os::unix::fs::symlink(&kit, app.join("components")).unwrap();
+        std::os::unix::fs::symlink(&kit, app.join("again")).unwrap();
+        assert_eq!(names(&app), ["again/Button.qml", "components/Button.qml"]);
+        assert_eq!(
+            directory_name(&app.join("components")).as_deref(),
+            Some("components")
+        );
+    }
 }
