@@ -204,3 +204,49 @@ Feature: What a popup's author says of it reaches an assistive technology
     Scenario: Shift+F6 goes the other way
       When the user presses "Shift+F6"
       Then the accessibility tree's focus is the "button" named "Undo"
+
+  Rule: With a modal popup shown, F6 goes only between it and the popups above it
+
+    Background:
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Item {
+          width: 400; height: 400
+          Button { objectName: "first"; text: "First"; focus: true }
+          Popup {
+            objectName: "toasts"
+            x: 200; y: 300; width: 180; height: 80
+            focus: false
+            closePolicy: Popup.NoAutoClose
+            Accessible.name: "Notifications"
+            Button { text: "Undo" }
+          }
+          Dialog {
+            objectName: "ask"
+            x: 50; y: 50; width: 200; height: 120
+            modal: true
+            focus: true
+            closePolicy: Popup.NoAutoClose
+            title: "Keep the changes?"
+            Button { text: "Keep"; focus: true }
+          }
+        }
+        """
+      And an assistive technology is listening
+
+    Scenario: F6 leaves neither the window nor a popup beneath the modal one to go to
+      When the method "open" of "toasts" is called
+      And the method "open" of "ask" is called
+      Then the accessibility tree's focus is the "button" named "Keep"
+      When the user presses "F6"
+      Then the accessibility tree's focus is the "button" named "Keep"
+      When the user presses "Shift+F6"
+      Then the accessibility tree's focus is the "button" named "Keep"
+
+    Scenario: F6 goes to a modeless popup shown above the modal one
+      When the method "open" of "ask" is called
+      And the method "open" of "toasts" is called
+      And the user presses "F6"
+      Then the accessibility tree's focus is the "button" named "Undo"

@@ -1,6 +1,6 @@
 //! `a11y-unnamed-dialog`: a dialog that opens says what it is about. A
-//! reader announces "dialog" when the focus moves into it, and with no
-//! name that is all it says.
+//! reader announces "dialog" (or "alert dialog") when the focus moves into
+//! it, and with no name that is all it says.
 //!
 //! A drawer is a pane slid in from an edge, named by what it holds; it is
 //! left out.
@@ -49,18 +49,24 @@ pub(crate) fn check(cx: &mut Cx) {
         } else {
             "set `Accessible.name` on it"
         };
-        let what = if data.modal {
-            "the modal dialog"
+        // What a reader announces as the focus moves into it.
+        let heard = if data.qt_role == Role::AlertDialog {
+            "alert dialog"
         } else {
-            "the dialog"
+            "dialog"
+        };
+        let what = if data.modal {
+            format!("the modal {heard}")
+        } else {
+            format!("the {heard}")
         };
         let place = popup.and_then(|p| place_of(e, p));
         let f = cx.report(
             "a11y-unnamed-dialog",
             Some(item),
             format!(
-                "{what} has no name, so a reader says only \"dialog\" as the focus moves into \
-                 it; {fix}"
+                "{what} has no name, so a reader says only \"{heard}\" as the focus moves \
+                 into it; {fix}"
             ),
         );
         // The popup is what the QML declares; its item is made for it.
