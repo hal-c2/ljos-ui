@@ -48,6 +48,14 @@ pub struct JsConfig {
     /// share does not stop it growing the heap over many turns.
     /// `None` lets a dispatch take all the room there is.
     pub dispatch_heap_share: Option<f32>,
+    /// The part of the heap's limit a heap owner given no quota of its own
+    /// may hold, between 0 and 1 ([`crate::JsHost::add_heap_owner`]): a
+    /// plugin, say. Unlike the dispatch's share it counts what the owner
+    /// holds over many dispatches, so one that keeps what it makes is
+    /// stopped there, in its own dispatches only, and the rest of the
+    /// application keeps the room past it. `None` holds such owners to
+    /// nothing but the limit.
+    pub owner_heap_share: Option<f32>,
 }
 
 /// The heap a JS runtime may hold by default: a thirty-second of the
@@ -89,6 +97,9 @@ impl Default for JsConfig {
             // that point, strings alone, or garbage made after backing off
             // can still be refused room that garbage holds, as at the limit.
             dispatch_heap_share: Some(0.75),
+            // A quarter: three plugins at their quota leave a quarter of
+            // the heap to the application itself.
+            owner_heap_share: Some(0.25),
         }
     }
 }

@@ -43,6 +43,53 @@ unsafe extern "C" {
     fn JS_PauseMallocCap(rt: *mut rquickjs::qjs::JSRuntime) -> usize;
     fn JS_ResumeMallocCap(rt: *mut rquickjs::qjs::JSRuntime, since: usize, keep: bool);
     fn JS_TriggeredGC(rt: *mut rquickjs::qjs::JSRuntime, freed: *mut usize) -> u64;
+    // Not in quickjs.h: the block header they tag is quickjs.c's own.
+    fn JS_SetMallocOwner(rt: *mut rquickjs::qjs::JSRuntime, owner: u8) -> u8;
+    fn JS_SetMallocOwnerQuota(rt: *mut rquickjs::qjs::JSRuntime, owner: u8, quota: usize);
+    fn JS_MallocOwnerHeld(rt: *mut rquickjs::qjs::JSRuntime, owner: u8) -> usize;
+    fn JS_TakeMallocOwnerRefused(rt: *mut rquickjs::qjs::JSRuntime) -> std::ffi::c_int;
+}
+
+/// What QuickJS charges what it makes to, one byte in each block's header
+/// and a count per owner, so what an owner holds is known at any time
+/// without a walk, and holding it to a quota costs a compare per
+/// allocation. 0 is the host's.
+pub(crate) struct MallocOwners(*mut rquickjs::qjs::JSRuntime);
+
+impl MallocOwners {
+    /// # Safety
+    ///
+    /// `rt` is a live runtime, and outlives what this is handed to.
+    pub(crate) unsafe fn of(rt: *mut rquickjs::qjs::JSRuntime) -> Self {
+        Self(rt)
+    }
+
+    /// Charges what is made from now on to `owner`; gives the one before.
+    pub(crate) fn set(&self, owner: u8) -> u8 {
+        // SAFETY: a live runtime (`of`); it writes a field.
+        unsafe { JS_SetMallocOwner(self.0, owner) }
+    }
+
+    /// Holds `owner` to `quota` in the limit's units, `None` for none.
+    pub(crate) fn set_quota(&self, owner: u8, quota: Option<usize>) {
+        // SAFETY: a live runtime (`of`); 0 is no quota, and no owner is
+        // held to nothing.
+        unsafe { JS_SetMallocOwnerQuota(self.0, owner, quota.map_or(0, |q| q.max(1))) };
+    }
+
+    /// What `owner` holds, in the limit's units.
+    pub(crate) fn held(&self, owner: u8) -> usize {
+        // SAFETY: a live runtime (`of`); it reads a field.
+        unsafe { JS_MallocOwnerHeld(self.0, owner) }
+    }
+
+    /// The owner last refused room for being past its quota since this was
+    /// last asked.
+    pub(crate) fn take_refused(&self) -> Option<u8> {
+        // SAFETY: a live runtime (`of`); it reads and clears a field.
+        let refused = unsafe { JS_TakeMallocOwnerRefused(self.0) };
+        u8::try_from(refused - 1).ok()
+    }
 }
 
 /// The collections QuickJS triggered itself, and what they freed in all.
