@@ -30,7 +30,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use slotmap::{Key, KeyData};
 
 use crate::input::PointerEvent;
-use crate::item::{Item, is_a, num};
+use crate::item::{Item, is_a, is_unset_tracked, num};
 use crate::loader::shown_children;
 use crate::repeater::Repeater;
 use crate::scene::{QuickScene, SCENE_CATEGORY};
@@ -1373,6 +1373,11 @@ fn describe(e: &Engine, obj: ObjectId, is_text: bool) -> Option<NodeData> {
             Toggled::False
         });
     let expanded = flag(AccessibleAttached::EXPANDED.index);
+    // An author who says whether it is expanded says that it can be: a
+    // disclosure that is shut is `aria-expanded="false"`, not silent.
+    let expandable = flag(AccessibleAttached::EXPANDABLE.index)
+        || expanded
+        || !is_unset_tracked(e, att, AccessibleAttached::EXPANDED.index);
     let selected = flag(AccessibleAttached::SELECTED.index);
     let labelled_by = e
         .read(att, AccessibleAttached::LABELLED_BY.index)
@@ -1403,7 +1408,7 @@ fn describe(e: &Engine, obj: ObjectId, is_text: bool) -> Option<NodeData> {
         modal: flag(AccessibleAttached::MODAL.index),
         toggled,
         pressed: flag(AccessibleAttached::PRESSED.index),
-        expanded: (flag(AccessibleAttached::EXPANDABLE.index) || expanded).then_some(expanded),
+        expanded: expandable.then_some(expanded),
         selected: (flag(AccessibleAttached::SELECTABLE.index) || selected).then_some(selected),
         read_only: flag(AccessibleAttached::READ_ONLY.index),
         labelled_by: labelled_by.into_iter().collect(),
