@@ -462,6 +462,9 @@ pub(crate) fn deliver_key_reaching(
         focus::force_active_focus(engine, target, tab_reason(forward));
         return true;
     }
+    if let Some(forward) = super::regions::direction(ev) {
+        return super::regions::cycle(engine, root, item, forward);
+    }
     false
 }
 

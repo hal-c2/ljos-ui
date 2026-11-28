@@ -550,6 +550,22 @@ fn filter(engine: &Engine, overlay: ObjectId, hits: &mut Vec<ObjectId>) {
     hits.retain(|h| reachable.iter().any(|s| is_inside(engine, *h, s.item)));
 }
 
+/// The parts of the window F6 moves the keyboard between: its content
+/// and the shown popups, stacked; with a modal one shown, only it and what
+/// is above it.
+fn regions(engine: &Engine, overlay: ObjectId, out: &mut Vec<ObjectId>) {
+    let stack = stack(engine, overlay);
+    let content = out.first().copied();
+    out.clear();
+    match stack.iter().rposition(|s| is_modal(engine, s.popup)) {
+        Some(first) => out.extend(stack[first..].iter().map(|s| s.item)),
+        None => {
+            out.extend(content);
+            out.extend(stack.iter().map(|s| s.item));
+        }
+    }
+}
+
 /// Walks the shown popups from the top one down to the first the point
 /// is in, or the first modal one: those are the ones a press or release
 /// beside them can close.
@@ -704,6 +720,7 @@ pub(super) fn register(engine: &Engine) {
     );
     ljos_quick::set_layer_take(engine, super::drawer_drag::take);
     ljos_quick::set_layer_inherit(engine, inherit);
+    ljos_quick::set_layer_regions(engine, regions);
     ljos_quick::set_layer_focus(engine, |e, overlay, item| {
         let _ = e.with::<OverlayItem, _>(overlay, |o| o.keyboard.borrow_mut().content_wants(item));
     });
