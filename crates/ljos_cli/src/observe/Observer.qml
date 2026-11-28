@@ -105,6 +105,13 @@ ApplicationWindow {
     property string statusOf: ""
     // What the note shown was turned away of: its route, "" for none.
     property string noteOf: ""
+    // The serial of the last call asked. A failure nobody did is cleared
+    // only by the answer to a call asked after it was shown: one asked
+    // with the call that failed (the tree's, when the object picked went
+    // with a change) says nothing of the application since, and came
+    // within the same moment, before anyone could read the failure.
+    property int lastAsked: 0
+    property int clearsFrom: 0
 
     function say(text, kind) {
         noteOf = ""
@@ -126,6 +133,7 @@ ApplicationWindow {
 
     function ask(tool, args, route) {
         var serial = client.call(tool, JSON.stringify(args || {}))
+        lastAsked = serial
         var next = waiting
         next[serial] = route
         waiting = next
@@ -273,9 +281,12 @@ ApplicationWindow {
                     // left: a failed look at the same object comes after
                     // it and does not take its place.
                     if (window.statusOf === "" || kept === "edited"
-                            || (kept !== "" && window.statusOf !== "edited"))
+                            || (kept !== "" && window.statusOf !== "edited")) {
                         window.say(tool + ": " + window.refusal(result), kept)
-                } else if (window.statusOf === "" || window.statusOf === window.kindOf(route)) {
+                        window.clearsFrom = window.lastAsked + 1
+                    }
+                } else if ((window.statusOf === "" && serial >= window.clearsFrom)
+                           || window.statusOf === window.kindOf(route)) {
                     window.say("", "")
                 }
             }
@@ -375,8 +386,10 @@ ApplicationWindow {
         // shows nothing until followed again.
         property bool missed: false
 
+        // An item destroyed is not followed: a watch of it is refused,
+        // and the application would no longer be followed at all.
         function wanted() {
-            return page === 3 && objects.pickedItem ? objects.picked : ""
+            return page === 3 && objects.pickedItem && !objects.pickedGone ? objects.picked : ""
         }
 
         function start() {
@@ -1877,10 +1890,14 @@ ApplicationWindow {
                     // The picture was asked with the properties, not
                     // after them.
                     property bool shotAsked: false
+                    // The inspector said the object picked was destroyed:
+                    // asking of it again on each change would only fail
+                    // again, and say so again, until another is picked.
+                    property bool pickedGone: false
 
                     function load(tree) {
                         follow(tree)
-                        if (picked !== "")
+                        if (picked !== "" && !pickedGone)
                             inspect(true)
                     }
 
@@ -2248,6 +2265,7 @@ ApplicationWindow {
                         }
                         picked = handle
                         pickedName = name || handle
+                        pickedGone = false
                         pickWaits = true
                         inspect(false)
                     }
@@ -2311,6 +2329,9 @@ ApplicationWindow {
                         // The rows shrink before the list does, so that
                         // no row is drawn from past its end.
                         if (!ok) {
+                            pickedGone = String(r).indexOf("stale_ref") >= 0
+                            if (pickedGone)
+                                watcher.start()
                             shownOf = ""
                             propRows = 0
                             props = []

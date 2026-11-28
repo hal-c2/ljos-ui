@@ -193,6 +193,58 @@ fn observer_clicked(w: &mut LjosWorld, locator: String) -> StepResult {
     })
 }
 
+// A list lays out rows just past its view, and one that follows its end
+// lays out each new row below the view a frame before it scrolls to it,
+// so the last row a locator finds may be one nobody can see. A person
+// clicks one they see: of the rows the last frame drew whole inside the
+// window, the last in reading order, in a list that follows its end the
+// newest in view.
+#[when(regex = r#"^the observer's last shown "((?:[^"\\]|\\.)+)" is clicked$"#)]
+fn observer_clicked_last_shown(w: &mut LjosWorld, locator: String) -> StepResult {
+    let locator = unquoted(&locator);
+    w.each(|b| {
+        observer_holds(b.probes()?, |probes| {
+            let [width, height] = observer_size(probes)?;
+            let mut all = boxes(probes, &locator)?;
+            let found = all.len();
+            all.retain(|m| {
+                let [x, y, w, h] = m.at;
+                w > 0.0
+                    && h > 0.0
+                    && x >= -EDGE
+                    && x + w <= width + EDGE
+                    && y >= -EDGE
+                    && y + h <= height + EDGE
+            });
+            // Last in reading order first: lowest, then rightmost.
+            all.sort_by(|a, b| {
+                (b.at[1], b.at[0])
+                    .partial_cmp(&(a.at[1], a.at[0]))
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            });
+            for m in &all {
+                if clipped_corner(probes, m)?.is_some() {
+                    continue;
+                }
+                return match probes
+                    .observer_call("app_click", serde_json::json!({ "target": m.reference }))
+                {
+                    Ok(_) => Ok(None),
+                    // Made anew between the look and the click: looked at again.
+                    Err(BackendError::Refused { code, message, .. }) if code == "stale_ref" => Ok(
+                        Some(format!("{m} was gone before it was clicked: {message}")),
+                    ),
+                    Err(e) => Err(e),
+                };
+            }
+            Ok(Some(format!(
+                "of the {found} items {locator} finds, it draws none whole inside its window \
+                 {width}x{height}"
+            )))
+        })
+    })
+}
+
 // While every call is turned away, the observer's is too, and so is the
 // one time its wire asks again a second later (ARCHITECTURE.md §19.7):
 // only the observer itself can ask once more.
