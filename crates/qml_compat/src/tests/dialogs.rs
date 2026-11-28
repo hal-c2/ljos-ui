@@ -20,7 +20,7 @@ fn qt_file_and_folder_dialogs_are_lowered_to_ljos_controls() {
 }
 
 #[test]
-fn a_dialog_ljos_controls_has_not_taken_or_the_dialogs_under_a_name_keep_the_file() {
+fn a_dialog_ljos_controls_has_not_taken_keeps_the_file() {
     for dialog in ["ColorDialog", "FontDialog", "MessageDialog"] {
         assert_eq!(
             kept_for(&format!(
@@ -35,9 +35,10 @@ fn a_dialog_ljos_controls_has_not_taken_or_the_dialogs_under_a_name_keep_the_fil
         ),
         "`MessageDialog` is not in Ljos.Controls.Basic yet"
     );
+    // Under a name they are lowered as without it (tests/aliased.rs).
     assert_eq!(
-        kept_for("import QtQuick\nimport QtQuick.Dialogs as D\nItem { D.FileDialog { } }\n"),
-        "it imports `QtQuick.Dialogs` under a name"
+        lowered("import QtQuick\nimport QtQuick.Dialogs as D\nItem { D.FileDialog { } }\n"),
+        lowered("import QtQuick\nimport QtQuick.Dialogs\nItem { FileDialog { } }\n")
     );
 }
 

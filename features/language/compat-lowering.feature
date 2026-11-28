@@ -409,6 +409,66 @@ Feature: Qt's QML lowered to Ljós's API
         }
         """
 
+  Rule: A module of Qt's imported under a name is lowered as imported without it
+
+    # Ljós's import under a name holds one module, and Qt's `QtQuick` is Ljos.Ui, Ljos.Core and
+    # Ljos.Layout: the pass takes the name away, from the import and from each use, as
+    # `import QtQuick` with `Rectangle` says what `import QtQuick as Q` with `Q.Rectangle` does.
+    # Verified on Qt 6.11.2: `parent instanceof Q.Item` is true, so the square is at 30.
+    @ljos-only @headless
+    Scenario: QtQuick under a name is lowered as without it
+      Given the file "named/Main.qml":
+        """qml
+        import QtQuick as Q
+        Q.Rectangle {
+          width: 80; height: 40; color: "#202020"
+          Q.Rectangle {
+            width: 20; height: 20
+            color: "#c03030"
+            x: parent instanceof Q.Item ? 30 : 0
+          }
+        }
+        """
+      When the author runs "ljos render named --out kept.png --settle 0 --compat keep"
+      And the author runs "ljos render named --out lowered.png --settle 0 --compat lower"
+      Then the pictures "kept.png" and "lowered.png" have the same pixels
+      When the author runs "ljos migrate --write named"
+      Then the command prints:
+        """
+        lowered named/Main.qml (6 edits)
+        scripts of named/Main.qml stay JavaScript: typed, ljos check finds 1
+        1 files, 1 lowered, 0 kept
+        """
+      And the file "named/Main.qml" is:
+        """qml
+        pragma Scripts: JavaScript
+        import Ljos.Ui
+        Rectangle {
+          width: 80; height: 40; fill: "#202020"
+          Rectangle {
+            width: 20; height: 20
+            fill: "#c03030"
+            x: parent instanceof Item ? 30 : 0
+          }
+        }
+        """
+
+    # Qt finds `Item` only as `Q.Item` there (6.11.2: "Item is not a type"): written without the
+    # name, the import would give the bare one a type, so the file is kept, and says where.
+    @ljos-only @headless
+    Scenario: A type named without the name keeps the file
+      Given the file "bare/Main.qml":
+        """qml
+        import QtQuick as Q
+        Q.Item { Item { } }
+        """
+      When the author runs "ljos migrate bare"
+      Then the command prints:
+        """
+        kept bare/Main.qml:2:10: it names `Item` without `Q.`, which Qt does not find: written without its name, the import would give it
+        1 files, 0 lowered, 1 kept
+        """
+
   Rule: A migrated file is written in Ljós's API, typed where its scripts already are
 
     # The pass keeps each line where it was, so a lowered run's findings point at the file as

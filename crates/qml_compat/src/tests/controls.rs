@@ -118,10 +118,10 @@ fn a_control_ljos_controls_has_not_taken_keeps_the_file() {
 }
 
 #[test]
-fn the_controls_under_a_name_or_a_style_of_their_own_keep_the_file() {
+fn the_controls_under_a_name_lower_and_a_style_of_their_own_keeps_the_file() {
     assert_eq!(
-        kept_for("import QtQuick\nimport QtQuick.Controls.Basic as C\nC.Button { }\n"),
-        "it imports `QtQuick.Controls.Basic` under a name"
+        lowered("import QtQuick\nimport QtQuick.Controls.Basic as C\nC.Button { }\n"),
+        lowered("import QtQuick\nimport QtQuick.Controls.Basic\nButton { }\n")
     );
     assert_eq!(
         kept_for("import QtQuick\nimport QtQuick.Controls.Material\nButton { }\n"),

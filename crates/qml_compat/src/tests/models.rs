@@ -196,9 +196,11 @@ fn a_member_of_the_scope_called_index_keeps_the_file() {
 }
 
 #[test]
-fn qtqml_models_under_a_name_keeps_the_file() {
-    let reason = kept_for("import QtQuick\nimport QtQml.Models as M\nItem { }\n");
-    assert!(reason.contains("`QtQml.Models` under a name"), "{reason}");
+fn qtqml_models_under_a_name_lower_as_without_it() {
+    assert_eq!(
+        lowered("import QtQuick\nimport QtQml.Models as M\nItem { M.ListModel { } }\n"),
+        lowered("import QtQuick\nimport QtQml.Models\nItem { ListModel { } }\n")
+    );
 }
 
 /// A local or a method called as a member Ljós renames is kept only where
