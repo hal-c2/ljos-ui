@@ -692,6 +692,10 @@ pub(super) fn same(a: &Value, b: &Value) -> bool {
         (Value::Undefined, Value::Undefined) | (Value::Null, Value::Null) => true,
         (Value::Bool(x), Value::Bool(y)) => x == y,
         (Value::Real(x), Value::Real(y)) => d(*x, *y),
+        // A script has one kind of number: a list property hands its
+        // integers on as it holds them where tier 1 makes numbers of them.
+        (Value::Int(x), Value::Int(y)) => x == y,
+        (Value::Int(x), Value::Real(y)) | (Value::Real(y), Value::Int(x)) => d(f64::from(*x), *y),
         (Value::String(x), Value::String(y)) => x == y,
         (Value::Color(x), Value::Color(y)) => x == y,
         (Value::Object(x), Value::Object(y)) => x == y,
