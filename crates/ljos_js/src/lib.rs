@@ -45,8 +45,8 @@ pub use config::{FALLBACK_MAX_STACK, JsConfig, Slice, default_memory_limit};
 pub use fault::{JsFault, SourceMapper, SourceText};
 pub use held::Held;
 pub use host::{
-    DirectCall, DirectParam, FnId, HeapPressure, HostFn, JsClock, JsHost, MemoryStats,
-    ModuleHandle, Pumped, Scope, Timing,
+    DirectCall, DirectParam, FnId, HeapOwner, HeapPressure, HostFn, JsClock, JsHost, MemoryStats,
+    ModuleHandle, OwnerUse, Pumped, Scope, Timing,
 };
 pub use objects::{
     HostError, HostObjects, HostTypeId, MethodDef, MethodFace, PlainValue, PropDef, SignalDef,

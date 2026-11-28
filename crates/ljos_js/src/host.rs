@@ -27,7 +27,7 @@ use crate::{
     Bytecode, HostError, HostObjects, HostTypeId, JsConfig, JsFault, JsRef, JsValue, MethodDef,
     MethodFace, PlainValue, PropDef, SignalDef, Slice, SourceMapper, SourceText, TypeDef,
     ValueKind,
-    heap::{Counted, HeapCount, MallocPeak, ObjectDigest, is_oom_error},
+    heap::{Counted, HeapCount, MallocOwners, MallocPeak, ObjectDigest, is_oom_error},
     objects::{HostWrapper, new_wrapper, register_wrapper_class, wrapper_id},
     value::{Pending, WeakRef},
 };
@@ -1699,6 +1699,10 @@ pub struct JsHost {
     /// [`JsHost::collections`] when a run last ran out of heap, `None`
     /// before one did ([`JsHost::collected_since_ran_out`]).
     ran_out_at: Cell<Option<u64>>,
+    /// What each owner holds, and its quota ([`JsHost::add_heap_owner`]).
+    malloc_owners: MallocOwners,
+    /// The owners added, the first being [`HeapOwner`] 1.
+    owners: RefCell<Vec<OwnerEntry>>,
     /// Loaded bytecode is read in place (QuickJS `ROM_DATA`): module code
     /// points into these buffers, so they must outlive the runtime. Declared
     /// last, so they are freed last.
@@ -1789,6 +1793,42 @@ impl Pressure {
     }
 }
 
+/// Who what the heap holds is charged to ([`JsHost::add_heap_owner`]): a
+/// plugin, say, or the host itself, [`HeapOwner::HOST`], which is everything
+/// no owner was set for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct HeapOwner(u8);
+
+impl HeapOwner {
+    pub const HOST: HeapOwner = HeapOwner(0);
+}
+
+/// The most owners a host can have, the host's own aside: one byte of
+/// QuickJS's block header names them.
+const MOST_OWNERS: usize = u8::MAX as usize;
+
+#[derive(Debug)]
+struct OwnerEntry {
+    name: String,
+    /// The quota given it, `None` for the default share
+    /// (`JsConfig::owner_heap_share`).
+    quota: Option<usize>,
+    /// Warned past three quarters of its quota, and not below five
+    /// eighths since.
+    warned: bool,
+}
+
+/// What a heap owner holds and may hold, for [`HeapPressure::owners`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OwnerUse {
+    pub owner: HeapOwner,
+    pub name: String,
+    /// In the units QuickJS checks its limit in (blocks it holds).
+    pub held: usize,
+    /// `None` when it is held to the heap's limit only.
+    pub quota: Option<usize>,
+}
+
 /// [`JsHost::heap_pressure`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HeapPressure {
@@ -1803,6 +1843,8 @@ pub struct HeapPressure {
     /// it was last collected, most first, with how much in all: a QML file
     /// and line where one is known, else the run's label.
     pub growers: Vec<(String, usize)>,
+    /// The heap owners added, nearest their quota first.
+    pub owners: Vec<OwnerUse>,
 }
 
 impl JsHost {
@@ -1921,6 +1963,9 @@ impl JsHost {
             objects: unsafe { ObjectDigest::of(rquickjs::qjs::JS_GetRuntime(raw.as_ptr())) },
             collected: Cell::new(0),
             ran_out_at: Cell::new(None),
+            // SAFETY: as `peak`.
+            malloc_owners: unsafe { MallocOwners::of(rquickjs::qjs::JS_GetRuntime(raw.as_ptr())) },
+            owners: RefCell::default(),
             bytecode: RefCell::default(),
         })
     }
@@ -1992,6 +2037,7 @@ impl JsHost {
         let heap_before = self.heap_bytes();
         self.interrupt.fired.set(false);
         self.peak.clear_over_share();
+        self.malloc_owners.take_refused();
         self.hold_to_share();
         self.interrupt.stopped_in.take();
         self.state.stopped.set(false);
@@ -2066,6 +2112,9 @@ impl JsHost {
                 } else {
                     format!(" at {what}")
                 };
+                if let Some(quota) = self.tell_quota_refused() {
+                    said.push_str(&format!(" ({quota})"));
+                }
                 let most = self.pressure.borrow().most();
                 if !most.is_empty() {
                     said.push_str(&format!(
@@ -2645,6 +2694,7 @@ impl JsHost {
             // stop it filling the heap over many, and `script_holders`
             // is what says who holds it then.
             self.peak.clear_over_share();
+            self.malloc_owners.take_refused();
             self.hold_to_share();
             match self.rt.execute_pending_job() {
                 Ok(true) => pumped.ran += 1,
@@ -2659,6 +2709,7 @@ impl JsHost {
                     let mapper = self.state.mapper.borrow().clone();
                     let text = self.state.text.borrow().clone();
                     let refused = self.peak.over_share();
+                    let quota = self.tell_quota_refused();
                     let fault = e.0.with(|ctx| {
                         if refused
                             && !self.interrupt.fired.get()
@@ -2666,7 +2717,7 @@ impl JsHost {
                         {
                             return JsFault::JsOutOfMemory {
                                 label: "promise job".to_owned(),
-                                what: String::new(),
+                                what: quota.map(|q| format!(" ({q})")).unwrap_or_default(),
                             };
                         }
                         classify_error(
@@ -2873,6 +2924,9 @@ impl JsHost {
         // QuickJS takes 0 for no limit.
         self.rt.set_memory_limit(limit.unwrap_or(0));
         self.memory_limit.set(limit);
+        for i in 0..self.owners.borrow().len() {
+            self.apply_quota(HeapOwner(i as u8 + 1));
+        }
         true
     }
 
@@ -2926,6 +2980,9 @@ impl JsHost {
         self.flush_released();
         let mut p = self.pressure.borrow_mut();
         p.growers.clear();
+        drop(p);
+        self.mind_owners();
+        let mut p = self.pressure.borrow_mut();
         let Some(limit) = self.memory_limit.get().filter(|l| *l > 0) else {
             return;
         };
@@ -2933,15 +2990,62 @@ impl JsHost {
         if size >= limit / 4 * 3 {
             if !p.warned {
                 p.warned = true;
-                tracing::warn!(
-                    heap = size,
-                    limit,
-                    grew_most = most,
-                    "the JS heap is past three quarters of its limit after collecting"
-                );
+                let nearest = self
+                    .heap_owners()
+                    .first()
+                    .map(|o| match o.quota {
+                        Some(q) => format!("{} ({} of {})", o.name, mib(o.held), mib(q)),
+                        None => format!("{} ({})", o.name, mib(o.held)),
+                    })
+                    .unwrap_or_default();
+                if nearest.is_empty() {
+                    tracing::warn!(
+                        heap = size,
+                        limit,
+                        grew_most = most,
+                        "the JS heap is past three quarters of its limit after collecting"
+                    );
+                } else {
+                    tracing::warn!(
+                        heap = size,
+                        limit,
+                        grew_most = most,
+                        nearest_quota = nearest,
+                        "the JS heap is past three quarters of its limit after collecting"
+                    );
+                }
             }
         } else if size < limit / 8 * 5 {
             p.warned = false;
+        }
+    }
+
+    /// After a collection, as for the heap: warns once of each owner past
+    /// three quarters of its quota, and again once it went below five
+    /// eighths and came back. Only a collection tells what it keeps.
+    fn mind_owners(&self) {
+        let n = self.owners.borrow().len();
+        for i in 0..n {
+            let owner = HeapOwner(i as u8 + 1);
+            let Some(quota) = self.heap_quota_of(owner) else {
+                continue;
+            };
+            let held = self.heap_held_by(owner);
+            let mut owners = self.owners.borrow_mut();
+            let o = &mut owners[i];
+            if held >= quota / 4 * 3 {
+                if !o.warned {
+                    o.warned = true;
+                    tracing::warn!(
+                        owner = o.name,
+                        held,
+                        quota,
+                        "a JS heap owner is past three quarters of its quota after collecting"
+                    );
+                }
+            } else if held < quota / 8 * 5 {
+                o.warned = false;
+            }
         }
     }
 
@@ -2987,7 +3091,117 @@ impl JsHost {
             after_last_collection: self.last_collect.get(),
             warned: p.warned,
             growers,
+            owners: self.heap_owners(),
         }
+    }
+
+    /// Adds who what is made can be charged to, named `name` in what the
+    /// host tells of the heap, and held to `quota` in the units of the
+    /// heap's limit; `None` gives it `JsConfig::owner_heap_share` of the
+    /// limit, now and whenever the limit changes. A run that is set to it
+    /// ([`JsHost::set_heap_owner`]) and would take it past its quota is
+    /// refused room as at the limit, and fails as running out
+    /// ([`JsFault::JsOutOfMemory`]), naming it: that run alone, as the
+    /// others charge someone else. `None` once there are 255.
+    pub fn add_heap_owner(&self, name: &str, quota: Option<usize>) -> Option<HeapOwner> {
+        let mut owners = self.owners.borrow_mut();
+        if owners.len() >= MOST_OWNERS {
+            return None;
+        }
+        owners.push(OwnerEntry {
+            name: name.to_owned(),
+            quota,
+            warned: false,
+        });
+        let owner = HeapOwner(owners.len() as u8);
+        drop(owners);
+        self.apply_quota(owner);
+        Some(owner)
+    }
+
+    /// Gives `owner` another quota, as [`JsHost::add_heap_owner`] takes
+    /// it. What it holds already stays.
+    pub fn set_heap_owner_quota(&self, owner: HeapOwner, quota: Option<usize>) {
+        let Some(i) = usize::from(owner.0).checked_sub(1) else {
+            return;
+        };
+        if let Some(o) = self.owners.borrow_mut().get_mut(i) {
+            o.quota = quota;
+        }
+        self.apply_quota(owner);
+    }
+
+    /// Charges what is made from now on to `owner`, held to its quota,
+    /// until another is set; gives the one before, for the caller to set
+    /// back. It may be set inside a run, and what a promise job makes is
+    /// charged to the owner set when it was queued, so the rest of an
+    /// `async` function stays its owner's. What is freed is credited back
+    /// to whoever it was charged to, whoever frees it.
+    pub fn set_heap_owner(&self, owner: HeapOwner) -> HeapOwner {
+        debug_assert!(usize::from(owner.0) <= self.owners.borrow().len());
+        HeapOwner(self.malloc_owners.set(owner.0))
+    }
+
+    /// What `owner` holds now, in the units of the heap's limit. Walks
+    /// nothing.
+    pub fn heap_held_by(&self, owner: HeapOwner) -> usize {
+        self.malloc_owners.held(owner.0)
+    }
+
+    /// The most `owner` may hold now, `None` for no quota.
+    pub fn heap_quota_of(&self, owner: HeapOwner) -> Option<usize> {
+        if owner == HeapOwner::HOST {
+            return None;
+        }
+        let given = self.owners.borrow().get(usize::from(owner.0) - 1)?.quota;
+        given.or_else(|| {
+            let limit = self.memory_limit.get().filter(|l| *l > 0)?;
+            let share = self.cfg.owner_heap_share?.clamp(0.0, 1.0);
+            Some((limit as f64 * f64::from(share)) as usize)
+        })
+    }
+
+    /// The owners added, with what each holds, nearest its quota first.
+    pub fn heap_owners(&self) -> Vec<OwnerUse> {
+        let names: Vec<String> = self
+            .owners
+            .borrow()
+            .iter()
+            .map(|o| o.name.clone())
+            .collect();
+        let mut uses: Vec<OwnerUse> = names
+            .into_iter()
+            .enumerate()
+            .map(|(i, name)| {
+                let owner = HeapOwner(i as u8 + 1);
+                OwnerUse {
+                    owner,
+                    name,
+                    held: self.heap_held_by(owner),
+                    quota: self.heap_quota_of(owner),
+                }
+            })
+            .collect();
+        uses.sort_by(|a, b| fullness(b).total_cmp(&fullness(a)));
+        uses
+    }
+
+    fn apply_quota(&self, owner: HeapOwner) {
+        self.malloc_owners
+            .set_quota(owner.0, self.heap_quota_of(owner));
+    }
+
+    /// What a run refused room for an owner's quota says of it.
+    fn tell_quota_refused(&self) -> Option<String> {
+        let owner = HeapOwner(self.malloc_owners.take_refused()?);
+        let name = self
+            .owners
+            .borrow()
+            .get(usize::from(owner.0).checked_sub(1)?)?
+            .name
+            .clone();
+        let quota = self.heap_quota_of(owner).unwrap_or(0);
+        Some(format!("{name} is at its quota of {}", mib(quota)))
     }
 
     /// How many full collections ran, for a tool that watches memory.
@@ -3643,6 +3857,17 @@ pub(crate) struct Sources<'a> {
 /// a dispatch that caught a refusal earlier, is still told as the heap
 /// running out: nothing tells it from QuickJS's, and the refusal is the
 /// likelier cause.
+/// How near its quota an owner is, for ordering; one without is never near.
+fn fullness(o: &OwnerUse) -> f64 {
+    o.quota
+        .filter(|q| *q > 0)
+        .map_or(0.0, |q| o.held as f64 / q as f64)
+}
+
+fn mib(bytes: usize) -> String {
+    format!("{:.1} MiB", bytes as f64 / (1024.0 * 1024.0))
+}
+
 fn refused_room(ctx: &Ctx<'_>, err: &rquickjs::Error) -> bool {
     match err {
         rquickjs::Error::Allocation => {

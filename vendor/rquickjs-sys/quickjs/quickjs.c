@@ -267,7 +267,11 @@ typedef struct JSMallocState {
 #define JS_ARENA_SIZE              4096
 #define JS_ARENA_BLOCK_SIZE_COUNT  31
 #define JS_ARENA_MAX_SMALL_SIZE    512
-#define JS_ARENA_FREE_NIL          0xffff
+/* Ljós: owner tags are a byte (JSMallocBlockHeader.owner); 0 is the host. */
+#define JS_MALLOC_OWNERS           256
+/* Ljós: block indices are a byte, which leaves a byte of the header for the
+   owner tag (JS_SetMallocOwner); an arena holds fewer than 255 blocks. */
+#define JS_ARENA_FREE_NIL          0xff
 
 #if defined(__SANITIZE_ADDRESS__) || defined(FORCE_GC_AT_MALLOC)
 /* Route every allocation through the backing malloc so each block is seen
@@ -285,10 +289,13 @@ typedef struct JSMallocState {
    the object body. The 8-byte size keeps user_data JS_ARENA_ALIGN-aligned. */
 typedef struct JSMallocBlockHeader {
     union {
-        uint16_t block_idx;   /* JS_ARENA_FREE_NIL => large or zero-size block */
-        uint16_t free_next;   /* next free block index while on a free list */
+        uint8_t block_idx;    /* JS_ARENA_FREE_NIL => large or zero-size block */
+        uint8_t free_next;    /* next free block index while on a free list */
     } u;
     uint8_t  block_size_idx;
+    /* Ljós: the owner the block is charged to (JS_SetMallocOwner), set by
+       js_{malloc,calloc,realloc}_rt and credited back by js_free_rt. */
+    uint8_t  owner;
     /* GC/refcount header merged into the allocator header:
        the object body keeps only JSGCObjectHeader.link (no ref_count/flags). */
     uint8_t  gc_obj_type : 7; /* JSGCObjectTypeEnum for GC objects */
@@ -306,6 +313,12 @@ typedef struct JSArena {
     uint16_t first_free_block;    /* JS_ARENA_FREE_NIL if none */
     _Alignas(JS_ARENA_ALIGN) uint8_t blocks[];
 } JSArena;
+
+/* Ljós: the owner tag fits the header, and a byte indexes an arena's
+   blocks, of 16 bytes at the least, JS_ARENA_FREE_NIL aside. */
+_Static_assert(sizeof(JSMallocBlockHeader) == 8, "the owner tag fits the header");
+_Static_assert((JS_ARENA_SIZE - sizeof(JSArena)) / 16 < JS_ARENA_FREE_NIL,
+               "a byte indexes an arena's blocks");
 
 typedef struct JSArenaState {
     struct list_head arena_list[JS_ARENA_BLOCK_SIZE_COUNT];
@@ -375,6 +388,14 @@ struct JSRuntime {
        all (JS_TriggeredGC). */
     uint64_t triggered_gc_runs;
     size_t triggered_gc_freed;
+    /* Ljós: what each owner holds, in malloc_size's units, and the most it
+       may (0 for no quota); the owner new blocks are charged to; and the
+       owner refused room for being past its quota, plus one, 0 if none
+       since JS_TakeMallocOwnerRefused (JS_SetMallocOwner). */
+    size_t owner_held[JS_MALLOC_OWNERS];
+    size_t owner_quota[JS_MALLOC_OWNERS];
+    uint8_t malloc_owner;
+    uint16_t malloc_owner_refused;
 #ifdef ENABLE_DUMPS // JS_DUMP_LEAKS
     struct list_head string_list; /* list of JSString.link */
 #endif
@@ -2037,6 +2058,32 @@ static inline bool js_over_malloc_cap(JSRuntime *rt, size_t more)
     return true;
 }
 
+/* Ljós: whether growing the current owner by `more` bytes passes its quota.
+   A refusal is noted as a cap's is, so the host tells it as running out of
+   room, and which owner it was. Not checked while the cap is paused: the
+   host is making what is not the dispatch's. */
+static inline bool js_over_owner_quota(JSRuntime *rt, size_t more)
+{
+    unsigned int o = rt->malloc_owner;
+    size_t quota = rt->owner_quota[o];
+
+    if (likely(quota == 0 || rt->malloc_cap_paused ||
+               rt->owner_held[o] + more <= quota))
+        return false;
+    rt->malloc_cap_refused = true;
+    rt->malloc_owner_refused = o + 1;
+    return true;
+}
+
+/* Ljós: charges a block just made to the current owner. */
+static inline void js_charge_owner(JSRuntime *rt, void *ptr, size_t size)
+{
+    JSMallocBlockHeader *b = container_of(ptr, JSMallocBlockHeader, user_data);
+
+    b->owner = rt->malloc_owner;
+    rt->owner_held[b->owner] += size;
+}
+
 void *js_calloc_rt(JSRuntime *rt, size_t count, size_t size)
 {
     void *ptr;
@@ -2053,7 +2100,8 @@ void *js_calloc_rt(JSRuntime *rt, size_t count, size_t size)
     /* When malloc_limit is 0 (unlimited), malloc_limit - 1 will be SIZE_MAX. */
     if (unlikely(s->malloc_size + (count * size) > s->malloc_limit - 1))
         return NULL;
-    if (js_over_malloc_cap(rt, count * size))
+    if (js_over_malloc_cap(rt, count * size) ||
+        js_over_owner_quota(rt, count * size))
         return NULL;
 
     ptr = js_arena_calloc(rt, count, size);
@@ -2062,6 +2110,7 @@ void *js_calloc_rt(JSRuntime *rt, size_t count, size_t size)
 
     s->malloc_count++;
     s->malloc_size += js_arena_usable_size(rt, ptr) + MALLOC_OVERHEAD;
+    js_charge_owner(rt, ptr, js_arena_usable_size(rt, ptr) + MALLOC_OVERHEAD);
     if (s->malloc_size > rt->malloc_peak)
         rt->malloc_peak = s->malloc_size;
     return ptr;
@@ -2080,7 +2129,7 @@ void *js_malloc_rt(JSRuntime *rt, size_t size)
     /* When malloc_limit is 0 (unlimited), malloc_limit - 1 will be SIZE_MAX. */
     if (unlikely(s->malloc_size + size > s->malloc_limit - 1))
         return NULL;
-    if (js_over_malloc_cap(rt, size))
+    if (js_over_malloc_cap(rt, size) || js_over_owner_quota(rt, size))
         return NULL;
 
     ptr = js_arena_malloc(rt, size);
@@ -2089,6 +2138,7 @@ void *js_malloc_rt(JSRuntime *rt, size_t size)
 
     s->malloc_count++;
     s->malloc_size += js_arena_usable_size(rt, ptr) + MALLOC_OVERHEAD;
+    js_charge_owner(rt, ptr, js_arena_usable_size(rt, ptr) + MALLOC_OVERHEAD);
     if (s->malloc_size > rt->malloc_peak)
         rt->malloc_peak = s->malloc_size;
     return ptr;
@@ -2109,12 +2159,15 @@ void js_free_rt(JSRuntime *rt, void *ptr)
     }
     s->malloc_count--;
     s->malloc_size -= free_size;
+    /* Ljós: credited back to the owner it was charged to. */
+    rt->owner_held[container_of(ptr, JSMallocBlockHeader, user_data)->owner] -= free_size;
     js_arena_free(rt, ptr);
 }
 
 void *js_realloc_rt(JSRuntime *rt, void *ptr, size_t size)
 {
     size_t old_size;
+    unsigned int old_owner;
     JSMallocState *s;
 
     if (!ptr) {
@@ -2135,12 +2188,21 @@ void *js_realloc_rt(JSRuntime *rt, void *ptr, size_t size)
        malloc_size past the cap. */
     if (size > old_size && js_over_malloc_cap(rt, size - old_size))
         return NULL;
+    /* Ljós: a block is charged to whoever sized it last, so growing one
+       another owner made takes all of it from the current owner's quota. */
+    old_owner = container_of(ptr, JSMallocBlockHeader, user_data)->owner;
+    if (size > old_size &&
+        js_over_owner_quota(rt, old_owner == rt->malloc_owner ?
+                            size - old_size : size + MALLOC_OVERHEAD))
+        return NULL;
 
     ptr = js_arena_realloc(rt, ptr, size);
     if (!ptr)
         return NULL;
 
     s->malloc_size += js_arena_usable_size(rt, ptr) - old_size;
+    rt->owner_held[old_owner] -= old_size + MALLOC_OVERHEAD;
+    js_charge_owner(rt, ptr, js_arena_usable_size(rt, ptr) + MALLOC_OVERHEAD);
     if (s->malloc_size > rt->malloc_peak)
         rt->malloc_peak = s->malloc_size;
     return ptr;
@@ -2536,6 +2598,42 @@ void JS_SetMallocCapRefused(JSRuntime *rt, bool refused)
     rt->malloc_cap_refused = refused;
 }
 
+/* Ljós: the owner blocks made from now on are charged to, and held to the
+   quota of; gives the one before. 0 is the host's, which has no quota
+   unless given one. Declared by ljos_js itself (crates/ljos_js/src/heap.rs),
+   as are the next three. A block is credited back to its owner when freed,
+   whoever frees it, and a promise job runs as the owner that queued it. */
+uint8_t JS_SetMallocOwner(JSRuntime *rt, uint8_t owner)
+{
+    uint8_t before = rt->malloc_owner;
+
+    rt->malloc_owner = owner;
+    return before;
+}
+
+/* Ljós: the most `owner` may hold, in malloc_limit's units, 0 for no
+   quota. What it holds already stays. */
+void JS_SetMallocOwnerQuota(JSRuntime *rt, uint8_t owner, size_t quota)
+{
+    rt->owner_quota[owner] = quota;
+}
+
+/* Ljós: what `owner` holds, in malloc_limit's units. Walks nothing. */
+size_t JS_MallocOwnerHeld(JSRuntime *rt, uint8_t owner)
+{
+    return rt->owner_held[owner];
+}
+
+/* Ljós: the owner last refused room for being past its quota, plus one, 0
+   if none was since this was last asked; asking clears it. */
+int JS_TakeMallocOwnerRefused(JSRuntime *rt)
+{
+    int refused = rt->malloc_owner_refused;
+
+    rt->malloc_owner_refused = 0;
+    return refused;
+}
+
 /* Ljós: stops checking malloc_cap, never malloc_limit, until
    JS_ResumeMallocCap or an error is thrown, whichever is first. Gives what
    is held. The host does it only where no script can run but by a throw. */
@@ -2716,6 +2814,7 @@ int JS_ExecutePendingJob(JSRuntime *rt, JSContext **pctx)
     JSJobEntry *e;
     JSValue res;
     int i, ret;
+    uint8_t owner;
 
     if (list_empty(&rt->job_list)) {
         *pctx = NULL;
@@ -2726,6 +2825,10 @@ int JS_ExecutePendingJob(JSRuntime *rt, JSContext **pctx)
     e = list_entry(rt->job_list.next, JSJobEntry, link);
     list_del(&e->link);
     ctx = e->ctx;
+    /* Ljós: a job is its enqueuer's, as the entry is: the rest of an async
+       function stays charged to the owner that began it. */
+    owner = rt->malloc_owner;
+    rt->malloc_owner = js_rc(e)->owner;
     res = e->job_func(e->ctx, e->argc, vc(e->argv));
     for(i = 0; i < e->argc; i++)
         JS_FreeValue(ctx, e->argv[i]);
@@ -2735,6 +2838,7 @@ int JS_ExecutePendingJob(JSRuntime *rt, JSContext **pctx)
         ret = 1;
     JS_FreeValue(ctx, res);
     js_free(ctx, e);
+    rt->malloc_owner = owner;
     *pctx = ctx;
     return ret;
 }
