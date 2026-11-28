@@ -114,7 +114,7 @@ impl ButtonGroup {
     }
 }
 
-fn members(engine: &Engine, group: ObjectId) -> Vec<ObjectId> {
+pub(crate) fn members(engine: &Engine, group: ObjectId) -> Vec<ObjectId> {
     match engine.untrack(|| engine.read(group, ButtonGroup::BUTTONS.index)) {
         Value::List(l) => l
             .iter()

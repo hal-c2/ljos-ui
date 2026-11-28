@@ -8,7 +8,7 @@
 use std::rc::Rc;
 
 use ljos_engine::{Cx, Engine, EngineError, Font, ObjectId, QmlObject, QmlType, Value, qml_impl};
-use ljos_quick::focus::{FocusReason, focus_reason, force_active_focus};
+use ljos_quick::focus::{FocusReason, focus_by_key, focus_reason, force_active_focus};
 use ljos_quick::{
     Item, MouseButtons, PointerEvent, PointerItem, is_mirrored, register_pointer_item,
 };
@@ -294,10 +294,12 @@ fn init_focus(engine: &Engine, obj: ObjectId) -> Result<(), EngineError> {
     // time the flag changes. Only a key shows where the keyboard is.
     engine.watch(obj, Item::ACTIVE_FOCUS.index, move |e, v| {
         let reason = focus_reason(e, obj);
+        // An arrow that moves within a group (tab to tab) shows it too.
+        // Qt 6.11: that move's reason is Other and visualFocus stays false.
         let by_key = matches!(
             reason,
             FocusReason::Tab | FocusReason::Backtab | FocusReason::Shortcut
-        );
+        ) || focus_by_key(e, obj);
         let r = set_computed(
             e,
             obj,
