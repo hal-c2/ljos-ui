@@ -33,6 +33,9 @@ pub struct LjosWorld {
     editor: Vec<(String, Option<String>)>,
     /// The side streams the scenario made and fed.
     side_streams: crate::side_streams::SideStreams,
+    /// The feature file the scenario is written in, which the steps that
+    /// name files beside it resolve their paths from.
+    feature: Option<std::path::PathBuf>,
 }
 
 impl LjosWorld {
@@ -47,7 +50,18 @@ impl LjosWorld {
             refusals: Vec::new(),
             editor: Vec::new(),
             side_streams: crate::side_streams::SideStreams::default(),
+            feature: None,
         }
+    }
+
+    /// Called from the `before` hook with the feature file's path.
+    pub fn set_feature(&mut self, path: Option<std::path::PathBuf>) {
+        self.feature = path;
+    }
+
+    /// The directory of the feature file the scenario is written in.
+    pub fn feature_dir(&self) -> Option<&std::path::Path> {
+        self.feature.as_deref().and_then(std::path::Path::parent)
     }
 
     pub fn side_streams(&mut self) -> &mut crate::side_streams::SideStreams {
