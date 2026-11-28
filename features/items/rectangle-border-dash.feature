@@ -188,3 +188,29 @@ Feature: A dashed Rectangle border
     And the pixel at 33, 21 of the window is "#ff0000"
     And the pixel at 80, 40 of the window is "#ff0000"
     And the pixel at 139, 59 of the window is "#ff0000"
+
+  Scenario: A dashed corner rounded less than half the border keeps its round
+    # A radius of 6 on a border 16 wide leaves the line through the border's
+    # middle a square corner, which a dash goes through: the dash fills it,
+    # and the corner's outside is as round as a solid border's.
+    Given the QML:
+      """qml
+      import QtQuick
+      Rectangle {
+        width: 200; height: 100
+        color: "#000000"
+        Rectangle {
+          x: 20; y: 20; width: 120; height: 60
+          color: "transparent"
+          radius: 6
+          border.width: 16; border.color: "#ff0000"
+          border.dash: [8, 1]
+        }
+      }
+      """
+    # The first dash starts at the top left corner and runs on past the top
+    # right one.
+    Then the pixel at 139, 20 of the window is "#000000"
+    And the pixel at 136, 23 of the window is "#ff0000"
+    And the pixel at 132, 21 of the window is "#ff0000"
+    And the pixel at 138, 30 of the window is "#ff0000"
