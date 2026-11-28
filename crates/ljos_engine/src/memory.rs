@@ -429,4 +429,72 @@ impl Engine {
     pub fn set_script_heap_limit(&self, limit: Option<usize>) -> bool {
         self.js().is_ok_and(|js| js.host.set_memory_limit(limit))
     }
+
+    /// Makes the files under `root`, a URL that ends in `/` (a directory
+    /// the application loads plugins from), one plugin, whose script is
+    /// held to `quota` of the script heap, in its units; `None` gives it a
+    /// quarter of the heap's limit (`ljos_js::JsConfig::owner_heap_share`),
+    /// as that limit changes. What a binding, handler or function of those
+    /// files makes is charged to the plugin until it is freed, and a run of
+    /// theirs that would take it past its quota fails as running out of
+    /// script memory, a resource fault its error boundary retries: one
+    /// plugin that keeps what it makes stops there, and the rest of the
+    /// application has the room past it. A file under two roots is the
+    /// longer one's. Starts the script engine. False when it could not
+    /// start, or there are 255 plugins.
+    pub fn add_plugin(&self, root: &str, quota: Option<usize>) -> bool {
+        let Ok(js) = self.js() else {
+            return false;
+        };
+        let Some(owner) = js.host.add_heap_owner(root, quota) else {
+            return false;
+        };
+        let mut plugins = self.inner.plugins.borrow_mut();
+        plugins.push((root.to_owned(), owner));
+        plugins.sort_by_key(|p| std::cmp::Reverse(p.0.len()));
+        self.inner
+            .plugins_changed
+            .set(self.inner.plugins_changed.get().wrapping_add(1).max(1));
+        true
+    }
+
+    /// While it lives, what the script makes is charged to the plugin
+    /// `file` is part of, or to the application; `None`, at the cost of
+    /// one look, while there are no plugins.
+    pub(crate) fn charge_script_to(&self, file: &crate::loader::LoadedFile) -> Option<OwnerGuard> {
+        let plugins = self.inner.plugins.borrow();
+        if plugins.is_empty() {
+            return None;
+        }
+        let changed = self.inner.plugins_changed.get();
+        let (seen, owner) = file.heap_owner.get();
+        let owner = if seen == changed {
+            owner
+        } else {
+            let url = file.url.as_str();
+            let owner = plugins
+                .iter()
+                .find(|(root, _)| url.starts_with(root.as_str()))
+                .map_or(ljos_js::HeapOwner::HOST, |p| p.1);
+            file.heap_owner.set((changed, owner));
+            owner
+        };
+        drop(plugins);
+        let js = self.inner.js.borrow().clone()?;
+        let before = js.host.set_heap_owner(owner);
+        Some(OwnerGuard { js, before })
+    }
+}
+
+/// Sets back the heap owner a run of another file's script found
+/// ([`Engine::charge_script_to`]).
+pub(crate) struct OwnerGuard {
+    js: std::rc::Rc<crate::js::JsState>,
+    before: ljos_js::HeapOwner,
+}
+
+impl Drop for OwnerGuard {
+    fn drop(&mut self) {
+        self.js.host.set_heap_owner(self.before);
+    }
 }

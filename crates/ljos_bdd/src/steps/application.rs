@@ -18,6 +18,25 @@ fn bindings_when_read(w: &mut LjosWorld) -> StepResult {
     w.each(|b| b.application()?.bindings_when_read())
 }
 
+// Before the QML: the script heap's limit, in place of the one the
+// machine's memory gives.
+#[given(regex = r"^the script heap is limited to (\d+) MiB$")]
+fn script_heap_limited(w: &mut LjosWorld, mib: usize) -> StepResult {
+    w.each(|b| b.application()?.script_heap_limit(mib * 1024 * 1024))
+}
+
+// Before the QML: the files under a directory are one plugin, held to the
+// default part of the script heap or to a quota of its own.
+#[given(regex = r#"^the files under "([^"]+)" are a plugin$"#)]
+fn files_are_a_plugin(w: &mut LjosWorld, dir: String) -> StepResult {
+    w.each(|b| b.application()?.plugin_under(&dir, None))
+}
+
+#[given(regex = r#"^the files under "([^"]+)" are a plugin held to (\d+) MiB of script heap$"#)]
+fn files_are_a_plugin_held_to(w: &mut LjosWorld, dir: String, mib: usize) -> StepResult {
+    w.each(|b| b.application()?.plugin_under(&dir, Some(mib * 1024 * 1024)))
+}
+
 // Before the QML: a model the application writes in Rust. The table has
 // a `folder` and a `name` column; an empty folder is the top.
 #[given(

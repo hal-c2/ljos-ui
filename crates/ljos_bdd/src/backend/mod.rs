@@ -1578,6 +1578,20 @@ pub trait Application: Backend {
         ))
     }
 
+    /// The application holds the script heap to `bytes`. Given before
+    /// anything is loaded.
+    fn script_heap_limit(&mut self, _bytes: usize) -> Result<()> {
+        Err(BackendError::NotImplemented("a script heap limit"))
+    }
+
+    /// The application makes the files under the scenario's directory
+    /// `dir` one plugin, its script held to `quota` bytes of the script
+    /// heap, or to the default part of it. Given before anything is
+    /// loaded.
+    fn plugin_under(&mut self, _dir: &str, _quota: Option<usize>) -> Result<()> {
+        Err(BackendError::NotImplemented("plugins held to a quota"))
+    }
+
     /// The application gives the QML a tree model named `name` that reads
     /// a folder's rows only when a view asks for them, and has them
     /// `delay_ms` later. `rows` are (folder, name) pairs, the folder ""
