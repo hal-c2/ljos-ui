@@ -247,6 +247,19 @@ impl Sink {
         }
     }
 
+    /// What the log is to say of the events not handed over yet.
+    #[cfg(all(test, feature = "cef"))]
+    pub(crate) fn notes(&self) -> Vec<String> {
+        let queue = self.queue.lock().unwrap_or_else(PoisonError::into_inner);
+        queue
+            .iter()
+            .filter_map(|e| match e {
+                Event::Note(note) => Some(note.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// Hands `event` to the view; the first of a batch wakes the Engine
     /// thread, the rest wait with it.
     pub fn send(&self, event: Event) {
