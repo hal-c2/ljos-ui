@@ -1,7 +1,8 @@
 # Sources:
 #   https://doc.qt.io/qt-6/qml-url.html
 #   https://doc.qt.io/qt-6/qtqml-syntax-objectattributes.html#property-aliases
-# Verified on Qt 6.11.2 (qml6, offscreen).
+# Verified on Qt 6.11.2 (qml6, offscreen); the address a component property
+# hands on, and one resolved where it is written, on Qt 6.12.0 too.
 # The todolist demo hands its buttons their icons this way, from pages in
 # another directory than the buttons.
 
@@ -23,6 +24,16 @@ Feature: An address given through an alias
         property url own: "art/own.png"
         property alias icon: image.source
         Image { id: image; objectName: "image" }
+        property url source
+        Image { objectName: "passed"; source: parent.source }
+      }
+      """
+    And the file "parts/Pass.qml":
+      """qml
+      import QtQuick
+      Item {
+        property url source
+        Image { objectName: "resolved"; source: parent.source }
       }
       """
     And a 4 by 4 image file "art/dot.png" filled with "#0000ff"
@@ -32,7 +43,8 @@ Feature: An address given through an alias
       import "parts"
       Item {
         objectName: "root"
-        Box { id: b; pic: "art/dot.png"; icon: "art/dot.png" }
+        Box { id: b; pic: "art/dot.png"; icon: "art/dot.png"; source: "art/dot.png" }
+        Pass { source: Qt.resolvedUrl("art/dot.png") }
         property string pic: b.pic
         property string own: b.own
       }
@@ -44,3 +56,9 @@ Feature: An address given through an alias
 
   Scenario: An image given an address through an alias looks beside its own file
     Then the property "status" of "image" is 3
+
+  Scenario: An address a component's own property hands on is read from the component's file
+    Then the property "status" of "passed" is 3
+
+  Scenario: An address resolved where it is written is found from there
+    Then the property "status" of "resolved" is 1
