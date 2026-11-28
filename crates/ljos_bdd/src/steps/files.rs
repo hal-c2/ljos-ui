@@ -114,12 +114,7 @@ fn application_files(w: &mut LjosWorld, tree: &str, id: &str, skip: &[&str]) -> 
 
 /// Every file under `root` but those under `skip`, each named from `root`
 /// and below `under` when that is not empty.
-fn stage_tree(
-    w: &mut LjosWorld,
-    root: &std::path::Path,
-    under: &str,
-    skip: &[&str],
-) -> StepResult {
+fn stage_tree(w: &mut LjosWorld, root: &std::path::Path, under: &str, skip: &[&str]) -> StepResult {
     let mut found = Vec::new();
     example_files(root, root, skip, &mut found)?;
     if found.is_empty() {
