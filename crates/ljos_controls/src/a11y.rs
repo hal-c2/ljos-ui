@@ -165,18 +165,31 @@ fn describe_button(e: &Engine, obj: ObjectId, data: &mut NodeData) {
         AccessibleAttached::CHECK_STATE_MIXED.index,
         state.is_some_and(|p| e.read(obj, p).to_number() as i32 == PARTIALLY_CHECKED),
     );
-    data.toggled = (checkable || checked || mixed).then_some(if mixed {
-        Toggled::Mixed
-    } else if checked {
-        Toggled::True
+    let said = |p: PropIndex| att.is_some_and(|att| !is_unset(e, att, p));
+    if is_a::<TabButton>(e, obj)
+        && !said(AccessibleAttached::CHECKABLE.index)
+        && !said(AccessibleAttached::CHECKED.index)
+    {
+        // The current tab is selected, as ARIA's tabs and AccessKit's
+        // tab say, not checked; what the author said of it still is.
+        if !said(AccessibleAttached::SELECTED.index) && !said(AccessibleAttached::SELECTABLE.index)
+        {
+            data.selected = Some(checked);
+        }
+        data.toggled = None;
     } else {
-        Toggled::False
-    });
+        data.toggled = (checkable || checked || mixed).then_some(if mixed {
+            Toggled::Mixed
+        } else if checked {
+            Toggled::True
+        } else {
+            Toggled::False
+        });
+    }
     data.pressed = own(
         AccessibleAttached::PRESSED.index,
         flag(e, obj, AbstractButton::DOWN.index),
     );
-    let said = |p: PropIndex| att.is_some_and(|att| !is_unset(e, att, p));
     if let Some((place, of)) = crate::menu::place_of_item(e, obj) {
         data.position_in_set = Some(place);
         data.size_of_set = Some(of);
