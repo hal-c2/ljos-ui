@@ -403,6 +403,9 @@ pub struct ImageStore {
     /// Where this run's files are ([`Platform::env`]): a sandboxed run's
     /// `/` is a directory of its own, for the pictures it reads too.
     env: RefCell<Rc<PathEnv>>,
+    /// The files laid over the program's own ([`Platform::lay_files_over`]),
+    /// which a URL loads before anything registered for it.
+    laid: RefCell<Option<ljos_platform::Overlay>>,
 }
 
 impl std::fmt::Debug for ImageStore {
@@ -455,6 +458,7 @@ impl Default for ImageStore {
             signal,
             gate: Arc::default(),
             env: RefCell::default(),
+            laid: RefCell::default(),
         }
     }
 }
@@ -479,6 +483,15 @@ impl ImageStore {
         let env = Platform::of(engine).env();
         if !Rc::ptr_eq(&store.env.borrow(), &env) {
             *store.env.borrow_mut() = env;
+        }
+        let laid = Platform::of(engine).overlay();
+        let same = match (&*store.laid.borrow(), &laid) {
+            (Some(was), Some(now)) => Rc::ptr_eq(was, now),
+            (None, None) => true,
+            _ => false,
+        };
+        if !same {
+            *store.laid.borrow_mut() = laid;
         }
         store
     }
@@ -623,6 +636,22 @@ impl ImageStore {
                         || (file.extension().is_none() && path.with_extension("") == file)
                 })
             })
+            .collect();
+        self.refresh(engine, &urls)
+    }
+
+    /// The files laid over the program's own changed
+    /// ([`Platform::lay_files_over`]): every image item that shows a URL
+    /// they now answer loads it again, and the cache drops what it had of
+    /// it. How many items load again, as [`ImageStore::files_changed`].
+    pub fn laid_over_changed(&self, engine: &Engine) -> usize {
+        let Some(laid) = Platform::of(engine).overlay() else {
+            return 0;
+        };
+        let urls = self
+            .urls_known()
+            .into_iter()
+            .filter(|url| laid(url).is_some())
             .collect();
         self.refresh(engine, &urls)
     }
@@ -1410,6 +1439,14 @@ impl ImageStore {
     }
 
     fn locate(&self, key: &ImageKey) -> Result<Origin, LoadError> {
+        let laid = self.laid.borrow().clone();
+        match laid.and_then(|laid| laid(&key.url)) {
+            Some(ljos_platform::Laid::File(path)) => return Ok(Origin::File(path)),
+            Some(ljos_platform::Laid::Refused) => {
+                return Err(LoadError::CannotOpen(key.url.clone()));
+            }
+            None => {}
+        }
         let registered = {
             let s = self.state.borrow();
             s.resources.get(&key.url).cloned().or_else(|| {

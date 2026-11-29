@@ -335,6 +335,11 @@ fn prepare(e: &Engine, me: ObjectId) {
             }
             continue;
         }
+        // What lies over the program's files refused it: it names nothing.
+        if platform.laid_over(&resolved) == Some(ljos_platform::Laid::Refused) {
+            let err = ljos_shader::Error::Missing(format!("{resolved}: refused"));
+            return fail(e, me, &resolved, &err);
+        }
         let located = match (platform.mounted_file(&resolved), url_path(&resolved)) {
             (Some(path), _) => ljos_shader::locate(&path),
             // A sandboxed application's `/` is a directory of its own.
