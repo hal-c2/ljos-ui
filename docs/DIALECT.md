@@ -1866,7 +1866,8 @@ renames are theirs: they follow when those types are in `Ljos.Ui`.
   `dayOfWeek`). `Instant.of(ms)` makes one of a finite number and throws
   a `RangeError` for any other; `Instant.parseIso(text)` and
   `Instant.parseRfc2822(text)` make one, or give `undefined` for text
-  that names none. DECISION: no `plus`; a later instant is `Instant.of(i.ms + d)`.
+  that names none. DECISION: no `plus`; a later instant is
+  `Instant.of(i.ms + d)`.
   DECISION: the checker types an instant as the object it is, so a file
   compares two by their `ms` (`a.ms < b.ms`) and subtracts them with
   `a.since(b)`: `<` and `-` of objects stay refused, as for any other.
@@ -1894,22 +1895,22 @@ Item {
 The style has `Button` (`primary`, `destructive`, `subtle`, `chevron`,
 `iconName`), `Switch`, `CheckBox`, `ComboBox` (`outline`), `TextField`,
 `SpinBox`, `Slider`, `Menu`, `MenuItem` (`shortcut`, `iconSpace`,
-`destructive`, `iconName`), `MenuSeparator`, `Label`, `ToolTip` and `Icon`
-(Lucide's marks, under Lucide's ISC licence). Beside them it has the parts
-an app is laid out with: `TabBar` and `TabButton` (`iconName`), a strip of
-tabs each as wide as its text, the current one raised and its text
-heavier; `Card`, a frame on the `surface` with the large radius;
-`Popover`, a popup beside its parent (`edge`: `Edge.Bottom` by default,
-`Edge.Top`, `Edge.Left` or `Edge.Right`, and the other side where the
-window has no room; `side` says where it opens, `gap` how far; a reader
-meets it as a dialog, so give it an `Accessible.name`, or an
-`Accessible.role` when it is not one: `Accessible.Pane`, or
-`Accessible.NoRole` for one whose content, a field's list say, is all a
-reader needs); `SplitButton`
-(`text`, `iconName`, `compact`, `menu`, `menuName`, `clicked`,
-`menuRequested`), an action and a chevron that opens a menu of its other
-options; and `EmptyState` (`status` `"empty"`, `"loading"` or `"error"`,
-`iconName`, `title`, `description`, `actionText`, `secondaryActionText`,
+`destructive`, `iconName`), `MenuSeparator`, `Label`, `ToolTip` and
+`Icon` (Lucide's marks, under Lucide's ISC licence). Beside them it has
+the parts an app is laid out with: `TabBar` and `TabButton`
+(`iconName`), a strip of tabs each as wide as its text, the current one
+raised and its text heavier; `Card`, a frame on the `surface` with the
+large radius; `Popover`, a popup beside its parent (`edge`:
+`Edge.Bottom` by default, `Edge.Top`, `Edge.Left` or `Edge.Right`, and
+the other side where the window has no room; `side` says where it opens,
+`gap` how far; a reader meets it as a dialog, so give it an
+`Accessible.name`, or an `Accessible.role` when it is not one:
+`Accessible.Pane`, or `Accessible.NoRole` for one whose content, a
+field's list say, is all a reader needs); `SplitButton` (`text`,
+`iconName`, `compact`, `menu`, `menuName`, `clicked`, `menuRequested`),
+an action and a chevron that opens a menu of its other options; and
+`EmptyState` (`status` `"empty"`, `"loading"` or `"error"`, `iconName`,
+`title`, `description`, `actionText`, `secondaryActionText`,
 `actionTriggered`, `secondaryActionTriggered`). Its `SplitView` splits
 panes by a hairline on a handle 8 across, and each handle is a window
 splitter (WAI-ARIA's pattern, `T.SplitView`'s own `windowSplitter`): Tab
@@ -1929,9 +1930,10 @@ each of these too, drawn as the Basic style would (a card is Basic's
 frame), so the promise below holds both ways. It has every control
 `Ljos.Controls.Basic` has, so a file moves from one to the other by its
 import alone: it draws each of them in its own style, and `FileDialog`,
-`FolderDialog`, `AbstractButton`, `ButtonGroup` and the `Overlay` a popup
-attaches to reach its window's overlay are the same types in both. A dialog's buttons are the
-style's own `DialogButtonBox`, whose button that accepts is filled.
+`FolderDialog`, `AbstractButton`, `ButtonGroup` and the `Overlay` a
+popup attaches to reach its window's overlay are the same types in both.
+A dialog's buttons are the style's own `DialogButtonBox`, whose button
+that accepts is filled.
 
 The keys are WAI-ARIA's. Return and Enter press a `Button`, `ToolButton`,
 `RoundButton`, `TabButton`, `ItemDelegate` and `DelayButton` as Space
