@@ -1311,14 +1311,15 @@ fn open_sub(
             // went, on the other side (measured on qml6, menu.feature).
             popup::set_flips(e, sub, popup::Flips::HORIZONTAL);
             popup::move_to(e, sub, x, y)?;
-            let first = if select_first {
-                first_choice(e, sub)
-            } else {
-                -1
-            };
-            set_current(e, sub, first);
+            set_current(e, sub, -1);
             st.open_sub.set(Some(sub));
-            popup::open(e, sub)
+            popup::open(e, sub)?;
+            // Which items are shown is known once the sub-menu is: until
+            // then each reads hidden with it.
+            if select_first {
+                set_current(e, sub, first_choice(e, sub));
+            }
+            Ok(())
         } else {
             let Some(mine) = popup::item_of(e, menu) else {
                 return Ok(());
@@ -1333,8 +1334,10 @@ fn open_sub(
             let local = scene_transform(e, item).inverse() * middle;
             popup::set_flips(e, sub, popup::Flips::NONE);
             popup::move_to(e, sub, local.x, local.y)?;
+            set_current(e, sub, -1);
+            popup::open(e, sub)?;
             set_current(e, sub, first_choice(e, sub));
-            popup::open(e, sub)
+            Ok(())
         }
     })
 }
