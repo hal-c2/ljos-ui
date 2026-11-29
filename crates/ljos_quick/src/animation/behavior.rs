@@ -10,17 +10,20 @@
 //! through what changes the other members. Its animation moves a number
 //! of a [`MemberValue`] of its own, which goes into the member.
 //!
-//! Values written while the object is being created are not seen here
-//! (the engine intercepts neither initial values nor a binding's first
-//! value), so nothing animates into its initial state.
+//! Nothing animates into the state an object is created in. The engine
+//! intercepts neither initial values nor a binding's first value, and
+//! until the Behavior is completed it lets in what else comes: the
+//! values the file that makes a component writes over the component's
+//! own, and the bindings that read them settling. A write from
+//! `Component.onCompleted` comes after that, and is animated, as on Qt.
 
 use rustc_hash::FxHashMap;
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use ljos_engine::{
-    Atom, Engine, Interception, ObjectId, OverrideContent, OverrideId, PropIndex, QmlObject,
-    QtObject, RestoreMode, TypeTag, Value,
+    Atom, Engine, Interception, ObjectFlags, ObjectId, OverrideContent, OverrideId, PropIndex,
+    QmlObject, QtObject, RestoreMode, TypeTag, Value,
 };
 use ljos_reactive::WriteKind;
 
@@ -364,6 +367,16 @@ pub(crate) fn attach_member(
     true
 }
 
+/// Whether `behavior` is still being created: what its property is given
+/// until then (the component's own values, the ones the file that makes
+/// it writes over them, the bindings settling on those) is the value it
+/// is created with, which goes in as it is. The Behavior is completed
+/// with everything made around it, after all of that was set.
+fn creating(e: &Engine, behavior: ObjectId) -> bool {
+    !e.flags(behavior)
+        .is_some_and(|f| f.contains(ObjectFlags::COMPLETED))
+}
+
 /// A value on its way into a property whose member `member` has a
 /// Behavior. True: held back, with the member where the animation has it.
 fn intercept_member(
@@ -374,7 +387,7 @@ fn intercept_member(
     v: &Value,
     how: Interception,
 ) -> bool {
-    if !e.is_alive(behavior) || !e.is_alive(proxy) {
+    if !e.is_alive(behavior) || !e.is_alive(proxy) || creating(e, behavior) {
         return false;
     }
     let (enabled, anim) = e.untrack(|| {
@@ -489,7 +502,7 @@ fn intercept(
     v: &Value,
     how: Interception,
 ) -> bool {
-    if !e.is_alive(behavior) {
+    if !e.is_alive(behavior) || creating(e, behavior) {
         return false;
     }
     let (enabled, anim) = e.untrack(|| {
