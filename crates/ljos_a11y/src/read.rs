@@ -19,7 +19,9 @@ pub struct AccessibleNode {
     /// Whether this is the one node the keyboard is at: what a screen
     /// reader reads out. The top node when nothing below it has it.
     pub focused: bool,
-    /// What the node holds besides its name: the text of an editor.
+    /// What the node holds besides its name: the text of an editor, or
+    /// what a slider-like node says of its value when it says more than
+    /// the number.
     pub value: String,
     /// The part of `value` that is selected.
     pub selected: String,
@@ -100,7 +102,10 @@ fn below(tree: &Tree, key: NodeKey, focus: Option<NodeKey>) -> Vec<AccessibleNod
             description: d.description.clone(),
             object_name: d.author_id.clone(),
             focused: focus == Some(*k),
-            value: d.text.as_ref().map(|t| t.value.clone()).unwrap_or_default(),
+            value: d
+                .text
+                .as_ref()
+                .map_or_else(|| d.value_text.clone(), |t| t.value.clone()),
             selected: d
                 .text
                 .as_ref()

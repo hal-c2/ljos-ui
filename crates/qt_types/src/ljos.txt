@@ -164,6 +164,7 @@ module Ljos.Controls
 	Popup Ljos/Controls/Popup.qml
 	ProgressBar Ljos/Controls/ProgressBar.qml
 	RadioButton Ljos/Controls/RadioButton.qml
+	RangeSlider Ljos/Controls/RangeSlider.qml
 	RoundButton Ljos/Controls/RoundButton.qml
 	ScrollBar Ljos/Controls/ScrollBar.qml
 	ScrollView Ljos/Controls/ScrollView.qml
@@ -304,6 +305,13 @@ module Ljos.Controls
 		prototype QtQuick.Templates.ProgressBar named
 	type Ljos/Controls/RadioButton.qml RadioButton
 		prototype QtQuick.Templates.RadioButton named
+	type Ljos/Controls/RangeSlider.qml RangeSlider
+		prototype QtQuick.Templates.RangeSlider named
+		prop firstValueText QtQml.string named
+		prop secondValueText QtQml.string named
+		signal firstValueTextChanged
+		signal secondValueTextChanged
+		method valueText
 	type Ljos/Controls/RoundButton.qml RoundButton
 		prototype QtQuick.Templates.RoundButton named
 		prop iconName QtQml.string named
@@ -478,6 +486,7 @@ module Ljos.Controls.Basic
 	Popup QtQuick/Controls/Basic/Popup.qml
 	ProgressBar QtQuick/Controls/Basic/ProgressBar.qml
 	RadioButton QtQuick/Controls/Basic/RadioButton.qml
+	RangeSlider QtQuick/Controls/Basic/RangeSlider.qml
 	RoundButton QtQuick/Controls/Basic/RoundButton.qml
 	ScrollBar QtQuick/Controls/Basic/ScrollBar.qml
 	ScrollView QtQuick/Controls/Basic/ScrollView.qml
@@ -9194,6 +9203,7 @@ module QtQuick.Templates
 		prop horizontal QtQml.bool named readonly
 		prop vertical QtQml.bool named readonly
 		prop touchDragThreshold QtQml.real named reset
+		prop fullKeyboard QtQml.bool named
 		prop first QtQuick.Templates.RangeSliderNode pointer readonly
 		prop second QtQuick.Templates.RangeSliderNode pointer readonly
 		signal fromChanged
@@ -9205,6 +9215,7 @@ module QtQuick.Templates
 		signal horizontalChanged
 		signal verticalChanged
 		signal touchDragThresholdChanged
+		signal fullKeyboardChanged
 		method setValues
 		method valueAt returns:real
 	type QtQuick.Templates.RoundButton RoundButton
@@ -9308,6 +9319,7 @@ module QtQuick.Templates
 		prop implicitHandleWidth QtQml.real named readonly
 		prop implicitHandleHeight QtQml.real named readonly
 		prop touchDragThreshold QtQml.real named reset
+		prop fullKeyboard QtQml.bool named
 		signal fromChanged
 		signal toChanged
 		signal valueChanged
@@ -9324,6 +9336,7 @@ module QtQuick.Templates
 		signal implicitHandleWidthChanged
 		signal implicitHandleHeightChanged
 		signal touchDragThresholdChanged
+		signal fullKeyboardChanged
 		signal moved
 		method increase
 		method decrease

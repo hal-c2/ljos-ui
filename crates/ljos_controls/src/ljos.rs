@@ -43,6 +43,7 @@ pub(crate) const DRAWN: &[&str] = &[
     "Popup",
     "ProgressBar",
     "RadioButton",
+    "RangeSlider",
     "RoundButton",
     "ScrollBar",
     "ScrollView",

@@ -234,6 +234,10 @@ pub struct NodeData {
     pub modal: bool,
     /// The number the node stands for, when it stands for one.
     pub range: Option<Range>,
+    /// What to say of [`NodeData::range`]'s value when the number alone
+    /// says too little ("3 to 7", "Medium"): ARIA's `aria-valuetext`.
+    /// Empty when the number is what to say.
+    pub value_text: String,
     /// Where the node's content is scrolled to, when it scrolls.
     pub scroll: Option<Scroll>,
     /// Whether what is in the node shows only inside its box. This is how
@@ -295,6 +299,7 @@ impl NodeData {
             press: false,
             modal: false,
             range: None,
+            value_text: String::new(),
             scroll: None,
             clips_children: false,
             text: None,
@@ -365,6 +370,9 @@ impl NodeData {
             node.set_modal();
         }
         if let Some(r) = self.range {
+            if !self.value_text.is_empty() {
+                node.set_value(self.value_text.clone());
+            }
             node.set_numeric_value(r.value);
             node.set_min_numeric_value(r.min);
             node.set_max_numeric_value(r.max);
