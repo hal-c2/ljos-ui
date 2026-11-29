@@ -926,14 +926,13 @@ fn key_press(engine: &Engine, obj: ObjectId, ev: &KeyEvent) -> bool {
 
 /// The key up is the click.
 fn key_release(engine: &Engine, obj: ObjectId, ev: &KeyEvent) -> bool {
-    if !takes_key(engine, obj, ev) {
-        return false;
-    }
     let Some(st) = state_of(engine, obj) else {
         return false;
     };
     // Space down and Return up is no click: the press waits for its own
-    // key.
+    // key. That key ends the press it began even when the button no
+    // longer takes it (`onPressed` turned `pressesOnEnter` off), or the
+    // press would be stuck down.
     if !st.key_held.get() || st.held_key.get() != ev.key {
         return false;
     }
