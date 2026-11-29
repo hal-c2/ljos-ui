@@ -596,13 +596,7 @@ impl Slot {
 
     /// Whether reduced motion takes it to its end at once.
     fn jumps(&self, engine: &Engine) -> bool {
-        engine
-            .meta_of(self.obj)
-            .and_then(|m| {
-                m.property(self.prop)
-                    .map(|p| motion::jumps(&p.name, &self.ty))
-            })
-            .unwrap_or(true)
+        motion::jumps(engine, self.obj, self.prop, &self.ty)
     }
 
     fn shown(&self, engine: &Engine) -> bool {
