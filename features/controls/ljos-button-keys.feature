@@ -104,3 +104,24 @@ Feature: Return and Enter press the buttons of Ljós's own style
     And the user lets go of "Return"
     Then the property "clicks" of "button" is 0
     And the property "pressed" of "button" is true
+
+  Scenario: A press that Return began ends on Return though the button no longer presses on it
+    Given the QML:
+      """qml
+      import Ljos.Ui
+      import Ljos.Controls
+      Item {
+        width: 300; height: 200
+        Button {
+          objectName: "button"
+          text: "Go"
+          focus: true
+          property int clicks: 0
+          onPressed: pressesOnEnter = false
+          onClicked: clicks++
+        }
+      }
+      """
+    When the user presses "Return"
+    Then the property "pressed" of "button" is false
+    And the property "clicks" of "button" is 1
