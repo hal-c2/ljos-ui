@@ -130,6 +130,17 @@ pub struct AccessibleAttached {
     /// `labelledBy`.
     #[qml(notify, write = label_for_written)]
     pub label_for: Option<ObjectId>,
+    /// Not Qt's: how deep the item is, 1 being the top: the level of a
+    /// heading, of a row of a tree, of a list inside a list. 0 says
+    /// nothing.
+    #[qml(notify)]
+    pub level: i32,
+    /// Not Qt's: the item is the current one of a set (WAI-ARIA's
+    /// `aria-current`): the page a link of a navigation goes to, the step
+    /// a wizard is at. A link is told it is the current page, anything
+    /// else that it is the current one.
+    #[qml(notify)]
+    pub current: bool,
 }
 
 #[qml_impl]
@@ -1447,6 +1458,14 @@ fn describe(e: &Engine, obj: ObjectId, is_text: bool) -> Option<NodeData> {
         read_only: flag(AccessibleAttached::READ_ONLY.index),
         labelled_by: labelled_by.into_iter().collect(),
         role_description: qt_role.role_description().unwrap_or_default().to_string(),
+        level: usize::try_from(
+            e.read(att, AccessibleAttached::LEVEL.index)
+                .as_number()
+                .unwrap_or(0.0) as i64,
+        )
+        .ok()
+        .filter(|level| *level > 0),
+        current: flag(AccessibleAttached::CURRENT.index),
         handled: Handled {
             increase: handles("increaseAction"),
             decrease: handles("decreaseAction"),

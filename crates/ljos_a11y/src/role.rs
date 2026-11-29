@@ -125,13 +125,26 @@ roles! {
     // up: past every number Qt documents, below `UserRole`.
     // A dialog that asks for an answer to an alert (ARIA's `alertdialog`).
     AlertDialog = 0xF000 => Some(Ak::AlertDialog),
+    // The landmarks of WAI-ARIA that `QAccessible::Role` has no key for,
+    // so that a screen reader's landmark list finds them.
+    Banner = 0xF001 => Some(Ak::Banner),
+    Main = 0xF002 => Some(Ak::Main),
+    Navigation = 0xF003 => Some(Ak::Navigation),
+    ContentInfo = 0xF004 => Some(Ak::ContentInfo),
+    Search = 0xF005 => Some(Ak::Search),
     UserRole = 0xFFFF => Some(Ak::Unknown),
 }
 
-/// The roles Ljós adds to Qt's, with their numbers: Qt has no role for
-/// them, and an application written for Qt never names one.
-#[cfg(test)]
-const LJOS_ROLES: &[(&str, i32)] = &[("AlertDialog", 0xF000)];
+/// The roles Ljós adds to Qt's: Qt has no role for them, and an
+/// application written for Qt never names one.
+pub const OWN_ROLES: &[Role] = &[
+    Role::AlertDialog,
+    Role::Banner,
+    Role::Main,
+    Role::Navigation,
+    Role::ContentInfo,
+    Role::Search,
+];
 
 /// Keys Qt gives a second name: `Accessible.PushButton` is
 /// `Accessible.Button`.
@@ -494,17 +507,22 @@ mod tests {
             assert!(
                 DOCUMENTED
                     .iter()
-                    .chain(LJOS_ROLES)
-                    .any(|(key, qt)| *key == r.key && *qt == r.qt),
+                    .any(|(key, qt)| *key == r.key && *qt == r.qt)
+                    || OWN_ROLES.contains(&r.role),
                 "Accessible.{} is neither a documented role nor Ljós's own",
                 r.key
             );
         }
-        assert_eq!(ROLES.len(), DOCUMENTED.len() + LJOS_ROLES.len());
-        for (key, _) in LJOS_ROLES {
+        assert_eq!(ROLES.len(), DOCUMENTED.len() + OWN_ROLES.len());
+        for own in OWN_ROLES {
+            let key = ROLES.iter().find(|r| r.role == *own).map(|r| r.key);
             assert!(
-                !DOCUMENTED.iter().any(|(k, _)| k == key),
-                "Accessible.{key} is Qt's"
+                !DOCUMENTED.iter().any(|(k, _)| Some(*k) == key),
+                "Accessible.{key:?} is Qt's"
+            );
+            assert!(
+                own.qt_value() > 0x431 && own.qt_value() < Role::UserRole.qt_value(),
+                "{own:?} keeps clear of Qt's numbers"
             );
         }
     }

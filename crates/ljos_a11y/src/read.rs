@@ -27,13 +27,15 @@ pub struct AccessibleNode {
     pub selected: String,
     /// What the node says of itself: "checkable", "checked", "partially
     /// checked", "pressed", "expandable", "expanded", "selectable",
-    /// "selected", "read-only", "disabled", for a live region "live" (and
+    /// "selected", "current", "read-only", "disabled", for a live region "live" (and
     /// "assertive" when it interrupts), and "off screen" when it lies
     /// wholly outside the window.
     pub states: Vec<String>,
     /// Its place among the rows it is one of, counted from 1, and how
     /// many there are.
     pub set: Option<(usize, usize)>,
+    /// How deep it is (a heading, a row of a tree), 1 being the top.
+    pub level: Option<usize>,
     /// The value of a slider-like node, then its least and its most, as
     /// numbers are written.
     pub range: Option<(String, String, String)>,
@@ -116,6 +118,7 @@ fn below(tree: &Tree, key: NodeKey, focus: Option<NodeKey>) -> Vec<AccessibleNod
                 .unwrap_or_default(),
             states: states(d, tree.off_screen(*k)),
             set: d.position_in_set.zip(d.size_of_set),
+            level: d.level,
             range: d
                 .range
                 .as_ref()
@@ -143,6 +146,7 @@ fn states(d: &NodeData, off_screen: bool) -> Vec<String> {
         ("expanded", d.expanded == Some(true)),
         ("selectable", d.selected.is_some()),
         ("selected", d.selected == Some(true)),
+        ("current", d.current),
         ("read-only", d.read_only),
         ("disabled", d.disabled),
         // A live region: what it says is said again when it changes.
