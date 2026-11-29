@@ -171,6 +171,7 @@ module Ljos.Controls
 	Slider Ljos/Controls/Slider.qml
 	SpinBox Ljos/Controls/SpinBox.qml
 	SplitButton Ljos/Controls/SplitButton.qml
+	SplitView Ljos/Controls/SplitView.qml
 	SwipeView Ljos/Controls/SwipeView.qml
 	Switch Ljos/Controls/Switch.qml
 	TabBar Ljos/Controls/TabBar.qml
@@ -345,6 +346,8 @@ module Ljos.Controls
 		signal clicked
 		signal menuRequested
 		method openMenu
+	type Ljos/Controls/SplitView.qml SplitView
+		prototype QtQuick.Templates.SplitView named
 	type Ljos/Controls/SwipeView.qml SwipeView
 		prototype QtQuick.Templates.SwipeView named
 	type Ljos/Controls/Switch.qml Switch
@@ -493,6 +496,7 @@ module Ljos.Controls.Basic
 	Slider QtQuick/Controls/Basic/Slider.qml
 	SpinBox QtQuick/Controls/Basic/SpinBox.qml
 	SplitButton Ljos/Controls/Basic/SplitButton.qml
+	SplitView QtQuick/Controls/Basic/SplitView.qml
 	SwipeView QtQuick/Controls/Basic/SwipeView.qml
 	Switch QtQuick/Controls/Basic/Switch.qml
 	TabBar QtQuick/Controls/Basic/TabBar.qml
@@ -9383,9 +9387,13 @@ module QtQuick.Templates
 		prop orientation Qt::Orientation
 		prop resizing QtQml.bool named readonly
 		prop handle QtQml.Component named pointer
+		prop windowSplitter QtQml.bool named
+		prop collapseDuration QtQml.int named
 		signal orientationChanged
 		signal resizingChanged
 		signal handleChanged
+		signal windowSplitterChanged
+		signal collapseDurationChanged
 		method saveState
 		method restoreState
 	type QtQuick.Templates.StackView StackView
@@ -9741,8 +9749,18 @@ module QtQuick.Templates
 		is uncreatable
 		prop hovered QtQml.bool named readonly
 		prop pressed QtQml.bool named readonly
+		prop value QtQml.real named readonly
+		prop minimumValue QtQml.real named readonly
+		prop maximumValue QtQml.real named readonly
+		prop stepSize QtQml.real named readonly
+		prop collapsed QtQml.bool named readonly
 		signal hoveredChanged
 		signal pressedChanged
+		signal valueChanged
+		signal minimumValueChanged
+		signal maximumValueChanged
+		signal stepSizeChanged
+		signal collapsedChanged
 	type QtQuick.Templates.SplitViewAttached SplitViewAttached
 		is uncreatable
 		prop view QtQml.QtObject named pointer readonly

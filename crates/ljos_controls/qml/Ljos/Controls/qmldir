@@ -32,6 +32,7 @@ ScrollView 1.0 ScrollView.qml
 Slider 1.0 Slider.qml
 SpinBox 1.0 SpinBox.qml
 SplitButton 1.0 SplitButton.qml
+SplitView 1.0 SplitView.qml
 SwipeView 1.0 SwipeView.qml
 Switch 1.0 Switch.qml
 TabBar 1.0 TabBar.qml
