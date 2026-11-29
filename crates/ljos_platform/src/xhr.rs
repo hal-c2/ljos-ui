@@ -131,6 +131,13 @@ impl XhrHelper {
         let registered = platform
             .resource(&url)
             .map(|bytes| file_reply(bytes.to_vec()));
+        // A file laid over the program's is read where it is.
+        let laid = platform.laid_over(&url);
+        let read_file = move |url: &str| match &laid {
+            Some(crate::Laid::File(path)) => read_path(path),
+            Some(crate::Laid::Refused) => Err(FetchError::Failed(format!("{url}: refused"))),
+            None => read_file(url),
+        };
         if wait.to_boolean() {
             let reply = registered.map_or_else(|| read_file(&url), Ok);
             replies.kept.borrow_mut().insert(id, reply);
@@ -257,7 +264,11 @@ fn accept_language(locale: &str) -> String {
 fn read_file(url: &str) -> Result<Response, FetchError> {
     let path = ljos_engine::url_path(url)
         .ok_or_else(|| FetchError::Failed(format!("{url} is not a local file")))?;
-    let body = std::fs::read(&path).map_err(|e| FetchError::Failed(e.to_string()))?;
+    read_path(&path)
+}
+
+fn read_path(path: &std::path::Path) -> Result<Response, FetchError> {
+    let body = std::fs::read(path).map_err(|e| FetchError::Failed(e.to_string()))?;
     Ok(file_reply(body))
 }
 

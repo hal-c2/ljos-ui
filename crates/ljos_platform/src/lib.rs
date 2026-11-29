@@ -103,7 +103,8 @@ pub use permissions::{
     PermissionService, PermissionStatus, UngatedPermissions,
 };
 pub use platform::{
-    BUSY_WAIT, CATEGORY, Job, Platform, Post, Promise, Reply, RequestId, mounted, program_name,
+    BUSY_WAIT, CATEGORY, Job, Laid, Overlay, Platform, Post, Promise, Reply, RequestId, mounted,
+    program_name,
 };
 pub use raw_window_handle;
 pub use sensors::{
