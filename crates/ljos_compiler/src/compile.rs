@@ -2106,7 +2106,9 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
     /// So is a message of `Ljos.Core`'s macros written out (t`…`,
     /// `t({ … })`, a choice), which is lowered as the file is compiled. Any
     /// other read of a macro's name there (`text: t`, `t(m)`) is the model's
-    /// role when the model has one, and `Ljos.Core`'s macro otherwise.
+    /// role when the model has one, and `Ljos.Core`'s macro otherwise. Any
+    /// other name `Ljos.Core` gives is the same: the model's role, else
+    /// `Ljos.Core`'s.
     fn lookup(&self, name: &str, offset: u32) -> Option<Resolution<O::Type>> {
         let mut resolution = self.names.lookup(name, offset)?;
         if resolution.aimed.is_some() {
@@ -2128,6 +2130,12 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                 // what is there when no model has the role.
                 resolution.roles.push(context);
             }
+            resolution.target = Some(Target::Global(names::Global::Core));
+        } else if names::CORE_GLOBALS.contains(&name) && self.types.imports(names::CORE) {
+            // `rgba(…)` or `url(…)` in a delegate: a model may have a role
+            // of the name, and is asked first, but what no model has is
+            // `Ljos.Core`'s, which is no global a look-up at run time finds.
+            resolution.roles.push(context);
             resolution.target = Some(Target::Global(names::Global::Core));
         }
         Some(resolution)

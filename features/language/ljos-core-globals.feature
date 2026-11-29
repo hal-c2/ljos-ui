@@ -474,3 +474,66 @@ Feature: Ljos.Core: what Qt's QML has from the Qt global
           property url placed: Qt.resolvedUrl("b.png", this)
         }
         """
+
+  Rule: A delegate has them too, after any role of the model's
+
+    # A name of Ljos.Core's read in a delegate is first asked of the model,
+    # as any free name there is: a model may have a role of the name.
+    # What no model has is Ljos.Core's, which is no global of the running
+    # program, and `url` resolves against the file that writes it.
+
+    @ljos-only
+    Scenario: rgba(…) and url(…) in a Repeater's delegate are Ljos.Core's
+      Given the QML:
+        """qml
+        import Ljos.Ui
+        import Ljos.Core
+        import Ljos.Layout
+        Row {
+          objectName: "row"
+          Repeater {
+            model: [1, 2]
+            Rectangle {
+              required property int modelData
+              width: 10; height: 10
+              fill: rgba(0, 0, 0, 0)
+              property bool beside: url("portrait.png").toString().endsWith("/portrait.png")
+            }
+          }
+        }
+        """
+      Then the property "children.0.fill" of "row" is "#00000000"
+      And the property "children.1.beside" of "row" is true
+
+    @ljos-only
+    Scenario: url(…) in a delegate with no required property is the file's
+      Given the QML:
+        """qml
+        import Ljos.Ui
+        import Ljos.Core
+        Item {
+          objectName: "root"
+          Repeater {
+            model: 2
+            Item { property bool beside: url("portrait.png").toString().endsWith("/portrait.png") }
+          }
+        }
+        """
+      Then the property "children.1.beside" of "root" is true
+
+    @ljos-only
+    Scenario: A role of the model's named url is the role
+      Given the QML:
+        """qml
+        import Ljos.Ui
+        import Ljos.Core
+        import Ljos.Models
+        Item {
+          objectName: "root"
+          Repeater {
+            model: ListModel { ListElement { url: "https://example.org/a.png" } }
+            Item { property string at: url }
+          }
+        }
+        """
+      Then the property "children.0.at" of "root" is "https://example.org/a.png"

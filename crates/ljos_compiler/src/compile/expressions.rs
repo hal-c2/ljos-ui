@@ -263,6 +263,31 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             {
                 self.qualified_cores.insert(core.to_string());
             }
+            // `url(…)` in a delegate: a model's role of the name comes
+            // first, as for any name of `Ljos.Core`'s, but `url` resolves
+            // against this file, so no global the running program has is
+            // it. Without a role it is the file's own helper.
+            if free.name == "url"
+                && !free.written
+                && plan.param.as_ref().is_some_and(|param| {
+                    param.name == "url"
+                        && matches!(
+                            &param.arg,
+                            Arg::Context { fallback: Some(f), .. } if matches!(&**f, Arg::Core(_))
+                        )
+                })
+            {
+                self.qualified_cores.insert("url".to_string());
+                let read = format!("(url ?? {QUALIFIED_CORE}url)");
+                edits.push(js::Edit {
+                    span: free.span,
+                    text: if free.shorthand {
+                        format!("url: {read}")
+                    } else {
+                        read
+                    },
+                });
+            }
             if !refs.contains(&r) {
                 refs.push(r);
             }
