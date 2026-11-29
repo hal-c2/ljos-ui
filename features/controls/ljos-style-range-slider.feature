@@ -17,7 +17,8 @@ Feature: Ljós's own range slider
   both arrow pairs step, Left and Right the other way round when the
   slider reads from the right, the page keys go a tenth of the way and
   Home and End go as far as the handle may. A press on the track takes the
-  nearer handle.
+  nearer handle. The style's one-handle slider takes the same keys,
+  going as far as the track goes.
 
   Background:
     Given the QML:
@@ -39,6 +40,12 @@ Feature: Ljós's own range slider
           from: 0; to: 1; stepSize: 0.25
           first.value: 0.25; second.value: 0.5
           secondValueText: second.value * 100 + " percent"
+        }
+        Slider {
+          objectName: "volume"; y: 100; width: 208
+          LayoutMirroring.enabled: rtl
+          from: 0; to: 50; stepSize: 1; value: 20
+          Accessible.name: "Volume"
         }
       }
       """
@@ -104,3 +111,23 @@ Feature: Ljós's own range slider
     When an assistive technology asks the "slider" named "Maximum Price" to decrease
     Then the property "second.value" of "price" is 79
     And the "slider" named "Minimum Price" is at 20 in the range 0 to 79
+
+  Scenario: The slider of the style takes the same keys, as far as the track
+    When the method "forceActiveFocus" of "volume" is called
+    And the user presses "Up"
+    Then the property "value" of "volume" is 21
+    When the user presses "PageUp"
+    Then the property "value" of "volume" is 26
+    When the user presses "End"
+    Then the property "value" of "volume" is 50
+    When the user presses "Home"
+    Then the property "value" of "volume" is 0
+    When the user presses "Down"
+    Then the property "value" of "volume" is 0
+    And the "slider" named "Volume" is at 0 in the range 0 to 50
+
+  Scenario: Left and Right go the other way on a slider that reads from the right
+    When the property "rtl" of "root" is set to true
+    And the method "forceActiveFocus" of "volume" is called
+    And the user presses "Left"
+    Then the property "value" of "volume" is 21
