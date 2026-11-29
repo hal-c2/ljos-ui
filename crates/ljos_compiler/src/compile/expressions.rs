@@ -703,8 +703,19 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                 replace: None,
             };
         };
-        if let Some(Target::Type(found)) = &resolution.target {
-            self.check_type_member(name, found, chain, offset);
+        match &resolution.target {
+            Some(Target::Type(found)) => self.check_type_member(name, found, chain, offset),
+            // Only an id that is surely the object: a PropertyChanges' target,
+            // a model's role or the id where an inline component is made may
+            // be what the name is instead, which only the running program knows.
+            Some(Target::Id(object))
+                if resolution.aimed.is_none()
+                    && resolution.roles.is_empty()
+                    && !resolution.made_in =>
+            {
+                self.check_id_member(name, *object, chain, offset)
+            }
+            _ => {}
         }
         // `H.SceneGizmo.Mode`: a type read through its module's qualifier
         // that stands in is told where it is read, as one read bare is.

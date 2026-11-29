@@ -62,6 +62,44 @@ Feature: Each thing `ljos check` finds names its kind
       ljos: 1 errors
       """
 
+  # Qt reads a member an object does not have as undefined and says
+  # nothing, so arithmetic on it is NaN with no word of where. The program
+  # runs as it does on Qt, so this is a warning. A member the object
+  # declares, and one its type has, are not reported.
+  @qt-table
+  Scenario: A member an id's object does not have names its kind
+    Given the file "Main.qml":
+      """qml
+      import QtQuick
+      Item {
+        Column { id: list; property real extra: 2 }
+        width: list.cell + list.spacing + list.extra
+      }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      Main.qml:4:16: warning: `list.cell`: `list` has no member `cell`, so it reads as undefined [unknown-member]
+      1 files, 0 errors, 1 warnings
+      """
+
+  @no-qt-table
+  Scenario: A member an id's object does not have names its kind without Qt's table
+    Given the file "Main.qml":
+      """qml
+      import QtQuick
+      Item {
+        Column { id: list; property real extra: 2 }
+        width: list.cell + list.spacing + list.extra
+      }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      Main.qml:4:16: warning: `list.cell`: `list` has no member `cell`, so it reads as undefined (in Ljós's table of types) [unknown-member]
+      1 files, 0 errors, 1 warnings
+      """
+
   # A module's C++ does not run on Ljós. What it would have provided is an
   # unknown name like any other, so the report says where it was to come from.
   Scenario: A name a module's C++ may have provided says so
