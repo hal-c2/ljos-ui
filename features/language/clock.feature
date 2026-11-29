@@ -13,7 +13,8 @@ Feature: The time as a value a binding reads
   compared by its `ms` and subtracted with `since`; `Instant.parseIso`,
   `Instant.parseRfc2822` and `Instant.of` make one; the two that read
   text give `undefined` for what names no instant, which the checker makes
-  a file test for.
+  a file test for, and `Instant.of` throws a RangeError for milliseconds
+  that are no finite number.
 
   Rule: A binding on the clock follows it, step by step
 
@@ -83,6 +84,10 @@ Feature: The time as a value a binding reads
           property string of: Instant.of(0).toString()
           property real days: Instant.of(Date.UTC(2026, 2, 4, 12)).since(Instant.of(Date.UTC(2026, 2, 1, 12))).days
           property bool before: Instant.of(1).ms < Instant.of(2).ms
+          property string refused: {
+            try { return Instant.of(Number.NaN).toString() }
+            catch (e) { return typeof e === "object" && e !== null && "name" in e && typeof e.name === "string" ? e.name : "?" }
+          }
         }
         """
 
@@ -96,6 +101,9 @@ Feature: The time as a value a binding reads
 
     Scenario: An instant of milliseconds is that many after the epoch
       Then the property "of" of "root" is "1970-01-01T00:00:00.000Z"
+
+    Scenario: Milliseconds that are no finite number are no instant
+      Then the property "refused" of "root" is "RangeError"
 
     Scenario: Instants subtract to a duration and compare by their milliseconds
       Then the property "days" of "root" is 3
