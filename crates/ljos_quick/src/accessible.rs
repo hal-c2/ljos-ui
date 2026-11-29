@@ -1425,6 +1425,9 @@ fn describe(e: &Engine, obj: ObjectId, is_text: bool) -> Option<NodeData> {
     if data.range.is_none() && ranged(qt_role) {
         data.range = own_range(e, obj);
     }
+    if data.range.is_some() && data.value_text.is_empty() {
+        data.value_text = own_value_text(e, obj);
+    }
     if data.position_in_set.is_none()
         && qt_role.in_set()
         && let Some((place, of)) =
@@ -1485,6 +1488,18 @@ fn own_range(e: &Engine, obj: ObjectId) -> Option<Range> {
         max: number("maximumValue")?,
         step: number("stepSize").unwrap_or(0.0),
     })
+}
+
+/// What an item with a range says of its value, in a `valueText` of its
+/// own, as ARIA's `aria-valuetext` does; empty when it has none, and the
+/// number is said.
+fn own_value_text(e: &Engine, obj: ObjectId) -> String {
+    e.untrack(|| e.property_index(obj, "valueText"))
+        .ok()
+        .map(|p| e.read(obj, p))
+        .filter(|v| !v.is_nullish())
+        .map(|v| v.to_js_string().to_string())
+        .unwrap_or_default()
 }
 
 /// Where the item is: the space it scrolls with, if any, and the

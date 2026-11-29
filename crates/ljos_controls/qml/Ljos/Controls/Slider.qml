@@ -16,6 +16,8 @@ T.Slider {
     padding: 4
     hoverEnabled: true
     opacity: enabled ? 1 : 0.64
+    // The keys of WAI-ARIA's slider pattern, as the range slider has them.
+    fullKeyboard: true
 
     handle: Component {
         Rectangle {

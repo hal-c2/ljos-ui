@@ -1864,6 +1864,19 @@ import alone: it draws each of them in its own style, and `FileDialog`,
 attaches to reach its window's overlay are the same types in both. A dialog's buttons are the
 style's own `DialogButtonBox`, whose button that accepts is filled.
 
+Its `Slider` and `RangeSlider` take the keys of WAI-ARIA's slider
+pattern (the templates' own `fullKeyboard`, off in the compatible
+styles): Right and Up step towards `to`, Left and Down back, Left and
+Right the other way round when the slider is mirrored, Page Up and Page
+Down go a tenth of the way in whole steps, and Home and End go to the
+ends. Each handle of a range slider is a slider of its own to a reader,
+named "Minimum" and "Maximum" (after the control's `Accessible.name` when
+it has one, "Minimum Price"), going from the track's end to the other
+handle, and saying `firstValueText` and `secondValueText`, the number to
+as many places as the step has unless the app says more. A press on the
+track takes the nearer handle. An item with a range says a `valueText`
+of its own as its value, as `aria-valuetext` does.
+
 The theme's roles are `canvas`, `surface`, `surfaceRaised`,
 `surfaceOverlay`, `input`, `border`, `text`, `textMuted`, `placeholder`,
 `iconMuted`, `accent`, `accentForeground`, `accentSurface`, `accentHover`,

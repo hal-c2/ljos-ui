@@ -25,6 +25,7 @@ Popover 1.0 Popover.qml
 Popup 1.0 Popup.qml
 ProgressBar 1.0 ProgressBar.qml
 RadioButton 1.0 RadioButton.qml
+RangeSlider 1.0 RangeSlider.qml
 RoundButton 1.0 RoundButton.qml
 ScrollBar 1.0 ScrollBar.qml
 ScrollView 1.0 ScrollView.qml

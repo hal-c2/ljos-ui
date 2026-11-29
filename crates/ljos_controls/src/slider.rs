@@ -18,7 +18,10 @@
 //! - A step is `stepSize`, or a tenth when there is none, in the units of
 //!   the value, and goes towards `to` for an increase.
 //! - The arrow keys along the slider step it and say it moved; Home, End
-//!   and the page keys do nothing.
+//!   and the page keys do nothing. Ljós's own `fullKeyboard` gives them
+//!   all as WAI-ARIA's slider pattern does
+//!   (www.w3.org/WAI/ARIA/apg/patterns/slider/), for a style that wants
+//!   them; it is off in the template, so the compatible styles keep Qt's.
 //! - A slider that is not `live` shows the pointer's position while it is
 //!   dragged and takes the value only when it is let go.
 
@@ -115,6 +118,11 @@ pub struct Slider {
     /// platform's distance. Kept: a touch here is a press like any other.
     #[qml(notify, reset)]
     pub touch_drag_threshold: f64,
+    /// Whether the keys go as WAI-ARIA's slider pattern has them: both
+    /// arrow pairs step, the page keys go a tenth of the way, and Home
+    /// and End go to the ends. Ljós's own; Qt has no such property.
+    #[qml(notify)]
+    pub full_keyboard: bool,
     #[qml(skip)]
     state: Rc<Held>,
 }
@@ -142,6 +150,7 @@ impl Default for Slider {
             implicit_handle_width: 0.0,
             implicit_handle_height: 0.0,
             touch_drag_threshold: -1.0,
+            full_keyboard: false,
             state: Rc::default(),
         }
     }
@@ -198,6 +207,9 @@ pub struct RangeSlider {
     pub vertical: bool,
     #[qml(notify, reset)]
     pub touch_drag_threshold: f64,
+    /// As `Slider`'s, for the handle with the keyboard. Ljós's own; Qt has no such property.
+    #[qml(notify)]
+    pub full_keyboard: bool,
     #[qml(group)]
     pub first: RangeSliderNode,
     #[qml(group)]
@@ -222,6 +234,7 @@ impl Default for RangeSlider {
             horizontal: true,
             vertical: false,
             touch_drag_threshold: -1.0,
+            full_keyboard: false,
             first: RangeSliderNode::default(),
             second: RangeSliderNode {
                 value: 1.0,
@@ -259,6 +272,7 @@ struct Track {
     orientation: PropIndex,
     horizontal: PropIndex,
     vertical: PropIndex,
+    full_keyboard: PropIndex,
 }
 
 /// The properties of one handle.
@@ -290,6 +304,7 @@ const SLIDER_TRACK: Track = Track {
     orientation: Slider::ORIENTATION.index,
     horizontal: Slider::HORIZONTAL.index,
     vertical: Slider::VERTICAL.index,
+    full_keyboard: Slider::FULL_KEYBOARD.index,
 };
 
 const SLIDER_KNOBS: [Knob; 1] = [Knob {
@@ -314,6 +329,7 @@ const RANGE_TRACK: Track = Track {
     orientation: RangeSlider::ORIENTATION.index,
     horizontal: RangeSlider::HORIZONTAL.index,
     vertical: RangeSlider::VERTICAL.index,
+    full_keyboard: RangeSlider::FULL_KEYBOARD.index,
 };
 
 fn range_knobs() -> &'static [Knob; 2] {
@@ -655,10 +671,13 @@ impl RangeSlider {
                 .iter()
                 .filter_map(|k| e.untrack(|| object(e, obj, k.handle)))
                 .collect();
-            if handles
-                .iter()
-                .any(|h| e.untrack(|| flag(e, *h, Item::ACTIVE_FOCUS.index)))
-            {
+            // A handle the keyboard is on its way to (a press on the
+            // second) has `focus` before the slider has `activeFocus`.
+            if handles.iter().any(|h| {
+                e.untrack(|| {
+                    flag(e, *h, Item::ACTIVE_FOCUS.index) || flag(e, *h, Item::FOCUS.index)
+                })
+            }) {
                 return;
             }
             if let Some(first) = handles.first() {
@@ -951,12 +970,17 @@ fn key_press(engine: &Engine, obj: ObjectId, ev: &KeyEvent) -> bool {
     if !takes_input(engine, obj) {
         return false;
     }
-    let (horizontal, mirrored) = engine.untrack(|| {
+    let (horizontal, mirrored, full) = engine.untrack(|| {
         (
             is_horizontal(engine, obj, kind.track),
             flag(engine, obj, Control::MIRRORED.index),
+            flag(engine, obj, kind.track.full_keyboard),
         )
     });
+    let at = focused_knob(engine, obj, kind);
+    if full {
+        return full_key(engine, obj, kind, at, ev.key, mirrored && horizontal);
+    }
     let up = match ev.key {
         key::RIGHT if horizontal => !mirrored,
         key::LEFT if horizontal => mirrored,
@@ -964,8 +988,44 @@ fn key_press(engine: &Engine, obj: ObjectId, ev: &KeyEvent) -> bool {
         key::DOWN if !horizontal => false,
         _ => return false,
     };
-    let at = focused_knob(engine, obj, kind);
     user_step(engine, obj, kind, at, up);
+    true
+}
+
+/// A key as WAI-ARIA's slider pattern has it (`fullKeyboard`): Right and
+/// Up step towards `to`, Left and Down back, Left and Right the other way
+/// round when the slider reads from the right; Page Up and Page Down go a
+/// tenth of the way, in whole steps; Home and End go to `from` and `to`,
+/// or as far as the other handle lets the handle go.
+fn full_key(engine: &Engine, obj: ObjectId, kind: Kind, at: usize, k: i32, mirrored: bool) -> bool {
+    let (v, s, step) = engine.untrack(|| {
+        (
+            num(engine, obj, kind.knobs[at].value),
+            span(engine, obj, kind.track),
+            step_of(engine, obj, kind.track),
+        )
+    });
+    // A step towards `to`, whichever way the numbers run.
+    let toward = if s.to >= s.from { 1.0 } else { -1.0 };
+    let page = || {
+        let tenth = (s.hi() - s.lo()) / 10.0;
+        ((tenth / step).round().max(1.0) * step).max(step)
+    };
+    let to = match k {
+        key::RIGHT => v + toward * if mirrored { -step } else { step },
+        key::LEFT => v + toward * if mirrored { step } else { -step },
+        key::UP => v + toward * step,
+        key::DOWN => v - toward * step,
+        key::PAGE_UP => v + toward * page(),
+        key::PAGE_DOWN => v - toward * page(),
+        key::HOME => s.from,
+        key::END => s.to,
+        _ => return false,
+    };
+    set_value(engine, obj, kind, at, to);
+    if engine.untrack(|| num(engine, obj, kind.knobs[at].value)) != v {
+        moved_signal(engine, obj);
+    }
     true
 }
 
