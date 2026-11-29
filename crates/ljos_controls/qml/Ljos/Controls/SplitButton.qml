@@ -28,8 +28,6 @@ T.Control {
                              implicitContentHeight + topPadding + bottomPadding)
 
     padding: 0
-    font.pixelSize: Theme.fontSize
-    font.weight: Font.Medium
     opacity: enabled ? 1 : 0.64
 
     function openMenu() {

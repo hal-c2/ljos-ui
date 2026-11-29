@@ -14,7 +14,6 @@ T.AbstractWeekNumberColumn {
     spacing: Theme.spacingSmall
     leftPadding: Theme.spacingSmall
     rightPadding: Theme.spacingSmall
-    font.pixelSize: Theme.fontSizeSmall
 
     delegate: Component {
         Text {

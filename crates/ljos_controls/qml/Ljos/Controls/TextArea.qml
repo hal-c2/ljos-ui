@@ -26,7 +26,6 @@ T.TextArea {
     leftPadding: Theme.spacing
     rightPadding: Theme.spacing
     hoverEnabled: true
-    font.pixelSize: Theme.fontSize
     opacity: enabled ? 1 : 0.64
 
     color: Theme.text

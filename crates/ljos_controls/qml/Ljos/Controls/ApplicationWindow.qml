@@ -7,5 +7,4 @@ T.ApplicationWindow {
     id: window
 
     color: Theme.canvas
-    font.pixelSize: Theme.fontSize
 }

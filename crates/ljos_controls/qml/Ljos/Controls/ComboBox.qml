@@ -30,8 +30,6 @@ T.ComboBox {
     leftPadding: mirrored ? endSpace : startSpace
     rightPadding: mirrored ? startSpace : endSpace
     hoverEnabled: true
-    font.pixelSize: Theme.fontSize
-    font.weight: Font.Medium
     opacity: enabled ? 1 : 0.64
 
     delegate: T.ItemDelegate {

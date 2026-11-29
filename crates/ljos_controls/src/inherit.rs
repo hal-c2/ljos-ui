@@ -932,7 +932,7 @@ fn base_font(engine: &Engine, obj: ObjectId, state: &InheritState) -> Arc<Font> 
     match look {
         None => from.font,
         Some(look) => Arc::new(merged(
-            &style_font::font(look, scope.name),
+            &style_font::font(engine, look, scope.name),
             &from.font,
             from.set,
         )),

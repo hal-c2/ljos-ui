@@ -15,7 +15,6 @@ T.GroupBox {
 
     spacing: Theme.spacing
     padding: Theme.spacing + Theme.spacingSmall
-    font.pixelSize: Theme.fontSize
     // The title sits above the frame and pushes the content down. The
     // style's own label has a line's height even with no title, so it
     // asks for room only when there is a title; a label put in its place

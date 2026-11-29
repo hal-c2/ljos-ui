@@ -26,7 +26,6 @@ T.ItemDelegate {
     rightPadding: Theme.spacing + Theme.spacingSmall
     spacing: Theme.spacing
     hoverEnabled: true
-    font.pixelSize: Theme.fontSize
     opacity: enabled ? 1 : 0.64
 
     icon.width: Theme.iconSize

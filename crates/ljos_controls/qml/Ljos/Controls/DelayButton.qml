@@ -24,8 +24,6 @@ T.DelayButton {
     leftPadding: Theme.spacing + Theme.spacingSmall
     rightPadding: Theme.spacing + Theme.spacingSmall
     hoverEnabled: true
-    font.pixelSize: Theme.fontSize
-    font.weight: Font.Medium
     opacity: enabled ? 1 : 0.64
 
     contentItem: Component {

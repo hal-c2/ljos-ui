@@ -19,7 +19,6 @@ T.Dialog {
 
     padding: Theme.spacing * 2
     topPadding: Theme.spacing
-    font.pixelSize: Theme.fontSize
 
     enter: PopupEnter {}
     exit: null

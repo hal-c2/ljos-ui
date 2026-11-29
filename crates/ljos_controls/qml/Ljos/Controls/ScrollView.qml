@@ -12,7 +12,6 @@ T.ScrollView {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              contentHeight + topPadding + bottomPadding)
 
-    font.pixelSize: Theme.fontSize
 
     // Each bar shows while the other does: the pointer on one says the
     // view is being scrolled. Each reads the bar attached now, not the

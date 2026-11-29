@@ -18,8 +18,6 @@ T.MenuBarItem {
     leftPadding: Theme.spacing
     rightPadding: Theme.spacing
     spacing: Theme.spacing
-    font.pixelSize: Theme.fontSize
-    font.weight: Font.Medium
     opacity: enabled ? 1 : 0.64
 
     icon.width: Theme.iconSize

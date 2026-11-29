@@ -14,7 +14,6 @@ T.AbstractDayOfWeekRow {
     spacing: Theme.spacingSmall
     topPadding: Theme.spacingSmall
     bottomPadding: Theme.spacingSmall
-    font.pixelSize: Theme.fontSizeSmall
 
     delegate: Component {
         Text {

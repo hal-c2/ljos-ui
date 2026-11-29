@@ -15,7 +15,6 @@ T.Page {
                              + (implicitHeaderHeight > 0 ? implicitHeaderHeight + spacing : 0)
                              + (implicitFooterHeight > 0 ? implicitFooterHeight + spacing : 0))
 
-    font.pixelSize: Theme.fontSize
 
     background: Component {
         Rectangle {

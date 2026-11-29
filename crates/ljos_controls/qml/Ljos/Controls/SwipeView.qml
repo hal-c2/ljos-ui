@@ -14,7 +14,6 @@ T.SwipeView {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              contentHeight + topPadding + bottomPadding)
 
-    font.pixelSize: Theme.fontSize
 
     contentItem: Component {
         ListView {

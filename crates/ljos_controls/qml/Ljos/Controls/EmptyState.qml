@@ -31,7 +31,6 @@ T.Control {
     // come and go; the view it fills gives the room around it.
     padding: 0
     spacing: Theme.spacing
-    font.pixelSize: Theme.fontSize
 
     // The text keeps to the width the control is given, and wraps or
     // elides in it; what the control asks for is still the width its text

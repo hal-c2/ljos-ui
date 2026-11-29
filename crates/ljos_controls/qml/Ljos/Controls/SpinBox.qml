@@ -18,7 +18,6 @@ T.SpinBox {
     rightPadding: control.mirrored ? (down.indicator ? down.indicator.width : 0)
                                    : (up.indicator ? up.indicator.width : 0)
     hoverEnabled: true
-    font.pixelSize: Theme.fontSize
     opacity: enabled ? 1 : 0.64
 
     // Above the buttons, so that a press on the number is the number's.
