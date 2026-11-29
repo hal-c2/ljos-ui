@@ -87,10 +87,11 @@ Item {
 
     // The gap to the car the assist follows.
     Text {
+        objectName: "assistGap"
         x: 72
         y: 22
         visible: view.assisting && view.frame.gap >= 0
-        text: view.car.miles ? t`${Math.round(view.frame.gap * 3.28084)} ft` : t`${view.frame.gap} m`
+        text: view.car.miles ? t`${Math.round(view.frame.gap * 3.28084)} ft` : t`${Math.round(view.frame.gap)} m`
         color: view.theme.cyan
         font.size: 13
         font.weight: Font.DemiBold

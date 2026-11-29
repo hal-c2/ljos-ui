@@ -612,9 +612,12 @@ export interface Plan {
     readonly target: number
 }
 
-function gapAhead(cars: readonly Car[], s: number, lateral: number, way: number, self: number): { gap: number; speed: number } {
+// The car nearest ahead in the lane at `lateral` (or both lanes, between
+// them), the gap to it and its speed; `id` is -1 when there is none.
+function gapAhead(cars: readonly Car[], s: number, lateral: number, way: number, self: number): { gap: number; speed: number; id: number } {
     let gap = 999
     let speed = 0
+    let id = -1
     for (const c of cars) {
         if (c.id === self || !shares(c.lateral, lateral)) {
             continue
@@ -623,9 +626,10 @@ function gapAhead(cars: readonly Car[], s: number, lateral: number, way: number,
         if (d > 0 && d - carLength < gap) {
             gap = d - carLength
             speed = c.speed
+            id = c.id
         }
     }
-    return { gap, speed }
+    return { gap, speed, id }
 }
 
 function gapBehind(cars: readonly Car[], s: number, lateral: number, way: number, self: number): number {
@@ -1446,8 +1450,11 @@ export interface Frame {
     readonly signX: number
     readonly signY: number
     readonly signTurn: number
-    // The gap to the car it follows, metres, or -1.
+    // The gap to the car it follows, metres, or -1. Not rounded: a view
+    // rounds it once, in the unit it shows.
     readonly gap: number
+    // How many cars are marked as the one it follows: one, or none.
+    readonly leads: number
     // How far the road's middle 60 m ahead is right (+) or left (-) of
     // where it is beside the car, metres: the bend the driver sees coming.
     readonly bend: number
@@ -1543,6 +1550,7 @@ export function frame(world: World, laid: Layout, s: number, frac: number, calm:
     const ahead = gapAhead(drawn, here, lateral, 1, -1)
     const placed: Placed[] = []
     let gap = -1
+    let leads = 0
     for (const c of world.cars) {
         const cs = c.lastS + (c.s - c.lastS) * f
         const cl = c.lastLateral + (c.lateral - c.lastLateral) * f
@@ -1555,9 +1563,12 @@ export function frame(world: World, laid: Layout, s: number, frac: number, calm:
             continue
         }
         const toGo = way > 0 ? cs - here - carLength : 0
-        const lead = way > 0 && shares(cl, lateral) && Math.abs(toGo - ahead.gap) < 0.01 && toGo < 120
+        // By its id: two cars side by side are as far ahead, and a car
+        // between the lanes follows only one of them.
+        const lead = c.id === ahead.id && toGo < 120
         if (lead) {
-            gap = Math.max(0, Math.round(toGo))
+            gap = Math.max(0, toGo)
+            leads += 1
         }
         placed.push({
             shown: true,
@@ -1620,6 +1631,7 @@ export function frame(world: World, laid: Layout, s: number, frac: number, calm:
         signY: sign.y,
         signTurn: turnOf(signHeading),
         gap,
+        leads,
         bend: -(next.x - eyeX) * Math.sin(heading) + (next.y - eyeY) * Math.cos(heading) + lateral,
     }
 }
@@ -1638,6 +1650,8 @@ export function placedAt(f: Frame, index: number): Placed {
 // end's two corners, the lane's lines and the road's edges beside it.
 
 interface Probe {
+    // This car, or another along the route: they are read differently.
+    readonly own: boolean
     readonly depth: number
     readonly seen: boolean
     readonly points: number[]
@@ -1673,7 +1687,7 @@ function probesOf(f: Frame): Probe[] {
         const p = beside(f.s - carLength / 2, lateral)
         vertex(own, p.x, p.y, 0)
     }
-    out.push({ depth: 0, seen: true, points: own })
+    out.push({ own: true, depth: 0, seen: true, points: own })
     for (const car of f.cars) {
         if (!car.shown || !car.along) {
             continue
@@ -1705,7 +1719,7 @@ function probesOf(f: Frame): Probe[] {
             const p = beside(at, lateral)
             vertex(pts, p.x, p.y, 0)
         }
-        out.push({ depth, seen: car.seen, points: pts })
+        out.push({ own: false, depth, seen: car.seen, points: pts })
     }
     return out
 }
@@ -1771,7 +1785,7 @@ export function judge(f: Frame, drawn: readonly number[], width: number, height:
     let low = Number.POSITIVE_INFINITY
     let high = 0
     for (const probe of probesOf(f)) {
-        if (probe.depth === 0) {
+        if (probe.own) {
             const wl = next()
             const wr = next()
             const ll = next()
