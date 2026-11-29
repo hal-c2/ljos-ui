@@ -562,6 +562,34 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         Ty::ERROR
     }
 
+    /// A type a native member is written with, as the module that declares
+    /// the member names it: a file's own `component Item` does not make
+    /// `nextItemInFocusChain` give one. A name no such module has is looked
+    /// up as the file would.
+    fn native_written(&mut self, written: &str, from: O::Type, types: &Types<'_, O>) -> Ty {
+        if let Some(inner) = written
+            .strip_prefix("list<")
+            .and_then(|rest| rest.strip_suffix('>'))
+        {
+            let elem = self.native_written(inner, from, types);
+            return self.arena.array(elem, true);
+        }
+        if let Some(ty) = primitive(plain(written)) {
+            return ty;
+        }
+        let oracle = self.c.types.oracle;
+        if !written.contains('.') {
+            let home = oracle.module(from);
+            let modules = home.iter().map(String::as_str).chain(["QtQuick", "QtQml"]);
+            for module in modules {
+                if let Some(ty) = oracle.module_type(module, written) {
+                    return self.object_ty(&QKind::Builtin(ty));
+                }
+            }
+        }
+        self.written(written, false, types)
+    }
+
     /// Reports the type the file writes at `span`, unless something it
     /// imports names it or it is a value type (`font`, `point`) that every
     /// file may write. A type the file is only handed, a signal's argument,
@@ -877,10 +905,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 let Some(written) = oracle.method_returns(from, name) else {
                     continue;
                 };
-                let found = match primitive(&written) {
-                    Some(found) => found,
-                    None => self.written(&written, false, &scope),
-                };
+                let found = self.native_written(&written, from, &scope);
                 if found != Ty::ERROR {
                     ret = found;
                     break;
