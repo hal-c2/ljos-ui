@@ -25,7 +25,7 @@ use ljos_engine::{
 };
 use ljos_quick::focus::{FocusReason, force_active_focus, register_focus_scope};
 use ljos_quick::keys::{KeyItem, key, register_key_item};
-use ljos_quick::{Item, KeyEvent, child_items, is_item, set_parent_item};
+use ljos_quick::{Item, KeyEvent, Modifiers, child_items, is_item, set_parent_item};
 
 use crate::button::{AbstractButton, held_by_pointer};
 use crate::containers::{Host, content_size, host_complete};
@@ -914,13 +914,16 @@ fn item_hovered(e: &Engine, bar: ObjectId, item: ObjectId) -> Result<(), EngineE
     let over = e.untrack(|| flag(e, item, Control::HOVERED.index));
     let menu = menu_of(e, item);
     if !over {
-        // The item of an open menu stays highlighted.
-        if st.current.get() == Some(item) && !menu.is_some_and(|m| is_open(e, m)) {
+        // The item of an open menu stays highlighted, and so does the
+        // keyboard's: the keys go on from it.
+        let keyed =
+            has_menubar_keys(e, bar) && e.untrack(|| flag(e, bar, Item::ACTIVE_FOCUS.index));
+        if st.current.get() == Some(item) && !keyed && !menu.is_some_and(|m| is_open(e, m)) {
             set_current(e, bar, None);
         }
         return Ok(());
     }
-    if !takes_input(e, item) {
+    if !can_highlight(e, item) {
         return Ok(());
     }
     match open_one(e, bar) {
@@ -975,7 +978,11 @@ pub(crate) fn step(e: &Engine, menu: ObjectId, forward: bool) -> bool {
             }
         })
         .map(|i| items[i])
-        .find_map(|i| menu_of(e, i).filter(|_| takes_input(e, i)).map(|m| (i, m)));
+        .find_map(|i| {
+            menu_of(e, i)
+                .filter(|_| can_highlight(e, i))
+                .map(|m| (i, m))
+        });
     let Some((to, to_menu)) = next else {
         return false;
     };
@@ -994,17 +1001,29 @@ fn has_menubar_keys(e: &Engine, bar: ObjectId) -> bool {
     e.untrack(|| flag(e, bar, MenuBar::MENUBAR_KEYS.index))
 }
 
+/// Whether the keys and the pointer can highlight `item`: one that is
+/// disabled or not shown is passed over (WAI-ARIA's menubar pattern).
+fn can_highlight(e: &Engine, item: ObjectId) -> bool {
+    takes_input(e, item) && e.untrack(|| flag(e, item, Item::VISIBLE.index))
+}
+
 /// The items of a bar the keyboard can highlight.
 fn keyed_items(e: &Engine, bar: ObjectId) -> Vec<ObjectId> {
     items(e, bar)
         .into_iter()
-        .filter(|i| is_a::<MenuBarItem>(e, *i) && takes_input(e, *i))
+        .filter(|i| is_a::<MenuBarItem>(e, *i) && can_highlight(e, *i))
         .collect()
 }
 
 /// A key pressed on a bar that has the keyboard (`menubarKeys`).
 fn key_press(e: &Engine, bar: ObjectId, ev: &KeyEvent) -> bool {
-    if !has_menubar_keys(e, bar) {
+    // A modified key is another command, a shortcut's or the parent's
+    // (as Tab with one is, keys/dispatch.rs `tab_direction`).
+    if !has_menubar_keys(e, bar)
+        || ev
+            .modifiers
+            .intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::META)
+    {
         return false;
     }
     let Some(st) = state_of(e, bar) else {
