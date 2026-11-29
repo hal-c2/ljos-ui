@@ -92,6 +92,8 @@ pub(crate) struct ButtonState {
     held: Cell<bool>,
     /// A key that presses went down on the button and has not come up.
     key_held: Cell<bool>,
+    /// Which key that is: only its release clicks.
+    held_key: Cell<i32>,
     /// The held press already did what a release would do (a double
     /// click, a hold, a repeat): its release only says `released`.
     spent: Cell<bool>,
@@ -203,6 +205,12 @@ pub struct AbstractButton {
     pub implicit_indicator_width: f64,
     #[qml(notify, readonly)]
     pub implicit_indicator_height: f64,
+    /// Not Qt's: Return and Enter press the button as Space does, as
+    /// WAI-ARIA's pattern for a button has it. `Ljos.Controls` sets it on
+    /// the buttons that do something when pressed; the check box, the
+    /// switch and the radio button keep to Space, as the pattern does.
+    #[qml(notify)]
+    pub presses_on_enter: bool,
     #[qml(skip)]
     pub(crate) state: Rc<ButtonState>,
 }
@@ -231,6 +239,7 @@ impl Default for AbstractButton {
             press_y: 0.0,
             implicit_indicator_width: 0.0,
             implicit_indicator_height: 0.0,
+            presses_on_enter: false,
             state: Rc::default(),
         }
     }
@@ -838,11 +847,15 @@ fn timer_fired(engine: &Engine, obj: ObjectId) {
 
 // ---------------------------------------------------------- the keyboard
 
-/// Whether the key is one that presses the button: Space alone, as Qt 6.11
-/// does (features/controls/button-keys.feature). The rows of a menu are
+/// Whether the key is one that presses the button: Space, and Return and
+/// Enter for a button that `pressesOnEnter`. The rows of a menu are
 /// picked by the menu, which has its own way with the keys.
 fn takes_key(engine: &Engine, obj: ObjectId, ev: &KeyEvent) -> bool {
-    ev.key == key::SPACE && !in_menu(engine, obj)
+    // Qt 6.11: Space alone presses a button; Return and Enter go on to the
+    // parent (features/controls/button-keys.feature).
+    let enter = matches!(ev.key, key::RETURN | key::ENTER)
+        && engine.untrack(|| flag(engine, obj, AbstractButton::PRESSES_ON_ENTER.index));
+    (ev.key == key::SPACE || enter) && !in_menu(engine, obj)
 }
 
 /// The menu `obj` is a row of.
@@ -905,6 +918,7 @@ fn key_press(engine: &Engine, obj: ObjectId, ev: &KeyEvent) -> bool {
     if ev.auto_repeat || st.held.get() || st.key_held.replace(true) {
         return true;
     }
+    st.held_key.set(ev.key);
     set_pressed(engine, obj, true);
     emit(engine, obj, "pressed");
     true
@@ -918,9 +932,12 @@ fn key_release(engine: &Engine, obj: ObjectId, ev: &KeyEvent) -> bool {
     let Some(st) = state_of(engine, obj) else {
         return false;
     };
-    if !st.key_held.replace(false) {
+    // Space down and Return up is no click: the press waits for its own
+    // key.
+    if !st.key_held.get() || st.held_key.get() != ev.key {
         return false;
     }
+    st.key_held.set(false);
     let was_pressed = engine.untrack(|| flag(engine, obj, AbstractButton::PRESSED.index));
     set_pressed(engine, obj, false);
     if was_pressed {

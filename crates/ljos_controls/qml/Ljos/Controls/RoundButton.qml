@@ -9,6 +9,8 @@ import Ljos.Design
 
 T.RoundButton {
     id: control
+    // WAI-ARIA's button pattern: Return and Enter press it as Space does.
+    pressesOnEnter: true
 
     property string iconName: ""
     readonly property color ink: highlighted ? Theme.accentForeground : Theme.text

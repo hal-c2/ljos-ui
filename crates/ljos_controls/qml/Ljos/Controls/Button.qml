@@ -14,6 +14,8 @@ import Ljos.Design
 
 T.Button {
     id: control
+    // WAI-ARIA's button pattern: Return and Enter press it as Space does.
+    pressesOnEnter: true
 
     property bool primary: false
     property bool destructive: false
