@@ -933,8 +933,9 @@ fn key_press(engine: &Engine, obj: ObjectId, ev: &KeyEvent) -> bool {
 /// group of the WAI-ARIA Authoring Practices. Down and Right go on, Up and
 /// Left go back; Left and Right swap where the layout is mirrored. A
 /// button that is disabled or hidden is passed over. The move is a choice
-/// as a press of Space is, so it says `toggled` and `clicked`, and the
-/// group says `clicked`. Tab still stops at each button.
+/// as a press of Space is, so it says `toggled` and `clicked`, or triggers
+/// the button's action, and the group says `clicked`. Tab still stops at
+/// each button.
 /// Qt 6.11: an arrow does nothing on a RadioButton and goes on to the parent.
 fn radio_arrow(engine: &Engine, obj: ObjectId, ev: &KeyEvent) -> bool {
     if !is_a::<RadioButton>(engine, obj)
@@ -975,16 +976,26 @@ fn radio_arrow(engine: &Engine, obj: ObjectId, ev: &KeyEvent) -> bool {
     let Some(to) = to else {
         return false;
     };
-    ljos_quick::focus::moving_by_key(engine);
+    ljos_quick::focus::moving_by_key(engine, to);
     force_active_focus(engine, to, FocusReason::Other);
-    if !engine.untrack(|| flag(engine, to, AbstractButton::CHECKED.index)) {
-        check(engine, "checked", set_checked(engine, to, true));
-        emit(engine, to, "toggled");
+    // As a press of Space does: a button with an action leaves the choice
+    // to the action, whose `checked` the button follows.
+    match engine.untrack(|| object(engine, to, AbstractButton::ACTION.index)) {
+        Some(a) => {
+            let r = engine.invoke_by_name(a, "trigger", &[Value::Object(to)]);
+            check(engine, "action", r.map(|_| ()));
+        }
+        None => {
+            if !engine.untrack(|| flag(engine, to, AbstractButton::CHECKED.index)) {
+                check(engine, "checked", set_checked(engine, to, true));
+                emit(engine, to, "toggled");
+            }
+            if !engine.is_alive(to) {
+                return true;
+            }
+            emit(engine, to, "clicked");
+        }
     }
-    if !engine.is_alive(to) {
-        return true;
-    }
-    emit(engine, to, "clicked");
     let group = state_of(engine, to).and_then(|s| s.group.get());
     if let Some(g) = group.filter(|g| engine.is_alive(*g) && engine.is_alive(to)) {
         group::button_clicked(engine, g, to);
