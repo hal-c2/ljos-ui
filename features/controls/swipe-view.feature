@@ -22,7 +22,10 @@ Feature: SwipeView
         SwipeView {
           id: view; objectName: "view"; anchors.fill: parent
           Rectangle { id: a; objectName: "a"; color: "red" }
-          Rectangle { id: b; objectName: "b"; color: "green" }
+          Rectangle {
+            id: b; objectName: "b"; color: "green"
+            Item { objectName: "mid"; width: 10; height: 10; anchors.centerIn: parent }
+          }
           Item { id: c; objectName: "c"; width: 50 }
         }
         SwipeView { id: empty; objectName: "empty"; y: 300 }
@@ -54,6 +57,13 @@ Feature: SwipeView
   Scenario: A page that was given a size is still as large as the view
     Then the property "width" of "c" is 300
     And the property "height" of "c" is 200
+
+  Scenario: A page off screen takes a new size in when the view is resized
+    When the property "width" of "root" is set to 400
+    And 100 milliseconds pass
+    Then the property "width" of "a" is 400
+    And the property "width" of "b" is 400
+    And the property "x" of "mid" is 195
 
   Scenario: An empty swipe view is empty
     Then the property "count" of "empty" is 0
