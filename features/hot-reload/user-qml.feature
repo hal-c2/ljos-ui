@@ -859,6 +859,89 @@ Feature: A shipped application its users change while it runs
       And the object "outside" does not exist
       And the application was told of a fault matching "Shell\.qml: a link that leads out"
 
+  Rule: A user's file that is no QML loads from the user's directory, as the QML does
+
+    Scenario: A user's picture and Lottie file beside the user's QML are shown
+      Given the user's 8 by 6 image file "pic.png" filled with "#00ff00"
+      And the user's Lottie file "hal-c2-dance.json"
+      And the user's file "Shell.qml":
+        """qml
+        import QtQuick
+        import Qt.labs.lottieqt
+        Item {
+          objectName: "user-shell"
+          Image { objectName: "pic"; source: "pic.png" }
+          LottieAnimation { objectName: "anim"; source: "hal-c2-dance.json" }
+        }
+        """
+      When the application runs "Main.qml" built ahead, with the user's directory over it
+      Then the property "status" of "pic" is 1
+      And the property "implicitWidth" of "pic" is 8
+      And the property "implicitHeight" of "pic" is 6
+      And the property "status" of "anim" is 2
+      And the application was told of no fault
+
+    Scenario: A user's picture of a name the application has replaces the application's
+      Given a 4 by 4 image file "pic.png" filled with "#ff0000"
+      And the user's 8 by 6 image file "pic.png" filled with "#00ff00"
+      And the user's file "Shell.qml":
+        """qml
+        import QtQuick
+        Image { objectName: "pic"; source: "pic.png" }
+        """
+      When the application runs "Main.qml" built ahead, with the user's directory over it
+      Then the property "status" of "pic" is 1
+      And the property "implicitWidth" of "pic" is 8
+
+    Scenario: A save of the user's picture is shown again, with the state of the application kept
+      Given the user's 8 by 6 image file "pic.png" filled with "#00ff00"
+      And the user's file "Shell.qml":
+        """qml
+        import QtQuick
+        Image { objectName: "pic"; source: "pic.png" }
+        """
+      When the application runs "Main.qml" built ahead, with the user's directory over it
+      And the user types "abc"
+      And the user saves a 16 by 12 image file "pic.png" filled with "#0000ff"
+      Then the property "implicitWidth" of "pic" is 16
+      And the property "implicitHeight" of "pic" is 12
+      And the property "text" of "field" is "abc"
+
+    Scenario: A user's picture removed gives way to the application's of its name
+      Given a 4 by 4 image file "pic.png" filled with "#ff0000"
+      And the user's 8 by 6 image file "pic.png" filled with "#00ff00"
+      And the user's file "Shell.qml":
+        """qml
+        import QtQuick
+        Image { objectName: "pic"; source: "pic.png" }
+        """
+      When the application runs "Main.qml" built ahead, with the user's directory over it
+      And the user removes the file "pic.png"
+      Then the property "implicitWidth" of "pic" is 4
+
+    Scenario: A user's picture that links out of the directory is refused and told
+      Given a 4 by 4 image file "pic.png" filled with "#ff0000"
+      And the user's file "pic.png" links to a file outside the user's directory
+      And the user's file "Shell.qml":
+        """qml
+        import QtQuick
+        Image { objectName: "pic"; source: "pic.png" }
+        """
+      When the application runs "Main.qml" built ahead, with the user's directory over it
+      Then the property "status" of "pic" is 3
+      And the application was told of a fault matching "pic\.png: a link that leads out"
+
+    Scenario: A step up to a picture out of the user's directory is refused and told
+      Given a 4 by 4 image file "pic.png" filled with "#ff0000"
+      And the user's file "Shell.qml":
+        """qml
+        import QtQuick
+        Image { objectName: "pic"; source: "../pic.png" }
+        """
+      When the application runs "Main.qml" built ahead, with the user's directory over it
+      Then the property "status" of "pic" is 3
+      And the application was told of a fault matching "refused: \.\./pic\.png: names a place outside"
+
   Rule: A window the application opens beside the first follows the user's files
 
     A save patched in place, a user's file removed among them, reaches every
