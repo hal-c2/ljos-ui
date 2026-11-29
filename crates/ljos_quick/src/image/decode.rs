@@ -128,6 +128,9 @@ pub(crate) enum Origin {
     Embedded(&'static [u8]),
     /// A file to read.
     File(std::path::PathBuf),
+    /// A file laid over the program's own, read through its opener, which
+    /// checks where the open file is ([`ljos_platform::LaidFile`]).
+    Laid(ljos_platform::LaidFile),
     /// A URL to fetch (`http`, `https`): only ever in the background.
     Remote,
 }
@@ -180,6 +183,7 @@ pub(crate) fn load(url: &str, origin: &Origin, request: Request) -> Result<Loade
     let loaded = load_bytes(url, &bytes, request)?;
     match origin {
         Origin::File(path) => made_again_from_file(&loaded, url, path, request),
+        Origin::Laid(file) => made_again_from_laid(&loaded, url, file, request),
         Origin::Bytes(bytes) => made_again_from_bytes(&loaded, url, bytes, request),
         Origin::Embedded(bytes) => made_again_from_embedded(&loaded, url, bytes, request),
         Origin::Remote => {}
@@ -204,6 +208,27 @@ pub(crate) fn made_again_from_file(
         holds: 0,
         make: Arc::new(move || {
             let bytes = read_file(&path)?;
+            Some(load_bytes(&url, &bytes, request).ok()?.image.into_data())
+        }),
+    });
+}
+
+/// As [`made_again_from_file`], of a file laid over the program's own,
+/// opened and checked again each time.
+pub(crate) fn made_again_from_laid(
+    loaded: &Loaded,
+    url: &str,
+    file: &ljos_platform::LaidFile,
+    request: Request,
+) {
+    if loaded.frames.is_some() {
+        return;
+    }
+    let (url, file) = (url.to_owned(), file.clone());
+    loaded.image.make_again_with(ljos_render::MakeAgain {
+        holds: 0,
+        make: Arc::new(move || {
+            let bytes = read_opened(file.open().ok()?)?;
             Some(load_bytes(&url, &bytes, request).ok()?.image.into_data())
         }),
     });
@@ -265,6 +290,12 @@ pub(crate) fn read<'a>(
         Origin::Bytes(b) => Ok(std::borrow::Cow::Borrowed(b)),
         Origin::Embedded(b) => Ok(std::borrow::Cow::Borrowed(b)),
         Origin::File(path) => read_file(path)
+            .map(std::borrow::Cow::Owned)
+            .ok_or_else(|| LoadError::CannotOpen(url.to_owned())),
+        Origin::Laid(file) => file
+            .open()
+            .ok()
+            .and_then(read_opened)
             .map(std::borrow::Cow::Owned)
             .ok_or_else(|| LoadError::CannotOpen(url.to_owned())),
         // The fetch happens before, on a thread of its own; whoever asks
@@ -1005,7 +1036,12 @@ pub(crate) fn has_no_suffix(name: &str) -> bool {
 /// Only files count, and the suffix is matched as written: `logo.SVG` is
 /// not found for `logo`.
 fn read_file(path: &std::path::Path) -> Option<Vec<u8>> {
-    super::ktx::read_through_first_level(&mut open_file(path)?).ok()
+    read_opened(open_file(path)?)
+}
+
+/// What [`read_file`] reads of a file already open.
+fn read_opened(mut file: std::fs::File) -> Option<Vec<u8>> {
+    super::ktx::read_through_first_level(&mut file).ok()
 }
 
 /// The file [`read_file`] reads.
@@ -1036,8 +1072,12 @@ pub(crate) fn header_size(origin: &Origin) -> Option<(u32, u32)> {
     match origin {
         Origin::Bytes(bytes) if !is_svg(bytes) => dimensions(bytes),
         Origin::Embedded(bytes) if !is_svg(bytes) => dimensions(bytes),
-        Origin::File(path) => {
-            let mut file = open_file(path)?;
+        Origin::File(_) | Origin::Laid(_) => {
+            let mut file = match origin {
+                Origin::File(path) => open_file(path)?,
+                Origin::Laid(laid) => laid.open().ok()?,
+                _ => return None,
+            };
             let mut bytes = Vec::new();
             for want in [4096, HEADER_READ] {
                 let have = bytes.len() as u64;

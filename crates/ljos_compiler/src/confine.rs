@@ -158,7 +158,9 @@ impl UserDir {
     }
 
     /// The root with its links followed; None while it does not exist.
-    fn real_root(&self) -> Option<PathBuf> {
+    /// What [`open_in`](Self::open_in) checks against, looked up once.
+    #[must_use]
+    pub fn real_root(&self) -> Option<PathBuf> {
         self.root.canonicalize().ok()
     }
 
@@ -193,15 +195,28 @@ impl UserDir {
     /// read, and opening one does not wait for a writer.
     pub fn read(&self, path: &Path) -> Result<String, ReadError> {
         use std::io::Read as _;
-        let relative = self.relative(path).map_err(ReadError::Refused)?;
-        let mut file = open_without_waiting(path)?;
-        let opened = file.metadata()?;
+        // A path outside is refused before the directory is looked for.
+        self.relative(path).map_err(ReadError::Refused)?;
         let root = self.real_root().ok_or_else(|| {
             std::io::Error::new(std::io::ErrorKind::NotFound, "the directory is gone")
         })?;
+        let mut file = self.open_in(path, &root)?;
+        let mut text = String::new();
+        file.read_to_string(&mut text)?;
+        Ok(text)
+    }
+
+    /// The file at `path` opened for reading, checked as
+    /// [`read`](Self::read) checks it, against `root`, the directory's
+    /// [`real_root`](Self::real_root): for a file that is no text, and a
+    /// reader that looked the root up once.
+    pub fn open_in(&self, path: &Path, root: &Path) -> Result<std::fs::File, ReadError> {
+        let relative = self.relative(path).map_err(ReadError::Refused)?;
+        let file = open_without_waiting(path)?;
+        let opened = file.metadata()?;
         let inside = match opened_path(&file) {
-            Some(at) => at.starts_with(&root),
-            None => resolved_is(path, &opened, &root)?,
+            Some(at) => at.starts_with(root),
+            None => resolved_is(path, &opened, root)?,
         };
         if !inside {
             return Err(ReadError::Refused(Refusal::LinkOut(relative)));
@@ -212,9 +227,7 @@ impl UserDir {
                 "not a file",
             )));
         }
-        let mut text = String::new();
-        file.read_to_string(&mut text)?;
-        Ok(text)
+        Ok(file)
     }
 
     /// Whether the directory `dir` (a name, `""` for the root) is there,
