@@ -2,7 +2,8 @@
 //! (docs/DIALECT.md §4.1): a timer, a handler for another object's
 //! signals, a binding set from outside, a component, a plain object of
 //! properties, the locale's enums, and the `Controller` an item is given
-//! behaviour with (§4.20), and the `Task` that runs async work (§4.19).
+//! behaviour with (§4.20), the `Task` that runs async work (§4.19), and
+//! `Clock` and `Instant`, the time as a value (§4.3).
 //!
 //! They are `QtQml`'s types, exported from this module too, so a file of
 //! Ljós's API and the Qt file it was lowered from make the same objects.
@@ -13,8 +14,8 @@
 use std::sync::OnceLock;
 
 use ljos_engine::{
-    Component, Connections, Engine, LocaleEnums, MetaBuilder, MetaObject, MetaRef, QmlType,
-    QtObject, Timer, Version,
+    ClockType, Component, Connections, Engine, InstantType, LocaleEnums, MetaBuilder, MetaObject,
+    MetaRef, QmlType, QtObject, Timer, Version,
 };
 
 use crate::Binding;
@@ -26,7 +27,8 @@ pub const MODULE: &str = "Ljos.Core";
 
 pub(crate) fn register(engine: &Engine) {
     engine.register_module(ljos_engine::module!("Ljos.Core" 1.0 => [
-        Component, Connections, Timer, Binding, LocaleEnums, Controller, Task,
+        Component, Connections, Timer, Binding, LocaleEnums, Controller, Task, ClockType,
+        InstantType,
     ]));
     engine.register_type(MODULE, Version::new(1, 0), MetaRef::Static(object()));
     engine.register_import(MODULE, "QtQml.Models");
@@ -69,6 +71,8 @@ mod tests {
             "Locale",
             "Controller",
             "Task",
+            "Clock",
+            "Instant",
         ] {
             assert!(engine.lookup_type(MODULE, name).is_some(), "{name}");
             assert!(

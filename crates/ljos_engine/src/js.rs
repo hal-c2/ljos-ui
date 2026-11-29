@@ -2307,6 +2307,8 @@ impl Engine {
         // `qsTr` and its family, `String.prototype.arg`, `Qt.uiLanguage`,
         // `Qt.locale()`: see i18n.rs.
         self.install_i18n_globals(js)?;
+        // `Clock.now` and `Instant`: see clock_global.rs.
+        self.install_clock_globals(js)?;
         // `Qt.createComponent`, `Qt.createQmlObject`, `Qt.resolvedUrl`:
         // see incubator/dynamic.rs.
         self.install_dynamic_globals(js)?;
@@ -3120,6 +3122,15 @@ const PRELUDE: &str = r##"
       "QtQuick.Font": Object.freeze({
         of: (v) => g.Qt.font(v),
         families: () => g.Qt.fontFamilies(),
+      }),
+      // clock_global.rs, put in after this prelude.
+      "Ljos.Core.Clock": Object.freeze({
+        now: (resolution) => g.__ljos_clockStatics.now(resolution),
+      }),
+      "Ljos.Core.Instant": Object.freeze({
+        of: (ms) => g.__ljos_instantStatics.of(ms),
+        parseIso: (text) => g.__ljos_instantStatics.parseIso(text),
+        parseRfc2822: (text) => g.__ljos_instantStatics.parseRfc2822(text),
       }),
     }),
   });

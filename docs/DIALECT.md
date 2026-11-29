@@ -1846,7 +1846,29 @@ renames are theirs: they follow when those types are in `Ljos.Ui`.
   reader whose only effect is drawing does not count while it is hidden;
   a handler, a `when:` or a non-visual object always counts, so a hidden
   page's timeout still fires. With no reader that counts, there is no
-  timer (rule 6).
+  timer (rule 6). Built: `Clock.Resolution` is `Second`, `Minute`,
+  `Hour` and `Day` (0–3; DECISION: `Hour` and `Day` join so that a date
+  picker's "today" wakes once at local midnight, not once a minute), and
+  `Clock.now(r)` is the time at the start of its step, so every reader of
+  one resolution sees one value until the next: whole seconds and minutes
+  in UTC, hours and days on the local clock. One timer per resolution is
+  armed by a read for the next step, and when it fires the value moves
+  only if something still reads it; a host that pins or frees the wall
+  clock re-arms them. Not built yet: a hidden drawing-only reader still
+  counts, so a hidden clock face wakes once a step until it goes.
+  `features/language/clock.feature`.
+- **Instant** is frozen: `ms`, `valueOf` (its `ms`, so
+  `Locale.current.formatDate(i, …)` and `new Date(i)` take it as a
+  number), `toString` and
+  `toJSON` (ISO 8601), `since(j)` (a `Duration` of `ms`, `seconds`,
+  `minutes`, `hours` and `days`, truncated) and `local` (`year`, `month`
+  0–11 as `MonthGrid.month` counts, `day`, `hours`, `minutes`, `seconds`,
+  `dayOfWeek`). `Instant.of(ms)`, `Instant.parseIso(text)` and
+  `Instant.parseRfc2822(text)` make one, or give `undefined` for what is
+  not one. DECISION: no `plus`; a later instant is `Instant.of(i.ms + d)`.
+  DECISION: the checker types an instant as the object it is, so a file
+  compares two by their `ms` (`a.ms < b.ms`) and subtracts them with
+  `a.since(b)`: `<` and `-` of objects stay refused, as for any other.
 - **Decoders** run at a model's boundary in tier 2. The rows they return
   are values.
 - **Theme** is a singleton with a live-reloaded source.
@@ -1890,15 +1912,18 @@ options; and `EmptyState` (`status` `"empty"`, `"loading"` or `"error"`,
 `actionTriggered`, `secondaryActionTriggered`). Its `SplitView` splits
 panes by a hairline on a handle 8 across, and each handle is a window
 splitter (WAI-ARIA's pattern, `T.SplitView`'s own `windowSplitter`): Tab
-stops at it, a reader meets a splitter named "Resize" whose value is where
-it is as a percentage of the view, between where the pane it resizes lets
-it go (`SplitHandle.value`, `minimumValue`, `maximumValue`, `stepSize`),
-and Left and Right move it 16 px in a row (the other way round when the
-row is mirrored, which also lays it out from the right), Up and Down in a
-column, Home and End as far as it goes, and Enter folds the pane up to its
-least and opens it again (`SplitHandle.collapsed`) over
-`collapseDuration`, `Motion.collapsePanel` here. A drag follows the
-pointer at once. `Ljos.Controls.Basic` has
+stops at it, a reader meets a splitter named "Resize" whose value is
+where it is as a percentage of the view, between where the pane it
+resizes lets it go (`SplitHandle.value`, `minimumValue`, `maximumValue`,
+`stepSize`), and Left and Right move it 16 px in a row (the other way
+round when the row is mirrored, which also lays it out from the right),
+Up and Down in a column, Home and End as far as it goes, and Enter folds
+the pane up to its least and opens it again (`SplitHandle.collapsed`)
+over `collapseDuration`, `Motion.collapsePanel` here. A drag follows the
+pointer at once. For a date picker it has `MonthGrid`, `DayOfWeekRow`
+and `WeekNumberColumn`: the month's days in `text`, the days of the
+months beside it in `textMuted`, today in `link` and bold, and the days'
+names and the weeks' numbers in `textMuted`. `Ljos.Controls.Basic` has
 each of these too, drawn as the Basic style would (a card is Basic's
 frame), so the promise below holds both ways. It has every control
 `Ljos.Controls.Basic` has, so a file moves from one to the other by its
