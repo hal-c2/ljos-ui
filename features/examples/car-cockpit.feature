@@ -265,8 +265,13 @@ Feature: The car cockpit example
       And the property "visible" of "assist" is set to false
       And the method "goTo" of "car" is called with 5420
       And the user clicks the "button" "D"
-      And 30 seconds pass
-      Then the property "travelled" of "car" is at most 0.05
+      And 9 seconds pass
+      Then the property "speed" of "car" is 0
+      And the property "world.dwell" of "car" is at least 1
+      And the property "travelled" of "car" is at least 0.99
+      When 6 seconds pass
+      Then the property "travelled" of "car" is at least 0.001
+      And the property "travelled" of "car" is at most 0.05
 
   Rule: The assist, the map and the drive share one road
 
@@ -388,6 +393,26 @@ Feature: The car cockpit example
       And 3 seconds pass
       And the method "measure" of "assist" is called
       Then the property "seen.ownInLane" of "assist" is true
+
+    # Halfway into the other lane, this car shares both lanes ahead, and
+    # two cars stand side by side 20 m off, one in each. It follows one of
+    # them, so only that one is in brackets.
+    Scenario: Between two lanes the assist follows one car, not two
+      When the method "goTo" of "car" is called with 300
+      And the property "world" of "car" is set to {"time": 0, "seed": 1, "cars": [{"id": 1, "s": 324.5, "lateral": 1.75, "lane": 0, "speed": 0, "keen": 1, "lastS": 324.5, "lastLateral": 1.75}, {"id": 2, "s": 324.5, "lateral": 5.25, "lane": 1, "speed": 0, "keen": 1, "lastS": 324.5, "lastLateral": 5.25}], "lane": 0, "lateral": 3.5, "lastLateral": 3.5, "lastS": 300, "closest": 999, "overlaps": 0, "dwell": 0}
+      Then the property "frame.gap" of "assist" is within 0.01 of 20
+      And the property "frame.leads" of "assist" is 1
+
+    # 7.49 m is 24.6 ft: the gap is turned into feet before it is rounded,
+    # not rounded to 7 m and then turned.
+    Scenario: In miles the gap to the car ahead is counted in feet from the metres
+      When the method "goTo" of "car" is called with 300
+      And the property "world" of "car" is set to {"time": 0, "seed": 1, "cars": [{"id": 1, "s": 311.99, "lateral": 5.25, "lane": 1, "speed": 0, "keen": 1, "lastS": 311.99, "lastLateral": 5.25}], "lane": 1, "lateral": 5.25, "lastLateral": 5.25, "lastS": 300, "closest": 999, "overlaps": 0, "dwell": 0}
+      And the property "miles" of "car" is set to true
+      Then the property "frame.gap" of "assist" is within 0.01 of 7.49
+      And the property "text" of "assistGap" is "25 ft"
+      When the property "miles" of "car" is set to false
+      Then the property "text" of "assistGap" is "7 m"
 
     # Three cars in the corner ahead, in both lanes this way. On a bend
     # the lanes side by side are drawn at different depths, so a car
