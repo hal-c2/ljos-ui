@@ -81,11 +81,10 @@ pub(crate) fn jumps(engine: &Engine, obj: ObjectId, prop: PropIndex, ty: &TypeTa
     let Some((name, own)) = named(engine, obj, prop) else {
         return true;
     };
-    if motion_of(&name, ty) == Motion::Fades {
-        return false;
-    }
+    // Only a native property is told by its name: an own one may be called
+    // `opacity` and still be bound into an `x`.
     if !own {
-        return true;
+        return motion_of(&name, ty) != Motion::Fades;
     }
     // An alias is judged as what it names.
     let Some(reach) = engine.bound_on(obj, prop) else {
@@ -94,11 +93,8 @@ pub(crate) fn jumps(engine: &Engine, obj: ObjectId, prop: PropIndex, ty: &TypeTa
     let Some((name, own)) = reach.first().and_then(|&(o, p)| named(engine, o, p)) else {
         return true;
     };
-    if motion_of(&name, ty) == Motion::Fades {
-        return false;
-    }
     if !own {
-        return true;
+        return motion_of(&name, ty) != Motion::Fades;
     }
     reach[1..].iter().any(|&(o, p)| {
         named(engine, o, p).is_some_and(|(name, own)| !own && MOVES.contains(&&*name))
