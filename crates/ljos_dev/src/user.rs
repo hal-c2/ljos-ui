@@ -53,6 +53,7 @@ use ljos_engine::{
 };
 use ljos_ir::{CompiledFile, ReloadPatch};
 use ljos_js::Bytecode;
+use ljos_platform::{Laid, Platform};
 use ljos_quick::{Reread, Rereads};
 use ljos_runtime::{Clock, CoalesceKey, DrainBudget, UiHandle, UiInbox, WakeHook};
 use notify::{RecursiveMode, Watcher as _};
@@ -196,6 +197,44 @@ impl UserQml {
 /// `theme.json` only while that is a theme of Ljós (`theme`).
 fn is_user_file(name: &str, theme: bool) -> bool {
     name.ends_with(".qml") || qml_front::project::is_script(name) || (theme && name == THEME_FILE)
+}
+
+/// The user's file that is no QML (a picture, a Lottie file, a font) that
+/// `url` names, for the application's files and the user's share one root
+/// (`root`, the address of the pack's files: `file:///` or its base):
+/// `cat.json` beside a user's file is the user's `cat.json` when the
+/// directory has one, over the application's of that name. None where the
+/// directory has none, and the application's stands. One that is a link
+/// leading out of the directory, or through a directory that does, is
+/// refused and told; a step up was refused before it was resolved
+/// (`refuse_step_up`).
+fn user_asset(root: &str, user: &UserDir, shared: &Shared, url: &str) -> Option<Laid> {
+    let rest = url.split(['?', '#']).next()?.strip_prefix(root)?;
+    // As a file's path is spelled in its address (`a%20b.png`).
+    let name = ljos_engine::url_path(&format!("file:///{rest}"))?;
+    let name = name.to_str()?.strip_prefix('/')?;
+    let parts = || name.split('/');
+    if name.is_empty()
+        || name.contains('\\')
+        || parts().any(|part| part.is_empty() || part.starts_with('.'))
+        || parts()
+            .rev()
+            .skip(1)
+            .any(ljos_compiler::skipped_dir)
+        // Compiled, not read: the session's source has those.
+        || is_user_file(name, false)
+    {
+        return None;
+    }
+    let path = user.path_of(name);
+    // Not there (a link to nothing too): the application's stands.
+    let real = path.canonicalize().ok()?;
+    let root = user.root().canonicalize().ok()?;
+    if !real.starts_with(&root) {
+        shared.refuse(url, Refusal::LinkOut(name.to_owned()));
+        return Some(Laid::Refused);
+    }
+    real.is_file().then_some(Laid::File(real))
 }
 
 /// Whether the directory has a file of the user's in it. Only names are
@@ -1256,6 +1295,18 @@ impl UserSession {
         self.shared.plugins.borrow_mut().clear();
         let fetched = std::mem::take(&mut *self.shared.fetched.borrow_mut());
         engine.forget_loaded(fetched.iter().map(String::as_str));
+        // The user's pictures and other files that are no QML load from
+        // here on, over the application's of their names: what shows one
+        // of the application's shows the user's instead.
+        let (root, dir, shared) = (
+            self.pack.resource_url(""),
+            self.dir.clone(),
+            self.shared.clone(),
+        );
+        Platform::of(engine).lay_files_over(Some(Rc::new(move |url: &str| {
+            user_asset(&root, &dir, &shared, url)
+        })));
+        ljos_quick::ImageStore::of(engine).laid_over_changed(engine);
         if let Some(theme) = theme {
             let generation = engine.reload_generation();
             if let Err(faults) = theme.and_then(|t| set_theme(engine, t.as_ref(), generation)) {
@@ -1730,7 +1781,18 @@ impl UserSession {
                 let mut paths = std::mem::take(&mut *lock(&self.pictures));
                 paths.sort();
                 paths.dedup();
-                let shown = ljos_quick::ImageStore::of(engine).files_changed(engine, &paths);
+                let images = ljos_quick::ImageStore::of(engine);
+                let mut shown = images.files_changed(engine, &paths);
+                // One removed gives way to the application's of its name,
+                // which is no file that was saved.
+                let root = self.pack.resource_url("");
+                let gone: Vec<String> = paths
+                    .iter()
+                    .filter(|path| !path.exists())
+                    .filter_map(|path| self.dir.name_of(path).ok())
+                    .map(|name| format!("{root}{name}"))
+                    .collect();
+                shown += images.resources_changed(engine, &gone);
                 if shown > 0 {
                     out.push(Report::Pictures { shown });
                 }
