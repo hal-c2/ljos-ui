@@ -30,7 +30,7 @@
 //! | `unresolved-name` | warning | A free name in a binding that QML's lookup order cannot find, and that nothing else in the project provides. Warning, not error: a delegate's model role or a name the creating component supplies cannot be seen from one file. |
 //! | `semantic` | error | Any other error the front end's analysis raises that has no code of its own yet; the message says what. |
 //! | `invalid-assignment` | error | A value written for a property that cannot hold it, in qml6's words: a string for a number (`number expected`), a name that is no colour, a key of no enumeration (`unknown enumeration`), a number for a list. |
-//! | `unknown-member` | error | `id.member` in a script, where what the id names has no such member. |
+//! | `unknown-member` | error, warning | `Type.member` in a script naming a key or singleton member the type does not have (an error), or `id.member` naming a member the object the id names does not have (a warning: Qt reads it as `undefined`). |
 //! | `script-syntax` | error | A script in the file does not parse as JavaScript. |
 //! | `script-unavailable` | error | A script the file imports cannot be used. |
 //! | `not-creatable` | error | An object of a type nothing may make (a `pragma Singleton` file's). |

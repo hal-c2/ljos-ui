@@ -256,6 +256,19 @@ fn dotted<'a>(expression: &Expression<'a>) -> Option<Vec<&'a str>> {
     }
 }
 
+/// What every JavaScript object has from `Object.prototype`, an item read
+/// through its id too, which no table of QML types lists.
+const JS_OBJECT_MEMBERS: &[&str] = &[
+    "constructor",
+    "hasOwnProperty",
+    "isPrototypeOf",
+    "propertyIsEnumerable",
+    "toLocaleString",
+    "toString",
+    "valueOf",
+    "__proto__",
+];
+
 /// Byte offsets to lines and columns.
 struct Lines {
     starts: Vec<u32>,
@@ -1026,6 +1039,54 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             format!("`{name}.{member}`: `{name}` has no member `{member}`"),
             self.span(span),
         ));
+    }
+
+    /// `id.member` naming what the object the id names does not have, where
+    /// its type says what it has ([`TypeOracle::members_checked`]). Qt reads
+    /// such a member as `undefined` and says nothing, so a misspelt member
+    /// turns a binding into `NaN` or `undefined` with no word of where: a
+    /// warning, as the program still runs as Qt runs it.
+    fn check_id_member(&mut self, name: &str, object: usize, chain: &[String], offset: u32) {
+        let Some(member) = chain.first() else { return };
+        // A file in Ljós's own dialect has its scripts typed, and the
+        // type checker names such a member already (`ts-no-any`).
+        if self.dialect {
+            return;
+        }
+        // A capitalised member is an enumeration's key or what a type
+        // attaches; what every JavaScript object has is not in the table.
+        if member.starts_with(|c: char| c.is_ascii_uppercase())
+            || JS_OBJECT_MEMBERS.contains(&member.as_str())
+        {
+            return;
+        }
+        let Some(kind) = &self.tree.objects[object].kind else {
+            return;
+        };
+        let Some(ty) = self.types.base(kind) else {
+            return;
+        };
+        let Some(severity) = self.missing_member(ty) else {
+            return;
+        };
+        if self.types.oracle.adds_member(ty, member)
+            || !matches!(
+                self.tree.lookup(self.types, object, member),
+                Lookup::Missing
+            )
+            || !self.warned.insert(format!("{offset}:{name}.{member}"))
+        {
+            return;
+        }
+        let mut message = format!(
+            "`{name}.{member}`: `{name}` has no member `{member}`, so it reads as undefined"
+        );
+        if severity == Severity::Warning {
+            message.push_str(" (in Ljós's table of types)");
+        }
+        let span = self.span(Span::new(offset, offset + name.len() as u32));
+        self.diagnostics
+            .push(Diagnostic::warning(Code::UnknownMember, message, span));
     }
 
     /// An object written where a value goes: one of the component, or the
