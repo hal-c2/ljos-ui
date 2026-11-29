@@ -216,6 +216,42 @@ Feature: Checking the scripts of a file written in Ljós's API
         ljos: 2 errors
         """
 
+    Scenario: A component's root is of the component's own type
+      Given the file "Node.qml":
+        """qml
+        import Ljos.Ui
+        Item {
+          id: node
+          property Node up
+          property int depth: up !== undefined ? up.depth + 1 : 0
+          function adopt(child: Node) { child.up = node }
+          function top(): Node { return up !== undefined ? up.top() : node }
+          component Leaf: Item {
+            id: leaf
+            property Leaf next
+            function link(other: Leaf) { other.next = leaf }
+          }
+          Item { id: inner }
+          function wrong(child: Node) { child.up = inner }
+        }
+        """
+      And the file "Main.qml":
+        """qml
+        import Ljos.Ui
+        Item {
+          Node { id: a }
+          Node { id: b; up: a }
+          property int depth: b.top().depth
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Node.qml:14:52: error: `up` is a Node; this gives it an Item [ts-assign-type]
+        2 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
     Scenario: A type parameter of another component's function is not the type it shares a name with
       Given the file "Helper.qml":
         """qml
