@@ -291,10 +291,7 @@ enum Outcome {
 /// Worker input owns everything needed off the Engine thread.
 enum Input {
     Bytes(Vec<u8>),
-    Local {
-        real: Option<std::path::PathBuf>,
-        url: String,
-    },
+    Local { open: Option<Opener>, url: String },
 }
 
 /// Starts (or restarts) reading the model's document. The status
@@ -380,8 +377,8 @@ fn load(e: &Engine, me: ObjectId) {
     }
     // A local file, read and parsed off the Engine thread like a fetch,
     // so a load never blocks it and `Loading` is what a reader sees first.
-    let real = platform.file_of(&url);
-    start_worker(e, me, generation, path, roles, Input::Local { real, url });
+    let open = platform.opener_of(&url);
+    start_worker(e, me, generation, path, roles, Input::Local { open, url });
 }
 
 /// Reads and parses one source on the compute pool, then answers on
@@ -406,13 +403,12 @@ fn start_worker(
         move || {
             let bytes = match input {
                 Input::Bytes(bytes) => Ok(bytes),
-                Input::Local { real, url } => {
-                    if let Some(p) = real {
-                        match std::fs::File::open(&p) {
+                Input::Local { open, url } => {
+                    if let Some(open) = open {
+                        match open() {
                             Ok(file) => read_document(file).map_err(Outcome::Failed),
                             Err(err) => Err(Outcome::Unopenable(format!(
-                                "Failed to open file {}: {err}",
-                                p.display()
+                                "Failed to open file {url}: {err}"
                             ))),
                         }
                     } else {

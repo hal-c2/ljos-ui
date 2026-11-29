@@ -985,6 +985,36 @@ Feature: A shipped application its users change while it runs
       Then the property "status" of "fx" is 2
       And the application was told of a fault matching "red\.frag: a link that leads out"
 
+    Scenario: A user's data file beside the user's QML is read
+      Given the user's file "rows.json":
+        """
+        [{"name": "a"}, {"name": "b"}]
+        """
+      And the user's file "Shell.qml":
+        """qml
+        import QtQuick
+        import Ljos.Models
+        JsonListModel { objectName: "m"; source: "rows.json" }
+        """
+      When the application runs "Main.qml" built ahead, with the user's directory over it
+      And 500 milliseconds pass
+      Then the property "status" of "m" is 1
+      And the property "count" of "m" is 2
+
+    Scenario: A user's data file that links out of the directory is refused and told
+      Given the user's file "rows.json" links to a file outside the user's directory
+      And the user's file "Shell.qml":
+        """qml
+        import QtQuick
+        import Ljos.Models
+        JsonListModel { objectName: "m"; source: "rows.json" }
+        """
+      When the application runs "Main.qml" built ahead, with the user's directory over it
+      And 500 milliseconds pass
+      Then the property "status" of "m" is 3
+      And the property "count" of "m" is 0
+      And the application was told of a fault matching "rows\.json: a link that leads out"
+
     Scenario: A step up to a picture out of the user's directory is refused and told
       Given a 4 by 4 image file "pic.png" filled with "#ff0000"
       And the user's file "Shell.qml":

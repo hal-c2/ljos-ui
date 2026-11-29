@@ -541,7 +541,8 @@ fn read(e: &Engine, me: ObjectId, show: Show) {
         if let Some(path) = &real {
             follow(e, me, path);
         }
-        start_worker(e, me, generation, url, Input::File(real));
+        let open = platform.opener_of(&url);
+        start_worker(e, me, generation, url, Input::File(open));
     }
 }
 
@@ -573,7 +574,7 @@ fn unfollow(e: &Engine, me: ObjectId) {
 
 enum Input {
     Bytes(Vec<u8>),
-    File(Option<PathBuf>),
+    File(Option<Opener>),
 }
 
 /// What is said of a document: where, then what.
@@ -597,8 +598,8 @@ fn start_worker(e: &Engine, me: ObjectId, generation: u64, name: String, input: 
             let bytes = match input {
                 Input::Bytes(bytes) => bytes,
                 Input::File(None) => return Err(format!("{name}: cannot be read here")),
-                Input::File(Some(path)) => {
-                    read_file(&path).map_err(|err| format!("{name}: {err}"))?
+                Input::File(Some(open)) => {
+                    read_file(&open).map_err(|err| format!("{name}: {err}"))?
                 }
             };
             parse::rows(&bytes).map_err(|fault| describe(&name, &fault))
@@ -615,10 +616,10 @@ fn start_worker(e: &Engine, me: ObjectId, generation: u64, name: String, input: 
 
 // One byte over the limit tells a whole document from a cut one, and a
 // file that grows without end costs no more than that to refuse.
-fn read_file(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
+fn read_file(open: &Opener) -> std::io::Result<Vec<u8>> {
     use std::io::Read;
     let mut bytes = Vec::new();
-    std::fs::File::open(path)?
+    open()?
         .take(parse::DOCUMENT_BYTES as u64 + 1)
         .read_to_end(&mut bytes)?;
     Ok(bytes)
