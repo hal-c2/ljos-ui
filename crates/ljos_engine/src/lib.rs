@@ -300,4 +300,15 @@ pub mod __private {
         static UNDEFINED: crate::Value = crate::Value::Undefined;
         args.get(i).unwrap_or(&UNDEFINED)
     }
+
+    /// `#[qml(object = "T")]`: an object the member takes or gives is a `T`,
+    /// so the checker types what a script reads from it.
+    pub fn narrow(tag: crate::TypeTag, object: Option<&str>) -> crate::TypeTag {
+        match (tag, object) {
+            (crate::TypeTag::Object(None), Some(t)) => {
+                crate::TypeTag::Object(Some(crate::Atom::intern(t)))
+            }
+            (tag, _) => tag,
+        }
+    }
 }

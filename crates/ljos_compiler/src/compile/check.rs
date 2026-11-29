@@ -867,12 +867,25 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         if oracle.has_method(ty, name) {
             // DECISION: the oracle has no types for a native method's
             // arguments: it takes what the checker lets by. It gives what
-            // the table says it does (`Screen.points` a number), else
-            // `unknown`.
-            let ret = oracle
-                .method_returns(ty, name)
-                .and_then(|written| primitive(&written))
-                .unwrap_or(Ty::UNKNOWN);
+            // the table says it does (`Screen.points` a number,
+            // `nextItemInFocusChain` an `Item`), else `unknown`; Ljós's own
+            // description of one of Qt's types may say it where Qt's
+            // table does not.
+            let scope = self.c.types;
+            let mut ret = Ty::UNKNOWN;
+            for from in std::iter::once(ty).chain(oracle.additions(ty)) {
+                let Some(written) = oracle.method_returns(from, name) else {
+                    continue;
+                };
+                let found = match primitive(&written) {
+                    Some(found) => found,
+                    None => self.written(&written, false, &scope),
+                };
+                if found != Ty::ERROR {
+                    ret = found;
+                    break;
+                }
+            }
             let ty = self.arena.function(Sig {
                 params: Box::new([]),
                 rest: Some(Ty::UNKNOWN),

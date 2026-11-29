@@ -21,6 +21,8 @@ pub(crate) enum Kind {
 pub(crate) struct Member {
     pub(crate) kind: Kind,
     pub(crate) name: Option<String>,
+    /// `object = "T"`: the object the member takes or gives is a `T`.
+    pub(crate) object: Option<String>,
 }
 
 /// Reads and removes the `#[qml(...)]` attributes of an impl item.
@@ -33,6 +35,7 @@ pub(crate) fn take_member(attrs: &mut Vec<Attribute>) -> Result<Option<Member>> 
         }
         let mut kind = None;
         let mut name = None;
+        let mut object = None;
         let r = a.parse_nested_meta(|m| {
             if m.path.is_ident("signal") {
                 kind = Some(Kind::Signal);
@@ -42,8 +45,12 @@ pub(crate) fn take_member(attrs: &mut Vec<Attribute>) -> Result<Option<Member>> 
                 kind = Some(Kind::Complete);
             } else if m.path.is_ident("name") {
                 name = Some(m.value()?.parse::<LitStr>()?.value());
+            } else if m.path.is_ident("object") {
+                object = Some(m.value()?.parse::<LitStr>()?.value());
             } else {
-                return Err(m.error("expected one of: signal, invokable, on_complete, name"));
+                return Err(
+                    m.error("expected one of: signal, invokable, on_complete, name, object")
+                );
             }
             Ok(())
         });
@@ -55,7 +62,7 @@ pub(crate) fn take_member(attrs: &mut Vec<Attribute>) -> Result<Option<Member>> 
                     "expected #[qml(signal)], #[qml(invokable)] or #[qml(on_complete)]",
                 ))
             }
-            (Ok(()), Some(kind)) => out = Some(Member { kind, name }),
+            (Ok(()), Some(kind)) => out = Some(Member { kind, name, object }),
         }
         false
     });
@@ -280,6 +287,10 @@ pub(crate) fn qml_impl_parts(mut item: ItemImpl) -> Result<(ItemImpl, TokenStrea
             .name
             .clone()
             .unwrap_or_else(|| camel(&fn_ident.to_string()));
+        let object = match &member.object {
+            Some(o) => quote!(#p::Option::Some(#o)),
+            None => quote!(#p::Option::None),
+        };
         match member.kind {
             Kind::Signal => {
                 if body_item.is_some() {
@@ -295,10 +306,9 @@ pub(crate) fn qml_impl_parts(mut item: ItemImpl) -> Result<(ItemImpl, TokenStrea
                         "a signal lists only its arguments",
                     ));
                 }
-                let params = s
-                    .args
-                    .iter()
-                    .map(|(n, t)| quote!((#n, <#t as #e::QmlValue>::type_tag())));
+                let params = s.args.iter().map(
+                    |(n, t)| quote!((#n, #p::narrow(<#t as #e::QmlValue>::type_tag(), #object))),
+                );
                 signals.push(quote! {
                     #e::SignalDecl { name: #qml_name, params: #p::Vec::from([#(#params),*]) }
                 });
@@ -408,8 +418,8 @@ pub(crate) fn qml_impl_parts(mut item: ItemImpl) -> Result<(ItemImpl, TokenStrea
                 methods.push(quote! {
                     #e::MethodDecl {
                         name: #qml_name,
-                        params: #p::Vec::from([#((#names, <#tys as #e::QmlValue>::type_tag())),*]),
-                        ret: <#value_ty as #e::QmlValue>::type_tag(),
+                        params: #p::Vec::from([#((#names, #p::narrow(<#tys as #e::QmlValue>::type_tag(), #object))),*]),
+                        ret: #p::narrow(<#value_ty as #e::QmlValue>::type_tag(), #object),
                         thunk: Self::#thunk,
                     }
                 });
