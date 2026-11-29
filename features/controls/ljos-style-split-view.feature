@@ -10,7 +10,7 @@
 Feature: Ljós's own split view
   The split view of Ljos.Controls lays its panes out as any split view
   does, and each handle between two is a window splitter: the keyboard
-  comes to it with Tab, a screen reader reads it as a splitter whose value
+  comes to it with Tab, a screen reader reads it as a separator whose value
   is where it is, as a share of the view, and the keys move it. Left and
   Right move it in a row, the other way round when the row reads from the
   right, Up and Down in a column. Home and End take it as far as the pane
@@ -44,23 +44,23 @@ Feature: Ljós's own split view
       }
       """
 
-  Scenario: A handle is a splitter that says where it is
+  Scenario: A handle is a separator that says where it is
     When 100 milliseconds pass
     Then the property "width" of "a" is 100
     And the property "x" of "b" is 108
-    And the "splitter" named "Resize" is at 25 in the range 12.5 to 50
+    And the "separator" named "Resize" is at 25 in the range 12.5 to 50
 
   Scenario: Tab takes the keyboard to a handle, which shows a ring
     Then the property "visible" of "focusRing" is false
     When the user presses "Tab"
-    Then the accessibility tree's focus is the "splitter" named "Resize"
+    Then the accessibility tree's focus is the "separator" named "Resize"
     And the property "visible" of "focusRing" is true
 
   Scenario: The arrow keys move a handle of a row
     When the user presses "Tab"
     And the user presses "Right"
     Then the property "width" of "a" is 116
-    And the "splitter" named "Resize" is at 29 in the range 12.5 to 50
+    And the "separator" named "Resize" is at 29 in the range 12.5 to 50
     When the user presses "Left"
     And the user presses "Left"
     Then the property "width" of "a" is 84
@@ -125,9 +125,9 @@ Feature: Ljós's own split view
     Then the property "color" of "line" is "#0066cc"
 
   Scenario: An assistive technology moves a handle
-    When an assistive technology asks the "splitter" named "Resize" to increase
+    When an assistive technology asks the "separator" named "Resize" to increase
     Then the property "width" of "a" is 116
-    When an assistive technology asks the "splitter" named "Resize" to decrease
+    When an assistive technology asks the "separator" named "Resize" to decrease
     Then the property "width" of "a" is 100
 
   Scenario: A drag resizes the pane at once
