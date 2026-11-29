@@ -171,12 +171,28 @@ fn layout(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
                     let Some(x) = held.get(&item) else { continue };
                     (x.width, x.height)
                 };
-                for (layer, prop, v) in [(lw, Item::WIDTH.index, w), (lh, Item::HEIGHT.index, h)] {
-                    if let Some(layer) = layer
-                        && e.untrack(|| e.read(item, prop)).to_number() != v
-                    {
-                        e.write_internal(item, prop, Value::Real(v), WriteKind::Override(layer))?;
-                    }
+                let resized = [(lw, Item::WIDTH.index, w), (lh, Item::HEIGHT.index, h)]
+                    .into_iter()
+                    .filter_map(|(layer, prop, v)| layer.map(|l| (l, prop, v)))
+                    .filter(|&(_, prop, v)| e.untrack(|| e.read(item, prop)).to_number() != v)
+                    .collect::<Vec<_>>();
+                if resized.is_empty() {
+                    continue;
+                }
+                // A page put aside keeps its effects parked, its anchors
+                // among them, and would show what it laid out for the old
+                // size (ARCHITECTURE.md §8.3: freezing stops work, not
+                // meaning). It thaws to take the new size in; freezing it
+                // again waits for this flush, so its effects run first.
+                let refreeze = e.is_frozen(item) && !e.is_frozen(me);
+                if refreeze {
+                    e.set_frozen(item, false)?;
+                }
+                for (layer, prop, v) in resized {
+                    e.write_internal(item, prop, Value::Real(v), WriteKind::Override(layer))?;
+                }
+                if refreeze {
+                    e.set_frozen(item, true)?;
                 }
             }
             Ok(())
