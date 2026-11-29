@@ -11,12 +11,13 @@ mise run dev examples/car-cockpit/Main.qml
 
 - **Cluster.** Speed and power dials, the gear (P R N D), range and charge,
   the turn signals and hazard lights, warnings, and a driving-assist view:
-  a 3D scene of the road ahead, drawn as glowing line-art, bending and
-  leaning into its corners, with junctions, traffic lights, zebra crossings,
-  limit signs, lamp posts, trees and houses by it; the traffic in its lanes,
-  oncoming and overtaking; the car it follows in brackets with the gap; the
-  lane it holds lit; the limit it has read; and this car, seen from behind
-  by a camera that chases it.
+  a 3D scene of the road ahead, an asphalt surface with its markings
+  painted on, bending and leaning into its corners, with cross streets,
+  traffic lights, zebra crossings, limit signs, lamp posts, trees and
+  houses by it, filled and fading with distance; the traffic in its lanes,
+  oncoming and overtaking; the car it follows in brackets; the lane it holds
+  lit; and this car, seen from behind by a camera that chases it. The limit
+  it has read, the gap and the next turn are in a band below the scene.
 - **Car.** The car in 3D, from `assets/car/` (a Blender script; see its
   README). Tap a part on the car, or its button at the side, to open or close
   the doors, frunk, trunk or charge port. A car that is locked, out of park
@@ -44,9 +45,10 @@ mise run dev examples/car-cockpit/Main.qml
   distance; the other cars hold their lanes and never overlap, from a seed,
   so a drive is the same every time. The assist, the map and the status bar
   read it, so they always agree. The assist is a `View3D` whose unit is the
-  metre: `road.ts` builds the road, its lanes and what stands by it as line
-  meshes, places every car on the road, and puts the camera on the road
-  12 m behind this car and 3.4 m up, looking at it. Where each car is drawn
+  metre: `road.ts` builds the road, its paint, the houses and the trees as
+  triangle meshes in three bands by distance, and posts and rails as lines;
+  it places every car on the road, and puts the camera on the road 12 m
+  behind this car and 3.4 m up, looking at it. Where each car is drawn
   and how large then comes from that camera alone. The scenarios ask the
   view where it draws points of the scene (`mapFrom3DScene`) and check that
   this car sits in its lane low in the view, that every car's wheels are on

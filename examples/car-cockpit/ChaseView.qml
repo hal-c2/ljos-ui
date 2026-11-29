@@ -26,13 +26,26 @@ View3D {
     property color greenTint: "#22dd88"
     property color headTint: "#e8f0ff"
     property color signTint: "#ff3355"
+    // The filled scene: the road and its paint, the houses' walls and
+    // ends and roofs and the trees' crowns, each fading into `pageTint`, the page
+    // behind the view, band by band away from the car.
+    property color asphaltTint: "#1d2536"
+    property color paintTint: "#8796ad"
+    property color wallTint: "#141b28"
+    property color endTint: "#192131"
+    property color roofTint: "#1e2839"
+    property color leafTint: "#123026"
+    property color pageTint: "#0d1119"
 
     // The camera's height, its field of view and how far it looks down.
     property real eye: 3.4
     property real fov: 30
     property real pitch: 8
-    property var meshes: ({ road: [], roadFar: [], side: [], sideFar: [], held: [], water: [],
-                            crowns: [], faces: [], housings: [], red: [], amber: [], green: [] })
+    property var meshes: ({ asphalt: chase.none, paint: chase.none, walls: chase.none, ends: chase.none,
+                            roofs: chase.none,
+                            leaves: chase.none, side: [], sideFar: [], held: [], water: [], faces: [],
+                            housings: [], red: [], amber: [], green: [] })
+    readonly property var none: ({ near: [], mid: [], far: [] })
     property var frame: ({ eyeX: 0, eyeY: 0, eyeTurn: 0, bank: 0, carX: 0, carY: 0, carTurn: 0,
                            roll: 0, cars: [], signLimit: 0, signX: 0, signY: 0, signTurn: 0 })
     property int slots: 10
@@ -53,6 +66,11 @@ View3D {
             out.push(p.x, p.y, p.z)
         }
         return out
+    }
+    // `c` taken `k` of the way to the page, as far things fade into it.
+    function fade(c, k) {
+        const p = chase.pageTint
+        return Qt.rgba(c.r + (p.r - c.r) * k, c.g + (p.g - c.g) * k, c.b + (p.b - c.b) * k, 1)
     }
     function glow(c, k) {
         return Qt.vector3d(c.r * k, c.g * k, c.b * k)
@@ -130,8 +148,7 @@ View3D {
         }
     }
 
-    // The road: its edges, middle line, lanes and the junctions' kerbs and
-    // crossings, then what stands by it; far off, fainter.
+    // Lines: what stands by the road as posts, rails and rings.
     component Lines: Model {
         id: lines
         property var points: []
@@ -146,6 +163,31 @@ View3D {
             lighting: DefaultMaterial.NoLighting
             diffuseColor: lines.tint
         }
+    }
+    // Filled, one colour, in three bands that fade into the page.
+    component Fill: Model {
+        id: fill
+        property var points: []
+        property color tint: chase.asphaltTint
+        pickable: false
+        castsShadows: false
+        geometry: ProceduralMesh {
+            primitiveMode: ProceduralMesh.Triangles
+            positions: chase.verts(fill.points)
+        }
+        materials: DefaultMaterial {
+            lighting: DefaultMaterial.NoLighting
+            cullMode: Material.NoCulling
+            diffuseColor: fill.tint
+        }
+    }
+    component Banded: Node {
+        id: banded
+        property var bands: chase.none
+        property color tint: chase.asphaltTint
+        Fill { points: banded.bands.near; tint: banded.tint }
+        Fill { points: banded.bands.mid; tint: chase.fade(banded.tint, 0.3) }
+        Fill { points: banded.bands.far; tint: chase.fade(banded.tint, 0.6) }
     }
     component Lit: Model {
         id: lit
@@ -166,13 +208,18 @@ View3D {
         }
     }
 
-    Lines { points: chase.meshes.roadFar; opacity: 0.35 }
+    // The road, the paint on it, and the houses and trees by it.
+    Banded { bands: chase.meshes.asphalt; tint: chase.asphaltTint }
+    Banded { bands: chase.meshes.paint; tint: chase.paintTint }
+    Banded { bands: chase.meshes.walls; tint: chase.wallTint }
+    Banded { bands: chase.meshes.ends; tint: chase.endTint }
+    Banded { bands: chase.meshes.roofs; tint: chase.roofTint }
+    Banded { bands: chase.meshes.leaves; tint: chase.leafTint }
+    // Lamp posts, trunks, rails and the water; far off, fainter.
     Lines { points: chase.meshes.sideFar; opacity: 0.3 }
     Lines { points: chase.meshes.side; opacity: 0.6 }
-    Lines { points: chase.meshes.crowns; opacity: 0.6 }
     Lines { points: chase.meshes.housings }
     Lines { points: chase.meshes.water; tint: chase.heldTint; opacity: 0.5 }
-    Lines { points: chase.meshes.road; opacity: 0.9 }
     Lines { points: chase.meshes.faces; tint: chase.signTint }
     // The lane the assist holds, lit while it holds it.
     Lit {
