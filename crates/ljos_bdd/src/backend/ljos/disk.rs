@@ -74,7 +74,7 @@ impl Host for Windows<'_> {
     }
 }
 
-pub(super) fn write(path: &Path, text: &str) -> Result<()> {
+pub(super) fn write(path: &Path, text: impl AsRef<[u8]>) -> Result<()> {
     let parent = path
         .parent()
         .ok_or_else(|| failed("a file needs a directory"))?;

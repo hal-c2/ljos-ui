@@ -17,6 +17,43 @@ fn users_file(w: &mut LjosWorld, name: String, step: &Step) -> StepResult {
     w.each(|b| b.application()?.user_qml_file(&name, Some(&text)))
 }
 
+// A picture of one colour in the user's directory, made here as the
+// application's are.
+#[given(
+    regex = r#"^the user's (\d+) by (\d+) image file "([^"]+)" filled with "(#[0-9a-fA-F]+)"$"#
+)]
+fn users_image(
+    w: &mut LjosWorld,
+    width: u32,
+    height: u32,
+    name: String,
+    colour: String,
+) -> StepResult {
+    let bytes = crate::fixture::image_file(&name, width, height, &colour)?;
+    w.each(|b| b.application()?.user_qml_bytes(&name, Some(&bytes)))
+}
+
+#[when(
+    regex = r#"^the user saves an? (\d+) by (\d+) image file "([^"]+)" filled with "(#[0-9a-fA-F]+)"$"#
+)]
+fn user_saves_image(
+    w: &mut LjosWorld,
+    width: u32,
+    height: u32,
+    name: String,
+    colour: String,
+) -> StepResult {
+    users_image(w, width, height, name, colour)
+}
+
+// A Lottie file of features/lottie/avatars in the user's directory, under
+// its own name.
+#[given(regex = r#"^the user's Lottie file "([^"]+\.json)"$"#)]
+fn users_lottie(w: &mut LjosWorld, name: String) -> StepResult {
+    let bytes = super::files::feature_file("lottie/avatars", &name)?;
+    w.each(|b| b.application()?.user_qml_bytes(&name, Some(&bytes)))
+}
+
 #[given(regex = r#"^the user's file "([^"]+)" links to a file outside the user's directory$"#)]
 fn users_file_links_out(w: &mut LjosWorld, name: String) -> StepResult {
     w.each(|b| b.application()?.user_qml_link_out(&name))

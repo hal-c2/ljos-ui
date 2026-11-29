@@ -1416,6 +1416,12 @@ pub trait Application: Backend {
         Err(BackendError::NotImplemented("a user's directory"))
     }
 
+    /// As [`user_qml_file`](Self::user_qml_file), of a file that is no
+    /// text: a picture, say.
+    fn user_qml_bytes(&mut self, _name: &str, _bytes: Option<&[u8]>) -> Result<()> {
+        Err(BackendError::NotImplemented("a user's directory"))
+    }
+
     /// The user's file `name` is a link to a file outside the directory,
     /// in place of what it was.
     fn user_qml_link_out(&mut self, _name: &str) -> Result<()> {

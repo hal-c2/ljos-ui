@@ -1870,7 +1870,11 @@ impl Application for LjosBackend {
     }
 
     fn user_qml_file(&mut self, name: &str, text: Option<&str>) -> Result<()> {
-        self.live()?.user_qml_file(name, text)
+        self.live()?.user_qml_file(name, text.map(str::as_bytes))
+    }
+
+    fn user_qml_bytes(&mut self, name: &str, bytes: Option<&[u8]>) -> Result<()> {
+        self.live()?.user_qml_file(name, bytes)
     }
 
     fn user_qml_link_out(&mut self, name: &str) -> Result<()> {

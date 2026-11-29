@@ -278,7 +278,7 @@ impl Live {
 
     /// Writes (None: removes) the user's file `name`. While the
     /// application runs, waits for what the save brings and takes it.
-    pub(super) fn user_qml_file(&mut self, name: &str, text: Option<&str>) -> Result<()> {
+    pub(super) fn user_qml_file(&mut self, name: &str, text: Option<&[u8]>) -> Result<()> {
         let user = self.user()?;
         let own_theme = user.own_theme && name == ljos_design::theme::FILE;
         if own_theme {
