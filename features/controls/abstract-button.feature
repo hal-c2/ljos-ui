@@ -361,3 +361,49 @@ Feature: AbstractButton
       When the property "hoverEnabled" of "b" is set to false
       And the user moves the pointer to 30, 20
       Then the property "hovered" of "b" is false
+
+  # Found by a table whose header buttons take double clicks: clicking one
+  # header, another, then the first again sorted twice, not three times.
+  @qt-parity @api-QtQuick.Controls.AbstractButton.doubleClicked
+  Rule: A double click is two clicks on the same button
+
+    Background:
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls
+        Column {
+          objectName: "root"
+          width: 100; height: 60
+          property int n: 0
+          property int doubles: 0
+          AbstractButton {
+            width: 80; height: 30
+            onClicked: parent.n++
+            onDoubleClicked: parent.doubles++
+          }
+          AbstractButton {
+            width: 80; height: 30
+            onClicked: parent.n++
+            onDoubleClicked: parent.doubles++
+          }
+        }
+        """
+
+    Scenario: A click on another button in between starts afresh
+      When the user touches 40, 15
+      And 100 milliseconds pass
+      And the user touches 40, 45
+      And 100 milliseconds pass
+      And the user touches 40, 15
+      Then the property "n" of "root" is 3
+      And the property "doubles" of "root" is 0
+
+    Scenario: Two quick clicks on one button are still a double click after another was clicked
+      When the user touches 40, 45
+      And 100 milliseconds pass
+      And the user touches 40, 15
+      And 100 milliseconds pass
+      And the user touches 40, 15
+      Then the property "n" of "root" is 2
+      And the property "doubles" of "root" is 1
