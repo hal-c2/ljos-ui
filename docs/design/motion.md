@@ -187,7 +187,7 @@ Item { clip: true; height: content.height
     Item { id: content; y: open ? 0 : -height; Behavior on y { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } } } }
 ```
 
-A disclosure (an accordion's section, a details row, a drawer of extra fields) is the case where the layout change is the point: what follows has to move as the section opens. Write it as a `Behavior` on the `height` (or `width`, `implicitHeight`, `implicitWidth`) of an item that sets `clip: true`, and keep what it holds at its own size. The clip keeps the content from being laid out again, so each frame lays out only the section and the positioner around it, and the check does not report it:
+A disclosure (an accordion's section, a details row, a drawer of extra fields) is the case where the layout change is the point: what follows has to move as the section opens. Write it as a `Behavior` on the `height` (or `width`, `implicitHeight`, `implicitWidth`) of an item that sets `clip: true`, whose animation names no other `target`. `clip` only cuts what is painted at the section's edge: it is the visual containment, and it does not stop the content from being laid out. Keep the content's own size independent of the animated dimension (give it its own height rather than `parent.height`, and wrapping text a width that does not animate), so each frame lays out only the section and the positioner around it. The check then does not report it:
 
 ```qml
 // Good: a disclosure; the content keeps its height, the section reveals it
@@ -199,7 +199,7 @@ Column {
 }
 ```
 
-A height animated by a `Transition`, an anchor margin, a `Layout.` size, or the size of an item that does not clip is still reported: its content is laid out again every frame. Keep one of those on purpose with `// ljos-allow(motion-layout-property): <why>`.
+A height animated by a `Transition`, an anchor margin, a `Layout.` size, the size of an item that does not clip, or a `Behavior` whose animation sets the size of another `target` is still reported: its content is laid out again every frame. Keep one of those on purpose with `// ljos-allow(motion-layout-property): <why>`.
 
 Sources: https://web.dev/articles/animations-guide , https://web.dev/articles/stick-to-compositor-only-properties-and-manage-layer-count
 
