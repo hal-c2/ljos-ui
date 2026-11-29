@@ -26,7 +26,7 @@ Feature: Arrow keys in a radio group and a tab bar
           width: 300; height: 300
           ButtonGroup { id: g; objectName: "g"; property int clicks: 0; onClicked: clicks++ }
           RadioButton { objectName: "a"; text: "A"; checked: true; focus: true; ButtonGroup.group: g }
-          RadioButton { objectName: "b"; y: 40; text: "B"; ButtonGroup.group: g }
+          RadioButton { objectName: "b"; y: 40; text: "B"; ButtonGroup.group: g; property int toggles: 0; onToggled: toggles++ }
           RadioButton { objectName: "c"; y: 80; text: "C"; enabled: false; ButtonGroup.group: g }
           RadioButton { objectName: "d"; y: 120; text: "D"; ButtonGroup.group: g }
         }
@@ -38,21 +38,88 @@ Feature: Arrow keys in a radio group and a tab bar
       And the property "checked" of "a" is false
       And the property "activeFocus" of "b" is true
       And the property "clicks" of "g" is 1
+      And the property "toggles" of "b" is 1
 
     Scenario: An arrow passes over a button that is not enabled
       When the user presses "Down"
       And the user presses "Down"
       Then the property "checked" of "d" is true
+      And the property "clicks" of "g" is 2
 
     Scenario: Up from the first button wraps to the last
       When the user presses "Up"
       Then the property "checked" of "d" is true
+      And the property "clicks" of "g" is 1
+
+    Scenario: An arrow with Ctrl held leaves the choice where it is
+      When the user presses "Ctrl+Down"
+      Then the property "checked" of "a" is true
+      And the property "checked" of "b" is false
+      And the property "clicks" of "g" is 0
 
     Scenario: Right moves on and Left moves back
       When the user presses "Right"
       And the user presses "Left"
       Then the property "checked" of "a" is true
       And the property "activeFocus" of "a" is true
+
+  Rule: An arrow follows the layout, the group and the action
+
+    Scenario: In a mirrored layout Left moves on and Right moves back
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Row {
+          LayoutMirroring.enabled: true
+          LayoutMirroring.childrenInherit: true
+          RadioButton { objectName: "a"; text: "A"; checked: true; focus: true }
+          RadioButton { objectName: "b"; text: "B" }
+          RadioButton { objectName: "c"; text: "C" }
+        }
+        """
+      When the user presses "Left"
+      Then the property "checked" of "b" is true
+      When the user presses "Right"
+      And the user presses "Right"
+      Then the property "checked" of "c" is true
+
+    Scenario: Arrows leave the buttons of a group that is not exclusive alone
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Item {
+          ButtonGroup { id: g; exclusive: false }
+          RadioButton { objectName: "a"; text: "A"; checked: true; focus: true; ButtonGroup.group: g }
+          RadioButton { objectName: "b"; y: 40; text: "B"; ButtonGroup.group: g }
+        }
+        """
+      When the user presses "Down"
+      Then the property "checked" of "a" is true
+      And the property "checked" of "b" is false
+
+    Scenario: An arrow to a button with an action triggers the action
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Item {
+          id: root
+          objectName: "root"
+          property int triggered: 0
+          ButtonGroup { id: g }
+          Action { id: one; checkable: true; checked: true }
+          Action { id: two; objectName: "two"; checkable: true; onTriggered: root.triggered++ }
+          RadioButton { objectName: "a"; action: one; focus: true; ButtonGroup.group: g }
+          RadioButton { objectName: "b"; y: 40; action: two; ButtonGroup.group: g }
+        }
+        """
+      When the user presses "Down"
+      Then the property "triggered" of "root" is 1
+      And the property "checked" of "two" is true
+      And the property "checked" of "b" is true
+      And the property "activeFocus" of "b" is true
 
   Rule: Arrows move through radio buttons that share a parent
 
@@ -91,3 +158,25 @@ Feature: Arrow keys in a radio group and a tab bar
       Then the property "currentIndex" of "bar" is 1
       And the property "activeFocus" of "two" is true
       And the property "visualFocus" of "two" is true
+
+  Rule: Only the keyboard's own moves show the ring
+
+    Scenario: A current row a script chooses after a key's shows no ring
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        ListView {
+          id: list
+          objectName: "list"
+          width: 200; height: 200
+          focus: true
+          model: 5
+          delegate: ItemDelegate { objectName: "row" + index; width: 200; height: 40; text: index }
+        }
+        """
+      When the user presses "Down"
+      Then the property "visualFocus" of "row1" is true
+      When the property "currentIndex" of "list" is set to 3
+      Then the property "activeFocus" of "row3" is true
+      And the property "visualFocus" of "row3" is false

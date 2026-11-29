@@ -12,7 +12,7 @@
 
 use ljos_engine::{Engine, ObjectId, Value, WriteKind};
 
-use super::state::{Geo, ViewState, follow_target};
+use super::state::{Geo, KEY_STEPPING, ViewState, follow_target};
 use super::{ItemView, ListView, Part, enrol, pass, put, state_of, warn};
 use crate::animation::{Animation, PropertyAnimation, SmoothedAnimation};
 use crate::flickable::{self, X, Y};
@@ -166,10 +166,13 @@ fn press(e: &Engine, view: ObjectId, event: &KeyEvent) -> bool {
     };
     // A key that moves nothing goes on to whoever is next.
     // Set before the step: the move may reach the current item at once.
-    st.key_moved.set(true);
+    st.key_moved.set(Some(KEY_STEPPING));
     let moved = step(e, view, to);
     if !moved {
-        st.key_moved.set(false);
+        st.key_moved.set(None);
+    } else if st.key_moved.get().is_some() {
+        let row = e.untrack(|| pass::rd(e, view, ItemView::CURRENT_INDEX.index)) as i32;
+        st.key_moved.set(Some(row));
     }
     moved
 }
@@ -327,6 +330,15 @@ pub(crate) fn sync(
         .and(row)
         .and_then(|row| st.delegates()?.object_at(row))
         .filter(|o| is_item(e, *o));
+    // The key holds for the row it moved to until that row's item is
+    // current; a current row it did not choose is not the key's.
+    let keyed = st
+        .key_moved
+        .get()
+        .is_some_and(|k| k == KEY_STEPPING || Some(k) == st.seen_index.get());
+    if !keyed {
+        st.key_moved.set(None);
+    }
     let was = st.current.replace(item);
     st.current_span.set(item.and(span));
     pass::put_object(e, view, ItemView::CURRENT_ITEM, item);
@@ -334,8 +346,9 @@ pub(crate) fn sync(
         // A pass may come between the key and the move (the container's
         // own index catches up first), so the key holds until the item
         // changes; the next key sets it again.
-        if st.key_moved.take() {
-            crate::focus::moving_by_key(e);
+        if keyed {
+            st.key_moved.set(None);
+            crate::focus::moving_by_key(e, item);
         }
         give_focus(e, item);
     }

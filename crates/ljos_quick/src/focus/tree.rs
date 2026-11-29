@@ -72,9 +72,10 @@ struct State {
     stale: bool,
     /// Why the next item gains active focus.
     reason: FocusReason,
-    /// The next item gains it by a key that moves within a group
-    /// ([`moving_by_key`]).
-    by_key: bool,
+    /// The item a key that moves within a group gives focus to next
+    /// ([`moving_by_key`]). It names the item, so that no other one gaining
+    /// focus before it is taken for the key's.
+    by_key: Option<ObjectId>,
 }
 
 /// The focus state of one engine.
@@ -576,13 +577,13 @@ pub fn scope_focus_item(engine: &Engine, scope: ObjectId) -> Option<ObjectId> {
         .filter(|o| engine.is_alive(*o))
 }
 
-/// The focus that is given next, until the state is applied, is moved
-/// there by a key within a group: an arrow from tab to tab or from radio
+/// `item`, when it gains focus before the state is next applied, is moved
+/// to by a key within a group: an arrow from tab to tab or from radio
 /// button to radio button. Qt calls its reason `Other` and shows no focus
 /// ring; Ljós keeps the reason but tells [`focus_by_key`], as a browser's
 /// `:focus-visible` does, so a control can show where the keyboard went.
-pub fn moving_by_key(engine: &Engine) {
-    tree(engine).state.borrow_mut().by_key = true;
+pub fn moving_by_key(engine: &Engine, item: ObjectId) {
+    tree(engine).state.borrow_mut().by_key = Some(item);
 }
 
 /// Whether `item` last gained active focus by a key that moves within a
@@ -735,7 +736,7 @@ impl Drop for Applying<'_> {
         let mut st = self.0.state.borrow_mut();
         st.applying = false;
         st.reason = FocusReason::Other;
-        st.by_key = false;
+        st.by_key = None;
     }
 }
 
@@ -756,7 +757,7 @@ pub(crate) fn apply_all(engine: &Engine) {
         }
         st.windows.retain(|w| engine.is_alive(w.root));
         if st.windows.is_empty() {
-            st.by_key = false;
+            st.by_key = None;
             return;
         }
         st.applying = true;
@@ -785,7 +786,7 @@ pub(crate) fn apply_all(engine: &Engine) {
                 Step::Gain(o) => {
                     let (reason, by_key) = {
                         let st = t.state.borrow();
-                        (st.reason as i32, st.by_key)
+                        (st.reason as i32, st.by_key == Some(o))
                     };
                     let _ = engine.with_mut(o, |i: &mut Item| {
                         i.focus_reason = reason;
