@@ -283,6 +283,22 @@ struct Geom {
     listed: bool,
 }
 
+/// What an item with geometry `g` and `size` clips what is in it to: its
+/// box, or for a rectangle with rounded corners the rounded shape, so
+/// what is in a card stays inside the card.
+// Qt 6.11: `clip` is the item's bounding rectangle, also for a rounded
+// rectangle; Qt's documentation says it does no other shape.
+fn clip_of(g: &Geom, size: kurbo::Size, paint: Option<&Paint>) -> Option<ClipSpec> {
+    if !g.clip {
+        return None;
+    }
+    let mut spec = ClipSpec::bounds(size);
+    if let Some(Paint::Rect(r)) = paint {
+        spec.radii = r.corner_radii(size);
+    }
+    Some(spec)
+}
+
 /// The transform of an item at `place` with geometry `g` and the map of
 /// its `transform` list, on a display of `scale` device pixels a point.
 fn local_transform(
@@ -2813,7 +2829,7 @@ impl QuickScene {
             let drawn = !self.hidden.contains(&obj) && !self.culled.0.contains(&obj);
             self.tree.set_drawn(node, drawn);
             self.tree
-                .set_clip(node, g.clip.then(|| ClipSpec::bounds(size)));
+                .set_clip(node, clip_of(&g, size, e.paint.as_ref()));
             match &e.paint {
                 Some(Paint::Editor(ed)) => self
                     .tree
@@ -2944,6 +2960,11 @@ impl QuickScene {
                     p => p,
                 };
                 match &p {
+                    // A rounded rectangle's clip follows its radius.
+                    Paint::Rect(_) if e.geom.is_some_and(|g| g.clip) => {
+                        let clip = e.geom.as_ref().and_then(|g| clip_of(g, e.size, Some(&p)));
+                        self.tree.set_clip(e.node, clip);
+                    }
                     Paint::Editor(ed) => {
                         let clip = ed.clip(e.size).map(ClipSpec::rect);
                         self.tree.set_content_clip(e.node, clip);

@@ -145,7 +145,47 @@ fn clip_rect_follows_the_clip_chain_and_viewport_origin() {
 }
 
 #[test]
-fn rotated_and_rounded_clips_warn_but_still_draw() {
+fn rounded_clip_cuts_the_corners_of_what_it_holds() {
+    let mut s = Scene::new(100.0, 100.0);
+    let rounded = s.node(None, 10.0, 10.0, 40.0, 40.0);
+    s.tree.set_clip(
+        rounded,
+        Some(ClipSpec::rounded(Rect::new(0.0, 0.0, 40.0, 40.0), 8.0)),
+    );
+    let child = s.node(Some(rounded), 0.0, 0.0, 40.0, 20.0);
+    s.fill(child, RED);
+    let mut be = EpaintBackend::new();
+    let (shapes, stats) = run(&mut s, &mut be, None, Pos2::ZERO);
+    assert_eq!(shapes.len(), 1);
+    assert_eq!(
+        stats.warnings, 0,
+        "an axis-aligned rounded clip is drawn, not approximated"
+    );
+    let m = mesh(&shapes[0]);
+    assert!(!m.vertices.is_empty());
+    // Every vertex in a top corner's square is inside that corner's circle.
+    for v in &m.vertices {
+        for (cx, cy) in [(18.0f32, 18.0f32), (42.0, 18.0)] {
+            let in_square = (v.pos.x - cx).abs() <= 8.0
+                && v.pos.y < cy
+                && if cx < 30.0 {
+                    v.pos.x < cx
+                } else {
+                    v.pos.x > cx
+                };
+            if in_square {
+                let d = ((v.pos.x - cx).powi(2) + (v.pos.y - cy).powi(2)).sqrt();
+                assert!(d <= 8.0 + 0.6, "vertex {:?} is outside the corner", v.pos);
+            }
+        }
+    }
+    // The child's bottom edge, below the corners, is kept whole.
+    let lowest = m.vertices.iter().map(|v| v.pos.y).fold(f32::MIN, f32::max);
+    assert!((lowest - 30.0).abs() < 1.0, "{lowest}");
+}
+
+#[test]
+fn rotated_clips_warn_but_still_draw() {
     let mut s = Scene::new(100.0, 100.0);
     let rounded = s.node(None, 0.0, 0.0, 40.0, 40.0);
     s.tree.set_clip(
@@ -166,7 +206,7 @@ fn rotated_and_rounded_clips_warn_but_still_draw() {
     let mut be = EpaintBackend::new();
     let (shapes, stats) = run(&mut s, &mut be, None, Pos2::ZERO);
     assert_eq!(shapes.len(), 2);
-    assert_eq!(stats.warnings, 2, "one per approximated clip");
+    assert_eq!(stats.warnings, 1, "the rotated clip is approximated");
 }
 
 #[test]

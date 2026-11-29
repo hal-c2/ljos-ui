@@ -10,7 +10,9 @@
 //! Approximations, each counted in [`EncodeStats::warnings`] and logged at
 //! debug level:
 //!
-//! * rotated or rounded clips become their axis-aligned world bounding box;
+//! * rotated clips become their axis-aligned world bounding box; a rounded
+//!   one cuts the triangles at its corners (with a hard edge there), but
+//!   for unshaped text and paint callbacks, which keep its bounding box;
 //! * linear gradients are exact (triangles are split at every stop) but a
 //!   gradient *border* uses its first stop colour;
 //! * path fills assume convex polygons (egui's `PathShape` limit);
@@ -1292,12 +1294,144 @@ fn ceil(v: f32) -> f32 {
 
 /// What is drawn, in paint order.
 enum Drawn {
-    /// A node's shapes, in its clip rectangle.
-    Node(NodeId, ERect),
+    /// A node's shapes, in its clip rectangle and the rounded clips it is
+    /// in, if any.
+    Node(NodeId, ERect, Option<Box<[RoundClip]>>),
     /// A rectangle handed over as one ([`EguiSink::solid_rects`]), in its
     /// clip rectangle; made a shape only as it is handed over, as the
     /// shape is four times its size.
     Solid(ERect, ERect, Color32),
+}
+
+/// A clip with rounded corners, on the screen and upright: what B0 cuts a
+/// mesh's corners to, where egui clips only to rectangles.
+#[derive(Clone, Copy, Debug)]
+struct RoundClip {
+    rect: ERect,
+    /// (top-left, top-right, bottom-right, bottom-left), in points.
+    radii: [f32; 4],
+}
+
+impl RoundClip {
+    /// The clip `rect` with `radii` of a node that `to_screen` moves and
+    /// scales only.
+    fn on_screen(to_screen: Affine, rect: Rect, radii: [f32; 4]) -> Self {
+        let c = to_screen.as_coeffs();
+        let (sx, sy) = (c[0].abs() as f32, c[3].abs() as f32);
+        let half = |r: f32| r * sx.min(sy);
+        Self {
+            rect: erect(to_screen.transform_rect_bbox(rect)),
+            radii: radii.map(half),
+        }
+    }
+
+    /// Each rounded corner: the square it is drawn in, the centre of its
+    /// arc, its radius and the angle the arc starts at, which it turns a
+    /// quarter from.
+    fn corners(&self) -> impl Iterator<Item = (ERect, Pos2, f32, f32)> + '_ {
+        let r = self.rect;
+        use std::f32::consts::{FRAC_PI_2, PI};
+        [
+            (self.radii[0], r.left(), r.top(), 1.0, 1.0, PI),
+            (self.radii[1], r.right(), r.top(), -1.0, 1.0, -FRAC_PI_2),
+            (self.radii[2], r.right(), r.bottom(), -1.0, -1.0, 0.0),
+            (self.radii[3], r.left(), r.bottom(), 1.0, -1.0, FRAC_PI_2),
+        ]
+        .into_iter()
+        .filter(|c| c.0 > 0.0)
+        .map(move |(rad, x, y, dx, dy, start)| {
+            let rad = rad.min(r.width() / 2.0).min(r.height() / 2.0);
+            let centre = Pos2::new(x + dx * rad, y + dy * rad);
+            let square = ERect::from_two_pos(Pos2::new(x, y), centre);
+            (square, centre, rad, start)
+        })
+    }
+}
+
+/// `mesh` with what lies outside the rounded corners of `rounds` cut away,
+/// or `None` where no triangle reaches into a corner. The corners are
+/// arcs of chords at most a fifth of a device pixel from the circle; the
+/// rounded rectangle is convex, so a triangle is cut by each chord's
+/// half-plane in turn (Sutherland-Hodgman), its colour and texture
+/// coordinates carried to the new vertices.
+fn round_clipped(mesh: &Mesh, rounds: &[RoundClip], ppp: f32) -> Option<Mesh> {
+    let bounds = mesh.calc_bounds();
+    let corners: Vec<(ERect, Pos2, f32, f32)> = rounds
+        .iter()
+        .flat_map(RoundClip::corners)
+        .filter(|(square, ..)| square.intersects(bounds))
+        .collect();
+    if corners.is_empty() {
+        return None;
+    }
+    fn lerp(a: &Vertex, b: &Vertex, t: f32) -> Vertex {
+        let c = |x: u8, y: u8| (f32::from(x) + (f32::from(y) - f32::from(x)) * t).round() as u8;
+        let (ca, cb) = (a.color.to_array(), b.color.to_array());
+        Vertex {
+            pos: a.pos + (b.pos - a.pos) * t,
+            uv: a.uv + (b.uv - a.uv) * t,
+            color: Color32::from_rgba_premultiplied(
+                c(ca[0], cb[0]),
+                c(ca[1], cb[1]),
+                c(ca[2], cb[2]),
+                c(ca[3], cb[3]),
+            ),
+        }
+    }
+    let mut out = Mesh::with_texture(mesh.texture_id);
+    let mut poly: Vec<Vertex> = Vec::with_capacity(16);
+    let mut next: Vec<Vertex> = Vec::with_capacity(16);
+    for tri in mesh.indices.as_chunks::<3>().0 {
+        let vs = tri.map(|i| mesh.vertices[i as usize]);
+        let tb = ERect::from_points(&vs.map(|v| v.pos));
+        poly.clear();
+        poly.extend(vs);
+        for (square, centre, rad, start) in &corners {
+            if !square.intersects(tb) || poly.len() < 3 {
+                continue;
+            }
+            // Chords short enough that the arc is never more than a fifth
+            // of a device pixel outside them.
+            let steps = ((rad * ppp * 2.5).sqrt().ceil() as usize).clamp(2, 32);
+            for k in 0..steps {
+                let a0 = start + std::f32::consts::FRAC_PI_2 * k as f32 / steps as f32;
+                let a1 = start + std::f32::consts::FRAC_PI_2 * (k + 1) as f32 / steps as f32;
+                let p0 = *centre + egui::vec2(a0.cos(), a0.sin()) * *rad;
+                let p1 = *centre + egui::vec2(a1.cos(), a1.sin()) * *rad;
+                // Inside is the side of the chord the centre is on.
+                let side = |p: Pos2| {
+                    let e = p1 - p0;
+                    let q = p - p0;
+                    e.x * q.y - e.y * q.x
+                };
+                let inner = side(*centre).signum();
+                next.clear();
+                for i in 0..poly.len() {
+                    let (a, b) = (&poly[i], &poly[(i + 1) % poly.len()]);
+                    let (da, db) = (side(a.pos) * inner, side(b.pos) * inner);
+                    if da >= 0.0 {
+                        next.push(*a);
+                    }
+                    if (da >= 0.0) != (db >= 0.0) {
+                        next.push(lerp(a, b, da / (da - db)));
+                    }
+                }
+                std::mem::swap(&mut poly, &mut next);
+                if poly.len() < 3 {
+                    break;
+                }
+            }
+        }
+        if poly.len() < 3 {
+            continue;
+        }
+        let base = out.vertices.len() as u32;
+        out.vertices.extend_from_slice(&poly);
+        for k in 1..poly.len() as u32 - 1 {
+            out.indices.extend([base, base + k, base + k + 1]);
+        }
+    }
+    Some(out)
 }
 
 pub(crate) fn erect(r: Rect) -> ERect {
@@ -1918,7 +2052,7 @@ impl EpaintBackend {
         for attempt in 0..2 {
             let mut full = false;
             for drawn in order {
-                let Drawn::Node(node, clip) = drawn else {
+                let Drawn::Node(node, clip, _) = drawn else {
                     continue;
                 };
                 let Some(ne) = self.nodes.get_mut(*node) else {
@@ -2241,16 +2375,16 @@ impl RenderBackend for EpaintBackend {
 
             // Clip: world bbox shifted to the screen, never larger than the viewport.
             let mut clip = screen_viewport;
+            let mut rounds: Vec<RoundClip> = Vec::new();
             {
                 let mut cur = item.clip;
                 while let Some(id) = cur {
                     let c = snap.clip(id);
-                    if (!c.axis_aligned || c.is_rounded()) && warned_clips.insert(id) {
+                    if !c.axis_aligned && warned_clips.insert(id) {
                         stats.warnings += 1;
-                        tracing::debug!(
-                            "B0: {} clip approximated by its bounding box",
-                            if c.axis_aligned { "rounded" } else { "rotated" }
-                        );
+                        tracing::debug!("B0: rotated clip approximated by its bounding box");
+                    } else if c.axis_aligned && c.is_rounded() && !c.content {
+                        rounds.push(RoundClip::on_screen(shift * c.transform, c.rect, c.radii));
                     }
                     cur = c.parent;
                 }
@@ -2336,7 +2470,8 @@ impl RenderBackend for EpaintBackend {
             let ne = self.nodes.get_mut(item.node).expect("present");
             ne.last_used = self.frame;
             has_glyphs |= ne.segs.iter().any(|s| matches!(s, WorldSeg::Glyphs(_)));
-            order.push(Drawn::Node(item.node, clip));
+            let rounds = (!rounds.is_empty()).then(|| rounds.into_boxed_slice());
+            order.push(Drawn::Node(item.node, clip, rounds));
         }
 
         if has_glyphs {
@@ -2350,8 +2485,8 @@ impl RenderBackend for EpaintBackend {
         }
 
         for drawn in order {
-            let (node, clip) = match drawn {
-                Drawn::Node(node, clip) => (node, clip),
+            let (node, clip, rounds) = match drawn {
+                Drawn::Node(node, clip, rounds) => (node, clip, rounds),
                 Drawn::Solid(clip_rect, rect, color) => {
                     sink.shapes.push(ClippedShape::new(
                         clip_rect,
@@ -2361,6 +2496,7 @@ impl RenderBackend for EpaintBackend {
                 }
             };
             let ne = self.nodes.get_mut(node).expect("present");
+            let first = sink.shapes.len();
             for seg in &mut ne.segs {
                 match seg {
                     WorldSeg::Mesh(m) => sink
@@ -2597,6 +2733,15 @@ impl RenderBackend for EpaintBackend {
                                 .with_opacity_factor(*opacity);
                         sink.shapes
                             .push(ClippedShape::new(clip, Shape::Text(shape)));
+                    }
+                }
+            }
+            if let Some(rounds) = rounds {
+                for shape in &mut sink.shapes[first..] {
+                    if let Shape::Mesh(m) = &mut shape.shape
+                        && let Some(cut) = round_clipped(m, &rounds, self.ppp)
+                    {
+                        *m = Arc::new(cut);
                     }
                 }
             }
