@@ -2234,6 +2234,35 @@ fn a_nested_run_has_a_slice_of_its_own() {
     assert_eq!(out, Ok(true));
 }
 
+/// The bindings of the objects native work makes (a view's delegates a
+/// write asked for) are the making's: together they may take more than the
+/// dispatch's JavaScript as a whole, each still held to its own slice.
+#[test]
+fn runs_nested_in_native_work_are_not_held_to_the_dispatch_cap() {
+    let host = plain();
+    let _now = fake_clock(&host);
+    let out = host.enter("outer", TENTH, |s| {
+        // Twenty runs of about 30 polls: six slices, over the cap of four.
+        let made = host.native(|| {
+            (0..20).all(|_| host.enter("binding", TENTH, |s| s.eval::<bool, _>(SHORT)) == Ok(true))
+        });
+        assert!(made);
+        s.eval::<bool, _>(SHORT)
+    });
+    assert_eq!(out, Ok(true));
+    // One that never returns is still stopped, and the dispatch with it.
+    let out: Result<(), _> = host.enter("outer", TENTH, |_| {
+        let inner = host.native(|| host.enter("binding", TENTH, |s| s.eval::<(), _>("for(;;){}")));
+        assert!(
+            matches!(inner, Err(JsFault::JsInterrupted { .. })),
+            "{inner:?}"
+        );
+        assert!(host.interrupted());
+        Err(ljos_js::rquickjs::Error::Exception)
+    });
+    assert!(matches!(out, Err(JsFault::JsInterrupted { .. })), "{out:?}");
+}
+
 #[test]
 fn an_interrupt_in_a_nested_run_names_it_and_the_dispatch() {
     let host = plain();
