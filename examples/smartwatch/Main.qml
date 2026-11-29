@@ -31,6 +31,16 @@ Rectangle {
     // Whether, left alone, the watch sleeps. A watch shown off where nobody
     // can touch it, as on the 3D model, stays awake.
     property bool sleeps: true
+    // Whether anyone can see the watch. A host that puts it where nobody
+    // does (scrolled away, in a hidden tab) says so, and nothing ticks or
+    // samples until it is seen again; seen, the face reads the time at once.
+    property bool shown: true
+    onShownChanged: {
+        if (display.shown && watch.ticking) {
+            clock.read()
+            watch.refresh()
+        }
+    }
 
     Theme {
         id: theme
@@ -52,18 +62,18 @@ Rectangle {
         objectName: "tick"
         interval: watch.tickEvery
         repeat: true
-        running: watch.ticking
+        running: display.shown && watch.ticking
         onTriggered: {
             clock.read()
             watch.refresh()
         }
     }
-    // The heart is sampled only on a screen that shows it.
+    // The heart is sampled only on a screen that shows it, while it is seen.
     Timer {
         objectName: "beat"
         interval: 1000
         repeat: true
-        running: watch.sampling
+        running: display.shown && watch.sampling
         onTriggered: watch.sample()
     }
     // Untouched this long, the watch sleeps. Every touch starts it over.
