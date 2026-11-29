@@ -11,8 +11,9 @@
 Feature: More design rules a file's source can show
   Motion that flashes or never ends, a size animated outside a
   disclosure, a field that only its placeholder names, a button whose
-  text says nothing, and the like are told by the source alone. The check reports each under the rule's code, an error
-  fails it, and a warning is kept with a reason in an `ljos-allow` comment.
+  text says nothing, and the like are told by the source alone. The
+  check reports each under the rule's code, an error fails it, and a
+  warning is kept with a reason in an `ljos-allow` comment.
 
   Background:
     Given the authoring tools are connected
@@ -179,6 +180,56 @@ Feature: More design rules a file's source can show
                 Rectangle { id: body; width: parent.width; height: 120 }
             }
             Rectangle { width: parent.width; height: 32 }
+        }
+        """
+      When the author runs "ljos check ."
+      Then the command exits with status 0
+      And the command's output mentions "1 files, 0 errors, 0 warnings"
+
+    Scenario: A clipped section's Behavior that sizes another item is a warning
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+
+        Column {
+            width: 200
+            property bool open: false
+            Item {
+                width: parent.width
+                height: parent.open ? 120 : 0
+                clip: true
+                Behavior on height {
+                    NumberAnimation { target: footer; property: "height"; to: 64; duration: 200; easing.type: Easing.OutCubic }
+                }
+            }
+            Rectangle { id: footer; width: parent.width; height: 32 }
+        }
+        """
+      When the agent calls the tool "qml_lint" with:
+        """json
+        {"paths": ["Main.qml"]}
+        """
+      Then the answer's "/diagnostics/0/code" is "motion-layout-property"
+      And the answer's "/diagnostics/0/line" is 11
+
+    Scenario: A clipped section's Behavior that names the section as its target opens with no warning
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+
+        Column {
+            width: 200
+            property bool open: false
+            Item {
+                id: section
+                width: parent.width
+                height: parent.open ? body.height : 0
+                clip: true
+                Behavior on height {
+                    NumberAnimation { target: section; duration: 200; easing.type: Easing.OutCubic }
+                }
+                Rectangle { id: body; width: parent.width; height: 120 }
+            }
         }
         """
       When the author runs "ljos check ."

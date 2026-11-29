@@ -426,15 +426,53 @@ fn layout_property<'a>(
 
 /// Whether the animation is a disclosure: a `Behavior` on the own size of
 /// an item that clips, such as an accordion's section opening. Moving what
-/// follows it is then the point, and the clip keeps what it holds at its own
-/// size, so only the item and the positioner around it are laid out again
+/// follows it is then the point. The clip is what keeps the content inside
+/// the section as it opens; the content is laid out once only when its own
+/// size does not follow the animated one
 /// (docs/design/motion.md#motion-layout-property).
 fn disclosure(chain: &[Frame<'_, '_>], animation: &Animation<'_>, properties: &[String]) -> bool {
     let Context::Behavior(item) = animation.context else {
         return false;
     };
+    let section = chain[item].object;
     properties.iter().all(|p| SIZE.contains(&p.as_str()))
-        && bound(chain[item].object, &["clip"]).and_then(|b| b.boolean()) == Some(true)
+        && bound(section, &["clip"]).and_then(|b| b.boolean()) == Some(true)
+        && chain[item + 1..]
+            .iter()
+            .all(|f| animates_only(f.object, section))
+}
+
+/// Whether `animation` animates `item` alone: it names no `target` or
+/// `targets`, so it animates what its `Behavior` is on, or it names `item`
+/// by its id and nothing else.
+fn animates_only(animation: &QmlObject<'_>, item: &QmlObject<'_>) -> bool {
+    let name = |e: &Expression<'_>| match e.without_parentheses() {
+        Expression::Identifier(i) => Some(i.name.to_string()),
+        _ => None,
+    };
+    let id = bound(item, &["id"])
+        .and_then(|b| b.expression())
+        .and_then(name);
+    let is_item = |e: &Expression<'_>| id.is_some() && name(e) == id;
+    if let Some(target) = bound(animation, &["target"])
+        && !target.expression().is_some_and(is_item)
+    {
+        return false;
+    }
+    if let Some(targets) = bound(animation, &["targets"]) {
+        let all_item = match targets.expression().map(Expression::without_parentheses) {
+            Some(Expression::ArrayExpression(a)) => a
+                .elements
+                .iter()
+                .all(|e| e.as_expression().is_some_and(is_item)),
+            Some(e) => is_item(e),
+            None => false,
+        };
+        if !all_item {
+            return false;
+        }
+    }
+    true
 }
 
 /// Whether the binding of `property` on `object` reads one of `names`.
