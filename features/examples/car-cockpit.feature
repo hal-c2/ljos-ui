@@ -283,13 +283,17 @@ Feature: The car cockpit example
       When 3 seconds pass
       Then the property "speed" of "car" is at least 5
 
-    # Two minutes from the start: a red light, a queue, a corner and a
-    # long avenue. The assist is hidden, so no frame is drawn meanwhile.
+    # A minute from Kiln Street: the car catches up a slower one in its
+    # lane and stops behind it in the queue at a red light, so the gap
+    # closes to the standing distance and no less. The assist is hidden,
+    # so no frame is drawn meanwhile.
     Scenario: The car keeps its distance and no two cars overlap
       When the property "visible" of "assist" is set to false
+      And the method "goTo" of "car" is called with 436
       And the user clicks the "button" "D"
-      And 120 seconds pass
+      And 60 seconds pass
       Then the property "world.closest" of "car" is at least 4.5
+      And the property "world.closest" of "car" is at most 10
       And the property "world.overlaps" of "car" is 0
 
     Scenario Outline: The map, the assist and the status bar name the same street
@@ -311,6 +315,23 @@ Feature: The car cockpit example
       When the user clicks the "button" "D"
       And 1500 milliseconds pass
       Then the property "frac" of "assist" is at least 0.2
+
+    # One camera draws it all, measured on the screen: a car is 2 m wide
+    # and its lane 3.5 m, so the end it shows is 0.57 of the lane where it
+    # meets the road; its outline stands on the road under its nearest
+    # tyre; and this car, drawn in 3D through the chase view's own camera,
+    # keeps the same share of its lane, low in the view.
+    Scenario: Every car, this one too, is drawn at the road's scale and on it
+      When the method "goTo" of "car" is called with 436
+      And the user clicks the "button" "D"
+      And 3 seconds pass
+      Then the property "fit.cars" of "assist" is at least 2
+      And the property "fit.ratioLow" of "assist" is at least 0.52
+      And the property "fit.ratioHigh" of "assist" is at most 0.62
+      And the property "fit.baseline" of "assist" is at most 1.5
+      And the property "fit.chaseRatio" of "assist" is within 0.03 of 0.57
+      And the property "fit.chaseBottom" of "assist" is at least 0.85
+      And the property "fit.chaseBottom" of "assist" is at most 1
 
   Rule: With reduced motion the road still moves, and leans less
 

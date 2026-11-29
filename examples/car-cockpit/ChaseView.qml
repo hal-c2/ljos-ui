@@ -1,6 +1,7 @@
 // This car on the road, as the cluster shows it: the same CarModel the car
-// panel has, seen from behind and above, so the tail lights face the
-// driver the way the lane does. Nothing moves here unless the car does, so
+// panel has, seen from behind and a little above, through the assist's
+// own camera (its height, its distance and its focal length), so the car
+// is drawn at the scale of the road and the traffic around it. Nothing moves here unless the car does, so
 // it draws only when the drive changes it.
 //
 // This file stays in the QtQuick3D vocabulary: Ljós runs it as it is.
@@ -20,6 +21,11 @@ View3D {
     property real sway: 0
     // Its lean through a corner, in degrees, as the springs give.
     property real bank: 0
+    // The camera: metres above the road and behind the car, and its
+    // vertical field of view. Level, so the horizon is the view's middle.
+    property real eye: 2.35
+    property real back: 11
+    property real fov: 30
 
     readonly property real m: 100
 
@@ -37,18 +43,16 @@ View3D {
             | ExtendedSceneEnvironment.GlowLevel.Three
     }
 
-    // Behind the car (its nose is +z), above it, looking down the road.
+    // Behind the car (its nose is +z), above it, looking level down the
+    // road.
     Node {
-        y: 0.5 * chase.m
+        y: chase.eye * chase.m
         eulerRotation.y: 180
-        Node {
-            eulerRotation.x: -17
-            PerspectiveCamera {
-                z: 7.8 * chase.m
-                fieldOfView: 24
-                clipNear: 10
-                clipFar: 5000
-            }
+        PerspectiveCamera {
+            z: chase.back * chase.m
+            fieldOfView: chase.fov
+            clipNear: 10
+            clipFar: 5000
         }
     }
 
