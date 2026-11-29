@@ -431,7 +431,11 @@ fn load(e: &Engine, group: ObjectId, source: &str) {
     }
     // A timeline starts showing as soon as it is made: its files are small,
     // and read here they are there for the first frame shown.
-    let bytes = platform.file_of(&url).and_then(|p| std::fs::read(p).ok());
+    let bytes = platform.open_file_of(&url).and_then(|file| {
+        let mut bytes = Vec::new();
+        std::io::Read::read_to_end(&mut file.ok()?, &mut bytes).ok()?;
+        Some(bytes)
+    });
     arrived(e, group, &url, this, bytes);
 }
 

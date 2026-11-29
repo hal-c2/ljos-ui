@@ -65,8 +65,10 @@ impl ItemGrabResult {
             return false;
         };
         let name = file_name.to_js_string().to_string();
-        // A sandboxed run's `/` is a directory of its own.
-        let Some(path) = ljos_platform::Platform::of(cx.engine).file_of(&name) else {
+        // A sandboxed run's `/` is a directory of its own. A file laid over
+        // the program's is only read, so the picture goes where the
+        // program's own would.
+        let Some(path) = ljos_platform::Platform::of(cx.engine).own_file_of(&name) else {
             return false;
         };
         let png = path

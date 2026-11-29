@@ -58,38 +58,42 @@ impl Fetch for EngineFetch {
             });
             return;
         }
-        let path = match platform.mounted_file(url) {
-            Some(path) => path,
+        // A file laid over the program's is opened as its overlay checks it.
+        let open = match platform.mounted_opener(url) {
+            Some(open) => open,
             None => match url_path(url).map(|p| platform.env().real(&p)) {
-                Some(Ok(path)) => path,
+                Some(Ok(path)) => std::sync::Arc::new(move || std::fs::File::open(&path)),
                 Some(Err(err)) => return reply(e, Err(err.to_string())),
                 None => return reply(e, Err("no such file".to_owned())),
             },
         };
+        let read = move || read_all(&open).map_err(|err| err.to_string());
         if !self.pooled {
-            return reply(e, std::fs::read(path).map_err(|err| err.to_string()));
+            return reply(e, read());
         }
         // Kept outside the task too, so a full pool can still answer.
         let reply = Rc::new(Cell::new(Some(reply)));
         let answer = reply.clone();
-        let spawned = ljos::task::spawn_for(
-            e,
-            format!("read {url}"),
-            self.owner,
-            move || std::fs::read(path).map_err(|err| err.to_string()),
-            move |e, got| {
+        let spawned =
+            ljos::task::spawn_for(e, format!("read {url}"), self.owner, read, move |e, got| {
                 if let Some(reply) = answer.take() {
                     reply(
                         e,
                         got.unwrap_or_else(|_| Err("reading the file failed".to_owned())),
                     );
                 }
-            },
-        );
+            });
         if spawned.is_err()
             && let Some(reply) = reply.take()
         {
             reply(e, Err("too much work is waiting".to_owned()));
         }
     }
+}
+
+/// Everything `open`'s file holds.
+pub(crate) fn read_all(open: &Opener) -> std::io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    std::io::Read::read_to_end(&mut open()?, &mut bytes)?;
+    Ok(bytes)
 }

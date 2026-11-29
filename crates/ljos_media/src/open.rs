@@ -165,7 +165,19 @@ pub(crate) fn start(
         }
         return;
     }
-    let real = platform.file_of(&url);
+    // A file laid over the program's is read from the file its opener
+    // checked, never reopened by its path.
+    if let Some(laid) = platform.laid_over(&url) {
+        let bare = url.split(['?', '#']).next().unwrap_or_default();
+        let name = bare.rsplit('/').next().unwrap_or_default().to_owned();
+        let open = laid.opener();
+        spawn(e, me, generation, done, move || match open() {
+            Ok(file) => from_file(&name, file, samples.and_then(|s| s.wait())),
+            Err(_) => Err(OpenError::Resource),
+        });
+        return;
+    }
+    let real = platform.own_file_of(&url);
     spawn(e, me, generation, done, move || match real {
         Some(path) => from_path(&path, samples.and_then(|s| s.wait())),
         None => Err(OpenError::Resource),
@@ -286,6 +298,11 @@ fn from_path(path: &std::path::Path, _: Option<Format>) -> Result<Opened, OpenEr
 }
 
 #[cfg(not(feature = "decode"))]
+fn from_file(_: &str, _: std::fs::File, _: Option<Format>) -> Result<Opened, OpenError> {
+    Err(no_decoder())
+}
+
+#[cfg(not(feature = "decode"))]
 fn no_decoder() -> OpenError {
     OpenError::Format("This build of Ljós has no media decoder".to_owned())
 }
@@ -313,6 +330,66 @@ pub(crate) fn from_path(
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     from_reader(&name, Arc::new(reader), samples)
+}
+
+/// A file already open, read where it is asked: the one its opener
+/// checked, kept for as long as it is read.
+#[cfg(all(feature = "decode", any(unix, windows)))]
+struct OpenFile {
+    file: std::fs::File,
+    len: u64,
+}
+
+#[cfg(all(feature = "decode", any(unix, windows)))]
+impl filmcraft_media::reader::ByteReader for OpenFile {
+    fn len(&self) -> u64 {
+        self.len
+    }
+
+    // Positional reads: threads decoding different parts share no cursor.
+    fn read_at(&self, offset: u64, buf: &mut [u8]) -> std::io::Result<()> {
+        if offset.saturating_add(buf.len() as u64) > self.len {
+            return Err(std::io::ErrorKind::UnexpectedEof.into());
+        }
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::FileExt::read_exact_at(&self.file, buf, offset)
+        }
+        #[cfg(windows)]
+        {
+            let (mut done, mut at) = (0usize, offset);
+            while let Some(rest) = buf.get_mut(done..).filter(|r| !r.is_empty()) {
+                match std::os::windows::fs::FileExt::seek_read(&self.file, rest, at) {
+                    Ok(0) => return Err(std::io::ErrorKind::UnexpectedEof.into()),
+                    Ok(n) => {
+                        done = done.saturating_add(n);
+                        at = at.saturating_add(n as u64);
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                    Err(e) => return Err(e),
+                }
+            }
+            Ok(())
+        }
+    }
+}
+
+#[cfg(feature = "decode")]
+fn from_file(
+    name: &str,
+    file: std::fs::File,
+    samples: Option<Format>,
+) -> Result<Opened, OpenError> {
+    let len = file.metadata().map_err(|_| OpenError::Resource)?.len();
+    #[cfg(any(unix, windows))]
+    let reader: filmcraft_media::SharedReader = Arc::new(OpenFile { file, len });
+    #[cfg(not(any(unix, windows)))]
+    let reader: filmcraft_media::SharedReader = {
+        let mut bytes = Vec::with_capacity(usize::try_from(len).unwrap_or(0));
+        std::io::Read::read_to_end(&mut { file }, &mut bytes).map_err(|_| OpenError::Resource)?;
+        Arc::new(filmcraft_media::reader::MemReader(bytes.into()))
+    };
+    from_reader(name, reader, samples)
 }
 
 #[cfg(feature = "decode")]

@@ -172,7 +172,7 @@ pub mod prelude {
         BadgeService, ClipboardError, ClipboardImage, ClipboardMode, ClipboardService,
         DialogAnswer, DialogKind, DialogReply, DialogRequest, DialogService, DragActions, DragData,
         DropAction, DropActions, ExternalDrag, FakeSensors, FetchError, Fetcher, Location,
-        Measurement, Method, NameFilter, NoSensors, OpenUrlService, PathEnv, Permission,
+        Measurement, Method, NameFilter, NoSensors, OpenUrlService, Opener, PathEnv, Permission,
         PermissionAnswer, PermissionService, PermissionStatus, Platform, Post, RecordedBadge,
         RecordedUrls, Request, Response, SensorKind, SensorRequest, SensorService, SensorSink,
         StandardPaths, encoded_url, external_drag, file_url, is_remote, url_path,

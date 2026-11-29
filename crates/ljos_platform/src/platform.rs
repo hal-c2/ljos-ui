@@ -1102,7 +1102,8 @@ impl Platform {
     /// The file [`Platform::register_resource_file`] or
     /// [`Platform::mount_resources`] gives `url`. These are the program's own
     /// files, so no sandbox applies; a URL that climbs out of its directory
-    /// names nothing.
+    /// names nothing. A path to show or to watch, read through
+    /// [`Platform::mounted_opener`].
     pub fn mounted_file(&self, url: &str) -> Option<PathBuf> {
         match self.laid_over(url) {
             Some(laid) => laid.file(),
@@ -1121,6 +1122,8 @@ impl Platform {
 
     /// The local file `url` names: a program's own file, a `file:` URL or a
     /// plain path, as this run's sandbox sees it. `None` for any other URL.
+    /// A path to show or to watch: a laid file's may be swapped for a link
+    /// after it was looked up, so it is read through [`Platform::opener_of`].
     pub fn file_of(&self, url: &str) -> Option<PathBuf> {
         match self.laid_over(url) {
             Some(laid) => laid.file(),
@@ -1128,30 +1131,37 @@ impl Platform {
         }
     }
 
-    fn own_file_of(&self, url: &str) -> Option<PathBuf> {
+    /// As [`Platform::file_of`], beneath the files laid over the program's:
+    /// where a file is written, which a laid file never is.
+    pub fn own_file_of(&self, url: &str) -> Option<PathBuf> {
         self.own_mounted_file(url)
             .or_else(|| ljos_engine::url_path(url).and_then(|p| self.env().real(&p).ok()))
     }
 
-    /// [`Platform::file_of`]'s file, open for reading; None where `url`
-    /// names no local file. One laid over the program's is opened through
-    /// its [`LaidFile::open`], which checks where it is once it is open.
-    /// Anything but a regular file is an error, and is not waited for.
-    pub fn open_file_of(&self, url: &str) -> Option<std::io::Result<std::fs::File>> {
+    /// How [`Platform::file_of`]'s file is opened, on any thread; None where
+    /// `url` names no local file. One laid over the program's is opened
+    /// through its [`LaidFile::open`], which checks where it is once it is
+    /// open, and one refused fails to open. What reads a file reads it
+    /// through this, never by [`Platform::file_of`]'s path.
+    pub fn opener_of(&self, url: &str) -> Option<Opener> {
         match self.laid_over(url) {
-            Some(Laid::File(file)) => Some(file.open()),
-            Some(Laid::Refused) => None,
-            None => self.own_file_of(url).map(|path| {
-                // Asked before it is opened: a pipe opened waits for a writer.
-                if !std::fs::metadata(&path)?.is_file() {
-                    return Err(std::io::Error::new(
-                        std::io::ErrorKind::InvalidInput,
-                        "not a file",
-                    ));
-                }
-                std::fs::File::open(path)
-            }),
+            Some(laid) => Some(laid.opener()),
+            None => self.own_file_of(url).map(opener_at),
         }
+    }
+
+    /// As [`Platform::opener_of`], for [`Platform::mounted_file`]'s file.
+    pub fn mounted_opener(&self, url: &str) -> Option<Opener> {
+        match self.laid_over(url) {
+            Some(laid) => Some(laid.opener()),
+            None => self.own_mounted_file(url).map(opener_at),
+        }
+    }
+
+    /// [`Platform::opener_of`]'s file, open for reading. Anything but a
+    /// regular file is an error, and is not waited for.
+    pub fn open_file_of(&self, url: &str) -> Option<std::io::Result<std::fs::File>> {
+        self.opener_of(url).map(|open| open())
     }
 
     /// Fetches `url` on a thread of its own; `done` runs on the Engine
@@ -1396,6 +1406,35 @@ impl Laid {
     pub fn is_refused(&self) -> bool {
         matches!(self, Self::Refused)
     }
+
+    /// How it is opened: through the file's checked opener, or, refused,
+    /// not at all.
+    #[must_use]
+    pub fn opener(self) -> Opener {
+        match self {
+            Self::File(file) => file.open,
+            Self::Refused => Arc::new(|| {
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "refused",
+                ))
+            }),
+        }
+    }
+}
+
+/// Opens the program's own file at `path`, refusing anything but a
+/// regular file before it is opened: a pipe opened waits for a writer.
+fn opener_at(path: PathBuf) -> Opener {
+    Arc::new(move || {
+        if !std::fs::metadata(&path)?.is_file() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "not a file",
+            ));
+        }
+        std::fs::File::open(&path)
+    })
 }
 
 /// A file laid over a program's own: where it is, and how it is opened.

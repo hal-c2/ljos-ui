@@ -470,8 +470,12 @@ fn read(e: &Engine, url: &str) -> Option<Vec<u8>> {
     if let Some(bytes) = platform.resource(url) {
         return Some(bytes.to_vec());
     }
-    // A sandboxed run keeps every file under its root.
-    std::fs::read(platform.file_of(url)?).ok()
+    // A sandboxed run keeps every file under its root, and a file laid
+    // over the program's is opened as its overlay checks it.
+    let mut file = platform.open_file_of(url)?.ok()?;
+    let mut bytes = Vec::new();
+    std::io::Read::read_to_end(&mut file, &mut bytes).ok()?;
+    Some(bytes)
 }
 
 fn open(e: &Engine, me: ObjectId) {
