@@ -30,11 +30,16 @@ Feature: Reduced motion and an application's own numbers
         property real far: 0
         property real near: far * 2
         property real level: 0
+        property real copied: 0
+        property alias spot: dot.x
+        onCopiedChanged: copier.x = copied * 100
         property string log: ""
         Text { objectName: "label"; text: Math.round(root.progress * 100) + "%" }
         Rectangle { objectName: "slider"; width: 20; height: 20; x: root.place * 100 }
         Rectangle { objectName: "mixed"; width: 20; height: 20; x: root.both * 100; opacity: 1 - root.both }
         Rectangle { objectName: "chained"; width: 20; height: 20; y: root.near * 50 }
+        Rectangle { id: copier; objectName: "copier"; width: 20; height: 20 }
+        Rectangle { id: dot; objectName: "dot"; width: 20; height: 20 }
         Behavior on level { NumberAnimation { duration: 1000 } }
         NumberAnimation {
           objectName: "fill"; target: root; property: "progress"; from: 0; to: 1; duration: 1000
@@ -43,6 +48,8 @@ Feature: Reduced motion and an application's own numbers
         NumberAnimation { objectName: "slide"; target: root; property: "place"; from: 0; to: 1; duration: 1000 }
         NumberAnimation { objectName: "blend"; target: root; property: "both"; from: 0; to: 1; duration: 1000 }
         NumberAnimation { objectName: "relay"; target: root; property: "far"; from: 0; to: 1; duration: 1000 }
+        NumberAnimation { objectName: "copy"; target: root; property: "copied"; from: 0; to: 1; duration: 1000 }
+        NumberAnimation { objectName: "aim"; target: root; property: "spot"; from: 0; to: 100; duration: 1000 }
       }
       """
 
@@ -85,3 +92,20 @@ Feature: Reduced motion and an application's own numbers
     Then the property "far" of "root" is 1
     And the property "y" of "chained" is 100
     And the property "running" of "relay" is false
+
+  # Only bindings are followed: what a handler does with the number is the
+  # handler's own, so the number itself keeps its change.
+  Scenario: A number only a handler reads keeps its change
+    When the method "start" of "copy" is called
+    And 75 milliseconds pass
+    Then the property "copied" of "root" is within 0.15 of 0.5
+    And the property "running" of "copy" is true
+    When 100 milliseconds pass
+    Then the property "copied" of "root" is 1
+    And the property "running" of "copy" is false
+
+  Scenario: An alias of a place is judged as the place
+    When the method "start" of "aim" is called
+    And 16 milliseconds pass
+    Then the property "x" of "dot" is 100
+    And the property "running" of "aim" is false
