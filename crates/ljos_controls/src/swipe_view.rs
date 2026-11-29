@@ -184,20 +184,36 @@ fn layout(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
                 // size (ARCHITECTURE.md §8.3: freezing stops work, not
                 // meaning). It thaws to take the new size in; freezing it
                 // again waits for this flush, so its effects run first.
-                let refreeze = e.is_frozen(item) && !e.is_frozen(me);
-                if refreeze {
-                    e.set_frozen(item, false)?;
-                }
-                for (layer, prop, v) in resized {
-                    e.write_internal(item, prop, Value::Real(v), WriteKind::Override(layer))?;
-                }
-                if refreeze {
-                    e.set_frozen(item, true)?;
+                let write = || {
+                    resized.into_iter().try_for_each(|(layer, prop, v)| {
+                        e.write_internal(item, prop, Value::Real(v), WriteKind::Override(layer))
+                    })
+                };
+                if e.is_frozen(item) && !e.is_frozen(me) {
+                    thawed(e, item, write)?;
+                } else {
+                    write()?;
                 }
             }
             Ok(())
         })
     })
+}
+
+/// Runs `f` with the frozen `item` thawed, and freezes it again whatever
+/// `f` gave: a write that fails part way must not leave a page put aside
+/// running its effects (CLAUDE.md rule 6). The first error is returned.
+fn thawed<T>(
+    e: &Engine,
+    item: ObjectId,
+    f: impl FnOnce() -> Result<T, EngineError>,
+) -> Result<T, EngineError> {
+    e.set_frozen(item, false)?;
+    let out = f();
+    let again = e.set_frozen(item, true);
+    let out = out?;
+    again?;
+    Ok(out)
 }
 
 /// Every page is the size of the view, even one the author gave a size
@@ -474,4 +490,34 @@ fn go_to(e: &Engine, view: ObjectId, index: i32) {
         &[Value::Int(index), Value::Int(0)],
     );
     check(e, "SwipeView", r.map(|_| ()));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A write that fails while a page is thawed leaves it frozen again.
+    #[test]
+    fn a_failed_write_leaves_the_page_frozen() {
+        let e = Engine::new();
+        ljos_quick::register(&e);
+        let page = e.create_native(Item::default(), None).unwrap();
+        e.set_frozen(page, true).unwrap();
+        let r: Result<(), EngineError> = thawed(&e, page, || {
+            assert!(!e.is_frozen(page));
+            Err(EngineError::dead(page))
+        });
+        assert!(r.is_err());
+        assert!(e.is_frozen(page));
+    }
+
+    #[test]
+    fn a_write_that_succeeds_leaves_the_page_frozen() {
+        let e = Engine::new();
+        ljos_quick::register(&e);
+        let page = e.create_native(Item::default(), None).unwrap();
+        e.set_frozen(page, true).unwrap();
+        assert_eq!(thawed(&e, page, || Ok(7)).unwrap(), 7);
+        assert!(e.is_frozen(page));
+    }
 }
