@@ -857,32 +857,55 @@ export function signalAt(world: World, s: number): Signal {
     return "none"
 }
 
-// ----- What the assist sees, in perspective -----------------------------------
+// ----- What the assist sees, in 3D ------------------------------------------
 //
-// Drawn in two halves. Once a step, `layout` lays out everything near the
-// car on the plane, in metres: the road's lines, the junctions, what stands
-// by the road. Each frame, `scene` only looks at that from where the car
-// is at that moment and projects it, so a frame costs a few hundred
-// points, not the whole road worked out again.
+// The assist is a 3D scene (ChaseView.qml): a camera that chases this
+// car, and the road, what stands by it and the traffic, placed in the
+// scene from this world. The camera alone decides where each is drawn
+// and how large. Once a step, `layout` lays out the lines near the car;
+// each frame `frame` places the camera, this car and the others where
+// they are at that moment, which is a few numbers, not the road again.
+// The scene's x and z are the plane's x and y, its y the height, all in
+// metres.
 
-const near = 2.5
 const far = 250
-// One camera for everything the assist shows, the chase car's 3D view
-// too: a chase camera's, well behind the car and a little above it, on a
-// long lens. From that far back the road from this car to the cars it
-// follows takes most of the picture (how far down the screen a point of
-// the road is goes with the camera's distance from this car over its
-// distance from that point), and the long lens keeps this car on its
-// lane at the bottom, as large as a car beside it would be.
-export const cameraBack = 20
-export const cameraHeight = 2.5
-// The focal length, as a share of the view's width.
-export const focalShare = 1.35
-// Where the horizon is, as a share of the view's height: high, so the
-// road gets most of it.
-export const horizonShare = 0.16
+// The chase camera: on the road `cameraBack` behind this car, in a
+// straight line, `cameraHeight` above it, looking at it.
+export const cameraBack = 12
+export const cameraHeight = 3.4
+// It is pitched down so that the horizon is `horizonShare` of the view's
+// height from its top and this car's rear meets the road `rearShare` of
+// the way down: the road ahead fills most of the view, and this car sits
+// low in it.
+export const horizonShare = 0.2
+export const rearShare = 0.88
 // A car is 2 m wide: a little over half its lane, as on a real road.
-export const carHalfWidth = 1
+const carHalfWidth = 1
+
+// The lens those two make: its vertical field of view and how far the
+// camera looks down, degrees. The rear of this car is `dip` below the
+// level; the horizon is above the view's middle by `tan(pitch)`, the rear
+// below it by `tan(dip - pitch)`, both in units of half the view's height
+// over `tan(fov / 2)`.
+function lens(): { fov: number; pitch: number } {
+    const dip = Math.atan(cameraHeight / (cameraBack - carLength / 2))
+    const above = 1 - 2 * horizonShare
+    const below = 2 * rearShare - 1
+    let lo = 0
+    let hi = 2
+    for (let i = 0; i < 40; i += 1) {
+        const t = (lo + hi) / 2
+        if (Math.atan(above * t) + Math.atan(below * t) < dip) {
+            lo = t
+        } else {
+            hi = t
+        }
+    }
+    return { fov: (2 * Math.atan(lo) * 180) / Math.PI, pitch: (Math.atan(above * lo) * 180) / Math.PI }
+}
+const theLens = lens()
+export const fieldOfView = theLens.fov
+export const pitch = theLens.pitch
 
 // How far a car may move across the road in a second going `v` m/s: a
 // lane change takes about three seconds at speed and longer slowly, so a
@@ -901,8 +924,9 @@ export const slots = 10
 // Lines on the plane, flat: x, y and height for each point, and a point
 // whose x is NaN between one line and the next.
 type Lines = number[]
-// Round things and boxes that face the camera: x, y, height, half width
-// and half height, in metres, five numbers each.
+// Round things and boxes standing across the road: x, y, height, half
+// width, half height, in metres, and the road's heading there, six
+// numbers each.
 type Marks = number[]
 
 // A car crossing the route at a junction, where it was a step ago and
@@ -962,7 +986,7 @@ function cut(out: Lines): void {
 
 function mark(out: Marks, s: number, lateral: number, h: number, w: number, tall: number): void {
     const p = beside(s, lateral)
-    out.push(p.x, p.y, h, w, tall)
+    out.push(p.x, p.y, h, w, tall, pose(s).heading)
 }
 
 // Whether the edge on `side` (+1 right, -1 left) is open at `s`: a street
@@ -1097,9 +1121,11 @@ export function layout(world: World, s: number): Layout {
             put(side, j.stop, halfWidth + 1, 0)
             put(side, j.stop, halfWidth + 1, 3.6)
             cut(side)
-            mark(housings, j.stop, halfWidth + 1, 4.15, 0.32, 0.55)
+            // Drawn twice a real head's size, so the lit lamp reads from
+            // the junction before.
+            mark(housings, j.stop, halfWidth + 1, 4.5, 0.5, 0.95)
             const slot = lamp === "red" ? 0 : lamp === "amber" ? 1 : 2
-            mark(lamps[lamp], j.stop, halfWidth + 1, 4.52 - slot * 0.36, 0.13, 0.13)
+            mark(lamps[lamp], j.stop, halfWidth + 1, 5.1 - slot * 0.6, 0.26, 0.26)
             if (!j.corner) {
                 // While the route's way waits at red, a car crosses.
                 const mid = pose(j.s)
@@ -1238,338 +1264,206 @@ export function layout(world: World, s: number): Layout {
     }
 }
 
-// One car as the assist draws it: its outline, the face toward the
-// camera and its lamps, in the view's pixels.
-export interface Shot {
+// ----- The scene's meshes, once a step ---------------------------------------
+//
+// What `layout` laid out, as the scene's meshes: line segments (two
+// points of x, height and plane y each) and, for the lamps, triangles.
+
+// Line segments in the scene.
+type Segments = number[]
+
+export interface Meshes {
+    // The road, and what stands by it, near the car and far off.
+    readonly road: Segments
+    readonly roadFar: Segments
+    readonly side: Segments
+    readonly sideFar: Segments
+    readonly held: Segments
+    readonly water: Segments
+    // Tree crowns and sign faces, as rings; light housings, as boxes.
+    readonly crowns: Segments
+    readonly faces: Segments
+    readonly housings: Segments
+    // The lamps that are lit, as discs of triangles.
+    readonly red: number[]
+    readonly amber: number[]
+    readonly green: number[]
+}
+
+// The scene position of a point of the plane `h` above it.
+function vertex(out: number[], x: number, y: number, h: number): void {
+    out.push(x, h, y)
+}
+
+// Lines on the plane as segments: those whose middle is within `split`
+// of (`cx`, `cy`) go to `nearOut`, the rest to `farOut`.
+function segments(pts: Lines, nearOut: Segments, farOut: Segments, cx: number, cy: number, splitAt: number): void {
+    for (let i = 3; i + 2 < pts.length; i += 3) {
+        const ax = pts[i - 3] ?? Number.NaN
+        const bx = pts[i] ?? Number.NaN
+        if (Number.isNaN(ax) || Number.isNaN(bx)) {
+            continue
+        }
+        const ay = pts[i - 2] ?? 0
+        const by = pts[i + 1] ?? 0
+        const out = Math.hypot((ax + bx) / 2 - cx, (ay + by) / 2 - cy) < splitAt ? nearOut : farOut
+        vertex(out, ax, ay, pts[i - 1] ?? 0)
+        vertex(out, bx, by, pts[i + 2] ?? 0)
+    }
+}
+
+const sides = 12
+
+// A point of a mark's outline: `u` across the road, `v` up from its middle.
+function onMark(ms: Marks, i: number, u: number, v: number): { x: number; y: number; h: number } {
+    const heading = ms[i + 5] ?? 0
+    return {
+        x: (ms[i] ?? 0) - Math.sin(heading) * u,
+        y: (ms[i + 1] ?? 0) + Math.cos(heading) * u,
+        h: (ms[i + 2] ?? 0) + v,
+    }
+}
+
+// Marks as rings (round) or boxes, standing across the road.
+function outlines(ms: Marks, out: Segments, round: boolean): void {
+    for (let i = 0; i + 5 < ms.length; i += 6) {
+        const w = ms[i + 3] ?? 0
+        const t = ms[i + 4] ?? 0
+        const n = round ? sides : 4
+        for (let k = 0; k < n; k += 1) {
+            const a0 = round ? (2 * Math.PI * k) / n : (Math.PI / 2) * k + Math.PI / 4
+            const a1 = round ? (2 * Math.PI * (k + 1)) / n : (Math.PI / 2) * (k + 1) + Math.PI / 4
+            const k0 = round ? 1 : Math.SQRT2
+            const p = onMark(ms, i, Math.cos(a0) * w * k0, Math.sin(a0) * t * k0)
+            const q = onMark(ms, i, Math.cos(a1) * w * k0, Math.sin(a1) * t * k0)
+            vertex(out, p.x, p.y, p.h)
+            vertex(out, q.x, q.y, q.h)
+        }
+    }
+}
+
+// Marks as filled discs, facing back down the road.
+function discs(ms: Marks, out: number[]): void {
+    for (let i = 0; i + 5 < ms.length; i += 6) {
+        const w = ms[i + 3] ?? 0
+        const t = ms[i + 4] ?? 0
+        const c = onMark(ms, i, 0, 0)
+        for (let k = 0; k < sides; k += 1) {
+            const a0 = (2 * Math.PI * k) / sides
+            const a1 = (2 * Math.PI * (k + 1)) / sides
+            const p = onMark(ms, i, Math.cos(a0) * w, Math.sin(a0) * t)
+            const q = onMark(ms, i, Math.cos(a1) * w, Math.sin(a1) * t)
+            vertex(out, c.x, c.y, c.h)
+            vertex(out, q.x, q.y, q.h)
+            vertex(out, p.x, p.y, p.h)
+        }
+    }
+}
+
+// The meshes of what `layout` laid out about the car at `s`. `calm` is
+// reduced motion: what passes close by is drawn faint, so less sweeps
+// across the view.
+export function meshes(laid: Layout, s: number, calm: boolean): Meshes {
+    const at = pose(s)
+    const road: Segments = []
+    const roadFar: Segments = []
+    const side: Segments = []
+    const sideFar: Segments = []
+    const held: Segments = []
+    const water: Segments = []
+    const none: Segments = []
+    segments(laid.road, road, roadFar, at.x, at.y, split)
+    if (calm) {
+        segments(laid.side, none, sideFar, at.x, at.y, 0)
+    } else {
+        segments(laid.side, side, sideFar, at.x, at.y, split)
+    }
+    segments(laid.held, held, held, at.x, at.y, far)
+    segments(laid.water, water, water, at.x, at.y, far)
+    const crowns: Segments = []
+    const faces: Segments = []
+    const housings: Segments = []
+    outlines(laid.crowns, crowns, true)
+    outlines(laid.faces, faces, true)
+    outlines(laid.housings, housings, false)
+    const red: number[] = []
+    const amber: number[] = []
+    const green: number[] = []
+    discs(laid.red, red)
+    discs(laid.amber, amber)
+    discs(laid.green, green)
+    return { road, roadFar, side, sideFar, held, water, crowns, faces, housings, red, amber, green }
+}
+
+// ----- Where everything is, each frame ---------------------------------------
+
+// A turn about the scene's up axis, in degrees, that points a model's +z
+// (a car's nose) along `heading` on the plane. The camera looks down its
+// own -z, so it is turned 180° more.
+function turnOf(heading: number): number {
+    return 90 - (heading * 180) / Math.PI
+}
+
+// One car in the scene: where it stands on the plane and which way it
+// points, and what the assist has made of it.
+export interface Placed {
     readonly shown: boolean
+    readonly x: number
+    readonly y: number
+    readonly heading: number
+    // `heading` as the model's turn, degrees.
+    readonly turn: number
     readonly opacity: number
-    readonly body: string
-    readonly face: string
-    readonly lamps: string
-    // Tail lights (red) or headlights.
-    readonly tail: boolean
-    // The box around it, for the assist's brackets and its label.
-    readonly left: number
-    readonly top: number
-    readonly right: number
-    readonly bottom: number
-    // Metres ahead of the camera, for drawing the far ones first.
-    readonly depth: number
-    // Metres to its nearest tyre, and the width and row on the screen of
-    // the end it shows the camera, where that end meets the road.
-    readonly nearest: number
-    readonly faceWidth: number
-    readonly faceBottom: number
-    // Where the middle of that end meets the road, across the screen.
-    readonly faceX: number
-    // Where that point of the road is, from the car's place on the route
-    // and not from its drawing: metres right of the camera and ahead of it.
-    readonly roadX: number
-    readonly roadZ: number
-    // How square its end is to the camera: the cosine of the car's
-    // heading against the camera's. A turned car's end shows narrower.
-    readonly roadSquare: number
-    // It drives along the route (not across it at a junction).
+    // Along the route, and where on it; or crossing it at a junction.
     readonly along: boolean
+    readonly s: number
+    readonly lateral: number
     readonly lead: boolean
     readonly seen: boolean
     readonly gap: number
 }
 
-export interface Scene {
-    readonly edges: string
-    readonly far: string
-    readonly held: string
-    readonly side: string
-    readonly sideFar: string
-    readonly water: string
-    readonly faces: string
-    readonly housings: string
-    readonly red: string
-    readonly amber: string
-    readonly green: string
-    readonly brackets: string
-    readonly cars: readonly Shot[]
-    // The sign the assist has read and is passing, or 0.
-    readonly signLimit: number
-    // Degrees the view leans through a corner, and the car's own turn
-    // (yaw) and lean for the chase view, in degrees.
+export interface Frame {
+    // The camera: where it stands on the plane, its turn, and its lean
+    // through a corner, degrees.
+    readonly eyeX: number
+    readonly eyeY: number
+    readonly eyeHeading: number
+    readonly eyeTurn: number
     readonly bank: number
-    readonly yaw: number
+    // This car: where it is on the route and on the plane, its turn and
+    // its lean on its springs, degrees.
+    readonly s: number
+    readonly lateral: number
+    readonly carX: number
+    readonly carY: number
+    readonly carHeading: number
+    readonly carTurn: number
     readonly roll: number
-    // The road's own way under this car, as the camera sees it, degrees:
-    // what the car's yaw is to keep to.
-    readonly roadYaw: number
+    readonly cars: readonly Placed[]
+    // The sign the assist has read and is passing, where it stands.
+    readonly signLimit: number
+    readonly signX: number
+    readonly signY: number
+    readonly signTurn: number
+    // The gap to the car it follows, metres, or -1.
+    readonly gap: number
     // How far the road's middle 60 m ahead is right (+) or left (-) of
     // where it is beside the car, metres: the bend the driver sees coming.
     readonly bend: number
-    readonly light: string
 }
 
-interface Eye {
-    readonly x: number
-    readonly y: number
-    readonly cos: number
-    readonly sin: number
-    readonly focal: number
-    readonly cx: number
-    readonly horizon: number
-    // The view's lean, as a turn of the picture about its middle.
-    readonly lc: number
-    readonly ls: number
-    readonly cy: number
-}
-
-function r1(v: number): number {
-    return Math.round(v * 10) / 10
-}
-
-// The projected point, leaned with the view, written as "x y".
-function xy(e: Eye, x: number, z: number, h: number): string {
-    const px = (e.focal * x) / z
-    const py = e.horizon - e.cy + (e.focal * (cameraHeight - h)) / z
-    return `${r1(e.cx + px * e.lc - py * e.ls)} ${r1(e.cy + px * e.ls + py * e.lc)}`
-}
-
-// Projects lines on the plane, cut where they pass behind the camera or
-// beyond `reachZ`; parts nearer than `splitZ` go to `nearOut`, the rest
-// to `farOut`.
-function project(e: Eye, pts: Lines, nearOut: string[], farOut: string[], splitZ: number, reachZ: number): void {
-    // Which output the line is drawing into: 0 none, 1 near, 2 far.
-    let pen = 0
-    let px = 0
-    let pz = 0
-    let ph = 0
-    let have = false
-    for (let i = 0; i + 2 < pts.length; i += 3) {
-        const wx = pts[i] ?? Number.NaN
-        if (Number.isNaN(wx)) {
-            have = false
-            pen = 0
-            continue
-        }
-        const dx = wx - e.x
-        const dy = (pts[i + 1] ?? 0) - e.y
-        const z = dx * e.cos + dy * e.sin
-        const x = -dx * e.sin + dy * e.cos
-        const h = pts[i + 2] ?? 0
-        if (have) {
-            let ax = px
-            let az = pz
-            let ah = ph
-            let bx = x
-            let bz = z
-            let bh = h
-            const lo = near
-            if ((az < lo && bz < lo) || (az > reachZ && bz > reachZ)) {
-                pen = 0
-            } else {
-                let clipped = false
-                if (az < lo || az > reachZ) {
-                    const edge = az < lo ? lo : reachZ
-                    const t = (edge - az) / (bz - az)
-                    ax += (bx - ax) * t
-                    ah += (bh - ah) * t
-                    az = edge
-                    clipped = true
-                }
-                let cutEnd = false
-                if (bz < lo || bz > reachZ) {
-                    const edge = bz < lo ? lo : reachZ
-                    const t = (edge - pz) / (bz - pz)
-                    bx = px + (bx - px) * t
-                    bh = ph + (bh - ph) * t
-                    bz = edge
-                    cutEnd = true
-                }
-                const which = (az + bz) / 2 > splitZ ? 2 : 1
-                const out = which === 2 ? farOut : nearOut
-                if (pen !== which || clipped) {
-                    out.push(`M ${xy(e, ax, az, ah)}`)
-                }
-                out.push(`L ${xy(e, bx, bz, bh)}`)
-                pen = cutEnd ? 0 : which
-            }
-        }
-        px = x
-        pz = z
-        ph = h
-        have = true
-    }
-}
-
-// Round marks as ellipses and others as boxes, facing the camera.
-function marks(e: Eye, ms: Marks, nearOut: string[], farOut: string[], splitZ: number, round: boolean): void {
-    for (let i = 0; i + 4 < ms.length; i += 5) {
-        const dx = (ms[i] ?? 0) - e.x
-        const dy = (ms[i + 1] ?? 0) - e.y
-        const z = dx * e.cos + dy * e.sin
-        if (z < near + 1 || z > far) {
-            continue
-        }
-        const x = -dx * e.sin + dy * e.cos
-        const h = ms[i + 2] ?? 0
-        const k = e.focal / z
-        const w = r1(Math.max(0.6, (ms[i + 3] ?? 0) * k))
-        const t = r1(Math.max(0.6, (ms[i + 4] ?? 0) * k))
-        const c = xy(e, x, z, h).split(" ")
-        const cx = Number(c[0] ?? 0)
-        const cy = Number(c[1] ?? 0)
-        const out = z > splitZ ? farOut : nearOut
-        if (round) {
-            out.push(
-                `M ${r1(cx - w)} ${cy} A ${w} ${t} 0 1 0 ${r1(cx + w)} ${cy} A ${w} ${t} 0 1 0 ${r1(cx - w)} ${cy} Z`,
-            )
-        } else {
-            out.push(
-                `M ${r1(cx - w)} ${r1(cy - t)} L ${r1(cx + w)} ${r1(cy - t)} L ${r1(cx + w)} ${r1(cy + t)} L ${r1(cx - w)} ${r1(cy + t)} Z`,
-            )
-        }
-    }
-}
-
-function blank(): Shot {
+function hidden(): Placed {
     return {
         shown: false,
+        x: 0,
+        y: 0,
+        heading: 0,
+        turn: 0,
         opacity: 0,
-        body: "",
-        face: "",
-        lamps: "",
-        tail: true,
-        left: 0,
-        top: 0,
-        right: 0,
-        bottom: 0,
-        depth: 0,
-        nearest: 0,
-        faceWidth: 0,
-        faceBottom: 0,
-        faceX: 0,
-        roadX: 0,
-        roadZ: 0,
-        roadSquare: 1,
         along: false,
-        lead: false,
-        seen: false,
-        gap: 0,
-    }
-}
-
-interface Flat {
-    readonly x: number
-    readonly y: number
-}
-
-// The outline around points on the screen (Andrew's monotone chain).
-function hull(points: readonly Flat[]): Flat[] {
-    const ps = [...points].sort((a, b) => a.x - b.x || a.y - b.y)
-    const cross = (o: Flat, a: Flat, b: Flat): number => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x)
-    const half = (list: readonly Flat[]): Flat[] => {
-        const out: Flat[] = []
-        for (const p of list) {
-            while (out.length >= 2 && cross(out[out.length - 2] ?? p, out[out.length - 1] ?? p, p) <= 0) {
-                out.pop()
-            }
-            out.push(p)
-        }
-        return out
-    }
-    const lower = half(ps)
-    const upper = half([...ps].reverse())
-    return [...lower.slice(0, -1), ...upper.slice(0, -1)]
-}
-
-// A car's box on the plane at (x, y) facing `heading`, as the camera
-// sees it, or not shown when part of it is behind the camera.
-function shoot(e: Eye, x: number, y: number, heading: number): Shot {
-    const c = Math.cos(heading)
-    const s = Math.sin(heading)
-    const at = (along: number, across: number, h: number): { x: number; z: number; h: number } => {
-        const dx = x + c * along - s * across - e.x
-        const dy = y + s * along + c * across - e.y
-        return { z: dx * e.cos + dy * e.sin, x: -dx * e.sin + dy * e.cos, h }
-    }
-    const w = carHalfWidth
-    const r = w * 0.8
-    // Its tyres on the road, the body above them, the cabin on top.
-    const pts = [
-        at(-2.25, -w, 0),
-        at(-2.25, w, 0),
-        at(2.25, -w, 0),
-        at(2.25, w, 0),
-        at(-2.25, -w, 0.85),
-        at(-2.25, w, 0.85),
-        at(2.25, -w, 0.85),
-        at(2.25, w, 0.85),
-        at(-1.4, -r, 1.4),
-        at(-1.4, r, 1.4),
-        at(0.9, -r, 1.4),
-        at(0.9, r, 1.4),
-    ]
-    if (pts.some((p) => p.z < near + 0.5)) {
-        return blank()
-    }
-    const screen = (p: { x: number; z: number; h: number }): Flat => {
-        const v = xy(e, p.x, p.z, p.h).split(" ")
-        return { x: Number(v[0] ?? 0), y: Number(v[1] ?? 0) }
-    }
-    const flat = pts.map(screen)
-    const pf = (along: number, across: number, h: number): string => {
-        const p = at(along, across, h)
-        return xy(e, p.x, p.z, p.h)
-    }
-    // The end of the car that faces the camera.
-    const backFirst = at(-2.25, 0, 0).z < at(2.25, 0, 0).z
-    const end = backFirst ? -2.25 : 2.25
-    const roof = backFirst ? -1.4 : 0.9
-    // The end toward the camera: its bumper, the glass above it, and the
-    // tyres under it.
-    const face =
-        `M ${pf(end, -w, 0.3)} L ${pf(end, w, 0.3)} L ${pf(end, w, 0.85)} L ${pf(end, -w, 0.85)} Z ` +
-        `M ${pf(end, -w, 0.85)} L ${pf(roof, -r, 1.4)} L ${pf(roof, r, 1.4)} L ${pf(end, w, 0.85)} ` +
-        `M ${pf(end, -w * 0.85, 0)} L ${pf(end, -w * 0.85, 0.3)} M ${pf(end, w * 0.85, 0)} L ${pf(end, w * 0.85, 0.3)}`
-    const lamps =
-        `M ${pf(end, -w * 0.9, 0.66)} L ${pf(end, -w * 0.5, 0.66)} ` +
-        `M ${pf(end, w * 0.5, 0.66)} L ${pf(end, w * 0.9, 0.66)}`
-    const ground = (across: number): Flat => {
-        const p = at(end, across, 0)
-        const v = xy(e, p.x, p.z, 0).split(" ")
-        return { x: Number(v[0] ?? 0), y: Number(v[1] ?? 0) }
-    }
-    const fl = ground(-w)
-    const fr = ground(w)
-    // Where the middle of that end meets the road: a turned car's corners
-    // are at two depths, so their midpoint on screen is not this point.
-    const foot = ground(0)
-    let nearest = Number.POSITIVE_INFINITY
-    for (const p of pts) {
-        if (p.h === 0) {
-            nearest = Math.min(nearest, p.z)
-        }
-    }
-    const outline = hull(flat)
-    const xs = flat.map((p) => p.x)
-    const ys = flat.map((p) => p.y)
-    return {
-        shown: true,
-        opacity: 1,
-        body: outline.map((p, i) => `${i === 0 ? "M" : "L"} ${p.x} ${p.y}`).join(" ") + " Z",
-        face,
-        lamps,
-        tail: backFirst,
-        left: Math.min(...xs),
-        top: Math.min(...ys),
-        right: Math.max(...xs),
-        bottom: Math.max(...ys),
-        depth: at(0, 0, 0).z,
-        nearest,
-        faceWidth: Math.hypot(fr.x - fl.x, fr.y - fl.y),
-        faceBottom: foot.y,
-        faceX: foot.x,
-        roadX: 0,
-        roadZ: 0,
-        roadSquare: 1,
-        along: true,
+        s: 0,
+        lateral: 0,
         lead: false,
         seen: false,
         gap: 0,
@@ -1580,31 +1474,9 @@ function ramp(v: number, from: number, to: number): number {
     return Math.max(0, Math.min(1, (v - from) / (to - from)))
 }
 
-// The corners of a box, as the assist marks what it has recognised.
-export function bracket(out: string[], l: number, t: number, r: number, b: number): void {
-    const k = Math.max(3, Math.min(10, (r - l) * 0.25))
-    out.push(
-        `M ${r1(l)} ${r1(t + k)} L ${r1(l)} ${r1(t)} L ${r1(l + k)} ${r1(t)} ` +
-            `M ${r1(r - k)} ${r1(t)} L ${r1(r)} ${r1(t)} L ${r1(r)} ${r1(t + k)} ` +
-            `M ${r1(r)} ${r1(b - k)} L ${r1(r)} ${r1(b)} L ${r1(r - k)} ${r1(b)} ` +
-            `M ${r1(l + k)} ${r1(b)} L ${r1(l)} ${r1(b)} L ${r1(l)} ${r1(b - k)}`,
-    )
-}
-
-// What the assist draws: the road ahead of this car `frac` of the way
-// from its last step to this one, in a view `width` wide whose horizon is
-// at `horizon` and whose middle is `middle` down. `calm` is reduced
-// motion: the view leans less, and what passes close by is drawn faint.
-export function scene(
-    world: World,
-    laid: Layout,
-    s: number,
-    frac: number,
-    width: number,
-    middle: number,
-    horizon: number,
-    calm: boolean,
-): Scene {
+// Everything `frac` of the way from the drive's last step to this one.
+// `calm` is reduced motion: the view leans a quarter as far.
+export function frame(world: World, laid: Layout, s: number, frac: number, calm: boolean): Frame {
     const f = Math.max(0, Math.min(1, frac))
     const here = world.lastS + (s - world.lastS) * f
     const lateral = world.lastLateral + (world.lateral - world.lastLateral) * f
@@ -1620,9 +1492,17 @@ export function scene(
         const b = from(back)
         return Math.hypot(spot.x - b.x, spot.y - b.y)
     }
-    let shortBack = cameraBack
-    let longBack = cameraBack * 1.6
-    for (let i = 0; i < 14 && off(longBack) >= cameraBack; i += 1) {
+    // Along the road that point can be nearer than `cameraBack` (on the
+    // outside of a bend the lane is longer than the route's middle) or
+    // further (on the inside), so the search starts from the car and
+    // reaches out until it is past the point.
+    let shortBack = 0
+    let longBack = cameraBack
+    for (let i = 0; i < 4 && off(longBack) < cameraBack; i += 1) {
+        shortBack = longBack
+        longBack *= 2
+    }
+    for (let i = 0; i < 16; i += 1) {
         const mid = (shortBack + longBack) / 2
         if (off(mid) < cameraBack) {
             shortBack = mid
@@ -1631,289 +1511,313 @@ export function scene(
         }
     }
     const behind = from(longBack)
-    const toward = Math.atan2(spot.y - behind.y, spot.x - behind.x) - car.heading
-    const heading = car.heading + Math.atan2(Math.sin(toward), Math.cos(toward))
+    const heading = Math.atan2(spot.y - behind.y, spot.x - behind.x)
+    const eyeX = spot.x - Math.cos(heading) * cameraBack
+    const eyeY = spot.y - Math.sin(heading) * cameraBack
+    // Ahead of the camera, and right of it, metres.
+    const depth = (x: number, y: number): number => (x - eyeX) * Math.cos(heading) + (y - eyeY) * Math.sin(heading)
     // The lean: into the corner the view banks, by how hard the car turns.
     const pull = car.curve * moved * moved
-    const lean = Math.max(-5, Math.min(5, -pull * 1.6)) * (calm ? 0.25 : 1)
-    const radians = (lean * Math.PI) / 180
-    const eye: Eye = {
-        x: spot.x - Math.cos(heading) * cameraBack,
-        y: spot.y - Math.sin(heading) * cameraBack,
-        cos: Math.cos(heading),
-        sin: Math.sin(heading),
-        focal: width * focalShare,
-        cx: width / 2,
-        horizon,
-        lc: Math.cos(radians),
-        ls: Math.sin(radians),
-        cy: middle,
-    }
-    const edges: string[] = []
-    const farLines: string[] = []
-    const held: string[] = []
-    const side: string[] = []
-    const sideFar: string[] = []
-    const water: string[] = []
-    const faces: string[] = []
-    const housings: string[] = []
-    const red: string[] = []
-    const amber: string[] = []
-    const green: string[] = []
-    const brackets: string[] = []
-    const splitZ = split + cameraBack
-    project(eye, laid.road, edges, farLines, splitZ, far)
-    project(eye, laid.held, held, held, far, heldReach + cameraBack)
-    // Under reduced motion what passes close by is drawn faint, so less
-    // sweeps across the view: the close band joins the far one.
-    if (calm) {
-        const close = cameraBack + 22
-        project(eye, laid.side, sideFar, side, close, splitZ)
-        project(eye, laid.side, [], sideFar, splitZ, far)
-        marks(eye, laid.crowns, sideFar, side, close, true)
-    } else {
-        project(eye, laid.side, side, sideFar, splitZ, far)
-        marks(eye, laid.crowns, side, sideFar, splitZ, true)
-    }
-    project(eye, laid.water, water, water, far, far)
-    marks(eye, laid.faces, faces, faces, far, true)
-    marks(eye, laid.housings, housings, housings, far, false)
-    marks(eye, laid.red, red, red, far, true)
-    marks(eye, laid.amber, amber, amber, far, true)
-    marks(eye, laid.green, green, green, far, true)
+    const bank = Math.max(-5, Math.min(5, -pull * 1.6)) * (calm ? 0.25 : 1)
 
     // The sign the assist reads: the next one within 110 m.
     let signLimit = 0
+    let sign: Spot = { x: 0, y: 0 }
+    let signHeading = 0
     for (const g of signs) {
         const d = g.s - here
         if (d < 4 || d > 110 || signLimit !== 0) {
             continue
         }
-        const p = beside(g.s, halfWidth + 1.6)
-        const dx = p.x - eye.x
-        const dy = p.y - eye.y
-        const z = dx * eye.cos + dy * eye.sin
-        const x = -dx * eye.sin + dy * eye.cos
-        const v = xy(eye, x, z, 2.7).split(" ")
-        const cx = Number(v[0] ?? 0)
-        const cy = Number(v[1] ?? 0)
-        const r = (eye.focal * 0.45) / z
         signLimit = g.limit
-        bracket(brackets, cx - r - 3, cy - r - 3, cx + r + 3, cy + r + 3)
+        sign = beside(g.s, halfWidth + 1.6)
+        signHeading = pose(g.s).heading
     }
 
-    // The traffic, drawn between its last step and this one; the car it
-    // follows, and the gap to it, are those drawn.
-    const shots: Shot[] = []
+    // The traffic, between its last step and this one; the car it
+    // follows, and the gap to it, are those of where they are now.
     const drawn: Car[] = []
     for (const c of world.cars) {
         drawn.push({ ...c, s: c.lastS + (c.s - c.lastS) * f, lateral: c.lastLateral + (c.lateral - c.lastLateral) * f })
     }
-    const lead = gapAhead(drawn, here, lateral, 1, -1)
+    const ahead = gapAhead(drawn, here, lateral, 1, -1)
+    const placed: Placed[] = []
+    let gap = -1
     for (const c of world.cars) {
         const cs = c.lastS + (c.s - c.lastS) * f
         const cl = c.lastLateral + (c.lateral - c.lastLateral) * f
         const way = c.lane >= 0 ? 1 : -1
-        const cp = pose(cs)
         const at = beside(cs, cl)
         const turn = Math.atan2((c.lateral - c.lastLateral) * way, Math.max(4, Math.abs(c.s - c.lastS)))
-        const shot = shoot(eye, at.x, at.y, cp.heading + (way > 0 ? 0 : Math.PI) + turn * 0.6)
-        if (!shot.shown || shot.depth > far - 10) {
+        const h = pose(cs).heading + (way > 0 ? 0 : Math.PI) + turn * 0.6
+        const z = depth(at.x, at.y)
+        if (z < 0 || z > far - 10) {
             continue
         }
-        // The middle of its end toward the camera, where it meets the road,
-        // worked out from where it is on the route.
-        const ch = cp.heading + (way > 0 ? 0 : Math.PI) + turn * 0.6
-        let roadX = 0
-        let roadZ = Number.POSITIVE_INFINITY
-        for (const end of [-carLength / 2, carLength / 2]) {
-            const ex = at.x + Math.cos(ch) * end - eye.x
-            const ey = at.y + Math.sin(ch) * end - eye.y
-            const ez = ex * eye.cos + ey * eye.sin
-            if (ez < roadZ) {
-                roadZ = ez
-                roadX = -ex * eye.sin + ey * eye.cos
-            }
+        const toGo = way > 0 ? cs - here - carLength : 0
+        const lead = way > 0 && shares(cl, lateral) && Math.abs(toGo - ahead.gap) < 0.01 && toGo < 120
+        if (lead) {
+            gap = Math.max(0, Math.round(toGo))
         }
-        const gap = way > 0 ? cs - here - carLength : 0
-        const isLead = way > 0 && shares(cl, lateral) && Math.abs(gap - lead.gap) < 0.01 && gap < 120
-        shots.push({
-            ...shot,
+        placed.push({
+            shown: true,
+            x: at.x,
+            y: at.y,
+            heading: h,
+            turn: turnOf(h),
             // Far away a car comes out of the haze; one that comes from
             // behind fades in as it clears the camera.
-            opacity: Math.min(ramp(far - 10 - shot.depth, 0, 60), ramp(shot.depth, near + 3, near + 6)),
-            lead: isLead,
-            seen: shot.depth < 140,
-            gap: Math.max(0, Math.round(gap)),
-            roadX,
-            roadZ,
-            roadSquare: Math.abs(Math.cos(ch) * eye.cos + Math.sin(ch) * eye.sin),
+            opacity: Math.min(ramp(far - 10 - z, 0, 60), ramp(z, 3, 6)),
+            along: true,
+            s: cs,
+            lateral: cl,
+            lead,
+            seen: z < 140,
+            gap: Math.max(0, Math.round(toGo)),
         })
     }
     for (const x of laid.crossers) {
-        const shot = shoot(eye, x.x0 + (x.x1 - x.x0) * f, x.y0 + (x.y1 - x.y0) * f, x.heading)
-        if (shot.shown && shot.depth < far - 10) {
-            shots.push({ ...shot, opacity: x.fade0 + (x.fade1 - x.fade0) * f, seen: shot.depth < 140, along: false })
+        const cx = x.x0 + (x.x1 - x.x0) * f
+        const cy = x.y0 + (x.y1 - x.y0) * f
+        const z = depth(cx, cy)
+        if (z > 3 && z < far - 10) {
+            placed.push({
+                ...hidden(),
+                shown: true,
+                x: cx,
+                y: cy,
+                heading: x.heading,
+                turn: turnOf(x.heading),
+                opacity: x.fade0 + (x.fade1 - x.fade0) * f,
+                seen: z < 140,
+            })
         }
     }
-    shots.sort((a, b) => b.depth - a.depth)
-    const cars: Shot[] = []
+    // Nearest first, so the cars the assist cares about always have a slot.
+    placed.sort((a, b) => depth(a.x, a.y) - depth(b.x, b.y))
+    const cars: Placed[] = []
     for (let i = 0; i < slots; i += 1) {
-        cars.push(shots[i] ?? blank())
+        cars.push(placed[i] ?? hidden())
     }
 
-    const ahead = pose(here + 60)
-    const dx = ahead.x - eye.x
-    const dy = ahead.y - eye.y
+    const next = pose(here + 60)
     return {
-        edges: edges.join(" "),
-        far: farLines.join(" "),
-        held: held.join(" "),
-        side: side.join(" "),
-        sideFar: sideFar.join(" "),
-        water: water.join(" "),
-        faces: faces.join(" "),
-        housings: housings.join(" "),
-        red: red.join(" "),
-        amber: amber.join(" "),
-        green: green.join(" "),
-        brackets: brackets.join(" "),
+        eyeX,
+        eyeY,
+        eyeHeading: heading,
+        eyeTurn: turnOf(heading) + 180,
+        bank,
+        s: here,
+        lateral,
+        carX: spot.x,
+        carY: spot.y,
+        carHeading: car.heading + swerve,
+        carTurn: turnOf(car.heading + swerve),
+        roll: Math.max(-1.5, Math.min(1.5, pull * 0.6)) * (calm ? 0.4 : 1),
         cars,
         signLimit,
-        bank: lean,
-        // The car points where it goes: along the road, and off it by the
-        // angle it drifts across, against the camera that turns 0.6 of
-        // that with it. It leans a little on its springs in a corner.
-        yaw: ((swerve - (heading - car.heading)) * 180) / Math.PI,
-        roll: Math.max(-1.5, Math.min(1.5, pull * 0.6)) * (calm ? 0.4 : 1),
-        roadYaw: ((car.heading - heading) * 180) / Math.PI,
-        bend: -dx * eye.sin + dy * eye.cos + lateral,
-        light: laid.light,
+        signX: sign.x,
+        signY: sign.y,
+        signTurn: turnOf(signHeading),
+        gap,
+        bend: -(next.x - eyeX) * Math.sin(heading) + (next.y - eyeY) * Math.cos(heading) + lateral,
     }
 }
 
-// A car's brackets, in its own item's pixels.
-export function brackets(shot: Shot): string {
-    const out: string[] = []
-    bracket(out, -3, -3, shot.right - shot.left + 3, shot.bottom - shot.top + 3)
-    return out.join(" ")
+export function placedAt(f: Frame, index: number): Placed {
+    return f.cars[index] ?? hidden()
 }
 
-export function shotAt(scene: Scene, index: number): Shot {
-    return scene.cars[index] ?? blank()
+// ----- What the camera shows, measured ---------------------------------------
+//
+// For a test or an agent: points of the scene, which the view maps to
+// where it draws them (`View3D.mapFrom3DScene`), and what those say. Each
+// group is: this car's rear wheels where they meet the road, then the
+// lines of its lane beside them; then for each car along the route the
+// middle of the end it shows the camera where it meets the road, that
+// end's two corners, the lane's lines and the road's edges beside it.
+
+interface Probe {
+    readonly depth: number
+    readonly seen: boolean
+    readonly points: number[]
 }
 
-// Where the chase car's 3D view stands in the assist so that its camera
-// is the assist's: as wide as the view, its middle on the horizon (a 3D
-// camera looks through the middle of its picture, and this one looks
-// level, at the horizon), and a field of view that makes its focal length
-// the assist's. The camera itself stands `cameraBack` behind the car and
-// `cameraHeight` above the road, as the assist's eye does.
-export interface Chase {
-    readonly y: number
-    readonly height: number
-    readonly fov: number
-}
-
-export function chase(width: number, height: number, horizon: number): Chase {
-    const focal = width * focalShare
-    const tall = 2 * Math.max(1, height - horizon)
-    return {
-        y: horizon - tall / 2,
-        height: tall,
-        fov: (2 * Math.atan(tall / 2 / focal) * 180) / Math.PI,
+function laneOf(lateral: number): number {
+    let best = 0
+    let bestOff = Number.POSITIVE_INFINITY
+    for (const lane of [-2, -1, 1, 2]) {
+        const d = Math.abs(centre(lane) - lateral)
+        if (d < bestOff) {
+            bestOff = d
+            best = lane
+        }
     }
+    return best
 }
 
-// How well what the assist draws keeps to one scale, measured on the
-// screen: for each car driving along the road whose foot is in the view,
-// the width of the end it
-// shows over the lane's width on the row where that end meets the road
-// (a lane is `laneWidth` across, and on a level road its width on the
-// screen grows with the row's distance below the horizon), and how far
-// its outline's bottom is from the road under its nearest tyre. Then
-// each car against a pinhole camera worked out here on its own: the
-// middle of the end it shows, where it meets the road, against the point
-// of the road the car stands on (`contact`, pixels), and that end's width
-// against a car's width at that distance (`widthError`, a share), for a
-// car square to the camera, within about six degrees: in perspective a
-// turned car's end is not as wide as a square one's. The
-// chase car is measured the same way, from its 3D view's own camera, and
-// its yaw and lean against the road under it, degrees. `roadShare` is how
-// much of the view's height is below the horizon.
-export interface Fit {
+function probesOf(f: Frame): Probe[] {
+    const out: Probe[] = []
+    const own: number[] = []
+    const c = Math.cos(f.carHeading)
+    const sn = Math.sin(f.carHeading)
+    const rx = f.carX - c * (carLength / 2)
+    const ry = f.carY - sn * (carLength / 2)
+    for (const across of [-1, 1]) {
+        vertex(own, rx - sn * across, ry + c * across, 0)
+    }
+    const mid = centre(laneOf(f.lateral))
+    for (const lateral of [mid - laneWidth / 2, mid + laneWidth / 2]) {
+        const p = beside(f.s - carLength / 2, lateral)
+        vertex(own, p.x, p.y, 0)
+    }
+    out.push({ depth: 0, seen: true, points: own })
+    for (const car of f.cars) {
+        if (!car.shown || !car.along) {
+            continue
+        }
+        const ch = Math.cos(car.heading)
+        const sh = Math.sin(car.heading)
+        // The end toward the camera.
+        const ends = [-carLength / 2, carLength / 2]
+        let end = ends[0] ?? 0
+        let depth = Number.POSITIVE_INFINITY
+        for (const e of ends) {
+            const z = (car.x + ch * e - f.eyeX) * Math.cos(f.eyeHeading) + (car.y + sh * e - f.eyeY) * Math.sin(f.eyeHeading)
+            if (z < depth) {
+                depth = z
+                end = e
+            }
+        }
+        const ex = car.x + ch * end
+        const ey = car.y + sh * end
+        const pts: number[] = []
+        vertex(pts, ex, ey, 0)
+        for (const across of [-carHalfWidth, carHalfWidth]) {
+            vertex(pts, ex - sh * across, ey + ch * across, 0)
+        }
+        // Where along the route that end is.
+        const at = car.s + end * Math.cos(car.heading - pose(car.s).heading)
+        const lane = centre(laneOf(car.lateral))
+        for (const lateral of [lane - laneWidth / 2, lane + laneWidth / 2, -halfWidth, halfWidth]) {
+            const p = beside(at, lateral)
+            vertex(pts, p.x, p.y, 0)
+        }
+        out.push({ depth, seen: car.seen, points: pts })
+    }
+    return out
+}
+
+export function probes(f: Frame): number[] {
+    const out: number[] = []
+    for (const p of probesOf(f)) {
+        out.push(...p.points)
+    }
+    return out
+}
+
+export interface Seen {
+    // This car's rear wheels are between its lane's lines, and how far
+    // down the view its rear is, as a share of the view's height.
+    readonly ownInLane: boolean
+    readonly ownLow: number
+    // Cars along the route in front of the camera; those whose foot is
+    // off the road as drawn; those the assist has seen, 15 m to 140 m off,
+    // that are drawn outside the view.
     readonly cars: number
+    readonly offRoad: number
+    readonly outOfView: number
+    // Cars 6 m to 140 m off: how many, whether each further one is drawn
+    // narrower than every nearer one, and the width of the end each shows
+    // over its lane's width at that depth, least and most.
+    readonly sized: number
+    readonly shrinks: boolean
     readonly ratioLow: number
     readonly ratioHigh: number
-    readonly baseline: number
-    readonly contact: number
-    readonly widthError: number
-    readonly roadShare: number
-    readonly chaseRatio: number
-    readonly chaseBottom: number
-    readonly chaseYaw: number
-    readonly chaseRoll: number
 }
 
-export function fit(
-    scene: Scene,
-    width: number,
-    height: number,
-    horizon: number,
-    chaseY: number,
-    chaseHeight: number,
-    chaseFov: number,
-    chaseEye: number,
-    chaseBack: number,
-): Fit {
-    const focal = width * focalShare
-    const lane = (row: number): number => (laneWidth * (row - horizon)) / cameraHeight
-    let cars = 0
-    let low = Number.POSITIVE_INFINITY
-    let high = 0
-    let baseline = 0
-    let contact = 0
-    let widthError = 0
-    // The view leans about the horizon's middle.
-    const turn = (scene.bank * Math.PI) / 180
-    const cx = width / 2
-    for (const shot of scene.cars) {
-        if (!shot.shown || !shot.along || shot.nearest < near + 3 || shot.nearest > 80) {
-            continue
-        }
-        // Only what is drawn: a car whose foot is out of the view is not seen.
-        if (shot.faceX < 0 || shot.faceX > width || shot.faceBottom > height) {
-            continue
-        }
-        const ratio = shot.faceWidth / Math.max(1e-6, lane(shot.faceBottom))
-        cars += 1
-        low = Math.min(low, ratio)
-        high = Math.max(high, ratio)
-        baseline = Math.max(baseline, Math.abs(shot.bottom - (horizon + (focal * cameraHeight) / shot.nearest)))
-        const px = (focal * shot.roadX) / shot.roadZ
-        const py = (focal * cameraHeight) / shot.roadZ
-        const sx = cx + px * Math.cos(turn) - py * Math.sin(turn)
-        const sy = horizon + px * Math.sin(turn) + py * Math.cos(turn)
-        contact = Math.max(contact, Math.hypot(shot.faceX - sx, shot.faceBottom - sy))
-        if (shot.roadSquare > 0.995) {
-            const wide = (focal * 2 * carHalfWidth) / shot.roadZ
-            widthError = Math.max(widthError, Math.abs(shot.faceWidth / wide - 1))
+// What a view gave back for the points, as numbers.
+export function numbers(v: unknown): number[] {
+    const out: number[] = []
+    if (Array.isArray(v)) {
+        for (const x of v) {
+            out.push(typeof x === "number" ? x : Number.NaN)
         }
     }
-    const f3 = chaseHeight / 2 / Math.tan((chaseFov * Math.PI) / 360)
-    const rear = Math.max(0.5, chaseBack - 2.3)
-    const bottom = chaseY + chaseHeight / 2 + (f3 * chaseEye) / rear
+    return out
+}
+
+// What the points `probes` gave say, `drawn` being where the view draws
+// each (x, y and depth, three numbers a point) in a view `width` by
+// `height`.
+export function judge(f: Frame, drawn: readonly number[], width: number, height: number): Seen {
+    let i = 0
+    const next = (): { x: number; y: number; z: number } => {
+        const p = { x: drawn[i] ?? Number.NaN, y: drawn[i + 1] ?? Number.NaN, z: drawn[i + 2] ?? Number.NaN }
+        i += 3
+        return p
+    }
+    let ownInLane = false
+    let ownLow = 0
+    let cars = 0
+    let offRoad = 0
+    let outOfView = 0
+    const sizes: { depth: number; width: number }[] = []
+    let low = Number.POSITIVE_INFINITY
+    let high = 0
+    for (const probe of probesOf(f)) {
+        if (probe.depth === 0) {
+            const wl = next()
+            const wr = next()
+            const ll = next()
+            const lr = next()
+            ownInLane = wl.x > ll.x && wr.x < lr.x
+            ownLow = Math.max(wl.y, wr.y) / height
+            continue
+        }
+        const foot = next()
+        const left = next()
+        const right = next()
+        const laneL = next()
+        const laneR = next()
+        const edgeL = next()
+        const edgeR = next()
+        if (probe.depth < 3) {
+            continue
+        }
+        cars += 1
+        if (foot.x < Math.min(edgeL.x, edgeR.x) || foot.x > Math.max(edgeL.x, edgeR.x)) {
+            offRoad += 1
+        }
+        if (probe.seen && probe.depth > 15 && (foot.x < 0 || foot.x > width || foot.y < 0 || foot.y > height)) {
+            outOfView += 1
+        }
+        if (probe.depth > 6 && probe.depth < 140) {
+            const w = Math.hypot(right.x - left.x, right.y - left.y)
+            const ratio = w / Math.max(1e-6, Math.hypot(laneR.x - laneL.x, laneR.y - laneL.y))
+            low = Math.min(low, ratio)
+            high = Math.max(high, ratio)
+            sizes.push({ depth: probe.depth, width: w })
+        }
+    }
+    sizes.sort((a, b) => a.depth - b.depth)
+    let shrinks = true
+    let widest = Number.POSITIVE_INFINITY
+    for (const s of sizes) {
+        if (s.width >= widest) {
+            shrinks = false
+        }
+        widest = Math.min(widest, s.width)
+    }
     return {
+        ownInLane,
+        ownLow,
         cars,
-        ratioLow: cars > 0 ? low : 0,
+        offRoad,
+        outOfView,
+        sized: sizes.length,
+        shrinks,
+        ratioLow: sizes.length > 0 ? low : 0,
         ratioHigh: high,
-        baseline,
-        contact,
-        widthError,
-        roadShare: (height - horizon) / height,
-        chaseRatio: (2 * carHalfWidth * f3) / rear / Math.max(1e-6, lane(bottom)),
-        chaseBottom: bottom / height,
-        chaseYaw: Math.abs(scene.yaw - scene.roadYaw),
-        chaseRoll: Math.abs(scene.roll),
     }
 }

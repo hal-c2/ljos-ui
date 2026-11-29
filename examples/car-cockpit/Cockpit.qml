@@ -53,7 +53,10 @@ Object {
     function tick() {
         const forward = car.gear === "D"
         const plan = Road.step(car.world, car.metres, car.speed, forward)
-        car.target = forward ? plan.target : car.gear === "R" ? Math.min(6, Road.reverseRoom(plan.world, car.metres)) : 0
+        // Backing up, the car keeps to the road behind it: a second's worth
+        // of it, no more, and none at the start of the route.
+        const back = Math.min(6, Road.reverseRoom(plan.world, car.metres), car.metres * 3.6)
+        car.target = forward ? plan.target : car.gear === "R" ? back : 0
         // A car picks up gently but brakes as hard as it must, and one too
         // slow to count as moving has stopped: the clock stops with it.
         const up = Math.min(car.target, car.speed + 8.6)

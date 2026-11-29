@@ -11,11 +11,12 @@ mise run dev examples/car-cockpit/Main.qml
 
 - **Cluster.** Speed and power dials, the gear (P R N D), range and charge,
   the turn signals and hazard lights, warnings, and a driving-assist view:
-  the road ahead in perspective, bending and leaning into its corners, with
-  junctions, traffic lights, zebra crossings, limit signs, lamp posts, trees
-  and houses by it; the traffic in its lanes, oncoming and overtaking; the
-  car it follows in brackets with the gap; the lane it holds lit; the limit
-  it has read; and this car in 3D, seen from behind, turning with the road.
+  a 3D scene of the road ahead, drawn as glowing line-art, bending and
+  leaning into its corners, with junctions, traffic lights, zebra crossings,
+  limit signs, lamp posts, trees and houses by it; the traffic in its lanes,
+  oncoming and overtaking; the car it follows in brackets with the gap; the
+  lane it holds lit; the limit it has read; and this car, seen from behind
+  by a camera that chases it.
 - **Car.** The car in 3D, from `assets/car/` (a Blender script; see its
   README). Tap a part on the car, or its button at the side, to open or close
   the doors, frunk, trunk or charge port. A car that is locked, out of park
@@ -42,12 +43,15 @@ mise run dev examples/car-cockpit/Main.qml
   slows for corners and red lights, signals before it turns and keeps its
   distance; the other cars hold their lanes and never overlap, from a seed,
   so a drive is the same every time. The assist, the map and the status bar
-  read it, so they always agree. The assist looks from a point on the road
-  20 m behind the car, at the car, so in a corner the camera stays on the
-  road and the car points along its lane. Every car is placed and sized from
-  the one point where it meets the road, and the scenarios check that its
-  foot is within 2 px of that point, that its width is the lane's at that
-  depth, and that the car leans and turns no more than the road under it.
+  read it, so they always agree. The assist is a `View3D` whose unit is the
+  metre: `road.ts` builds the road, its lanes and what stands by it as line
+  meshes, places every car on the road, and puts the camera on the road
+  12 m behind this car and 3.4 m up, looking at it. Where each car is drawn
+  and how large then comes from that camera alone. The scenarios ask the
+  view where it draws points of the scene (`mapFrom3DScene`) and check that
+  this car sits in its lane low in the view, that every car's wheels are on
+  the road and inside the view, and that cars shrink with distance at the
+  scale of their lanes.
 - The rest of `logic/*.ts` holds the other typed rules: power and range, the
   media library, the map, climate units, the dials' geometry and the icons.
 - The 2D pages are written in the Ljós dialect. `CarModel.qml`,
@@ -57,7 +61,7 @@ mise run dev examples/car-cockpit/Main.qml
   car panel and the cluster each look at it with their own camera.
 - The glow is `Neon.qml` on 2D (neon edges, the dials' arcs and needles, the
   active control) and the scene environment's glow on 3D (the car's light
-  strips, in the car panel and the cluster). Text is never blurred. Settings → Glow turns both off.
+  strips, the lane the assist holds and the lit lamps). Text is never blurred. Settings → Glow turns both off.
 
 ## Nothing runs at rest
 
