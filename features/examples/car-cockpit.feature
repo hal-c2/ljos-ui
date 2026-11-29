@@ -319,8 +319,12 @@ Feature: The car cockpit example
     # One camera draws it all, measured on the screen: a car is 2 m wide
     # and its lane 3.5 m, so the end it shows is 0.57 of the lane where it
     # meets the road; its outline stands on the road under its nearest
-    # tyre; and this car, drawn in 3D through the chase view's own camera,
-    # keeps the same share of its lane, low in the view.
+    # tyre. Each car's place and size come from one point of the road, the
+    # middle of the end it shows: a pinhole camera worked out apart from
+    # the drawing puts that point within 2 px of where the car is drawn,
+    # and a car's width there within 5 % of what it is drawn. The road
+    # fills most of the view, and this car, drawn in 3D through the chase
+    # view's own camera, keeps the same share of its lane, low in the view.
     Scenario: Every car, this one too, is drawn at the road's scale and on it
       When the method "goTo" of "car" is called with 436
       And the user clicks the "button" "D"
@@ -329,9 +333,26 @@ Feature: The car cockpit example
       And the property "fit.ratioLow" of "assist" is at least 0.52
       And the property "fit.ratioHigh" of "assist" is at most 0.62
       And the property "fit.baseline" of "assist" is at most 1.5
+      And the property "fit.contact" of "assist" is at most 2
+      And the property "fit.widthError" of "assist" is at most 0.05
+      And the property "fit.roadShare" of "assist" is at least 0.8
       And the property "fit.chaseRatio" of "assist" is within 0.03 of 0.57
       And the property "fit.chaseBottom" of "assist" is at least 0.85
       And the property "fit.chaseBottom" of "assist" is at most 1
+      And the property "fit.chaseYaw" of "assist" is at most 5
+      And the property "fit.chaseRoll" of "assist" is at most 2
+
+    # In a corner this car turns with the road under it: its yaw stays
+    # within a few degrees of the road's and it leans no more than the
+    # road banks.
+    Scenario: In a corner this car drives on the road, not across it
+      When the method "goTo" of "car" is called with 935
+      And the user clicks the "button" "D"
+      And 3 seconds pass
+      Then the property "fit.chaseYaw" of "assist" is at most 5
+      And the property "fit.chaseRoll" of "assist" is at most 2
+      And the property "fit.contact" of "assist" is at most 2
+      And the property "fit.widthError" of "assist" is at most 0.05
 
   Rule: With reduced motion the road still moves, and leans less
 
