@@ -859,7 +859,7 @@ impl Item {
 
     /// `nextItemInFocusChain(forward)`: where Tab (or, with `false`,
     /// Shift+Tab) goes from the item.
-    #[qml(invokable, name = "nextItemInFocusChain")]
+    #[qml(invokable, name = "nextItemInFocusChain", object = "Item")]
     fn next_item_in_focus_chain(cx: &Cx, forward: Value) -> Option<ObjectId> {
         let forward = forward.is_nullish() || forward.to_boolean();
         Some(crate::focus::next_item_in_focus_chain(

@@ -581,11 +581,17 @@ impl<'a, 'c> Module<'a, 'c> {
         for method in meta.own_methods() {
             if methods.insert(method.name.as_str()) {
                 let _ = write!(out, "\t\tmethod {}", method.name);
-                // What the checker can type a call by; anything else is
-                // `unknown` to it, as a method of Qt's table is.
+                // What the checker can type a call by: a primitive, or an
+                // object type the method names (`#[qml(object = ..)]`);
+                // anything else is `unknown` to it, as a method of Qt's
+                // table is.
                 if matches!(
                     method.ret,
-                    TypeTag::Bool | TypeTag::Int | TypeTag::Real | TypeTag::String
+                    TypeTag::Bool
+                        | TypeTag::Int
+                        | TypeTag::Real
+                        | TypeTag::String
+                        | TypeTag::Object(Some(_))
                 ) {
                     let _ = write!(out, " returns:{}", method.ret.name());
                 }
