@@ -48,19 +48,19 @@ Feature: Ljós's own split view
     When 100 milliseconds pass
     Then the property "width" of "a" is 100
     And the property "x" of "b" is 108
-    And the "splitter" named "Resize" is at 25 in the range 12.5 to 50
+    And the "separator" named "Resize" is at 25 in the range 12.5 to 50
 
   Scenario: Tab takes the keyboard to a handle, which shows a ring
     Then the property "visible" of "focusRing" is false
     When the user presses "Tab"
-    Then the accessibility tree's focus is the "splitter" named "Resize"
+    Then the accessibility tree's focus is the "separator" named "Resize"
     And the property "visible" of "focusRing" is true
 
   Scenario: The arrow keys move a handle of a row
     When the user presses "Tab"
     And the user presses "Right"
     Then the property "width" of "a" is 116
-    And the "splitter" named "Resize" is at 29 in the range 12.5 to 50
+    And the "separator" named "Resize" is at 29 in the range 12.5 to 50
     When the user presses "Left"
     And the user presses "Left"
     Then the property "width" of "a" is 84
@@ -125,9 +125,9 @@ Feature: Ljós's own split view
     Then the property "color" of "line" is "#0066cc"
 
   Scenario: An assistive technology moves a handle
-    When an assistive technology asks the "splitter" named "Resize" to increase
+    When an assistive technology asks the "separator" named "Resize" to increase
     Then the property "width" of "a" is 116
-    When an assistive technology asks the "splitter" named "Resize" to decrease
+    When an assistive technology asks the "separator" named "Resize" to decrease
     Then the property "width" of "a" is 100
 
   Scenario: A drag resizes the pane at once
