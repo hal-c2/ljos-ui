@@ -1110,7 +1110,9 @@ impl Platform {
         }
     }
 
-    fn own_mounted_file(&self, url: &str) -> Option<PathBuf> {
+    /// As [`Platform::mounted_file`], beneath the files laid over the
+    /// program's: for a caller that asked [`Platform::laid_over`] already.
+    pub fn own_mounted_file(&self, url: &str) -> Option<PathBuf> {
         if let Some(path) = self.resource_files.borrow().get(url) {
             return Some(path.clone());
         }
