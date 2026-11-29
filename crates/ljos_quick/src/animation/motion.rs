@@ -29,8 +29,8 @@ pub(crate) enum Motion {
 
 /// The properties whose change moves something on the screen: an item's
 /// place and size, its scale and rotation, where a Flickable's content is,
-/// how far a Drawer is in, and what the Translate, Scale and Rotation
-/// transforms hold.
+/// how far a Drawer is in, what the Translate, Scale and Rotation
+/// transforms hold, and a 3D node's place, turn, scale and pivot.
 const MOVES: &[&str] = &[
     "x",
     "y",
@@ -41,6 +41,8 @@ const MOVES: &[&str] = &[
     "implicitHeight",
     "scale",
     "rotation",
+    "eulerRotation",
+    "pivot",
     "contentX",
     "contentY",
     "originX",
@@ -135,6 +137,8 @@ mod tests {
             "implicitHeight",
             "scale",
             "rotation",
+            "eulerRotation",
+            "pivot",
             "contentX",
             "contentY",
             "position",
