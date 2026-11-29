@@ -15,7 +15,9 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use accesskit::{Action, Affine, Live, Node, NodeId, Role as AkRole, Toggled, TreeUpdate};
+use accesskit::{
+    Action, Affine, AriaCurrent, Live, Node, NodeId, Role as AkRole, Toggled, TreeUpdate,
+};
 
 use crate::role::Role;
 use crate::text::TextValue;
@@ -275,8 +277,12 @@ pub struct NodeData {
     /// The nodes that name this one. Keys the tree does not have are left
     /// out when the node is written.
     pub labelled_by: Vec<NodeKey>,
-    /// How deep a heading is, 1 being the top.
+    /// How deep a heading, a row of a tree or a nested list is, 1 being
+    /// the top.
     pub level: Option<usize>,
+    /// Whether it is the current one of its set (`aria-current`): the
+    /// page, for a link; the current item, for anything else.
+    pub current: bool,
     /// What to call the role when AccessKit's word says less than the
     /// author's ("dial" for a slider that turns).
     pub role_description: String,
@@ -313,6 +319,7 @@ impl NodeData {
             live: None,
             labelled_by: Vec::new(),
             level: None,
+            current: false,
             role_description: String::new(),
             handled: Handled::default(),
         }
@@ -418,6 +425,13 @@ impl NodeData {
         }
         if let Some(level) = self.level {
             node.set_level(level);
+        }
+        if self.current {
+            node.set_aria_current(if self.role == AkRole::Link {
+                AriaCurrent::Page
+            } else {
+                AriaCurrent::True
+            });
         }
         if !self.role_description.is_empty() {
             node.set_role_description(self.role_description.clone());

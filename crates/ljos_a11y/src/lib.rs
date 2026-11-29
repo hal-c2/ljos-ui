@@ -20,7 +20,9 @@ pub use accesskit;
 pub use desktop::{DesktopFont, DesktopSettings, SettingValue};
 pub use prefs::{ColorScheme, Contrast, HostPrefs, SystemPrefs};
 pub use read::AccessibleNode;
-pub use role::{ROLE_ALIASES, ROLES, Role, RoleFlags, RoleInfo, qt_role_keys, role_word};
+pub use role::{
+    OWN_ROLES, ROLE_ALIASES, ROLES, Role, RoleFlags, RoleInfo, qt_role_keys, role_word,
+};
 pub use text::{TextRun, TextValue};
 pub use tree::{Bounds, Changes, NodeData, NodeKey, Tree, TreeStats};
 pub use tree::{Handled, Politeness, Range, Scroll};

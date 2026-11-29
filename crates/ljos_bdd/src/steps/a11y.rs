@@ -337,7 +337,7 @@ fn a11y_node<'t>(tree: &'t A11yNode, role: &str, name: &str) -> Result<&'t A11yN
 }
 
 #[rustfmt::skip]
-#[then(regex = r#"^the "([^"]+)" named "([^"]*)" is (not )?(checkable|checked|partially checked|pressed|expandable|expanded|selectable|selected|read-only|disabled|live|assertive|off screen)$"#)]
+#[then(regex = r#"^the "([^"]+)" named "([^"]*)" is (not )?(checkable|checked|partially checked|pressed|expandable|expanded|selectable|selected|current|read-only|disabled|live|assertive|off screen)$"#)]
 fn a11y_state(
     w: &mut LjosWorld,
     role: String,
@@ -357,6 +357,36 @@ fn a11y_state(
                 if want { "not " } else { "" },
                 node.states
             )))
+        }
+    })
+}
+
+#[then(regex = r#"^the "([^"]+)" named "([^"]*)" is at level (\d+)$"#)]
+fn a11y_level(w: &mut LjosWorld, role: String, name: String, level: usize) -> StepResult {
+    w.each(|b| {
+        let tree = b.a11y_tree()?;
+        let node = a11y_node(&tree, &role, &name)?;
+        if node.level == Some(level) {
+            Ok(())
+        } else {
+            Err(BackendError::Failed(format!(
+                "the {role:?} named {name:?} is at level {:?}, expected {level}",
+                node.level
+            )))
+        }
+    })
+}
+
+#[then(regex = r#"^the "([^"]+)" named "([^"]*)" has no level$"#)]
+fn a11y_no_level(w: &mut LjosWorld, role: String, name: String) -> StepResult {
+    w.each(|b| {
+        let tree = b.a11y_tree()?;
+        let node = a11y_node(&tree, &role, &name)?;
+        match node.level {
+            None => Ok(()),
+            Some(level) => Err(BackendError::Failed(format!(
+                "the {role:?} named {name:?} is at level {level}, expected none"
+            ))),
         }
     })
 }
