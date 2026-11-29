@@ -1315,10 +1315,10 @@ fn arrange(e: &Engine, obj: ObjectId) -> Result<(), EngineError> {
         None => None,
     };
     let done = e.batch(|| -> Result<(), EngineError> {
-        for (i, (c, g)) in placed.iter().enumerate() {
-            if !e.is_alive(*c) {
-                continue;
-            }
+        // A child that is gone takes no place in the index a transition
+        // reads, as it takes none in a positioner's.
+        let live = placed.iter().filter(|(c, _)| e.is_alive(*c));
+        for (i, (c, g)) in live.enumerate() {
             // A size given a child that follows its implicit size.
             let gives = given_to(e, *c)
                 .filter(|g| g.by == obj)

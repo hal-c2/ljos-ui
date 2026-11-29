@@ -279,6 +279,9 @@ struct FnCtx {
 struct Own {
     ty: Ty,
     written: Option<String>,
+    /// Whether it is a property, which `onIcon:` sets, rather than a
+    /// signal or a method, which `onIcon:` never names (Qt handles `icon`).
+    property: bool,
 }
 
 pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
@@ -607,7 +610,11 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 .is_some_and(|own| own.written.is_some())
         {
             let ty = self.signal_ty(Vec::new());
-            return Some(Own { ty, written: None });
+            return Some(Own {
+                ty,
+                written: None,
+                property: false,
+            });
         }
         let kind = self.c.tree.objects[index].kind.clone()?;
         self.kind_member(&kind, name)
@@ -649,6 +656,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                             return Some(Own {
                                 ty: Ty::ERROR,
                                 written: None,
+                                property: true,
                             });
                         }
                         let ty = self.written(&declaration.type_name, declaration.is_list, &types);
@@ -657,12 +665,17 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                         return Some(Own {
                             ty,
                             written: Some(written),
+                            property: true,
                         });
                     }
                     if let Some(params) = shape.signals.get(name) {
                         let params = params.iter().map(|name| param(name, Ty::ERROR)).collect();
                         let ty = self.signal_ty(params);
-                        return Some(Own { ty, written: None });
+                        return Some(Own {
+                            ty,
+                            written: None,
+                            property: false,
+                        });
                     }
                     if let Some(function) = shape.functions.get(name) {
                         let ty = if function.is_typed() {
@@ -670,13 +683,21 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                         } else {
                             self.loose()
                         };
-                        return Some(Own { ty, written: None });
+                        return Some(Own {
+                            ty,
+                            written: None,
+                            property: false,
+                        });
                     }
                     if let Some(property) = name.strip_suffix("Changed")
                         && shape.properties.contains_key(property)
                     {
                         let ty = self.signal_ty(Vec::new());
-                        return Some(Own { ty, written: None });
+                        return Some(Own {
+                            ty,
+                            written: None,
+                            property: false,
+                        });
                     }
                     let parts: Vec<&str> = shape.root.iter().map(String::as_str).collect();
                     kind = types.find(&parts)?.kind;
@@ -819,7 +840,11 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             } else {
                 one
             };
-            return Some(Own { ty, written });
+            return Some(Own {
+                ty,
+                written,
+                property: true,
+            });
         }
         if let Some(names) = oracle.signal(ty, name) {
             let types = oracle.signal_types(ty, name);
@@ -833,7 +858,11 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 params.push(param(param_name, ty));
             }
             let ty = self.signal_ty(params);
-            return Some(Own { ty, written: None });
+            return Some(Own {
+                ty,
+                written: None,
+                property: false,
+            });
         }
         if oracle.has_method(ty, name) {
             // DECISION: the oracle has no types for a native method's
@@ -850,7 +879,11 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 ret,
                 guard: None,
             });
-            return Some(Own { ty, written: None });
+            return Some(Own {
+                ty,
+                written: None,
+                property: false,
+            });
         }
         // Beside Qt's table, what the runtime adds to one of Qt's types
         // (`font.size`, `Screen.points`) is in Ljós's own description of
@@ -1000,6 +1033,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                             Own {
                                 ty,
                                 written: Some(written),
+                                property: true,
                             },
                         );
                     }
@@ -1037,7 +1071,11 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                     let ty = self.signal_ty(params);
                     self.own.insert(
                         (index, signal.name.name.as_str()),
-                        Own { ty, written: None },
+                        Own {
+                            ty,
+                            written: None,
+                            property: false,
+                        },
                     );
                 }
                 QmlMember::Function(function) => {
@@ -1045,8 +1083,14 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                         continue;
                     };
                     let ty = self.signature(&function.params, function.return_type.as_deref());
-                    self.own
-                        .insert((index, id.name.as_str()), Own { ty, written: None });
+                    self.own.insert(
+                        (index, id.name.as_str()),
+                        Own {
+                            ty,
+                            written: None,
+                            property: false,
+                        },
+                    );
                 }
                 QmlMember::InlineComponent(inline) => self.declare(&inline.object, None),
                 QmlMember::Enum(_) => {}
@@ -1114,6 +1158,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             Own {
                 ty,
                 written: Some("string".into()),
+                property: true,
             },
         );
     }
@@ -1172,7 +1217,14 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                     let ty = self.function(function, None);
                     self.this = outer;
                     if let Some(name) = name {
-                        self.own.insert((index, name), Own { ty, written: None });
+                        self.own.insert(
+                            (index, name),
+                            Own {
+                                ty,
+                                written: None,
+                                property: false,
+                            },
+                        );
                     }
                 }
                 QmlMember::InlineComponent(inline) => self.functions(&inline.object, None),
@@ -1262,8 +1314,9 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     fn binding(&mut self, owner: usize, path: &[&'a str], value: &QmlBindingValue<'a>) {
         let last = path[path.len() - 1];
         let target = self.member_of_path(owner, path);
-        // A property named `onIcon` is set by `onIcon:`, as in Qt.
-        if target.is_none()
+        // A property named `onIcon` is set by `onIcon:`, as in Qt. A signal
+        // or a method of that name is not: `onIcon:` handles `icon`.
+        if !target.as_ref().is_some_and(|own| own.property)
             && let Some(signal) = handled(last)
         {
             let sig = self.handler_signal(owner, &path[..path.len() - 1], &signal);
