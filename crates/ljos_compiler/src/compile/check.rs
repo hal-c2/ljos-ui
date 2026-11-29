@@ -80,6 +80,7 @@ pub(super) fn document<'a, O: TypeOracle>(
 ) {
     let (mut found, in_modules) = {
         let mut checker = Checker::new(compiler, modules);
+        checker.roots(&document.root, None);
         checker.declare(&document.root, None);
         checker.tasks(&document.root, None);
         checker.functions(&document.root, None);
@@ -332,6 +333,9 @@ pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
     pattern_name: Option<Span>,
     /// The QML object whose scope a script runs in: `this`.
     this: Option<usize>,
+    /// The objects that are the roots of the file's components, with the
+    /// component each is: the file's own type, or an inline one's.
+    roots: HashMap<usize, Key>,
     /// Above 0, a script is in a `function` of its own, where `this` is
     /// whatever calls it.
     nested: u32,
@@ -376,6 +380,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             indexed: None,
             pattern_name: None,
             this: None,
+            roots: HashMap::new(),
             nested: 0,
             fresh: Vec::new(),
             tasks_typed: HashMap::new(),
@@ -487,10 +492,42 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         }
     }
 
+    /// Notes the objects `object` and what is in it are the roots of: the
+    /// file's own component (`inline` None at the file's root), and each
+    /// inline `component` written in it.
+    fn roots(&mut self, object: &QmlObject<'a>, inline: Option<&str>) {
+        if let Some(index) = self.c.tree.index_of(object) {
+            let key = Key {
+                file: self.c.key.to_string(),
+                inline: inline.map(str::to_string),
+            };
+            self.roots.entry(index).or_insert(key);
+        }
+        self.inline_roots(object);
+    }
+
+    fn inline_roots(&mut self, object: &QmlObject<'a>) {
+        for member in &object.members {
+            match member {
+                QmlMember::Object(child) => self.inline_roots(child),
+                QmlMember::InlineComponent(c) => self.roots(&c.object, Some(c.name.name.as_str())),
+                _ => {}
+            }
+        }
+    }
+
     /// The types of the front end the object is one of: itself, what it is
-    /// built on, and so on to the end of its prototypes.
+    /// built on, and so on to the end of its prototypes. The root of a
+    /// component is one of the component too, so `MyMenu.qml` can hand its
+    /// root to a `property MyMenu` (a submenu's parent, a tree's node).
     fn chain(&self, o: u32) -> Vec<Obj<O::Type>> {
         let mut chain = vec![self.objs[o as usize].clone()];
+        if let Obj::Instance(index) = &self.objs[o as usize]
+            && let Some(key) = self.roots.get(index)
+            && self.c.project.front.shape(key).is_some()
+        {
+            chain.push(Obj::Component(key.clone()));
+        }
         let mut kind = self.kind_of(o);
         for _ in 0..64 {
             match kind.take() {
