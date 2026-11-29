@@ -287,6 +287,8 @@ pub struct Platform {
     /// built: one by its address, and a prefix naming a directory's.
     resource_files: RefCell<HashMap<String, PathBuf>>,
     resource_dirs: RefCell<Vec<(String, PathBuf)>>,
+    /// Files laid over the program's own ([`Platform::lay_files_over`]).
+    laid: RefCell<Option<Overlay>>,
     window_hooks: RefCell<Vec<WindowHook>>,
     application_icon: RefCell<Option<Icon>>,
     window_icons: RefCell<HashMap<ObjectId, Icon>>,
@@ -350,6 +352,7 @@ impl Default for Platform {
             kept_resources: RefCell::new(HashMap::new()),
             resource_files: RefCell::new(HashMap::new()),
             resource_dirs: RefCell::new(Vec::new()),
+            laid: RefCell::new(None),
             window_hooks: RefCell::new(Vec::new()),
             application_icon: RefCell::new(None),
             window_icons: RefCell::new(HashMap::new()),
@@ -1039,8 +1042,13 @@ impl Platform {
             .insert(url.to_owned(), bytes.into());
     }
 
-    /// The bytes registered for `url`, if any.
+    /// The bytes registered for `url`, if any. None for a URL files laid
+    /// over the program's answer ([`Platform::lay_files_over`]): what
+    /// they say of it is [`Platform::file_of`]'s.
     pub fn resource(&self, url: &str) -> Option<Rc<[u8]>> {
+        if self.laid_over(url).is_some() {
+            return None;
+        }
         if let Some(bytes) = self.resources.borrow().get(url) {
             return Some(Rc::clone(bytes));
         }
@@ -1068,11 +1076,37 @@ impl Platform {
         self.resource_dirs.borrow_mut().push((prefix, dir.into()));
     }
 
+    /// Lays files over the program's own (None: takes them away): a URL
+    /// `overlay` answers names what it says, over the bytes or the file
+    /// registered for it and over the disk, until it answers None again.
+    /// For files a program's user changes it with, beside the QML they
+    /// keep over the program's; a URL it refuses names nothing. Asked on
+    /// every load of a URL, so it answers from what it already knows or
+    /// from one look at the disk.
+    pub fn lay_files_over(&self, overlay: Option<Overlay>) {
+        *self.laid.borrow_mut() = overlay;
+    }
+
+    /// What lays files over the program's own, if anything does.
+    pub fn overlay(&self) -> Option<Overlay> {
+        self.laid.borrow().clone()
+    }
+
+    /// What the files laid over the program's say of `url`; None where
+    /// they say nothing, and the program's own stands.
+    pub fn laid_over(&self, url: &str) -> Option<Laid> {
+        let overlay = self.laid.borrow().clone()?;
+        overlay(url)
+    }
+
     /// The file [`Platform::register_resource_file`] or
     /// [`Platform::mount_resources`] gives `url`. These are the program's own
     /// files, so no sandbox applies; a URL that climbs out of its directory
     /// names nothing.
     pub fn mounted_file(&self, url: &str) -> Option<PathBuf> {
+        if let Some(laid) = self.laid_over(url) {
+            return laid.file();
+        }
         if let Some(path) = self.resource_files.borrow().get(url) {
             return Some(path.clone());
         }
@@ -1082,6 +1116,9 @@ impl Platform {
     /// The local file `url` names: a program's own file, a `file:` URL or a
     /// plain path, as this run's sandbox sees it. `None` for any other URL.
     pub fn file_of(&self, url: &str) -> Option<PathBuf> {
+        if let Some(laid) = self.laid_over(url) {
+            return laid.file();
+        }
         self.mounted_file(url)
             .or_else(|| ljos_engine::url_path(url).and_then(|p| self.env().real(&p).ok()))
     }
@@ -1301,6 +1338,30 @@ pub(crate) fn item_of(engine: &Engine, obj: ObjectId) -> Option<ObjectId> {
     }
     None
 }
+
+/// What files laid over a program's own say of a URL
+/// ([`Platform::lay_files_over`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Laid {
+    /// The URL names this file, over whatever else it named.
+    File(PathBuf),
+    /// The URL names nothing: what lies over it was refused (and told).
+    Refused,
+}
+
+impl Laid {
+    /// The file it names, if any.
+    #[must_use]
+    pub fn file(self) -> Option<PathBuf> {
+        match self {
+            Self::File(path) => Some(path),
+            Self::Refused => None,
+        }
+    }
+}
+
+/// What lays files over a program's own: asked of a URL, on the UI thread.
+pub type Overlay = Rc<dyn Fn(&str) -> Option<Laid>>;
 
 /// The file under the longest of `dirs`' prefixes that `url` starts with,
 /// if the rest of `url` stays inside that directory.
