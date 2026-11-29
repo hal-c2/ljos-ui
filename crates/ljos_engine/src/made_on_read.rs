@@ -463,6 +463,42 @@ impl Engine {
         Some(chain)
     }
 
+    /// Where bindings carry `prop`: the property itself past any alias,
+    /// first, then each property whose binding read it in its last run,
+    /// and each whose binding read one of those. A handler, an effect or
+    /// a painter that reads it is not a binding and is not followed: what
+    /// it does with the value is its own. `None` past a long or wide
+    /// chain.
+    pub fn bound_on(&self, obj: ObjectId, prop: PropIndex) -> Option<Vec<(ObjectId, PropIndex)>> {
+        // Asked when an animation starts under reduced motion, not on
+        // each frame; a chain longer than this is not told apart.
+        const MOST: usize = 64;
+        let g = &self.inner.graph;
+        let start = self.redirect(obj, prop);
+        let mut reach = vec![start];
+        let mut next = vec![start];
+        while let Some((o, p)) = next.pop() {
+            for r in self.observers_of(o, p) {
+                if g.kind(r) != Some(NodeKind::Property) {
+                    continue;
+                }
+                let Some(key) = self.inner.store.borrow().node_keys.get(r).copied() else {
+                    continue;
+                };
+                let at = (key.object, key.prop);
+                if reach.contains(&at) {
+                    continue;
+                }
+                if reach.len() > MOST {
+                    return None;
+                }
+                reach.push(at);
+                next.push(at);
+            }
+        }
+        Some(reach)
+    }
+
     /// Has the binding of `prop` run again when it is next read, though
     /// nothing it read was written: for what it reads that is made on read
     /// ([`Engine::make_on_read_by`]) and has gone on since. False, and
