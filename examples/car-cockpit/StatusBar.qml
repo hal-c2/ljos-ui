@@ -3,8 +3,8 @@ import Ljos.Core
 import Ljos.Layout
 import "logic/drive.ts" as Drive
 
-// The strip across the top of the touchscreen: gear, lock, the time,
-// charge and range, and what plays.
+// The strip across the top of the touchscreen: gear, lock, the time, the
+// street, charge and range, and what plays.
 Item {
     id: bar
 
@@ -50,12 +50,25 @@ Item {
     }
 
     Text {
+        id: time
         anchors.centerIn: parent
         text: bar.clock
         color: bar.theme.text
         font.size: 20
         font.weight: Font.DemiBold
         font.features: { "tnum": 1 }
+    }
+    // The street the car is on, as the map and the assist have it.
+    Text {
+        objectName: "statusStreet"
+        anchors.left: time.right
+        anchors.leftMargin: 24
+        anchors.verticalCenter: parent.verticalCenter
+        width: 220
+        text: bar.car.street
+        color: bar.theme.muted
+        font.size: 15
+        elide: Text.ElideRight
     }
 
     Row {

@@ -4,7 +4,7 @@ import "logic/drive.ts" as Drive
 import "logic/car.ts" as Car
 import "logic/media.ts" as Media
 import "logic/climate.ts" as Climate
-import "logic/nav.ts" as Nav
+import "logic/road.ts" as Road
 
 // Everything the car is: what the cluster shows, what the touchscreen
 // changes. The views only read it and call its functions, so a test (or
@@ -19,9 +19,6 @@ Object {
     property bool simulate: true
     // km/h, as the drive sets it each second; the dials spring after it.
     property real speed: 0
-    property int leg: 0
-    property int legLeft: Drive.legAt(0).seconds
-    readonly property Drive.Leg current: Drive.legAt(car.leg)
     // kW: positive draws, negative recovers.
     property real power: 0
     // State of charge, 0 to 1, and what it is worth in kilometres.
@@ -30,45 +27,67 @@ Object {
     property real odometer: 18234.6
     // How far along the map's route the car is, 0 to 1.
     property real travelled: 0.08
-    // The indicator the driver has on: the leg's, while driving forward.
-    readonly property Drive.Signal signal: car.gear === "D" ? car.current.signal : "none"
+    // Metres along the route: where the road, the map and the assist all
+    // put the car.
+    readonly property real metres: car.travelled * Road.length
+    // The other cars, the lights' clock and this car's lane: one world
+    // that the cluster, the assist and the map all read.
+    property Road.World world: Road.start(0.08 * Road.length, 1)
+    // The fastest the road lets the car go this second, km/h.
+    property real target: 0
+    readonly property string street: Road.streetAt(car.metres)
+    readonly property real limit: Road.signedLimit(car.metres)
+    // The indicator the driver has on: for a turn or a lane change, while
+    // driving forward.
+    readonly property Drive.Signal signal: car.gear === "D" ? Road.signalAt(car.world, car.metres) : "none"
     property bool hazard: false
     readonly property bool moving: car.speed > 0.5
     // The drive's clock runs while the car moves or is in gear to move.
     readonly property bool driving: car.simulate
         && (car.gear === "D" || car.gear === "R" || car.moving)
 
-    // One second of the drive: settle toward the leg's speed, use or win
-    // back charge, move along the map, and step to the next leg when this
-    // one is done.
+    // One second of the drive: the road and the traffic say how fast the
+    // car may go; it picks up toward that and brakes to it, uses or wins
+    // back charge and moves along the route. At the end of the route it
+    // waits a few seconds and sets off from the start again.
     function tick() {
-        const target = Drive.targetSpeed(car.gear, car.current)
-        // A car closes most of the gap in a second, not all of it, and one
-        // too slow to count as moving has stopped: the clock stops with it.
-        const eased = Math.abs(target - car.speed) < 1 ? target : car.speed + (target - car.speed) * 0.55
+        const forward = car.gear === "D"
+        const plan = Road.step(car.world, car.metres, car.speed, forward)
+        car.target = forward ? plan.target : car.gear === "R" ? 6 : 0
+        // A car picks up gently but brakes as hard as it must, and one too
+        // slow to count as moving has stopped: the clock stops with it.
+        const up = Math.min(car.target, car.speed + 8.6)
+        const eased = car.target < car.speed ? car.target : up
         const next = eased <= 0.5 ? 0 : eased
         // A car that has come to rest draws nothing, whatever the last
         // second's braking won back: the clock may stop on this tick.
         car.power = car.gear === "P" || next === 0 ? 0 : Drive.power(car.speed, next)
         const km = Drive.distance(next, 1)
         car.charge = Math.max(0.05, car.charge - (km * Drive.rangeCost(next)) / 520)
-        car.advance(km)
         car.speed = next
-        if (car.gear === "D") {
-            if (car.legLeft <= 1) {
-                car.leg = (car.leg + 1) % Drive.legs.length
-                car.legLeft = Drive.legAt(car.leg).seconds
-            } else {
-                car.legLeft = car.legLeft - 1
-            }
+        const arrived = forward && next === 0 && car.metres > Road.length - 12
+        const dwell = arrived ? plan.world.dwell + 1 : 0
+        car.world = { ...plan.world, dwell }
+        if (dwell >= 5) {
+            car.goTo(0)
+        } else {
+            car.advance(car.gear === "R" ? -km : km)
         }
     }
 
     // Moves the car `km` along the road: on the odometer and along the
-    // map's route, which starts again where it ends.
+    // map's route.
     function advance(km: real) {
-        car.odometer = car.odometer + km
-        car.travelled = (car.travelled + km * 1000 / Nav.routeMetres()) % 1
+        car.odometer = car.odometer + Math.abs(km)
+        const at = car.travelled + (km * 1000) / Road.length
+        car.travelled = Math.max(0, Math.min(1, at))
+    }
+
+    // Puts the car `metres` along the route with the traffic set out
+    // around it afresh, as at the start of a trip.
+    function goTo(metres: real) {
+        car.travelled = Math.max(0, Math.min(1, metres / Road.length))
+        car.world = Road.start(car.metres, car.world.seed + 1)
     }
 
     // Leaving park closes what is open, so the car never drives off with

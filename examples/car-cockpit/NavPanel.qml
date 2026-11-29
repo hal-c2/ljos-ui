@@ -2,6 +2,7 @@ import Ljos.Ui
 import Ljos.Core
 import "logic/nav.ts" as Nav
 import "logic/drive.ts" as Drive
+import "logic/road.ts" as Road
 
 // The map: a made-up city drawn from logic/nav.ts, the route lit, the car
 // on it, and the next turn in a card. The map is drawn on a 1000 by 640
@@ -14,12 +15,14 @@ Item {
 
     clip: true
 
-    readonly property Nav.Fix fix: Nav.fixAt(panel.car.travelled)
-    readonly property Nav.Turn turn: Nav.nextTurn(panel.car.travelled)
+    readonly property Road.Fix fix: Road.fixAt(panel.car.travelled)
+    readonly property Nav.Turn turn: Road.nextTurn(panel.car.travelled)
     // How far the turn is, in the driver's units.
-    readonly property Nav.Short ahead: Nav.shortDistance(Nav.metresTo(panel.turn, panel.car.travelled), panel.car.miles)
+    readonly property Nav.Short ahead: Nav.shortDistance(Road.metresTo(panel.turn, panel.car.travelled), panel.car.miles)
+    // The street the car is on: the one the assist reads.
+    readonly property string street: Road.streetAt(panel.car.metres)
     // Kilometres left to the route's end.
-    readonly property real remaining: (1 - panel.car.travelled) * Nav.routeMetres() / 1000
+    readonly property real remaining: (1 - panel.car.travelled) * Road.length / 1000
     // The map fills the panel's width; the panel shows a band of it that
     // follows the car, so the car stays in sight on a wide, short screen.
     readonly property real fit: panel.width / 1000
@@ -45,7 +48,7 @@ Item {
             }
         }
         Accessible.role: Accessible.Graphic
-        Accessible.name: t`Map: the route to ${Nav.nextTurn(1).street}`
+        Accessible.name: t`Map: the route to ${Road.nextTurn(1).street}`
 
         Shape {
             anchors.fill: parent
@@ -102,13 +105,14 @@ Item {
                     capStyle: ShapePath.RoundCap
                     joinStyle: ShapePath.RoundJoin
                     PathSvg {
-                        path: Nav.routePath()
+                        path: Road.routePath()
                     }
                 }
             }
         }
 
-        // The car: it glides between the drive's one-second steps.
+        // The car, where the assist puts it: it glides between the drive's
+        // one-second steps along the same rounded route.
         Item {
             id: marker
             width: 0
@@ -116,16 +120,28 @@ Item {
             x: panel.fix.x
             y: panel.fix.y
             rotation: panel.fix.heading
+            Behavior on rotation {
+                // ljos-allow(motion-default-easing): it follows the drive's steps, so it keeps an even pace
+                RotationAnimation {
+                    // ljos-allow(motion-duration): one drive step lasts a second; the marker tracks it, it is not a transition
+                    duration: 1000
+                    direction: RotationAnimation.Shortest
+                }
+            }
+            // One step lasts a second, so it moves on at an even pace
+            // and arrives as the next one starts.
             Behavior on x {
+                // ljos-allow(motion-default-easing): it follows the drive's steps, so it keeps an even pace
                 NumberAnimation {
-                    duration: 500
-                    easing.type: Easing.InOutSine
+                    // ljos-allow(motion-duration): one drive step lasts a second; the marker tracks it, it is not a transition
+                    duration: 1000
                 }
             }
             Behavior on y {
+                // ljos-allow(motion-default-easing): it follows the drive's steps, so it keeps an even pace
                 NumberAnimation {
-                    duration: 500
-                    easing.type: Easing.InOutSine
+                    // ljos-allow(motion-duration): one drive step lasts a second; the marker tracks it, it is not a transition
+                    duration: 1000
                 }
             }
             Rectangle {
@@ -239,7 +255,7 @@ Item {
             x: 22
             anchors.verticalCenter: parent.verticalCenter
             width: parent.width - 44
-            text: t`${(panel.car.miles ? arrival.km * 0.621371 : arrival.km).toFixed(1)} ${panel.car.miles ? "mi" : "km"} to ${Nav.nextTurn(1).street}`
+            text: t`${(panel.car.miles ? arrival.km * 0.621371 : arrival.km).toFixed(1)} ${panel.car.miles ? "mi" : "km"} to ${Road.nextTurn(1).street}`
             color: panel.theme.text
             font.size: 18
             elide: Text.ElideRight

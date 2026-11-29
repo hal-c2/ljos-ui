@@ -10,8 +10,12 @@ mise run dev examples/car-cockpit/Main.qml
 ## What it shows
 
 - **Cluster.** Speed and power dials, the gear (P R N D), range and charge,
-  the turn signals and hazard lights, warnings, and a driving-assist view of
-  the lane, the car ahead and this car in 3D, seen from behind.
+  the turn signals and hazard lights, warnings, and a driving-assist view:
+  the road ahead in perspective, bending and leaning into its corners, with
+  junctions, traffic lights, zebra crossings, limit signs, lamp posts, trees
+  and houses by it; the traffic in its lanes, oncoming and overtaking; the
+  car it follows in brackets with the gap; the lane it holds lit; the limit
+  it has read; and this car in 3D, seen from behind, turning with the road.
 - **Car.** The car in 3D, from `assets/car/` (a Blender script; see its
   README). Tap a part on the car, or its button at the side, to open or close
   the doors, frunk, trunk or charge port. A car that is locked, out of park
@@ -21,8 +25,9 @@ mise run dev examples/car-cockpit/Main.qml
   defrost, heating or cooling.
 - **Media.** Invented tracks, play, pause and skip, and a visualiser that runs
   only while music plays.
-- **Navigation.** A map drawn in code, the route ahead and the next turn,
-  following the car.
+- **Navigation.** A map drawn in code, the route ahead with its rounded
+  corners and the next turn, following the car. The status bar names the
+  street the car is on.
 - **Settings.** Dark, light or as the system; the glow on or off; kilometres or
   miles; °C or °F; the simulated drive and the hazard lights.
 
@@ -31,8 +36,15 @@ mise run dev examples/car-cockpit/Main.qml
 - `Cockpit.qml` is everything the car is. The pages only read it and call its
   functions, so a test or an agent drives the car through the same doors a
   finger does (`features/examples/car-cockpit.feature`).
-- `logic/*.ts` holds the typed rules: the drive's legs, the media library, the
-  map and the route, climate units, the dials' geometry and the icons.
+- `logic/road.ts` is the one world every view shows: the route with its
+  corners rounded, its junctions with lights or crossings, the limit and the
+  name of each street, and the traffic. In D the car keeps to the limit,
+  slows for corners and red lights, signals before it turns and keeps its
+  distance; the other cars hold their lanes and never overlap, from a seed,
+  so a drive is the same every time. The assist, the map and the status bar
+  read it, so they always agree.
+- The rest of `logic/*.ts` holds the other typed rules: power and range, the
+  media library, the map, climate units, the dials' geometry and the icons.
 - The 2D pages are written in the Ljós dialect. `CarModel.qml`,
   `CarScene.qml`, `ChaseView.qml` and `WallClock.qml` are QML as Qt writes it:
   the first three because the 3D scenes use `QtQuick3D`, the last because it
@@ -45,7 +57,10 @@ mise run dev examples/car-cockpit/Main.qml
 ## Nothing runs at rest
 
 Parked, with the music paused, the cockpit does no work. The drive steps once
-a second only while the car is in gear or still rolling, the player counts
+a second only while the car is in gear or still rolling. Between steps the
+assist carries the road on frame by frame, but only while the car moves and
+the assist is shown; with reduced motion it still moves, and leans less. The
+player counts
 only while it plays, the visualiser runs only while it plays and is shown, and
 the clock wakes once a minute, on the minute. Turn **Simulated drive** off and
 a car in gear stays where it is.

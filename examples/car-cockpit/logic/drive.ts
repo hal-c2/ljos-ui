@@ -1,53 +1,10 @@
-// The simulated drive: a loop of legs the cockpit steps through, one tick a
-// second, while the car is in Drive. Everything here is pure: the QML holds
-// the state and its timers, so a parked car runs no code at all.
+// The car's own sums for the simulated drive: what speed costs in power and
+// range, and the gears. The road and the traffic are `road.ts`. Everything
+// here is pure: the QML holds the state and its timers, so a parked car runs
+// no code at all.
 
 export type Gear = "P" | "R" | "N" | "D"
 export type Signal = "none" | "left" | "right"
-
-// One stretch of the loop: the speed the driver settles at, how long the
-// stretch lasts, the indicator they show and what the assist sees ahead.
-export interface Leg {
-    readonly speed: number
-    readonly seconds: number
-    readonly signal: Signal
-    // Metres to the car ahead in this lane, or 0 when the lane is clear.
-    readonly lead: number
-    // Where the car sits in its lane, -1 (left line) to 1 (right line).
-    readonly drift: number
-    // The speed limit of the road, km/h.
-    readonly limit: number
-}
-
-const town: Leg = { speed: 42, seconds: 9, signal: "none", lead: 0, drift: 0, limit: 50 }
-
-export const legs: readonly Leg[] = [
-    town,
-    { speed: 48, seconds: 6, signal: "none", lead: 38, drift: 0, limit: 50 },
-    { speed: 24, seconds: 5, signal: "right", lead: 0, drift: 0.35, limit: 50 },
-    { speed: 66, seconds: 8, signal: "none", lead: 0, drift: 0, limit: 80 },
-    { speed: 92, seconds: 10, signal: "none", lead: 54, drift: 0, limit: 100 },
-    { speed: 104, seconds: 7, signal: "left", lead: 32, drift: -0.4, limit: 100 },
-    { speed: 112, seconds: 9, signal: "none", lead: 0, drift: 0, limit: 110 },
-    { speed: 78, seconds: 7, signal: "none", lead: 46, drift: 0, limit: 80 },
-    { speed: 34, seconds: 6, signal: "left", lead: 0, drift: -0.3, limit: 50 },
-    { speed: 0, seconds: 4, signal: "none", lead: 12, drift: 0, limit: 50 },
-]
-
-export function legAt(index: number): Leg {
-    const count = legs.length
-    return legs[((index % count) + count) % count] ?? town
-}
-
-// Reverse is a crawl, Neutral and Park coast down to a stop.
-export function targetSpeed(gear: Gear, leg: Leg): number {
-    switch (gear) {
-        case "D": return leg.speed
-        case "R": return 6
-        case "N": return 0
-        case "P": return 0
-    }
-}
 
 // Kilowatts drawn (positive) or recovered (negative) as the car goes from
 // `from` to `to` km/h over a second, plus what holding a speed costs.

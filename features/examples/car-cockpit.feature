@@ -217,20 +217,115 @@ Feature: The car cockpit example
 
   Rule: The route is as long as the car drives it
 
-    # The route is 5.69 km on the map's scale. One length moves the car
-    # along it and counts what is left, so the distance to go runs out
-    # just as the route starts again.
+    # The route is 5.45 km, its corners rounded as the road's are. One
+    # length moves the car along it and counts what is left; the car
+    # stops at the end.
     Scenario: Each kilometre driven takes a kilometre off the distance to go
       When "Main.qml" is loaded
       And the property "width" of "cockpit" is set to 400
       And the property "height" of "cockpit" is set to 225
       And the property "travelled" of "car" is set to 0
-      Then the property "remaining" of "navPanel" is within 0.01 of 5.69
+      Then the property "remaining" of "navPanel" is within 0.01 of 5.45
       When the method "advance" of "car" is called with 1
-      Then the property "remaining" of "navPanel" is within 0.01 of 4.69
+      Then the property "remaining" of "navPanel" is within 0.01 of 4.45
       When the method "advance" of "car" is called with 5
-      Then the property "travelled" of "car" is within 0.001 of 0.055
-      And the property "remaining" of "navPanel" is within 0.01 of 5.38
+      Then the property "travelled" of "car" is 1
+      And the property "remaining" of "navPanel" is 0
+
+    # It stops 2 m short of the end, stands five seconds and sets off on
+    # the route again.
+    Scenario: At the end of the route the car waits and starts again
+      When "Main.qml" is loaded
+      And the property "width" of "cockpit" is set to 400
+      And the property "height" of "cockpit" is set to 225
+      And the property "visible" of "assist" is set to false
+      And the method "goTo" of "car" is called with 5420
+      And the user clicks the "button" "D"
+      And 30 seconds pass
+      Then the property "travelled" of "car" is at most 0.05
+
+  Rule: The assist, the map and the drive share one road
+
+    # One world in logic/road.ts: the route with rounded corners, the
+    # streets it crosses with their lights and crossings, a limit per
+    # street, and the other cars. The first corner, a left onto Ember
+    # Avenue, runs from 929 m to 957 m along the route; its light stands
+    # 3 m before it.
+    Background:
+      When "Main.qml" is loaded
+      And the property "width" of "cockpit" is set to 400
+      And the property "height" of "cockpit" is set to 225
+
+    Scenario: Short of a left turn the road ahead bends left
+      When the method "goTo" of "car" is called with 900
+      Then the property "bend" of "assist" is at most -5
+
+    Scenario: The car signals before it turns
+      When the method "goTo" of "car" is called with 860
+      And the user clicks the "button" "D"
+      And 1 second passes
+      Then the property "signal" of "car" is "left"
+
+    Scenario: The car slows for a corner
+      When the method "goTo" of "car" is called with 935
+      And the user clicks the "button" "D"
+      And 1 second passes
+      Then the property "target" of "car" is at most 25
+
+    # At the start of a trip the corner's light is red for ten seconds.
+    Scenario: The car stops at a red light and goes on green
+      When the method "goTo" of "car" is called with 880
+      And the user clicks the "button" "D"
+      And 9 seconds pass
+      Then the property "light" of "assist" is "red"
+      And the property "speed" of "car" is 0
+      And the property "metres" of "car" is at most 926
+      When 3 seconds pass
+      Then the property "speed" of "car" is at least 5
+
+    # Two minutes from the start: a red light, a queue, a corner and a
+    # long avenue. The assist is hidden, so no frame is drawn meanwhile.
+    Scenario: The car keeps its distance and no two cars overlap
+      When the property "visible" of "assist" is set to false
+      And the user clicks the "button" "D"
+      And 120 seconds pass
+      Then the property "world.closest" of "car" is at least 4.5
+      And the property "world.overlaps" of "car" is 0
+
+    Scenario Outline: The map, the assist and the status bar name the same street
+      When the method "goTo" of "car" is called with <metres>
+      Then the property "street" of "navPanel" is "<street>"
+      And the property "street" of "assist" is "<street>"
+      And the property "text" of "statusStreet" is "<street>"
+
+      Examples:
+        | metres | street       |
+        | 500    | Kiln Street  |
+        | 2000   | Ember Avenue |
+        | 2200   | Copper Line  |
+
+    Scenario: Parked, the assist draws no frames
+      Then the property "running" of "assistFrames" is false
+
+    Scenario: Moving, the assist draws the road between the drive's steps
+      When the user clicks the "button" "D"
+      And 1500 milliseconds pass
+      Then the property "frac" of "assist" is at least 0.2
+
+  Rule: With reduced motion the road still moves, and leans less
+
+    # Reduced motion reduces the movement: the view leans a quarter as
+    # far into a corner, and the road still runs on between steps.
+    Scenario: With reduced motion the road still moves and leans less
+      Given the system setting "reduced motion" is true
+      When "Main.qml" is loaded
+      And the property "width" of "cockpit" is set to 400
+      And the property "height" of "cockpit" is set to 225
+      And the method "goTo" of "car" is called with 935
+      And the user clicks the "button" "D"
+      And 3500 milliseconds pass
+      Then the property "frac" of "assist" is at least 0.2
+      And the property "bank" of "assist" is at most 1.25
 
   Rule: Settings change the look and the glow
 

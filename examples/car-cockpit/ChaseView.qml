@@ -15,10 +15,11 @@ View3D {
     property bool dark: true
     property color stripTint: "#00e5ff"
     property color tailTint: "#ff0d59"
-    // A turn of the whole car, in degrees, as it drifts across the lane. The
-    // wheels stay still: the drive steps once a second, too coarse to turn
-    // them by.
+    // A turn of the whole car, in degrees, as it changes lanes or takes a
+    // corner. The wheels stay still.
     property real sway: 0
+    // Its lean through a corner, in degrees, as the springs give.
+    property real bank: 0
 
     readonly property real m: 100
 
@@ -71,6 +72,7 @@ View3D {
 
     CarModel {
         eulerRotation.y: chase.sway
+        eulerRotation.z: chase.bank
         stripTint: chase.stripTint
         tailTint: chase.tailTint
     }

@@ -184,6 +184,7 @@ Rectangle {
 
     AssistView {
         id: assist
+        objectName: "assist"
         anchors.horizontalCenter: parent.horizontalCenter
         y: 58
         width: 720
