@@ -143,6 +143,7 @@ module Ljos.Controls
 	CheckBox Ljos/Controls/CheckBox.qml
 	ComboBox Ljos/Controls/ComboBox.qml
 	Control Ljos/Controls/Control.qml
+	DayOfWeekRow Ljos/Controls/DayOfWeekRow.qml
 	DelayButton Ljos/Controls/DelayButton.qml
 	Dialog Ljos/Controls/Dialog.qml
 	DialogButtonBox Ljos/Controls/DialogButtonBox.qml
@@ -159,6 +160,7 @@ module Ljos.Controls
 	MenuBarItem Ljos/Controls/MenuBarItem.qml
 	MenuItem Ljos/Controls/MenuItem.qml
 	MenuSeparator Ljos/Controls/MenuSeparator.qml
+	MonthGrid Ljos/Controls/MonthGrid.qml
 	Overlay QtQuick.Templates.Overlay
 	Page Ljos/Controls/Page.qml
 	Pane Ljos/Controls/Pane.qml
@@ -184,6 +186,7 @@ module Ljos.Controls
 	ToolBar Ljos/Controls/ToolBar.qml
 	ToolButton Ljos/Controls/ToolButton.qml
 	ToolTip Ljos/Controls/ToolTip.qml
+	WeekNumberColumn Ljos/Controls/WeekNumberColumn.qml
 	type Ljos/Controls/ApplicationWindow.qml ApplicationWindow
 		prototype QtQuick.Templates.ApplicationWindow named
 	type Ljos/Controls/BusyIndicator.qml BusyIndicator
@@ -228,6 +231,8 @@ module Ljos.Controls
 		signal endSpaceChanged
 	type Ljos/Controls/Control.qml Control
 		prototype QtQuick.Templates.Control named
+	type Ljos/Controls/DayOfWeekRow.qml DayOfWeekRow
+		prototype QtQuick.Templates.AbstractDayOfWeekRow named
 	type Ljos/Controls/DelayButton.qml DelayButton
 		prototype QtQuick.Templates.DelayButton named
 		prop ink QtQuick.color named readonly
@@ -300,6 +305,8 @@ module Ljos.Controls
 		signal inkChanged
 	type Ljos/Controls/MenuSeparator.qml MenuSeparator
 		prototype QtQuick.Templates.MenuSeparator named
+	type Ljos/Controls/MonthGrid.qml MonthGrid
+		prototype QtQuick.Templates.AbstractMonthGrid named
 	type Ljos/Controls/Page.qml Page
 		prototype QtQuick.Templates.Page named
 	type Ljos/Controls/Pane.qml Pane
@@ -465,6 +472,8 @@ module Ljos.Controls
 		signal iconNameChanged
 	type Ljos/Controls/ToolTip.qml ToolTip
 		prototype QtQuick.Templates.ToolTip named
+	type Ljos/Controls/WeekNumberColumn.qml WeekNumberColumn
+		prototype QtQuick.Templates.AbstractWeekNumberColumn named
 
 module Ljos.Controls.Basic
 	AbstractButton QtQuick.Templates.AbstractButton
@@ -476,6 +485,7 @@ module Ljos.Controls.Basic
 	CheckBox QtQuick/Controls/Basic/CheckBox.qml
 	ComboBox QtQuick/Controls/Basic/ComboBox.qml
 	Control QtQuick/Controls/Basic/Control.qml
+	DayOfWeekRow QtQuick/Controls/Basic/DayOfWeekRow.qml
 	DelayButton QtQuick/Controls/Basic/DelayButton.qml
 	Dialog QtQuick/Controls/Basic/Dialog.qml
 	EmptyState Ljos/Controls/Basic/EmptyState.qml
@@ -490,6 +500,7 @@ module Ljos.Controls.Basic
 	MenuBarItem QtQuick/Controls/Basic/MenuBarItem.qml
 	MenuItem QtQuick/Controls/Basic/MenuItem.qml
 	MenuSeparator QtQuick/Controls/Basic/MenuSeparator.qml
+	MonthGrid QtQuick/Controls/Basic/MonthGrid.qml
 	Overlay QtQuick.Templates.Overlay
 	Page QtQuick/Controls/Basic/Page.qml
 	Pane QtQuick/Controls/Basic/Pane.qml
@@ -514,6 +525,7 @@ module Ljos.Controls.Basic
 	ToolBar QtQuick/Controls/Basic/ToolBar.qml
 	ToolButton QtQuick/Controls/Basic/ToolButton.qml
 	ToolTip QtQuick/Controls/Basic/ToolTip.qml
+	WeekNumberColumn QtQuick/Controls/Basic/WeekNumberColumn.qml
 	type Ljos/Controls/Basic/Card.qml Card
 		prototype QtQuick.Controls.Basic.Frame named
 	type Ljos/Controls/Basic/EmptyState.qml EmptyState
@@ -592,30 +604,32 @@ module Ljos.Controls.impl
 module Ljos.Core
 	import QtQml.Models
 	Binding QtQml.Binding
+	Clock Ljos.Core.Clock
 	Component QtQml.Component
 	Connections QtQml.Connections
 	Controller Ljos.Core.Controller
+	Instant Ljos.Core.Instant
 	Locale QtQml.Locale
 	Object Ljos.Core.Object
 	Task Ljos.Core.Task
 	Timer QtQml.Timer
+	type Ljos.Core.Clock Clock
+		is uncreatable
+		enum Resolution Second=0 Minute=1 Hour=2 Day=3
 	type Ljos.Core.Controller Controller
 		prototype QtQml.QtObject named
 		default data
 		prop host QtQuick.Item named pointer readonly
 		prop data QtQml.var named list
-	Clock Ljos.Core.Clock
 		signal hostChanged
 		signal attached host:QtObject
 		signal detached
-	Instant Ljos.Core.Instant
 		signal updated
+	type Ljos.Core.Instant Instant
+		is uncreatable
 	type Ljos.Core.Object Object
 		prop objectName QtQml.string named
 		signal objectNameChanged
-	type Ljos.Core.Clock Clock
-		is uncreatable
-		enum Resolution Second=0 Minute=1 Hour=2 Day=3
 	type Ljos.Core.Task Task
 		prototype Ljos.Core.Controller named
 		default data
@@ -625,8 +639,6 @@ module Ljos.Core
 		prop state QtQml.var named readonly
 		prop status QtQml.string named readonly
 		prop value QtQml.var named readonly
-	type Ljos.Core.Instant Instant
-		is uncreatable
 		prop error QtQml.var named readonly
 		signal argsChanged
 		signal runChanged
@@ -2995,6 +3007,7 @@ module QtQml
 	type QtQml.Locale Locale
 		is uncreatable
 		enum FormatType LongFormat=0 ShortFormat=1 NarrowFormat=2
+		enum Format Long=0 Short=1 Narrow=2
 		enum DayOfWeek Sunday=0 Monday=1 Tuesday=2 Wednesday=3 Thursday=4 Friday=5 Saturday=6
 		enum MeasurementSystem MetricSystem=0 ImperialUSSystem=1 ImperialUKSystem=2 ImperialSystem=1
 		enum CurrencySymbolFormat CurrencyIsoCode=0 CurrencySymbol=1 CurrencyDisplayName=2
@@ -3007,7 +3020,6 @@ module QtQml
 		prototype QtQml.QtObject named
 		prop interval QtQml.int named
 		prop running QtQml.bool named
-		enum Format Long=0 Short=1 Narrow=2
 		prop repeat QtQml.bool named
 		prop triggeredOnStart QtQml.bool named
 		prop parent QtQml.QtObject named pointer readonly

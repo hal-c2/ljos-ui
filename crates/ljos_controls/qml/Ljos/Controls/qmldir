@@ -7,6 +7,7 @@ Card 1.0 Card.qml
 CheckBox 1.0 CheckBox.qml
 ComboBox 1.0 ComboBox.qml
 Control 1.0 Control.qml
+DayOfWeekRow 1.0 DayOfWeekRow.qml
 DelayButton 1.0 DelayButton.qml
 Dialog 1.0 Dialog.qml
 DialogButtonBox 1.0 DialogButtonBox.qml
@@ -21,6 +22,7 @@ MenuBar 1.0 MenuBar.qml
 MenuBarItem 1.0 MenuBarItem.qml
 MenuItem 1.0 MenuItem.qml
 MenuSeparator 1.0 MenuSeparator.qml
+MonthGrid 1.0 MonthGrid.qml
 Page 1.0 Page.qml
 Pane 1.0 Pane.qml
 Popover 1.0 Popover.qml
@@ -44,3 +46,4 @@ TextField 1.0 TextField.qml
 ToolBar 1.0 ToolBar.qml
 ToolButton 1.0 ToolButton.qml
 ToolTip 1.0 ToolTip.qml
+WeekNumberColumn 1.0 WeekNumberColumn.qml

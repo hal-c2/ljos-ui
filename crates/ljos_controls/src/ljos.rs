@@ -29,6 +29,7 @@ pub(crate) const DRAWN: &[&str] = &[
     "CheckBox",
     "ComboBox",
     "Control",
+    "DayOfWeekRow",
     "DelayButton",
     "Dialog",
     "Frame",
@@ -40,6 +41,7 @@ pub(crate) const DRAWN: &[&str] = &[
     "MenuBarItem",
     "MenuItem",
     "MenuSeparator",
+    "MonthGrid",
     "Page",
     "Pane",
     "Popup",
@@ -61,6 +63,7 @@ pub(crate) const DRAWN: &[&str] = &[
     "ToolBar",
     "ToolButton",
     "ToolTip",
+    "WeekNumberColumn",
 ];
 
 /// The directory of the controls Ljos.Controls has that the Basic style
