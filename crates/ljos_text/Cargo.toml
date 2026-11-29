@@ -9,7 +9,11 @@ repository.workspace = true
 publish.workspace = true
 
 [features]
-default = ["woff"]
+default = ["woff", "monospace"]
+# Liberation Mono (regular, about 310 KB), what `monospace` resolves to
+# when the system's fonts are not read or have no fixed-pitch face.
+# Without it `monospace` is set in Liberation Sans.
+monospace = []
 # Fonts packed as WOFF2 and WOFF, as the web serves them, unpacked before
 # they are registered (wuff, with Brotli's dictionary: about 280 KB of a
 # stripped release binary). Without it such a file is refused as a format

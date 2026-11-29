@@ -42,9 +42,9 @@ fn a_font_info_follows_the_text_engine_it_is_given() {
     let root = common::create_main(
         &engine,
         "import QtQuick\nItem {\n\
-         FontInfo { id: mono; font.family: \"Liberation Mono\" }\n\
-         property string family: mono.family\n\
-         property bool fixed: mono.fixedPitch\n}\n",
+         FontInfo { id: serif; font.family: \"Liberation Serif\" }\n\
+         property string family: serif.family\n\
+         property bool fixed: serif.fixedPitch\n}\n",
     );
     let family = || {
         engine
@@ -54,14 +54,15 @@ fn a_font_info_follows_the_text_engine_it_is_given() {
     let fixed = || engine.read_by_name(root, "fixed").to_boolean();
     let bundled = family();
     assert_ne!(
-        bundled, "Liberation Mono",
+        bundled, "Liberation Serif",
         "only the bundled fonts at first"
     );
 
     ljos_quick::set_text_engine(ljos_quick::TextEngine::with_system_fonts());
-    // fonts-liberation, which CI installs.
-    assert_eq!(family(), "Liberation Mono");
-    assert!(fixed());
+    // fonts-liberation, which CI installs. Not its Mono: the bundled
+    // fonts have that one.
+    assert_eq!(family(), "Liberation Serif");
+    assert!(!fixed());
 
     // Another fresh engine: one that has changed no more than the last.
     ljos_quick::set_text_engine(ljos_quick::TextEngine::new());
@@ -137,12 +138,12 @@ fn an_effect_reading_another_engine_s_font_info_sees_the_new_fonts() {
 
     ljos_quick::set_text_engine(ljos_quick::TextEngine::new());
     let first = ljos::engine();
-    let own = following(&first, "Liberation Mono");
+    let own = following(&first, "Liberation Serif");
     let second = ljos::engine();
-    let other = following(&second, "Liberation Mono");
+    let other = following(&second, "Liberation Serif");
     let bundled = family_of(&second, other);
     assert_ne!(
-        bundled, "Liberation Mono",
+        bundled, "Liberation Serif",
         "only the bundled fonts at first"
     );
 
@@ -161,7 +162,7 @@ fn an_effect_reading_another_engine_s_font_info_sees_the_new_fonts() {
     ljos_quick::set_text_engine(ljos_quick::TextEngine::with_system_fonts());
     assert_eq!(
         seen.borrow().last().map(String::as_str),
-        Some("Liberation Mono"),
+        Some("Liberation Serif"),
         "{seen:?}"
     );
 }
@@ -195,16 +196,16 @@ fn an_effect_that_changes_the_fonts_while_they_are_told_ends_on_the_last() {
 
     ljos_quick::set_text_engine(ljos_quick::TextEngine::new());
     let first = ljos::engine();
-    let own = following(&first, "Liberation Mono");
+    let own = following(&first, "Liberation Serif");
     let second = ljos::engine();
-    let other = following(&second, "Liberation Mono");
+    let other = following(&second, "Liberation Serif");
     let bundled = family_of(&second, other);
 
     let swapped = Rc::new(Cell::new(false));
     let once = Rc::clone(&swapped);
     first
         .effect(move |e| {
-            if family_of(e, own) == "Liberation Mono" && !once.replace(true) {
+            if family_of(e, own) == "Liberation Serif" && !once.replace(true) {
                 ljos_quick::set_text_engine(ljos_quick::TextEngine::new());
             }
         })
@@ -237,9 +238,9 @@ fn a_font_info_made_while_the_engine_is_being_made_follows_it_once_it_is_there()
     let root = common::create_main(
         &engine,
         "import QtQuick\nItem {\n\
-         FontInfo { id: mono; font.family: \"Liberation Mono\"; font.pixelSize: 20 }\n\
-         property int size: mono.pixelSize\n\
-         property string family: mono.family\n}\n",
+         FontInfo { id: serif; font.family: \"Liberation Serif\"; font.pixelSize: 20 }\n\
+         property int size: serif.pixelSize\n\
+         property string family: serif.family\n}\n",
     );
     assert_eq!(engine.read_by_name(root, "size").to_number(), 20.0);
     assert!(
@@ -249,7 +250,7 @@ fn a_font_info_made_while_the_engine_is_being_made_follows_it_once_it_is_there()
 
     go.send(()).unwrap();
     // fonts-liberation, which CI installs.
-    assert_eq!(family_of(&engine, root), "Liberation Mono");
+    assert_eq!(family_of(&engine, root), "Liberation Serif");
     ljos_quick::set_text_engine(ljos_quick::TextEngine::new());
-    assert_ne!(family_of(&engine, root), "Liberation Mono");
+    assert_ne!(family_of(&engine, root), "Liberation Serif");
 }

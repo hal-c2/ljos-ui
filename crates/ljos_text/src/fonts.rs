@@ -15,6 +15,16 @@ pub const BUNDLED_FAMILY: &str = "Liberation Sans";
 static REGULAR: &[u8] = include_bytes!("../fonts/LiberationSans-Regular.ttf");
 static BOLD: &[u8] = include_bytes!("../fonts/LiberationSans-Bold.ttf");
 
+/// What `monospace` resolves to when the system's fonts are not read (the
+/// scenario runner, `ljos render`) or have no fixed-pitch face: Liberation
+/// Mono, regular only, about 310 KB. It is of the same release as
+/// Liberation Sans, under the same licence, which
+/// `fonts/LICENSE-LiberationSans.txt` gives for the whole family. A code
+/// block in a picture or a test is then set in a face whose characters are
+/// one width, as a reader expects.
+#[cfg(feature = "monospace")]
+static MONO: &[u8] = include_bytes!("../fonts/LiberationMono-Regular.ttf");
+
 /// The regular face of [`BUNDLED_FAMILY`], for a host that draws text of
 /// its own and should not carry another font for it.
 pub fn bundled_regular() -> &'static [u8] {
@@ -146,12 +156,27 @@ pub(crate) fn font_context(system_fonts: bool) -> FontContext {
             }
         }
     }
+    #[cfg(feature = "monospace")]
+    let mono: Vec<FamilyId> = collection
+        .register_fonts(Blob::new(std::sync::Arc::new(MONO)), None)
+        .into_iter()
+        .map(|(id, _)| id)
+        .collect();
+    #[cfg(not(feature = "monospace"))]
+    let mono: Vec<FamilyId> = Vec::new();
     for generic in GENERICS {
+        // The fixed-pitch face comes before the proportional one, which
+        // stays as the last resort for the characters it lacks.
+        let own: Vec<FamilyId> = if matches!(generic, GenericFamily::Monospace) {
+            mono.iter().chain(&bundled).copied().collect()
+        } else {
+            bundled.clone()
+        };
         if system_fonts {
             // After the platform's own choice: a last resort, not an override.
-            collection.append_generic_families(generic, bundled.iter().copied());
+            collection.append_generic_families(generic, own.into_iter());
         } else {
-            collection.set_generic_families(generic, bundled.iter().copied());
+            collection.set_generic_families(generic, own.into_iter());
         }
     }
     FontContext {
