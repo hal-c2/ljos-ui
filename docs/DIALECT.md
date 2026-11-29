@@ -1509,7 +1509,10 @@ made when `x` is bound and its first value is not the property's default:
 is (`width: 100`) and a property left alone say nothing. Qt 6.11 does the
 same (`features/bindings/equal-value-at-creation.feature` runs on both), so
 it is the rule and not a quirk: a handler that is to see the first value
-whatever it is reads it in `Component.onCompleted` too.
+whatever it is reads it in `Component.onCompleted` too. A font and a colour
+are the exception on Qt: bound to the value they already had, they still
+say they changed. That feature records it as backlog, as Ljós does not yet
+do it.
 
 ### 4.12 Theming
 
@@ -2068,7 +2071,7 @@ with the file, and in a file in Ljós's API the a11y rule's
 `Accessible` has three things Qt's has not, for a screen reader to find
 its way through a page as on the web: the landmark roles
 `Accessible.Banner`, `Main`, `Navigation`, `ContentInfo` and `Search`
-(numbers of Ljós's own, past Qt's `UserRole`); `Accessible.level`, the
+(numbers of Ljós's own, past Qt's documented roles, below `UserRole`); `Accessible.level`, the
 level of a heading or of a row of a tree (0, the default, is none); and
 `Accessible.current`, the item of a set that is the one shown, the page
 of a navigation's links (`aria-current`: a page for a `Link`, true for
