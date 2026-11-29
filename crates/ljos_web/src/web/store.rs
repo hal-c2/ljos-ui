@@ -757,7 +757,8 @@ impl Engine {
 
     /// Calls the method `name` of `obj`, as natively: a function written
     /// in QML or a type's invokable alike, through its face. What it
-    /// throws is an `Invoke` error, as is a method it does not have.
+    /// throws is an `Invoke` error, as is a method it does not have; an
+    /// object destroyed is a `DeadObject` one.
     ///
     /// Methods live on the face, and an object [`hand_off`](Self::hand_off)
     /// made gets its face only when JavaScript first reads it; until then
@@ -768,10 +769,14 @@ impl Engine {
         name: &str,
         args: &[super::value::Value],
     ) -> Result<super::value::Value, EngineError> {
-        if face_of(obj).is_none() {
-            return Err(EngineError::Invoke(format!(
-                "{obj:?} has no face yet to call {name} through: it is made as JavaScript first reads the object"
-            )));
+        match at(obj, |slot| slot.face.is_some()) {
+            None => return Err(EngineError::DeadObject(obj)),
+            Some(false) => {
+                return Err(EngineError::Invoke(format!(
+                    "{obj:?} has no face yet to call {name} through: it is made as JavaScript first reads the object"
+                )));
+            }
+            Some(true) => {}
         }
         let (face, f) = by_ref_face(obj, name)
             .ok_or_else(|| EngineError::Invoke(format!("{obj:?} has no method {name}")))?;
