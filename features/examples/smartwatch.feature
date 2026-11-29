@@ -445,6 +445,20 @@ Feature: The smartwatch example
       When 2 seconds pass
       Then the property "ambient" of "watch" is true
 
+    Scenario: A key that reaches a watch shown nowhere does not start its wait to sleep
+      When the property "shown" of "display" is set to false
+      And the user presses "Escape"
+      And 20 seconds pass
+      Then the property "ambient" of "watch" is false
+      And the property "running" of "idle" is false
+
+    Scenario: A watch shown nowhere does not turn its minute, and seen again it shows the minute it is
+      When the property "shown" of "display" is set to false
+      And 60 seconds pass
+      Then the property "minutes" of "watch" is 41
+      When the property "shown" of "display" is set to true
+      Then the property "minutes" of "watch" is 42
+
   Rule: With reduced motion a screen does not move in; it fades in where it ends
 
     Scenario: With reduced motion a screen is in place at once and fades in

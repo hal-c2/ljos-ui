@@ -51,6 +51,7 @@ Rectangle {
     WallClock {
         id: clock
         objectName: "clock"
+        shown: display.shown
     }
     Watch {
         id: watch
@@ -89,7 +90,9 @@ Rectangle {
     Connections {
         target: watch
         function onTouched() {
-            if (display.sleeps)
+            // Restarted by hand, the timer runs whatever its binding says,
+            // so a key that reaches a watch nobody sees must not start it.
+            if (display.sleeps && display.shown)
                 idle.restart()
         }
     }

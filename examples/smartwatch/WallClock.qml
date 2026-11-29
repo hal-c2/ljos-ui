@@ -15,6 +15,15 @@ QtObject {
     property int weekday: 0
     property int day: 1
     property int month: 0
+    // Whether anyone sees the time. Unseen, the clock does not wake on the
+    // minute; seen again, it reads the time at once.
+    property bool shown: true
+    onShownChanged: {
+        if (clock.shown)
+            clock.show()
+        else
+            turn.stop()
+    }
 
     // Milliseconds since the epoch, for what counts time across a sleep.
     function now(): real {
@@ -40,6 +49,8 @@ QtObject {
     function show() {
         const at = new Date()
         clock.publish(at)
+        if (!clock.shown)
+            return
         turn.interval = Math.max(1, 60000 - at.getSeconds() * 1000 - at.getMilliseconds())
         turn.restart()
     }
