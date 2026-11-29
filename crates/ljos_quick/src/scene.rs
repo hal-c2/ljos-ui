@@ -3263,17 +3263,39 @@ impl QuickScene {
             }
             return;
         }
-        // What a ShaderEffectSource or a layer samples is drawn even while
-        // hidden, and so is each effect in it.
+        // What an effect samples (a mask is usually hidden), and so each
+        // effect in it, is drawn even while hidden.
+        let by_effects: FxHashSet<NodeId> = (self.effect_base.values())
+            .flat_map(|(b, _)| [b.scene_source(), b.scene_mask()])
+            .flatten()
+            .filter_map(|o| self.items.get(o).map(|e| e.node))
+            .collect();
+        // And so is what a ShaderEffectSource or a layer samples.
         let sampled: FxHashSet<NodeId> = (self.source_base.values())
             .filter_map(|(s, _)| s.source)
             .chain(self.layer_base.keys().copied())
             .chain(self.picture_items.iter().copied())
             .chain(self.grab_items.iter().copied())
             .filter_map(|o| self.items.get(o).map(|e| e.node))
+            .chain(by_effects.iter().copied())
             .collect();
+        // An effect inside what another samples is drawn before it, so the
+        // outer one's picture holds the inner one's: the more sampled
+        // subtrees an effect is in, the sooner it is drawn.
+        let mut order: Vec<(usize, ObjectId)> = (self.effect_base.keys())
+            .map(|o| {
+                let inside = (self.items.get(*o).map(|e| e.node))
+                    .map_or(0, |n| sampled_around(&self.tree, n, &by_effects));
+                (inside, *o)
+            })
+            .collect();
+        order.sort_by_key(|(inside, _)| std::cmp::Reverse(*inside));
         let mut redrawn = redrawn;
-        for (obj, (base, seen)) in &mut self.effect_base {
+        for &(inside, obj) in &order {
+            let obj = &obj;
+            let Some((base, seen)) = self.effect_base.get_mut(obj) else {
+                continue;
+            };
             let (src, mask) = (base.scene_source(), base.scene_mask());
             if src.is_none() && mask.is_none() {
                 continue;
@@ -3317,6 +3339,10 @@ impl QuickScene {
             }
             self.tree.mark_content_dirty(fx_node);
             redrawn = true;
+            // The effect that samples this one is drawn next, from the tree.
+            if inside > 0 {
+                self.apply_content();
+            }
         }
         if redrawn {
             self.apply_content();
@@ -5355,6 +5381,17 @@ fn picture_area(tree: &RenderTree, node: NodeId, area: PictureArea) -> kurbo::Re
 
 /// Whether `node` and the nodes it is in are shown, or one of them is
 /// `sampled`.
+/// How many of `sampled` hold `node` (itself not counted).
+fn sampled_around(tree: &RenderTree, node: NodeId, sampled: &FxHashSet<NodeId>) -> usize {
+    let mut count = 0;
+    let mut at = tree.node(node).and_then(|n| n.parent());
+    while let Some(id) = at {
+        count += usize::from(sampled.contains(&id));
+        at = tree.node(id).and_then(|n| n.parent());
+    }
+    count
+}
+
 fn in_view(tree: &RenderTree, node: NodeId, sampled: &FxHashSet<NodeId>) -> bool {
     let mut at = Some(node);
     while let Some(id) = at {
