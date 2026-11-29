@@ -78,6 +78,13 @@ impl Default for Icon {
     }
 }
 
+/// The button the last click of the pointer ended on, and when: a double
+/// click is two clicks on the same button, so a click on another button
+/// in between starts afresh. One for the engine, as there is one pointer
+/// that clicks.
+#[derive(Debug, Default)]
+struct LastClick(Cell<Option<(ObjectId, Time)>>);
+
 /// What a button remembers between pointer events. Not QML-visible.
 #[derive(Debug, Default)]
 pub(crate) struct ButtonState {
@@ -85,8 +92,6 @@ pub(crate) struct ButtonState {
     held: Cell<bool>,
     /// A key that presses went down on the button and has not come up.
     key_held: Cell<bool>,
-    /// When the last click ended, for telling a double click.
-    last_click: Cell<Option<Time>>,
     /// The held press already did what a release would do (a double
     /// click, a hold, a repeat): its release only says `released`.
     spent: Cell<bool>,
@@ -634,10 +639,13 @@ fn press(engine: &Engine, obj: ObjectId, ev: &PointerEvent, at: kurbo::Point) ->
     st.press_at.set((at.x, at.y));
     crate::swipe_delegate::pressed(engine, obj, at.x, ev.time);
     click_focus(engine, obj);
-    let quick = st
-        .last_click
+    let quick = engine
+        .extension::<LastClick>()
+        .0
         .take()
-        .is_some_and(|t| ev.time.saturating_since(t) <= DOUBLE_CLICK_INTERVAL);
+        .is_some_and(|(last, t)| {
+            last == obj && ev.time.saturating_since(t) <= DOUBLE_CLICK_INTERVAL
+        });
     // Only a button somebody listens to for double clicks has them. Every
     // other button counts the second of two quick clicks as a click, so
     // that tapping fast is not tapping half as often.
@@ -739,7 +747,7 @@ fn release(engine: &Engine, obj: ObjectId, ev: &PointerEvent, at: kurbo::Point) 
         emit(engine, obj, "released");
         return;
     }
-    st.last_click.set(Some(ev.time));
+    engine.extension::<LastClick>().0.set(Some((obj, ev.time)));
     trigger(engine, obj);
 }
 
