@@ -1308,8 +1308,10 @@ enum Drawn {
 #[derive(Clone, Copy, Debug)]
 struct RoundClip {
     rect: ERect,
-    /// (top-left, top-right, bottom-right, bottom-left), in points.
-    radii: [f32; 4],
+    /// Each corner's (horizontal, vertical) radius on the screen, in
+    /// points, as (top-left, top-right, bottom-right, bottom-left) of the
+    /// screen. A scale that is not the same both ways makes them ellipses.
+    radii: [egui::Vec2; 4],
 }
 
 impl RoundClip {
@@ -1317,18 +1319,29 @@ impl RoundClip {
     /// scales only.
     fn on_screen(to_screen: Affine, rect: Rect, radii: [f32; 4]) -> Self {
         let c = to_screen.as_coeffs();
-        let (sx, sy) = (c[0].abs() as f32, c[3].abs() as f32);
-        let half = |r: f32| r * sx.min(sy);
+        let (sx, sy) = (c[0] as f32, c[3] as f32);
+        // A radius never exceeds half a side, in the clip's own space.
+        let most = (rect.width().min(rect.height()) / 2.0) as f32;
+        let mut radii = radii.map(|r| egui::vec2(r.min(most) * sx.abs(), r.min(most) * sy.abs()));
+        // A mirror takes each corner to the screen corner across it.
+        if sx < 0.0 {
+            radii.swap(0, 1);
+            radii.swap(2, 3);
+        }
+        if sy < 0.0 {
+            radii.swap(0, 3);
+            radii.swap(1, 2);
+        }
         Self {
             rect: erect(to_screen.transform_rect_bbox(rect)),
-            radii: radii.map(half),
+            radii,
         }
     }
 
-    /// Each rounded corner: the square it is drawn in, the centre of its
-    /// arc, its radius and the angle the arc starts at, which it turns a
+    /// Each rounded corner: the rectangle it is drawn in, the centre of its
+    /// arc, its radii and the angle the arc starts at, which it turns a
     /// quarter from.
-    fn corners(&self) -> impl Iterator<Item = (ERect, Pos2, f32, f32)> + '_ {
+    fn corners(&self) -> impl Iterator<Item = (ERect, Pos2, egui::Vec2, f32)> + '_ {
         let r = self.rect;
         use std::f32::consts::{FRAC_PI_2, PI};
         [
@@ -1338,10 +1351,10 @@ impl RoundClip {
             (self.radii[3], r.left(), r.bottom(), 1.0, -1.0, FRAC_PI_2),
         ]
         .into_iter()
-        .filter(|c| c.0 > 0.0)
+        .filter(|c| c.0.x > 0.0 && c.0.y > 0.0)
         .map(move |(rad, x, y, dx, dy, start)| {
-            let rad = rad.min(r.width() / 2.0).min(r.height() / 2.0);
-            let centre = Pos2::new(x + dx * rad, y + dy * rad);
+            let rad = egui::vec2(rad.x.min(r.width() / 2.0), rad.y.min(r.height() / 2.0));
+            let centre = Pos2::new(x + dx * rad.x, y + dy * rad.y);
             let square = ERect::from_two_pos(Pos2::new(x, y), centre);
             (square, centre, rad, start)
         })
@@ -1350,13 +1363,13 @@ impl RoundClip {
 
 /// `mesh` with what lies outside the rounded corners of `rounds` cut away,
 /// or `None` where no triangle reaches into a corner. The corners are
-/// arcs of chords at most a fifth of a device pixel from the circle; the
+/// arcs of chords at most a fifth of a device pixel from the ellipse; the
 /// rounded rectangle is convex, so a triangle is cut by each chord's
 /// half-plane in turn (Sutherland-Hodgman), its colour and texture
 /// coordinates carried to the new vertices.
 fn round_clipped(mesh: &Mesh, rounds: &[RoundClip], ppp: f32) -> Option<Mesh> {
     let bounds = mesh.calc_bounds();
-    let corners: Vec<(ERect, Pos2, f32, f32)> = rounds
+    let corners: Vec<(ERect, Pos2, egui::Vec2, f32)> = rounds
         .iter()
         .flat_map(RoundClip::corners)
         .filter(|(square, ..)| square.intersects(bounds))
@@ -1392,12 +1405,12 @@ fn round_clipped(mesh: &Mesh, rounds: &[RoundClip], ppp: f32) -> Option<Mesh> {
             }
             // Chords short enough that the arc is never more than a fifth
             // of a device pixel outside them.
-            let steps = ((rad * ppp * 2.5).sqrt().ceil() as usize).clamp(2, 32);
+            let steps = ((rad.max_elem() * ppp * 2.5).sqrt().ceil() as usize).clamp(2, 32);
             for k in 0..steps {
                 let a0 = start + std::f32::consts::FRAC_PI_2 * k as f32 / steps as f32;
                 let a1 = start + std::f32::consts::FRAC_PI_2 * (k + 1) as f32 / steps as f32;
-                let p0 = *centre + egui::vec2(a0.cos(), a0.sin()) * *rad;
-                let p1 = *centre + egui::vec2(a1.cos(), a1.sin()) * *rad;
+                let p0 = *centre + egui::vec2(a0.cos() * rad.x, a0.sin() * rad.y);
+                let p1 = *centre + egui::vec2(a1.cos() * rad.x, a1.sin() * rad.y);
                 // Inside is the side of the chord the centre is on.
                 let side = |p: Pos2| {
                     let e = p1 - p0;

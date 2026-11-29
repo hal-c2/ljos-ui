@@ -80,3 +80,38 @@ Feature: A rounded Rectangle that clips clips to its rounded shape
       """
     Then the pixel at 11, 11 of the window is "#ff0000"
     And the pixel at 7, 15 of the window is "#ffffff"
+
+  Scenario: A mirrored Rectangle rounds the corner it is mirrored to
+    Given the QML:
+      """qml
+      import QtQuick
+      Rectangle {
+        width: 120; height: 80; color: "#ffffff"
+        Rectangle {
+          x: 10; y: 10; width: 100; height: 60
+          topLeftRadius: 16; topRightRadius: 0
+          color: "#ffffff"; clip: true
+          transform: Scale { origin.x: 50; xScale: -1 }
+          Rectangle { width: 100; height: 20; color: "#ff0000" }
+        }
+      }
+      """
+    Then the pixel at 108, 11 of the window is "#ffffff"
+    And the pixel at 11, 11 of the window is "#ff0000"
+
+  Scenario: A Rectangle scaled wider than high has elliptic corners
+    Given the QML:
+      """qml
+      import QtQuick
+      Rectangle {
+        width: 120; height: 80; color: "#ffffff"
+        Rectangle {
+          x: 10; y: 10; width: 50; height: 60; radius: 20
+          color: "#ffffff"; clip: true
+          transform: Scale { xScale: 2 }
+          Rectangle { width: 50; height: 20; color: "#ff0000" }
+        }
+      }
+      """
+    Then the pixel at 25, 12 of the window is "#ffffff"
+    And the pixel at 60, 15 of the window is "#ff0000"

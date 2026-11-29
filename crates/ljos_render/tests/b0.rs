@@ -206,6 +206,82 @@ fn cut_at_the_top_corners(m: &Mesh) {
     assert!((lowest - 30.0).abs() < 1.0, "{lowest}");
 }
 
+/// Every vertex of `m` in the corner square from `corner` towards `centre`
+/// is inside the ellipse about `centre` with semi-axes `rx`, `ry`, give or
+/// take the anti-aliasing feather.
+fn inside_the_corner(m: &Mesh, corner: (f32, f32), centre: (f32, f32), rx: f32, ry: f32) {
+    let between = |v: f32, a: f32, b: f32| v >= a.min(b) && v <= a.max(b);
+    for v in &m.vertices {
+        if !(between(v.pos.x, corner.0, centre.0) && between(v.pos.y, corner.1, centre.1)) {
+            continue;
+        }
+        let f = (((v.pos.x - centre.0) / rx).powi(2) + ((v.pos.y - centre.1) / ry).powi(2)).sqrt();
+        assert!(
+            (f - 1.0) * rx.min(ry) <= 0.6,
+            "vertex {:?} is outside the corner about {centre:?}",
+            v.pos
+        );
+    }
+}
+
+/// A 40×40 clip with radius 8 scaled twice as wide as it is high is 80×40
+/// on the screen, and its corners are ellipses 16 wide and 8 high, not
+/// circles of 8.
+#[test]
+fn a_rounded_clip_scaled_unevenly_has_elliptic_corners() {
+    let mut s = Scene::new(100.0, 100.0);
+    let rounded = s.node(None, 0.0, 0.0, 40.0, 40.0);
+    s.tree.set_local(
+        rounded,
+        Affine::translate((10.0, 10.0)) * Affine::scale_non_uniform(2.0, 1.0),
+    );
+    s.tree.set_clip(
+        rounded,
+        Some(ClipSpec::rounded(Rect::new(0.0, 0.0, 40.0, 40.0), 8.0)),
+    );
+    let child = s.node(Some(rounded), 0.0, 0.0, 40.0, 20.0);
+    s.fill(child, RED);
+    let mut be = EpaintBackend::new();
+    let (shapes, stats) = run(&mut s, &mut be, None, Pos2::ZERO);
+    assert_eq!(shapes.len(), 1);
+    assert_eq!(stats.warnings, 0);
+    let m = mesh(&shapes[0]);
+    inside_the_corner(m, (10.0, 10.0), (26.0, 18.0), 16.0, 8.0);
+    inside_the_corner(m, (90.0, 10.0), (74.0, 18.0), 16.0, 8.0);
+}
+
+/// A clip rounded only at its top-left corner, mirrored left to right: that
+/// corner is drawn at the top right of the screen, and the top left is
+/// square.
+#[test]
+fn a_mirrored_rounded_clip_rounds_the_corner_it_is_mirrored_to() {
+    let mut s = Scene::new(100.0, 100.0);
+    let rounded = s.node(None, 0.0, 0.0, 40.0, 40.0);
+    s.tree.set_local(
+        rounded,
+        Affine::translate((90.0, 10.0)) * Affine::scale_non_uniform(-1.0, 1.0),
+    );
+    s.tree.set_clip(
+        rounded,
+        Some(ClipSpec {
+            rect: Rect::new(0.0, 0.0, 40.0, 40.0),
+            radii: [8.0, 0.0, 0.0, 0.0],
+        }),
+    );
+    let child = s.node(Some(rounded), 0.0, 0.0, 40.0, 20.0);
+    s.fill(child, RED);
+    let mut be = EpaintBackend::new();
+    let (shapes, _) = run(&mut s, &mut be, None, Pos2::ZERO);
+    assert_eq!(shapes.len(), 1);
+    let m = mesh(&shapes[0]);
+    inside_the_corner(m, (90.0, 10.0), (82.0, 18.0), 8.0, 8.0);
+    let square = m
+        .vertices
+        .iter()
+        .any(|v| (v.pos.x - 50.0).abs() < 0.6 && (v.pos.y - 10.0).abs() < 0.6);
+    assert!(square, "the screen's top-left corner is not cut");
+}
+
 #[test]
 fn rotated_clips_warn_but_still_draw() {
     let mut s = Scene::new(100.0, 100.0);
