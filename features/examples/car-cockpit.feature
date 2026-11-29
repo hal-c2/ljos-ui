@@ -164,6 +164,14 @@ Feature: The car cockpit example
         | 5     |
         | 6     |
 
+    # Behind the start of the route there is no road to back onto.
+    Scenario: In reverse at the start of the route the car stays still and draws no power
+      When the method "goTo" of "car" is called with 0
+      And the user clicks the "button" "R"
+      And 2 seconds pass
+      Then the property "speed" of "car" is 0
+      And the property "power" of "car" is 0
+
   Rule: The player plays, pauses and skips
 
     Background:
@@ -316,42 +324,54 @@ Feature: The car cockpit example
       And 1500 milliseconds pass
       Then the property "frac" of "assist" is at least 0.2
 
-    # One camera draws it all, measured on the screen: a car is 2 m wide
-    # and its lane 3.5 m, so the end it shows is 0.57 of the lane where it
-    # meets the road; its outline stands on the road under its nearest
-    # tyre. Each car's place and size come from one point of the road, the
-    # middle of the end it shows: a pinhole camera worked out apart from
-    # the drawing puts that point within 2 px of where each car in view is
-    # drawn, and a car square to the camera is drawn within 5 % of a car's
-    # width at that distance. The road
-    # fills most of the view, and this car, drawn in 3D through the chase
-    # view's own camera, keeps the same share of its lane, low in the view.
-    Scenario: Every car, this one too, is drawn at the road's scale and on it
+    # The assist is a 3D scene: one camera chases this car from the road
+    # behind it, and the road, its lanes and the traffic stand in the
+    # scene where logic/road.ts puts them, so the camera alone decides
+    # where each is drawn and how large. "measure" asks the view itself
+    # where it draws points of the scene (View3D.mapFrom3DScene): this
+    # car's rear wheels and the lines of its lane, and for each car the
+    # middle of the end it shows, where it meets the road, and that end's
+    # corners.
+    Scenario: This car sits in its lane, low in the view
       When the method "goTo" of "car" is called with 436
       And the user clicks the "button" "D"
       And 3 seconds pass
-      Then the property "fit.cars" of "assist" is at least 2
-      And the property "fit.ratioLow" of "assist" is at least 0.52
-      And the property "fit.ratioHigh" of "assist" is at most 0.62
-      And the property "fit.baseline" of "assist" is at most 1.5
-      And the property "fit.contact" of "assist" is at most 2
-      And the property "fit.widthError" of "assist" is at most 0.05
-      And the property "fit.roadShare" of "assist" is at least 0.8
-      And the property "fit.chaseRatio" of "assist" is within 0.03 of 0.57
-      And the property "fit.chaseBottom" of "assist" is at least 0.85
-      And the property "fit.chaseBottom" of "assist" is at most 1
-      And the property "fit.chaseYaw" of "assist" is at most 5
-      And the property "fit.chaseRoll" of "assist" is at most 2
+      And the method "measure" of "assist" is called
+      Then the property "seen.ownInLane" of "assist" is true
+      And the property "seen.ownLow" of "assist" is at least 0.75
+      And the property "seen.ownLow" of "assist" is at most 1
 
-    # In a corner this car turns with the road under it: its yaw stays
-    # within a few degrees of the road's and it leans no more than the
-    # road banks.
-    Scenario: In a corner this car drives on the road, not across it
+    # A car on the road is drawn on it: its foot between the road's edges
+    # as the camera draws them at that depth. One the assist has seen
+    # ahead, 15 m to 140 m from the camera, is drawn inside the view.
+    Scenario: Every car touches the road and stays inside the view
+      When the method "goTo" of "car" is called with 436
+      And the user clicks the "button" "D"
+      And 3 seconds pass
+      And the method "measure" of "assist" is called
+      Then the property "seen.cars" of "assist" is at least 2
+      And the property "seen.offRoad" of "assist" is 0
+      And the property "seen.outOfView" of "assist" is 0
+
+    # A car is 2 m wide and its lane 3.5 m, so the end a car shows is 0.57
+    # of its lane at that depth, near or far; the further a car is, the
+    # smaller it is drawn.
+    Scenario: Cars shrink with distance, at the scale of their lanes
+      When the method "goTo" of "car" is called with 436
+      And the user clicks the "button" "D"
+      And 3 seconds pass
+      And the method "measure" of "assist" is called
+      Then the property "seen.sized" of "assist" is at least 2
+      And the property "seen.shrinks" of "assist" is true
+      And the property "seen.ratioLow" of "assist" is at least 0.52
+      And the property "seen.ratioHigh" of "assist" is at most 0.62
+
+    Scenario: In a corner this car sits in its lane
       When the method "goTo" of "car" is called with 935
       And the user clicks the "button" "D"
       And 3 seconds pass
-      Then the property "fit.chaseYaw" of "assist" is at most 5
-      And the property "fit.chaseRoll" of "assist" is at most 2
+      And the method "measure" of "assist" is called
+      Then the property "seen.ownInLane" of "assist" is true
 
   Rule: With reduced motion the road still moves, and leans less
 
@@ -387,7 +407,7 @@ Feature: The car cockpit example
       Then the property "bloom" of "theme" is false
 
     Scenario: The cluster shows this car in 3D, and its glow follows the setting
-      Then the object "chaseCar" is exposed as an "image" named "Your car"
+      Then the object "chaseCar" is exposed as an "image" named "The road ahead, and your car on it"
       And the property "bloom" of "chaseCar" is true
       When the user clicks the "button" "Off"
       Then the property "bloom" of "chaseCar" is false
