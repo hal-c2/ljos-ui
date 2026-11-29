@@ -155,6 +155,8 @@ module Ljos.Controls
 	ItemDelegate Ljos/Controls/ItemDelegate.qml
 	Label Ljos/Controls/Label.qml
 	Menu Ljos/Controls/Menu.qml
+	MenuBar Ljos/Controls/MenuBar.qml
+	MenuBarItem Ljos/Controls/MenuBarItem.qml
 	MenuItem Ljos/Controls/MenuItem.qml
 	MenuSeparator Ljos/Controls/MenuSeparator.qml
 	Overlay QtQuick.Templates.Overlay
@@ -280,6 +282,10 @@ module Ljos.Controls
 		prototype QtQuick.Templates.Menu named
 		prop hasIcons QtQml.bool named readonly
 		signal hasIconsChanged
+	type Ljos/Controls/MenuBar.qml MenuBar
+		prototype QtQuick.Templates.MenuBar named
+	type Ljos/Controls/MenuBarItem.qml MenuBarItem
+		prototype QtQuick.Templates.MenuBarItem named
 	type Ljos/Controls/MenuItem.qml MenuItem
 		prototype QtQuick.Templates.MenuItem named
 		prop destructive QtQml.bool named
@@ -480,6 +486,8 @@ module Ljos.Controls.Basic
 	ItemDelegate QtQuick/Controls/Basic/ItemDelegate.qml
 	Label QtQuick/Controls/Basic/Label.qml
 	Menu QtQuick/Controls/Basic/Menu.qml
+	MenuBar QtQuick/Controls/Basic/MenuBar.qml
+	MenuBarItem QtQuick/Controls/Basic/MenuBarItem.qml
 	MenuItem QtQuick/Controls/Basic/MenuItem.qml
 	MenuSeparator QtQuick/Controls/Basic/MenuSeparator.qml
 	Overlay QtQuick.Templates.Overlay
@@ -3482,7 +3490,7 @@ module QtQuick
 	type QtQuick.Accessible Accessible
 		attached QtQuick.AccessibleAttached
 		is uncreatable
-		enum Role NoRole=0 TitleBar=1 MenuBar=2 ScrollBar=3 Grip=4 Sound=5 Cursor=6 Caret=7 AlertMessage=8 Window=9 Client=10 PopupMenu=11 MenuItem=12 ToolTip=13 Application=14 Document=15 Pane=16 Chart=17 Dialog=18 Border=19 Grouping=20 Separator=21 ToolBar=22 StatusBar=23 Table=24 ColumnHeader=25 RowHeader=26 Column=27 Row=28 Cell=29 Link=30 HelpBalloon=31 Assistant=32 List=33 ListItem=34 Tree=35 TreeItem=36 PageTab=37 PropertyPage=38 Indicator=39 Graphic=40 StaticText=41 EditableText=42 Button=43 CheckBox=44 RadioButton=45 ComboBox=46 ProgressBar=48 Dial=49 HotkeyField=50 Slider=51 SpinBox=52 Canvas=53 Animation=54 Equation=55 ButtonDropDown=56 ButtonMenu=57 ButtonDropGrid=58 Whitespace=59 PageTabList=60 Clock=61 Splitter=62 LayeredPane=128 Terminal=129 Desktop=130 Paragraph=131 WebDocument=132 Section=133 Notification=134 Switch=135 ColorChooser=1028 Footer=1038 Form=1040 Heading=1044 Note=1051 ComplementaryContent=1068 BlockQuote=1073 AlertDialog=61440 UserRole=65535 PushButton=43
+		enum Role NoRole=0 TitleBar=1 MenuBar=2 ScrollBar=3 Grip=4 Sound=5 Cursor=6 Caret=7 AlertMessage=8 Window=9 Client=10 PopupMenu=11 MenuItem=12 ToolTip=13 Application=14 Document=15 Pane=16 Chart=17 Dialog=18 Border=19 Grouping=20 Separator=21 ToolBar=22 StatusBar=23 Table=24 ColumnHeader=25 RowHeader=26 Column=27 Row=28 Cell=29 Link=30 HelpBalloon=31 Assistant=32 List=33 ListItem=34 Tree=35 TreeItem=36 PageTab=37 PropertyPage=38 Indicator=39 Graphic=40 StaticText=41 EditableText=42 Button=43 CheckBox=44 RadioButton=45 ComboBox=46 ProgressBar=48 Dial=49 HotkeyField=50 Slider=51 SpinBox=52 Canvas=53 Animation=54 Equation=55 ButtonDropDown=56 ButtonMenu=57 ButtonDropGrid=58 Whitespace=59 PageTabList=60 Clock=61 Splitter=62 LayeredPane=128 Terminal=129 Desktop=130 Paragraph=131 WebDocument=132 Section=133 Notification=134 Switch=135 ColorChooser=1028 Footer=1038 Form=1040 Heading=1044 Note=1051 ComplementaryContent=1068 BlockQuote=1073 AlertDialog=61440 Banner=61441 Main=61442 Navigation=61443 ContentInfo=61444 Search=61445 UserRole=65535 PushButton=43
 		enum AnnouncementPoliteness Polite=0 Assertive=1
 	type QtQuick.AnchorAnimation AnchorAnimation
 		prototype QtQuick.Animation named
@@ -4195,7 +4203,7 @@ module QtQuick
 		method childAt
 		method grabToImage returns:bool
 		method forceActiveFocus
-		method nextItemInFocusChain
+		method nextItemInFocusChain returns:Item
 	type QtQuick.ItemGrabResult ItemGrabResult
 		prototype QtQml.QtObject named
 		is uncreatable
@@ -5706,7 +5714,7 @@ module QtQuick
 		prototype QtQuick.Animator named
 	type QtQuick.AccessibleAttached AccessibleAttached
 		is uncreatable
-		enum Role NoRole=0 TitleBar=1 MenuBar=2 ScrollBar=3 Grip=4 Sound=5 Cursor=6 Caret=7 AlertMessage=8 Window=9 Client=10 PopupMenu=11 MenuItem=12 ToolTip=13 Application=14 Document=15 Pane=16 Chart=17 Dialog=18 Border=19 Grouping=20 Separator=21 ToolBar=22 StatusBar=23 Table=24 ColumnHeader=25 RowHeader=26 Column=27 Row=28 Cell=29 Link=30 HelpBalloon=31 Assistant=32 List=33 ListItem=34 Tree=35 TreeItem=36 PageTab=37 PropertyPage=38 Indicator=39 Graphic=40 StaticText=41 EditableText=42 Button=43 CheckBox=44 RadioButton=45 ComboBox=46 ProgressBar=48 Dial=49 HotkeyField=50 Slider=51 SpinBox=52 Canvas=53 Animation=54 Equation=55 ButtonDropDown=56 ButtonMenu=57 ButtonDropGrid=58 Whitespace=59 PageTabList=60 Clock=61 Splitter=62 LayeredPane=128 Terminal=129 Desktop=130 Paragraph=131 WebDocument=132 Section=133 Notification=134 Switch=135 ColorChooser=1028 Footer=1038 Form=1040 Heading=1044 Note=1051 ComplementaryContent=1068 BlockQuote=1073 AlertDialog=61440 UserRole=65535 PushButton=43
+		enum Role NoRole=0 TitleBar=1 MenuBar=2 ScrollBar=3 Grip=4 Sound=5 Cursor=6 Caret=7 AlertMessage=8 Window=9 Client=10 PopupMenu=11 MenuItem=12 ToolTip=13 Application=14 Document=15 Pane=16 Chart=17 Dialog=18 Border=19 Grouping=20 Separator=21 ToolBar=22 StatusBar=23 Table=24 ColumnHeader=25 RowHeader=26 Column=27 Row=28 Cell=29 Link=30 HelpBalloon=31 Assistant=32 List=33 ListItem=34 Tree=35 TreeItem=36 PageTab=37 PropertyPage=38 Indicator=39 Graphic=40 StaticText=41 EditableText=42 Button=43 CheckBox=44 RadioButton=45 ComboBox=46 ProgressBar=48 Dial=49 HotkeyField=50 Slider=51 SpinBox=52 Canvas=53 Animation=54 Equation=55 ButtonDropDown=56 ButtonMenu=57 ButtonDropGrid=58 Whitespace=59 PageTabList=60 Clock=61 Splitter=62 LayeredPane=128 Terminal=129 Desktop=130 Paragraph=131 WebDocument=132 Section=133 Notification=134 Switch=135 ColorChooser=1028 Footer=1038 Form=1040 Heading=1044 Note=1051 ComplementaryContent=1068 BlockQuote=1073 AlertDialog=61440 Banner=61441 Main=61442 Navigation=61443 ContentInfo=61444 Search=61445 UserRole=65535 PushButton=43
 		enum AnnouncementPoliteness Polite=0 Assertive=1
 		prop role Role
 		prop name QtQml.string named
@@ -5733,6 +5741,8 @@ module QtQuick
 		prop expanded QtQml.bool named
 		prop labelledBy QtQml.QtObject named pointer
 		prop labelFor QtQml.QtObject named pointer
+		prop level QtQml.int named
+		prop current QtQml.bool named
 		signal roleChanged
 		signal nameChanged
 		signal descriptionChanged
@@ -5758,6 +5768,8 @@ module QtQuick
 		signal expandedChanged
 		signal labelledByChanged
 		signal labelForChanged
+		signal levelChanged
+		signal currentChanged
 		signal pressAction
 		signal toggleAction
 		signal increaseAction
@@ -6107,46 +6119,48 @@ module QtQuick
 		signal enabledChanged
 		signal forwardToChanged
 		signal priorityChanged
-		signal pressed event:QtObject
-		signal released event:QtObject
-		signal shortcutOverride event:QtObject
-		signal asteriskPressed event:QtObject
-		signal backPressed event:QtObject
-		signal backtabPressed event:QtObject
-		signal callPressed event:QtObject
-		signal cancelPressed event:QtObject
-		signal context1Pressed event:QtObject
-		signal context2Pressed event:QtObject
-		signal context3Pressed event:QtObject
-		signal context4Pressed event:QtObject
-		signal deletePressed event:QtObject
-		signal digit0Pressed event:QtObject
-		signal digit1Pressed event:QtObject
-		signal digit2Pressed event:QtObject
-		signal digit3Pressed event:QtObject
-		signal digit4Pressed event:QtObject
-		signal digit5Pressed event:QtObject
-		signal digit6Pressed event:QtObject
-		signal digit7Pressed event:QtObject
-		signal digit8Pressed event:QtObject
-		signal digit9Pressed event:QtObject
-		signal downPressed event:QtObject
-		signal enterPressed event:QtObject
-		signal escapePressed event:QtObject
-		signal flipPressed event:QtObject
-		signal hangupPressed event:QtObject
-		signal leftPressed event:QtObject
-		signal menuPressed event:QtObject
-		signal noPressed event:QtObject
-		signal returnPressed event:QtObject
-		signal rightPressed event:QtObject
-		signal selectPressed event:QtObject
-		signal spacePressed event:QtObject
-		signal tabPressed event:QtObject
-		signal upPressed event:QtObject
-		signal volumeDownPressed event:QtObject
-		signal volumeUpPressed event:QtObject
-		signal yesPressed event:QtObject
+		signal pressed event:KeyEvent
+		signal released event:KeyEvent
+		signal shortcutOverride event:KeyEvent
+		signal asteriskPressed event:KeyEvent
+		signal backPressed event:KeyEvent
+		signal backtabPressed event:KeyEvent
+		signal callPressed event:KeyEvent
+		signal cancelPressed event:KeyEvent
+		signal context1Pressed event:KeyEvent
+		signal context2Pressed event:KeyEvent
+		signal context3Pressed event:KeyEvent
+		signal context4Pressed event:KeyEvent
+		signal deletePressed event:KeyEvent
+		signal digit0Pressed event:KeyEvent
+		signal digit1Pressed event:KeyEvent
+		signal digit2Pressed event:KeyEvent
+		signal digit3Pressed event:KeyEvent
+		signal digit4Pressed event:KeyEvent
+		signal digit5Pressed event:KeyEvent
+		signal digit6Pressed event:KeyEvent
+		signal digit7Pressed event:KeyEvent
+		signal digit8Pressed event:KeyEvent
+		signal digit9Pressed event:KeyEvent
+		signal downPressed event:KeyEvent
+		signal enterPressed event:KeyEvent
+		signal escapePressed event:KeyEvent
+		signal flipPressed event:KeyEvent
+		signal endPressed event:KeyEvent
+		signal hangupPressed event:KeyEvent
+		signal homePressed event:KeyEvent
+		signal leftPressed event:KeyEvent
+		signal menuPressed event:KeyEvent
+		signal noPressed event:KeyEvent
+		signal returnPressed event:KeyEvent
+		signal rightPressed event:KeyEvent
+		signal selectPressed event:KeyEvent
+		signal spacePressed event:KeyEvent
+		signal tabPressed event:KeyEvent
+		signal upPressed event:KeyEvent
+		signal volumeDownPressed event:KeyEvent
+		signal volumeUpPressed event:KeyEvent
+		signal yesPressed event:KeyEvent
 	type QtQuick.LayoutMirroringAttached LayoutMirroringAttached
 		is uncreatable
 		prop enabled QtQml.bool named reset
@@ -8419,6 +8433,7 @@ module QtQuick.Templates
 		prop pressY QtQml.real named readonly
 		prop implicitIndicatorWidth QtQml.real named readonly
 		prop implicitIndicatorHeight QtQml.real named readonly
+		prop pressesOnEnter QtQml.bool named
 		signal textChanged
 		signal displayChanged
 		signal downChanged
@@ -8435,6 +8450,7 @@ module QtQuick.Templates
 		signal pressYChanged
 		signal implicitIndicatorWidthChanged
 		signal implicitIndicatorHeightChanged
+		signal pressesOnEnterChanged
 		signal pressed
 		signal released
 		signal canceled
@@ -8969,6 +8985,7 @@ module QtQuick.Templates
 		prop menus QtQml.var named list
 		prop contentWidth QtQml.real named reset
 		prop contentHeight QtQml.real named reset
+		prop menubarKeys QtQml.bool named
 		signal contentDataChanged
 		signal contentChildrenChanged
 		signal countChanged
@@ -8976,6 +8993,7 @@ module QtQuick.Templates
 		signal menusChanged
 		signal contentWidthChanged
 		signal contentHeightChanged
+		signal menubarKeysChanged
 		method itemAt
 		method addItem
 		method insertItem
