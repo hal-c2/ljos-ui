@@ -91,7 +91,7 @@ Give each entrance and exit its own opacity fade so that the reduced path on Qt 
 
 ### Performance: animate what is cheap
 
-`opacity`, `scale`, `rotation` and `x`/`y` of an item that does not drive a layout only move pixels. `width`, `height`, `implicitHeight` and anchor margins lay the interface out again every frame (`motion-layout-property`) and drop frames on small machines. Every frame has `limits::motion::FRAME_BUDGET_MS`.
+`opacity`, `scale`, `rotation` and `x`/`y` of an item that does not drive a layout only move pixels. `width`, `height`, `implicitHeight` and anchor margins lay the interface out again every frame (`motion-layout-property`) and drop frames on small machines. A disclosure that clips is the one size animation the check accepts (see the rule). Every frame has `limits::motion::FRAME_BUDGET_MS`.
 
 ## Rules
 
@@ -186,6 +186,20 @@ Behavior on height { NumberAnimation { duration: 200 } }
 Item { clip: true; height: content.height
     Item { id: content; y: open ? 0 : -height; Behavior on y { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } } } }
 ```
+
+A disclosure (an accordion's section, a details row, a drawer of extra fields) is the case where the layout change is the point: what follows has to move as the section opens. Write it as a `Behavior` on the `height` (or `width`, `implicitHeight`, `implicitWidth`) of an item that sets `clip: true`, and keep what it holds at its own size. The clip keeps the content from being laid out again, so each frame lays out only the section and the positioner around it, and the check does not report it:
+
+```qml
+// Good: a disclosure; the content keeps its height, the section reveals it
+Column {
+    Item { width: parent.width; height: open ? body.height : 0; clip: true
+        Behavior on height { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+        Column { id: body; width: parent.width } }
+    Rectangle { width: parent.width; height: 32 }
+}
+```
+
+A height animated by a `Transition`, an anchor margin, a `Layout.` size, or the size of an item that does not clip is still reported: its content is laid out again every frame. Keep one of those on purpose with `// ljos-allow(motion-layout-property): <why>`.
 
 Sources: https://web.dev/articles/animations-guide , https://web.dev/articles/stick-to-compositor-only-properties-and-manage-layer-count
 
