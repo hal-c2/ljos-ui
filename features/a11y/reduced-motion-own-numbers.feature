@@ -90,10 +90,13 @@ Feature: Reduced motion and an application's own numbers
           Rectangle { objectName: "mixed"; width: 20; height: 20; x: root.both * 100; opacity: 1 - root.both }
           Rectangle { objectName: "chained"; width: 20; height: 20; y: root.near * 50 }
           Rectangle { id: dot; objectName: "dot"; width: 20; height: 20 }
+          QtObject { id: knob; objectName: "knob"; property real opacity: 0 }
+          Rectangle { objectName: "pushed"; width: 20; height: 20; x: knob.opacity * 100 }
           NumberAnimation { objectName: "slide"; target: root; property: "place"; from: 0; to: 1; duration: 1000 }
           NumberAnimation { objectName: "blend"; target: root; property: "both"; from: 0; to: 1; duration: 1000 }
           NumberAnimation { objectName: "relay"; target: root; property: "far"; from: 0; to: 1; duration: 1000 }
           NumberAnimation { objectName: "aim"; target: root; property: "spot"; from: 0; to: 100; duration: 1000 }
+          NumberAnimation { objectName: "push"; target: knob; property: "opacity"; from: 0; to: 1; duration: 1000 }
         }
         """
 
@@ -124,3 +127,12 @@ Feature: Reduced motion and an application's own numbers
       And 16 milliseconds pass
       Then the property "x" of "dot" is 100
       And the property "running" of "aim" is false
+
+    # Its name is the application's to choose: an own number called opacity
+    # is told by its bindings too.
+    Scenario: An own number named opacity that a binding carries into a place is movement
+      When the method "start" of "push" is called
+      And 16 milliseconds pass
+      Then the property "opacity" of "knob" is 1
+      And the property "x" of "pushed" is 100
+      And the property "running" of "push" is false
