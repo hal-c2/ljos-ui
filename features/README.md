@@ -260,7 +260,7 @@ setter tries to write `depth` and logs the error it gets.
 | `When the window loses focus` / `When the window gains focus` | another window takes the keyboard, or gives it back; on `@desktop`, another client's window takes the compositor's focus, and the window gets it back |
 | `When the window is put out of sight` / `When the window is brought back into sight` | the compositor moves the window to a workspace it does not show, and so stops letting it draw; then shows that workspace (`@desktop` only) |
 | `Given the seat has no keyboard` | the seat has a pointer and no keyboard, from before the application starts (`@desktop`) |
-| `When the window is W by H pixels` | the window takes that size, for an application laid out for one larger than the scenario's 400 by 400, where nothing outside the window takes input (`@ljos-only`) |
+| `When the window is W by H pixels` | the window takes that size, for an application laid out for one larger or smaller than the scenario's 400 by 400, where nothing outside the window takes input; what the window shows takes it too, so `Window.width` and `Window.height` of a plain root and the root's `parent.width` say it, and a root with a size of its own keeps that (`@ljos-only`) |
 | `When the user touches X, Y` | touch at a position |
 | `When the user presses the pointer at X, Y` / `releases the pointer at X, Y` | the two halves of a click, for what happens while the button is held |
 | `When the user moves the pointer to X, Y` | move the pointer, with the button held if it was pressed and not released (a drag), without it otherwise (hover) |

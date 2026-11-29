@@ -2129,7 +2129,28 @@ impl Probes for LjosBackend {
         let live = self.live()?;
         live.scene
             .set_viewport(kurbo::Rect::new(0.0, 0.0, width, height));
-        Ok(())
+        // The driver is what the window shows, so it takes the window's
+        // size, as a viewer sizes its root: `Window.width` of a loaded
+        // plain root, and its `parent.width`, say the new size. A root
+        // with a size of its own keeps it.
+        let (engine, driver) = (&live.engine, live.driver);
+        engine.batch(|| {
+            for (prop, n) in [
+                (ljos_quick::Item::WIDTH.index, width),
+                (ljos_quick::Item::HEIGHT.index, height),
+            ] {
+                engine
+                    .write(
+                        driver,
+                        prop,
+                        QmlValue::Real(n),
+                        ljos_engine::WriteKind::Layout,
+                    )
+                    .map_err(failed)?;
+            }
+            Ok::<_, BackendError>(())
+        })?;
+        live.settle()
     }
 
     fn compiled_code(&mut self, file: &str) -> Result<(bool, u64)> {
