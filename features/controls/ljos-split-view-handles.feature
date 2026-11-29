@@ -91,16 +91,16 @@ Feature: The handles of a split view that are window splitters
     When the property "three" of "root" is set to false
     And the property "splitter" of "root" is set to false
     And the user presses "Tab"
-    Then the accessibility tree has no "splitter" named "Resize"
+    Then the accessibility tree has no "separator" named "Resize"
     When the user presses "Right"
     Then the property "width" of "a" is 100
     When the property "splitter" of "root" is set to true
     And the user presses "Tab"
-    Then the accessibility tree's focus is the "splitter" named "Resize"
+    Then the accessibility tree's focus is the "separator" named "Resize"
 
   Scenario: What the author says a handle does when asked to move is done instead
     When the property "three" of "root" is set to false
     And the property "swap" of "root" is set to true
-    And an assistive technology asks the "splitter" named "Mine" to increase
+    And an assistive technology asks the "separator" named "Mine" to increase
     Then the property "asked" of "root" is 1
     And the property "width" of "a" is 100
