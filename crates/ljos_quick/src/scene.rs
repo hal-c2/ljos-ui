@@ -5379,8 +5379,6 @@ fn picture_area(tree: &RenderTree, node: NodeId, area: PictureArea) -> kurbo::Re
     )
 }
 
-/// Whether `node` and the nodes it is in are shown, or one of them is
-/// `sampled`.
 /// How many of `sampled` hold `node` (itself not counted).
 fn sampled_around(tree: &RenderTree, node: NodeId, sampled: &FxHashSet<NodeId>) -> usize {
     let mut count = 0;
@@ -5392,6 +5390,8 @@ fn sampled_around(tree: &RenderTree, node: NodeId, sampled: &FxHashSet<NodeId>) 
     count
 }
 
+/// Whether `node` and the nodes it is in are shown, or one of them is
+/// `sampled`.
 fn in_view(tree: &RenderTree, node: NodeId, sampled: &FxHashSet<NodeId>) -> bool {
     let mut at = Some(node);
     while let Some(id) = at {
