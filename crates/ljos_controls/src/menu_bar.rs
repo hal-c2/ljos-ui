@@ -990,8 +990,11 @@ pub(crate) fn step(e: &Engine, menu: ObjectId, forward: bool) -> bool {
         set_current(e, bar, Some(to));
         open_under(e, to, to_menu)
     });
+    // A menu that did not open is not entered: its keys would move a
+    // highlight nobody sees.
+    let opened = moved.is_ok();
     check(e, "menu bar", moved);
-    if has_menubar_keys(e, bar) {
+    if opened && has_menubar_keys(e, bar) {
         crate::menu::enter(e, to_menu, false);
     }
     true
@@ -1066,8 +1069,12 @@ fn key_press(e: &Engine, bar: ObjectId, ev: &KeyEvent) -> bool {
     let Some(menu) = menu_of(e, item) else {
         return false;
     };
-    check(e, "menu bar", open_under(e, item, menu));
-    crate::menu::enter(e, menu, last);
+    let opened = open_under(e, item, menu);
+    let ok = opened.is_ok();
+    check(e, "menu bar", opened);
+    if ok {
+        crate::menu::enter(e, menu, last);
+    }
     true
 }
 
