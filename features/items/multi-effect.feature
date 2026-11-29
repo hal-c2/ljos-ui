@@ -201,6 +201,51 @@ Feature: MultiEffect
       When 200 milliseconds pass
       Then the pixel at 20, 20 of the window is "#000000"
 
+    Scenario: A Shape masks the source by what it draws
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Effects
+        import QtQuick.Shapes
+        Rectangle {
+          width: 120; height: 120
+          color: "#000000"
+          Rectangle { id: src; width: 100; height: 100; color: "#ff0000"; layer.enabled: true; visible: false }
+          Shape {
+            id: m; width: 100; height: 100; layer.enabled: true; visible: false
+            ShapePath {
+              strokeWidth: -1; fillColor: "#000000"
+              PathSvg { path: "M 50 0 L 100 100 L 0 100 Z" }
+            }
+          }
+          MultiEffect { width: 100; height: 100; source: src; maskSource: m; maskEnabled: true }
+        }
+        """
+      When 200 milliseconds pass
+      Then the pixel at 50, 80 of the window is "#ff0000"
+      And the pixel at 10, 10 of the window is "#000000"
+      And the pixel at 90, 10 of the window is "#000000"
+
+    Scenario: A mask with items in it masks by all it shows
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Effects
+        Rectangle {
+          width: 120; height: 60
+          color: "#000000"
+          Rectangle { id: src; width: 100; height: 40; color: "#ff0000"; visible: false }
+          Item {
+            id: m; width: 100; height: 40; visible: false
+            Rectangle { x: 60; width: 40; height: 40; color: "#ffffff" }
+          }
+          MultiEffect { width: 100; height: 40; source: src; maskSource: m; maskEnabled: true }
+        }
+        """
+      When 200 milliseconds pass
+      Then the pixel at 80, 20 of the window is "#ff0000"
+      And the pixel at 20, 20 of the window is "#000000"
+
     # Formula (documented range [-1, 1]; additive shift chosen):
     #   c' = clamp(c + brightness, 0, 1) for c in (r, g, b).
     # Source #ff0000 = (1, 0, 0):

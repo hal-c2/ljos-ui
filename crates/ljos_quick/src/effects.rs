@@ -352,6 +352,14 @@ impl std::fmt::Debug for Held {
 #[derive(Clone, Debug)]
 struct EffectInputs {
     source: ObjectId,
+    /// Whether the scene draws the source from its subtree.
+    source_from_scene: bool,
+    /// The picture of the source read from its own paint, kept while the
+    /// mask waits for the scene to draw it.
+    source_img: Option<ImageHandle>,
+    /// The mask item the scene draws from its subtree, when its own paint
+    /// is no picture of it.
+    scene_mask: Option<ObjectId>,
     mask_img: Option<ImageHandle>,
     mask_params: Option<Mask>,
     adjust: ColourAdjust,
@@ -446,25 +454,34 @@ impl EffectPaint {
         } else {
             None
         };
-        // A source with items in it is drawn by the scene from its subtree,
-        // in the frame this paint is shown in: a picture of the source alone
-        // would be made only to be thrown away, at each write of a colour.
-        let source_img = source_obj
-            .filter(|&src| e.visual_children(src).is_empty())
-            .and_then(|src| read_item_image(e, src));
-        let mask_img = if mask_enabled {
-            let Some(m) = mask_obj.and_then(|m| read_item_image(e, m)) else {
-                return Self::none(None);
-            };
-            Some(m)
+        // A source with items in it, or one whose own paint is no picture
+        // of it (a Shape, a Text, a layered Item), is drawn by the scene
+        // from its subtree, in the frame this paint is shown in: a picture
+        // of the source alone would be made only to be thrown away, at each
+        // write of a colour. A mask is drawn so too.
+        let source_pic = source_obj.map(|src| own_picture(e, src));
+        let (mask_img, scene_mask) = if mask_enabled {
+            match mask_obj.map(|m| (m, own_picture(e, m))) {
+                Some((_, Picture::Own(img))) => (Some(img), None),
+                Some((m, Picture::FromScene)) => (None, Some(m)),
+                Some((_, Picture::NotYet)) | None => return Self::none(None),
+            }
         } else {
-            None
+            (None, None)
         };
         let Some(source) = source_obj else {
             return Self::none(None);
         };
+        let source_from_scene = matches!(source_pic, Some(Picture::FromScene));
+        let source_img = match source_pic {
+            Some(Picture::Own(img)) => Some(img),
+            _ => None,
+        };
         let inputs = Arc::new(EffectInputs {
             source,
+            source_from_scene,
+            source_img: source_img.clone(),
+            scene_mask,
             mask_img,
             mask_params,
             adjust,
@@ -477,10 +494,10 @@ impl EffectPaint {
             pad,
         });
         match source_img {
-            Some(img) => Self::finish(e, &inputs, img),
-            // An item with items in it, or nothing of its own to sample, is
-            // drawn by the scene, from its subtree ([`EffectPaint::with_source`]).
-            None => Self::none(Some(inputs)),
+            Some(img) if scene_mask.is_none() => Self::finish(e, &inputs, img),
+            // What the scene draws from a subtree comes in
+            // [`EffectPaint::with_pictures`].
+            _ => Self::none(Some(inputs)),
         }
     }
 
@@ -498,14 +515,52 @@ impl EffectPaint {
         self.inputs.as_ref().map(|i| i.source)
     }
 
-    /// The same effect drawn from `source_img`, a picture of the source
-    /// item with all it shows: its children are part of what the effect
-    /// draws, as they are of the texture Qt renders the item into.
-    pub(crate) fn with_source(&self, e: &Engine, source_img: ImageHandle) -> Self {
-        match &self.inputs {
-            Some(inputs) => Self::finish(e, inputs, source_img),
-            None => self.clone(),
+    /// The source item when the scene draws it from its subtree.
+    pub(crate) fn scene_source(&self) -> Option<ObjectId> {
+        self.inputs
+            .as_ref()
+            .filter(|i| i.source_from_scene)
+            .map(|i| i.source)
+    }
+
+    /// The mask item when the scene draws it from its subtree.
+    pub(crate) fn scene_mask(&self) -> Option<ObjectId> {
+        self.inputs.as_ref().and_then(|i| i.scene_mask)
+    }
+
+    /// The same effect drawn from the pictures the scene made of the
+    /// source and of the mask ([`Self::scene_source`],
+    /// [`Self::scene_mask`]), each of the item with all it shows: its
+    /// children are part of what the effect draws, as they are of the
+    /// texture Qt renders the item into.
+    pub(crate) fn with_pictures(
+        &self,
+        e: &Engine,
+        source_img: Option<ImageHandle>,
+        mask_img: Option<ImageHandle>,
+    ) -> Self {
+        let Some(inputs) = &self.inputs else {
+            return self.clone();
+        };
+        let Some(source_img) = source_img.or_else(|| inputs.source_img.clone()) else {
+            return self.clone();
+        };
+        if inputs.scene_mask.is_none() {
+            return Self::finish(e, inputs, source_img);
         }
+        let Some(mask_img) = mask_img else {
+            // A mask that shows nothing lets nothing through.
+            return Self::none(Some(Arc::clone(inputs)));
+        };
+        let with_mask = Arc::new(EffectInputs {
+            mask_img: Some(mask_img),
+            ..(**inputs).clone()
+        });
+        let mut paint = Self::finish(e, &with_mask, source_img);
+        // What it reads stays what [`Self::read`] gave, so that the scene
+        // draws the mask again when it changes.
+        paint.inputs = Some(Arc::clone(inputs));
+        paint
     }
 
     fn finish(e: &Engine, inputs: &Arc<EffectInputs>, source_img: ImageHandle) -> Self {
@@ -673,6 +728,31 @@ pub(crate) fn picture_at(snap: &ljos_render::FrameSnapshot, scale: f32) -> Optio
     let mut r = VelloCpuReference::new(RasterConfig::default());
     let rgba = r.render(&ljos_render::FrameView::new(snap, scale)).ok()?;
     ImageHandle::from_straight(rgba.width, rgba.height, rgba.data).ok()
+}
+
+/// What a source or a mask item gives an effect.
+enum Picture {
+    /// A picture read from its own paint.
+    Own(ImageHandle),
+    /// The scene draws it from its subtree: it has items in it, or its
+    /// own paint is no picture of it.
+    FromScene,
+    /// An `Image` or a `Canvas` with nothing to show yet.
+    NotYet,
+}
+
+fn own_picture(e: &Engine, item: ObjectId) -> Picture {
+    if !e.visual_children(item).is_empty() {
+        return Picture::FromScene;
+    }
+    if let Some(img) = read_item_image(e, item) {
+        return Picture::Own(img);
+    }
+    if is_a::<crate::image::Image>(e, item) || is_a::<Canvas>(e, item) {
+        Picture::NotYet
+    } else {
+        Picture::FromScene
+    }
 }
 
 pub(crate) fn read_item_image(e: &Engine, item: ObjectId) -> Option<ImageHandle> {
