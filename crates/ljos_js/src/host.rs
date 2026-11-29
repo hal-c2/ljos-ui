@@ -56,7 +56,8 @@ struct FnEntry {
 /// work a script asks for ([`JsHost::native`]) is given back to all of
 /// them. Two limits are never given time back for nested runs: `cap`, on
 /// the dispatch's JavaScript as a whole, and `ceiling`, on its time with
-/// native work included.
+/// native work included. Runs nested in native work (the bindings of the
+/// objects it makes) are that work's, and given back to `cap` with it.
 ///
 /// The deadlines are on the wall clock, which costs almost nothing to read,
 /// and time the thread did not have the processor is excused from all of
@@ -77,6 +78,12 @@ struct InterruptState {
     /// The time given back so far in this dispatch, for a run or native
     /// call around others to give back only what they did not.
     given: Cell<Duration>,
+    /// The time given back to `cap` so far in this dispatch, for native
+    /// work around other native work to give back only what it did not.
+    capped: Cell<Duration>,
+    /// How deep in native work the dispatch is: a run that ends in it gives
+    /// its time back to `cap` as it ends, before the work around it does.
+    in_native: Cell<u32>,
     /// The native work in this dispatch, for the warning of an interrupt.
     native: Cell<Duration>,
     fired: Cell<bool>,
@@ -116,6 +123,23 @@ pub enum Timing {
     /// system's clock for it, to tell the time it lost from the time it
     /// used. Only differences between two readings mean anything.
     Thread,
+}
+
+/// Counts a [`JsHost::native`] call as under way until it returns or
+/// unwinds.
+struct InNative<'a>(&'a Cell<u32>);
+
+impl<'a> InNative<'a> {
+    fn enter(depth: &'a Cell<u32>) -> Self {
+        depth.set(depth.get() + 1);
+        Self(depth)
+    }
+}
+
+impl Drop for InNative<'_> {
+    fn drop(&mut self) {
+        self.0.set(self.0.get().saturating_sub(1));
+    }
 }
 
 /// How many slices one dispatch's JavaScript may take with its nested runs.
@@ -189,6 +213,8 @@ impl InterruptState {
     fn arm(&self, start: Instant, slice: Option<Slice>) {
         self.outer.borrow_mut().clear();
         self.given.set(Duration::ZERO);
+        self.capped.set(Duration::ZERO);
+        self.in_native.set(0);
         self.native.set(Duration::ZERO);
         self.deadline.set(slice.map(|s| start + s.hard));
         self.cap.set(slice.map(|s| start + s.hard * CAP));
@@ -211,8 +237,18 @@ impl InterruptState {
         }
         if native {
             self.native.set(self.native.get() + extra);
-            self.cap.set(on(self.cap.get()));
         }
+        self.settle();
+    }
+
+    /// Moves `cap` on by native work that took `took`, from when `capped`
+    /// was `before`, the runs nested in it included: they are its work (the
+    /// bindings of the objects it makes), not the dispatch's script, each
+    /// is held to its own slice, and `ceiling` still holds them all.
+    fn give_back_cap(&self, took: Duration, before: Duration) {
+        let extra = took.saturating_sub(self.capped.get().saturating_sub(before));
+        self.capped.set(before + took);
+        self.cap.set(self.cap.get().map(|d| d + extra));
         self.settle();
     }
 }
@@ -2190,6 +2226,7 @@ impl JsHost {
         let st = &self.interrupt;
         let start = st.now(Timing::Enter);
         let before = st.given.get();
+        let capped = st.capped.get();
         if let Some(d) = st.deadline.get() {
             st.outer.borrow_mut().push(d);
         }
@@ -2207,6 +2244,9 @@ impl JsHost {
         let took = st.now(Timing::Leave) - start;
         st.deadline.set(st.outer.borrow_mut().pop());
         st.give_back(took, before, false);
+        if st.in_native.get() > 0 {
+            st.give_back_cap(took, capped);
+        }
         let fault = r.map_err(|e| self.classify(&scope, e, label, took));
         self.peak.resume(outer_peak);
         self.peak.resume_over_share(outer_refused);
@@ -2787,7 +2827,10 @@ impl JsHost {
     /// Runs native work a script asked for (compiling a component, making
     /// objects): its time is not the script's, and is given back to every
     /// run of the dispatch. JavaScript it runs itself (a new object's
-    /// `Component.onCompleted`) is a nested run, with a slice of its own.
+    /// bindings and `Component.onCompleted`) is a nested run, with a slice
+    /// of its own, and is not held to the dispatch's limit on its
+    /// JavaScript as a whole either: it is the making's, and the dispatch's
+    /// ceiling on its time with native work holds it.
     /// What it gives back is the time it used: what it lost off the
     /// processor is excused from every limit at the next poll, and a limit
     /// is not moved twice for it. Outside a dispatch it only runs `f`.
@@ -2799,12 +2842,17 @@ impl JsHost {
         let start = st.now(Timing::NativeBegin);
         let thread = st.thread_now();
         let before = st.given.get();
-        let r = f();
+        let capped = st.capped.get();
+        let r = {
+            let _in = InNative::enter(&st.in_native);
+            f()
+        };
         let mut took = st.now(Timing::NativeEnd) - start;
         if let (Some(thread), Some(thread_now)) = (thread, st.thread_now()) {
             took = took.min(thread_now - thread);
         }
         st.give_back(took, before, true);
+        st.give_back_cap(took, capped);
         r
     }
 
