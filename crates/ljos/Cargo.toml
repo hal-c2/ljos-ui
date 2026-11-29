@@ -93,7 +93,7 @@ ljos = { path = ".", features = ["dev-qml", "build", "render", "testing"] }
 x11rb.workspace = true
 
 [features]
-default = ["shell", "media", "media-audio", "media-camera", "collation", "woff"]
+default = ["shell", "media", "media-audio", "media-camera", "collation", "woff", "monospace"]
 # An application's own Rust on a page: its derive and `#[qml_impl]` also
 # generate the face `ljos-web faces` builds. Nothing on any other target.
 web = ["dep:ljos_web"]
@@ -110,6 +110,10 @@ collation = ["ljos_i18n/collation"]
 # files as well as TrueType and OpenType (about 280 KB of a stripped
 # release binary). Without it a packed font is an error.
 woff = ["ljos_text/woff"]
+# `monospace` is set in a bundled fixed-pitch face (Liberation Mono,
+# regular, about 310 KB) when the system's fonts are not read or have no
+# fixed-pitch face. Without it such text is set in Liberation Sans.
+monospace = ["ljos_text/monospace"]
 # QtMultimedia (MediaPlayer, Video, SoundEffect and their kin), in the
 # Engine `engine()` makes and, with `shell`, in the shell's.
 media = ["dep:ljos_media", "ljos_shell?/media"]

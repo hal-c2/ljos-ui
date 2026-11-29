@@ -26,13 +26,14 @@ Feature: Markdown text
         property bool headingIsLarger: heading.height > line && heading.width > bold.width
         property bool listStandsIn: list.width === plain.width + 40 && list.height === 2 * line + 7
         property bool quoteStandsIn: quote.width === plain.width + 80
-        property bool codeKeepsItsLines: code.height === 2 * line
+        property bool codeKeepsItsLines: code.height === 2 * fixed.height
         property bool tableHasRows: table.height > 2 * line && table.width > 2 * plain.width
         property bool htmlIsText: html.width > plain.width
         function again() { two.text = "abc\n\nabc " }
         component M: Text { textFormat: Text.MarkdownText; font.pixelSize: 16 }
         Text { id: plain; text: "abc"; font.pixelSize: 16 }
         Text { id: spaced; text: "abc abc"; font.pixelSize: 16 }
+        Text { id: fixed; text: "abc"; font.pixelSize: 16; font.family: "monospace" }
         Text { id: bold; text: "<b>abc</b>"; font.pixelSize: 16; textFormat: Text.StyledText }
         M { id: strong; text: "**abc**" } M { id: soft; text: "abc\nabc" }
         M { id: two; objectName: "two"; text: "abc\n\nabc" } M { id: heading; text: "# abc" }
