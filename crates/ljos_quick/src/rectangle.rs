@@ -322,11 +322,16 @@ impl RectanglePaint {
         }
     }
 
+    /// The corners as drawn at `size`, in the render tree's order: Qt
+    /// clamps the radius to half the shorter side.
+    pub fn corner_radii(&self, size: kurbo::Size) -> [f32; 4] {
+        let half = size.width.min(size.height) / 2.0;
+        self.radii.map(|r| r.clamp(0.0, half) as f32)
+    }
+
     pub fn paint(&self, size: kurbo::Size, out: &mut DisplayListBuilder) {
         let rect = kurbo::Rect::from_origin_size((0.0, 0.0), size);
-        // Qt clamps the radius to half the shorter side.
-        let half = size.width.min(size.height) / 2.0;
-        let radii = self.radii.map(|r| r.clamp(0.0, half) as f32);
+        let radii = self.corner_radii(size);
         let visible = self.border_width > 0.0 && self.border_color.a > 0;
         // A border too wide to leave a line to dash fills the rectangle,
         // as a solid one does.
