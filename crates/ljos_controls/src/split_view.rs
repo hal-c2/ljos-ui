@@ -18,6 +18,17 @@
 //! `restoreState()` puts them back. Qt's state is an `ArrayBuffer`; Ljós
 //! has no such value, so it is a string here, as opaque.
 //!
+//! `windowSplitter`, Ljós's own and off unless a style turns it on, makes
+//! each handle a window splitter (WAI-ARIA APG): it takes the keyboard on
+//! Tab, tells an assistive technology where it is as a share of the view,
+//! between where the item it resizes lets it go, and the keys move it.
+//! Left and Right move it in a row, mirrored with the view, Up and Down in
+//! a column, Home and End as far as it goes, and Enter folds the item up
+//! to its least and opens it again over `collapseDuration`. A row of such
+//! a view that is mirrored reads from the right. Qt's handles take no
+//! keyboard and its row reads from the left whatever the view's mirroring,
+//! so the compatible styles leave it off.
+//!
 //! Documentation: doc.qt.io/qt-6/qml-qtquick-controls-splitview.html.
 //! The sizes, the handle and what the items read of `SplitView.` were read
 //! off a running Qt 6.11.2; `features/controls/split-view.feature` pins
@@ -26,22 +37,30 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+use ljos_a11y::Role;
 use ljos_engine::{
-    Cx, Engine, EngineError, MetaRef, ObjectId, QmlObject, QmlType, Value, qml_impl,
+    Atom, Cx, Engine, EngineError, MetaRef, ObjectId, QmlObject, QmlType, Value, qml_impl,
 };
+use ljos_quick::keys::{KeyItem, key, register_key_item};
 use ljos_quick::{
-    Item, PointerEvent, PointerItem, register_hover_move, register_pointer_item, set_parent_item,
+    Accessible, AccessibleAttached, Animation, Item, KeyEvent, NumberAnimation, PointerEvent,
+    PointerItem, PropertyAnimation, register_hover_move, register_pointer_item, set_parent_item,
 };
 use ljos_render::kurbo;
 
 use crate::container::{self, Container};
-use crate::control::{Control, hover, is_left, takes_input};
-use crate::util::{check, flag, is_a, num, object, set_computed, warn};
+use crate::control::{Control, hover, is_left, no_key, takes_input};
+use crate::util::{author_set, check, flag, is_a, is_unset, num, object, set_computed, warn};
 
 /// `Qt.Horizontal`.
 const HORIZONTAL: i32 = 1;
 /// `Qt.Vertical`.
 const VERTICAL: i32 = 2;
+
+/// How far an arrow key, or an assistive technology's increase, moves a
+/// window splitter, in pixels: a step a pointer could make, and few
+/// enough of them across a pane.
+const KEY_STEP: f64 = 16.0;
 
 /// What a split view keeps that QML does not see.
 #[derive(Debug, Default)]
@@ -52,6 +71,10 @@ pub(crate) struct SplitState {
     drag: Cell<Option<Drag>>,
     /// The handle the pointer is over.
     over: Cell<Option<ObjectId>>,
+    /// Each handle whose item Enter folded up, and how long the item was.
+    folded: RefCell<Vec<(ObjectId, f64)>>,
+    /// What folds an item up and opens it again.
+    anim: Cell<Option<ObjectId>>,
 }
 
 /// A drag of a handle: which item it resizes, from where.
@@ -88,6 +111,15 @@ pub struct SplitView {
     /// What each handle is made from.
     #[qml(notify, object = "Component")]
     pub handle: Option<ObjectId>,
+    /// Ljós's own; Qt has no such property. Each handle is a window
+    /// splitter that the keyboard and an assistive technology move, and a
+    /// mirrored row reads from the right.
+    #[qml(notify)]
+    pub window_splitter: bool,
+    /// Ljós's own; Qt has no such property. How long, in milliseconds,
+    /// Enter takes to fold an item up or open it again; 0 is at once.
+    #[qml(notify)]
+    pub collapse_duration: i32,
     #[qml(skip)]
     pub(crate) state: Rc<SplitState>,
 }
@@ -99,6 +131,8 @@ impl Default for SplitView {
             orientation: HORIZONTAL,
             resizing: false,
             handle: None,
+            window_splitter: false,
+            collapse_duration: 0,
             state: Rc::default(),
         }
     }
@@ -163,6 +197,22 @@ pub struct SplitHandleAttached {
     pub hovered: bool,
     #[qml(notify, readonly)]
     pub pressed: bool,
+    /// Ljós's own, as the rest: where a window splitter is, as a percentage
+    /// of the view from where it reads from. 0 with `windowSplitter` off.
+    #[qml(notify, readonly)]
+    pub value: f64,
+    /// The least `value` the item it resizes lets it have.
+    #[qml(notify, readonly)]
+    pub minimum_value: f64,
+    /// The greatest.
+    #[qml(notify, readonly)]
+    pub maximum_value: f64,
+    /// How far a key moves it, as a percentage.
+    #[qml(notify, readonly)]
+    pub step_size: f64,
+    /// Whether Enter folded the item it resizes up.
+    #[qml(notify, readonly)]
+    pub collapsed: bool,
 }
 
 #[qml_impl]
@@ -248,6 +298,10 @@ impl SplitView {
             check(e, "SplitView", remake_handles(e, me));
         })?;
         items_changed(e, me);
+        e.watch(me, SplitView::WINDOW_SPLITTER.index, move |e, _| {
+            expose_handles(e, me);
+        })?;
+        expose_handles(e, me);
         e.effect_in(me, move |e| check(e, "SplitView", layout(e, me)))?;
         Ok(())
     }
@@ -267,6 +321,15 @@ fn handle_attacher() -> MetaRef {
 
 fn is_vertical(engine: &Engine, me: ObjectId) -> bool {
     num(engine, me, SplitView::ORIENTATION.index) as i32 == VERTICAL
+}
+
+fn is_splitter(engine: &Engine, me: ObjectId) -> bool {
+    flag(engine, me, SplitView::WINDOW_SPLITTER.index)
+}
+
+/// Whether the view's row reads from the right (tracked).
+fn reads_from_right(engine: &Engine, me: ObjectId) -> bool {
+    is_splitter(engine, me) && !is_vertical(engine, me) && flag(engine, me, Control::MIRRORED.index)
 }
 
 // ---------------------------------------------------------------- layout
@@ -371,6 +434,63 @@ fn resized(asks: &[Ask], i: usize) -> Option<(usize, f64)> {
     Some((next, -1.0))
 }
 
+/// How far the handle after item `i` can go, as the item it resizes and
+/// the one that fills let it, along the view from where it reads from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Reach {
+    /// The item it resizes, and +1 when that is before it.
+    item: usize,
+    sign: f64,
+    /// Where the handle starts.
+    at: f64,
+    /// How long the item is, and how short and how long it can be.
+    size: f64,
+    lo: f64,
+    hi: f64,
+}
+
+impl Reach {
+    /// The least and the greatest place the handle can start at.
+    fn span(&self) -> (f64, f64) {
+        let (less, more) = (self.size - self.lo, self.hi - self.size);
+        if self.sign > 0.0 {
+            (self.at - less, self.at + more)
+        } else {
+            (self.at - more, self.at + less)
+        }
+    }
+
+    /// How long the item is with the handle at `to`.
+    fn size_for(&self, to: f64) -> f64 {
+        (self.size + self.sign * (to - self.at)).clamp(self.lo, self.hi)
+    }
+}
+
+/// The reach of the handle after item `i`, with the items placed as
+/// [`lay_out`] places them. The item that fills gives what it can above
+/// its minimum, and takes what it can below its maximum.
+fn reach(asks: &[Ask], placed: &[Option<(f64, f64)>], i: usize) -> Option<Reach> {
+    let (item, sign) = resized(asks, i)?;
+    let (start, len) = (*placed.get(i)?)?;
+    let (_, size) = (*placed.get(item)?)?;
+    let a = asks[item];
+    let (mut lo, mut hi) = (a.minimum, a.maximum);
+    if let Some(f) = filler(asks)
+        && let Some((_, room)) = placed[f]
+    {
+        hi = hi.min(size + room - asks[f].minimum);
+        lo = lo.max(size - (asks[f].maximum - room));
+    }
+    Some(Reach {
+        item,
+        sign,
+        at: start + len,
+        size,
+        lo: lo.min(size),
+        hi: hi.max(size),
+    })
+}
+
 /// What `item` asks for along the view (tracked).
 fn ask_of(e: &Engine, item: ObjectId, vertical: bool) -> Ask {
     let implicit = if vertical {
@@ -465,9 +585,16 @@ fn layout(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
     let (room, across) = if vertical { (h, w) } else { (w, h) };
     let placed = lay_out(&asks, room, handle);
     let shown = handles_shown(&asks);
+    let splitter = is_splitter(e, me);
+    let from_right = reads_from_right(e, me);
     e.untrack(|| {
         e.batch(|| {
             let put = |obj: ObjectId, start: f64, size: f64, across: f64, at: (f64, f64)| {
+                let start = if from_right {
+                    room - start - size
+                } else {
+                    start
+                };
                 let (x, y, w, h) = if vertical {
                     (at.0, at.1 + start, across, size)
                 } else {
@@ -491,9 +618,35 @@ fn layout(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
                 }
                 set_computed(e, *handle_item, Item::VISIBLE.index, Value::Bool(*shown))?;
             }
+            if splitter {
+                for (i, handle_item) in handles.iter().enumerate() {
+                    if let Some(r) = reach(&asks, &placed, i) {
+                        tell_reach(e, *handle_item, &r, room)?;
+                    }
+                }
+            }
             Ok(())
         })
     })
+}
+
+/// Puts where a window splitter is, and how far it goes, on its
+/// `SplitHandle.`, as percentages of `room`.
+fn tell_reach(e: &Engine, handle: ObjectId, r: &Reach, room: f64) -> Result<(), EngineError> {
+    let share = |px: f64| {
+        if room > 0.0 { 100.0 * px / room } else { 0.0 }
+    };
+    let (lo, hi) = r.span();
+    let att = e.attached_object(handle, &handle_attacher())?;
+    for (p, v) in [
+        (SplitHandleAttached::VALUE, r.at),
+        (SplitHandleAttached::MINIMUM_VALUE, lo),
+        (SplitHandleAttached::MAXIMUM_VALUE, hi),
+        (SplitHandleAttached::STEP_SIZE, KEY_STEP),
+    ] {
+        set_computed(e, att, p.index, Value::Real(share(v)))?;
+    }
+    Ok(())
 }
 
 // ----------------------------------------------------------- the items
@@ -541,6 +694,7 @@ fn fit_handles(e: &Engine, me: ObjectId, st: &SplitState, want: usize) -> Result
         let have = st.handles.borrow().len();
         if have > want {
             if let Some(h) = st.handles.borrow_mut().pop() {
+                st.folded.borrow_mut().retain(|(f, _)| *f != h);
                 e.destroy(h);
             }
             continue;
@@ -562,6 +716,9 @@ fn fit_handles(e: &Engine, me: ObjectId, st: &SplitState, want: usize) -> Result
             return Ok(());
         }
         st.handles.borrow_mut().push(h);
+        if e.untrack(|| is_splitter(e, me)) {
+            check(e, "SplitHandle", expose(e, me, h));
+        }
     }
 }
 
@@ -572,6 +729,7 @@ fn remake_handles(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
     };
     st.drag.set(None);
     st.over.set(None);
+    st.folded.borrow_mut().clear();
     for h in st.handles.borrow_mut().drain(..) {
         e.destroy(h);
     }
@@ -644,6 +802,14 @@ fn press(e: &Engine, me: ObjectId, ev: &PointerEvent, at: kurbo::Point) -> bool 
         let p = if vertical { Item::HEIGHT } else { Item::WIDTH };
         num(e, item, p.index)
     });
+    // A row that reads from the right has its items the other way round.
+    let sign = if e.untrack(|| reads_from_right(e, me)) {
+        -sign
+    } else {
+        sign
+    };
+    stop_fold(e, &st);
+    unfold(e, &st, handle);
     st.drag.set(Some(Drag {
         handle,
         item,
@@ -734,8 +900,320 @@ fn view_hover(e: &Engine, me: ObjectId, over: bool) {
     }
 }
 
+// ------------------------------------------------- the window splitter
+
+/// Where the items and handles are, as the layout has them, read without
+/// tracking.
+struct Measured {
+    items: Vec<ObjectId>,
+    handles: Vec<ObjectId>,
+    asks: Vec<Ask>,
+    placed: Vec<Option<(f64, f64)>>,
+    vertical: bool,
+}
+
+fn measure(e: &Engine, me: ObjectId, st: &SplitState) -> Measured {
+    e.untrack(|| {
+        let vertical = is_vertical(e, me);
+        let items = container::items(e, me);
+        let handles = st.handles.borrow().clone();
+        let asks = asks_of(e, &items, vertical);
+        let handle = handles
+            .first()
+            .map_or(0.0, |h| handle_length(e, *h, vertical));
+        let room = num(
+            e,
+            me,
+            if vertical {
+                Control::AVAILABLE_HEIGHT
+            } else {
+                Control::AVAILABLE_WIDTH
+            }
+            .index,
+        );
+        let placed = lay_out(&asks, room, handle);
+        Measured {
+            items,
+            handles,
+            asks,
+            placed,
+            vertical,
+        }
+    })
+}
+
+fn preferred(vertical: bool) -> ljos_engine::PropIndex {
+    if vertical {
+        SplitViewAttached::PREFERRED_HEIGHT.index
+    } else {
+        SplitViewAttached::PREFERRED_WIDTH.index
+    }
+}
+
+/// Where a key or an assistive technology puts a window splitter.
+#[derive(Clone, Copy, Debug)]
+enum Move {
+    /// This far along the view from where it reads from.
+    By(f64),
+    /// As near its start as it goes.
+    Least,
+    /// As near its end.
+    Most,
+}
+
+/// Moves the handle after item `i`, as the user asked. False when it
+/// cannot be moved.
+fn move_handle(e: &Engine, me: ObjectId, i: usize, how: Move) -> bool {
+    let Some(st) = state_of(e, me) else {
+        return false;
+    };
+    let m = measure(e, me, &st);
+    let Some(r) = reach(&m.asks, &m.placed, i) else {
+        return false;
+    };
+    let (lo, hi) = r.span();
+    let to = match how {
+        Move::By(d) => r.at + d,
+        Move::Least => lo,
+        Move::Most => hi,
+    };
+    stop_fold(e, &st);
+    if let Some(h) = m.handles.get(i) {
+        unfold(e, &st, *h);
+    }
+    set_size(e, m.items[r.item], m.vertical, r.size_for(to));
+    true
+}
+
+fn set_size(e: &Engine, item: ObjectId, vertical: bool, size: f64) {
+    let r = e
+        .attached_object(item, &attacher())
+        .and_then(|att| set_computed(e, att, preferred(vertical), Value::Real(size)));
+    check(e, "SplitView", r);
+}
+
+/// Enter: folds the item the handle after item `i` resizes up to its
+/// least, or opens it again to how long it was.
+fn fold(e: &Engine, me: ObjectId, i: usize) -> bool {
+    let Some(st) = state_of(e, me) else {
+        return false;
+    };
+    let m = measure(e, me, &st);
+    let (Some(r), Some(handle)) = (reach(&m.asks, &m.placed, i), m.handles.get(i).copied()) else {
+        return false;
+    };
+    let was = st
+        .folded
+        .borrow()
+        .iter()
+        .find(|(h, _)| *h == handle)
+        .map(|(_, size)| *size);
+    let to = match was {
+        Some(size) => {
+            unfold(e, &st, handle);
+            size.clamp(r.lo, r.hi)
+        }
+        None => {
+            // An item already at its least opens to what it asks for.
+            let back = if r.size > r.lo {
+                r.size
+            } else {
+                m.asks[r.item].clamp(m.asks[r.item].implicit)
+            };
+            if back <= r.lo {
+                return false;
+            }
+            st.folded.borrow_mut().push((handle, back));
+            mark(e, handle, SplitHandleAttached::COLLAPSED.index, true);
+            r.lo
+        }
+    };
+    animate(e, me, &st, m.items[r.item], m.vertical, r.size, to);
+    true
+}
+
+/// The item the handle resizes is no longer folded up.
+fn unfold(e: &Engine, st: &SplitState, handle: ObjectId) {
+    let had = {
+        let mut folded = st.folded.borrow_mut();
+        let before = folded.len();
+        folded.retain(|(h, _)| *h != handle);
+        folded.len() != before
+    };
+    if had {
+        mark(e, handle, SplitHandleAttached::COLLAPSED.index, false);
+    }
+}
+
+fn stop_fold(e: &Engine, st: &SplitState) {
+    if let Some(a) = st.anim.get().filter(|a| e.is_alive(*a)) {
+        check(e, "SplitView", e.set(a, Animation::RUNNING, false));
+    }
+}
+
+/// Takes the preferred size of `item` from `from` to `to` over the view's
+/// `collapseDuration`. Reduced motion puts a size at its end at once.
+fn animate(
+    e: &Engine,
+    me: ObjectId,
+    st: &SplitState,
+    item: ObjectId,
+    vertical: bool,
+    from: f64,
+    to: f64,
+) {
+    stop_fold(e, st);
+    let ms = e.untrack(|| num(e, me, SplitView::COLLAPSE_DURATION.index));
+    let att = match e.attached_object(item, &attacher()) {
+        Ok(att) => att,
+        Err(err) => return check(e, "SplitView", Err(err)),
+    };
+    if ms < 1.0 || from == to {
+        return set_size(e, item, vertical, to);
+    }
+    let anim = match st.anim.get().filter(|a| e.is_alive(*a)) {
+        Some(a) => a,
+        None => {
+            let made = e
+                .create_native_incomplete(NumberAnimation::default(), Some(me))
+                .and_then(|a| {
+                    e.complete(a)?;
+                    Ok(a)
+                });
+            match made {
+                Ok(a) => {
+                    st.anim.set(Some(a));
+                    a
+                }
+                Err(err) => return check(e, "SplitView", Err(err)),
+            }
+        }
+    };
+    let name = if vertical {
+        "preferredHeight"
+    } else {
+        "preferredWidth"
+    };
+    let r = e
+        .set(anim, PropertyAnimation::TARGET, Some(att))
+        .and_then(|()| e.set(anim, PropertyAnimation::PROPERTY, Atom::from(name)))
+        .and_then(|()| e.set(anim, PropertyAnimation::FROM, Value::Real(from)))
+        .and_then(|()| e.set(anim, PropertyAnimation::TO, Value::Real(to)))
+        .and_then(|()| e.set(anim, PropertyAnimation::DURATION, ms.round() as i32))
+        .and_then(|()| e.set(anim, Animation::RUNNING, true));
+    check(e, "SplitView", r);
+}
+
+/// The handle with the keyboard, and its index.
+fn focused_handle(e: &Engine, st: &SplitState) -> Option<usize> {
+    e.untrack(|| {
+        st.handles
+            .borrow()
+            .iter()
+            .position(|h| flag(e, *h, Item::ACTIVE_FOCUS.index))
+    })
+}
+
+fn key_press(e: &Engine, me: ObjectId, ev: &KeyEvent) -> bool {
+    if !(e.untrack(|| is_splitter(e, me)) && takes_input(e, me)) {
+        return false;
+    }
+    let Some(st) = state_of(e, me) else {
+        return false;
+    };
+    let Some(i) = focused_handle(e, &st) else {
+        return false;
+    };
+    let (vertical, from_right) = e.untrack(|| (is_vertical(e, me), reads_from_right(e, me)));
+    // Towards the end of the row on the screen is towards where it reads
+    // to, unless it reads from the right.
+    let ahead = if from_right { -KEY_STEP } else { KEY_STEP };
+    let how = match ev.key {
+        key::RIGHT if !vertical => Move::By(ahead),
+        key::LEFT if !vertical => Move::By(-ahead),
+        key::DOWN if vertical => Move::By(KEY_STEP),
+        key::UP if vertical => Move::By(-KEY_STEP),
+        key::HOME => Move::Least,
+        key::END => Move::Most,
+        key::RETURN | key::ENTER => {
+            fold(e, me, i);
+            return true;
+        }
+        _ => return false,
+    };
+    move_handle(e, me, i, how);
+    true
+}
+
+/// Makes every handle a window splitter, if the view says so.
+fn expose_handles(e: &Engine, me: ObjectId) {
+    if !e.untrack(|| is_splitter(e, me)) {
+        return;
+    }
+    let Some(st) = state_of(e, me) else {
+        return;
+    };
+    let handles = st.handles.borrow().clone();
+    for h in handles {
+        check(e, "SplitHandle", expose(e, me, h));
+    }
+}
+
+/// Makes `handle` a window splitter: one Tab stops at, that an assistive
+/// technology reads as a splitter and steps. What it tells of where it is
+/// is the style's to give, in the handle's own `value`, `minimumValue`,
+/// `maximumValue` and `stepSize`, as a slider's handle does; the
+/// `SplitHandle.` of the same names has them. The author's own focus,
+/// role and handlers on the handle win.
+fn expose(e: &Engine, me: ObjectId, handle: ObjectId) -> Result<(), EngineError> {
+    if is_unset(e, handle, Item::ACTIVE_FOCUS_ON_TAB.index) {
+        e.write_derived(handle, Item::ACTIVE_FOCUS_ON_TAB.index, Value::Bool(true))?;
+    }
+    let att = e.attached_object(handle, &MetaRef::Static(Accessible::static_meta()))?;
+    let role = AccessibleAttached::ROLE.index;
+    if is_unset(e, att, role) {
+        e.write_derived(att, role, Value::Int(Role::Splitter.qt_value()))?;
+    }
+    let focusable = AccessibleAttached::FOCUSABLE.index;
+    if !author_set(e, att, focusable) {
+        e.write_derived(att, focusable, Value::Bool(true))?;
+    }
+    for (signal, ahead) in [("increaseAction", KEY_STEP), ("decreaseAction", -KEY_STEP)] {
+        // An author who handles the request on the handle does it instead;
+        // a handle exposed before is connected already.
+        let taken = e
+            .signal_index(att, signal)
+            .is_ok_and(|s| e.signal_connected(att, s));
+        if taken {
+            continue;
+        }
+        e.connect_by_name(att, signal, move |e, _| {
+            if !takes_input(e, me) {
+                return;
+            }
+            let Some(st) = state_of(e, me) else {
+                return;
+            };
+            let at = e.untrack(|| st.handles.borrow().iter().position(|h| *h == handle));
+            if let Some(i) = at {
+                move_handle(e, me, i, Move::By(ahead));
+            }
+        })?;
+    }
+    Ok(())
+}
+
 pub(crate) fn register(engine: &Engine) {
     let meta = MetaRef::Static(SplitView::static_meta());
+    register_key_item(
+        engine,
+        meta.clone(),
+        KeyItem {
+            shortcut_override: no_key,
+            press: key_press,
+            release: no_key,
+        },
+    );
     register_pointer_item(
         engine,
         meta.clone(),
@@ -792,7 +1270,7 @@ fn decode(s: &str) -> Option<Vec<Kept>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Ask, Kept, decode, encode, filler, handles_shown, lay_out, resized};
+    use super::{Ask, Kept, decode, encode, filler, handles_shown, lay_out, reach, resized};
 
     fn ask(implicit: f64) -> Ask {
         Ask {
@@ -942,6 +1420,51 @@ mod tests {
         let fills = Ask { fill: true, ..a };
         assert_eq!(resized(&[fills, hidden(b), c], 0), Some((2, -1.0)));
         assert_eq!(resized(&[fills, b, hidden(c)], 1), None);
+    }
+
+    #[test]
+    fn a_handle_goes_as_far_as_its_item_and_the_one_that_fills_let_it() {
+        // 100 (50..200) | 6 | fills (at least 150) in 400.
+        let asks = [
+            Ask {
+                minimum: 50.0,
+                maximum: 200.0,
+                ..ask(100.0)
+            },
+            Ask {
+                minimum: 150.0,
+                fill: true,
+                ..ask(0.0)
+            },
+        ];
+        let placed = lay_out(&asks, 400.0, 6.0);
+        let r = reach(&asks, &placed, 0).unwrap();
+        assert_eq!((r.item, r.sign, r.at, r.size), (0, 1.0, 100.0, 100.0));
+        // The filler has 294 and gives up to 144 of it.
+        assert_eq!(r.span(), (50.0, 200.0));
+        assert_eq!(r.size_for(130.0), 130.0);
+        assert_eq!(r.size_for(500.0), 200.0);
+    }
+
+    #[test]
+    fn a_handle_before_the_item_it_resizes_moves_the_other_way() {
+        let asks = [
+            Ask {
+                fill: true,
+                ..ask(0.0)
+            },
+            Ask {
+                minimum: 40.0,
+                ..ask(100.0)
+            },
+        ];
+        let placed = lay_out(&asks, 300.0, 0.0);
+        let r = reach(&asks, &placed, 0).unwrap();
+        assert_eq!((r.item, r.sign, r.at), (1, -1.0, 200.0));
+        // Shrinking the item to 40 moves the handle to 260; the filler
+        // gives all it has.
+        assert_eq!(r.span(), (0.0, 260.0));
+        assert_eq!(r.size_for(150.0), 150.0);
     }
 
     #[test]

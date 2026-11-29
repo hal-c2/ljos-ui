@@ -1467,6 +1467,7 @@ fn ranged(role: Role) -> bool {
             | Role::ScrollBar
             | Role::ProgressBar
             | Role::Indicator
+            | Role::Splitter
     )
 }
 

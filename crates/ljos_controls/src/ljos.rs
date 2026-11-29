@@ -48,6 +48,7 @@ pub(crate) const DRAWN: &[&str] = &[
     "ScrollView",
     "Slider",
     "SpinBox",
+    "SplitView",
     "SwipeView",
     "Switch",
     "TabBar",

@@ -1855,7 +1855,18 @@ meets it as a dialog, so give it an `Accessible.name`); `SplitButton`
 `menuRequested`), an action and a chevron that opens a menu of its other
 options; and `EmptyState` (`status` `"empty"`, `"loading"` or `"error"`,
 `iconName`, `title`, `description`, `actionText`, `secondaryActionText`,
-`actionTriggered`, `secondaryActionTriggered`). `Ljos.Controls.Basic` has
+`actionTriggered`, `secondaryActionTriggered`). Its `SplitView` splits
+panes by a hairline on a handle 8 across, and each handle is a window
+splitter (WAI-ARIA's pattern, `T.SplitView`'s own `windowSplitter`): Tab
+stops at it, a reader meets a splitter named "Resize" whose value is where
+it is as a percentage of the view, between where the pane it resizes lets
+it go (`SplitHandle.value`, `minimumValue`, `maximumValue`, `stepSize`),
+and Left and Right move it 16 px in a row (the other way round when the
+row is mirrored, which also lays it out from the right), Up and Down in a
+column, Home and End as far as it goes, and Enter folds the pane up to its
+least and opens it again (`SplitHandle.collapsed`) over
+`collapseDuration`, `Motion.collapsePanel` here. A drag follows the
+pointer at once. `Ljos.Controls.Basic` has
 each of these too, drawn as the Basic style would (a card is Basic's
 frame), so the promise below holds both ways. It has every control
 `Ljos.Controls.Basic` has, so a file moves from one to the other by its
@@ -1895,7 +1906,9 @@ Motion is `Ljos.Design`'s `Motion`: a pressed button gives a little
 (`Motion.pressScale`), a switch's thumb slides in `Motion.moveSmall` and a
 menu fades in. With reduced motion nothing moves and a change still shows:
 the button keeps its size and its fill says it is pressed, the thumb is
-at its end at once while the track's colour still fades, and a loading
+at its end at once while the track's colour still fades, a pane a
+split view folds is folded at once while its handle's line fades to the
+accent, and a loading
 empty state's icon pulses where it would turn. Each control has
 a ring of the `focus` role where a key brought the keyboard, and the style
 passes `ljos_audit` in light and dark.
