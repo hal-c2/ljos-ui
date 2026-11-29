@@ -252,6 +252,35 @@ Feature: Checking the scripts of a file written in Ljós's API
         ljos: 1 errors
         """
 
+    Scenario: An inline component's root is of its own type, written inside an object a property holds
+      Given the file "Holder.qml":
+        """qml
+        import Ljos.Ui
+        Item {
+          property Item held: Item {
+            component Leaf: Item {
+              id: leaf
+              property Leaf next
+              function link(other: Leaf) { other.next = leaf }
+            }
+          }
+          data: [
+            Item {
+              component Twig: Item {
+                id: twig
+                property Twig next
+                function link(other: Twig) { other.next = twig }
+              }
+            }
+          ]
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        1 files, 0 errors, 0 warnings
+        """
+
     Scenario: A type parameter of another component's function is not the type it shares a name with
       Given the file "Helper.qml":
         """qml

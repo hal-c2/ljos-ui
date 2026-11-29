@@ -506,13 +506,34 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         self.inline_roots(object);
     }
 
+    /// Goes where `declare` and the front end's shapes go: into the
+    /// objects of a binding or a property too, or an inline component
+    /// written in one would be declared and have no root.
     fn inline_roots(&mut self, object: &QmlObject<'a>) {
         for member in &object.members {
             match member {
                 QmlMember::Object(child) => self.inline_roots(child),
+                QmlMember::Binding(binding) => self.inline_roots_in(&binding.value),
+                QmlMember::Property(declaration) => {
+                    if let Some(value) = &declaration.value {
+                        self.inline_roots_in(value);
+                    }
+                }
                 QmlMember::InlineComponent(c) => self.roots(&c.object, Some(c.name.name.as_str())),
                 _ => {}
             }
+        }
+    }
+
+    fn inline_roots_in(&mut self, value: &QmlBindingValue<'a>) {
+        match value {
+            QmlBindingValue::Object(child) => self.inline_roots(child),
+            QmlBindingValue::Objects(children) => {
+                for child in children {
+                    self.inline_roots(child);
+                }
+            }
+            QmlBindingValue::Expression(_) | QmlBindingValue::Statement(_) => {}
         }
     }
 
