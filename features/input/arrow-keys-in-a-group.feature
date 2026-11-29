@@ -42,6 +42,27 @@ Feature: The arrow keys move the keyboard through a group of controls
         1 files, 0 errors, 0 warnings
         """
 
+    @headless
+    Scenario: What nextItemInFocusChain gives is QtQuick's Item, whatever the file calls Item
+      Given the file "Shadow.qml":
+        """qml
+        import Ljos.Ui
+        import Ljos.Layout
+        import Ljos.Controls
+        Column {
+          component Item: QtObject { property int onlyHere: 1 }
+          Button {
+            text: "First"
+            Keys.onDownPressed: nextItemInFocusChain(true).forceActiveFocus()
+          }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        1 files, 0 errors, 0 warnings
+        """
+
   Rule: The keys move the keyboard
 
     Background:
