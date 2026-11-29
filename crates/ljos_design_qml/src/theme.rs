@@ -110,6 +110,26 @@ fn own_seed(engine: &Engine, applied: &Applied) -> Option<f64> {
     }
 }
 
+/// A theme's press scale is movement as the module's own is: with reduced
+/// motion a control keeps its size, whatever the theme gives
+/// (`module.rs` writes `reduced ? 1 : …` for its own).
+fn press_scale(engine: &Engine, e: &Entry) -> OverrideContent {
+    let scale = match e.value {
+        Setting::Int(n) => f64::from(n),
+        Setting::Real(n) => n,
+        _ => 1.0,
+    };
+    let motion = engine.singleton_by_name(URI, "Motion");
+    let reduced = motion.and_then(|m| engine.find_property(m, "reduced"));
+    OverrideContent::Binding(Box::new(move |engine| {
+        let still = match (motion, reduced) {
+            (Some(m), Some(p)) => engine.read(m, p).to_boolean(),
+            _ => false,
+        };
+        Value::Real(if still { 1.0 } else { scale })
+    }))
+}
+
 fn target(engine: &Engine, e: &Entry) -> Result<(ObjectId, PropIndex), String> {
     let obj = engine
         .singleton_by_name(URI, e.singleton)
@@ -121,6 +141,12 @@ fn target(engine: &Engine, e: &Entry) -> Result<(ObjectId, PropIndex), String> {
 }
 
 fn content(engine: &Engine, e: &Entry) -> OverrideContent {
+    if e.singleton == "Motion"
+        && e.name == "pressScale"
+        && let Setting::Int(_) | Setting::Real(_) = e.value
+    {
+        return press_scale(engine, e);
+    }
     match &e.value {
         Setting::Int(n) => OverrideContent::Value(Value::Int(*n)),
         Setting::Real(n) => OverrideContent::Value(Value::Real(*n)),

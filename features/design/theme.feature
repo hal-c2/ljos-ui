@@ -193,6 +193,30 @@ Feature: A theme file sets the roles of Ljos.Design
     And the property "body" of "root" is 15
     And the property "line" of "root" is 24
 
+  # A press that scales a control is movement: the module's own press
+  # scale is 1 with reduced motion, and one a theme gives is too.
+  Scenario Outline: A press scale the theme gives keeps the size with reduced motion
+    Given the system setting "reduced motion" is <reduced>
+    And the theme file "theme.json" is:
+      """json
+      { "Motion": { "pressScale": 0.9 } }
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import Ljos.Design
+      Item {
+        objectName: "root"
+        property real press: Motion.pressScale
+      }
+      """
+    Then the property "press" of "root" is <press>
+
+    Examples:
+      | reduced | press |
+      | false   | 0.9   |
+      | true    | 1     |
+
   Scenario: The spacing unit sets every step of the scale
     Given the theme file "theme.json" is:
       """json

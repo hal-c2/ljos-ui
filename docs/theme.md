@@ -69,6 +69,10 @@ is negative. `Typography`'s line heights do not follow
 `unit`: they are on a baseline grid of their own, 4 px, and a theme changes
 one with its `{step}LineHeight`.
 
+A `pressScale` the theme gives is the scale a control takes while it is
+pressed. With reduced motion it is 1 whatever the theme gives, as the
+module's own is, so the control keeps its size when pressed.
+
 The colour roles: `canvas`, `surface`, `surfaceRaised`, `surfaceHover`,
 `surfacePressed`, `surfaceSelected`, `separator`, `border`, `borderStrong`, `focusRing`,
 `accent`, `accentHover`, `accentPressed`, `textOnAccent`, `text`,
