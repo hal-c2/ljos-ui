@@ -172,6 +172,22 @@ Feature: The car cockpit example
       Then the property "speed" of "car" is 0
       And the property "power" of "car" is 0
 
+    # One car stands in this car's lane, its nose 7 or 50 metres behind.
+    Scenario: In reverse the car does not back into the car standing behind it
+      When the method "goTo" of "car" is called with 300
+      And the property "world" of "car" is set to {"time": 0, "seed": 1, "cars": [{"id": 1, "s": 293, "lateral": 5.25, "lane": 1, "speed": 0, "keen": 1, "lastS": 293, "lastLateral": 5.25}], "lane": 1, "lateral": 5.25, "lastLateral": 5.25, "lastS": 300, "closest": 999, "overlaps": 0, "dwell": 0}
+      And the user clicks the "button" "R"
+      And 2 seconds pass
+      Then the property "speed" of "car" is 0
+      And the property "metres" of "car" is within 0.01 of 300
+
+    Scenario: In reverse with room behind, the car backs up
+      When the method "goTo" of "car" is called with 300
+      And the property "world" of "car" is set to {"time": 0, "seed": 1, "cars": [{"id": 1, "s": 250, "lateral": 5.25, "lane": 1, "speed": 0, "keen": 1, "lastS": 250, "lastLateral": 5.25}], "lane": 1, "lateral": 5.25, "lastLateral": 5.25, "lastS": 300, "closest": 999, "overlaps": 0, "dwell": 0}
+      And the user clicks the "button" "R"
+      And 2 seconds pass
+      Then the property "speed" of "car" is at least 1
+
   Rule: The player plays, pauses and skips
 
     Background:
@@ -372,6 +388,22 @@ Feature: The car cockpit example
       And 3 seconds pass
       And the method "measure" of "assist" is called
       Then the property "seen.ownInLane" of "assist" is true
+
+    # Three cars in the corner ahead, in both lanes this way. On a bend
+    # the lanes side by side are drawn at different depths, so a car
+    # measured against any lane but its own falls outside its lines and is
+    # drawn at another lane's scale.
+    Scenario: In a corner every car is drawn in its own lane, at its lane's scale
+      When the method "goTo" of "car" is called with 935
+      And the property "world" of "car" is set to {"time": 0, "seed": 1, "cars": [{"id": 1, "s": 955, "lateral": 1.75, "lane": 0, "speed": 3, "keen": 1, "lastS": 955, "lastLateral": 1.75}, {"id": 2, "s": 968, "lateral": 5.25, "lane": 1, "speed": 3, "keen": 1, "lastS": 968, "lastLateral": 5.25}, {"id": 3, "s": 982, "lateral": 1.75, "lane": 0, "speed": 3, "keen": 1, "lastS": 982, "lastLateral": 1.75}], "lane": 1, "lateral": 5.25, "lastLateral": 5.25, "lastS": 935, "closest": 999, "overlaps": 0, "dwell": 0}
+      And the user clicks the "button" "D"
+      And 3 seconds pass
+      And the method "measure" of "assist" is called
+      Then the property "seen.cars" of "assist" is at least 2
+      And the property "seen.outOfLane" of "assist" is 0
+      And the property "seen.sized" of "assist" is at least 2
+      And the property "seen.ratioLow" of "assist" is at least 0.52
+      And the property "seen.ratioHigh" of "assist" is at most 0.62
 
   Rule: With reduced motion the road still moves, and leans less
 

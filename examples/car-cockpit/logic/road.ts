@@ -1643,10 +1643,12 @@ interface Probe {
     readonly points: number[]
 }
 
+// The lane whose middle is nearest `lateral`: 0 and 1 this way, -1 and
+// -2 the other.
 function laneOf(lateral: number): number {
     let best = 0
     let bestOff = Number.POSITIVE_INFINITY
-    for (const lane of [-2, -1, 1, 2]) {
+    for (const lane of [-2, -1, 0, 1]) {
         const d = Math.abs(centre(lane) - lateral)
         if (d < bestOff) {
             bestOff = d
@@ -1726,6 +1728,8 @@ export interface Seen {
     // that are drawn outside the view.
     readonly cars: number
     readonly offRoad: number
+    // Cars whose foot is drawn outside the lines of the lane they are in.
+    readonly outOfLane: number
     readonly outOfView: number
     // Cars 6 m to 140 m off: how many, whether each further one is drawn
     // narrower than every nearer one, and the width of the end each shows
@@ -1761,6 +1765,7 @@ export function judge(f: Frame, drawn: readonly number[], width: number, height:
     let ownLow = 0
     let cars = 0
     let offRoad = 0
+    let outOfLane = 0
     let outOfView = 0
     const sizes: { depth: number; width: number }[] = []
     let low = Number.POSITIVE_INFINITY
@@ -1789,6 +1794,9 @@ export function judge(f: Frame, drawn: readonly number[], width: number, height:
         if (foot.x < Math.min(edgeL.x, edgeR.x) || foot.x > Math.max(edgeL.x, edgeR.x)) {
             offRoad += 1
         }
+        if (foot.x < Math.min(laneL.x, laneR.x) || foot.x > Math.max(laneL.x, laneR.x)) {
+            outOfLane += 1
+        }
         if (probe.seen && probe.depth > 15 && (foot.x < 0 || foot.x > width || foot.y < 0 || foot.y > height)) {
             outOfView += 1
         }
@@ -1814,6 +1822,7 @@ export function judge(f: Frame, drawn: readonly number[], width: number, height:
         ownLow,
         cars,
         offRoad,
+        outOfLane,
         outOfView,
         sized: sizes.length,
         shrinks,
