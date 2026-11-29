@@ -1054,6 +1054,36 @@ fn observer_ends_level(w: &mut LjosWorld, first: String, second: String) -> Step
     })
 }
 
+// A bar drawn to scale says how two things compare only when the larger
+// one's is the wider. A width that is not a number compares as neither, so
+// it is named as what is wrong rather than read as narrower. The widest each
+// locator finds is compared, so that "the largest of these" can be asked for
+// without knowing which one it is.
+#[then(regex = r#"^the observer's "((?:[^"\\]|\\.)+)" is wider than its "((?:[^"\\]|\\.)+)"$"#)]
+fn observer_wider(w: &mut LjosWorld, first: String, second: String) -> StepResult {
+    let (first, second) = (unquoted(&first), unquoted(&second));
+    w.each(|b| {
+        observer_holds(b.probes()?, |probes| {
+            let (many, few) = (boxes(probes, &first)?, boxes(probes, &second)?);
+            let unmeasured: Vec<String> = many
+                .iter()
+                .chain(&few)
+                .filter(|m| !m.at[2].is_finite())
+                .map(|m| m.to_string())
+                .collect();
+            if !unmeasured.is_empty() {
+                return Ok(Some(format!("these have no finite width: {unmeasured:?}")));
+            }
+            let widest =
+                |all: Vec<Shown>| all.into_iter().max_by(|a, b| a.at[2].total_cmp(&b.at[2]));
+            let (Some(a), Some(b)) = (widest(many), widest(few)) else {
+                return Ok(Some(format!("it shows no {first} or no {second}")));
+            };
+            Ok((a.at[2] <= b.at[2] + EDGE).then(|| format!("{a} is not wider than {b}")))
+        })
+    })
+}
+
 /// How far a box may stand past another and still be beside it: layouts
 /// place items on fractions of a pixel.
 const EDGE: f64 = 0.5;
