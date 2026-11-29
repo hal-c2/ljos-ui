@@ -463,6 +463,21 @@ fn first_choice(engine: &Engine, menu: ObjectId) -> i32 {
         .map_or(-1, |i| i as i32)
 }
 
+/// Makes the first item of `menu` the keyboard can go to its current
+/// one, or the last: a menu bar opened it from the keyboard (WAI-ARIA's
+/// menubar pattern).
+pub(crate) fn enter(engine: &Engine, menu: ObjectId, last: bool) {
+    let index = if last {
+        items(engine, menu)
+            .iter()
+            .rposition(|i| can_be_current(engine, *i))
+            .map_or(-1, |i| i as i32)
+    } else {
+        first_choice(engine, menu)
+    };
+    set_current(engine, menu, index);
+}
+
 // ------------------------------------------------------------- children
 
 /// The append hook of a menu's `contentData`.

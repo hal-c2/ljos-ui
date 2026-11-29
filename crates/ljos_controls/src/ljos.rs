@@ -36,6 +36,8 @@ pub(crate) const DRAWN: &[&str] = &[
     "ItemDelegate",
     "Label",
     "Menu",
+    "MenuBar",
+    "MenuBarItem",
     "MenuItem",
     "MenuSeparator",
     "Page",
