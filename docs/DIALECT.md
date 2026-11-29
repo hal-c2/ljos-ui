@@ -1863,9 +1863,10 @@ renames are theirs: they follow when those types are in `Ljos.Ui`.
   `toJSON` (ISO 8601), `since(j)` (a `Duration` of `ms`, `seconds`,
   `minutes`, `hours` and `days`, truncated) and `local` (`year`, `month`
   0–11 as `MonthGrid.month` counts, `day`, `hours`, `minutes`, `seconds`,
-  `dayOfWeek`). `Instant.of(ms)`, `Instant.parseIso(text)` and
-  `Instant.parseRfc2822(text)` make one, or give `undefined` for what is
-  not one. DECISION: no `plus`; a later instant is `Instant.of(i.ms + d)`.
+  `dayOfWeek`). `Instant.of(ms)` makes one of a finite number and throws
+  a `RangeError` for any other; `Instant.parseIso(text)` and
+  `Instant.parseRfc2822(text)` make one, or give `undefined` for text
+  that names none. DECISION: no `plus`; a later instant is `Instant.of(i.ms + d)`.
   DECISION: the checker types an instant as the object it is, so a file
   compares two by their `ms` (`a.ms < b.ms`) and subtracts them with
   `a.since(b)`: `<` and `-` of objects stay refused, as for any other.

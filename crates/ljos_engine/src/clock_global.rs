@@ -205,7 +205,14 @@ const PRELUDE: &str = r#"
     },
   });
   g.__ljos_instantStatics = Object.freeze({
-    of: (ms) => valid(Number(ms)),
+    // An instant of milliseconds is always one, as the checker types it:
+    // what is no finite number is a mistake in the file, not an answer.
+    of: (ms) => {
+      const n = Number(ms);
+      if (!Number.isFinite(n))
+        throw new RangeError("Instant.of: the milliseconds are not a finite number");
+      return instant(n);
+    },
     parseIso: (text) => typeof text === "string" && /^\d{4}-\d\d-\d\d/.test(text)
       ? valid(Date.parse(text)) : undefined,
     // `Date.parse` reads RFC 2822's form, a day name, a zone name or an
