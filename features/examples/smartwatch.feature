@@ -404,6 +404,36 @@ Feature: The smartwatch example
       When the user presses "Escape"
       Then the property "stopwatchMs" of "watch" is at least 20000
 
+  Rule: Shown nowhere, the watch's second hand and heart hold still
+
+    A host that puts the watch where nobody sees it (scrolled away, in a
+    hidden tab) says so through `shown`. Nothing then ticks or samples;
+    shown again, the face reads the time at once.
+
+    Background:
+      When "Main.qml" is loaded
+
+    Scenario: A watch shown nowhere ticks no second hand
+      When the property "shown" of "display" is set to false
+      Then the property "running" of "tick" is false
+      When 3 seconds pass
+      Then the property "seconds" of "watch" is 7
+
+    Scenario: The heart screen shown nowhere samples nothing
+      When the user drags from 400, 227 to 60, 227
+      And 400 milliseconds pass
+      And the user clicks the "button" "Heart"
+      And 400 milliseconds pass
+      And the property "shown" of "display" is set to false
+      Then the property "running" of "beat" is false
+
+    Scenario: Shown again, the face shows the second it is shown at
+      When the property "shown" of "display" is set to false
+      And 5 seconds pass
+      And the property "shown" of "display" is set to true
+      Then the property "running" of "tick" is true
+      And the property "seconds" of "watch" is 12
+
   Rule: With reduced motion a screen does not move in; it fades in where it ends
 
     Scenario: With reduced motion a screen is in place at once and fades in
