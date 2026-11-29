@@ -24,11 +24,12 @@ use ljos_engine::{
     WriteKind, qml_impl,
 };
 use ljos_quick::focus::{FocusReason, force_active_focus, register_focus_scope};
-use ljos_quick::{Item, child_items, is_item, set_parent_item};
+use ljos_quick::keys::{KeyItem, key, register_key_item};
+use ljos_quick::{Item, KeyEvent, child_items, is_item, set_parent_item};
 
 use crate::button::{AbstractButton, held_by_pointer};
 use crate::containers::{Host, content_size, host_complete};
-use crate::control::{Control, focus_policy, takes_input};
+use crate::control::{Control, focus_policy, no_key, takes_input};
 use crate::menu::Menu;
 use crate::popup::{self, Popup, close_policy};
 use crate::util::{bind_default, check, flag, is_a, is_unset, num, object, set_computed};
@@ -188,6 +189,8 @@ pub(crate) struct BarState {
     declared_in: Cell<bool>,
     /// The highlighted item.
     current: Cell<Option<ObjectId>>,
+    /// The item highlighted last: the one the keyboard comes back to.
+    last: Cell<Option<ObjectId>>,
     /// The bar is closing a menu itself, to open another or because its
     /// item was chosen again: the item stays what it was.
     switching: Cell<bool>,
@@ -221,6 +224,14 @@ pub struct MenuBar {
     pub content_width: f64,
     #[qml(notify, reset = CONTENT_ASKED)]
     pub content_height: f64,
+    /// Not Qt's: the keys of WAI-ARIA's menubar pattern. The bar with the
+    /// keyboard highlights an item; Left and Right go from one to the
+    /// next, around the ends, Home and End to the first and the last;
+    /// Down, Return, Enter and Space open its menu on its first item, Up
+    /// on its last. Ljós's own style sets it; off, the keyboard reaches
+    /// a bar only through its open menus, as on Qt 6.11.
+    #[qml(notify)]
+    pub menubar_keys: bool,
     #[qml(skip)]
     pub(crate) state: Rc<BarState>,
 }
@@ -252,6 +263,7 @@ impl Default for MenuBar {
             menus: QmlList::default(),
             content_width: 0.0,
             content_height: 0.0,
+            menubar_keys: false,
             state: Rc::default(),
         }
     }
@@ -460,6 +472,25 @@ fn init_bar(e: &Engine, bar: ObjectId) -> Result<(), EngineError> {
     })?;
     e.bind_initial(bar, Control::IMPLICIT_CONTENT_HEIGHT.index, move |e| {
         Value::Real(num(e, bar, MenuBar::CONTENT_HEIGHT.index))
+    })?;
+    // The bar that takes the keys shows where they are: an item is
+    // highlighted while the bar has the keyboard and no menu is open.
+    e.watch(bar, Item::ACTIVE_FOCUS.index, move |e, v| {
+        if !has_menubar_keys(e, bar) || open_one(e, bar).is_some() {
+            return;
+        }
+        let Some(st) = state_of(e, bar) else {
+            return;
+        };
+        if v.to_boolean() {
+            if st.current.get().is_none() {
+                let keys = keyed_items(e, bar);
+                let back = st.last.get().filter(|i| keys.contains(i));
+                set_current(e, bar, back.or_else(|| keys.first().copied()));
+            }
+        } else {
+            set_current(e, bar, None);
+        }
     })?;
     Ok(())
 }
@@ -801,6 +832,9 @@ fn set_current(e: &Engine, bar: ObjectId, item: Option<ObjectId>) {
         return;
     };
     st.current.set(item);
+    if item.is_some() {
+        st.last.set(item);
+    }
     for i in items(e, bar) {
         if is_a::<MenuBarItem>(e, i) {
             let on = Value::Bool(Some(i) == item);
@@ -834,12 +868,16 @@ fn open_under(e: &Engine, item: ObjectId, menu: ObjectId) -> Result<(), EngineEr
 
 /// A menu of the bar closed. When the user turned away from it (Escape,
 /// a press beside it, an item chosen) its item is no longer the current
-/// one, wherever the pointer is.
+/// one, wherever the pointer is. A bar that takes the keys and has the
+/// keyboard back keeps it highlighted: the keys go on from there.
 fn menu_closed(e: &Engine, bar: ObjectId, item: ObjectId) {
     let Some(st) = state_of(e, bar) else {
         return;
     };
-    if !st.switching.get() && st.current.get() == Some(item) {
+    let keyed = has_menubar_keys(e, bar)
+        && e.untrack(|| flag(e, bar, Item::ACTIVE_FOCUS.index))
+        && keyed_items(e, bar).contains(&item);
+    if !st.switching.get() && !keyed && st.current.get() == Some(item) {
         set_current(e, bar, None);
     }
 }
@@ -946,6 +984,71 @@ pub(crate) fn step(e: &Engine, menu: ObjectId, forward: bool) -> bool {
         open_under(e, to, to_menu)
     });
     check(e, "menu bar", moved);
+    if has_menubar_keys(e, bar) {
+        crate::menu::enter(e, to_menu, false);
+    }
+    true
+}
+
+fn has_menubar_keys(e: &Engine, bar: ObjectId) -> bool {
+    e.untrack(|| flag(e, bar, MenuBar::MENUBAR_KEYS.index))
+}
+
+/// The items of a bar the keyboard can highlight.
+fn keyed_items(e: &Engine, bar: ObjectId) -> Vec<ObjectId> {
+    items(e, bar)
+        .into_iter()
+        .filter(|i| is_a::<MenuBarItem>(e, *i) && takes_input(e, *i))
+        .collect()
+}
+
+/// A key pressed on a bar that has the keyboard (`menubarKeys`).
+fn key_press(e: &Engine, bar: ObjectId, ev: &KeyEvent) -> bool {
+    if !has_menubar_keys(e, bar) {
+        return false;
+    }
+    let Some(st) = state_of(e, bar) else {
+        return false;
+    };
+    let keys = keyed_items(e, bar);
+    let n = keys.len();
+    if n == 0 {
+        return false;
+    }
+    let from = st
+        .current
+        .get()
+        .and_then(|c| keys.iter().position(|i| *i == c));
+    let mirrored = e.untrack(|| flag(e, bar, Control::MIRRORED.index));
+    let (next, back) = if mirrored {
+        (key::LEFT, key::RIGHT)
+    } else {
+        (key::RIGHT, key::LEFT)
+    };
+    let to = match ev.key {
+        k if k == next => Some(from.map_or(0, |f| (f + 1) % n)),
+        k if k == back => Some(from.map_or(n - 1, |f| (f + n - 1) % n)),
+        key::HOME => Some(0),
+        key::END => Some(n - 1),
+        _ => None,
+    };
+    if let Some(to) = to {
+        set_current(e, bar, Some(keys[to]));
+        return true;
+    }
+    let last = match ev.key {
+        key::DOWN | key::RETURN | key::ENTER | key::SPACE => false,
+        key::UP => true,
+        _ => return false,
+    };
+    let Some(item) = from.map(|f| keys[f]) else {
+        return false;
+    };
+    let Some(menu) = menu_of(e, item) else {
+        return false;
+    };
+    check(e, "menu bar", open_under(e, item, menu));
+    crate::menu::enter(e, menu, last);
     true
 }
 
@@ -953,4 +1056,13 @@ pub(crate) fn register(engine: &Engine) {
     // The keyboard an item has is the bar's (`activeFocus` of both, on
     // Qt 6.11.2).
     register_focus_scope(engine, MetaRef::Static(MenuBar::static_meta()));
+    register_key_item(
+        engine,
+        MetaRef::Static(MenuBar::static_meta()),
+        KeyItem {
+            shortcut_override: no_key,
+            press: key_press,
+            release: no_key,
+        },
+    );
 }
