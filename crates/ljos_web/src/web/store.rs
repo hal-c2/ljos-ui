@@ -755,6 +755,34 @@ impl Engine {
         Ok(())
     }
 
+    /// Calls the method `name` of `obj`, as natively: a function written
+    /// in QML or a type's invokable alike, through its face. What it
+    /// throws is an `Invoke` error, as is a method it does not have.
+    pub fn invoke_by_name(
+        &self,
+        obj: ObjectId,
+        name: &str,
+        args: &[super::value::Value],
+    ) -> Result<super::value::Value, EngineError> {
+        let (face, f) = by_ref_face(obj, name)
+            .ok_or_else(|| EngineError::Invoke(format!("{obj:?} has no method {name}")))?;
+        let args: Array = args.iter().map(|a| a.0.clone()).collect();
+        f.apply(&face, &args)
+            .map(super::value::Value)
+            .map_err(|thrown| {
+                EngineError::Invoke(
+                    thrown
+                        .as_string()
+                        .or_else(|| {
+                            Reflect::get(&thrown, &JsValue::from_str("message"))
+                                .ok()?
+                                .as_string()
+                        })
+                        .unwrap_or_else(|| format!("{name} threw")),
+                )
+            })
+    }
+
     pub fn register_module(&self, _def: ModuleDef) {}
 
     pub fn register_singleton<T: QmlSingleton + Default>(&self, _uri: &str, _version: Version) {}
