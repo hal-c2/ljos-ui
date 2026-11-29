@@ -1,7 +1,7 @@
 # Sources:
 #   https://doc.qt.io/qt-6/qtqml-syntax-objectattributes.html#property-attributes
 #   https://doc.qt.io/qt-6/qtqml-documents-definetypes.html
-# Verified on Qt 6.11.2 (qml6, offscreen).
+# Verified on Qt 6.11.2 (qml6, offscreen); the cut, also on qml6 6.12.0.
 
 @qt-parity
 Feature: A component can hold a property of its own type
@@ -28,7 +28,7 @@ Feature: A component can hold a property of its own type
         Node { id: top; objectName: "top" }
         Node { id: mid; objectName: "mid"; up: top }
         Node { id: leaf; objectName: "leaf"; up: mid }
-        function cut() { mid.up = leaf.up.up }
+        function cut() { mid.up = null }
       }
       """
 
@@ -39,5 +39,6 @@ Feature: A component can hold a property of its own type
 
   Scenario: Setting the property from a script follows into the bindings
     When the method "cut" of "root" is called
-    Then the property "depth" of "mid" is 1
-    And the property "depth" of "leaf" is 2
+    Then the property "depth" of "mid" is 0
+    And the property "depth" of "leaf" is 1
+    And the property "trail" of "leaf" is "mid/leaf"
