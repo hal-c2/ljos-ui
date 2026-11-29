@@ -246,6 +246,33 @@ Feature: MultiEffect
       Then the pixel at 80, 20 of the window is "#ff0000"
       And the pixel at 20, 20 of the window is "#000000"
 
+    # The mask is hidden, so the effect in it is drawn only because the
+    # outer effect samples the mask: what an effect samples is drawn the
+    # way what a ShaderEffectSource samples is.
+    Scenario: An effect inside a hidden mask is drawn into the mask
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Effects
+        Rectangle {
+          width: 120; height: 60
+          color: "#000000"
+          Rectangle { id: src; width: 100; height: 40; color: "#ff0000"; visible: false }
+          Item {
+            id: m; width: 100; height: 40; visible: false
+            Item {
+              id: inner; width: 100; height: 40; visible: false
+              Rectangle { x: 60; width: 40; height: 40; color: "#ffffff" }
+            }
+            MultiEffect { width: 100; height: 40; source: inner }
+          }
+          MultiEffect { width: 100; height: 40; source: src; maskSource: m; maskEnabled: true }
+        }
+        """
+      When 200 milliseconds pass
+      Then the pixel at 80, 20 of the window is "#ff0000"
+      And the pixel at 20, 20 of the window is "#000000"
+
     # Formula (documented range [-1, 1]; additive shift chosen):
     #   c' = clamp(c + brightness, 0, 1) for c in (r, g, b).
     # Source #ff0000 = (1, 0, 0):
