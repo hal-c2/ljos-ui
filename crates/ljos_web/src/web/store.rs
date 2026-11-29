@@ -758,12 +758,21 @@ impl Engine {
     /// Calls the method `name` of `obj`, as natively: a function written
     /// in QML or a type's invokable alike, through its face. What it
     /// throws is an `Invoke` error, as is a method it does not have.
+    ///
+    /// Methods live on the face, and an object [`hand_off`](Self::hand_off)
+    /// made gets its face only when JavaScript first reads it; until then
+    /// the error says so rather than that the method is missing.
     pub fn invoke_by_name(
         &self,
         obj: ObjectId,
         name: &str,
         args: &[super::value::Value],
     ) -> Result<super::value::Value, EngineError> {
+        if face_of(obj).is_none() {
+            return Err(EngineError::Invoke(format!(
+                "{obj:?} has no face yet to call {name} through: it is made as JavaScript first reads the object"
+            )));
+        }
         let (face, f) = by_ref_face(obj, name)
             .ok_or_else(|| EngineError::Invoke(format!("{obj:?} has no method {name}")))?;
         let args: Array = args.iter().map(|a| a.0.clone()).collect();

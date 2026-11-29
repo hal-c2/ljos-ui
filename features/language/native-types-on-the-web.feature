@@ -44,7 +44,7 @@ Feature: Native types with object lists, models and structured values on the web
             label: "a"; top: 4; shown: true
             values: [1, 2]; names: ["x", "y"]; axis: first
           }
-          Series { label: "b"; function twice(v) { return v * 2 } }
+          Series { label: "b"; function twice(v) { return v * 2 } function refuse() { throw new Error("refused") } }
           Rectangle { width: 4; height: 4 }
         }
       }
@@ -93,6 +93,15 @@ Feature: Native types with object lists, models and structured values on the web
     # objectAt is how a chart finds the series it made.
     When the method "measure" of "chart" is called
     Then the property "twice" of "chart" is 8
+
+  Scenario: Rust calling a method an object does not have hears an error
+    # measure asks "b" for a method it lacks and keeps whether that erred.
+    When the method "measure" of "chart" is called
+    Then the property "missingErred" of "chart" is true
+
+  Scenario: What a method throws comes to Rust as an error, with its message
+    When the method "measure" of "chart" is called
+    Then the property "thrown" of "chart" is "refused"
 
   Scenario: A change hook hears each property's first value, and later ones
     # label, top, shown, values, names and axis: each given a value that is
