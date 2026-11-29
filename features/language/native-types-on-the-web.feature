@@ -44,7 +44,7 @@ Feature: Native types with object lists, models and structured values on the web
             label: "a"; top: 4; shown: true
             values: [1, 2]; names: ["x", "y"]; axis: first
           }
-          Series { label: "b" }
+          Series { label: "b"; function twice(v) { return v * 2 } }
           Rectangle { width: 4; height: 4 }
         }
       }
@@ -87,6 +87,12 @@ Feature: Native types with object lists, models and structured values on the web
     Then the property "seriesCount" of "chart" is 2
     And the property "labels" of "chart" is "a,b"
     And the property "childCount" of "chart" is 3
+
+  Scenario: Rust calls a method of an object declared inside, and hears what it returns
+    # Through Engine::invoke_by_name, as natively: an Instantiator's
+    # objectAt is how a chart finds the series it made.
+    When the method "measure" of "chart" is called
+    Then the property "twice" of "chart" is 8
 
   Scenario: A change hook hears each property's first value, and later ones
     # label, top, shown, values, names and axis: each given a value that is
