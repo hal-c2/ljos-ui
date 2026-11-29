@@ -24,8 +24,6 @@ T.ToolButton {
     rightPadding: Theme.spacing
     spacing: Theme.spacing
     hoverEnabled: true
-    font.pixelSize: Theme.fontSize
-    font.weight: Font.Medium
     opacity: enabled ? 1 : 0.64
     scale: down && !Motion.reduced ? Motion.pressScale : 1
     PressBehavior on scale {}

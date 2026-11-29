@@ -16,7 +16,6 @@ T.ToolBar {
     leftPadding: Theme.spacing
     rightPadding: Theme.spacing
     spacing: Theme.spacingSmall
-    font.pixelSize: Theme.fontSize
 
     background: Component {
         Rectangle {

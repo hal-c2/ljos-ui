@@ -36,7 +36,6 @@ T.MenuItem {
     rightPadding: Theme.spacing
     spacing: Theme.spacing
     hoverEnabled: true
-    font.pixelSize: Theme.fontSize
     opacity: enabled ? 1 : 0.64
     // The chevron is in the row; the template's arrow would lie on it.
     arrow: null

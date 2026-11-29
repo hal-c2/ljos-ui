@@ -18,7 +18,6 @@ PopoverBase {
     gap: Theme.spacingSmall
     margins: Theme.spacing
     padding: Theme.spacingSmall
-    font.pixelSize: Theme.fontSize
 
     enter: PopupEnter {}
     exit: null

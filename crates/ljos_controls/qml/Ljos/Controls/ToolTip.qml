@@ -17,7 +17,6 @@ T.ToolTip {
     margins: 6
     padding: Theme.spacingSmall
     horizontalPadding: Theme.spacing
-    font.pixelSize: Theme.fontSizeSmall
 
 
     contentItem: Component {

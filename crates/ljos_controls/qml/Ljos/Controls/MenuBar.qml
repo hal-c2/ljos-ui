@@ -21,7 +21,6 @@ T.MenuBar {
     leftPadding: Theme.spacing
     rightPadding: Theme.spacing
     spacing: Theme.spacingSmall
-    font.pixelSize: Theme.fontSize
 
     delegate: MenuBarItem {}
 

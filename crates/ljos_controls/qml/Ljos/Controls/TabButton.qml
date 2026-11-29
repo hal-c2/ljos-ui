@@ -45,7 +45,6 @@ T.TabButton {
     icon.width: Theme.iconSizeSmall
     icon.height: Theme.iconSizeSmall
     hoverEnabled: true
-    font.pixelSize: Theme.fontSizeSmall
     opacity: enabled ? 1 : 0.64
 
     contentItem: Component {

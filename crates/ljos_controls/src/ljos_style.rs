@@ -51,11 +51,14 @@ pub(crate) fn register(engine: &Engine, own: &[String], parts: &[String], basic:
         .iter()
         .filter(|n| !own.iter().any(|o| o == *n) && basic.iter().any(|b| b == *n))
         .map(|n| format!("{BASIC}/{n}"));
-    for key in own
-        .iter()
-        .map(|n| format!("{DIRECTORY}/{n}"))
-        .chain(borrowed)
-    {
+    for key in own.iter().map(|n| format!("{DIRECTORY}/{n}")) {
+        match engine.register_qml_type(MODULE, version, &key) {
+            // The style's font is its own, under what an author sets.
+            Ok(()) => crate::style_font::remember(engine, &key, DIRECTORY),
+            Err(err) => util::warn(engine, format!("{MODULE}: {err}")),
+        }
+    }
+    for key in borrowed {
         if let Err(err) = engine.register_qml_type(MODULE, version, &key) {
             util::warn(engine, format!("{MODULE}: {err}"));
         }

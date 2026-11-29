@@ -62,8 +62,6 @@ T.Button {
                     : display === T.AbstractButton.TextUnderIcon) ? Theme.spacing / 2 : 0
     spacing: Theme.spacing
     hoverEnabled: true
-    font.pixelSize: Theme.fontSize
-    font.weight: Font.Medium
     opacity: enabled ? 1 : 0.64
     // Gives under a press; with reduced motion it keeps its size, and the
     // fill alone says it is pressed.

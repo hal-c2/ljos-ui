@@ -14,7 +14,6 @@ T.Pane {
                              contentHeight + topPadding + bottomPadding)
 
     padding: Theme.spacing + Theme.spacingSmall
-    font.pixelSize: Theme.fontSize
 
     background: Component {
         Rectangle {

@@ -1,7 +1,9 @@
 //! The font a style gives its controls: Material's and Universal's are a
 //! little larger than Basic's, and some controls have another size or
 //! weight of it. The values are what Qt 6.11 reports for a control nobody
-//! gave a font (`features/controls/style-font.feature`).
+//! gave a font (`features/controls/style-font.feature`). Ljós's own style
+//! takes its sizes from its `Theme` singleton
+//! (`features/controls/ljos-style-font.feature`).
 //!
 //! The style of an object is the style whose file its type is, else the
 //! style of the control above it: a style holds only the controls it draws
@@ -11,16 +13,21 @@
 //! [`crate::inherit`] starts from this font and lays over it only the
 //! attributes an author set above, as Qt's controls do.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
-use ljos_engine::{Engine, Font, ObjectId};
+use ljos_engine::{Engine, Font, ObjectId, PropIndex};
 
 /// A style that has a font of its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Look {
     Material,
     Universal,
+    /// Ljós's own (`Ljos.Controls`). Its sizes are its theme's, so that
+    /// they are the style's and not the author's: a style file that bound
+    /// `font.pixelSize` itself would keep every size an author set on a
+    /// pane or a popup from the controls inside.
+    Ljos,
 }
 
 /// The built-in style files, by their key: the style each is a file of,
@@ -33,6 +40,7 @@ pub(crate) fn remember(engine: &Engine, key: &str, directory: &str) {
     let look = match directory {
         crate::style::MATERIAL => Some(Look::Material),
         crate::style::UNIVERSAL => Some(Look::Universal),
+        crate::ljos_style::DIRECTORY => Some(Look::Ljos),
         _ => None,
     };
     engine
@@ -45,6 +53,10 @@ pub(crate) fn remember(engine: &Engine, key: &str, directory: &str) {
 /// The controls whose font differs from the style's own, nearest type
 /// first: a `CheckDelegate` is not an `ItemDelegate` here.
 const NAMED: &[&str] = &[
+    "DayOfWeekRow",
+    "WeekNumberColumn",
+    "ToolTip",
+    "SplitButton",
     "CheckDelegate",
     "RadioDelegate",
     "SwitchDelegate",
@@ -108,8 +120,9 @@ pub(crate) fn scope_of(engine: &Engine, obj: ObjectId) -> Scope {
     scope
 }
 
-/// The font `look` gives a control that is the type `name`.
-pub(crate) fn font(look: Look, name: Option<&str>) -> Font {
+/// The font `look` gives a control that is the type `name` (tracked: for
+/// Ljós's style, its theme's sizes).
+pub(crate) fn font(engine: &Engine, look: Look, name: Option<&str>) -> Font {
     let mut f = Font::default();
     // Point sizes: Qt reports both units, and a size in points follows the
     // display's density as the style's does.
@@ -128,10 +141,63 @@ pub(crate) fn font(look: Look, name: Option<&str>) -> Font {
         (Look::Universal, "TabButton" | "TabBar") => (18.0, 300),
         (Look::Universal, "GroupBox") => (11.25, 600),
         (Look::Universal, _) => (11.25, 400),
+        (Look::Ljos, name) => return ljos_font(engine, f, name),
     };
     f.point_size = points;
     f.pixel_size = -1;
     f.weight = weight;
+    f
+}
+
+/// Where Ljós's theme keeps its type sizes, found once: the theme is one
+/// object for the engine.
+#[derive(Default)]
+struct ThemeSizes(Cell<Option<(ObjectId, PropIndex, PropIndex)>>);
+
+fn theme_sizes(engine: &Engine) -> Option<(ObjectId, PropIndex, PropIndex)> {
+    let cached = &engine.extension::<ThemeSizes>().0;
+    if let Some(found) = cached.get().filter(|(t, ..)| engine.is_alive(*t)) {
+        return Some(found);
+    }
+    let found = engine.untrack(|| {
+        let theme = engine.singleton_by_name(crate::ljos_style::MODULE, "Theme")?;
+        Some((
+            theme,
+            engine.find_property(theme, "fontSize")?,
+            engine.find_property(theme, "fontSizeSmall")?,
+        ))
+    });
+    cached.set(found);
+    found
+}
+
+/// Ljós's style: the theme's size, its small size for the headings of a
+/// calendar, a tool tip and a tab, and a medium weight for a button.
+fn ljos_font(engine: &Engine, mut f: Font, name: &str) -> Font {
+    let small = matches!(
+        name,
+        "DayOfWeekRow" | "WeekNumberColumn" | "ToolTip" | "TabButton"
+    );
+    if let Some((theme, size, small_size)) = theme_sizes(engine) {
+        let px = engine.read(theme, if small { small_size } else { size });
+        let px = px.to_number();
+        if px.is_finite() && px > 0.0 {
+            f.pixel_size = px as i32;
+            f.point_size = -1.0;
+        }
+    }
+    if matches!(
+        name,
+        "Button"
+            | "DelayButton"
+            | "RoundButton"
+            | "SplitButton"
+            | "ComboBox"
+            | "ToolButton"
+            | "MenuBarItem"
+    ) {
+        f.weight = 500;
+    }
     f
 }
 
@@ -141,10 +207,11 @@ mod tests {
 
     #[test]
     fn material_fields_are_larger_than_its_buttons() {
-        let field = font(Look::Material, Some("TextField"));
-        let button = font(Look::Material, Some("Button"));
+        let engine = Engine::new();
+        let field = font(&engine, Look::Material, Some("TextField"));
+        let button = font(&engine, Look::Material, Some("Button"));
         assert_eq!((field.point_size, field.weight), (12.0, 400));
         assert_eq!((button.point_size, button.weight), (10.5, 500));
-        assert_eq!(font(Look::Universal, None).point_size, 11.25);
+        assert_eq!(font(&engine, Look::Universal, None).point_size, 11.25);
     }
 }

@@ -13,7 +13,6 @@ T.AbstractMonthGrid {
                              implicitContentHeight + topPadding + bottomPadding)
 
     spacing: Theme.spacingSmall
-    font.pixelSize: Theme.fontSize
 
     delegate: Component {
         Text {
