@@ -70,14 +70,30 @@ fn epoch(engine: &Engine) -> Option<NodeId> {
 /// every anchor, positioner and layout of the application to ask again
 /// for each such read made a view of N of them cost N² walks
 /// (`features/layouts/layout-mirroring.feature`).
+///
+/// A new object's `enabled` follows what the item's ancestors pass on, as
+/// a reset one does, so a child that inherits mirroring reads
+/// `LayoutMirroring.enabled` as true, as on Qt; a value the item is given
+/// replaces it. Only that value says something.
 pub(crate) fn register(engine: &Engine) {
     engine.on_attached_created_of::<LayoutMirroringAttached>(|e, _, att| {
+        let enabled = LayoutMirroringAttached::ENABLED.index;
+        if let Err(err) = e.bind_following(att, enabled, move |e| passed_on(e, att, enabled)) {
+            e.log(
+                LogLevel::Warning,
+                SCENE_CATEGORY,
+                format!("LayoutMirroring: cannot follow what is passed on: {err}"),
+            );
+        }
         let told = Cell::new(false);
         let _ = e.effect_in(att, move |e| {
             if told.get() {
                 return;
             }
-            let says = !is_unset_tracked(e, att, LayoutMirroringAttached::ENABLED.index)
+            // Reading whether it is set reads the value too, so a value
+            // given in place of the one it follows runs this again.
+            let given = !is_unset_tracked(e, att, enabled) && !e.is_following(att, enabled);
+            let says = given
                 || e.read(att, LayoutMirroringAttached::CHILDREN_INHERIT.index)
                     .to_boolean();
             if says {

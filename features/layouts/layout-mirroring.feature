@@ -175,6 +175,38 @@ Feature: LayoutMirroring
         | child      | 0   |
         | grandchild | 0   |
 
+    Scenario Outline: A child reads the mirroring it inherits as its own
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          width: 300; height: 100
+          LayoutMirroring.enabled: true
+          LayoutMirroring.childrenInherit: true
+          Item {
+            id: p; objectName: "p"; width: 200; height: 50
+            property bool seen: p.LayoutMirroring.enabled
+            Item { id: q; objectName: "q"; property bool seen: q.LayoutMirroring.enabled }
+          }
+          Item {
+            id: own; objectName: "own"; width: 200; height: 50
+            LayoutMirroring.enabled: false
+            LayoutMirroring.childrenInherit: true
+            property bool seen: own.LayoutMirroring.enabled
+            Item { id: kept; objectName: "kept"; property bool seen: kept.LayoutMirroring.enabled }
+          }
+        }
+        """
+      When 100 milliseconds pass
+      Then the property "seen" of "<item>" is <seen>
+
+      Examples:
+        | item | seen  |
+        | p    | true  |
+        | q    | true  |
+        | own  | false |
+        | kept | false |
+
   Rule: Positioners
 
     Background:

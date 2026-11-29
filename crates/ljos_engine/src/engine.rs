@@ -3127,6 +3127,17 @@ impl Engine {
         node.is_some_and(|n| self.inner.graph.is_bound(n))
     }
 
+    /// Whether the property's binding is only what its type makes it
+    /// follow ([`Engine::bind_following`]): nobody gave it a value or a
+    /// binding of their own.
+    pub fn is_following(&self, obj: ObjectId, prop: PropIndex) -> bool {
+        let (obj, prop) = self.redirect(obj, prop);
+        let node = self.node_if_any(obj, prop);
+        // A value written over it leaves the layer's mark; the binding is
+        // gone all the same.
+        node.is_some_and(|n| self.inner.graph.is_bound(n) && self.inner.graph.is_following(n))
+    }
+
     /// Whether the property's own layer, under every override, is a
     /// binding: what taking the overrides off gives back.
     pub fn base_is_bound(&self, obj: ObjectId, prop: PropIndex) -> bool {
