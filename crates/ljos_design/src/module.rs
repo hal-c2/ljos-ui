@@ -444,7 +444,8 @@ fn press_behavior() -> String {
     behavior(
         "// A control giving under a press: `PressBehavior on scale {}` with\n\
          // `scale: pressed ? Motion.pressScale : 1`. With reduced motion\n\
-         // `Motion.pressScale` is 1: nothing gives, and nothing jumps.\n",
+         // `Motion.pressScale` is 1: nothing gives, and nothing jumps. A scale\n\
+         // of the control's own is movement, and is at its end at once.\n",
         motion::press(),
     )
 }

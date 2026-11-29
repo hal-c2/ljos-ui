@@ -98,11 +98,49 @@ Feature: The design module built in
     And 16 milliseconds pass
     Then the property "scale" of "r" is 1
 
-  Scenario: Without reduced motion a press gives
+  # A scale a control writes for itself is movement too, so reduced motion
+  # takes it to its end at once, as it does a slide (docs/design/motion.md).
+  # Motion.pressScale is how a press keeps still.
+  Scenario: With reduced motion a scale of the control's own is at its end at once
+    Given the system setting "reduced motion" is true
+    And the QML:
+      """qml
+      import QtQuick
+      import Ljos.Design
+      Item {
+        id: root; objectName: "root"
+        property bool down: false
+        Rectangle {
+          objectName: "r"; width: 40; height: 20
+          scale: root.down ? 0.9 : 1
+          PressBehavior on scale {}
+        }
+      }
+      """
+    When the property "down" of "root" is set to true
+    And 16 milliseconds pass
+    Then the property "scale" of "r" is 0.9
+
+  Scenario: Without reduced motion a press gives on its way to the press scale
     Given the QML:
       """qml
       import QtQuick
       import Ljos.Design
-      Item { objectName: "root"; property real press: Motion.pressScale }
+      Item {
+        id: root; objectName: "root"
+        property bool down: false
+        property real press: Motion.pressScale
+        property bool giving: r.scale > Motion.pressScale && r.scale < 1
+        Rectangle {
+          id: r; objectName: "r"; width: 40; height: 20
+          scale: root.down ? Motion.pressScale : 1
+          PressBehavior on scale {}
+        }
+      }
       """
     Then the property "press" of "root" is 0.97
+    When the property "down" of "root" is set to true
+    And 30 milliseconds pass
+    Then the property "giving" of "root" is true
+    When 200 milliseconds pass
+    Then the property "scale" of "r" is 0.97
