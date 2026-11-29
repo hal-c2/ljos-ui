@@ -18,7 +18,6 @@ mcp = [
     "dep:ljos_drive",
     "dep:ljos_audit",
     "dep:ljos_render",
-    "dep:ljos_platform",
     "dep:tokio",
     "dep:serde",
     "dep:serde_json",
@@ -57,8 +56,9 @@ ljos_render = { path = "../ljos_render", default-features = false, optional = tr
 ljos_drive = { path = "../ljos_drive", optional = true }
 # `app_audit`: the design audit, on the scene the inspector looks at.
 ljos_audit = { path = "../ljos_audit", optional = true }
-# Requests out to platform threads, for `app_processes`.
-ljos_platform = { path = "../ljos_platform", optional = true }
+# Requests out to platform threads, for `app_processes`; the user's files
+# that are no QML laid over the application's (`user.rs`).
+ljos_platform = { path = "../ljos_platform" }
 tokio = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
