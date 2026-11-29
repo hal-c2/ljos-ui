@@ -138,8 +138,13 @@ fn load(e: &Engine, me: ObjectId) {
         return;
     }
     // A sandboxed run (a test) keeps every file under its root.
-    let bytes = match platform.file_of(&url) {
-        Some(path) => std::fs::read(path).map_err(|err| err.to_string()),
+    let bytes = match platform.open_file_of(&url) {
+        Some(file) => file
+            .and_then(|mut file| {
+                let mut bytes = Vec::new();
+                std::io::Read::read_to_end(&mut file, &mut bytes).map(|_| bytes)
+            })
+            .map_err(|err| err.to_string()),
         None => Err("not a file".to_owned()),
     };
     loaded(e, me, &url, bytes);

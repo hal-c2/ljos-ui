@@ -336,7 +336,10 @@ fn prepare(e: &Engine, me: ObjectId) {
             continue;
         }
         // What lies over the program's files refused it: it names nothing.
-        if platform.laid_over(&resolved) == Some(ljos_platform::Laid::Refused) {
+        if platform
+            .laid_over(&resolved)
+            .is_some_and(|laid| laid.is_refused())
+        {
             let err = ljos_shader::Error::Missing(format!("{resolved}: refused"));
             return fail(e, me, &resolved, &err);
         }

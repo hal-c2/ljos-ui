@@ -1104,9 +1104,13 @@ impl Platform {
     /// files, so no sandbox applies; a URL that climbs out of its directory
     /// names nothing.
     pub fn mounted_file(&self, url: &str) -> Option<PathBuf> {
-        if let Some(laid) = self.laid_over(url) {
-            return laid.file();
+        match self.laid_over(url) {
+            Some(laid) => laid.file(),
+            None => self.own_mounted_file(url),
         }
+    }
+
+    fn own_mounted_file(&self, url: &str) -> Option<PathBuf> {
         if let Some(path) = self.resource_files.borrow().get(url) {
             return Some(path.clone());
         }
@@ -1116,11 +1120,36 @@ impl Platform {
     /// The local file `url` names: a program's own file, a `file:` URL or a
     /// plain path, as this run's sandbox sees it. `None` for any other URL.
     pub fn file_of(&self, url: &str) -> Option<PathBuf> {
-        if let Some(laid) = self.laid_over(url) {
-            return laid.file();
+        match self.laid_over(url) {
+            Some(laid) => laid.file(),
+            None => self.own_file_of(url),
         }
-        self.mounted_file(url)
+    }
+
+    fn own_file_of(&self, url: &str) -> Option<PathBuf> {
+        self.own_mounted_file(url)
             .or_else(|| ljos_engine::url_path(url).and_then(|p| self.env().real(&p).ok()))
+    }
+
+    /// [`Platform::file_of`]'s file, open for reading; None where `url`
+    /// names no local file. One laid over the program's is opened through
+    /// its [`LaidFile::open`], which checks where it is once it is open.
+    /// Anything but a regular file is an error, and is not waited for.
+    pub fn open_file_of(&self, url: &str) -> Option<std::io::Result<std::fs::File>> {
+        match self.laid_over(url) {
+            Some(Laid::File(file)) => Some(file.open()),
+            Some(Laid::Refused) => None,
+            None => self.own_file_of(url).map(|path| {
+                // Asked before it is opened: a pipe opened waits for a writer.
+                if !std::fs::metadata(&path)?.is_file() {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::InvalidInput,
+                        "not a file",
+                    ));
+                }
+                std::fs::File::open(path)
+            }),
+        }
     }
 
     /// Fetches `url` on a thread of its own; `done` runs on the Engine
@@ -1341,22 +1370,75 @@ pub(crate) fn item_of(engine: &Engine, obj: ObjectId) -> Option<ObjectId> {
 
 /// What files laid over a program's own say of a URL
 /// ([`Platform::lay_files_over`]).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub enum Laid {
     /// The URL names this file, over whatever else it named.
-    File(PathBuf),
+    File(LaidFile),
     /// The URL names nothing: what lies over it was refused (and told).
     Refused,
 }
 
 impl Laid {
-    /// The file it names, if any.
+    /// The file it names, if any: where it was when it was looked up.
+    /// What reads it reads it through [`LaidFile::open`], which checks
+    /// where it is once it is open.
     #[must_use]
     pub fn file(self) -> Option<PathBuf> {
         match self {
-            Self::File(path) => Some(path),
+            Self::File(file) => Some(file.path),
             Self::Refused => None,
         }
+    }
+
+    #[must_use]
+    pub fn is_refused(&self) -> bool {
+        matches!(self, Self::Refused)
+    }
+}
+
+/// A file laid over a program's own: where it is, and how it is opened.
+/// Its opener checks where the open file really is, so a link swapped in
+/// after it was looked up is not read; a read on any thread.
+#[derive(Clone)]
+pub struct LaidFile {
+    path: PathBuf,
+    open: Opener,
+}
+
+/// Opens a laid file, checked: [`LaidFile::new`].
+pub type Opener = Arc<dyn Fn() -> std::io::Result<std::fs::File> + Send + Sync>;
+
+impl LaidFile {
+    /// The file at `path` (links resolved), which `open` opens and checks.
+    pub fn new(path: impl Into<PathBuf>, open: Opener) -> Self {
+        Self {
+            path: path.into(),
+            open,
+        }
+    }
+
+    #[must_use]
+    pub fn path(&self) -> &std::path::Path {
+        &self.path
+    }
+
+    /// The file, open, once its opener found it where it may be.
+    pub fn open(&self) -> std::io::Result<std::fs::File> {
+        (self.open)()
+    }
+
+    /// Its bytes, read from [`LaidFile::open`]'s file.
+    pub fn read(&self) -> std::io::Result<Vec<u8>> {
+        use std::io::Read as _;
+        let mut bytes = Vec::new();
+        self.open()?.read_to_end(&mut bytes)?;
+        Ok(bytes)
+    }
+}
+
+impl std::fmt::Debug for LaidFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("LaidFile").field(&self.path).finish()
     }
 }
 

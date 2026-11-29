@@ -919,6 +919,19 @@ Feature: A shipped application its users change while it runs
       And the user removes the file "pic.png"
       Then the property "implicitWidth" of "pic" is 4
 
+    Scenario: A user's picture its address spells encoded gives way when removed
+      Given a 4 by 4 image file "my pic.png" filled with "#ff0000"
+      And the user's 8 by 6 image file "my pic.png" filled with "#00ff00"
+      And the user's file "Shell.qml":
+        """qml
+        import QtQuick
+        Image { objectName: "pic"; source: "my%20pic.png" }
+        """
+      When the application runs "Main.qml" built ahead, with the user's directory over it
+      Then the property "implicitWidth" of "pic" is 8
+      When the user removes the file "my pic.png"
+      Then the property "implicitWidth" of "pic" is 4
+
     Scenario: A user's picture that links out of the directory is refused and told
       Given a 4 by 4 image file "pic.png" filled with "#ff0000"
       And the user's file "pic.png" links to a file outside the user's directory

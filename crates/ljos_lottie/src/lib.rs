@@ -549,15 +549,20 @@ fn load(e: &Engine, me: ObjectId) {
         });
         return;
     }
-    let Some(path) = platform.file_of(&url) else {
+    // A file laid over the program's is opened as its overlay checks it.
+    let Some(Ok(mut file)) = platform.open_file_of(&url) else {
         arrived(e, me, generation, Outcome::Missing);
         return;
     };
-    match std::fs::metadata(&path) {
+    let read = |file: &mut std::fs::File| {
+        let mut bytes = Vec::new();
+        std::io::Read::read_to_end(file, &mut bytes).map(|_| bytes)
+    };
+    match file.metadata() {
         Ok(meta) if meta.is_file() && meta.len() > BACKGROUND_BYTES => {
             let spawned = ljos::task::spawn(
                 e,
-                move || match std::fs::read(&path) {
+                move || match read(&mut file) {
                     Ok(bytes) => Outcome::Parsed(model::parse(&bytes)),
                     Err(_) => Outcome::Missing,
                 },
@@ -568,7 +573,7 @@ fn load(e: &Engine, me: ObjectId) {
             }
         }
         Ok(meta) if meta.is_file() => {
-            let outcome = std::fs::read(&path).map_or(Outcome::Missing, Outcome::Bytes);
+            let outcome = read(&mut file).map_or(Outcome::Missing, Outcome::Bytes);
             arrived(e, me, generation, outcome);
         }
         _ => arrived(e, me, generation, Outcome::Missing),

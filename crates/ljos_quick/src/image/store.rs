@@ -626,10 +626,11 @@ impl ImageStore {
                     url: url.clone(),
                     request: Request::default(),
                 };
-                let Ok(Origin::File(file)) = self.locate(&key) else {
-                    return false;
+                let file = match self.locate(&key) {
+                    Ok(Origin::File(file)) => canonical(&file),
+                    Ok(Origin::Laid(laid)) => canonical(laid.path()),
+                    _ => return false,
                 };
-                let file = canonical(&file);
                 wanted.iter().any(|path| {
                     *path == file
                         // A URL without a suffix finds the file with one.
@@ -648,10 +649,17 @@ impl ImageStore {
         let Some(laid) = Platform::of(engine).overlay() else {
             return 0;
         };
+        self.urls_changed(engine, |url| laid(url).is_some())
+    }
+
+    /// What every URL `changed` picks names changed: every image item
+    /// that shows one loads it again, and the cache drops what it had of
+    /// it. As [`ImageStore::files_changed`].
+    pub fn urls_changed(&self, engine: &Engine, changed: impl Fn(&str) -> bool) -> usize {
         let urls = self
             .urls_known()
             .into_iter()
-            .filter(|url| laid(url).is_some())
+            .filter(|url| changed(url))
             .collect();
         self.refresh(engine, &urls)
     }
@@ -1441,7 +1449,7 @@ impl ImageStore {
     fn locate(&self, key: &ImageKey) -> Result<Origin, LoadError> {
         let laid = self.laid.borrow().clone();
         match laid.and_then(|laid| laid(&key.url)) {
-            Some(ljos_platform::Laid::File(path)) => return Ok(Origin::File(path)),
+            Some(ljos_platform::Laid::File(file)) => return Ok(Origin::Laid(file)),
             Some(ljos_platform::Laid::Refused) => {
                 return Err(LoadError::CannotOpen(key.url.clone()));
             }
@@ -1538,6 +1546,9 @@ impl ImageStore {
                 match &origin {
                     Some(Origin::File(path)) => {
                         decode::made_again_from_file(&loaded, &key.url, path, key.request);
+                    }
+                    Some(Origin::Laid(file)) => {
+                        decode::made_again_from_laid(&loaded, &key.url, file, key.request);
                     }
                     Some(Origin::Bytes(held)) => {
                         decode::made_again_from_bytes(&loaded, &key.url, held, key.request);
