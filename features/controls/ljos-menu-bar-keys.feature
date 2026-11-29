@@ -17,34 +17,34 @@ Feature: The menu bar of Ljós's own style takes the keyboard
   item, Up on its last. The bar of Ljos.Controls says menubarKeys; a bar
   of an application's own may say it too.
 
-  Background:
-    Given the QML:
-      """qml
-      import Ljos.Ui
-      import Ljos.Layout
-      import Ljos.Controls
-      Item {
-        width: 400; height: 300
-        Column {
-          Button { objectName: "before"; text: "Before"; focus: true }
-          MenuBar {
-            objectName: "bar"
-            width: 400
-            delegate: MenuBarItem { objectName: text.toLowerCase() }
-            Menu {
-              title: "File"
-              MenuItem { text: "New" }
-              MenuItem { text: "Open" }
-              MenuItem { text: "Close" }
+  Rule: The bar is one stop of the tab chain, its items one after another
+
+    Background:
+      Given the QML:
+        """qml
+        import Ljos.Ui
+        import Ljos.Layout
+        import Ljos.Controls
+        Item {
+          width: 400; height: 300
+          Column {
+            Button { objectName: "before"; text: "Before"; focus: true }
+            MenuBar {
+              objectName: "bar"
+              width: 400
+              delegate: MenuBarItem { objectName: text.toLowerCase() }
+              Menu {
+                title: "File"
+                MenuItem { text: "New" }
+                MenuItem { text: "Open" }
+                MenuItem { text: "Close" }
+              }
+              Menu { title: "Edit"; MenuItem { text: "Cut" } }
+              Menu { title: "View"; MenuItem { text: "Zoom" } }
             }
-            Menu { title: "Edit"; MenuItem { text: "Cut" } }
-            Menu { title: "View"; MenuItem { text: "Zoom" } }
           }
         }
-      }
-      """
-
-  Rule: The bar is one stop of the tab chain, its items one after another
+        """
 
     Scenario: Tab goes to the bar and highlights its first item
       When the user presses "Tab"
@@ -106,6 +106,33 @@ Feature: The menu bar of Ljós's own style takes the keyboard
         | Alt+Down   | edit  |
 
   Rule: The keys open the menu of the highlighted item
+
+    Background:
+      Given the QML:
+        """qml
+        import Ljos.Ui
+        import Ljos.Layout
+        import Ljos.Controls
+        Item {
+          width: 400; height: 300
+          Column {
+            Button { objectName: "before"; text: "Before"; focus: true }
+            MenuBar {
+              objectName: "bar"
+              width: 400
+              delegate: MenuBarItem { objectName: text.toLowerCase() }
+              Menu {
+                title: "File"
+                MenuItem { text: "New" }
+                MenuItem { text: "Open" }
+                MenuItem { text: "Close" }
+              }
+              Menu { title: "Edit"; MenuItem { text: "Cut" } }
+              Menu { title: "View"; MenuItem { text: "Zoom" } }
+            }
+          }
+        }
+        """
 
     Scenario Outline: <key> opens the menu on its first item
       When the user presses "Tab"
