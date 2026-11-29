@@ -98,7 +98,7 @@ Follow every line. `[code]` is the rule that finds the mistake; its section is `
 - Keep micro motion ≤ 200 ms, panels ≤ 350, rare emphasis ≤ 500; never under 50. [motion-duration]
 - Start entrances at scale 0.95 with a fade, never 0. [motion-scale-from-zero]
 - Never bounce controls or panels. [motion-bounce]
-- Animate `opacity`, `scale` and `x`/`y`, never `width`, `height` or margins. [motion-layout-property]
+- Animate `opacity`, `scale` and `x`/`y`, never `width`, `height` or margins; a disclosure animates `height` in a `Behavior` on an item with `clip: true`. [motion-layout-property]
 - Make exits shorter than entrances. [motion-exit-slower]
 - Stagger ≤ 50 ms a step and ≤ 200 ms in all. [motion-stagger]
 - Make frequent actions instant, ≤ 100 ms. [motion-frequent]
