@@ -1233,6 +1233,10 @@ pub(crate) fn reshape_again(e: &Engine, obj: ObjectId) {
     mark_shown(e, obj, |s| s.set(obj, Dirty::GEOM, |_| ()));
 }
 
+/// The fingerprint of the pictures a `MultiEffect` was given, and the
+/// snapshots they were drawn from.
+type EffectPictures = (u64, Vec<FrameSnapshot>);
+
 /// What a `ShaderEffectSource` was last given of its source.
 struct SourcePicture {
     /// The fingerprint of the snapshot it was made from, which is held as
@@ -1444,11 +1448,11 @@ pub struct QuickScene {
     placed: Vec<ObjectId>,
     /// How many frames read places.
     places_read: u64,
-    /// Each `MultiEffect` as read, before it is given the picture of a
-    /// source with children, and a fingerprint of the picture it was given
-    /// with what it was made from (held, so no display list it names is
-    /// freed and its address taken by another).
-    effect_base: HashMap<ObjectId, (crate::effects::EffectPaint, Option<(u64, FrameSnapshot)>)>,
+    /// Each `MultiEffect` as read, before it is given the pictures of a
+    /// source or a mask the scene draws, and a fingerprint of the pictures
+    /// it was given with what they were made from (held, so no display
+    /// list they name is freed and its address taken by another).
+    effect_base: HashMap<ObjectId, (crate::effects::EffectPaint, Option<EffectPictures>)>,
     /// Each `ShaderEffectSource` as read, and the fingerprint, snapshot
     /// and picture of its source it was last given.
     source_base: HashMap<ObjectId, (crate::shader_effect::SourcePaint, Option<SourcePicture>)>,
@@ -1491,8 +1495,6 @@ pub struct QuickScene {
     /// The items under an effect's source, and the item generation and
     /// sources they were found at.
     under_sources: (u64, Vec<ObjectId>, FxHashSet<ObjectId>),
-    /// The items with children, and the item generation they were read at.
-    parents: (u64, FxHashSet<ObjectId>),
     /// Item pictures ([`crate::item_picture`]) drawn here: the hidden node
     /// that holds the trees not in the window, their top items, the items
     /// drawn, and the count of wants last looked at.
@@ -1610,7 +1612,6 @@ impl QuickScene {
             content_looked: 0,
             content_shown: FxHashSet::default(),
             under_sources: (0, Vec::new(), FxHashSet::default()),
-            parents: (0, FxHashSet::default()),
             picture_holder: None,
             picture_roots: Vec::new(),
             picture_items: Vec::new(),
@@ -3241,9 +3242,10 @@ impl QuickScene {
         }
     }
 
-    /// Gives each `MultiEffect` whose source has children a picture of
-    /// the source with them, as Qt renders the whole item into the
-    /// texture the effect samples. The source itself stays where it is:
+    /// Gives each `MultiEffect` whose source or mask has children, or
+    /// paints no picture of its own (a Shape, a layered Item), a picture of
+    /// it with all it shows, as Qt renders the whole item into the texture
+    /// the effect samples. The source itself stays where it is:
     /// "MultiEffect type renders a new visual item alongside the source
     /// item", and hiding it is the user's choice. Drawn again only when
     /// what the source shows changed.
@@ -3261,12 +3263,6 @@ impl QuickScene {
             }
             return;
         }
-        // Who has children changes only with the items, not every frame.
-        if self.parents.0 != self.items_gen {
-            let parents = self.items.values().filter_map(|e| e.parent).collect();
-            self.parents = (self.items_gen, parents);
-        }
-        let parents = &self.parents.1;
         // What a ShaderEffectSource or a layer samples is drawn even while
         // hidden, and so is each effect in it.
         let sampled: FxHashSet<NodeId> = (self.source_base.values())
@@ -3278,13 +3274,11 @@ impl QuickScene {
             .collect();
         let mut redrawn = redrawn;
         for (obj, (base, seen)) in &mut self.effect_base {
-            let Some(src) = base.source().filter(|s| parents.contains(s)) else {
+            let (src, mask) = (base.scene_source(), base.scene_mask());
+            if src.is_none() && mask.is_none() {
                 continue;
-            };
-            let (Some(src_node), Some(fx_node)) = (
-                self.items.get(src).map(|e| e.node),
-                self.items.get(*obj).map(|e| e.node),
-            ) else {
+            }
+            let Some(fx_node) = self.items.get(*obj).map(|e| e.node) else {
                 continue;
             };
             // A hidden effect is drawn when it is shown: closing a panel
@@ -3292,18 +3286,32 @@ impl QuickScene {
             if !in_view(&self.tree, fx_node, &sampled) {
                 continue;
             }
-            let Some(snap) = self.tree.compose_subtree(src_node) else {
+            let mut snap_of = |item: Option<ObjectId>| -> Option<Option<FrameSnapshot>> {
+                let Some(item) = item else {
+                    return Some(None);
+                };
+                let node = self.items.get(item)?.node;
+                self.tree.compose_subtree(node).map(Some)
+            };
+            let (Some(src_snap), Some(mask_snap)) = (snap_of(src), snap_of(mask)) else {
                 continue;
             };
-            let print = fingerprint(&snap);
+            let print = {
+                use std::hash::{Hash, Hasher};
+                let mut h = std::collections::hash_map::DefaultHasher::new();
+                src_snap.as_ref().map(fingerprint).hash(&mut h);
+                mask_snap.as_ref().map(fingerprint).hash(&mut h);
+                h.finish()
+            };
             if seen.as_ref().is_some_and(|(p, _)| *p == print) {
                 continue;
             }
-            let paint = match crate::effects::picture(&snap) {
-                Some(img) => base.with_source(engine, img),
-                None => base.clone(),
-            };
-            *seen = Some((print, snap));
+            let paint = base.with_pictures(
+                engine,
+                src_snap.as_ref().and_then(crate::effects::picture),
+                mask_snap.as_ref().and_then(crate::effects::picture),
+            );
+            *seen = Some((print, src_snap.into_iter().chain(mask_snap).collect()));
             if let Some(e) = self.items.get_mut(*obj) {
                 e.paint = Some(Paint::MultiEffect(paint));
             }
@@ -3499,7 +3507,7 @@ impl QuickScene {
         let mut sources: Vec<ObjectId> = self
             .effect_base
             .values()
-            .filter_map(|(b, _)| b.source())
+            .flat_map(|(b, _)| b.source().into_iter().chain(b.scene_mask()))
             .chain(self.source_base.values().filter_map(|(b, _)| b.source))
             .chain(self.layer_base.keys().copied())
             .chain(self.picture_items.iter().copied())
