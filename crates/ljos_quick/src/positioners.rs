@@ -729,9 +729,14 @@ const OWN_SPACING_RESET: ljos_engine::Reset = ljos_engine::Reset::Custom {
 };
 
 /// What a side's padding is while it has no value of its own, for the
-/// four positioners alike.
+/// four positioners alike. Read by the type's own slot: a file that
+/// declares `padding` of its own keeps that name, and the positioner its
+/// padding.
 fn all_padding(engine: &Engine, obj: ObjectId, _side: PropIndex) -> Value {
-    engine.read_by_name(obj, "padding")
+    match which(engine, obj) {
+        Some(w) => engine.read(obj, props(w).padding),
+        None => Value::Undefined,
+    }
 }
 
 /// A side's padding: its own value once set, else `padding` (Qt's rule).
