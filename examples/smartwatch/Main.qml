@@ -32,8 +32,9 @@ Rectangle {
     // can touch it, as on the 3D model, stays awake.
     property bool sleeps: true
     // Whether anyone can see the watch. A host that puts it where nobody
-    // does (scrolled away, in a hidden tab) says so, and nothing ticks or
-    // samples until it is seen again; seen, the face reads the time at once.
+    // does (scrolled away, in a hidden tab) says so, and nothing ticks,
+    // samples or counts down to sleep until it is seen again; seen, the face
+    // reads the time at once and the wait to sleep starts over.
     property bool shown: true
     onShownChanged: {
         if (display.shown && watch.ticking) {
@@ -76,12 +77,13 @@ Rectangle {
         running: display.shown && watch.sampling
         onTriggered: watch.sample()
     }
-    // Untouched this long, the watch sleeps. Every touch starts it over.
+    // Untouched this long, the watch sleeps. Every touch starts it over, and
+    // so does being seen again: unseen, nobody could have touched it.
     Timer {
         id: idle
         objectName: "idle"
         interval: 15000
-        running: display.sleeps
+        running: display.sleeps && display.shown
         onTriggered: watch.sleep()
     }
     Connections {
