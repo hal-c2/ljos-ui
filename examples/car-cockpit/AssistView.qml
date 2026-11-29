@@ -20,7 +20,7 @@ Item {
     required property Cockpit car
 
     readonly property bool assisting: view.car.gear === "D"
-    readonly property real horizon: view.height * 0.36
+    readonly property real horizon: view.height * 0.3
     readonly property real cx: view.width / 2
 
     // Seconds since the drive last stepped, which the frame clock counts.
@@ -39,14 +39,20 @@ Item {
     // Once a step: the road near the car, on the plane. Each frame: that
     // road seen from where the car is at that moment.
     readonly property Road.Layout laid: Road.layout(view.car.world, view.car.metres)
+    // The view leans about the point the road runs to.
     readonly property Road.Scene scene: Road.scene(view.car.world, view.laid, view.car.metres, view.frac,
-        view.width, view.height / 2, view.horizon, Motion.reduced)
+        view.width, view.horizon, view.horizon, Motion.reduced)
+    readonly property Road.Chase chase: Road.chase(view.width, view.height, view.horizon)
 
     // What the assist tells a driver, a test or an agent about the road.
     readonly property string street: view.car.street
     readonly property real bend: view.scene.bend
     readonly property string light: view.scene.light
     readonly property real bank: view.scene.bank
+    // That everything is drawn at one scale, for a test or an agent: the
+    // cars against their lanes, on the road, and this car among them.
+    readonly property Road.Fit fit: Road.fit(view.scene, view.width, view.height, view.horizon,
+        chaseCar.y, chaseCar.height, chaseCar.fov, chaseCar.eye, chaseCar.back)
 
     Item {
         anchors.fill: parent
@@ -279,13 +285,21 @@ Item {
         }
     }
 
-    // This car, from behind and above: the same model the car panel shows.
+    // This car, from behind: the same model the car panel shows, through
+    // the assist's camera. Its view is taller than the assist and centred
+    // on the horizon (see Road.chase); the assist clips what is above.
     ChaseView {
+        id: chaseCar
         objectName: "chaseCar"
-        width: 340
-        height: 170
-        x: view.cx - 170
-        y: view.height - 170
+        x: 0
+        y: view.chase.y
+        width: view.width
+        height: view.chase.height
+        eye: Road.cameraHeight
+        back: Road.cameraBack
+        fov: view.chase.fov
+        // It leans with the road, about the same point: the horizon's middle.
+        rotation: view.scene.bank
         bloom: view.theme.bloom
         dark: view.theme.dark
         // The car page's tints: the light theme's cyan is too dark to clear

@@ -58,8 +58,9 @@ mise run dev examples/car-cockpit/Main.qml
 
 Parked, with the music paused, the cockpit does no work. The drive steps once
 a second only while the car is in gear or still rolling. Between steps the
-assist carries the road on frame by frame, but only while the car moves and
-the assist is shown; with reduced motion it still moves, and leans less. The
+assist carries the road on frame by frame, but only while the car is in gear
+or rolling and the assist is shown (waiting at a red light, the lights and the
+cross traffic still move); with reduced motion it still moves, and leans less. The
 player counts
 only while it plays, the visualiser runs only while it plays and is shown, and
 the clock wakes once a minute, on the minute. Turn **Simulated drive** off and

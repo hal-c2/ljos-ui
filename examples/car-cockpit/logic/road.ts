@@ -734,11 +734,12 @@ export function step(world: World, s: number, kmh: number, forward: boolean): Pl
             placed.push(c)
             continue
         }
-        const speed = Math.min(allowed(at, way, c.keen, time, false), limitAt(at) / 3.6)
         // One that comes in ahead is a calmer driver, so this car catches
         // it up; one that comes from behind is in more of a hurry.
         const keen = way > 0 && at > s ? 0.74 + r * 0.18 : way > 0 ? 1.08 + r * 0.1 : 0.85 + r * 0.25
-        placed.push({ ...c, s: at, lane, lateral, speed: speed * keen, keen, lastS: at, lastLateral: lateral })
+        // It comes in at its own pace, which already holds its keenness.
+        const speed = allowed(at, way, keen, time, false)
+        placed.push({ ...c, s: at, lane, lateral, speed, keen, lastS: at, lastLateral: lateral })
     }
 
     // This car: the lane it wants, then the speed it may go.
@@ -834,8 +835,16 @@ export function signalAt(world: World, s: number): Signal {
 
 const near = 2.5
 const far = 250
-const cameraBack = 9
-const cameraHeight = 3.2
+// One camera for everything the assist shows, the chase car's 3D view
+// too: a driver-assist display's, low behind the car and close, so the
+// road and the traffic fill the view and this car sits on its lane at
+// the bottom, as large as a car beside it would be.
+export const cameraBack = 11
+export const cameraHeight = 2.35
+// The focal length, as a share of the view's width.
+export const focalShare = 0.6
+// A car is 2 m wide: a little over half its lane, as on a real road.
+export const carHalfWidth = 1
 // Beyond this far the road is drawn fainter.
 const split = 90
 const reach = 240
@@ -1200,6 +1209,13 @@ export interface Shot {
     readonly bottom: number
     // Metres ahead of the camera, for drawing the far ones first.
     readonly depth: number
+    // Metres to its nearest tyre, and the width and row on the screen of
+    // the end it shows the camera, where that end meets the road.
+    readonly nearest: number
+    readonly faceWidth: number
+    readonly faceBottom: number
+    // It drives along the route (not across it at a junction).
+    readonly along: boolean
     readonly lead: boolean
     readonly seen: boolean
     readonly gap: number
@@ -1367,6 +1383,10 @@ function blank(): Shot {
         right: 0,
         bottom: 0,
         depth: 0,
+        nearest: 0,
+        faceWidth: 0,
+        faceBottom: 0,
+        along: false,
         lead: false,
         seen: false,
         gap: 0,
@@ -1407,21 +1427,24 @@ function shoot(e: Eye, x: number, y: number, heading: number): Shot {
         const dy = y + s * along + c * across - e.y
         return { z: dx * e.cos + dy * e.sin, x: -dx * e.sin + dy * e.cos, h }
     }
+    const w = carHalfWidth
+    const r = w * 0.8
+    // Its tyres on the road, the body above them, the cabin on top.
     const pts = [
-        at(-2.25, -0.9, 0.25),
-        at(-2.25, 0.9, 0.25),
-        at(2.25, -0.9, 0.25),
-        at(2.25, 0.9, 0.25),
-        at(-2.25, -0.9, 0.85),
-        at(-2.25, 0.9, 0.85),
-        at(2.25, -0.9, 0.85),
-        at(2.25, 0.9, 0.85),
-        at(-1.4, -0.72, 1.35),
-        at(-1.4, 0.72, 1.35),
-        at(0.9, -0.72, 1.35),
-        at(0.9, 0.72, 1.35),
+        at(-2.25, -w, 0),
+        at(-2.25, w, 0),
+        at(2.25, -w, 0),
+        at(2.25, w, 0),
+        at(-2.25, -w, 0.85),
+        at(-2.25, w, 0.85),
+        at(2.25, -w, 0.85),
+        at(2.25, w, 0.85),
+        at(-1.4, -r, 1.4),
+        at(-1.4, r, 1.4),
+        at(0.9, -r, 1.4),
+        at(0.9, r, 1.4),
     ]
-    if (pts.some((p) => p.z < cameraBack - 2)) {
+    if (pts.some((p) => p.z < near + 0.5)) {
         return blank()
     }
     const screen = (p: { x: number; z: number; h: number }): Flat => {
@@ -1437,11 +1460,28 @@ function shoot(e: Eye, x: number, y: number, heading: number): Shot {
     const backFirst = at(-2.25, 0, 0).z < at(2.25, 0, 0).z
     const end = backFirst ? -2.25 : 2.25
     const roof = backFirst ? -1.4 : 0.9
+    // The end toward the camera: its bumper, the glass above it, and the
+    // tyres under it.
     const face =
-        `M ${pf(end, -0.9, 0.25)} L ${pf(end, 0.9, 0.25)} L ${pf(end, 0.9, 0.85)} L ${pf(end, -0.9, 0.85)} Z ` +
-        `M ${pf(end, -0.9, 0.85)} L ${pf(roof, -0.72, 1.35)} L ${pf(roof, 0.72, 1.35)} L ${pf(end, 0.9, 0.85)}`
+        `M ${pf(end, -w, 0.3)} L ${pf(end, w, 0.3)} L ${pf(end, w, 0.85)} L ${pf(end, -w, 0.85)} Z ` +
+        `M ${pf(end, -w, 0.85)} L ${pf(roof, -r, 1.4)} L ${pf(roof, r, 1.4)} L ${pf(end, w, 0.85)} ` +
+        `M ${pf(end, -w * 0.85, 0)} L ${pf(end, -w * 0.85, 0.3)} M ${pf(end, w * 0.85, 0)} L ${pf(end, w * 0.85, 0.3)}`
     const lamps =
-        `M ${pf(end, -0.82, 0.62)} L ${pf(end, -0.45, 0.62)} ` + `M ${pf(end, 0.45, 0.62)} L ${pf(end, 0.82, 0.62)}`
+        `M ${pf(end, -w * 0.9, 0.66)} L ${pf(end, -w * 0.5, 0.66)} ` +
+        `M ${pf(end, w * 0.5, 0.66)} L ${pf(end, w * 0.9, 0.66)}`
+    const ground = (across: number): Flat => {
+        const p = at(end, across, 0)
+        const v = xy(e, p.x, p.z, 0).split(" ")
+        return { x: Number(v[0] ?? 0), y: Number(v[1] ?? 0) }
+    }
+    const fl = ground(-w)
+    const fr = ground(w)
+    let nearest = Number.POSITIVE_INFINITY
+    for (const p of pts) {
+        if (p.h === 0) {
+            nearest = Math.min(nearest, p.z)
+        }
+    }
     const outline = hull(flat)
     const xs = flat.map((p) => p.x)
     const ys = flat.map((p) => p.y)
@@ -1457,6 +1497,10 @@ function shoot(e: Eye, x: number, y: number, heading: number): Shot {
         right: Math.max(...xs),
         bottom: Math.max(...ys),
         depth: at(0, 0, 0).z,
+        nearest,
+        faceWidth: Math.hypot(fr.x - fl.x, fr.y - fl.y),
+        faceBottom: (fl.y + fr.y) / 2,
+        along: true,
         lead: false,
         seen: false,
         gap: 0,
@@ -1509,7 +1553,7 @@ export function scene(
         y: spot.y - Math.sin(heading) * cameraBack,
         cos: Math.cos(heading),
         sin: Math.sin(heading),
-        focal: width * 0.78,
+        focal: width * focalShare,
         cx: width / 2,
         horizon,
         lc: Math.cos(radians),
@@ -1589,7 +1633,7 @@ export function scene(
             ...shot,
             // Far away a car comes out of the haze; one that comes from
             // behind fades in as it clears the camera.
-            opacity: Math.min(ramp(far - 10 - shot.depth, 0, 60), ramp(shot.depth, cameraBack - 1, cameraBack + 5)),
+            opacity: Math.min(ramp(far - 10 - shot.depth, 0, 60), ramp(shot.depth, near + 3, near + 6)),
             lead: isLead,
             seen: shot.depth < 140,
             gap: Math.max(0, Math.round(gap)),
@@ -1598,7 +1642,7 @@ export function scene(
     for (const x of laid.crossers) {
         const shot = shoot(eye, x.x0 + (x.x1 - x.x0) * f, x.y0 + (x.y1 - x.y0) * f, x.heading)
         if (shot.shown && shot.depth < far - 10) {
-            shots.push({ ...shot, opacity: x.fade0 + (x.fade1 - x.fade0) * f, seen: shot.depth < 140 })
+            shots.push({ ...shot, opacity: x.fade0 + (x.fade1 - x.fade0) * f, seen: shot.depth < 140, along: false })
         }
     }
     shots.sort((a, b) => b.depth - a.depth)
@@ -1642,4 +1686,82 @@ export function brackets(shot: Shot): string {
 
 export function shotAt(scene: Scene, index: number): Shot {
     return scene.cars[index] ?? blank()
+}
+
+// Where the chase car's 3D view stands in the assist so that its camera
+// is the assist's: as wide as the view, its middle on the horizon (a 3D
+// camera looks through the middle of its picture, and this one looks
+// level, at the horizon), and a field of view that makes its focal length
+// the assist's. The camera itself stands `cameraBack` behind the car and
+// `cameraHeight` above the road, as the assist's eye does.
+export interface Chase {
+    readonly y: number
+    readonly height: number
+    readonly fov: number
+}
+
+export function chase(width: number, height: number, horizon: number): Chase {
+    const focal = width * focalShare
+    const tall = 2 * Math.max(1, height - horizon)
+    return {
+        y: horizon - tall / 2,
+        height: tall,
+        fov: (2 * Math.atan(tall / 2 / focal) * 180) / Math.PI,
+    }
+}
+
+// How well what the assist draws keeps to one scale, measured on the
+// screen: for each car driving along the road, the width of the end it
+// shows over the lane's width on the row where that end meets the road
+// (a lane is `laneWidth` across, and on a level road its width on the
+// screen grows with the row's distance below the horizon), and how far
+// its outline's bottom is from the road under its nearest tyre. The
+// chase car is measured the same way, from its 3D view's own camera.
+export interface Fit {
+    readonly cars: number
+    readonly ratioLow: number
+    readonly ratioHigh: number
+    readonly baseline: number
+    readonly chaseRatio: number
+    readonly chaseBottom: number
+}
+
+export function fit(
+    scene: Scene,
+    width: number,
+    height: number,
+    horizon: number,
+    chaseY: number,
+    chaseHeight: number,
+    chaseFov: number,
+    chaseEye: number,
+    chaseBack: number,
+): Fit {
+    const focal = width * focalShare
+    const lane = (row: number): number => (laneWidth * (row - horizon)) / cameraHeight
+    let cars = 0
+    let low = Number.POSITIVE_INFINITY
+    let high = 0
+    let baseline = 0
+    for (const shot of scene.cars) {
+        if (!shot.shown || !shot.along || shot.nearest < near + 3 || shot.nearest > 80) {
+            continue
+        }
+        const ratio = shot.faceWidth / Math.max(1e-6, lane(shot.faceBottom))
+        cars += 1
+        low = Math.min(low, ratio)
+        high = Math.max(high, ratio)
+        baseline = Math.max(baseline, Math.abs(shot.bottom - (horizon + (focal * cameraHeight) / shot.nearest)))
+    }
+    const f3 = chaseHeight / 2 / Math.tan((chaseFov * Math.PI) / 360)
+    const rear = Math.max(0.5, chaseBack - 2.3)
+    const bottom = chaseY + chaseHeight / 2 + (f3 * chaseEye) / rear
+    return {
+        cars,
+        ratioLow: cars > 0 ? low : 0,
+        ratioHigh: high,
+        baseline,
+        chaseRatio: (2 * carHalfWidth * f3) / rear / Math.max(1e-6, lane(bottom)),
+        chaseBottom: bottom / height,
+    }
 }
