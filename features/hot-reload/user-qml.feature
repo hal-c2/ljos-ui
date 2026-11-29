@@ -944,6 +944,47 @@ Feature: A shipped application its users change while it runs
       Then the property "status" of "pic" is 3
       And the application was told of a fault matching "pic\.png: a link that leads out"
 
+    Scenario: A user's shader beside the user's QML is compiled
+      Given the user's file "red.frag":
+        """
+        #version 440
+        layout(location = 0) in vec2 qt_TexCoord0;
+        layout(location = 0) out vec4 fragColor;
+        layout(std140, binding = 0) uniform buf {
+            mat4 qt_Matrix;
+            float qt_Opacity;
+            vec4 tint;
+        };
+        void main() { fragColor = tint * qt_Opacity; }
+        """
+      And the user's file "Shell.qml":
+        """qml
+        import QtQuick
+        ShaderEffect {
+          objectName: "fx"; width: 40; height: 40
+          property color tint: "red"
+          fragmentShader: "red.frag.qsb"
+        }
+        """
+      When the application runs "Main.qml" built ahead, with the user's directory over it
+      And 50 milliseconds pass
+      Then the property "status" of "fx" is 0
+      And the application was told of no fault
+
+    Scenario: A user's shader that links out of the directory is refused and told
+      Given the user's file "red.frag" links to a file outside the user's directory
+      And the user's file "Shell.qml":
+        """qml
+        import QtQuick
+        ShaderEffect {
+          objectName: "fx"; width: 40; height: 40
+          fragmentShader: "red.frag"
+        }
+        """
+      When the application runs "Main.qml" built ahead, with the user's directory over it
+      Then the property "status" of "fx" is 2
+      And the application was told of a fault matching "red\.frag: a link that leads out"
+
     Scenario: A step up to a picture out of the user's directory is refused and told
       Given a 4 by 4 image file "pic.png" filled with "#ff0000"
       And the user's file "Shell.qml":

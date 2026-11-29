@@ -316,8 +316,16 @@ fn prepare(e: &Engine, me: ObjectId) {
         }
         let resolved = e.resolve_url(me, url.as_str());
         let platform = Platform::of(e);
-        // What a pack carries is registered, and is no file.
-        let registered = |url: &str| platform.resource(url);
+        // What a pack carries is registered, and is no file. A file laid
+        // over the program's is read here too, through its opener, which
+        // checks where it is once it is open: never by its path.
+        let registered = |url: &str| match platform.laid_over(url) {
+            Some(ljos_platform::Laid::File(file)) => {
+                file.read().ok().map(std::rc::Rc::<[u8]>::from)
+            }
+            Some(ljos_platform::Laid::Refused) => None,
+            None => platform.resource(url),
+        };
         if let Some(found) = ljos_shader::Kept::find(&resolved, registered) {
             let want = found.and_then(|kept| {
                 if kept.is_artifact() {
@@ -335,15 +343,19 @@ fn prepare(e: &Engine, me: ObjectId) {
             }
             continue;
         }
-        // What lies over the program's files refused it: it names nothing.
-        if platform
-            .laid_over(&resolved)
-            .is_some_and(|laid| laid.is_refused())
-        {
-            let err = ljos_shader::Error::Missing(format!("{resolved}: refused"));
+        // What lies over the program's files and was not read above was
+        // refused, or could not be opened as its opener checks it: it
+        // names nothing, and its path is not read instead.
+        if let Some(laid) = platform.laid_over(&resolved) {
+            let why = if laid.is_refused() {
+                "refused"
+            } else {
+                "could not be read"
+            };
+            let err = ljos_shader::Error::Missing(format!("{resolved}: {why}"));
             return fail(e, me, &resolved, &err);
         }
-        let located = match (platform.mounted_file(&resolved), url_path(&resolved)) {
+        let located = match (platform.own_mounted_file(&resolved), url_path(&resolved)) {
             (Some(path), _) => ljos_shader::locate(&path),
             // A sandboxed application's `/` is a directory of its own.
             (None, Some(path)) => platform
