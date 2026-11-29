@@ -2397,7 +2397,10 @@ impl RenderBackend for EpaintBackend {
             }
 
             let to_screen = shift * item.world;
+            // A rounded clip is cut into the meshes of what it holds, so
+            // neither a backdrop nor a solid rectangle stands for them.
             if sink.fold_backdrop
+                && rounds.is_empty()
                 && order.is_empty()
                 && sink.backdrop.is_none()
                 && let Some(color) = backdrop(list, to_screen, item.opacity, clip, screen_viewport)
@@ -2408,6 +2411,7 @@ impl RenderBackend for EpaintBackend {
                 continue;
             }
             if sink.solid_rects
+                && rounds.is_empty()
                 && let Some((rect, color, aa)) = solid(list, to_screen, item.opacity)
                 && let Some(rect) = pixels_of(rect, aa, self.ppp)
             {

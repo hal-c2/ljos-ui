@@ -161,7 +161,29 @@ fn rounded_clip_cuts_the_corners_of_what_it_holds() {
         stats.warnings, 0,
         "an axis-aligned rounded clip is drawn, not approximated"
     );
-    let m = mesh(&shapes[0]);
+    cut_at_the_top_corners(mesh(&shapes[0]));
+}
+
+/// A child of the 40×40 clip at 10, 10 with radius 8, filling its top
+/// half, drawn with `solid_rects` on: a solid rectangle would cover the
+/// rounded corners, so it is a mesh cut at them.
+#[test]
+fn a_solid_child_of_a_rounded_clip_is_cut_too() {
+    let mut s = Scene::new(100.0, 100.0);
+    let rounded = s.node(None, 10.0, 10.0, 40.0, 40.0);
+    s.tree.set_clip(
+        rounded,
+        Some(ClipSpec::rounded(Rect::new(0.0, 0.0, 40.0, 40.0), 8.0)),
+    );
+    let child = s.node(Some(rounded), 0.0, 0.0, 40.0, 20.0);
+    s.fill(child, RED);
+    let mut be = EpaintBackend::new();
+    let shapes = run_solid(&mut s, &mut be);
+    assert_eq!(shapes.len(), 1);
+    cut_at_the_top_corners(mesh(&shapes[0]));
+}
+
+fn cut_at_the_top_corners(m: &Mesh) {
     assert!(!m.vertices.is_empty());
     // Every vertex in a top corner's square is inside that corner's circle.
     for v in &m.vertices {
