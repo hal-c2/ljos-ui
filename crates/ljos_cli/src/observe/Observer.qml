@@ -4994,8 +4994,9 @@ ApplicationWindow {
                                         spacing: Spacing.xs
                                         Accessible.role: Accessible.Row
                                         Accessible.name: name + ", " + window.bytes(bytes)
-                                        Elided { width: 120; text: partRow.name; color: Colors.text; font.pixelSize: Typography.captionSize }
+                                        Elided { id: partName; width: 120; text: partRow.name; color: Colors.text; font.pixelSize: Typography.captionSize }
                                         Elided {
+                                            id: partBytes
                                             width: 80
                                             horizontalAlignment: Text.AlignRight
                                             text: window.bytes(partRow.bytes)
@@ -5004,10 +5005,14 @@ ApplicationWindow {
                                             font.pixelSize: Typography.captionSize
                                         }
                                         Rectangle {
+                                            // The full scale is what the row leaves
+                                            // after its labels and the gaps between.
+                                            readonly property real room: partColumn.width - partName.width
+                                                                          - partBytes.width - 2 * partRow.spacing
                                             anchors.verticalCenter: parent.verticalCenter
                                             height: 10
                                             radius: 2
-                                            width: Math.max(1, (partColumn.cell - 230) * partRow.bytes / memory.most)
+                                            width: Math.max(1, room * partRow.bytes / memory.most)
                                             color: partRow.tone
                                         }
                                     }
