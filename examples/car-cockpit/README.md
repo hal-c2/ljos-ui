@@ -42,7 +42,12 @@ mise run dev examples/car-cockpit/Main.qml
   slows for corners and red lights, signals before it turns and keeps its
   distance; the other cars hold their lanes and never overlap, from a seed,
   so a drive is the same every time. The assist, the map and the status bar
-  read it, so they always agree.
+  read it, so they always agree. The assist looks from a point on the road
+  20 m behind the car, at the car, so in a corner the camera stays on the
+  road and the car points along its lane. Every car is placed and sized from
+  the one point where it meets the road, and the scenarios check that its
+  foot is within 2 px of that point, that its width is the lane's at that
+  depth, and that the car leans and turns no more than the road under it.
 - The rest of `logic/*.ts` holds the other typed rules: power and range, the
   media library, the map, climate units, the dials' geometry and the icons.
 - The 2D pages are written in the Ljós dialect. `CarModel.qml`,

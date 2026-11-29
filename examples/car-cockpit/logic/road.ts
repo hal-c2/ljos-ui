@@ -488,7 +488,7 @@ export interface World {
 }
 
 function centre(lane: number): number {
-    return lane >= 0 ? (lane + 0.5) * laneWidth : (lane + 0.5) * laneWidth
+    return (lane + 0.5) * laneWidth
 }
 
 // A seeded number in [0, 1): the same seed gives the same drive.
@@ -552,10 +552,12 @@ function shares(a: number, b: number): boolean {
 }
 
 // The fastest a car may go at `s` going `way` (+1 the route's way, -1 the
-// other), m/s: the street's limit as this driver likes it, slower for a
+// other), m/s: the limit a driver the route's way has read from the
+// last sign (the one the assist shows), the street's own for the other
+// way, as this driver likes it, slower for a
 // corner or a red light ahead, and stopped at the route's end.
 function allowed(s: number, way: number, keen: number, time: number, stopAtEnd: boolean): number {
-    let v = (limitAt(s) / 3.6) * keen
+    let v = ((way > 0 ? signedLimit(s) : limitAt(s)) / 3.6) * keen
     const reach = (d: number, end: number): number => Math.sqrt(end * end + 2 * braking * Math.max(0, d))
     for (const c of corners) {
         const corner = Math.sqrt(cornerPull * cornerRadius)
@@ -591,9 +593,14 @@ function allowed(s: number, way: number, keen: number, time: number, stopAtEnd: 
 
 // How fast a car may go behind one `gap` metres ahead (bumper to
 // bumper) that goes `ahead` m/s: it keeps a second and a half, never
-// closer than standing distance, and never closes it in one step.
+// closer than standing distance, and never closes it in one step. Within
+// a metre and a half of it, behind one that stands, it stops rather than
+// creep.
 function following(gap: number, ahead: number): number {
     const room = gap - standGap
+    if (room < 1.5 && ahead < 0.5) {
+        return 0
+    }
     return Math.max(0, Math.min(room, ahead + 0.45 * (room - 1.5 * ahead)))
 }
 
@@ -635,6 +642,29 @@ function gapBehind(cars: readonly Car[], s: number, lateral: number, way: number
     return gap
 }
 
+// The room behind `s` in the lane at `lateral` for a car going `speed`
+// m/s to move into: the gap to each car behind, less what that car
+// closes of it in the few seconds a lane change takes.
+function roomBehind(cars: readonly Car[], s: number, lateral: number, way: number, self: number, speed: number): number {
+    let room = 999
+    for (const c of cars) {
+        if (c.id === self || !shares(c.lateral, lateral)) {
+            continue
+        }
+        const d = way > 0 ? s - c.s : c.s - s
+        if (d >= 0) {
+            room = Math.min(room, d - carLength - 3 * Math.max(0, c.speed - speed))
+        }
+    }
+    return room
+}
+
+// How fast this car, at `s`, may back up, km/h: never into a car behind
+// it in its lane, which keeps standing distance as one ahead does.
+export function reverseRoom(world: World, s: number): number {
+    return following(gapBehind(world.cars, s, world.lateral, 1, -1), 0) * 3.6
+}
+
 // Whether a car on `s` going `way` is turning a corner: nobody changes
 // lanes there.
 function cornering(s: number): boolean {
@@ -657,6 +687,9 @@ export function cornerAhead(s: number): { corner?: Corner; distance: number } {
 export function step(world: World, s: number, kmh: number, forward: boolean): Plan {
     const time = world.time + 1
     const me = -1
+    // The room this car has, measured where it now is against where the
+    // others now are: the last step moved them all, this car included.
+    const now = gapAhead(world.cars, s, world.lateral, 1, me)
     const mine: Car = {
         id: me,
         s,
@@ -679,7 +712,7 @@ export function step(world: World, s: number, kmh: number, forward: boolean): Pl
         const ahead = gapAhead(all, c.s, c.lateral, way, c.id)
         const other = way > 0 ? 1 - c.lane : -3 - c.lane
         const there = gapAhead(all, c.s, centre(other), way, c.id)
-        const behind = gapBehind(all, c.s, centre(other), way, c.id)
+        const behind = roomBehind(all, c.s, centre(other), way, c.id, c.speed)
         const blocked = ahead.gap < 45 && ahead.speed < want - 2
         const outer = way > 0 ? 1 : -2
         const goOut = c.lane !== outer && there.gap > 60 && ahead.gap > 25
@@ -697,7 +730,8 @@ export function step(world: World, s: number, kmh: number, forward: boolean): Pl
     const moved: Car[] = []
     for (const c of order) {
         const way = c.lane >= 0 ? 1 : -1
-        const lateral = c.lateral + Math.max(-1.2, Math.min(1.2, centre(c.lane) - c.lateral))
+        const sway = drift(c.speed)
+        const lateral = c.lateral + Math.max(-sway, Math.min(sway, centre(c.lane) - c.lateral))
         const seen: Car[] = [...moved, ...order.filter((o) => o.id !== c.id && !moved.some((m) => m.id === o.id)), mine]
         let v = Math.min(c.speed + pickUp, allowed(c.s, way, c.keen, time, false))
         for (const lat of [c.lateral, lateral]) {
@@ -762,20 +796,18 @@ export function step(world: World, s: number, kmh: number, forward: boolean): Pl
     }
     if (forward && goal !== lane && !cornering(s) && Math.abs(world.lateral - centre(lane)) < 0.2) {
         const there = gapAhead(placed, s, centre(goal), 1, me)
-        const behind = gapBehind(placed, s, centre(goal), 1, me)
+        const behind = roomBehind(placed, s, centre(goal), 1, me, kmh / 3.6)
         if (there.gap > 20 && behind > 12) {
             lane = goal
         }
     }
-    const lateral = forward
-        ? world.lateral + Math.max(-1.2, Math.min(1.2, centre(lane) - world.lateral))
-        : world.lateral
+    const sway = drift(kmh / 3.6)
+    const lateral = forward ? world.lateral + Math.max(-sway, Math.min(sway, centre(lane) - world.lateral)) : world.lateral
     let v = want
     for (const lat of [world.lateral, lateral]) {
         const g = gapAhead(placed, s, lat, 1, me)
         v = Math.min(v, following(g.gap, g.speed))
     }
-    const lead = gapAhead(placed, s, lateral, 1, me)
     return {
         target: v * 3.6,
         world: {
@@ -786,8 +818,8 @@ export function step(world: World, s: number, kmh: number, forward: boolean): Pl
             lateral,
             lastLateral: world.lateral,
             lastS: s,
-            closest: Math.min(world.closest, lead.gap),
-            overlaps: world.overlaps + overlapsIn(placed, s, lateral),
+            closest: Math.min(world.closest, now.gap),
+            overlaps: world.overlaps + overlapsIn(world.cars, s, world.lateral),
             dwell: world.dwell,
         },
     }
@@ -836,15 +868,29 @@ export function signalAt(world: World, s: number): Signal {
 const near = 2.5
 const far = 250
 // One camera for everything the assist shows, the chase car's 3D view
-// too: a driver-assist display's, low behind the car and close, so the
-// road and the traffic fill the view and this car sits on its lane at
-// the bottom, as large as a car beside it would be.
-export const cameraBack = 11
-export const cameraHeight = 2.35
+// too: a chase camera's, well behind the car and a little above it, on a
+// long lens. From that far back the road from this car to the cars it
+// follows takes most of the picture (how far down the screen a point of
+// the road is goes with the camera's distance from this car over its
+// distance from that point), and the long lens keeps this car on its
+// lane at the bottom, as large as a car beside it would be.
+export const cameraBack = 20
+export const cameraHeight = 2.5
 // The focal length, as a share of the view's width.
-export const focalShare = 0.6
+export const focalShare = 1.35
+// Where the horizon is, as a share of the view's height: high, so the
+// road gets most of it.
+export const horizonShare = 0.16
 // A car is 2 m wide: a little over half its lane, as on a real road.
 export const carHalfWidth = 1
+
+// How far a car may move across the road in a second going `v` m/s: a
+// lane change takes about three seconds at speed and longer slowly, so a
+// car points only a few degrees off its lane, and one that stands still
+// does not slide.
+function drift(v: number): number {
+    return v > 0.1 ? Math.min(1.2, 0.4 + 0.12 * v) : 0
+}
 // Beyond this far the road is drawn fainter.
 const split = 90
 const reach = 240
@@ -1214,6 +1260,15 @@ export interface Shot {
     readonly nearest: number
     readonly faceWidth: number
     readonly faceBottom: number
+    // Where the middle of that end meets the road, across the screen.
+    readonly faceX: number
+    // Where that point of the road is, from the car's place on the route
+    // and not from its drawing: metres right of the camera and ahead of it.
+    readonly roadX: number
+    readonly roadZ: number
+    // How square its end is to the camera: the cosine of the car's
+    // heading against the camera's. A turned car's end shows narrower.
+    readonly roadSquare: number
     // It drives along the route (not across it at a junction).
     readonly along: boolean
     readonly lead: boolean
@@ -1242,6 +1297,9 @@ export interface Scene {
     readonly bank: number
     readonly yaw: number
     readonly roll: number
+    // The road's own way under this car, as the camera sees it, degrees:
+    // what the car's yaw is to keep to.
+    readonly roadYaw: number
     // How far the road's middle 60 m ahead is right (+) or left (-) of
     // where it is beside the car, metres: the bend the driver sees coming.
     readonly bend: number
@@ -1386,6 +1444,10 @@ function blank(): Shot {
         nearest: 0,
         faceWidth: 0,
         faceBottom: 0,
+        faceX: 0,
+        roadX: 0,
+        roadZ: 0,
+        roadSquare: 1,
         along: false,
         lead: false,
         seen: false,
@@ -1500,6 +1562,10 @@ function shoot(e: Eye, x: number, y: number, heading: number): Shot {
         nearest,
         faceWidth: Math.hypot(fr.x - fl.x, fr.y - fl.y),
         faceBottom: (fl.y + fr.y) / 2,
+        faceX: (fl.x + fr.x) / 2,
+        roadX: 0,
+        roadZ: 0,
+        roadSquare: 1,
         along: true,
         lead: false,
         seen: false,
@@ -1543,7 +1609,27 @@ export function scene(
     const spot = beside(here, lateral)
     const moved = Math.max(0, s - world.lastS)
     const swerve = Math.atan2(world.lateral - world.lastLateral, Math.max(4, moved))
-    const heading = car.heading + swerve * 0.6
+    // The camera follows on the road behind, `cameraBack` from the car in
+    // a straight line, and looks at it: in a corner it stays over the road
+    // the car has just driven, and sees the car turn with the road.
+    const from = (back: number): Spot => beside(here - back, lateral)
+    const off = (back: number): number => {
+        const b = from(back)
+        return Math.hypot(spot.x - b.x, spot.y - b.y)
+    }
+    let shortBack = cameraBack
+    let longBack = cameraBack * 1.6
+    for (let i = 0; i < 14 && off(longBack) >= cameraBack; i += 1) {
+        const mid = (shortBack + longBack) / 2
+        if (off(mid) < cameraBack) {
+            shortBack = mid
+        } else {
+            longBack = mid
+        }
+    }
+    const behind = from(longBack)
+    const toward = Math.atan2(spot.y - behind.y, spot.x - behind.x) - car.heading
+    const heading = car.heading + Math.atan2(Math.sin(toward), Math.cos(toward))
     // The lean: into the corner the view banks, by how hard the car turns.
     const pull = car.curve * moved * moved
     const lean = Math.max(-5, Math.min(5, -pull * 1.6)) * (calm ? 0.25 : 1)
@@ -1613,9 +1699,14 @@ export function scene(
         bracket(brackets, cx - r - 3, cy - r - 3, cx + r + 3, cy + r + 3)
     }
 
-    // The traffic, drawn between its last step and this one.
+    // The traffic, drawn between its last step and this one; the car it
+    // follows, and the gap to it, are those drawn.
     const shots: Shot[] = []
-    const lead = gapAhead(world.cars, s, world.lateral, 1, -1)
+    const drawn: Car[] = []
+    for (const c of world.cars) {
+        drawn.push({ ...c, s: c.lastS + (c.s - c.lastS) * f, lateral: c.lastLateral + (c.lateral - c.lastLateral) * f })
+    }
+    const lead = gapAhead(drawn, here, lateral, 1, -1)
     for (const c of world.cars) {
         const cs = c.lastS + (c.s - c.lastS) * f
         const cl = c.lastLateral + (c.lateral - c.lastLateral) * f
@@ -1627,8 +1718,22 @@ export function scene(
         if (!shot.shown || shot.depth > far - 10) {
             continue
         }
-        const gap = way > 0 ? c.s - s - carLength : 0
-        const isLead = way > 0 && shares(c.lateral, world.lateral) && Math.abs(gap - lead.gap) < 0.01 && gap < 120
+        // The middle of its end toward the camera, where it meets the road,
+        // worked out from where it is on the route.
+        const ch = cp.heading + (way > 0 ? 0 : Math.PI) + turn * 0.6
+        let roadX = 0
+        let roadZ = Number.POSITIVE_INFINITY
+        for (const end of [-carLength / 2, carLength / 2]) {
+            const ex = at.x + Math.cos(ch) * end - eye.x
+            const ey = at.y + Math.sin(ch) * end - eye.y
+            const ez = ex * eye.cos + ey * eye.sin
+            if (ez < roadZ) {
+                roadZ = ez
+                roadX = -ex * eye.sin + ey * eye.cos
+            }
+        }
+        const gap = way > 0 ? cs - here - carLength : 0
+        const isLead = way > 0 && shares(cl, lateral) && Math.abs(gap - lead.gap) < 0.01 && gap < 120
         shots.push({
             ...shot,
             // Far away a car comes out of the haze; one that comes from
@@ -1637,6 +1742,9 @@ export function scene(
             lead: isLead,
             seen: shot.depth < 140,
             gap: Math.max(0, Math.round(gap)),
+            roadX,
+            roadZ,
+            roadSquare: Math.abs(Math.cos(ch) * eye.cos + Math.sin(ch) * eye.sin),
         })
     }
     for (const x of laid.crossers) {
@@ -1670,8 +1778,12 @@ export function scene(
         cars,
         signLimit,
         bank: lean,
-        yaw: Math.max(-14, Math.min(14, (car.curve * moved * 9 + swerve * 40) * (calm ? 0.4 : 1))),
-        roll: Math.max(-4, Math.min(4, pull * 1.2 * (calm ? 0.4 : 1))),
+        // The car points where it goes: along the road, and off it by the
+        // angle it drifts across, against the camera that turns 0.6 of
+        // that with it. It leans a little on its springs in a corner.
+        yaw: ((swerve - (heading - car.heading)) * 180) / Math.PI,
+        roll: Math.max(-1.5, Math.min(1.5, pull * 0.6)) * (calm ? 0.4 : 1),
+        roadYaw: ((car.heading - heading) * 180) / Math.PI,
         bend: -dx * eye.sin + dy * eye.cos + lateral,
         light: laid.light,
     }
@@ -1715,15 +1827,27 @@ export function chase(width: number, height: number, horizon: number): Chase {
 // shows over the lane's width on the row where that end meets the road
 // (a lane is `laneWidth` across, and on a level road its width on the
 // screen grows with the row's distance below the horizon), and how far
-// its outline's bottom is from the road under its nearest tyre. The
-// chase car is measured the same way, from its 3D view's own camera.
+// its outline's bottom is from the road under its nearest tyre. Then
+// each car against a pinhole camera worked out here on its own: the
+// middle of the end it shows, where it meets the road, against the point
+// of the road the car stands on (`contact`, pixels), and that end's width
+// against a car's width at that distance (`widthError`, a share), for a
+// car square to the camera: one turned across it shows its side. The
+// chase car is measured the same way, from its 3D view's own camera, and
+// its yaw and lean against the road under it, degrees. `roadShare` is how
+// much of the view's height is below the horizon.
 export interface Fit {
     readonly cars: number
     readonly ratioLow: number
     readonly ratioHigh: number
     readonly baseline: number
+    readonly contact: number
+    readonly widthError: number
+    readonly roadShare: number
     readonly chaseRatio: number
     readonly chaseBottom: number
+    readonly chaseYaw: number
+    readonly chaseRoll: number
 }
 
 export function fit(
@@ -1743,6 +1867,11 @@ export function fit(
     let low = Number.POSITIVE_INFINITY
     let high = 0
     let baseline = 0
+    let contact = 0
+    let widthError = 0
+    // The view leans about the horizon's middle.
+    const turn = (scene.bank * Math.PI) / 180
+    const cx = width / 2
     for (const shot of scene.cars) {
         if (!shot.shown || !shot.along || shot.nearest < near + 3 || shot.nearest > 80) {
             continue
@@ -1752,6 +1881,15 @@ export function fit(
         low = Math.min(low, ratio)
         high = Math.max(high, ratio)
         baseline = Math.max(baseline, Math.abs(shot.bottom - (horizon + (focal * cameraHeight) / shot.nearest)))
+        const px = (focal * shot.roadX) / shot.roadZ
+        const py = (focal * cameraHeight) / shot.roadZ
+        const sx = cx + px * Math.cos(turn) - py * Math.sin(turn)
+        const sy = horizon + px * Math.sin(turn) + py * Math.cos(turn)
+        contact = Math.max(contact, Math.hypot(shot.faceX - sx, shot.faceBottom - sy))
+        if (shot.roadSquare > 0.97) {
+            const wide = (focal * 2 * carHalfWidth) / shot.roadZ
+            widthError = Math.max(widthError, Math.abs(shot.faceWidth / wide - 1))
+        }
     }
     const f3 = chaseHeight / 2 / Math.tan((chaseFov * Math.PI) / 360)
     const rear = Math.max(0.5, chaseBack - 2.3)
@@ -1761,7 +1899,12 @@ export function fit(
         ratioLow: cars > 0 ? low : 0,
         ratioHigh: high,
         baseline,
+        contact,
+        widthError,
+        roadShare: (height - horizon) / height,
         chaseRatio: (2 * carHalfWidth * f3) / rear / Math.max(1e-6, lane(bottom)),
         chaseBottom: bottom / height,
+        chaseYaw: Math.abs(scene.yaw - scene.roadYaw),
+        chaseRoll: Math.abs(scene.roll),
     }
 }

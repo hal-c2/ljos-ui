@@ -20,7 +20,7 @@ Item {
     required property Cockpit car
 
     readonly property bool assisting: view.car.gear === "D"
-    readonly property real horizon: view.height * 0.3
+    readonly property real horizon: view.height * Road.horizonShare
     readonly property real cx: view.width / 2
 
     // Seconds since the drive last stepped, which the frame clock counts.

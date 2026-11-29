@@ -15,7 +15,7 @@ Object {
     // ----- Driving ------------------------------------------------------
 
     property Drive.Gear gear: "P"
-    // When off, the car stays where it is: no leg advances, no timer runs.
+    // When off, the car stays where it is: no tick runs, no timer fires.
     property bool simulate: true
     // km/h, as the drive sets it each second; the dials spring after it.
     property real speed: 0
@@ -53,7 +53,7 @@ Object {
     function tick() {
         const forward = car.gear === "D"
         const plan = Road.step(car.world, car.metres, car.speed, forward)
-        car.target = forward ? plan.target : car.gear === "R" ? 6 : 0
+        car.target = forward ? plan.target : car.gear === "R" ? Math.min(6, Road.reverseRoom(plan.world, car.metres)) : 0
         // A car picks up gently but brakes as hard as it must, and one too
         // slow to count as moving has stopped: the clock stops with it.
         const up = Math.min(car.target, car.speed + 8.6)
@@ -75,12 +75,17 @@ Object {
         }
     }
 
-    // Moves the car `km` along the road: on the odometer and along the
-    // map's route.
+    // Moves the car `km` along the road: along the map's route, and on the
+    // odometer by as far as it got. Moved while the drive stands still,
+    // the road is drawn where the car now is, not slid to from where it was.
     function advance(km: real) {
-        car.odometer = car.odometer + Math.abs(km)
+        const was = car.travelled
         const at = car.travelled + (km * 1000) / Road.length
         car.travelled = Math.max(0, Math.min(1, at))
+        car.odometer = car.odometer + (Math.abs(car.travelled - was) * Road.length) / 1000
+        if (!car.driving) {
+            car.world = { ...car.world, lastS: car.metres, lastLateral: car.world.lateral }
+        }
     }
 
     // Puts the car `metres` along the route with the traffic set out
