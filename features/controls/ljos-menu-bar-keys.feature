@@ -82,6 +82,29 @@ Feature: The menu bar of Ljós's own style takes the keyboard
       Then the property "activeFocus" of "before" is true
       And the property "highlighted" of "file" is false
 
+    Scenario: Tab comes back to the item the bar highlighted last
+      When the user presses "Tab"
+      And the user presses "Right"
+      And the user presses "Shift+Tab"
+      And the user presses "Tab"
+      Then the property "activeFocus" of "bar" is true
+      And the property "highlighted" of "edit" is true
+      And the property "highlighted" of "file" is false
+
+    Scenario Outline: <key> with a modifier is not the bar's, and the highlight stays
+      When the user presses "Tab"
+      And the user presses "<key>"
+      Then the property "highlighted" of "file" is true
+      And the property "highlighted" of "<other>" is false
+      And the property "menu.visible" of "file" is false
+
+      Examples:
+        | key        | other |
+        | Ctrl+Right | edit  |
+        | Alt+Left   | view  |
+        | Meta+End   | view  |
+        | Alt+Down   | edit  |
+
   Rule: The keys open the menu of the highlighted item
 
     Scenario Outline: <key> opens the menu on its first item
@@ -121,6 +144,98 @@ Feature: The menu bar of Ljós's own style takes the keyboard
       And the property "activeFocus" of "bar" is true
       And the property "highlighted" of "edit" is true
       And the property "highlighted" of "file" is false
+
+  Rule: The keys pass over what is not shown
+
+    Background:
+      Given the QML:
+        """qml
+        import Ljos.Ui
+        import Ljos.Layout
+        import Ljos.Controls
+        Item {
+          width: 400; height: 300
+          Column {
+            Button { objectName: "before"; text: "Before"; focus: true }
+            MenuBar {
+              objectName: "bar"
+              width: 400
+              delegate: MenuBarItem {
+                objectName: text.toLowerCase()
+                visible: text !== "File"
+              }
+              Menu { title: "File"; MenuItem { text: "New" } }
+              Menu {
+                title: "Edit"
+                MenuItem { text: "Cut"; visible: false }
+                MenuItem { text: "Copy" }
+                MenuItem { text: "Paste" }
+              }
+              Menu { title: "View"; MenuItem { text: "Zoom" } }
+            }
+          }
+        }
+        """
+
+    Scenario: Tab highlights the first item that is shown
+      When the user presses "Tab"
+      Then the property "highlighted" of "edit" is true
+      And the property "highlighted" of "file" is false
+
+    Scenario Outline: <keys> go around the item that is not shown
+      When the user presses "Tab"
+      And the user presses "<first>"
+      And the user presses "<second>"
+      Then the property "highlighted" of "<item>" is true
+      And the property "highlighted" of "file" is false
+
+      Examples:
+        | keys         | first | second | item |
+        | Right, Right | Right | Right  | edit |
+        | End, Home    | End   | Home   | edit |
+        | Left, Left   | Left  | Left   | edit |
+
+    Scenario: Right in the last open menu opens the first that is shown
+      When the user presses "Tab"
+      And the user presses "End"
+      And the user presses "Down"
+      And the user presses "Right"
+      Then the property "menu.visible" of "view" is false
+      And the property "menu.visible" of "file" is false
+      And the property "menu.visible" of "edit" is true
+
+    Scenario: Down opens a menu on its first item that is shown
+      When the user presses "Tab"
+      And the user presses "Down"
+      Then the property "menu.visible" of "edit" is true
+      And the property "menu.currentIndex" of "edit" is 1
+
+  Rule: The pointer leaving does not take the keyboard's highlight away
+
+    Scenario: The item the pointer left stays highlighted while the bar has the keyboard
+      Given the QML:
+        """qml
+        import Ljos.Ui
+        import Ljos.Controls
+        Item {
+          width: 400; height: 300
+          Button { objectName: "before"; text: "Before"; focus: true; y: 200 }
+          MenuBar {
+            objectName: "bar"
+            width: 400
+            padding: 0; leftPadding: 0; rightPadding: 0; spacing: 0
+            delegate: MenuBarItem { objectName: text.toLowerCase(); width: 60 }
+            Menu { title: "File"; MenuItem { text: "New" } }
+            Menu { title: "Edit"; MenuItem { text: "Cut" } }
+          }
+        }
+        """
+      When the user presses "Tab"
+      And the user moves the pointer to 90, 10
+      And the user moves the pointer to 350, 120
+      And the user presses "Down"
+      Then the property "menu.visible" of "edit" is true
+      And the property "menu.visible" of "file" is false
 
   Rule: A bar that does not say menubarKeys keeps to its open menus
 

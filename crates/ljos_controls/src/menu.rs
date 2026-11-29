@@ -451,9 +451,11 @@ fn is_open(engine: &Engine, menu: ObjectId) -> bool {
 }
 
 /// Whether the keyboard and the pointer can make `item` the current one:
-/// a separator and a disabled item are passed over.
+/// a separator, a disabled item and one that is not shown are passed over.
 fn can_be_current(engine: &Engine, item: ObjectId) -> bool {
-    is_a::<MenuItem>(engine, item) && takes_input(engine, item)
+    is_a::<MenuItem>(engine, item)
+        && takes_input(engine, item)
+        && engine.untrack(|| flag(engine, item, Item::VISIBLE.index))
 }
 
 fn first_choice(engine: &Engine, menu: ObjectId) -> i32 {
