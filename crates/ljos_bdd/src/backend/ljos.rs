@@ -356,6 +356,23 @@ fn change_setting(p: &mut ljos_a11y::SystemPrefs, setting: super::SystemSetting)
     }
 }
 
+/// How long before the scenario's deadline a step that lets time pass
+/// gives up.
+pub const TIME_PASSING_GIVES_UP: Duration = Duration::from_secs(10);
+
+/// What a step that let time pass too slowly says.
+#[must_use]
+pub fn slow_time(asked_ms: u64, passed: Duration, wall: Duration, stops: u64) -> String {
+    format!(
+        "time passes too slowly to finish before the scenario's deadline: {} of the {asked_ms} ms \
+         asked passed in {:.1} s of real time, over {stops} stops (frames and timers), {:.0} ms \
+         each",
+        passed.as_millis(),
+        wall.as_secs_f64(),
+        wall.as_secs_f64() * 1000.0 / stops.max(1) as f64,
+    )
+}
+
 fn failed(e: impl std::fmt::Display) -> BackendError {
     BackendError::Failed(e.to_string())
 }
@@ -1094,6 +1111,9 @@ impl Live {
     /// stopping when a saved file's quiet time ends, to reload it there.
     fn advance(&mut self, ms: u64) -> Result<()> {
         let mut advance = Advance::new(&*self.clock, ms).map_err(failed)?;
+        let from = self.clock.now();
+        let started = std::time::Instant::now();
+        let mut stops = 0_u64;
         // Every step ends settled, so the scene's next wake is known: a
         // settle here would make a frame with nothing new, and take back
         // the next frame a held press asked for.
@@ -1107,9 +1127,19 @@ impl Live {
             if stop.is_none() {
                 return Ok(());
             }
+            stops += 1;
             self.reload_if_due()?;
             self.drive(|d| d.finish_promised())?;
             self.settle()?;
+            // A scene whose every frame is slow lets time pass slowly but
+            // never hangs; it fails here as itself, saying how far it got,
+            // rather than having the watchdog name only the step.
+            if let Some(left) = crate::watchdog::time_left()
+                && left < TIME_PASSING_GIVES_UP
+            {
+                let passed = self.clock.now() - from;
+                return Err(failed(slow_time(ms, passed, started.elapsed(), stops)));
+            }
         }
     }
 
