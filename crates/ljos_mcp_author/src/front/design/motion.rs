@@ -41,6 +41,9 @@ const LAYOUT: &[&str] = &[
     "Layout.bottomMargin",
 ];
 
+/// An item's own size, which a disclosure may animate.
+const SIZE: &[&str] = &["width", "height", "implicitWidth", "implicitHeight"];
+
 /// Names a binding reads when it follows small feedback on a control.
 const MICRO_STATES: &[&str] = &[
     "hovered",
@@ -104,7 +107,7 @@ pub(super) fn object<'a>(found: &mut Found<'_, '_, '_, 'a>, chain: &[Frame<'_, '
             default_easing(found, frame, &animation);
         }
         scale_from_zero(found, frame, &animation);
-        layout_property(found, frame, &animation);
+        layout_property(found, chain, &animation);
         duration(found, chain, &animation);
     }
     if found.is(frame, class::POPUP) {
@@ -397,15 +400,19 @@ fn scale_from_zero<'a>(
 
 fn layout_property<'a>(
     found: &mut Found<'_, '_, '_, 'a>,
-    frame: &Frame<'_, 'a>,
+    chain: &[Frame<'_, 'a>],
     animation: &Animation<'_>,
 ) {
+    let frame = chain.last().expect("the object itself");
     let Some(properties) = &animation.properties else {
         return;
     };
     let Some(laid) = properties.iter().find(|p| LAYOUT.contains(&p.as_str())) else {
         return;
     };
+    if disclosure(chain, animation, properties) {
+        return;
+    }
     found.report(
         frame.object.type_name.span.start,
         "motion-layout-property",
@@ -415,6 +422,19 @@ fn layout_property<'a>(
             found.name(frame)
         ),
     );
+}
+
+/// Whether the animation is a disclosure: a `Behavior` on the own size of
+/// an item that clips, such as an accordion's section opening. Moving what
+/// follows it is then the point, and the clip keeps what it holds at its own
+/// size, so only the item and the positioner around it are laid out again
+/// (docs/design/motion.md#motion-layout-property).
+fn disclosure(chain: &[Frame<'_, '_>], animation: &Animation<'_>, properties: &[String]) -> bool {
+    let Context::Behavior(item) = animation.context else {
+        return false;
+    };
+    properties.iter().all(|p| SIZE.contains(&p.as_str()))
+        && bound(chain[item].object, &["clip"]).and_then(|b| b.boolean()) == Some(true)
 }
 
 /// Whether the binding of `property` on `object` reads one of `names`.

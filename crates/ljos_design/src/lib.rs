@@ -677,7 +677,7 @@ pub const RULES: &[Rule] = &[
         Warning,
         Static,
         "An animation changes a size or anchor margin, which lays the interface out again every frame.",
-        "Animate `scale`, `opacity` or a transform, and set the size once.",
+        "Animate `scale`, `opacity` or a transform, and set the size once; a disclosure animates its height in a `Behavior` on an item that clips.",
     ),
     r(
         "motion-exit-slower",

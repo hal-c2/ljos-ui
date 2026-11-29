@@ -9,9 +9,9 @@
 
 @ljos-only @headless
 Feature: More design rules a file's source can show
-  Motion that flashes or never ends, a field that only its placeholder
-  names, a button whose text says nothing, and the like are told by the
-  source alone. The check reports each under the rule's code, an error
+  Motion that flashes or never ends, a size animated outside a
+  disclosure, a field that only its placeholder names, a button whose
+  text says nothing, and the like are told by the source alone. The check reports each under the rule's code, an error
   fails it, and a warning is kept with a reason in an `ljos-allow` comment.
 
   Background:
@@ -137,6 +137,53 @@ Feature: More design rules a file's source can show
       When the author runs "ljos check ."
       Then the command's output does not mention "[motion-endless]"
       And the command's output does not mention "[motion-reduced-ignored]"
+
+  Rule: A size animates only as a disclosure that clips
+
+    Scenario: A section whose height animates with nothing clipped is a warning
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+
+        Column {
+            width: 200
+            property bool open: false
+            Rectangle {
+                width: parent.width
+                height: parent.open ? 120 : 0
+                Behavior on height { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+            }
+        }
+        """
+      When the agent calls the tool "qml_lint" with:
+        """json
+        {"paths": ["Main.qml"]}
+        """
+      Then the answer's "/diagnostics/0/code" is "motion-layout-property"
+      And the answer's "/diagnostics/0/severity" is "warning"
+      And the answer's "/diagnostics/0/line" is 9
+
+    Scenario: An accordion's section that clips opens with no warning
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+
+        Column {
+            width: 200
+            property bool open: false
+            Item {
+                width: parent.width
+                height: parent.open ? body.height : 0
+                clip: true
+                Behavior on height { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+                Rectangle { id: body; width: parent.width; height: 120 }
+            }
+            Rectangle { width: parent.width; height: 32 }
+        }
+        """
+      When the author runs "ljos check ."
+      Then the command exits with status 0
+      And the command's output mentions "1 files, 0 errors, 0 warnings"
 
   Rule: Movement that ignores the reduced motion setting is a hint
 
