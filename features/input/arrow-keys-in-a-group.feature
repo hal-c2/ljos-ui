@@ -46,11 +46,12 @@ Feature: The arrow keys move the keyboard through a group of controls
     Scenario: What nextItemInFocusChain gives is QtQuick's Item, whatever the file calls Item
       Given the file "Shadow.qml":
         """qml
+        import Ljos.Core
         import Ljos.Ui
         import Ljos.Layout
         import Ljos.Controls
         Column {
-          component Item: QtObject { property int onlyHere: 1 }
+          component Item: Object { property int onlyHere: 1 }
           Button {
             text: "First"
             Keys.onDownPressed: nextItemInFocusChain(true).forceActiveFocus()
