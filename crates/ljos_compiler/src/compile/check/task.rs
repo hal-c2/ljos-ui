@@ -170,7 +170,14 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             ("value", maybe, var()),
             ("error", Ty::UNKNOWN, var()),
         ] {
-            self.own.insert((index, name), Own { ty, written });
+            self.own.insert(
+                (index, name),
+                Own {
+                    ty,
+                    written,
+                    property: true,
+                },
+            );
         }
         // `start()` runs with `args`; `start(…)` with what it is given.
         let optional: Vec<Param> = params
@@ -195,7 +202,14 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             ("done", done),
             ("failed", failed),
         ] {
-            self.own.insert((index, name), Own { ty, written: None });
+            self.own.insert(
+                (index, name),
+                Own {
+                    ty,
+                    written: None,
+                    property: false,
+                },
+            );
         }
     }
 

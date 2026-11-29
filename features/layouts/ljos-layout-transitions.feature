@@ -72,6 +72,41 @@ Feature: Transitions of Ljós's arrangement
       When 150 milliseconds pass
       Then the property "y" of "b" is 0
 
+    # The index a move gives counts the children still there, as a
+    # positioner's does: one gone takes no place in it.
+    Scenario: A move's index counts only the children still there
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Ui
+        import Ljos.Layout
+        Item {
+          id: root
+          objectName: "root"
+          property int b: -1
+          property int c: -1
+          Row {
+            move: Transition {
+              id: mv
+              ScriptAction {
+                script: {
+                  const name = mv.ViewTransition.item.objectName
+                  if (name === "b") root.b = mv.ViewTransition.index
+                  if (name === "c") root.c = mv.ViewTransition.index
+                }
+              }
+            }
+            Rectangle { objectName: "a"; width: 40; height: 40 }
+            Rectangle { objectName: "b"; width: 40; height: 40 }
+            Rectangle { objectName: "c"; width: 40; height: 40 }
+          }
+        }
+        """
+      When the object "a" is destroyed
+      And 50 milliseconds pass
+      Then the property "b" of "root" is 0
+      And the property "c" of "root" is 1
+
     Scenario: Without transitions a child is placed at once
       Given the QML:
         """qml
