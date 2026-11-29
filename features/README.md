@@ -143,6 +143,14 @@ the run prints
 `ljos-bdd: closing web pages, shutting the web engine down and exiting ran past its deadline of 60 s; the run ends here`.
 A CI step can match on the `ljos-bdd: ` prefix and on status 124.
 
+A scene that does too much each frame does not hang, but lets time pass slowly. On Ljós a step that
+lets time pass (`When N seconds pass` and the like) gives up 10 s before the deadline and fails its
+scenario as itself, saying how far it got, so the run goes on:
+
+```text
+time passes too slowly to finish before the scenario's deadline: 2350 of the 3000 ms asked passed in 41.2 s of real time, over 141 stops (frames and timers), 292 ms each
+```
+
 ## Step catalogue
 
 Use these phrasings exactly. A scenario that needs something else first adds a step here and in
