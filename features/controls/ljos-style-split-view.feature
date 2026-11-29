@@ -24,8 +24,10 @@ Feature: Ljós's own split view
       """qml
       import QtQuick
       import Ljos.Controls
+      import Ljos.Design
       Item {
         objectName: "root"; width: 400; height: 300
+        Component.onCompleted: Theme.accent = "#0066cc"
         property bool rtl: false
         property bool column: false
         SplitView {
@@ -102,12 +104,25 @@ Feature: Ljós's own split view
     And 500 milliseconds pass
     Then the property "width" of "a" is 100
 
+  Scenario: A folded pane's handle is lit until it opens again
+    When the user presses "Tab"
+    Then the property "color" of "line" is not "#0066cc"
+    When the user presses "Enter"
+    And 500 milliseconds pass
+    Then the property "color" of "line" is "#0066cc"
+    When the user presses "Enter"
+    And 500 milliseconds pass
+    Then the property "color" of "line" is not "#0066cc"
+
   Scenario: With reduced motion a pane folds at once
     Given the system setting "reduced motion" is true
     When the user presses "Tab"
     And the user presses "Enter"
     And 20 milliseconds pass
     Then the property "width" of "a" is 50
+    And the property "color" of "line" is not "#0066cc"
+    When 500 milliseconds pass
+    Then the property "color" of "line" is "#0066cc"
 
   Scenario: An assistive technology moves a handle
     When an assistive technology asks the "splitter" named "Resize" to increase

@@ -75,6 +75,19 @@ pub(crate) struct SplitState {
     folded: RefCell<Vec<(ObjectId, f64)>>,
     /// What folds an item up and opens it again.
     anim: Cell<Option<ObjectId>>,
+    /// Where the fold `anim` runs ends, so that one stopped part way is
+    /// put there: its handle's `collapsed` and what Enter opens it to
+    /// again were written for that end.
+    fold_to: Cell<Option<FoldTo>>,
+}
+
+/// The end of a fold that is running.
+#[derive(Clone, Copy, Debug)]
+struct FoldTo {
+    handle: ObjectId,
+    item: ObjectId,
+    vertical: bool,
+    to: f64,
 }
 
 /// A drag of a handle: which item it resizes, from where.
@@ -298,8 +311,10 @@ impl SplitView {
             check(e, "SplitView", remake_handles(e, me));
         })?;
         items_changed(e, me);
+        // Handles made again are exposed or not, as the view now says:
+        // what made one a window splitter is undone with it.
         e.watch(me, SplitView::WINDOW_SPLITTER.index, move |e, _| {
-            expose_handles(e, me);
+            check(e, "SplitView", remake_handles(e, me));
         })?;
         expose_handles(e, me);
         e.effect_in(me, move |e| check(e, "SplitView", layout(e, me)))?;
@@ -693,7 +708,11 @@ fn fit_handles(e: &Engine, me: ObjectId, st: &SplitState, want: usize) -> Result
     loop {
         let have = st.handles.borrow().len();
         if have > want {
-            if let Some(h) = st.handles.borrow_mut().pop() {
+            let popped = st.handles.borrow_mut().pop();
+            if let Some(h) = popped {
+                if st.fold_to.get().is_some_and(|f| f.handle == h) {
+                    stop_fold(e, st);
+                }
                 st.folded.borrow_mut().retain(|(f, _)| *f != h);
                 e.destroy(h);
             }
@@ -729,6 +748,7 @@ fn remake_handles(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
     };
     st.drag.set(None);
     st.over.set(None);
+    stop_fold(e, &st);
     st.folded.borrow_mut().clear();
     for h in st.handles.borrow_mut().drain(..) {
         e.destroy(h);
@@ -789,6 +809,8 @@ fn press(e: &Engine, me: ObjectId, ev: &PointerEvent, at: kurbo::Point) -> bool 
         // A view is opaque to the pointer, as any control.
         return true;
     };
+    // A fold running is put at its end first: the drag starts from there.
+    stop_fold(e, &st);
     let items = container::items(e, me);
     let vertical = e.untrack(|| is_vertical(e, me));
     let asks = e.untrack(|| asks_of(e, &items, vertical));
@@ -808,7 +830,6 @@ fn press(e: &Engine, me: ObjectId, ev: &PointerEvent, at: kurbo::Point) -> bool 
     } else {
         sign
     };
-    stop_fold(e, &st);
     unfold(e, &st, handle);
     st.drag.set(Some(Drag {
         handle,
@@ -967,6 +988,8 @@ fn move_handle(e: &Engine, me: ObjectId, i: usize, how: Move) -> bool {
     let Some(st) = state_of(e, me) else {
         return false;
     };
+    // A fold running is put at its end first: the move starts from there.
+    stop_fold(e, &st);
     let m = measure(e, me, &st);
     let Some(r) = reach(&m.asks, &m.placed, i) else {
         return false;
@@ -977,7 +1000,6 @@ fn move_handle(e: &Engine, me: ObjectId, i: usize, how: Move) -> bool {
         Move::Least => lo,
         Move::Most => hi,
     };
-    stop_fold(e, &st);
     if let Some(h) = m.handles.get(i) {
         unfold(e, &st, *h);
     }
@@ -998,6 +1020,9 @@ fn fold(e: &Engine, me: ObjectId, i: usize) -> bool {
     let Some(st) = state_of(e, me) else {
         return false;
     };
+    // A fold running is put at its end first, the other's or this one's:
+    // Enter again opens what it folded, from where it folded it to.
+    stop_fold(e, &st);
     let m = measure(e, me, &st);
     let (Some(r), Some(handle)) = (reach(&m.asks, &m.placed, i), m.handles.get(i).copied()) else {
         return false;
@@ -1028,7 +1053,13 @@ fn fold(e: &Engine, me: ObjectId, i: usize) -> bool {
             r.lo
         }
     };
-    animate(e, me, &st, m.items[r.item], m.vertical, r.size, to);
+    let end = FoldTo {
+        handle,
+        item: m.items[r.item],
+        vertical: m.vertical,
+        to,
+    };
+    animate(e, me, &st, end, r.size);
     true
 }
 
@@ -1045,23 +1076,29 @@ fn unfold(e: &Engine, st: &SplitState, handle: ObjectId) {
     }
 }
 
+/// Stops a fold that is running and puts its item where the fold ends,
+/// as though it had run out.
 fn stop_fold(e: &Engine, st: &SplitState) {
-    if let Some(a) = st.anim.get().filter(|a| e.is_alive(*a)) {
-        check(e, "SplitView", e.set(a, Animation::RUNNING, false));
+    let end = st.fold_to.take();
+    let Some(a) = st.anim.get().filter(|a| e.is_alive(*a)) else {
+        return;
+    };
+    if !e.untrack(|| flag(e, a, Animation::RUNNING.index)) {
+        return;
+    }
+    check(e, "SplitView", e.set(a, Animation::RUNNING, false));
+    if let Some(end) = end.filter(|end| e.is_alive(end.item)) {
+        set_size(e, end.item, end.vertical, end.to);
     }
 }
 
-/// Takes the preferred size of `item` from `from` to `to` over the view's
-/// `collapseDuration`. Reduced motion puts a size at its end at once.
-fn animate(
-    e: &Engine,
-    me: ObjectId,
-    st: &SplitState,
-    item: ObjectId,
-    vertical: bool,
-    from: f64,
-    to: f64,
-) {
+/// Takes the preferred size of the fold's item from `from` to its end
+/// over the view's `collapseDuration`. Reduced motion puts a size at its
+/// end at once.
+fn animate(e: &Engine, me: ObjectId, st: &SplitState, end: FoldTo, from: f64) {
+    let FoldTo {
+        item, vertical, to, ..
+    } = end;
     stop_fold(e, st);
     let ms = e.untrack(|| num(e, me, SplitView::COLLAPSE_DURATION.index));
     let att = match e.attached_object(item, &attacher()) {
@@ -1101,6 +1138,9 @@ fn animate(
         .and_then(|()| e.set(anim, PropertyAnimation::TO, Value::Real(to)))
         .and_then(|()| e.set(anim, PropertyAnimation::DURATION, ms.round() as i32))
         .and_then(|()| e.set(anim, Animation::RUNNING, true));
+    if r.is_ok() {
+        st.fold_to.set(Some(end));
+    }
     check(e, "SplitView", r);
 }
 
@@ -1179,8 +1219,9 @@ fn expose(e: &Engine, me: ObjectId, handle: ObjectId) -> Result<(), EngineError>
         e.write_derived(att, focusable, Value::Bool(true))?;
     }
     for (signal, ahead) in [("increaseAction", KEY_STEP), ("decreaseAction", -KEY_STEP)] {
-        // An author who handles the request on the handle does it instead;
-        // a handle exposed before is connected already.
+        // A handler the author declared on the handle is connected before
+        // it is exposed, so it does it instead; one connected later (with
+        // `connect()` or `Connections`) runs as well as this.
         let taken = e
             .signal_index(att, signal)
             .is_ok_and(|s| e.signal_connected(att, s));
@@ -1188,7 +1229,7 @@ fn expose(e: &Engine, me: ObjectId, handle: ObjectId) -> Result<(), EngineError>
             continue;
         }
         e.connect_by_name(att, signal, move |e, _| {
-            if !takes_input(e, me) {
+            if !(e.untrack(|| is_splitter(e, me)) && takes_input(e, me)) {
                 return;
             }
             let Some(st) = state_of(e, me) else {
