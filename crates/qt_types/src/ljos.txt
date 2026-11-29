@@ -604,13 +604,18 @@ module Ljos.Core
 		default data
 		prop host QtQuick.Item named pointer readonly
 		prop data QtQml.var named list
+	Clock Ljos.Core.Clock
 		signal hostChanged
 		signal attached host:QtObject
 		signal detached
+	Instant Ljos.Core.Instant
 		signal updated
 	type Ljos.Core.Object Object
 		prop objectName QtQml.string named
 		signal objectNameChanged
+	type Ljos.Core.Clock Clock
+		is uncreatable
+		enum Resolution Second=0 Minute=1 Hour=2 Day=3
 	type Ljos.Core.Task Task
 		prototype Ljos.Core.Controller named
 		default data
@@ -620,6 +625,8 @@ module Ljos.Core
 		prop state QtQml.var named readonly
 		prop status QtQml.string named readonly
 		prop value QtQml.var named readonly
+	type Ljos.Core.Instant Instant
+		is uncreatable
 		prop error QtQml.var named readonly
 		signal argsChanged
 		signal runChanged
@@ -3000,6 +3007,7 @@ module QtQml
 		prototype QtQml.QtObject named
 		prop interval QtQml.int named
 		prop running QtQml.bool named
+		enum Format Long=0 Short=1 Narrow=2
 		prop repeat QtQml.bool named
 		prop triggeredOnStart QtQml.bool named
 		prop parent QtQml.QtObject named pointer readonly

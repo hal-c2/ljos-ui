@@ -65,6 +65,9 @@ fn locale_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
             "FormatType",
             vec![("LongFormat", 0), ("ShortFormat", 1), ("NarrowFormat", 2)],
         ),
+        // Ljós's names for the same formats (docs/DIALECT.md §4.3):
+        // `Locale.Format.Long` is `Locale.LongFormat`.
+        ("Format", vec![("Long", 0), ("Short", 1), ("Narrow", 2)]),
         (
             "DayOfWeek",
             vec![
@@ -909,6 +912,7 @@ impl Engine {
         if let Some(js) = js {
             self.tell_scripts_wall_clock(&js);
         }
+        self.clock_jumped();
     }
 
     /// The pinned wall clock now, in milliseconds since the UNIX epoch;

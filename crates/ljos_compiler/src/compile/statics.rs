@@ -9,6 +9,8 @@ const STATICS: &[(&str, &str, &[&str])] = &[
     ("QtQml", "Locale", &["current", "named"]),
     ("QtQuick", "Font", &["of", "families"]),
     ("QtQml", "Component", &["load", "createFromText"]),
+    ("Ljos.Core", "Clock", &["now"]),
+    ("Ljos.Core", "Instant", &["of", "parseIso", "parseRfc2822"]),
 ];
 
 /// Whether `member` is one the type `kind` has of its own.

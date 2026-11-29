@@ -861,7 +861,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// What a type of Ljos.Core or Ljos.Ui has of what was `Qt`'s
     /// (docs/DIALECT.md §4.3.1): `Locale.current`, `Locale.named(n)`,
     /// `Font.of(o)`, `Font.families()`, `Component.load(address)`,
-    /// `Component.createFromText(text, parent, place)`.
+    /// `Component.createFromText(text, parent, place)`; and the time:
+    /// `Clock.now(r)`, `Instant.of(ms)`, `Instant.parseIso(text)`,
+    /// `Instant.parseRfc2822(text)`.
     pub(super) fn type_static(&mut self, kind: &QKind<O::Type>, name: &str) -> Option<Ty> {
         let QKind::Builtin(ty) = kind else {
             return None;
@@ -918,6 +920,39 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 _ => None,
             };
         }
+        if is("Ljos.Core", "Clock") {
+            return match name {
+                "now" => {
+                    let ret = self.instant();
+                    Some(self.arena.function(Sig {
+                        params: Box::new([param("resolution", Ty::NUMBER)]),
+                        rest: None,
+                        ret,
+                        guard: None,
+                    }))
+                }
+                _ => None,
+            };
+        }
+        if is("Ljos.Core", "Instant") {
+            let (param, ret) = match name {
+                "of" => (param("ms", Ty::NUMBER), self.instant()),
+                "parseIso" | "parseRfc2822" => {
+                    let instant = self.instant();
+                    (
+                        param("text", Ty::STRING),
+                        self.arena.or(instant, Ty::UNDEFINED),
+                    )
+                }
+                _ => return None,
+            };
+            return Some(self.arena.function(Sig {
+                params: Box::new([param]),
+                rest: None,
+                ret,
+                guard: None,
+            }));
+        }
         // Each reads a relative address from the file whose script asks, as
         // `Qt.createComponent` and `Qt.createQmlObject` do.
         if is("QtQml", "Component") {
@@ -956,6 +991,62 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             }));
         }
         None
+    }
+
+    /// An instant, as `Clock.now(r)` and `Instant.parseIso(text)` give it:
+    /// UTC milliseconds with methods (clock_global.rs in ljos_engine).
+    fn instant(&mut self) -> Ty {
+        let field = |name: &str, ty: Ty| Field {
+            name: name.into(),
+            ty,
+            optional: false,
+            readonly: true,
+        };
+        let sig = |checker: &mut Self, params: Vec<Param>, ret: Ty| {
+            checker.arena.function(Sig {
+                params: params.into_boxed_slice(),
+                rest: None,
+                ret,
+                guard: None,
+            })
+        };
+        let duration = self.arena.intern(Kind::Record(Box::new([
+            field("days", Ty::NUMBER),
+            field("hours", Ty::NUMBER),
+            field("minutes", Ty::NUMBER),
+            field("ms", Ty::NUMBER),
+            field("seconds", Ty::NUMBER),
+        ])));
+        let local = self.arena.intern(Kind::Record(Box::new([
+            field("day", Ty::NUMBER),
+            field("dayOfWeek", Ty::NUMBER),
+            field("hours", Ty::NUMBER),
+            field("minutes", Ty::NUMBER),
+            field("month", Ty::NUMBER),
+            field("seconds", Ty::NUMBER),
+            field("year", Ty::NUMBER),
+        ])));
+        // Another instant, or its milliseconds.
+        let since = sig(
+            self,
+            vec![Param {
+                name: "other".into(),
+                ty: Ty::UNKNOWN,
+                optional: false,
+                written: None,
+            }],
+            duration,
+        );
+        let number = sig(self, Vec::new(), Ty::NUMBER);
+        let text = sig(self, Vec::new(), Ty::STRING);
+        self.arena.intern(Kind::Record(Box::new([
+            field("local", local),
+            field("ms", Ty::NUMBER),
+            field("since", since),
+            field("toJSON", text),
+            field("toString", text),
+            field("valueOf", number),
+        ])))
     }
 
     /// A locale, as `Locale.current` and `Locale.named(n)` give it.
