@@ -360,3 +360,30 @@ Feature: What the controls say about their state
       When the property "currentIndex" of "bar" is set to 1
       Then the "tab" named "Two" is selected
       And the "tab" named "One" is not selected
+
+  # The tab mapping is only what a tab says when its author said nothing:
+  # an author's Accessible.checkable, checked or selected is kept.
+  Rule: What the author says of a tab is what it says
+
+    Background:
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Item {
+          width: 400; height: 100
+          TabBar {
+            objectName: "bar"; width: 300
+            TabButton { text: "One"; Accessible.checkable: true }
+            TabButton { text: "Two"; Accessible.selected: true }
+          }
+        }
+        """
+      And an assistive technology is listening
+
+    Scenario: A tab its author calls checkable says it is checked
+      Then the "tab" named "One" is checkable
+      And the "tab" named "One" is checked
+
+    Scenario: A tab its author calls selected is selected while it is not current
+      Then the "tab" named "Two" is selected
