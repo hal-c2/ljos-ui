@@ -1538,6 +1538,9 @@ function shoot(e: Eye, x: number, y: number, heading: number): Shot {
     }
     const fl = ground(-w)
     const fr = ground(w)
+    // Where the middle of that end meets the road: a turned car's corners
+    // are at two depths, so their midpoint on screen is not this point.
+    const foot = ground(0)
     let nearest = Number.POSITIVE_INFINITY
     for (const p of pts) {
         if (p.h === 0) {
@@ -1561,8 +1564,8 @@ function shoot(e: Eye, x: number, y: number, heading: number): Shot {
         depth: at(0, 0, 0).z,
         nearest,
         faceWidth: Math.hypot(fr.x - fl.x, fr.y - fl.y),
-        faceBottom: (fl.y + fr.y) / 2,
-        faceX: (fl.x + fr.x) / 2,
+        faceBottom: foot.y,
+        faceX: foot.x,
         roadX: 0,
         roadZ: 0,
         roadSquare: 1,
@@ -1823,7 +1826,8 @@ export function chase(width: number, height: number, horizon: number): Chase {
 }
 
 // How well what the assist draws keeps to one scale, measured on the
-// screen: for each car driving along the road, the width of the end it
+// screen: for each car driving along the road whose foot is in the view,
+// the width of the end it
 // shows over the lane's width on the row where that end meets the road
 // (a lane is `laneWidth` across, and on a level road its width on the
 // screen grows with the row's distance below the horizon), and how far
@@ -1832,7 +1836,8 @@ export function chase(width: number, height: number, horizon: number): Chase {
 // middle of the end it shows, where it meets the road, against the point
 // of the road the car stands on (`contact`, pixels), and that end's width
 // against a car's width at that distance (`widthError`, a share), for a
-// car square to the camera: one turned across it shows its side. The
+// car square to the camera, within about six degrees: in perspective a
+// turned car's end is not as wide as a square one's. The
 // chase car is measured the same way, from its 3D view's own camera, and
 // its yaw and lean against the road under it, degrees. `roadShare` is how
 // much of the view's height is below the horizon.
@@ -1876,6 +1881,10 @@ export function fit(
         if (!shot.shown || !shot.along || shot.nearest < near + 3 || shot.nearest > 80) {
             continue
         }
+        // Only what is drawn: a car whose foot is out of the view is not seen.
+        if (shot.faceX < 0 || shot.faceX > width || shot.faceBottom > height) {
+            continue
+        }
         const ratio = shot.faceWidth / Math.max(1e-6, lane(shot.faceBottom))
         cars += 1
         low = Math.min(low, ratio)
@@ -1886,7 +1895,7 @@ export function fit(
         const sx = cx + px * Math.cos(turn) - py * Math.sin(turn)
         const sy = horizon + px * Math.sin(turn) + py * Math.cos(turn)
         contact = Math.max(contact, Math.hypot(shot.faceX - sx, shot.faceBottom - sy))
-        if (shot.roadSquare > 0.97) {
+        if (shot.roadSquare > 0.995) {
             const wide = (focal * 2 * carHalfWidth) / shot.roadZ
             widthError = Math.max(widthError, Math.abs(shot.faceWidth / wide - 1))
         }
