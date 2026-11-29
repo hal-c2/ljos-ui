@@ -10,6 +10,8 @@ import QtQuick.Templates as T
 
 T.ItemDelegate {
     id: control
+    // WAI-ARIA's button pattern: Return and Enter press it as Space does.
+    pressesOnEnter: true
 
     property string iconName: ""
 

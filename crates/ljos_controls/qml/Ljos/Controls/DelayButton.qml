@@ -10,6 +10,8 @@ import QtQuick.Templates as T
 
 T.DelayButton {
     id: control
+    // WAI-ARIA's button pattern: Return and Enter press it as Space does.
+    pressesOnEnter: true
 
     readonly property color ink: checked ? Theme.accentForeground : Theme.text
 

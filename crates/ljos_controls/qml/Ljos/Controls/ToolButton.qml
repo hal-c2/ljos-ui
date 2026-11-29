@@ -9,6 +9,8 @@ import Ljos.Design
 
 T.ToolButton {
     id: control
+    // WAI-ARIA's button pattern: Return and Enter press it as Space does.
+    pressesOnEnter: true
 
     property string iconName: ""
 
