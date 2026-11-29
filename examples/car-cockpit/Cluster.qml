@@ -188,7 +188,9 @@ Rectangle {
         anchors.horizontalCenter: parent.horizontalCenter
         y: 58
         width: 720
-        height: parent.height - 58 - 64
+        // Down to the gear's row, whose band below the road holds the
+        // limit, the gap and the next turn.
+        height: parent.height - 58 - 14
         theme: cluster.theme
         car: cluster.car
         clip: true

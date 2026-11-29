@@ -21,6 +21,12 @@ Item {
 
     readonly property bool assisting: view.car.gear === "D"
 
+    // The band below the scene where the limit, the gap and the next turn
+    // are read, so nothing in the scene is behind them.
+    readonly property real band: 50
+    readonly property bool overlayClear: limitSign.y >= chaseCar.height && gapText.y >= chaseCar.height
+        && hint.y >= chaseCar.height
+
     // Seconds since the drive last stepped, which the frame clock counts.
     property real since: 0
     readonly property real stamp: view.car.world.time
@@ -58,7 +64,10 @@ Item {
     ChaseView {
         id: chaseCar
         objectName: "chaseCar"
-        anchors.fill: parent
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        height: parent.height - view.band
         meshes: view.meshes
         frame: view.frame
         slots: Road.slots
@@ -81,15 +90,25 @@ Item {
         greenTint: view.theme.green
         headTint: view.theme.text
         signTint: view.theme.red
+        // A dark road in both looks, so it reads as a road.
+        asphaltTint: view.theme.dark ? "#1d2536" : "#6b7586"
+        paintTint: view.theme.dark ? "#8796ad" : "#f4f6fa"
+        wallTint: view.theme.dark ? "#141b28" : "#cdd5e0"
+        endTint: view.theme.dark ? "#1b2434" : "#dfe5ee"
+        roofTint: view.theme.dark ? "#1e2839" : "#b6c0ce"
+        leafTint: view.theme.dark ? "#12392c" : "#9cc8ad"
+        pageTint: view.theme.surface
         Accessible.role: Accessible.Graphic
         Accessible.name: t`The road ahead, and your car on it`
     }
 
     // The gap to the car the assist follows.
     Text {
+        id: gapText
         objectName: "assistGap"
-        x: 72
-        y: 22
+        anchors.left: limitSign.right
+        anchors.leftMargin: 10
+        anchors.verticalCenter: limitSign.verticalCenter
         visible: view.assisting && view.frame.gap >= 0
         text: view.car.miles ? t`${Math.round(view.frame.gap * 3.28084)} ft` : t`${Math.round(view.frame.gap)} m`
         color: view.theme.cyan
@@ -99,21 +118,23 @@ Item {
 
     // The limit the car keeps to: the last sign it passed.
     Rectangle {
+        id: limitSign
+        objectName: "assistLimit"
         x: 12
-        y: 8
-        width: 50
-        height: 50
-        radius: 25
+        y: chaseCar.height + (view.band - limitSign.height) / 2
+        width: 40
+        height: 40
+        radius: 20
         fill: view.theme.signFace
         border.color: view.theme.red
-        border.width: 5
+        border.width: 4
         Accessible.role: Accessible.StaticText
         Accessible.name: t`Speed limit ${Drive.toUnit(view.car.limit, view.car.miles)}`
         Text {
             anchors.centerIn: parent
             text: `${Drive.toUnit(view.car.limit, view.car.miles)}`
             color: view.theme.signInk
-            font.size: 18
+            font.size: 15
             font.weight: Font.Bold
         }
     }
@@ -124,8 +145,8 @@ Item {
         readonly property Nav.Turn turn: Road.nextTurn(view.car.travelled)
         readonly property Nav.Short ahead: Nav.shortDistance(Road.metresTo(hint.turn, view.car.travelled), view.car.miles)
         anchors.right: parent.right
-        anchors.top: parent.top
-        anchors.topMargin: 8
+        anchors.rightMargin: 8
+        y: chaseCar.height
         width: 170
         height: 50
         Icon {

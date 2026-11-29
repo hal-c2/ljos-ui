@@ -928,6 +928,9 @@ export const slots = 10
 // Lines on the plane, flat: x, y and height for each point, and a point
 // whose x is NaN between one line and the next.
 type Lines = number[]
+// Filled things on the plane, as triangles: x, y and height for each of
+// a triangle's three corners.
+type Tris = number[]
 // Round things and boxes standing across the road: x, y, height, half
 // width, half height, in metres, and the road's heading there, six
 // numbers each.
@@ -946,7 +949,14 @@ interface Crosser {
 }
 
 export interface Layout {
-    readonly road: Lines
+    // The road's surface and the cross streets', and what is painted on
+    // them.
+    readonly asphalt: Tris
+    readonly paint: Tris
+    // The houses: their fronts, their ends and their roofs.
+    readonly walls: Tris
+    readonly ends: Tris
+    readonly roofs: Tris
     readonly held: Lines
     readonly side: Lines
     readonly water: Lines
@@ -988,6 +998,54 @@ function cut(out: Lines): void {
     }
 }
 
+// A four-cornered piece of the plane, a b c d in order round it, as two
+// triangles.
+function quad(out: Tris, a: Pt, b: Pt, c: Pt, d: Pt): void {
+    out.push(a.x, a.y, a.h, b.x, b.y, b.h, c.x, c.y, c.h)
+    out.push(a.x, a.y, a.h, c.x, c.y, c.h, d.x, d.y, d.h)
+}
+
+interface Pt {
+    readonly x: number
+    readonly y: number
+    readonly h: number
+}
+
+function by(s: number, lateral: number, h: number): Pt {
+    const p = beside(s, lateral)
+    return { x: p.x, y: p.y, h }
+}
+
+// A band `width` wide along the road at `lateral`, over the samples
+// `at`, left out between two samples where `gap` says so.
+function ribbon(out: Tris, at: readonly number[], lateral: number, width: number, h: number, gap: (s: number) => boolean): void {
+    for (let i = 1; i < at.length; i += 1) {
+        const a = at[i - 1] ?? 0
+        const b = at[i] ?? 0
+        if (gap(a) || gap(b)) {
+            continue
+        }
+        const l = lateral - width / 2
+        const r = lateral + width / 2
+        quad(out, by(a, l, h), by(a, r, h), by(b, r, h), by(b, l, h))
+    }
+}
+
+// A piece of a street off the route: from `t0` to `t1` metres from
+// (`x`, `y`) along `heading`, `half` wide each side of it.
+function street(out: Tris, x: number, y: number, heading: number, t0: number, t1: number, half: number, h: number): void {
+    const ax = Math.cos(heading)
+    const ay = Math.sin(heading)
+    const at = (t: number, off: number): Pt => ({ x: x + ax * t - ay * off, y: y + ay * t + ax * off, h })
+    quad(out, at(t0, -half), at(t1, -half), at(t1, half), at(t0, half))
+}
+
+// Heights that keep what lies on the road from flickering into it: the
+// cross streets under the route, the paint and the lit lane over it.
+const underRoad = -0.02
+const onRoad = 0.02
+const overRoad = 0.04
+
 function mark(out: Marks, s: number, lateral: number, h: number, w: number, tall: number): void {
     const p = beside(s, lateral)
     out.push(p.x, p.y, h, w, tall, pose(s).heading)
@@ -1019,7 +1077,11 @@ export function layout(world: World, s: number): Layout {
     const from = Math.min(world.lastS, s) - cameraBack - 4
     const to = s + reach + 10
     const time = world.time
-    const road: Lines = []
+    const asphalt: Tris = []
+    const paint: Tris = []
+    const walls: Tris = []
+    const ends: Tris = []
+    const roofs: Tris = []
     const held: Lines = []
     const side: Lines = []
     const water: Lines = []
@@ -1030,17 +1092,14 @@ export function layout(world: World, s: number): Layout {
     const crossers: Crosser[] = []
     const samples = grid(from, to, s)
 
-    // The edges and the middle line, broken where streets join.
-    for (const lateral of [-halfWidth, halfWidth, -0.15, 0.15]) {
-        const edge = Math.abs(lateral) > 1
-        for (const at of samples) {
-            if (edge ? open(at, Math.sign(lateral)) : open(at, 1) && open(at, -1)) {
-                cut(road)
-                continue
-            }
-            put(road, at, lateral, 0)
-        }
-        cut(road)
+    // The road itself, and on it its edge lines and the double middle
+    // line, broken where streets join.
+    ribbon(asphalt, samples, 0, 2 * halfWidth, 0, () => false)
+    for (const lateral of [-halfWidth + 0.3, halfWidth - 0.3]) {
+        ribbon(paint, samples, lateral, 0.2, onRoad, (at) => open(at, Math.sign(lateral)))
+    }
+    for (const lateral of [-0.15, 0.15]) {
+        ribbon(paint, samples, lateral, 0.12, onRoad, (at) => open(at, 1) && open(at, -1))
     }
     // The lane lines, dashed on the road itself, so they stream past.
     for (let k = Math.ceil(from / 12) * 12; k < to; k += 12) {
@@ -1048,10 +1107,7 @@ export function layout(world: World, s: number): Layout {
             continue
         }
         for (const lateral of [-laneWidth, laneWidth]) {
-            put(road, k, lateral, 0)
-            put(road, k + 1.5, lateral, 0)
-            put(road, k + 3, lateral, 0)
-            cut(road)
+            ribbon(paint, [k, k + 1.5, k + 3], lateral, 0.15, onRoad, () => false)
         }
     }
     // The lane the assist holds.
@@ -1061,12 +1117,12 @@ export function layout(world: World, s: number): Layout {
             if (at > s + heldReach + 5) {
                 break
             }
-            put(held, at, lateral, 0)
+            put(held, at, lateral, overRoad)
         }
         cut(held)
     }
 
-    // Junctions: the cross street's kerbs, stop lines, zebras and lights.
+    // Junctions: the cross streets, stop lines, zebras and lights.
     let light = "none"
     for (let i = 0; i < crossings.length; i += 1) {
         const j = crossings[i]
@@ -1079,41 +1135,24 @@ export function layout(world: World, s: number): Layout {
         if (j.corner) {
             const c = corners.find((k) => k.middle === j.s)
             if (c !== undefined) {
+                // Where the two streets meet, and each one on past it.
+                street(asphalt, c.x, c.y, c.inHeading, -halfWidth, halfWidth, halfWidth, underRoad)
                 for (const h of [c.inHeading, c.outHeading + Math.PI]) {
-                    const ax = Math.cos(h)
-                    const ay = Math.sin(h)
-                    for (const off of [-halfWidth, halfWidth]) {
-                        for (const t of [halfWidth, 20, 40, 70]) {
-                            road.push(c.x + ax * t - ay * off, c.y + ay * t + ax * off, 0)
-                        }
-                        cut(road)
-                    }
+                    street(asphalt, c.x, c.y, h, halfWidth, 60, halfWidth, underRoad)
                 }
             }
         } else {
-            const ax = Math.cos(j.heading)
-            const ay = Math.sin(j.heading)
             const mid = pose(j.s)
-            for (const dir of [-1, 1]) {
-                for (const off of [-j.half, j.half]) {
-                    for (const t of [halfWidth, 25, 50, 80]) {
-                        road.push(mid.x + ax * t * dir - ay * off, mid.y + ay * t * dir + ax * off, 0)
-                    }
-                    cut(road)
-                }
-            }
+            street(asphalt, mid.x, mid.y, j.heading, -60, 60, j.half, underRoad)
         }
         if (j.light) {
-            put(road, j.stop, 0.2, 0)
-            put(road, j.stop, halfWidth, 0)
-            cut(road)
+            quad(paint, by(j.stop - 0.25, 0.2, onRoad), by(j.stop - 0.25, halfWidth - 0.3, onRoad),
+                by(j.stop + 0.25, halfWidth - 0.3, onRoad), by(j.stop + 0.25, 0.2, onRoad))
         }
         if (j.zebra) {
             for (const at of [j.s - j.half - 4.5, j.s + j.half + 1.5]) {
                 for (let lateral = -halfWidth + 0.6; lateral < halfWidth; lateral += 1.3) {
-                    put(road, at, lateral, 0)
-                    put(road, at + 3, lateral, 0)
-                    cut(road)
+                    ribbon(paint, [at, at + 1.5, at + 3], lateral, 0.6, onRoad, () => false)
                 }
             }
         }
@@ -1187,23 +1226,17 @@ export function layout(world: World, s: number): Layout {
                 put(side, at, sideOf * (halfWidth - 0.6), 6.7)
                 cut(side)
             } else if (r < 0.55) {
-                // A house front along the street, with its floors.
-                const depth = 11 + hash(k, 7) * 4
-                const rise = 6 + Math.floor(hash(k, sideOf * 3) * 5) * 3.2
-                const lateral = sideOf * depth
-                put(side, at, lateral, 0)
-                put(side, at, lateral, rise)
-                put(side, at + 12, lateral, rise)
-                put(side, at + 12, lateral, 0)
-                cut(side)
-                put(side, at, lateral, rise)
-                put(side, at, sideOf * (depth + 8), rise)
-                cut(side)
-                for (let h = 3.2; h < rise - 1; h += 3.2) {
-                    put(side, at + 1.5, lateral, h)
-                    put(side, at + 10.5, lateral, h)
-                    cut(side)
+                // A house along the street, a block: its front, its ends
+                // and its roof; the back is never seen.
+                const depth = 14 + hash(k, 7) * 5
+                const rise = 5 + Math.floor(hash(k, sideOf * 3) * 4) * 2.8
+                const near = sideOf * depth
+                const back = sideOf * (depth + 8)
+                quad(walls, by(at, near, 0), by(at + 12, near, 0), by(at + 12, near, rise), by(at, near, rise))
+                for (const end of [at, at + 12]) {
+                    quad(ends, by(end, near, 0), by(end, back, 0), by(end, back, rise), by(end, near, rise))
                 }
+                quad(roofs, by(at, near, rise), by(at + 12, near, rise), by(at + 12, back, rise), by(at, back, rise))
             } else if (r < 0.85) {
                 // A street tree: a trunk and a round crown.
                 put(side, at + 4, sideOf * (halfWidth + 2.4), 0)
@@ -1253,7 +1286,11 @@ export function layout(world: World, s: number): Layout {
         mark(faces, g.s, halfWidth + 1.6, 2.7, 0.45, 0.45)
     }
     return {
-        road,
+        asphalt,
+        paint,
+        walls,
+        ends,
+        roofs,
         held,
         side,
         water,
@@ -1270,22 +1307,36 @@ export function layout(world: World, s: number): Layout {
 
 // ----- The scene's meshes, once a step ---------------------------------------
 //
-// What `layout` laid out, as the scene's meshes: line segments (two
-// points of x, height and plane y each) and, for the lamps, triangles.
+// What `layout` laid out, as the scene's meshes: triangles for the road,
+// its paint, the houses, the tree crowns and the lit lamps; line
+// segments (two points of x, height and plane y each) for the rest.
 
 // Line segments in the scene.
 type Segments = number[]
 
+// Triangles in three bands by their distance from the car, so a view
+// fades each band a little more into the page.
+export interface Banded {
+    readonly near: number[]
+    readonly mid: number[]
+    readonly far: number[]
+}
+
 export interface Meshes {
-    // The road, and what stands by it, near the car and far off.
-    readonly road: Segments
-    readonly roadFar: Segments
+    // The road's surface, the paint on it, and the houses and tree crowns
+    // by it, filled.
+    readonly asphalt: Banded
+    readonly paint: Banded
+    readonly walls: Banded
+    readonly ends: Banded
+    readonly roofs: Banded
+    readonly leaves: Banded
+    // What stands by the road as lines, near the car and far off.
     readonly side: Segments
     readonly sideFar: Segments
     readonly held: Segments
     readonly water: Segments
-    // Tree crowns and sign faces, as rings; light housings, as boxes.
-    readonly crowns: Segments
+    // Sign faces, as rings; light housings, as boxes.
     readonly faces: Segments
     readonly housings: Segments
     // The lamps that are lit, as discs of triangles.
@@ -1314,6 +1365,31 @@ function segments(pts: Lines, nearOut: Segments, farOut: Segments, cx: number, c
         vertex(out, ax, ay, pts[i - 1] ?? 0)
         vertex(out, bx, by, pts[i + 2] ?? 0)
     }
+}
+
+// Where the bands end, in metres from the car.
+const nearBand = 50
+const midBand = 120
+
+// Triangles on the plane into their bands. What stands beside the
+// camera, behind the car, goes in the middle one, and so does the near
+// band's with `calm`: drawn fainter, so less fills and sweeps across the
+// view. `heading` is the car's; standing things pass `fadeBehind`.
+function banded(pts: Tris, cx: number, cy: number, heading: number, fadeBehind: boolean, calm: boolean): Banded {
+    const out: Banded = { near: [], mid: [], far: [] }
+    const ax = Math.cos(heading)
+    const ay = Math.sin(heading)
+    for (let i = 0; i + 8 < pts.length; i += 9) {
+        const x = ((pts[i] ?? 0) + (pts[i + 3] ?? 0) + (pts[i + 6] ?? 0)) / 3
+        const y = ((pts[i + 1] ?? 0) + (pts[i + 4] ?? 0) + (pts[i + 7] ?? 0)) / 3
+        const d = Math.hypot(x - cx, y - cy)
+        const behind = fadeBehind && (x - cx) * ax + (y - cy) * ay < 0
+        const band = d < nearBand && !calm && !behind ? out.near : d < midBand ? out.mid : out.far
+        for (let k = 0; k < 9; k += 3) {
+            vertex(band, pts[i + k] ?? 0, pts[i + k + 1] ?? 0, pts[i + k + 2] ?? 0)
+        }
+    }
+    return out
 }
 
 const sides = 12
@@ -1346,8 +1422,10 @@ function outlines(ms: Marks, out: Segments, round: boolean): void {
     }
 }
 
-// Marks as filled discs, facing back down the road.
-function discs(ms: Marks, out: number[]): void {
+// Marks as filled discs, facing back down the road; on the plane when
+// `plane`, else in the scene.
+function discs(ms: Marks, out: number[], plane = false): void {
+    const at = plane ? (o: number[], x: number, y: number, h: number) => o.push(x, y, h) : vertex
     for (let i = 0; i + 5 < ms.length; i += 6) {
         const w = ms[i + 3] ?? 0
         const t = ms[i + 4] ?? 0
@@ -1357,9 +1435,9 @@ function discs(ms: Marks, out: number[]): void {
             const a1 = (2 * Math.PI * (k + 1)) / sides
             const p = onMark(ms, i, Math.cos(a0) * w, Math.sin(a0) * t)
             const q = onMark(ms, i, Math.cos(a1) * w, Math.sin(a1) * t)
-            vertex(out, c.x, c.y, c.h)
-            vertex(out, q.x, q.y, q.h)
-            vertex(out, p.x, p.y, p.h)
+            at(out, c.x, c.y, c.h)
+            at(out, q.x, q.y, q.h)
+            at(out, p.x, p.y, p.h)
         }
     }
 }
@@ -1369,14 +1447,11 @@ function discs(ms: Marks, out: number[]): void {
 // across the view.
 export function meshes(laid: Layout, s: number, calm: boolean): Meshes {
     const at = pose(s)
-    const road: Segments = []
-    const roadFar: Segments = []
     const side: Segments = []
     const sideFar: Segments = []
     const held: Segments = []
     const water: Segments = []
     const none: Segments = []
-    segments(laid.road, road, roadFar, at.x, at.y, split)
     if (calm) {
         segments(laid.side, none, sideFar, at.x, at.y, 0)
     } else {
@@ -1384,10 +1459,10 @@ export function meshes(laid: Layout, s: number, calm: boolean): Meshes {
     }
     segments(laid.held, held, held, at.x, at.y, far)
     segments(laid.water, water, water, at.x, at.y, far)
-    const crowns: Segments = []
+    const crowns: Tris = []
+    discs(laid.crowns, crowns, true)
     const faces: Segments = []
     const housings: Segments = []
-    outlines(laid.crowns, crowns, true)
     outlines(laid.faces, faces, true)
     outlines(laid.housings, housings, false)
     const red: number[] = []
@@ -1396,7 +1471,23 @@ export function meshes(laid: Layout, s: number, calm: boolean): Meshes {
     discs(laid.red, red)
     discs(laid.amber, amber)
     discs(laid.green, green)
-    return { road, roadFar, side, sideFar, held, water, crowns, faces, housings, red, amber, green }
+    return {
+        asphalt: banded(laid.asphalt, at.x, at.y, at.heading, false, false),
+        paint: banded(laid.paint, at.x, at.y, at.heading, false, false),
+        walls: banded(laid.walls, at.x, at.y, at.heading, true, calm),
+        ends: banded(laid.ends, at.x, at.y, at.heading, true, calm),
+        roofs: banded(laid.roofs, at.x, at.y, at.heading, true, calm),
+        leaves: banded(crowns, at.x, at.y, at.heading, true, calm),
+        side,
+        sideFar,
+        held,
+        water,
+        faces,
+        housings,
+        red,
+        amber,
+        green,
+    }
 }
 
 // ----- Where everything is, each frame ---------------------------------------

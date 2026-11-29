@@ -430,6 +430,28 @@ Feature: The car cockpit example
       And the property "seen.ratioLow" of "assist" is at least 0.52
       And the property "seen.ratioHigh" of "assist" is at most 0.62
 
+    # The road is drawn as a surface, not as its outlines: asphalt in
+    # bands that fade with distance, the lane markings painted on it, and
+    # the houses by it as filled blocks, each kind a mesh of triangles.
+    Scenario: The road is a surface with its markings on it, and the houses are blocks
+      When the method "goTo" of "car" is called with 436
+      And the user clicks the "button" "D"
+      And 3 seconds pass
+      Then the property "meshes.asphalt.near.length" of "assist" is at least 90
+      And the property "meshes.asphalt.far.length" of "assist" is at least 90
+      And the property "meshes.paint.near.length" of "assist" is at least 90
+      And the property "meshes.walls.mid.length" of "assist" is at least 18
+      And the property "meshes.roofs.mid.length" of "assist" is at least 18
+
+    # The limit, the gap and the next turn are read beside the scene, in
+    # the band below it, so nothing drawn in the scene is behind them.
+    Scenario: The limit, the gap and the next turn stay clear of the scene
+      When the method "goTo" of "car" is called with 436
+      And the user clicks the "button" "D"
+      And 3 seconds pass
+      Then the property "visible" of "assistGap" is true
+      And the property "overlayClear" of "assist" is true
+
   Rule: With reduced motion the road still moves, and leans less
 
     # Reduced motion reduces the movement: the view leans a quarter as
