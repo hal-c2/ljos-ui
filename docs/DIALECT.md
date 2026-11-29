@@ -1358,6 +1358,23 @@ mostly long `switch (event.key)` tables.
   checked at compile time.
 - `KeyNavigation.*` is kept as it is (0 uses in the corpus).
 
+Built: each signal of `Keys` hands its handler a `KeyEvent`, so
+`Keys.onPressed: event => …` is typed with no annotation, and
+`event.key === Key.Home` is checked. `Keys` has `homePressed` and
+`endPressed` beside Qt's arrow signals (Qt has none): WAI-ARIA's keyboard
+patterns move to the first and the last of a group with them.
+`nextItemInFocusChain(forward)` returns an `Item`, so a group moves its
+arrow keys along the tab chain checked:
+
+```qml
+component Choice: Button {
+    Keys.onDownPressed: nextItemInFocusChain(true).forceActiveFocus()
+    Keys.onUpPressed: nextItemInFocusChain(false).forceActiveFocus()
+}
+```
+
+(`features/input/arrow-keys-in-a-group.feature`.)
+
 **Option, not decided (§18):** every component's root is an implicit focus
 scope. That makes a component's `focus: true` local to it, which is what
 the 2 FocusScopes and most `forceActiveFocus` calls are working around.
@@ -1484,6 +1501,15 @@ property's handler as the property is written, while its bindings are
 still pending, and a binding the handler reads is run there. DECISION (#331): Ljós keeps its batched
 order. Qt's belongs to compat, as each quirk marked `// Qt 6.11:` does,
 and `features/components/creation-order.feature` records both logs.
+
+**A change handler at creation.** `onXChanged` runs once as an object is
+made when `x` is bound and its first value is not the property's default:
+`width: parent.width` under a parent 300 wide says `onWidthChanged`, and
+`b: root.a * 2` says `onBChanged` when it is not 0. A value written as it
+is (`width: 100`) and a property left alone say nothing. Qt 6.11 does the
+same (`features/bindings/equal-value-at-creation.feature` runs on both), so
+it is the rule and not a quirk: a handler that is to see the first value
+whatever it is reads it in `Component.onCompleted` too.
 
 ### 4.12 Theming
 
@@ -1878,6 +1904,20 @@ import alone: it draws each of them in its own style, and `FileDialog`,
 attaches to reach its window's overlay are the same types in both. A dialog's buttons are the
 style's own `DialogButtonBox`, whose button that accepts is filled.
 
+The keys are WAI-ARIA's. Return and Enter press a `Button`, `ToolButton`,
+`RoundButton`, `TabButton`, `ItemDelegate` and `DelayButton` as Space
+does, through `AbstractButton`'s `pressesOnEnter`, which a button of an
+application's own may set too; a `CheckBox`, `Switch` and `RadioButton`
+keep to Space, as their patterns do, and so does every button of
+`Ljos.Controls.Basic` and of Qt's styles (`// Qt 6.11:` in
+`button.rs`). Its `MenuBar` and `MenuBarItem` follow the menubar pattern
+through `MenuBar`'s `menubarKeys`: the bar is one stop of the tab chain,
+Left and Right go from item to item around the ends, Home and End to the
+first and the last, Down, Return, Enter and Space open the menu on its
+first item and Up on its last, and Escape gives the bar its item back
+(`features/controls/ljos-button-keys.feature`,
+`features/controls/ljos-menu-bar-keys.feature`).
+
 Its `Slider` and `RangeSlider` take the keys of WAI-ARIA's slider
 pattern (the templates' own `fullKeyboard`, off in the compatible
 styles): Right and Up step towards `to`, Left and Down back, Left and
@@ -2024,6 +2064,15 @@ another object (`save.ToolTip.text`). Read on the object itself
 a text field's `echoMode: TextInput.Password` and its `validator:` lower
 with the file, and in a file in Ljós's API the a11y rule's
 `Accessible.name` remedy checks.
+
+`Accessible` has three things Qt's has not, for a screen reader to find
+its way through a page as on the web: the landmark roles
+`Accessible.Banner`, `Main`, `Navigation`, `ContentInfo` and `Search`
+(numbers of Ljós's own, past Qt's `UserRole`); `Accessible.level`, the
+level of a heading or of a row of a tree (0, the default, is none); and
+`Accessible.current`, the item of a set that is the one shown, the page
+of a navigation's links (`aria-current`: a page for a `Link`, true for
+anything else). `features/a11y/landmarks-levels-current.feature`.
 
 Not yet: an `ItemDelegate`'s `implicitHeight` is 40 in Ljós and 42 in
 Qt. Qt's is its line of text (18) plus 24 of padding; Ljós's line is
