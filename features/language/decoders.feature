@@ -238,7 +238,7 @@ Feature: Decoders: what is unknown is narrowed before it is used
         """
         Show.qml:7:89: error: `count` has no type: `given` is unknown: narrow it first (`typeof given === "object" && given !== null && "count" in given`), or decode it with a type guard [ts-no-any]
         Show.qml:8:67: error: `shown` is a real; this gives it a string [ts-assign-type]
-        Show.qml:9:92: error: `kept` is a readonly { tag: string; count: number }[]; this gives it a readonly string[] [ts-assign-type]
+        Show.qml:9:92: error: `kept` is a readonly { tag: string; count: number }[]; this gives it a string[] [ts-assign-type]
         bad.ts:1:65: error: this function returns a boolean; this gives it a number [ts-assign-type]
         bad.ts:2:45: error: `v is number` narrows `v`, a string, to what it cannot be: a number [ts-assign-type]
         3 files, 5 errors, 0 warnings

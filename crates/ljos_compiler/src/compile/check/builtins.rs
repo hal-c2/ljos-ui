@@ -1,9 +1,11 @@
 //! What a script of a file in Ljós's API may use that is not QML's: the
 //! built-ins TYPES.md lists, and nothing else.
 //!
-//! DECISION: only the read-only array methods TYPES.md lists exist on a
-//! readonly array (`forEach`, `findIndex` and the rest are not in the API);
-//! a mutable one (`T[]`) adds the mutators. The callbacks of `filter`,
+//! DECISION: only the read-only array methods TYPES.md lists, and
+//! `forEach`, exist on a readonly array (`findIndex` and the rest are not in
+//! the API); a mutable one (`T[]`) adds the mutators. What a method makes
+//! from an array (`map`, `filter`, `slice`, `concat`, `splice`) is a new
+//! `T[]`, as TypeScript's lib types it, whatever the array it is made from. The callbacks of `filter`,
 //! `find`, `some` and `every` return a boolean: the subset has no
 //! truthiness. `String.prototype.arg` is Qt's, and takes a string, a
 //! number or a boolean.
@@ -81,7 +83,12 @@ pub(super) fn global_member(arena: &mut Arena, global: Global, name: &str) -> Op
             let found = CONSOLE.iter().find(|known| **known == name)?;
             Some(method(arena, found))
         }
-        Global::Array => (name == "isArray").then(|| method(arena, "isArray")),
+        Global::Array => {
+            let found = ["from", "isArray"]
+                .into_iter()
+                .find(|known| *known == name)?;
+            Some(method(arena, found))
+        }
         Global::Json => {
             let found = ["parse", "stringify"]
                 .into_iter()
@@ -205,8 +212,8 @@ pub(super) fn primitive_member(
 }
 
 const ARRAY_READ: &[&str] = &[
-    "concat", "every", "filter", "find", "includes", "indexOf", "join", "map", "reduce", "slice",
-    "some",
+    "concat", "every", "filter", "find", "forEach", "includes", "indexOf", "join", "map", "reduce",
+    "slice", "some",
 ];
 /// What changes an array in place: only a mutable one has them.
 pub(super) const ARRAY_WRITE: &[&str] = &[
@@ -351,11 +358,12 @@ pub(super) fn method_sig(arena: &mut Arena, receiver: Ty, method: Method) -> Opt
                 None,
                 Ty::BOOLEAN,
             ));
+            let made = arena.array(elem, false);
             let readonly = arena.array(elem, true);
             let maybe_elem = arena.or(elem, Ty::UNDEFINED);
             match name {
                 "every" | "some" => sig(vec![param("predicate", predicate)], None, Ty::BOOLEAN),
-                "filter" => sig(vec![param("predicate", predicate)], None, readonly),
+                "filter" => sig(vec![param("predicate", predicate)], None, made),
                 "find" => sig(vec![param("predicate", predicate)], None, maybe_elem),
                 "includes" => sig(vec![param("value", elem)], None, Ty::BOOLEAN),
                 "indexOf" => sig(vec![param("value", elem)], None, Ty::NUMBER),
@@ -363,11 +371,21 @@ pub(super) fn method_sig(arena: &mut Arena, receiver: Ty, method: Method) -> Opt
                 "slice" => sig(
                     vec![optional("start", Ty::NUMBER), optional("end", Ty::NUMBER)],
                     None,
-                    readonly,
+                    made,
                 ),
+                // An item is an element or an array of them, readonly or not
+                // (TypeScript's `ConcatArray<T>`).
                 "concat" => {
                     let item = arena.or(elem, readonly);
-                    sig(vec![], Some(item), readonly)
+                    sig(vec![], Some(item), made)
+                }
+                "forEach" => {
+                    let each = arena.function(sig(
+                        vec![param("value", elem), optional("index", Ty::NUMBER)],
+                        None,
+                        Ty::VOID,
+                    ));
+                    sig(vec![param("callback", each)], None, Ty::VOID)
                 }
                 "push" | "unshift" => sig(vec![], Some(elem), Ty::NUMBER),
                 "pop" | "shift" => sig(vec![], None, maybe_elem),
@@ -392,7 +410,7 @@ pub(super) fn method_sig(arena: &mut Arena, receiver: Ty, method: Method) -> Opt
                 "splice" => sig(
                     vec![param("start", Ty::NUMBER), optional("count", Ty::NUMBER)],
                     Some(elem),
-                    readonly,
+                    made,
                 ),
                 "copyWithin" => sig(
                     vec![

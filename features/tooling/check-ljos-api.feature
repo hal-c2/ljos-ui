@@ -374,9 +374,68 @@ Feature: Checking the scripts of a file written in Ljós's API
       Then the check reports:
         """
         Gauge.qml:10:21: error: `total` is a real; this gives it a string [ts-assign-type]
-        Gauge.qml:11:21: error: `label` is a string; this gives it a readonly number[] [ts-assign-type]
+        Gauge.qml:11:21: error: `label` is a string; this gives it a number[] [ts-assign-type]
         1 files, 2 errors, 0 warnings
         ljos: 2 errors
+        """
+
+    # As TypeScript's lib types them: `Array.from` and `new Array<T>(n)` make a `T[]`, and `map`,
+    # `filter`, `slice` and `concat` of a read-only array make an array of their own, which is not.
+    Scenario: An array made from another is one a script may change
+      Given the file "Gauge.qml":
+        """qml
+        import Ljos.Ui
+        Item {
+          property real total: 0
+          function make(values: readonly real[]): void {
+            const copied: number[] = Array.from(values)
+            const named: string[] = Array.from(values, (value, at) => `${at}: ${value} cm`)
+            const letters: string[] = Array.from("cm")
+            const slots: number[] = new Array<number>(3)
+            const doubled: number[] = values.map((value) => value * 2)
+            const big: number[] = values.filter((value) => value > 1)
+            const some: number[] = values.slice(1)
+            const more: number[] = values.concat([1])
+            copied.push(1)
+            doubled.push(2)
+            values.forEach((value) => { total = total + value })
+            values.forEach((value, at) => { total = total + at })
+            total = copied.length + named.length + letters.length + slots.length + big.length + some.length + more.length
+          }
+        }
+        """
+      When the files are checked with TypeScript
+      Then the check reports the lines:
+        """
+        1 files, 0 errors, 0 warnings
+        """
+      And TypeScript reports nothing
+
+    Scenario: What `Array.from`, `new Array` and `forEach` are given is typed
+      Given the file "Gauge.qml":
+        """qml
+        import Ljos.Ui
+        Item {
+          property string label: ""
+          function make(values: readonly real[]): void {
+            label = Array.from(values)
+            label = Array.from(values, (value) => `${value} cm`)
+            label = new Array<string>(2)
+            label = values.forEach((value) => value * 2)
+            values.forEach((value) => { label = value })
+          }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Gauge.qml:5:21: error: `label` is a string; this gives it a number[] [ts-assign-type]
+        Gauge.qml:6:21: error: `label` is a string; this gives it a string[] [ts-assign-type]
+        Gauge.qml:7:21: error: `label` is a string; this gives it a string[] [ts-assign-type]
+        Gauge.qml:8:21: error: `label` is a string; this gives it undefined [ts-assign-type]
+        Gauge.qml:9:49: error: `label` is a string; this gives it a number [ts-assign-type]
+        1 files, 5 errors, 0 warnings
+        ljos: 5 errors
         """
 
     Scenario: An operator gives the type of what it makes, and takes only what it works on
