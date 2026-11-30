@@ -90,8 +90,11 @@ fn ljos(dir: &Path, args: &[&str]) -> Option<(bool, String)> {
 
 fn has_typescript() -> bool {
     std::env::var_os("LJOS_TSC").is_some_and(|v| !v.is_empty())
-        || std::env::var_os("PATH")
-            .is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join("deno").is_file()))
+        || std::env::var_os("PATH").is_some_and(|path| {
+            // As the checker finds it: `deno.exe` on Windows.
+            let deno = format!("deno{}", std::env::consts::EXE_SUFFIX);
+            std::env::split_paths(&path).any(|dir| dir.join(&deno).is_file())
+        })
 }
 
 #[test]
