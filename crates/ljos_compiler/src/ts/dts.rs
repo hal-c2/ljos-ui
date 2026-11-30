@@ -659,11 +659,14 @@ impl Api {
         }
         // `Text.AlignLeft`, as QML writes a key, as well as
         // `Text.HAlignment.AlignLeft`.
+        // An enum named as its type (`Flow.Flow`) hides the namespace
+        // inside it, so its enums are named alone there: Qt's
+        // `StandardKey.NativeText` is a `SequenceFormat`, which
+        // `StandardKey.SequenceFormat` would look for in the enum.
+        let hidden = enums.iter().any(|enumeration| enumeration.name == name);
         for (key, enumeration) in &own {
-            // An enum named as its type (`Flow.Flow`) hides the namespace
-            // inside it, so it is named alone there.
-            if enumeration.name == name {
-                let _ = writeln!(out, "    const {key}: {name};");
+            if hidden {
+                let _ = writeln!(out, "    const {key}: {};", enumeration.name);
             } else {
                 let _ = writeln!(out, "    const {key}: {name}.{};", enumeration.name);
             }
