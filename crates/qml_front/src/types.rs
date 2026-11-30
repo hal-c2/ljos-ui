@@ -600,6 +600,9 @@ impl<'p, O: TypeOracle> Types<'p, O> {
                             // Qt 6.11: no alias is final, whatever it reaches
                             // or says.
                             property.is_final = false;
+                            // `readonly property alias` is read-only from outside
+                            // whatever it reaches.
+                            property.is_readonly |= declaration.is_readonly;
                             Some(Member::Property(property))
                         });
                         return Lookup::Found(aliased.unwrap_or(member));
@@ -617,6 +620,28 @@ impl<'p, O: TypeOracle> Types<'p, O> {
             }
         }
         Lookup::Undecided
+    }
+
+    /// The name of the component in the chain of `kind` that declares the
+    /// property `name`, by its file's or inline name; `None` where none does
+    /// and the property is the builtin type's the chain ends in. What a
+    /// message names, as the file that writes the property may not name it.
+    pub fn declaring_component(&self, kind: &Kind<O::Type>, name: &str) -> Option<String> {
+        let mut kind = kind.clone();
+        for _ in 0..DEPTH {
+            let Kind::Component(key) = kind else {
+                return None;
+            };
+            let shape = self.project.shape(&key)?;
+            if shape.properties.contains_key(name) {
+                return Some(match &key.inline {
+                    Some(inline) => inline.clone(),
+                    None => component_name(&key.file).to_string(),
+                });
+            }
+            kind = self.root(&key, shape)?;
+        }
+        None
     }
 
     /// Whether the chain of components the type is built on goes through one
@@ -902,6 +927,12 @@ fn file_found<T>(file: &str) -> Found<T> {
         }),
         origin: Origin::File(file.to_string()),
     }
+}
+
+/// `Badge` of `ui/Badge.qml`: the name a file's component is used by.
+fn component_name(file: &str) -> &str {
+    let name = file.rsplit(['/', '\\']).next().unwrap_or(file);
+    name.strip_suffix(".qml").unwrap_or(name)
 }
 
 /// What `name` is on a builtin type.

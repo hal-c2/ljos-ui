@@ -638,6 +638,9 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                         continue;
                     }
                     self.check_member(owner, &path, binding.name.span);
+                    if self.assigns_read_only(owner, &path, &binding.value, binding.name.span) {
+                        continue;
+                    }
                     let (slot, name) = self.slot(&path, binding.name.span);
                     self.value(owner, slot, name, binding.name.span, &binding.value, true);
                 }
@@ -883,6 +886,60 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             return;
         }
         self.report_missing(severity, message, span);
+    }
+
+    /// Whether `path` gives a value to a read-only property a component in
+    /// the object's type declares, which is reported at the value, as qml6
+    /// refuses the file there.
+    /// Only the declaration gives such a property its value; the file that
+    /// writes it may not name the type that declares it, so the message does.
+    /// A list is left out: its declaration fixes the list, not what is in it.
+    fn assigns_read_only(
+        &mut self,
+        owner: usize,
+        path: &[&str],
+        value: &QmlBindingValue<'_>,
+        name_span: Span,
+    ) -> bool {
+        let [name] = path else { return false };
+        // A state changes its target's properties, which says nothing of
+        // the PropertyChanges' own.
+        if self.special(owner) == Some(Special::PropertyChanges) {
+            return false;
+        }
+        let object = &self.tree.objects[owner];
+        if object.declared.contains_key(name) {
+            return false;
+        }
+        let Some(kind) = &object.kind else {
+            return false;
+        };
+        let Lookup::Found(Member::Property(property)) = self.types.lookup(kind, name) else {
+            return false;
+        };
+        if !property.is_readonly || property.is_list {
+            return false;
+        }
+        // A builtin type's read-only group may be one Ljós gives whole
+        // (`icon: control.icon`), which its table marks read-only too.
+        let Some(declarer) = self.types.declaring_component(kind, name) else {
+            return false;
+        };
+        let at = match value {
+            QmlBindingValue::Expression(e) => e.span(),
+            QmlBindingValue::Statement(s) => s.span(),
+            QmlBindingValue::Object(o) => o.span,
+            QmlBindingValue::Objects(_) => name_span,
+        };
+        let span = self.span(at);
+        self.diagnostics.push(Diagnostic::error(
+            Code::InvalidAssignment,
+            format!(
+                "Invalid property assignment: \"{name}\" is a read-only property of `{declarer}`"
+            ),
+            span,
+        ));
+        true
     }
 
     /// How a name `ty` lacks is reported where it is written, if it is
