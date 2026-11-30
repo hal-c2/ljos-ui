@@ -15,6 +15,10 @@ use std::fmt::Write as _;
 
 use qt_types::{Enum, ImportKind, Property, Type};
 
+/// The interface every object of a file extends, with what each type that
+/// attaches attaches to it.
+pub const ATTACHING: &str = "__Attaching";
+
 /// The module the dialect is written against.
 pub const API: &str = "Ljos.Ui";
 
@@ -447,7 +451,41 @@ impl Api {
         for ty in &self.types {
             self.write_type(&mut out, ty);
         }
+        self.write_attaching(&mut out);
         out
+    }
+
+    /// What a script reads off an object through the name of a type that
+    /// attaches (`row.ListView.isCurrentItem`): the object that type attaches
+    /// to it, as the checker reads it. Every object of a file extends this.
+    fn write_attaching(&self, out: &mut String) {
+        let mut members: Vec<(&str, &str)> = self
+            .exported
+            .iter()
+            .filter(|(name, _)| is_word(name))
+            .filter_map(|(name, ty)| Some((*name, self.name_of(ty.attached()?)?)))
+            .collect();
+        members.sort_unstable();
+        out.push_str(&format!("\ninterface {ATTACHING} {{\n"));
+        for (name, attached) in members {
+            let _ = writeln!(out, "    readonly {name}: {attached};");
+        }
+        out.push_str("}\n");
+    }
+
+    /// The type table gives an Item's `parent` as the object that owns it;
+    /// what a script reads there is the visual parent, an Item, as the
+    /// checker reads it.
+    ///
+    /// DECISION: an Item's `parent` is an Item, as Qt documents it.
+    fn item_parent(&self, property: &Property, owner: &'static Type) -> Option<String> {
+        if property.name != "parent" {
+            return None;
+        }
+        let item = qt_types::module("QtQuick")?.type_named("Item")?;
+        std::iter::successors(Some(owner), |ty| ty.prototype())
+            .any(|ty| std::ptr::eq(ty, item))
+            .then(|| self.name_of(item).map(str::to_string))?
     }
 
     /// The members each declared ancestor of `ty` has, which `ty` cannot
@@ -579,7 +617,10 @@ impl Api {
                 if inherited.contains(property.name) || !seen.insert(property.name) {
                     continue;
                 }
-                let Some(ts) = self.property_type(property, ty) else {
+                let Some(ts) = self
+                    .item_parent(property, ty)
+                    .or_else(|| self.property_type(property, ty))
+                else {
                     continue;
                 };
                 let readonly = if property.is_readonly || ty.is_value {
@@ -628,13 +669,14 @@ impl Api {
         self.write_namespace(out, ty, name);
     }
 
-    /// The type's enums, and what a singleton is: a namespace named as the
-    /// interface is, which TypeScript merges with it.
+    /// The type's enums, what a singleton is, and what the type attaches: a
+    /// namespace named as the interface is, which TypeScript merges with it.
     fn write_namespace(&self, out: &mut String, ty: &'static Type, name: &str) {
         let enums: Vec<&Enum> = enums_of(ty).collect();
         let own = own_keys(ty);
         let inherited = self.inherited_keys(ty, &own);
-        if enums.is_empty() && inherited.is_empty() && !ty.is_singleton {
+        let attached = ty.attached();
+        if enums.is_empty() && inherited.is_empty() && !ty.is_singleton && attached.is_none() {
             return;
         }
         let _ = writeln!(out, "declare namespace {name} {{");
@@ -671,24 +713,52 @@ impl Api {
         for (owner, held) in &inherited {
             let _ = writeln!(out, "    const {{ {} }}: typeof {owner};", held.join(", "));
         }
-        let keys: HashSet<&str> = own
+        let mut keys: HashSet<&str> = own
             .iter()
             .map(|(key, _)| *key)
             .chain(inherited.iter().flat_map(|(_, held)| held.iter().copied()))
+            .chain(enums.iter().map(|enumeration| enumeration.name))
             .collect();
         if ty.is_singleton {
-            for property in &ty.properties {
-                if keys.contains(property.name) || RESERVED.contains(&property.name) {
+            self.write_members(out, ty, std::iter::once(ty), &mut keys);
+        }
+        // `ListView.isCurrentItem`: QML reads what the type attaches to the
+        // object a script is in through the type's name. The attached type's
+        // root (`QtObject`) is no part of it.
+        if let Some(attached) = attached {
+            let parts = std::iter::successors(Some(attached), |part| part.prototype())
+                .filter(|part| std::ptr::eq(*part, attached) || part.prototype().is_some());
+            self.write_members(out, attached, parts, &mut keys);
+        }
+        out.push_str("}\n");
+    }
+
+    /// The properties and methods of `parts`, which make up `owner`, as the
+    /// values of a namespace: a property a script may not write is a
+    /// `const`. A name in `taken` is declared there already.
+    fn write_members(
+        &self,
+        out: &mut String,
+        owner: &'static Type,
+        parts: impl Iterator<Item = &'static Type> + Clone,
+        taken: &mut HashSet<&str>,
+    ) {
+        for part in parts.clone() {
+            for property in &part.properties {
+                if RESERVED.contains(&property.name) || taken.contains(property.name) {
                     continue;
                 }
-                let Some(ts) = self.property_type(property, ty) else {
+                let Some(ts) = self.property_type(property, owner) else {
                     continue;
                 };
+                taken.insert(property.name);
                 let binding = if property.is_readonly { "const" } else { "let" };
                 let _ = writeln!(out, "    {binding} {}: {ts};", property.name);
             }
-            for method in &ty.methods {
-                if keys.contains(method) || RESERVED.contains(method) {
+        }
+        for part in parts {
+            for method in &part.methods {
+                if RESERVED.contains(method) || !taken.insert(*method) {
                     continue;
                 }
                 let _ = writeln!(
@@ -697,7 +767,6 @@ impl Api {
                 );
             }
         }
-        out.push_str("}\n");
     }
 }
 
@@ -1356,6 +1425,42 @@ mod tests {
         let input = namespace(&declarations, "TextInput");
         assert_eq!(typed_as(input, "AlignRight").len(), 1, "{input}");
         assert!(typed_as(input, "AlignJustify").is_empty(), "{input}");
+    }
+
+    #[test]
+    fn an_items_parent_is_an_item() {
+        let declarations = Api::of(API).expect("Ljos.Ui").declarations();
+        let start = declarations
+            .find("\ninterface Item ")
+            .expect("Item is declared");
+        let item = &declarations[start..];
+        let item = &item[..item.find("\n}").expect("Item's declaration ends")];
+        assert!(item.contains("\n    parent: Item;"), "{item}");
+    }
+
+    #[test]
+    fn what_a_type_attaches_is_read_through_its_name_and_off_an_object() {
+        let api = Api::of(API).expect("Ljos.Ui");
+        let attached = api
+            .named("ListView")
+            .and_then(|ty| ty.attached())
+            .and_then(|ty| api.name_of(ty))
+            .expect("ListView attaches")
+            .to_string();
+        let declarations = api.declarations();
+        let list = namespace(&declarations, "ListView");
+        assert_eq!(typed_as(list, "isCurrentItem"), ["boolean"], "{list}");
+        // Each still once beside the keys it declares.
+        assert_eq!(typed_as(list, "Horizontal").len(), 1, "{list}");
+        assert!(list.contains("\n    let delayRemove: boolean;"), "{list}");
+        let start = declarations
+            .find(&format!("\ninterface {ATTACHING} {{"))
+            .expect("what is attached off an object is declared");
+        assert!(
+            declarations[start..].contains(&format!("\n    readonly ListView: {attached};")),
+            "{}",
+            &declarations[start..]
+        );
     }
 
     /// `Owner`, which declares `Origin { TopLeft }`, beside a namespace of
