@@ -1017,6 +1017,9 @@ module Shared
     assert_eq!(scoped.and_then(|value| value.number), Some(0));
     assert_eq!(thing.enum_is_flags("Format"), Some(false));
     assert_eq!(thing.enum_keys("Format"), Some(vec!["Long", "Short"]));
+    // An enum both describe has every key: Qt's in Qt's order, then the
+    // ones the runtime adds, so a match over them can be whole.
+    assert_eq!(thing.enum_keys("Role"), Some(vec!["Button", "Banner"]));
     assert!(thing.adds_enum("Format"));
     assert!(!thing.adds_enum("Role"), "Qt's table has it");
     assert!(!thing.adds_enum("Neither"));
