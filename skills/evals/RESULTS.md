@@ -99,6 +99,33 @@ from the second.
 writing-qml-components costs more because it does what its prompt always
 said: write a scenario before the QML and run it, then audit.
 
+## key-navigation (writing-ljos-dialect)
+
+A fifth task, run after the others. It asks for a five-fruit list in Ljós's
+own API: Down and Up move the highlight, Home and End jump to the ends, and
+every other key goes to the parent. The idiomatic answer is a `match` on
+`event.key`. `skill` has only writing-ljos-dialect installed. These runs
+used a debug `ljos` built from the branch, because the release build was
+refused for disk space.
+
+| Grader | haiku | sonnet | opus |
+|---|---|---|---|
+| check (baseline / skill) | pass / **FAIL** | **FAIL** / pass | **FAIL** / **FAIL** |
+| lint | pass / pass | pass / pass | pass / pass |
+| ljos-api | pass / pass | pass / pass | pass / pass |
+| match | **FAIL** / pass | **FAIL** / pass | **FAIL** / pass |
+
+Spend, baseline / skill: haiku 0.02 / 0.01, sonnet 0.62 / 0.40, opus
+1.13 / 0.37 USD. Turns: 42 / 28, 57 / 51, 67 / 24.
+
+Without the skill, every model wrote an `if` / `else if` chain. With it,
+every model wrote `match (event.key) { … default: event.accepted = false; }`,
+and each skill run was cheaper and took fewer turns. All four `check`
+failures come from one `ljos check --tsc` bug, not from the key handling:
+`parent` in an item nested in a Repeater delegate is typed `QtObject`, and
+`ListView.isCurrentItem` is not known (#894). Plain `ljos check` passes all
+six.
+
 ## Left to do
 
 - A run on Qt should say which Qt it ran. Until it does, an agent that may
