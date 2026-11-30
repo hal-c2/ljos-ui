@@ -181,6 +181,86 @@ Feature: Ljós's API as TypeScript declarations, and its scripts checked by Type
       When the files are checked with TypeScript
       Then TypeScript reports nothing
 
+    # Ljós's own table gives an Item's `parent` as the object that owns it; what a script
+    # reads there is the visual parent, an Item, as the checker reads it and Qt documents it.
+    Scenario: An item's parent is an Item, inside a delegate too
+      Given the file "Bars.qml":
+        """qml
+        import Ljos.Ui
+        import Ljos.Layout
+        Column {
+          width: 100
+          Rectangle { width: parent.width; height: 4 }
+          Repeater {
+            model: 3
+            Rectangle {
+              width: 100
+              height: 36
+              Rectangle { width: 4; height: parent.height }
+            }
+          }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        1 files, 0 errors, 0 warnings
+        """
+      When the files are checked with TypeScript
+      Then TypeScript reports nothing
+
+    # What a view attaches to its delegate is read through the view's name, and through
+    # the name of the object it is attached to.
+    Scenario: What a type attaches is read through its name, for TypeScript too
+      Given the file "Rows.qml":
+        """qml
+        import Ljos.Ui
+        ListView {
+          model: 3
+          delegate: Rectangle {
+            id: row
+            width: 100
+            height: 20
+            fill: ListView.isCurrentItem ? "steelblue" : "white"
+            opacity: row.ListView.isCurrentItem ? 1 : 0.5
+          }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        1 files, 0 errors, 0 warnings
+        """
+      When the files are checked with TypeScript
+      Then TypeScript reports nothing
+
+    Scenario: What a type attaches has the type its attached type declares
+      Given the file "Rows.qml":
+        """qml
+        import Ljos.Ui
+        ListView {
+          model: 3
+          delegate: Rectangle {
+            id: row
+            width: 100
+            height: 20
+            property string current: ListView.isCurrentItem
+            property string again: row.ListView.isCurrentItem
+          }
+        }
+        """
+      When the files are checked with TypeScript
+      Then the check reports the lines:
+        """
+        Rows.qml:8:38: error: `current` is a string; this gives it a boolean [ts-assign-type]
+        Rows.qml:9:36: error: `again` is a string; this gives it a boolean [ts-assign-type]
+        """
+      And TypeScript reports the lines:
+        """
+        Rows.qml:8:38: error: Type 'boolean' is not assignable to type 'string'. [TS2322]
+        Rows.qml:9:36: error: Type 'boolean' is not assignable to type 'string'. [TS2322]
+        """
+
   Rule: A file in Qt's QML is not given to TypeScript
 
     Scenario: The same script in Qt's QML has nothing for TypeScript to report

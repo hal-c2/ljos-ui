@@ -807,6 +807,8 @@ impl<'a> Writer<'_, 'a, '_> {
         } else {
             format!("Omit<{extends}, {}>", shadowed.join(" | "))
         };
+        // `row.ListView`: what a type attaches to the object, read off it.
+        let extends = format!("{extends}, {}", super::dts::ATTACHING);
         self.out.line(
             &format!("interface __O{index} extends {extends} {{"),
             origin,
