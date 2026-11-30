@@ -648,8 +648,11 @@ fn desugared(files: &[(String, String)]) -> bool {
 /// Whether `ljos check --tsc` has a TypeScript to ask.
 fn has_typescript() -> bool {
     std::env::var_os("LJOS_TSC").is_some_and(|v| !v.is_empty())
-        || std::env::var_os("PATH")
-            .is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join("deno").is_file()))
+        || std::env::var_os("PATH").is_some_and(|path| {
+            // As the checker finds it: `deno.exe` on Windows.
+            let deno = format!("deno{}", std::env::consts::EXE_SUFFIX);
+            std::env::split_paths(&path).any(|dir| dir.join(&deno).is_file())
+        })
 }
 
 /// What is wrong with one example, if anything.
