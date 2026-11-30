@@ -666,9 +666,11 @@ impl Type {
 
     /// The keys of the enum `name` of the type, its extension or what it
     /// inherits, in the order declared: those of the enum a flags name
-    /// (`Alignment`) is made of, too.
+    /// (`Alignment`) is made of, too. Where Qt's table has the enum and
+    /// Ljós adds keys to it (`Accessible.Banner` to `Role`), Qt's come
+    /// first and the added ones after, so a match over them is whole.
     pub fn enum_keys(&'static self, name: &str) -> Option<Vec<&'static str>> {
-        self.find_enum(&|ty| {
+        let keys_of = |ty: &'static Type| {
             ty.enums
                 .iter()
                 .find(|enumeration| enumeration.name == name)
@@ -677,8 +679,19 @@ impl Type {
                         .iter()
                         .find(|enumeration| enumeration.alias == Some(name))
                 })
-                .map(|enumeration| enumeration.keys.iter().map(|(key, _)| *key).collect())
-        })
+                .map(|enumeration| enumeration.keys.iter().map(|(key, _)| *key))
+        };
+        let added = self.additions().into_iter().find_map(keys_of);
+        let Some(qt) = self.find(true, &keys_of) else {
+            return added.map(Iterator::collect);
+        };
+        let mut keys: Vec<&'static str> = qt.collect();
+        for key in added.into_iter().flatten() {
+            if !keys.contains(&key) {
+                keys.push(key);
+            }
+        }
+        Some(keys)
     }
 
     /// [`find`](Self::find) for an enum: where Qt's table describes the
