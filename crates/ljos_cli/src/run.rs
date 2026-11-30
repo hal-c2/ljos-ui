@@ -182,7 +182,8 @@ pub struct Run {
         value_name = "DIR",
         num_args = 0..=1,
         require_equals = true,
-        default_missing_value = ""
+        default_missing_value = ANY_DIR,
+        value_parser = grant_dir
     )]
     allow_read: Vec<PathBuf>,
     /// Let the application's scripts write and remove the files under DIR
@@ -193,7 +194,8 @@ pub struct Run {
         value_name = "DIR",
         num_args = 0..=1,
         require_equals = true,
-        default_missing_value = ""
+        default_missing_value = ANY_DIR,
+        value_parser = grant_dir
     )]
     allow_write: Vec<PathBuf>,
     /// What the application is given after `--`, in `Application.arguments`
@@ -501,6 +503,21 @@ pub fn describe(report: &Report) -> String {
 /// application on the facade writes it by default.
 fn log_to_stderr(engine: &Engine) {
     engine.set_log_handler(ljos_engine::log_to_stderr);
+}
+
+/// What a bare `--allow-read` or `--allow-write` stands for: a NUL, which
+/// no argument on a command line can hold, so only the bare flag is it.
+const ANY_DIR: &str = "\0";
+
+/// A directory `--allow-read=` or `--allow-write=` names. An empty one is
+/// refused: an empty `$DIR` in a script that starts the run would
+/// otherwise let it reach every file, as the bare flag does.
+fn grant_dir(value: &str) -> Result<PathBuf, String> {
+    match value {
+        ANY_DIR => Ok(PathBuf::new()),
+        "" => Err("a directory is needed after `=`; without `=` the flag lets any file".to_owned()),
+        dir => Ok(PathBuf::from(dir)),
+    }
 }
 
 /// Lets the scripts of the application on `engine` read and write where
@@ -921,6 +938,26 @@ mod tests {
         let named = types_file(Some(Path::new("absent.json")), dir.path()).unwrap();
         assert_eq!(named.1, "absent.json");
         assert!(read_types(Some(named)).is_err());
+    }
+
+    #[test]
+    fn a_bare_allow_flag_lets_anywhere_and_an_empty_directory_is_refused() {
+        use ljos_platform::{FileAccess, FileScope};
+        let run = line(&["Main.qml", "--allow-read", "--allow-write=out"]).unwrap();
+        let grants = run.file_grants();
+        assert_eq!(grants[0], (FileAccess::Read, FileScope::Anywhere));
+        assert!(
+            matches!(&grants[1], (FileAccess::Write, FileScope::Under(dir)) if dir.ends_with("out"))
+        );
+        // An empty `$DIR` in a wrapper must not widen the grant to every file.
+        for flag in ["--allow-read=", "--allow-write="] {
+            let refused = line(&["Main.qml", flag]);
+            assert!(
+                refused.is_err(),
+                "{flag} was taken: {:?}",
+                refused.map(|r| r.file_grants())
+            );
+        }
     }
 
     #[test]

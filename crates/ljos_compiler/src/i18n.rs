@@ -123,10 +123,15 @@ pub(crate) fn without_directives(source: &str) -> (String, Vec<String>) {
                     scripts.push(path.to_owned());
                 }
             }
-            text.extend(
-                line.chars()
-                    .map(|c| if c == '\n' || c == '\r' { c } else { ' ' }),
-            );
+            // A byte for a byte: a name that is not ASCII would otherwise
+            // move everything after it.
+            text.extend(line.bytes().map(|b| {
+                if b == b'\n' || b == b'\r' {
+                    b as char
+                } else {
+                    ' '
+                }
+            }));
         } else {
             text.push_str(line);
         }

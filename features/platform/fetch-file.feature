@@ -87,6 +87,34 @@ Feature: fetch of a file: URL reads and writes the application's files
       When 1 second passes
       Then the property "got" of "root" is "200 text/plain true []"
 
+    Scenario Outline: A file whose name says no type is application/octet-stream
+      Given the application may read files under "docs"
+      And the text file "docs/<name>":
+        """
+        bytes
+        """
+      And the QML:
+        """qml
+        import Ljos.Ui; import Ljos.Core
+        Item {
+          id: root; objectName: "root"
+          property string got: ""
+          Component.onCompleted: fetch("file:///docs/<name>")
+            .then(async (reply: Response) => {
+              const head = await fetch("file:///docs/<name>", { method: "HEAD" })
+              root.got = `${reply.headers.get("content-type")} ${head.headers.get("content-type")}`
+            })
+        }
+        """
+      When 1 second passes
+      Then the property "got" of "root" is "application/octet-stream application/octet-stream"
+
+      Examples:
+        | name          |
+        | data.bin      |
+        | README        |
+        | backup.tar.gz |
+
     Scenario: The application reads its own files without being let
       Given the data file "words.txt" holds "hi there"
       And the QML:
@@ -209,7 +237,7 @@ Feature: fetch of a file: URL reads and writes the application's files
       Then the property "got" of "root" is "fetch failed: file:///docs/drafts/out.txt cannot be written: its directory is not there"
       And the text file "docs/drafts/out.txt" does not exist
 
-    Scenario: DELETE removes the file, and a file that is not there is Not Found
+    Scenario: DELETE removes the file
       Given the application may write files under "docs"
       And the text file "docs/old.txt":
         """
@@ -221,19 +249,28 @@ Feature: fetch of a file: URL reads and writes the application's files
         Item {
           id: root; objectName: "root"
           property string got: ""
-          Component.onCompleted: {
-            const remove = async (): Promise<void> => {
-              const first = await fetch("file:///docs/old.txt", { method: "DELETE" })
-              const again = await fetch("file:///docs/old.txt", { method: "DELETE" })
-              root.got = `${first.status} ${again.status}`
-            }
-            remove()
-          }
+          Component.onCompleted: fetch("file:///docs/old.txt", { method: "DELETE" })
+            .then((reply: Response) => { root.got = `${reply.status}` })
         }
         """
       When 1 second passes
-      Then the property "got" of "root" is "204 404"
+      Then the property "got" of "root" is "204"
       And the text file "docs/old.txt" does not exist
+
+    Scenario: DELETE of a file that is not there is Not Found
+      Given the application may write files under "docs"
+      And the QML:
+        """qml
+        import Ljos.Ui; import Ljos.Core
+        Item {
+          id: root; objectName: "root"
+          property string got: ""
+          Component.onCompleted: fetch("file:///docs/old.txt", { method: "DELETE" })
+            .then((reply: Response) => { root.got = `${reply.status} ${reply.ok}` })
+        }
+        """
+      When 1 second passes
+      Then the property "got" of "root" is "404 false"
 
     Scenario: A method that is not one of a file's rejects
       Given the application may write files under "docs"
@@ -329,6 +366,56 @@ Feature: fetch of a file: URL reads and writes the application's files
         """
         Main.qml:2:8: warning: `mail.js` is JavaScript, which ljos check does not hold to Ljós's API: write it as `mail.ts`, which it holds as it holds this file [js-script]
         read.js:1:30: error: `XMLHttpRequest` is not in Ljós's API: use `fetch` [ts-forbidden]
+        2 files, 1 errors, 1 warnings
+        ljos: 1 errors
+        """
+
+    Scenario: A JavaScript module reached through another's ECMAScript import is held too
+      Given the file "helper.mjs" without its indentation:
+        """js
+        export function make() { return new XMLHttpRequest() }
+        """
+      And the file "entry.mjs" without its indentation:
+        """js
+        import { make } from "./helper.mjs"
+        export function run() { return make() }
+        """
+      And the file "Main.qml" without its indentation:
+        """qml
+        import Ljos.Ui
+        import "entry.mjs" as Entry
+        Item {}
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Main.qml:2:8: warning: `entry.mjs` is JavaScript, which ljos check does not hold to Ljós's API: write it as `entry.ts`, which it holds as it holds this file [js-script]
+        helper.mjs:1:37: error: `XMLHttpRequest` is not in Ljós's API: use `fetch` [ts-forbidden]
+        2 files, 1 errors, 1 warnings
+        ljos: 1 errors
+        """
+
+    Scenario: A script's XMLHttpRequest is placed where it is after an .import of a name that is not ASCII
+      Given the file "lés.js" without its indentation:
+        """js
+        function name() { return "lés" }
+        """
+      And the file "mail.js" without its indentation:
+        """js
+        .import "lés.js" as Les
+        function open() { return new XMLHttpRequest() }
+        """
+      And the file "Main.qml" without its indentation:
+        """qml
+        import Ljos.Ui
+        import "mail.js" as Mail
+        Item {}
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Main.qml:2:8: warning: `mail.js` is JavaScript, which ljos check does not hold to Ljós's API: write it as `mail.ts`, which it holds as it holds this file [js-script]
+        mail.js:2:30: error: `XMLHttpRequest` is not in Ljós's API: use `fetch` [ts-forbidden]
         2 files, 1 errors, 1 warnings
         ljos: 1 errors
         """

@@ -2756,8 +2756,10 @@ await fetch("file:///home/me/mail/drafts/1.eml", { method: "DELETE" })
 
 `content-type` is from the file's extension (`application/json`,
 `text/plain`, `message/rfc822` and the rest of a short table), or
-`application/octet-stream`. Another method rejects before anything is
-looked at. A directory, a `PUT` into a directory that is not there, and
+`application/octet-stream` for any other name, one with no extension
+too. Another method rejects before anything is
+looked at. A directory, what is not a regular file (a device, a pipe),
+a `PUT` into a directory that is not there, and
 what the system refuses reject with a `TypeError` whose message says
 which, as a request that cannot be made does. The program's own files
 (those built into it, and the directories it mounts) are read by `GET`
@@ -2766,14 +2768,17 @@ and `HEAD` as any file, and never written.
 A file is read or written only where the application is let. The
 application's code says where, as Deno's command line does:
 `ljos run --allow-read=DIR` and `--allow-write=DIR`, given as many times
-as needed (a bare `--allow-read` lets it read anywhere), or
+as needed (a bare `--allow-read` lets it read anywhere; an empty
+`--allow-read=` is refused, so an empty `$DIR` lets nothing), or
 `App::allow_read(dir)` and `App::allow_write(dir)` for a program that
 builds its own, both through `Platform::allow_files`. Nothing is let
 otherwise: a read elsewhere rejects with ``fetch failed: the application
 may not read file:///…: `ljos run --allow-read=DIR` lets it read the
 files under DIR``, and a write the same with `write`. A path is held to a
 directory after `..`, `%2e%2e` and links are resolved, so neither leaves
-it. Letting a script write does not let it read.
+it. Letting a script write does not let it read. A `PUT` or `DELETE`
+aborted before it changes the file leaves it as it was; one aborted after
+its file was moved into place is done, and only its answer is dropped.
 `QML_XHR_ALLOW_FILE_READ` stays `XMLHttpRequest`'s, as Qt has it, and
 lets `fetch` read nothing.
 
@@ -3518,7 +3523,7 @@ print. Those the checker builds are marked ✓.
 | ✓ `ts-variance` | Method parameters are contravariant, and mutable arrays are invariant. |
 | ✓ `ts-forbidden` | No `class`, `this` outside QML's scope object, prototypes, `delete`, `for…in`, `with`, `eval`, or `arguments`. |
 | ✓ `ts-boundary` | A compat `.js` module is called only through a `.d.ts` declaration (Q7, §14). |
-| ✓ `js-script` | A warning where a file imports a classic `.js` or `.mjs` script, which the checker does not hold to the subset; the fix is to write it as `.ts`. Each script the file reaches, directly or through another's `.import`, is still looked at for `XMLHttpRequest`, an error (`ts-forbidden`) at its own line, as in the file (§4.19). |
+| ✓ `js-script` | A warning where a file imports a classic `.js` or `.mjs` script, which the checker does not hold to the subset; the fix is to write it as `.ts`. Each script the file reaches, directly or through another's `.import` or ECMAScript `import`, is still looked at for `XMLHttpRequest`, an error (`ts-forbidden`) at its own line, as in the file (§4.19). |
 
 The names a TypeScript module exports are held to two more: `unknown-member`
 for a value it does not export (`Logic.total`), and `unknown-type` for a

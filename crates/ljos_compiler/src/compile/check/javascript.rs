@@ -8,11 +8,12 @@
 //! as a warning, since a script may be what a project has not rewritten
 //! yet. What the subset leaves out because Ljós has its own way to do it
 //! is still looked for in each script the file reaches, directly or
-//! through another's `.import`: `XMLHttpRequest`, whose way is `fetch`.
+//! through another's `.import` or ECMAScript `import`: `XMLHttpRequest`,
+//! whose way is `fetch`.
 //! DECISION: that is an error, as it is in the file itself, so a request
 //! moved into a script is not let by.
 
-use oxc_ast::ast::IdentifierReference;
+use oxc_ast::ast::{IdentifierReference, Statement};
 use oxc_ast_visit::Visit;
 use oxc_semantic::{Scoping, SemanticBuilder};
 use oxc_span::SourceType;
@@ -64,13 +65,16 @@ pub(in crate::compile) fn javascript<'a, O: TypeOracle>(
             continue;
         };
         let directory = project::directory(&key);
-        for path in crate::script::script_imports(source) {
+        let (found, imported) = left_out(&key, source);
+        let imports = crate::script::script_imports(source)
+            .chain(imported.iter().map(String::as_str))
+            .filter(|path| project::is_script(path) && !erase::is_module(path));
+        for path in imports {
             let reached = project::join(directory, path);
-            if !erase::is_module(path) && !scripts.contains(&reached) {
+            if !scripts.contains(&reached) {
                 scripts.push(reached);
             }
         }
-        let found = left_out(&key, source);
         // A script with nothing to say is not one more file of the report.
         if found.is_empty() || compiler.modules.iter().any(|m| m.key == key) {
             continue;
@@ -113,8 +117,9 @@ fn quoted(source: &str, span: Span) -> Span {
 }
 
 /// Where the script at `key` names `XMLHttpRequest` as nothing it
-/// declares. A script that does not parse is `script-syntax`'s.
-fn left_out(key: &str, source: &str) -> Vec<Span> {
+/// declares, and the paths its ECMAScript `import`s and `export … from`s
+/// name. A script that does not parse is `script-syntax`'s.
+fn left_out(key: &str, source: &str) -> (Vec<Span>, Vec<String>) {
     let (text, _) = crate::i18n::without_directives(source);
     let kind = if key.ends_with(".mjs") {
         SourceType::mjs()
@@ -124,15 +129,30 @@ fn left_out(key: &str, source: &str) -> Vec<Span> {
     let allocator = Allocator::default();
     let parsed = oxc_parser::Parser::new(&allocator, &text, kind).parse();
     if !parsed.diagnostics.is_empty() {
-        return Vec::new();
+        return (Vec::new(), Vec::new());
     }
+    let imported = parsed
+        .program
+        .body
+        .iter()
+        .filter_map(|statement| match statement {
+            Statement::ImportDeclaration(import) => Some(&import.source),
+            Statement::ExportFromDeclaration(export) => Some(&export.source),
+            Statement::ExportAllDeclaration(export) => Some(&export.source),
+            _ => None,
+        })
+        .map(|source| source.value.as_str())
+        // A URL is fetched, not one of the project's files.
+        .filter(|path| !path.contains(':'))
+        .map(str::to_owned)
+        .collect();
     let semantic = SemanticBuilder::new().build(&parsed.program).semantic;
     let mut finder = Finder {
         scoping: semantic.scoping(),
         found: Vec::new(),
     };
     finder.visit_program(&parsed.program);
-    finder.found
+    (finder.found, imported)
 }
 
 struct Finder<'s> {

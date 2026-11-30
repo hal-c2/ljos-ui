@@ -16,13 +16,21 @@
 //! response, `ok` or not. A file the application may not reach rejects, as
 //! a server that cannot be reached does, and says what lets it.
 //!
+//! DECISION: the grant is checked on the path as it resolves when the
+//! request is served, and the file is then read or written by that path.
+//! It holds a script to its directories; it does not hold against another
+//! process that swaps a directory under the grant for a link between the
+//! check and the write, which would need every step opened relative to
+//! the granted directory (`openat` with no links followed). A process that
+//! can change the granted tree can already change the files in it.
+//!
 //! [`Platform::allow_files`]: crate::Platform::allow_files
 
 use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::fetch::{FetchError, Method, Request, Response};
+use crate::fetch::{Cancel, FetchError, Method, Request, Response};
 use crate::paths::PathEnv;
 use crate::platform::{Laid, LaidFile, Platform};
 
@@ -165,12 +173,15 @@ pub(crate) fn target(platform: &Platform, url: &str) -> Option<Target> {
 }
 
 /// Answers `request` for the file `target` names, with what `grants`
-/// let, on a thread of its own.
+/// let, on a thread of its own. A write or removal stopped by `cancel`
+/// before it changes the disk does not change it; one stopped after its
+/// file was moved into place is done, and only its answer is dropped.
 pub(crate) fn serve(
     request: &Request,
     target: Target,
     grants: &FileGrants,
     env: &PathEnv,
+    cancel: &Cancel,
 ) -> Result<Response, FetchError> {
     let url = request.url.as_str();
     let access = match request.method {
@@ -216,8 +227,11 @@ pub(crate) fn serve(
             "the application may not {verb} {url}: `ljos run {flag}=DIR` lets it {verb} the files under DIR"
         )));
     };
+    if access == FileAccess::Write && cancel.is_cancelled() {
+        return Err(Cancel::error(request));
+    }
     match request.method {
-        Method::Put => write(url, &real, &request.body),
+        Method::Put => write(request, &real, cancel),
         Method::Delete => remove(url, &real),
         _ => read(url, &real, head),
     }
@@ -235,6 +249,11 @@ fn read(url: &str, path: &Path, head: bool) -> Result<Response, FetchError> {
             "{url} is a directory, not a file"
         )));
     }
+    // A device is read without end and a pipe waits for a writer, on a
+    // thread nothing can stop: neither is a file to answer with.
+    if !meta.is_file() {
+        return Err(FetchError::Failed(format!("{url} is not a regular file")));
+    }
     if head {
         return Ok(file_response(url, meta.len(), Vec::new(), true));
     }
@@ -245,7 +264,8 @@ fn read(url: &str, path: &Path, head: bool) -> Result<Response, FetchError> {
 /// Writes `body` as the whole of the file at `path`: into a file beside
 /// it, then over it, so a reader sees the old file or the new one and
 /// never half of one.
-fn write(url: &str, path: &Path, body: &[u8]) -> Result<Response, FetchError> {
+fn write(request: &Request, path: &Path, cancel: &Cancel) -> Result<Response, FetchError> {
+    let (url, body) = (request.url.as_str(), request.body.as_slice());
     let failed = |err: io::Error| FetchError::Failed(format!("{url} cannot be written: {err}"));
     let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
         return Err(FetchError::Failed(format!("{url} names no file")));
@@ -279,11 +299,18 @@ fn write(url: &str, path: &Path, body: &[u8]) -> Result<Response, FetchError> {
         if let Some(old) = &old {
             std::fs::set_permissions(&beside, old.permissions())?;
         }
+        // The last moment the write can still be not done.
+        if cancel.is_cancelled() {
+            return Err(io::Error::new(io::ErrorKind::Interrupted, "cancelled"));
+        }
         std::fs::rename(&beside, path)
     })();
     if let Err(err) = written {
         // The half-made file is the write's own; it is all there is to undo.
         let _ = std::fs::remove_file(&beside);
+        if cancel.is_cancelled() {
+            return Err(Cancel::error(request));
+        }
         return Err(failed(err));
     }
     // RFC 9110 §9.3.4: a new resource is Created, a replaced one has
@@ -318,13 +345,15 @@ fn status(status: u16) -> Response {
     }
 }
 
-/// A file read: its length, and its type as its name says it. `HEAD` has
-/// the headers alone.
+/// A file read: its length, and its type as its name says it, or
+/// `application/octet-stream`, bytes of no type named (RFC 9110 §8.3).
+/// `HEAD` has the headers alone.
 fn file_response(url: &str, len: u64, body: Vec<u8>, head: bool) -> Response {
-    let mut headers = vec![("content-length".to_owned(), len.to_string())];
-    if let Some(kind) = content_type(url) {
-        headers.push(("content-type".to_owned(), kind.to_owned()));
-    }
+    let kind = content_type(url).unwrap_or("application/octet-stream");
+    let headers = vec![
+        ("content-length".to_owned(), len.to_string()),
+        ("content-type".to_owned(), kind.to_owned()),
+    ];
     Response {
         status: 200,
         headers,
@@ -334,7 +363,7 @@ fn file_response(url: &str, len: u64, body: Vec<u8>, head: bool) -> Response {
 }
 
 /// The media type a file's name says, for the kinds a script reads most;
-/// None for others, whose bytes a script reads as it reads any.
+/// None for others.
 fn content_type(url: &str) -> Option<&'static str> {
     let name = url.rsplit('/').next()?;
     let (_, extension) = name.rsplit_once('.')?;
@@ -388,11 +417,18 @@ mod tests {
             Target::Path(root.join("docs/a.txt")),
             &grants,
             &env,
+            &Cancel::new(),
         )
         .unwrap();
         assert_eq!(inside.body, b"a");
         for path in [root.join("b.txt"), root.join("docs/../b.txt")] {
-            let refused = serve(&get("file:///b.txt"), Target::Path(path), &grants, &env);
+            let refused = serve(
+                &get("file:///b.txt"),
+                Target::Path(path),
+                &grants,
+                &env,
+                &Cancel::new(),
+            );
             assert!(
                 matches!(&refused, Err(FetchError::Failed(m)) if m.contains("may not read")),
                 "{refused:?}"
@@ -400,7 +436,16 @@ mod tests {
         }
         // A scope to read is no scope to write.
         let put = Request::new(Method::Put, "file:///docs/c.txt").body("c");
-        assert!(serve(&put, Target::Path(root.join("docs/c.txt")), &grants, &env).is_err());
+        assert!(
+            serve(
+                &put,
+                Target::Path(root.join("docs/c.txt")),
+                &grants,
+                &env,
+                &Cancel::new()
+            )
+            .is_err()
+        );
         assert!(!root.join("docs/c.txt").exists());
     }
 
@@ -418,6 +463,7 @@ mod tests {
             Target::Path(root.join("docs/s.txt")),
             &grants,
             &PathEnv::default(),
+            &Cancel::new(),
         );
         assert!(refused.is_err(), "{refused:?}");
     }
@@ -431,13 +477,108 @@ mod tests {
         let file = root.join("out.txt");
         let put = |body: &str| {
             let request = Request::new(Method::Put, "file:///out.txt").body(body);
-            serve(&request, Target::Path(file.clone()), &grants, &env).unwrap()
+            serve(
+                &request,
+                Target::Path(file.clone()),
+                &grants,
+                &env,
+                &Cancel::new(),
+            )
+            .unwrap()
         };
         assert_eq!(put("a long first text").status, 201);
         assert_eq!(put("short").status, 204);
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "short");
         let names: Vec<_> = std::fs::read_dir(&root).unwrap().collect();
         assert_eq!(names.len(), 1);
+    }
+
+    #[test]
+    fn a_file_whose_name_says_no_type_is_octet_stream() {
+        let root = dir("octet");
+        let mut grants = FileGrants::default();
+        grants.allow(FileAccess::Read, FileScope::Under(root.clone()));
+        for name in ["data.bin", "README", "backup.tar.gz"] {
+            std::fs::write(root.join(name), "x").unwrap();
+            for method in [Method::Get, Method::Head] {
+                let url = format!("file:///{name}");
+                let reply = serve(
+                    &Request::new(method, url.as_str()),
+                    Target::Path(root.join(name)),
+                    &grants,
+                    &PathEnv::default(),
+                    &Cancel::new(),
+                )
+                .unwrap();
+                assert!(
+                    reply.headers.contains(&(
+                        "content-type".to_owned(),
+                        "application/octet-stream".to_owned()
+                    )),
+                    "{method} {name}: {:?}",
+                    reply.headers
+                );
+            }
+        }
+    }
+
+    /// A device or a pipe is read without end or waited on forever.
+    #[cfg(unix)]
+    #[test]
+    fn what_is_not_a_regular_file_is_not_read() {
+        let mut grants = FileGrants::default();
+        grants.allow(FileAccess::Read, FileScope::Anywhere);
+        for method in [Method::Get, Method::Head] {
+            let refused = serve(
+                &Request::new(method, "file:///dev/zero"),
+                Target::Path(PathBuf::from("/dev/zero")),
+                &grants,
+                &PathEnv::default(),
+                &Cancel::new(),
+            );
+            assert!(
+                matches!(&refused, Err(FetchError::Failed(m)) if m.contains("not a regular file")),
+                "{refused:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_cancelled_write_or_removal_leaves_the_disk_as_it_was() {
+        let root = dir("cancel");
+        let mut grants = FileGrants::default();
+        grants.allow(FileAccess::Write, FileScope::Anywhere);
+        let cancel = Cancel::new();
+        cancel.cancel();
+        let file = root.join("kept.txt");
+        std::fs::write(&file, "kept").unwrap();
+        let put = Request::new(Method::Put, "file:///kept.txt").body("lost");
+        let delete = Request::new(Method::Delete, "file:///kept.txt");
+        for request in [put, delete] {
+            let stopped = serve(
+                &request,
+                Target::Path(file.clone()),
+                &grants,
+                &PathEnv::default(),
+                &cancel,
+            );
+            assert!(stopped.is_err(), "{stopped:?}");
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), "kept");
+        }
+        let fresh = root.join("new.txt");
+        let put = Request::new(Method::Put, "file:///new.txt").body("x");
+        assert!(
+            serve(
+                &put,
+                Target::Path(fresh.clone()),
+                &grants,
+                &PathEnv::default(),
+                &cancel
+            )
+            .is_err()
+        );
+        assert!(!fresh.exists());
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
     }
 
     #[test]
@@ -448,6 +589,7 @@ mod tests {
             Target::Path(PathBuf::from("/x")),
             &FileGrants::default(),
             &PathEnv::default(),
+            &Cancel::new(),
         );
         assert!(matches!(refused, Err(FetchError::Failed(m)) if m.contains("has no POST")));
     }
@@ -461,6 +603,7 @@ mod tests {
             Target::Bytes(b"{}".to_vec()),
             &grants,
             &env,
+            &Cancel::new(),
         )
         .unwrap();
         assert_eq!(read.status, 200);
@@ -469,6 +612,15 @@ mod tests {
                 .contains(&("content-type".to_owned(), "application/json".to_owned()))
         );
         let put = Request::new(Method::Put, "file:///own.json").body("x");
-        assert!(serve(&put, Target::Bytes(Vec::new()), &grants, &env).is_err());
+        assert!(
+            serve(
+                &put,
+                Target::Bytes(Vec::new()),
+                &grants,
+                &env,
+                &Cancel::new()
+            )
+            .is_err()
+        );
     }
 }
