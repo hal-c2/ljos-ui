@@ -60,8 +60,9 @@ pub const QSTR_NON_LITERAL: Lint = Lint {
 pub const UNTRANSLATED_STRING: Lint = Lint {
     code: "i18n-untranslated-string",
     severity: Severity::Hint,
-    rule: "A text the user sees is written out without `qsTr`, so it cannot be translated.",
-    fix: "Wrap it in `qsTr(\"…\")`.",
+    rule: "A text the user sees is written out without `t` (`qsTr` in Qt QML), so it cannot be \
+           translated.",
+    fix: "Write it as `` t`…` `` in a file in Ljós's API, or wrap it in `qsTr(\"…\")` in Qt QML.",
     in_check: false,
     design: None,
 };

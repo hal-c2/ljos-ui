@@ -48,7 +48,7 @@
 //! | `a11y-unnamed-interactive` | warning | A `MouseArea` or `TapHandler` that handles clicks or taps, with no `Accessible.name` or `Accessible.ignored` on it or its parent object. |
 //! | `a11y-unnamed-icon-button` | warning | A Controls button (`Button`, `ToolButton`, ...) given an icon and no `text`, `action`, `contentItem` or `Accessible.name`. |
 //! | `a11y-unnamed-image` | warning | An `Image` with neither `Accessible.name` nor `Accessible.ignored`, not inside a named parent or a button. |
-//! | `i18n-untranslated-string` | hint | A literal string bound to `text`, `title`, `placeholderText`, `ToolTip.text` or `Accessible.name`/`description` and not wrapped in `qsTr`. Literals without a letter are ignored. |
+//! | `i18n-untranslated-string` | hint | A literal string bound to `text`, `title`, `placeholderText`, `ToolTip.text` or `Accessible.name`/`description` and not written as `` t`…` `` (`qsTr` in Qt QML). Literals without a letter are ignored. |
 //! | `i18n-qstr-non-literal` | warning | `qsTr(...)` whose first argument is not a literal, which the translation tools cannot extract. |
 //! | `decl-mirror-handler` | hint | `onFooChanged: bar = foo`, where nothing else writes `bar`: the binding `bar: foo`. |
 //! | `decl-mode-by-handlers` | hint | Handlers that each set the same two or more item properties to values written out: states. |
