@@ -96,7 +96,7 @@ size.lts:4:12: error: `match` does not cover every case of `size`; for example, 
 
 An object pattern matches an object with those keys, each matching its own pattern, and `let` names what it matches. An array pattern matches an array of exactly that length; `...let rest` makes it "at least". `or` matches either side. A guard, `and if (condition)`, holds the arm to a condition on what it named.
 
-This is the shape of a piece of work that is loading, done or failed:
+This is the shape of a piece of work that is loading, done or failed, in a module:
 
 ```ts file=feed.lts group=feed
 export type Feed =
@@ -104,23 +104,14 @@ export type Feed =
     | { status: "done"; titles: readonly string[] }
     | { status: "failed"; reason: string }
 
-export function summary(feed: Feed): string {
-    return match (feed) {
-        when { status: "pending" }: "Loading…";
-        when { status: "done", titles: [] }: "Nothing new";
-        when { status: "done", titles: [let only] }: only;
-        when { status: "done", let titles } and if (titles.length > 99): "99+ new";
-        when { status: "done", let titles }: `${titles.length} new`;
-        when { status: "failed", reason: "offline" }: "Offline";
-        when { status: "failed" }: "Could not load";
-    }
-}
-
 export const latest: Feed = { status: "done", titles: ["Ljós 1.0"] }
 ```
 
+The text shown for it is a `match` in the binding, where each message is a `` t`…` `` or a `plural` that a catalogue can carry, and a title from the feed is shown as it is:
+
 ```qml group=feed
 import Ljos.Ui
+import Ljos.Core
 import "feed.lts" as Feed
 
 Window {
@@ -129,9 +120,19 @@ Window {
     height: 60
     visible: true
 
+    property Feed.Feed feed: Feed.latest
+
     Text {
         color: palette.windowText
-        text: Feed.summary(Feed.latest)
+        text: match (feed) {
+            when { status: "pending" }: t`Loading…`;
+            when { status: "done", titles: [] }: t`Nothing new`;
+            when { status: "done", titles: [let only] }: only;
+            when { status: "done", let titles } and if (titles.length > 99): t`99+ new`;
+            when { status: "done", let titles }: plural(titles.length, { other: "# new" });
+            when { status: "failed", reason: "offline" }: t`Offline`;
+            when { status: "failed" }: t`Could not load`;
+        }
     }
 }
 ```
@@ -248,6 +249,7 @@ export function next(status: Status): string {
 
 ```qml group=access
 import Ljos.Ui
+import Ljos.Core
 import "access.lts" as Access
 
 Rectangle {
@@ -260,7 +262,7 @@ Rectangle {
     Text {
         color: palette.windowText
         anchors.centerIn: parent
-        text: action === "" ? "Tap me" : `Next: ${action}`
+        text: action === "" ? t`Tap me` : t`Next: ${action}`
     }
 
     Tap {
@@ -276,16 +278,17 @@ Rectangle {
 ```ts file=reply.lts group=reply
 export type Reply = { status: number; body: string }
 
-export function text(reply: Reply): string {
+export function body(reply: Reply): string | undefined {
     if (reply is { status: 200, let body }) {
         return body
     }
-    return `failed with ${reply.status}`
+    return undefined
 }
 ```
 
 ```qml group=reply
 import Ljos.Ui
+import Ljos.Core
 import "reply.lts" as Reply
 
 Window {
@@ -294,9 +297,11 @@ Window {
     height: 60
     visible: true
 
+    property Reply.Reply reply: ({ status: 200, body: "ok" })
+
     Text {
         color: palette.windowText
-        text: Reply.text({ status: 200, body: "ok" })
+        text: Reply.body(reply) ?? t`Failed with ${reply.status}`
     }
 }
 ```
