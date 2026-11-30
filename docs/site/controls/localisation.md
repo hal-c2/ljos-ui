@@ -62,10 +62,10 @@ QML written for Qt translates with `qsTr` and reads Linguist `.ts` catalogues. L
 | `qsTr("Open", "menu")` | `t({ message: "Open", context: "menu" })` |
 | `qsTranslate("Ctx", "x")` | `t({ message: "x", context: "Ctx" })` |
 | `qsTrId("id")` | `t({ id: "id" })` |
-| `QT_TR_NOOP("x")` | `` msg`x` `` |
+| `QT_TR_NOOP("x")` | `` msg`x` ``, by hand: migrate keeps the file, since Qt's value is a string and `msg`'s a descriptor, and each place the value is shown becomes `t(descriptor)` |
 | `Qt.uiLanguage` | `App.language` |
 
-`ljos migrate --catalogue app_is.ts` writes the `.ts` catalogue's translations as `is.po` with the same rewrite, so a migrated file keeps them; see [Bringing existing QML](../language/porting-from-qt.md).
+`ljos migrate . --write --catalogue app_is.ts` rewrites the files and writes the `.ts` catalogue's translations as `is.po` with the same rewrite, so a migrated file keeps them; see [Bringing existing QML](../language/porting-from-qt.md).
 
 ## Switching `App.language` and mirroring layouts
 
@@ -75,26 +75,31 @@ Assigning a new language tag to `App.language` immediately works out again every
 
 The language tag may be written with an underscore or a hyphen, and a more specific tag finds a catalogue for a less specific one: `de_AT` and `de-CH` both use a `de` catalogue. Assigning the empty string means no language, so source text is shown. At startup `App.language` and `Locale.current` come from `LC_ALL`, then `LC_MESSAGES`, then `LANG`.
 
-`App.layoutDirection` follows `App.language`: switching to a right-to-left language makes it `Direction.RightToLeft`, and switching back restores left-to-right. Items do not mirror their positions unless you ask them to: bind `LayoutMirroring.enabled` to the direction on the container you want to mirror. `LayoutMirroring` is not in `Ljos.Ui` yet, so this example is still Qt's QML, where the direction is `Qt.application.layoutDirection`:
+`App.layoutDirection` follows `App.language`: switching to a right-to-left language makes it `Direction.RightToLeft`, and switching back restores left-to-right. Items do not mirror their positions unless you ask them to: bind `LayoutMirroring.enabled` to the direction on the container you want to mirror, and `LayoutMirroring.childrenInherit` passes it to the items inside:
 
 ```qml
-import QtQuick
-import QtQuick.Controls.Basic
+import Ljos.Ui
+import Ljos.Core
+import Ljos.Layout
+import Ljos.Controls
 
 Row {
     padding: 12
     spacing: 8
-    LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
+    LayoutMirroring.enabled: App.layoutDirection === Direction.RightToLeft
+    LayoutMirroring.childrenInherit: true
 
     Button {
-        text: qsTr("Back")
+        text: t`Back`
     }
 
     Button {
-        text: qsTr("Next")
+        text: t`Next`
     }
 }
 ```
+
+QML written for Qt reads the direction as `Qt.application.layoutDirection === Qt.RightToLeft`.
 
 ## Formatting numbers and locales
 
