@@ -65,8 +65,7 @@ Feature: Ljós's API as TypeScript declarations, and its scripts checked by Type
         """
 
     # What a handler is handed when its signal says no more than an object goes by the
-    # class TypeScript declares it as: `QtObject`, or beside Qt's table Qt's `QObject`.
-    @no-qt-table
+    # name TypeScript declares it as, `QtObject`, beside Ljós's table and Qt's alike.
     Scenario: A handler is given the types of its signal's arguments
       Given the file "Pad.qml":
         """qml
@@ -80,22 +79,6 @@ Feature: Ljós's API as TypeScript declarations, and its scripts checked by Type
       Then TypeScript reports the lines:
         """
         Pad.qml:4:33: error: Type 'QtObject' is not assignable to type 'string'. [TS2322]
-        """
-
-    @qt-table
-    Scenario: A handler is given the types of its signal's arguments, beside Qt's table
-      Given the file "Pad.qml":
-        """qml
-        import Ljos.Ui
-        PointerArea {
-          property string said: ""
-          onClicked: mouse => { said = mouse }
-        }
-        """
-      When the files are checked with TypeScript
-      Then TypeScript reports the lines:
-        """
-        Pad.qml:4:33: error: Type 'QObject' is not assignable to type 'string'. [TS2322]
         """
 
     # `Timer` is Ljos.Core's, which the file does not import; TypeScript suggests the
