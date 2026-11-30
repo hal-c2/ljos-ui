@@ -1824,7 +1824,8 @@ impl Engine {
                 members,
                 path,
             } => {
-                self.apply_value_members(inst, on, &members, &path);
+                let whole = super::super::whole_binding(&od.members, &path);
+                self.apply_value_members(inst, on, &members, &path, whole);
                 at
             }
             Placed::Member { at, members, leaf } => {
@@ -2081,7 +2082,8 @@ impl Engine {
                 if apply {
                     self.in_place_reset_to_new(&at);
                     if let Some(g) = new.grouped.iter().find(|g| g.path == p) {
-                        self.apply_value_members(inst, obj, &g.members, &g.path);
+                        let whole = super::super::whole_binding(&new.members, &g.path);
+                        self.apply_value_members(inst, obj, &g.members, &g.path, whole);
                     }
                     self.reload_forget_assigned(&at);
                 }

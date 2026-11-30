@@ -311,6 +311,13 @@ fn first_binding(inst: &Instance, m: &Members) -> u32 {
         .unwrap_or(u32::MAX)
 }
 
+/// The binding `members` gives the whole of the value-type property `path`
+/// names, as `font: other.font` beside `font.underline: true`.
+fn whole_binding<'m>(members: &'m Members, path: &[String]) -> Option<&'m PropertyBinding> {
+    let [name] = path else { return None };
+    members.bindings.iter().find(|pb| &pb.name == name)
+}
+
 /// [`setup_order`] for one set of members.
 fn members_order(inst: &Rc<Instance>, m: &Members, out: &mut Vec<(usize, u32)>) {
     let def = inst.file.ir.component(inst.comp);
@@ -1263,7 +1270,8 @@ impl Engine {
             // A group of the object's own (`anchors`) is no value: what
             // finds out whether it is need not be asked each time.
             let own = gp.is_some_and(|gp| self.own_group(id, &g.path, &gp.head));
-            if own || !self.apply_value_members(inst, id, &g.members, &g.path) {
+            let whole = whole_binding(&od.members, &g.path);
+            if own || !self.apply_value_members(inst, id, &g.members, &g.path, whole) {
                 let gp = gp.map(|g| &g.members);
                 self.apply_members(inst, id, &g.members, &g.path, id, gp, None);
             }
@@ -1538,7 +1546,7 @@ impl Engine {
                 let fields = self.value_fields_of(att, &at.members);
                 self.apply_members(inst, att, &at.members, &[], id, None, Some(&fields));
                 for (path, m) in &fields.by_path {
-                    self.apply_value_members(inst, att, m, path);
+                    self.apply_value_members(inst, att, m, path, None);
                 }
             }
             Err(e) => self.warn(format!(
@@ -1778,14 +1786,19 @@ impl Engine {
     /// `font.pixelSize: 24; font.bold: flag`: members of a value-type
     /// property (`font`, `point`, `size`, `rect`) rather than of a group.
     /// Literals are folded into the value; with any binding, one binding
-    /// on the whole property recomputes every bound member. Returns false
-    /// when `path` does not lead to a value-type property.
+    /// on the whole property recomputes every bound member. `whole` is the
+    /// binding the same object gives the whole property (`font: other.font`),
+    /// which that one binding runs first: each run starts from the whole
+    /// value as it is then, every member of it, and the members written on
+    /// their own go on top. Returns false when `path` does not lead to a
+    /// value-type property.
     fn apply_value_members(
         &self,
         inst: &Rc<Instance>,
         obj: ObjectId,
         m: &Members,
         path: &[String],
+        whole: Option<&PropertyBinding>,
     ) -> bool {
         let Some((Target { obj, prop }, ty)) = self.value_target(obj, path) else {
             return false;
@@ -1793,10 +1806,14 @@ impl Engine {
         let name = path.join(".");
         let name = name.as_str();
         let mut base = self.untrack(|| self.read(obj, prop));
+        let mut fixed = Vec::new();
         for a in &m.assignments {
             let v = self.literal_value(inst, &a.value);
             match base.with_member(&ty, &a.name, &v) {
-                Some(b) => base = b,
+                Some(b) => {
+                    base = b;
+                    fixed.push((a.name.clone(), v));
+                }
                 None => self.no_property(inst, a.span.line, a.span.column, path, &a.name),
             }
         }
@@ -1828,15 +1845,19 @@ impl Engine {
                 &crate::qtqml::handler_name(&h.signal),
             );
         }
-        if bound.is_empty() {
+        if bound.is_empty() && whole.is_none() {
             if let Err(e) = self.write_internal(obj, prop, base, WriteKind::Initial) {
                 let at = self.declared_at(obj).unwrap_or_default();
                 self.warn(format!("{at}{e}"));
             }
             return true;
         }
-        let Some(first) = first else { return true };
+        let Some(first) = whole.or(first) else {
+            return true;
+        };
         let expr_at = inst.file.ir.expr(first.expr).span;
+        let whole_code = whole.map(|pb| self.reload_code(inst, pb.expr));
+        let held = ty.clone();
         let r = self.bind_fallible(obj, prop, move |e| {
             let g = e.graph();
             // Qt binds each member alone: one that reads the value it is a
@@ -1845,7 +1866,17 @@ impl Engine {
             // value the others change: the read is given back only where a
             // member's own value changed what it read.
             let mut changes_it = false;
-            let mut v = base.clone();
+            let mut v = match &whole_code {
+                Some(code) => {
+                    let (i, expr) = code.get();
+                    let w = e.eval_expr(&i, expr, &held, &[])?;
+                    let w = held.coerce(&e.plain(&w)).ok()?;
+                    fixed
+                        .iter()
+                        .try_fold(w, |w, (member, mv)| w.with_member(&held, member, mv))?
+                }
+                None => base.clone(),
+            };
             for (member, code) in &bound {
                 let (i, expr) = code.get();
                 let mv = e.eval_expr(&i, expr, &TypeTag::Var, &[])?;
@@ -1867,8 +1898,10 @@ impl Engine {
         match r {
             Ok(()) => {
                 let (o, p) = self.redirect(obj, prop);
-                let member = Atom::new(&format!("{name}.{}", first.name));
-                self.set_binding_loc(o, p, inst, name_place(first, expr_at), Some(member));
+                let member = whole
+                    .is_none()
+                    .then(|| Atom::new(&format!("{name}.{}", first.name)));
+                self.set_binding_loc(o, p, inst, name_place(first, expr_at), member);
             }
             Err(e) => self.warn(format!(
                 "{}:{}:{}: {e}",
