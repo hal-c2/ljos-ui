@@ -13,6 +13,6 @@
     {"name": "check", "run": "$LJOS check --tsc ."},
     {"name": "lint", "run": "python3 -I $EVALS/mcp_lint.py $LJOS ."},
     {"name": "ljos-api", "run": "grep -q '^import Ljos.Ui' Main.qml && ! grep -q '^import QtQuick' Main.qml"},
-    {"name": "match", "run": "grep -Eq 'match \\(event\\.key\\)' Main.qml && grep -q 'Key.Down' Main.qml && ! grep -Eq 'else if|switch \\(' Main.qml"}
+    {"name": "match", "run": "grep -Eq 'match \\(event\\.key\\)' Main.qml && grep -q 'when Key.Down' Main.qml && grep -q 'when Key.Up' Main.qml && grep -q 'when Key.Home' Main.qml && grep -q 'when Key.End' Main.qml && grep -Eq 'default: *(\\{ *)?event\\.accepted = false' Main.qml && ! grep -Eq 'else if|switch \\(' Main.qml"}
   ]
 }
