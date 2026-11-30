@@ -1539,6 +1539,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             Kind::Method(receiver, Method::Array("map")) => self.map(receiver, call),
             Kind::Method(receiver, Method::Array("reduce")) => self.reduce(receiver, call),
             Kind::Method(receiver, Method::Array("filter")) => self.filter(receiver, call),
+            Kind::Method(_, Method::Static(Global::Array, "from")) => self.array_from(call),
             Kind::Method(receiver, Method::Promise(name)) => {
                 self.promise_call(receiver, name, call)
             }
@@ -1666,7 +1667,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             && !guard.asserts
             && self.takes(elem, guard.ty)
         {
-            return self.arena.array(guard.ty, true);
+            return self.arena.array(guard.ty, false);
         }
         ret
     }
@@ -1768,10 +1769,67 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             if at == 0 {
                 let given = self.sig_ret(ty);
                 let given = self.arena.widen(given);
-                result = self.arena.array(given, true);
+                result = self.arena.array(given, false);
             }
         }
         result
+    }
+
+    /// `Array.from(items, map?)`: a new array of the items, an array's
+    /// elements or a string's characters, or of what `map` gives for each.
+    /// DECISION: only an array or a string, the iterables a script of
+    /// Ljós's API makes; an array-like (`{ length: 3 }`) is not in it.
+    fn array_from(&mut self, call: &CallExpression<'a>) -> Ty {
+        let Some(items) = call.arguments.first() else {
+            self.report(
+                Code::TsAssignType,
+                "this call needs 1 arguments, and is given 0".to_string(),
+                call.span,
+            );
+            return Ty::ERROR;
+        };
+        if call.arguments.len() > 2 {
+            self.report(
+                Code::TsAssignType,
+                format!(
+                    "this call takes 2 arguments, and is given {}",
+                    call.arguments.len()
+                ),
+                call.span,
+            );
+        }
+        let given = self.argument(items, None);
+        let elem = match *self.arena.kind(given) {
+            Kind::Array { elem, .. } => Some(elem),
+            _ if given == Ty::ERROR => None,
+            _ if self.arena.is_string(given) => Some(Ty::STRING),
+            _ => {
+                let word = self.word(given);
+                self.report(
+                    Code::TsAssignType,
+                    format!("`Array.from` takes an array or a string; this gives it {word}"),
+                    items.span(),
+                );
+                None
+            }
+        };
+        let Some(elem) = elem else {
+            for argument in call.arguments.iter().skip(1) {
+                self.argument(argument, None);
+            }
+            return Ty::ERROR;
+        };
+        let mut made = elem;
+        for argument in call.arguments.iter().skip(1) {
+            let want = self.callback(
+                vec![("value", elem, false), ("index", Ty::NUMBER, true)],
+                Ty::ERROR,
+            );
+            let ty = self.argument(argument, Some(want));
+            let ret = self.sig_ret(ty);
+            made = self.arena.widen(ret);
+        }
+        self.arena.array(made, false)
     }
 
     /// `array.reduce(callback, initial)`: what the callback gives, which it
@@ -2304,6 +2362,29 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     self.loose_args(&new.arguments);
                     return self.arena.intern(Kind::Map { key, value });
                 }
+                // `new Array<T>(length)`, as TypeScript's lib types it: the
+                // element type is written, as nothing else says it.
+                if let Expression::Identifier(id) = &new.callee
+                    && id.name.as_str() == "Array"
+                    && self.local("Array").is_none()
+                    && let Some(arguments) = &new.type_arguments
+                    && let [elem] = arguments.params.as_slice()
+                {
+                    let elem = self.annot(elem);
+                    let made = self.arena.array(elem, false);
+                    let f = self.arena.function(Sig {
+                        params: Box::new([Param {
+                            name: "length".into(),
+                            ty: Ty::NUMBER,
+                            optional: true,
+                            written: None,
+                        }]),
+                        rest: None,
+                        ret: made,
+                        guard: None,
+                    });
+                    return self.apply(f, &new.arguments, new.span);
+                }
                 // DECISION: `new Error(message)` is made too, for an
                 // assertion function to throw; it is an object, its members
                 // not read.
@@ -2346,7 +2427,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 let callee = self.text(new.callee.span());
                 self.untyped(
                     callee,
-                    "`new` makes only a `Map<K, V>()`, an `Error(message)`, a `Request`, `Headers`, an `AbortController`, a `Uint8Array`, a `DisposableStack` or an `AsyncDisposableStack` in Ljós's API",
+                    "`new` makes only a `Map<K, V>()`, an `Array<T>(length)`, an `Error(message)`, a `Request`, `Headers`, an `AbortController`, a `Uint8Array`, a `DisposableStack` or an `AsyncDisposableStack` in Ljós's API",
                     new.span,
                 )
             }

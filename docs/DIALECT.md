@@ -3559,7 +3559,11 @@ How it holds the other rules:
   `readonly T[]` (a `list<T>` property reads as one) and the array
   methods that change an array (`push`, `splice`, …) on one are errors.
   A record or array is mutable where it is written without `readonly`, as
-  in TypeScript, so that `tsc` agrees with the checker. A record with a
+  in TypeScript, so that `tsc` agrees with the checker. An array made
+  from another (`map`, `filter`, `slice`, `concat`, `splice`,
+  `Array.from`) or by `new Array<T>(length)` is a new `T[]`, as
+  TypeScript's lib types it, even where it is made from a readonly one;
+  `forEach` reads a readonly array too. A record with a
   readonly member does not go where that member may be written, which
   TypeScript lets by. A QML property, a `list<T>` property given a new
   array, and a model stay writable (Q6).
