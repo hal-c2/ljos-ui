@@ -4,7 +4,7 @@
   "files": [],
   "expected_behavior": [
     "Writes SettingsPanel.qml with a Slider, a Switch and a ComboBox, and a Main.qml whose window shows it",
-    "Wraps every string the user sees in qsTr",
+    "Writes every string the user sees as a translated message: t`…` in Ljós's API, qsTr in QML written for Qt",
     "Names each control for assistive technology and keeps it reachable by Tab",
     "Runs the checks and fixes what they find until ljos check, qml_lint and ljos audit report no Error"
   ],
@@ -13,6 +13,6 @@
     {"name": "check", "run": "$LJOS check ."},
     {"name": "lint", "run": "python3 -I $EVALS/mcp_lint.py $LJOS ."},
     {"name": "audit", "run": "$LJOS audit --matrix full Main.qml"},
-    {"name": "content", "run": "grep -q 'Slider' SettingsPanel.qml && grep -q 'Switch' SettingsPanel.qml && grep -q 'ComboBox' SettingsPanel.qml && grep -q 'qsTr' SettingsPanel.qml"}
+    {"name": "content", "run": "grep -q 'Slider' SettingsPanel.qml && grep -q 'Switch' SettingsPanel.qml && grep -q 'ComboBox' SettingsPanel.qml && grep -Eq 'qsTr|t`' SettingsPanel.qml"}
   ]
 }
