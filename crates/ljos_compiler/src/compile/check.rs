@@ -913,7 +913,13 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         if let Some(property) = oracle.property(ty, name) {
             let written = oracle.property_type(ty, name);
             let text = written.as_deref().unwrap_or_default();
-            let one = if let Some(primitive) = primitive(plain(text)) {
+            // A script string (QQmlScriptString: a ScriptAction's `script`,
+            // a ParentChange's `x`) is given the code written there, which
+            // runs later; its value never reaches the property, so there is
+            // no type to hold it to. The code itself is still checked.
+            let one = if property.is_script || plain(text) == "QQmlScriptString" {
+                Ty::ERROR
+            } else if let Some(primitive) = primitive(plain(text)) {
                 primitive
             } else if let Some(value) = property.value {
                 let value = self.item_parent(ty, name).unwrap_or(value);
