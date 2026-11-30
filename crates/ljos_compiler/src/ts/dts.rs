@@ -657,20 +657,13 @@ impl Api {
             }
             out.push_str(" }\n");
         }
-        // `Text.AlignLeft`, as QML writes a key, as well as
-        // `Text.HAlignment.AlignLeft`.
-        // An enum named as its type (`Flow.Flow`) hides the namespace
-        // inside it, so its enums are named alone there: Qt's
-        // `StandardKey.NativeText` is a `SequenceFormat`, which
-        // `StandardKey.SequenceFormat` would look for in the enum.
-        let hidden = enums.iter().any(|enumeration| enumeration.name == name);
-        for (key, enumeration) in &own {
-            if hidden {
-                let _ = writeln!(out, "    const {key}: {};", enumeration.name);
-            } else {
-                let _ = writeln!(out, "    const {key}: {name}.{};", enumeration.name);
-            }
-        }
+        write_own_keys(
+            out,
+            name,
+            enums.iter().map(|enumeration| enumeration.name),
+            own.iter()
+                .map(|(key, enumeration)| (*key, enumeration.name)),
+        );
         // A namespace cannot extend another, so each inherited key is
         // declared again; taken from the namespace that declares it, so
         // that it is named once rather than typed again (every item has
@@ -1034,6 +1027,29 @@ fn held_keys<'a>(
     inherited
 }
 
+/// Declares each of `own`, a key and the name of its enum, in the
+/// namespace `name` whose enums are `enums`: `Text.AlignLeft`, as QML
+/// writes a key, as well as `Text.HAlignment.AlignLeft`.
+fn write_own_keys<'a>(
+    out: &mut String,
+    name: &str,
+    enums: impl IntoIterator<Item = &'a str>,
+    own: impl IntoIterator<Item = (&'a str, &'a str)>,
+) {
+    // An enum named as its type (`Flow.Flow`) hides the namespace inside
+    // it, so its enums are named alone there: Qt's
+    // `StandardKey.NativeText` is a `SequenceFormat`, which
+    // `StandardKey.SequenceFormat` would look for in the enum.
+    let hidden = enums.into_iter().any(|enumeration| enumeration == name);
+    for (key, enumeration) in own {
+        if hidden {
+            let _ = writeln!(out, "    const {key}: {enumeration};");
+        } else {
+            let _ = writeln!(out, "    const {key}: {name}.{enumeration};");
+        }
+    }
+}
+
 /// The keys `ty`'s namespace declares of its own enums, each with the
 /// first enum that has it. A key named as a property of the type is not
 /// one, nor is a word TypeScript reserves.
@@ -1258,6 +1274,33 @@ mod tests {
         let body = &declarations[start..];
         let body = &body[..body.find("\n}\n").expect("closed")];
         assert!(body.contains("\n    const LeftToRight: Flow;"), "{body}");
+    }
+
+    /// Beside Qt's table, `StandardKey` has an enum `StandardKey` and an
+    /// enum `SequenceFormat`; the first hides the namespace inside it, so
+    /// `StandardKey.SequenceFormat` would be looked for in the enum.
+    #[test]
+    fn a_namespace_hidden_by_its_enum_names_its_other_enums_alone() {
+        let mut out = String::new();
+        write_own_keys(
+            &mut out,
+            "StandardKey",
+            ["StandardKey", "SequenceFormat"],
+            [("Copy", "StandardKey"), ("NativeText", "SequenceFormat")],
+        );
+        assert_eq!(
+            out,
+            "    const Copy: StandardKey;\n    const NativeText: SequenceFormat;\n"
+        );
+        // One that no enum hides names each through it.
+        let mut out = String::new();
+        write_own_keys(
+            &mut out,
+            "Text",
+            ["HAlignment"],
+            [("AlignLeft", "HAlignment")],
+        );
+        assert_eq!(out, "    const AlignLeft: Text.HAlignment;\n");
     }
 
     /// The body of the namespace `name` declares.
