@@ -299,8 +299,8 @@ fn strings<'a>(cx: &Cx<'_, 'a>, object: &QmlObject<'a>, index: usize, out: &mut 
                 lints::UNTRANSLATED_STRING.severity,
                 lints::UNTRANSLATED_STRING.code,
                 format!(
-                    "the text \"{}\" is shown to the user but is not wrapped in `qsTr`, so it \
-                     cannot be translated",
+                    "the text \"{}\" is shown to the user but is not written as `` t`…` `` \
+                     (`qsTr` in Qt QML), so it cannot be translated",
                     text.chars().take(40).collect::<String>()
                 ),
             ));
