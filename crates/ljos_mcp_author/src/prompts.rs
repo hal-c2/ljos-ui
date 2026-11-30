@@ -383,8 +383,11 @@ pub(crate) fn body(name: &str, reader: Reader) -> Option<String> {
              (`qt-tr`). In QML written for Qt, wrap each text in `qsTr`, with what varies put in \
              by `.arg()`. Never join a text to a value with `+`.\n\
              3. `qml_format` and `qml_check` on the files you changed.\n\
-             4. `ljos i18n extract . -o i18n/<language>.po` in a terminal brings the catalogues \
-             up to date. If you cannot run it, say that it is left to do.\n\
+             4. In a terminal, `mkdir -p i18n`, then `ljos i18n extract . -o i18n/<language>.po` \
+             brings the catalogue of `t` messages up to date, and for `qsTr` in QML written for \
+             Qt, `ljos i18n extract . -o i18n/app_<language>.ts --language <language>` brings \
+             its Linguist catalogue up to date. A project with both runs both. If you cannot run \
+             them, say that it is left to do.\n\
              5. {VALIDATE}\n\n\
              {UNAVAILABLE}"
         ),
