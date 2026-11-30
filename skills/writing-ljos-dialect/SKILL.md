@@ -190,7 +190,7 @@ Write what the user asks for in Ljós's own dialect, or rewrite the QML they poi
 
 6. What is not in the dialect: classes, `this`, decorators, and TypeScript's `enum` and `namespace`. A set of names is a union of string literals; what belongs together is a module of functions over records; a table of keys to actions can be data, a `Map` from key codes to functions. Every form here is TC39's or TypeScript's as written; references/match.md and references/javascript.md have the rest.
 
-7. `ljos:qml_format`, `ljos:qml_check` and `ljos:qml_lint` on every file you wrote, and `ljos check --tsc <dir>` in a terminal, which asks TypeScript too, where a `tsc` or `deno` is installed. Take each `ts-` finding's fix: they are the rules above.
+7. `ljos:qml_format`, `ljos:qml_check` and `ljos:qml_lint` on every file you wrote, and `ljos check --tsc <dir>` in a terminal, which asks TypeScript too: `deno` on the `PATH`, or the `tsc` that `LJOS_TSC` names. With neither it prints `SKIPPED: no tsc` and TypeScript has checked nothing, so say that it is left to do. Take each `ts-` finding's fix: they are the rules above.
 8. Then check, and repeat until none of these reports an Error:
    - `ljos check <dir>` in a terminal: the compiler and the static lints, for every file in the directory.
    - `ljos:qml_lint` on every file you touched.
