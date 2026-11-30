@@ -25,4 +25,6 @@ Port the Qt Quick QML the user points to, files in the project or QML they paste
 
    Fix every Error. Fix every Warning, or keep it with `// ljos-allow(<code>): <reason>` where the finding is. The work is not done while any of the three reports an Error.
 
+6. The port runs as Qt QML. To move it to Ljós's own API, `ljos migrate --write <dir>` in a terminal renames what it can, line for line; then the skill writing-ljos-dialect says how to write the rest in Ljós's dialect.
+
 Say at the end what could not be ported, and why. A tool error with the code `unavailable`, or one that says a capability is not granted, means that check did not happen: say so in your answer, do not call the work checked.

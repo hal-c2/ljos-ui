@@ -1,6 +1,6 @@
 ---
 name: localising-qml
-description: "Makes every text a user reads in Ljós QML translatable with qsTr, and brings the translation catalogues up to date. Use when the user asks to translate, localise or internationalise QML, or to fix i18n lint findings."
+description: "Makes every text a user reads in Ljós QML translatable, with t`` in Ljós's API and qsTr in QML written for Qt, and brings the translation catalogues up to date. Use when the user asks to translate, localise or internationalise QML, or to fix i18n lint findings."
 ---
 
 # Localising QML
@@ -14,10 +14,10 @@ Make every text a user reads in the QML files or directories the user names tran
 
 ## Steps
 
-1. `ljos:qml_lint` on the files. `i18n-untranslated-string` is a text written out without `qsTr`; `i18n-qstr-non-literal` is a `qsTr` whose argument no tool can extract.
-2. Wrap each text in `qsTr`, with what varies put in by `.arg()`, not `+`.
+1. `ljos:qml_lint` on the files. `i18n-untranslated-string` is a text written out without a translation; `i18n-qstr-non-literal` is a `qsTr` whose argument no tool can extract.
+2. In a file of Ljós's API (`import Ljos.Ui`), write each text as `` t`…` `` with what varies in it by name (`` t`${a} of ${b}` ``), and counts and choices as `plural`, `select` and `selectOrdinal`: references/localisation.md. `qsTr` there is an Error (`qt-tr`). In QML written for Qt, wrap each text in `qsTr`, with what varies put in by `.arg()`. Never join a text to a value with `+`.
 3. `ljos:qml_format` and `ljos:qml_check` on the files you changed.
-4. `ljos i18n extract` in a terminal brings the `.ts` catalogues up to date. If you cannot run it, say that it is left to do.
+4. `ljos i18n extract . -o i18n/<language>.po` in a terminal brings the catalogues up to date. If you cannot run it, say that it is left to do.
 5. Then check, and repeat until none of these reports an Error:
    - `ljos check <dir>` in a terminal: the compiler and the static lints, for every file in the directory.
    - `ljos:qml_lint` on every file you touched.

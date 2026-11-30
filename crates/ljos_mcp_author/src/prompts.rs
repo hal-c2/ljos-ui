@@ -15,6 +15,10 @@ use serde_json::{Map, Value};
 /// what an agent is told and what `docs/design/` says cannot drift apart.
 const AGENT_BRIEF: &str = include_str!("../../../docs/design/agent-brief.md");
 
+/// The steps of `write-ljos-dialect`, kept as Markdown since they are mostly
+/// examples: each `{page}` is a document, said where its reader finds it.
+const DIALECT: &str = include_str!("prompts/dialect.md");
+
 /// Who reads a prompt's text.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Reader {
@@ -34,6 +38,15 @@ pub(crate) fn doc(reader: Reader, path: &str) -> String {
     match reader {
         Reader::Server => path.to_owned(),
         Reader::Skill => format!("references/{}", path.rsplit('/').next().unwrap_or(path)),
+    }
+}
+
+/// Where the dialect is taught: the prompt for an agent that asks this
+/// server, the skill for one that has the skills.
+fn dialect(reader: Reader) -> &'static str {
+    match reader {
+        Reader::Server => "the prompt `write-ljos-dialect`",
+        Reader::Skill => "the skill writing-ljos-dialect",
     }
 }
 
@@ -94,6 +107,15 @@ pub(crate) fn list() -> Vec<PromptDef> {
                     required: false,
                 },
             ],
+        },
+        PromptDef {
+            name: "write-ljos-dialect",
+            description: "Write QML and TypeScript in Ljós's own dialect: Ljos.* imports, match and is, typed modules, t`` messages, the pipe and using, then check.",
+            arguments: vec![PromptArg {
+                name: "task",
+                description: "What to write or rewrite, for example `arrow keys move the selection`.",
+                required: true,
+            }],
         },
         PromptDef {
             name: "port-from-qtquick",
@@ -184,6 +206,13 @@ pub(crate) fn get(name: &str, args: &Map<String, Value>) -> Result<PromptText, S
                 format!("Write the Ljós QML component {component}.{purpose}"),
             )
         }
+        "write-ljos-dialect" => {
+            let task = required(args, name, "task")?;
+            (
+                "Write in Ljós's dialect".to_owned(),
+                format!("Write this in Ljós's own dialect, not in Qt's habits: {task}"),
+            )
+        }
         "port-from-qtquick" => {
             let source = required(args, name, "source")?;
             (
@@ -259,11 +288,15 @@ pub(crate) fn get(name: &str, args: &Map<String, Value>) -> Result<PromptText, S
 pub(crate) fn body(name: &str, reader: Reader) -> Option<String> {
     let brief = doc(reader, "docs/design/agent-brief.md");
     let guide = doc(reader, "docs/design/accessibility.md");
+    let localisation = doc(reader, "docs/site/controls/localisation.md");
+    let dialect = dialect(reader);
     let text = match name {
         "write-component" => format!(
-            "1. `api_status` for every Qt Quick type and member you plan to use \
-             (`QtQuick.Item.width`). A row that is `unsupported` or `dropped` says what to use \
-             instead.\n\
+            "1. Write in Ljós's own API and dialect, as {dialect} teaches: `import Ljos.Ui`, \
+             `match` where a value has cases, `` t`…` `` for what the user reads, typed \
+             TypeScript modules. `type_lookup` says what a type has; for a Qt Quick type kept \
+             in QML written for Qt, `api_status` (`QtQuick.Item.width`) says whether Ljós has it \
+             and what to use instead.\n\
              2. The behaviour before the code: `features_list` shows the scenarios nearest to \
              it; write a `.feature` that says what the component does. {SCENARIO_RULES}\n\
              3. `design_rules` lists the design rules; {brief} has them as one line each. Follow \
@@ -275,6 +308,18 @@ pub(crate) fn body(name: &str, reader: Reader) -> Option<String> {
              7. {VALIDATE}\n\n\
              {UNAVAILABLE}"
         ),
+        "write-ljos-dialect" => {
+            let mut steps = DIALECT.to_owned();
+            for (key, path) in [
+                ("{porting}", "docs/site/language/porting-from-qt.md"),
+                ("{localisation}", "docs/site/controls/localisation.md"),
+                ("{match}", "docs/site/language/match.md"),
+                ("{javascript}", "docs/site/language/javascript.md"),
+            ] {
+                steps = steps.replace(key, &doc(reader, path));
+            }
+            format!("{}\n8. {VALIDATE}\n\n{UNAVAILABLE}", steps.trim_end())
+        }
         "port-from-qtquick" => format!(
             "1. `qml_check` and `qml_lint` on the source first: each Error is a place to change.\n\
              2. For a type or member the source uses, `api_status` (`QtQuick.Item.width`) says \
@@ -286,13 +331,17 @@ pub(crate) fn body(name: &str, reader: Reader) -> Option<String> {
              4. `qml_format` on the result, and `binding_tier_explain` on each file: take its \
              rewrites.\n\
              5. {VALIDATE}\n\n\
+             6. The port runs as Qt QML. To move it to Ljós's own API, `ljos migrate --write \
+             <dir>` in a terminal renames what it can, line for line; then {dialect} says how \
+             to write the rest in Ljós's dialect.\n\n\
              Say at the end what could not be ported, and why. {UNAVAILABLE}"
         ),
         "add-accessibility" => format!(
             "1. `qml_lint` on the files. Findings whose code starts with `a11y-` are items a \
              screen reader cannot name; `design_rules` with the area `a11y` gives each rule's fix, \
              and {guide} its reasons.\n\
-             2. Set `Accessible.name` as a person would say it, in `qsTr`, and `Accessible.role`; \
+             2. Set `Accessible.name` as a person would say it, translated (`` t`…` ``, or \
+             `qsTr` in QML written for Qt), and `Accessible.role`; \
              `Accessible.ignored` for decoration. `type_lookup` on `QtQuick.Accessible` lists the \
              rest.\n\
              3. `qml_check` on the files you changed.\n\
@@ -326,11 +375,16 @@ pub(crate) fn body(name: &str, reader: Reader) -> Option<String> {
         }
         "localise" => format!(
             "1. `qml_lint` on the files. `i18n-untranslated-string` is a text written out without \
-             `qsTr`; `i18n-qstr-non-literal` is a `qsTr` whose argument no tool can extract.\n\
-             2. Wrap each text in `qsTr`, with what varies put in by `.arg()`, not `+`.\n\
+             a translation; `i18n-qstr-non-literal` is a `qsTr` whose argument no tool can \
+             extract.\n\
+             2. In a file of Ljós's API (`import Ljos.Ui`), write each text as `` t`…` `` with \
+             what varies in it by name (`` t`${{a}} of ${{b}}` ``), and counts and choices as \
+             `plural`, `select` and `selectOrdinal`: {localisation}. `qsTr` there is an Error \
+             (`qt-tr`). In QML written for Qt, wrap each text in `qsTr`, with what varies put in \
+             by `.arg()`. Never join a text to a value with `+`.\n\
              3. `qml_format` and `qml_check` on the files you changed.\n\
-             4. `ljos i18n extract` in a terminal brings the `.ts` catalogues up to date. If you \
-             cannot run it, say that it is left to do.\n\
+             4. `ljos i18n extract . -o i18n/<language>.po` in a terminal brings the catalogues \
+             up to date. If you cannot run it, say that it is left to do.\n\
              5. {VALIDATE}\n\n\
              {UNAVAILABLE}"
         ),
@@ -382,7 +436,8 @@ pub(crate) fn body(name: &str, reader: Reader) -> Option<String> {
                  creates: {threads}.\n\
                  5. Test headless with `App::build`, which builds the Engine and the root \
                  without a window: {testing}.\n\
-                 6. `qml_format`, `qml_check` and `qml_lint` on the QML files, then `cargo build` \
+                 6. Write the QML in Ljós's own API and dialect, as {dialect} teaches.\n\
+                 7. `qml_format`, `qml_check` and `qml_lint` on the QML files, then `cargo build` \
                  and `cargo test`. Fix every Error and repeat; the work is done when all of them \
                  pass.\n\n\
                  {UNAVAILABLE}"

@@ -19,6 +19,7 @@ Write the Rust program the user describes, which shows its interface in QML with
 3. A list from Rust implements `QmlListModel` and is attached with `Engine::set_list_model`; the `ModelSignals` it returns tell the views what changed: references/models.md.
 4. Only the UI thread touches the `Engine`. Another thread takes the `UiHandle` that `setup.handle()` gives in `App::run_with`, and sends the messages that `App::on_message` handles on the UI thread; the closure returns the root it creates: references/threads-and-uihandle.md.
 5. Test headless with `App::build`, which builds the Engine and the root without a window: references/testing-rust.md.
-6. `ljos:qml_format`, `ljos:qml_check` and `ljos:qml_lint` on the QML files, then `cargo build` and `cargo test`. Fix every Error and repeat; the work is done when all of them pass.
+6. Write the QML in Ljós's own API and dialect, as the skill writing-ljos-dialect teaches.
+7. `ljos:qml_format`, `ljos:qml_check` and `ljos:qml_lint` on the QML files, then `cargo build` and `cargo test`. Fix every Error and repeat; the work is done when all of them pass.
 
 A tool error with the code `unavailable`, or one that says a capability is not granted, means that check did not happen: say so in your answer, do not call the work checked.

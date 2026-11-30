@@ -1665,6 +1665,7 @@ async fn prompts_are_listed_and_name_only_tools_that_exist() {
         names,
         [
             "write-component",
+            "write-ljos-dialect",
             "port-from-qtquick",
             "add-accessibility",
             "design-review",
@@ -1727,8 +1728,8 @@ async fn prompts_are_listed_and_name_only_tools_that_exist() {
     );
 }
 
-/// The order the first prompt gives: the ledger, then the scenarios and the
-/// design rules, then the checks on what was written, then the run.
+/// The order the first prompt gives: what a type has and the ledger, then
+/// the scenarios and the design rules, then the checks on what was written, then the run.
 #[tokio::test]
 async fn write_component_names_its_tools_in_the_order_they_are_used() {
     let dir = fixture();
@@ -1744,6 +1745,7 @@ async fn write_component_names_its_tools_in_the_order_they_are_used() {
     assert_eq!(
         tools_named(&text),
         [
+            "type_lookup",
             "api_status",
             "features_list",
             "design_rules",

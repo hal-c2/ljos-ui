@@ -58,7 +58,7 @@ ljos mcp --project . --caps fs,run
 | `i18n_extract` | Report missing and stale translation catalogue entries | — |
 | `project_info` | Return the Ljós version, available modules, ledger summary and granted capabilities | — |
 
-The authoring server also exposes resources (`ljos://types/{module}/{type}`, `ljos://ledger[/{module}/{type}]`, `ljos://docs/{path}`, `ljos://features/{path}`, `ljos://features/steps`, `ljos://lints`, `ljos://project/qml-files`) and workflow prompts (`write-component`, `port-from-qtquick`, `add-accessibility`, `design-review`, `localise`, `write-feature`, `test-app`, `embed-in-rust`).
+The authoring server also exposes resources (`ljos://types/{module}/{type}`, `ljos://ledger[/{module}/{type}]`, `ljos://docs/{path}`, `ljos://features/{path}`, `ljos://features/steps`, `ljos://lints`, `ljos://project/qml-files`) and workflow prompts (`write-component`, `write-ljos-dialect`, `port-from-qtquick`, `add-accessibility`, `design-review`, `localise`, `write-feature`, `test-app`, `embed-in-rust`).
 
 ### Skills
 
@@ -67,6 +67,7 @@ The same workflows ship as [Agent Skills](https://agentskills.io) in the reposit
 | Skill | Prompt |
 |---|---|
 | `writing-qml-components` | `write-component` |
+| `writing-ljos-dialect` | `write-ljos-dialect` |
 | `porting-from-qt-quick` | `port-from-qtquick` |
 | `adding-accessibility` | `add-accessibility` |
 | `reviewing-qml-design` | `design-review` |

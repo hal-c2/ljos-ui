@@ -34,6 +34,19 @@ const SKILLS: &[Skill] = &[
         intro: "Write the Ljós QML component the user asks for, for the purpose they give.",
     },
     Skill {
+        prompt: "write-ljos-dialect",
+        name: "writing-ljos-dialect",
+        title: "Writing Ljós's dialect",
+        description: "Writes QML and TypeScript in Ljós's own dialect rather than in Qt's \
+            habits: Ljos.* imports, match and is in place of if chains and switch, exhaustive \
+            matches over typed unions, typed TypeScript modules with decoders, t`` messages in \
+            place of qsTr, the pipe and using. Use when the user asks for Ljós QML or a script \
+            in it, such as key handling, a status shown as text or a module of logic, or to make \
+            QML idiomatic Ljós.",
+        intro: "Write what the user asks for in Ljós's own dialect, or rewrite the QML they \
+            point to into it.",
+    },
+    Skill {
         prompt: "port-from-qtquick",
         name: "porting-from-qt-quick",
         title: "Porting from Qt Quick",
@@ -68,8 +81,9 @@ const SKILLS: &[Skill] = &[
         prompt: "localise",
         name: "localising-qml",
         title: "Localising QML",
-        description: "Makes every text a user reads in Ljós QML translatable with qsTr, and \
-            brings the translation catalogues up to date. Use when the user asks to translate, \
+        description: "Makes every text a user reads in Ljós QML translatable, with t`` in \
+            Ljós's API and qsTr in QML written for Qt, and brings the translation catalogues up \
+            to date. Use when the user asks to translate, \
             localise or internationalise QML, or to fix i18n lint findings.",
         intro: "Make every text a user reads in the QML files or directories the user names \
             translatable.",
