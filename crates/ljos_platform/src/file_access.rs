@@ -1,0 +1,474 @@
+//! What a script's `fetch` does with a `file:` URL (docs/DIALECT.md §4.19,
+//! `features/platform/fetch-file.feature`): `GET` and `HEAD` read the file,
+//! `PUT` writes it whole and `DELETE` removes it, on a thread of the
+//! platform, as a request to a server is sent.
+//!
+//! An application reads and writes only where it was let: whoever starts
+//! it says where ([`Platform::allow_files`], `ljos run --allow-read` and
+//! `--allow-write`). No desktop system guards a file from the programs its
+//! user runs, and an application's code may be changed by its user or an
+//! agent while it runs, so the one who starts it decides, as Deno's
+//! `--allow-read` and `--allow-write` have it. The program's own files, which
+//! it ships or mounts, it reads without being let.
+//!
+//! DECISION: a file that is not there is a `404 Not Found` response, as a
+//! name a server does not have is, not a rejection: a status is a
+//! response, `ok` or not. A file the application may not reach rejects, as
+//! a server that cannot be reached does, and says what lets it.
+//!
+//! [`Platform::allow_files`]: crate::Platform::allow_files
+
+use std::io;
+use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use crate::fetch::{FetchError, Method, Request, Response};
+use crate::paths::PathEnv;
+use crate::platform::{Laid, LaidFile, Platform};
+
+/// What a grant lets an application do with files.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum FileAccess {
+    /// Read them: `GET` and `HEAD`.
+    Read,
+    /// Write and remove them: `PUT` and `DELETE`.
+    Write,
+}
+
+/// Where a grant lets an application read or write.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum FileScope {
+    /// Any file the user may reach.
+    Anywhere,
+    /// The files under this directory, as the application names them (in a
+    /// sandbox, its virtual path), and the directory itself.
+    Under(PathBuf),
+}
+
+/// Where an application may read and write files: nowhere until it is let.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FileGrants {
+    read: Vec<FileScope>,
+    write: Vec<FileScope>,
+}
+
+impl FileGrants {
+    pub fn allow(&mut self, access: FileAccess, scope: FileScope) {
+        let list = match access {
+            FileAccess::Read => &mut self.read,
+            FileAccess::Write => &mut self.write,
+        };
+        if !list.contains(&scope) {
+            list.push(scope);
+        }
+    }
+
+    /// The scopes of `access`, in the order they were given.
+    pub fn scopes(&self, access: FileAccess) -> &[FileScope] {
+        match access {
+            FileAccess::Read => &self.read,
+            FileAccess::Write => &self.write,
+        }
+    }
+
+    /// Whether `path`, a file named as the application names it, is under
+    /// one of the scopes of `access`. Both are resolved as `env` sees them,
+    /// links and `..` followed, so a name that climbs out of a scope or a
+    /// link that leads out of one is not under it. On a thread of its
+    /// own: it looks at the disk.
+    pub fn lets(&self, access: FileAccess, env: &PathEnv, path: &Path) -> Option<PathBuf> {
+        let real = resolve(env, path)?;
+        let scopes = self.scopes(access);
+        scopes
+            .iter()
+            .any(|scope| match scope {
+                FileScope::Anywhere => true,
+                FileScope::Under(dir) => resolve(env, dir).is_some_and(|dir| real.starts_with(dir)),
+            })
+            .then_some(real)
+    }
+}
+
+/// `path` as the disk has it: in the sandbox `env` has, if any, with
+/// every link and `..` of what is there followed. What is not there yet
+/// is named after it, and may not climb. None for a path that names no
+/// file of this run.
+fn resolve(env: &PathEnv, path: &Path) -> Option<PathBuf> {
+    let real = env.real(path).ok()?;
+    if !real.is_absolute() {
+        return None;
+    }
+    let mut ancestor = real.as_path();
+    let mut missing = Vec::new();
+    loop {
+        match std::fs::symlink_metadata(ancestor) {
+            Ok(_) => break,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => {
+                missing.push(ancestor.file_name()?);
+                ancestor = ancestor.parent()?;
+            }
+            Err(_) => return None,
+        }
+    }
+    // `file_name` is None for a path that ends in `..`, which is how a
+    // missing name that climbs is refused: it cannot be resolved yet.
+    let mut resolved = ancestor.canonicalize().ok()?;
+    for name in missing.into_iter().rev() {
+        if Path::new(name)
+            .components()
+            .any(|c| !matches!(c, Component::Normal(_)))
+        {
+            return None;
+        }
+        resolved.push(name);
+    }
+    Some(resolved)
+}
+
+/// The local file a URL names, as the Engine thread finds it.
+pub(crate) enum Target {
+    /// One of the program's own files, held in memory.
+    Bytes(Vec<u8>),
+    /// One of the program's own files, on disk.
+    Own(PathBuf),
+    /// A file laid over one of the program's.
+    Laid(LaidFile),
+    /// What was laid over one of the program's files was refused.
+    Refused,
+    /// A path, as the application names it.
+    Path(PathBuf),
+}
+
+/// What `url` names among the local files: the program's own files first,
+/// then a `file:` URL's path. None for a URL a server answers.
+pub(crate) fn target(platform: &Platform, url: &str) -> Option<Target> {
+    match platform.laid_over(url) {
+        Some(Laid::File(file)) => return Some(Target::Laid(file)),
+        Some(Laid::Refused) => return Some(Target::Refused),
+        None => {}
+    }
+    if let Some(bytes) = platform.resource(url) {
+        return Some(Target::Bytes(bytes.to_vec()));
+    }
+    if let Some(path) = platform.own_mounted_file(url) {
+        return Some(Target::Own(path));
+    }
+    let scheme = url.split_once(':').map(|(scheme, _)| scheme)?;
+    if !scheme.eq_ignore_ascii_case("file") {
+        return None;
+    }
+    // `file:` and `FILE:` are one scheme; the engine reads the lower case.
+    let url = format!("file:{}", &url[scheme.len() + 1..]);
+    Some(Target::Path(
+        ljos_engine::url_path(&url).unwrap_or_default(),
+    ))
+}
+
+/// Answers `request` for the file `target` names, with what `grants`
+/// let, on a thread of its own.
+pub(crate) fn serve(
+    request: &Request,
+    target: Target,
+    grants: &FileGrants,
+    env: &PathEnv,
+) -> Result<Response, FetchError> {
+    let url = request.url.as_str();
+    let access = match request.method {
+        Method::Get | Method::Head => FileAccess::Read,
+        Method::Put | Method::Delete => FileAccess::Write,
+        other => {
+            return Err(FetchError::Failed(format!(
+                "a file: URL has no {other}: GET and HEAD read the file, PUT writes it and \
+                 DELETE removes it"
+            )));
+        }
+    };
+    let head = request.method == Method::Head;
+    let path = match target {
+        Target::Bytes(bytes) if access == FileAccess::Read => {
+            return Ok(file_response(url, bytes.len() as u64, bytes, head));
+        }
+        Target::Own(path) if access == FileAccess::Read => return read(url, &path, head),
+        Target::Laid(file) if access == FileAccess::Read => {
+            let bytes = file
+                .read()
+                .map_err(|err| FetchError::Failed(format!("{url} cannot be read: {err}")))?;
+            return Ok(file_response(url, bytes.len() as u64, bytes, head));
+        }
+        Target::Refused if access == FileAccess::Read => {
+            return Err(FetchError::Failed(format!("{url} was refused")));
+        }
+        Target::Path(path) => path,
+        // The program's own files are what it ships: a script reads them
+        // and changes them nowhere.
+        _ => {
+            return Err(FetchError::Failed(format!(
+                "{url} is one of the program's own files, which a script reads and does not write"
+            )));
+        }
+    };
+    let Some(real) = grants.lets(access, env, &path) else {
+        let (verb, flag) = match access {
+            FileAccess::Read => ("read", "--allow-read"),
+            FileAccess::Write => ("write", "--allow-write"),
+        };
+        return Err(FetchError::Failed(format!(
+            "the application may not {verb} {url}: `ljos run {flag}=DIR` lets it {verb} the files under DIR"
+        )));
+    };
+    match request.method {
+        Method::Put => write(url, &real, &request.body),
+        Method::Delete => remove(url, &real),
+        _ => read(url, &real, head),
+    }
+}
+
+fn read(url: &str, path: &Path, head: bool) -> Result<Response, FetchError> {
+    let failed = |err: io::Error| FetchError::Failed(format!("{url} cannot be read: {err}"));
+    let meta = match std::fs::metadata(path) {
+        Ok(meta) => meta,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(status(404)),
+        Err(err) => return Err(failed(err)),
+    };
+    if meta.is_dir() {
+        return Err(FetchError::Failed(format!(
+            "{url} is a directory, not a file"
+        )));
+    }
+    if head {
+        return Ok(file_response(url, meta.len(), Vec::new(), true));
+    }
+    let bytes = std::fs::read(path).map_err(failed)?;
+    Ok(file_response(url, bytes.len() as u64, bytes, false))
+}
+
+/// Writes `body` as the whole of the file at `path`: into a file beside
+/// it, then over it, so a reader sees the old file or the new one and
+/// never half of one.
+fn write(url: &str, path: &Path, body: &[u8]) -> Result<Response, FetchError> {
+    let failed = |err: io::Error| FetchError::Failed(format!("{url} cannot be written: {err}"));
+    let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
+        return Err(FetchError::Failed(format!("{url} names no file")));
+    };
+    if !dir.is_dir() {
+        return Err(FetchError::Failed(format!(
+            "{url} cannot be written: its directory is not there"
+        )));
+    }
+    let old = match std::fs::metadata(path) {
+        Ok(meta) if meta.is_dir() => {
+            return Err(FetchError::Failed(format!(
+                "{url} is a directory, not a file"
+            )));
+        }
+        Ok(meta) => Some(meta),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => None,
+        Err(err) => return Err(failed(err)),
+    };
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let mut beside = name.to_owned();
+    beside.push(format!(
+        ".{}-{}.part",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let beside = dir.join(beside);
+    let written = (|| {
+        std::fs::write(&beside, body)?;
+        // What the file was let be (read by others, run) it stays.
+        if let Some(old) = &old {
+            std::fs::set_permissions(&beside, old.permissions())?;
+        }
+        std::fs::rename(&beside, path)
+    })();
+    if let Err(err) = written {
+        // The half-made file is the write's own; it is all there is to undo.
+        let _ = std::fs::remove_file(&beside);
+        return Err(failed(err));
+    }
+    // RFC 9110 §9.3.4: a new resource is Created, a replaced one has
+    // nothing more to say.
+    Ok(status(if old.is_some() { 204 } else { 201 }))
+}
+
+fn remove(url: &str, path: &Path) -> Result<Response, FetchError> {
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_dir() => Err(FetchError::Failed(format!(
+            "{url} is a directory, not a file"
+        ))),
+        Ok(_) => match std::fs::remove_file(path) {
+            Ok(()) => Ok(status(204)),
+            Err(err) => Err(FetchError::Failed(format!(
+                "{url} cannot be removed: {err}"
+            ))),
+        },
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(status(404)),
+        Err(err) => Err(FetchError::Failed(format!(
+            "{url} cannot be removed: {err}"
+        ))),
+    }
+}
+
+fn status(status: u16) -> Response {
+    Response {
+        status,
+        headers: Vec::new(),
+        body: Vec::new(),
+        url: None,
+    }
+}
+
+/// A file read: its length, and its type as its name says it. `HEAD` has
+/// the headers alone.
+fn file_response(url: &str, len: u64, body: Vec<u8>, head: bool) -> Response {
+    let mut headers = vec![("content-length".to_owned(), len.to_string())];
+    if let Some(kind) = content_type(url) {
+        headers.push(("content-type".to_owned(), kind.to_owned()));
+    }
+    Response {
+        status: 200,
+        headers,
+        body: if head { Vec::new() } else { body },
+        url: None,
+    }
+}
+
+/// The media type a file's name says, for the kinds a script reads most;
+/// None for others, whose bytes a script reads as it reads any.
+fn content_type(url: &str) -> Option<&'static str> {
+    let name = url.rsplit('/').next()?;
+    let (_, extension) = name.rsplit_once('.')?;
+    Some(match extension.to_ascii_lowercase().as_str() {
+        "json" => "application/json",
+        "txt" | "text" | "log" => "text/plain",
+        "md" => "text/markdown",
+        "csv" => "text/csv",
+        "html" | "htm" => "text/html",
+        "css" => "text/css",
+        "js" | "mjs" => "text/javascript",
+        "xml" => "application/xml",
+        "svg" => "image/svg+xml",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "pdf" => "application/pdf",
+        "eml" => "message/rfc822",
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dir(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("ljos-file-access-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.canonicalize().unwrap()
+    }
+
+    fn get(url: &str) -> Request {
+        Request::get(url)
+    }
+
+    #[test]
+    fn a_read_outside_every_scope_is_refused_and_inside_one_is_read() {
+        let root = dir("scopes");
+        std::fs::create_dir_all(root.join("docs")).unwrap();
+        std::fs::write(root.join("docs/a.txt"), "a").unwrap();
+        std::fs::write(root.join("b.txt"), "b").unwrap();
+        let env = PathEnv::default();
+        let mut grants = FileGrants::default();
+        grants.allow(FileAccess::Read, FileScope::Under(root.join("docs")));
+        let inside = serve(
+            &get("file:///a.txt"),
+            Target::Path(root.join("docs/a.txt")),
+            &grants,
+            &env,
+        )
+        .unwrap();
+        assert_eq!(inside.body, b"a");
+        for path in [root.join("b.txt"), root.join("docs/../b.txt")] {
+            let refused = serve(&get("file:///b.txt"), Target::Path(path), &grants, &env);
+            assert!(
+                matches!(&refused, Err(FetchError::Failed(m)) if m.contains("may not read")),
+                "{refused:?}"
+            );
+        }
+        // A scope to read is no scope to write.
+        let put = Request::new(Method::Put, "file:///docs/c.txt").body("c");
+        assert!(serve(&put, Target::Path(root.join("docs/c.txt")), &grants, &env).is_err());
+        assert!(!root.join("docs/c.txt").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_out_of_a_scope_is_not_in_it() {
+        let root = dir("link");
+        std::fs::create_dir_all(root.join("docs")).unwrap();
+        std::fs::write(root.join("secret.txt"), "s").unwrap();
+        std::os::unix::fs::symlink(root.join("secret.txt"), root.join("docs/s.txt")).unwrap();
+        let mut grants = FileGrants::default();
+        grants.allow(FileAccess::Read, FileScope::Under(root.join("docs")));
+        let refused = serve(
+            &get("file:///docs/s.txt"),
+            Target::Path(root.join("docs/s.txt")),
+            &grants,
+            &PathEnv::default(),
+        );
+        assert!(refused.is_err(), "{refused:?}");
+    }
+
+    #[test]
+    fn a_write_replaces_the_whole_file_and_leaves_nothing_beside_it() {
+        let root = dir("write");
+        let mut grants = FileGrants::default();
+        grants.allow(FileAccess::Write, FileScope::Anywhere);
+        let env = PathEnv::default();
+        let file = root.join("out.txt");
+        let put = |body: &str| {
+            let request = Request::new(Method::Put, "file:///out.txt").body(body);
+            serve(&request, Target::Path(file.clone()), &grants, &env).unwrap()
+        };
+        assert_eq!(put("a long first text").status, 201);
+        assert_eq!(put("short").status, 204);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "short");
+        let names: Vec<_> = std::fs::read_dir(&root).unwrap().collect();
+        assert_eq!(names.len(), 1);
+    }
+
+    #[test]
+    fn a_method_a_file_has_not_is_refused_before_anything_is_looked_at() {
+        let request = Request::new(Method::Post, "file:///x");
+        let refused = serve(
+            &request,
+            Target::Path(PathBuf::from("/x")),
+            &FileGrants::default(),
+            &PathEnv::default(),
+        );
+        assert!(matches!(refused, Err(FetchError::Failed(m)) if m.contains("has no POST")));
+    }
+
+    #[test]
+    fn the_programs_own_files_are_read_without_a_grant_and_never_written() {
+        let grants = FileGrants::default();
+        let env = PathEnv::default();
+        let read = serve(
+            &get("file:///own.json"),
+            Target::Bytes(b"{}".to_vec()),
+            &grants,
+            &env,
+        )
+        .unwrap();
+        assert_eq!(read.status, 200);
+        assert!(
+            read.headers
+                .contains(&("content-type".to_owned(), "application/json".to_owned()))
+        );
+        let put = Request::new(Method::Put, "file:///own.json").body("x");
+        assert!(serve(&put, Target::Bytes(Vec::new()), &grants, &env).is_err());
+    }
+}

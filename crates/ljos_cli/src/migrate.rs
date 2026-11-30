@@ -480,6 +480,11 @@ fn findings_typed<O: TypeOracle>(
     let findings = |compiled: Result<ljos_compiler::Compiled, Vec<ljos_compiler::Diagnostic>>| {
         let mut found: BTreeMap<String, usize> = BTreeMap::new();
         let mut count = |d: &ljos_compiler::Diagnostic| {
+            // A script the file imports is said once the file is typed,
+            // whatever its own scripts are: it is no rule they break.
+            if d.code == ljos_compiler::Code::JsScript {
+                return;
+            }
             *found
                 .entry(format!("{:?} {} {}", d.severity, d.code, d.message))
                 .or_default() += 1;

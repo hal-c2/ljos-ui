@@ -172,6 +172,30 @@ pub struct Run {
     /// so the two are refused together.
     #[arg(long, value_enum, default_value_t = Compat::Keep)]
     compat: Compat,
+    /// Let the application's scripts read the files under DIR with
+    /// `fetch("file:///…")`, GET and HEAD: `--allow-read=mail`. May be
+    /// given more than once. Alone, it lets them read any file. Without it
+    /// a script reads only the program's own files (docs/DIALECT.md §4.19).
+    /// A relative DIR is of the directory the run is started in.
+    #[arg(
+        long,
+        value_name = "DIR",
+        num_args = 0..=1,
+        require_equals = true,
+        default_missing_value = ""
+    )]
+    allow_read: Vec<PathBuf>,
+    /// Let the application's scripts write and remove the files under DIR
+    /// with `fetch`, PUT and DELETE, as `--allow-read` lets them read.
+    /// Writing does not let them read.
+    #[arg(
+        long,
+        value_name = "DIR",
+        num_args = 0..=1,
+        require_equals = true,
+        default_missing_value = ""
+    )]
+    allow_write: Vec<PathBuf>,
     /// What the application is given after `--`, in `Application.arguments`
     /// after the program and the entry file. `-style NAME` among them
     /// chooses the controls style before `QT_QUICK_CONTROLS_STYLE` and the
@@ -479,6 +503,15 @@ fn log_to_stderr(engine: &Engine) {
     engine.set_log_handler(ljos_engine::log_to_stderr);
 }
 
+/// Lets the scripts of the application on `engine` read and write where
+/// the command said.
+fn allow_files(engine: &Engine, grants: &[(ljos_platform::FileAccess, ljos_platform::FileScope)]) {
+    let platform = ljos_platform::Platform::of(engine);
+    for (access, scope) in grants {
+        platform.allow_files(*access, scope.clone());
+    }
+}
+
 /// The style `-style NAME`, `-style=NAME` or `--style NAME` among a
 /// program's arguments names, the last if it is named twice, and the
 /// arguments without it.
@@ -596,6 +629,30 @@ impl Run {
             .collect()
     }
 
+    /// What `--allow-read` and `--allow-write` let the scripts do, each
+    /// directory made absolute now, so what is let stays where the command
+    /// said whatever directory the process is in later.
+    fn file_grants(&self) -> Vec<(ljos_platform::FileAccess, ljos_platform::FileScope)> {
+        let scope = |dir: &PathBuf| {
+            if dir.as_os_str().is_empty() {
+                ljos_platform::FileScope::Anywhere
+            } else {
+                ljos_platform::FileScope::Under(
+                    std::path::absolute(dir).unwrap_or_else(|_| dir.clone()),
+                )
+            }
+        };
+        let read = self
+            .allow_read
+            .iter()
+            .map(|dir| (ljos_platform::FileAccess::Read, scope(dir)));
+        let write = self
+            .allow_write
+            .iter()
+            .map(|dir| (ljos_platform::FileAccess::Write, scope(dir)));
+        read.chain(write).collect()
+    }
+
     pub fn run(self) -> anyhow::Result<()> {
         // A save is recompiled by the watcher, which compiles each file as
         // it is written: the run would lower its first load and not its
@@ -660,6 +717,7 @@ impl Run {
         let example = self.example.clone();
         let aliases: Aliases = self.alias.iter().cloned().collect();
         let arguments = self.arguments();
+        let grants = self.file_grants();
         let headless = self.headless;
         let starter = Starter {
             input: self.quit_with_stdin,
@@ -692,6 +750,7 @@ impl Run {
                 if let Some(icon) = &icon {
                     ljos::window::load_application_icon(setup.engine(), icon);
                 }
+                allow_files(setup.engine(), &grants);
                 ljos_controls::set_application_arguments(setup.engine(), arguments);
                 // As the program is built with them; a save of one is
                 // shown again like a save of any picture.
@@ -784,6 +843,7 @@ impl Run {
                 if let Some(icon) = &icon {
                     ljos::window::load_application_icon(engine, icon);
                 }
+                allow_files(engine, &grants);
                 ljos_controls::set_application_arguments(engine, arguments);
                 crate::render::stage(engine, &source.resources());
                 crate::render::mount(engine, &source.resource_dirs());

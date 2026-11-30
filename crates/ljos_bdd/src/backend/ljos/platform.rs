@@ -397,6 +397,17 @@ impl Platform for LjosBackend {
         self.apply_or_queue(HostSetting::XhrLocalRead)
     }
 
+    fn allow_files(&mut self, write: bool, dir: &str) -> Result<()> {
+        let access = if write {
+            ljos_platform::FileAccess::Write
+        } else {
+            ljos_platform::FileAccess::Read
+        };
+        // The scenario's files are at the root of its sandbox.
+        let dir = std::path::PathBuf::from(format!("/{}", dir.trim_start_matches('/')));
+        self.apply_or_queue(HostSetting::Files(access, dir))
+    }
+
     fn no_external_drops(&mut self) -> Result<()> {
         self.apply_or_queue(HostSetting::NoExternalDrops)
     }

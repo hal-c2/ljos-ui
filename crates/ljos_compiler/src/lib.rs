@@ -207,6 +207,9 @@ pub enum Code {
     /// The checker: a JavaScript file reached with no declarations beside
     /// it.
     TsBoundary,
+    /// A classic JavaScript file a file of Ljós's API imports, which the
+    /// checker does not hold to the subset.
+    JsScript,
     /// An anchor on a child of `Ljos.Layout`'s `Row`, `Column`, `Box`,
     /// `Grid` or `Flow`, which places the child itself.
     LayoutAnchored,
@@ -287,6 +290,7 @@ impl Code {
             Code::TsVariance => "ts-variance",
             Code::TsForbidden => "ts-forbidden",
             Code::TsBoundary => "ts-boundary",
+            Code::JsScript => "js-script",
             Code::LayoutAnchored => "layout-anchored",
             Code::ControllerHost => "controller-host",
             Code::QtGlobal => "qt-global",

@@ -14,6 +14,11 @@
 //! at its next read. `AbortSignal.timeout` is an engine deadline
 //! ([`Engine::call_at`]), so it is a timer only while it has not fired.
 //!
+//! A `file:` URL, and the program's own files, are served on a thread the
+//! same way, behind what [`Platform::allow_files`] lets
+//! (`features/platform/fetch-file.feature`): GET and HEAD read, PUT writes
+//! the whole file and DELETE removes it.
+//!
 //! There is no CORS here, as there is no origin: the script is the
 //! application. The forbidden request headers are still left out, as a
 //! browser leaves them, so a script means the same on the web.
@@ -90,12 +95,20 @@ impl FetchHelper {
         let fetches = cx.engine.extension::<Fetches>();
         let id = fetches.number();
         let me = cx.this;
-        let out = Platform::of(cx.engine).request_cancellable(request, move |e, reply| {
+        let done = move |e: &Engine, reply| {
             let fetches = e.extension::<Fetches>();
             fetches.out.borrow_mut().remove(&id);
             fetches.kept.borrow_mut().insert(id, reply);
             tell(e, me, "replied", id);
-        });
+        };
+        // A local file is read and written here, where the application
+        // was let (`features/platform/fetch-file.feature`); any other URL
+        // is the fetcher's.
+        let platform = Platform::of(cx.engine);
+        let out = match platform.request_file(request, done) {
+            Ok(out) => out,
+            Err(request) => platform.request_cancellable(request, done),
+        };
         fetches.out.borrow_mut().insert(id, out);
         id
     }

@@ -1109,6 +1109,14 @@ pub trait Platform: Backend {
         ))
     }
 
+    /// The host lets a script's `fetch` read (or, with `write`, write)
+    /// the files under `dir`, a directory beside the QML.
+    fn allow_files(&mut self, _write: bool, _dir: &str) -> Result<()> {
+        Err(BackendError::NotImplemented(
+            "letting fetch read and write files",
+        ))
+    }
+
     fn no_external_drops(&mut self) -> Result<()> {
         Err(BackendError::NotImplemented(
             "a window system without drops from outside",

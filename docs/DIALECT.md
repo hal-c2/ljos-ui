@@ -2735,6 +2735,48 @@ corpus's shape of it (an async `open`, `setRequestHeader`, an
 `responseXML`, another `readyState`, the object stored or passed on) keeps
 the file, with the reason and line.
 
+**Files.** `fetch` of a `file:` URL reads and writes a file on the
+platform's thread as it does any request, with the same promise, abort
+and idle engine:
+
+| Method | Does | Answers |
+|---|---|---|
+| `GET` | reads the file | `200 OK` with its bytes, or `404 Not Found` with none |
+| `HEAD` | says what the file is | `200 OK` with its `content-type` and `content-length`, and no body; or `404` |
+| `PUT` | writes the whole of `body`, through a file beside it that is moved over it, so a reader sees the old file or the new one | `201 Created` for a new file, `204 No Content` for one replaced |
+| `DELETE` | removes the file | `204 No Content`, or `404` |
+
+```ts
+const reply = await fetch("file:///home/me/mail/inbox.json", { signal })
+if (!reply.ok) return []                                 // 404: not there yet
+const inbox = Inbox.decode(await reply.json())
+await fetch("file:///home/me/mail/drafts/1.eml", { method: "PUT", body: text })
+await fetch("file:///home/me/mail/drafts/1.eml", { method: "DELETE" })
+```
+
+`content-type` is from the file's extension (`application/json`,
+`text/plain`, `message/rfc822` and the rest of a short table), or
+`application/octet-stream`. Another method rejects before anything is
+looked at. A directory, a `PUT` into a directory that is not there, and
+what the system refuses reject with a `TypeError` whose message says
+which, as a request that cannot be made does. The program's own files
+(those built into it, and the directories it mounts) are read by `GET`
+and `HEAD` as any file, and never written.
+
+A file is read or written only where the application is let. The
+application's code says where, as Deno's command line does:
+`ljos run --allow-read=DIR` and `--allow-write=DIR`, given as many times
+as needed (a bare `--allow-read` lets it read anywhere), or
+`App::allow_read(dir)` and `App::allow_write(dir)` for a program that
+builds its own, both through `Platform::allow_files`. Nothing is let
+otherwise: a read elsewhere rejects with ``fetch failed: the application
+may not read file:///…: `ljos run --allow-read=DIR` lets it read the
+files under DIR``, and a write the same with `write`. A path is held to a
+directory after `..`, `%2e%2e` and links are resolved, so neither leaves
+it. Letting a script write does not let it read.
+`QML_XHR_ALLOW_FILE_READ` stays `XMLHttpRequest`'s, as Qt has it, and
+lets `fetch` read nothing.
+
 **`Task`.** The usual job is "run this when these change, and show where
 it got to". `Task`, after `@lit/task`, is that, declared:
 
@@ -2920,6 +2962,23 @@ whose `status` is 0 and whose body is empty, as the request's were.
 A `responseType` of `"json"` is read with `json().catch(() => null)`:
 the request's `response` was null where the body was not JSON, and the
 handler's own check of `status` still runs.
+DECISION: a file is written with `PUT` and removed with `DELETE`, the
+methods HTTP has for a resource at a URL (RFC 9110 §9.3.4, §9.3.5), and
+`fetch` is the one way a script reads and writes, rather than a file API
+of Ljós's own: WHATWG has no file API a script of every platform shares,
+and the same request goes to a WebDAV server or a local file.
+DECISION: a `file:` URL that is not there is a `404` response, not a
+rejection (Deno rejects): it is the answer a server gives, so one `ok`
+test covers both, and a rejection stays what it is for every URL, a
+request that could not be made.
+DECISION: reads and writes are let by directory, by the program that runs
+the application, as Deno's `--allow-read` and `--allow-write` are, and
+nothing is let without it: an application its users change (§1, goal 1)
+must not reach their files because a script asked. A file picked in a
+`FileDialog` is not let on its own yet.
+DECISION: a relative URL (`fetch("data.json")`) is not resolved against
+the file that fetches it yet, as Deno resolves none: the file's own URL
+has no Ljós form for a script to join to.
 DECISION: `fetch` and its classes are found after the file's own names: a
 function `fetch` of the component, or a type `Headers` or `Request` of the
 project, is that one, in the checker and in the program alike, as those
@@ -3459,6 +3518,7 @@ print. Those the checker builds are marked ✓.
 | ✓ `ts-variance` | Method parameters are contravariant, and mutable arrays are invariant. |
 | ✓ `ts-forbidden` | No `class`, `this` outside QML's scope object, prototypes, `delete`, `for…in`, `with`, `eval`, or `arguments`. |
 | ✓ `ts-boundary` | A compat `.js` module is called only through a `.d.ts` declaration (Q7, §14). |
+| ✓ `js-script` | A warning where a file imports a classic `.js` or `.mjs` script, which the checker does not hold to the subset; the fix is to write it as `.ts`. Each script the file reaches, directly or through another's `.import`, is still looked at for `XMLHttpRequest`, an error (`ts-forbidden`) at its own line, as in the file (§4.19). |
 
 The names a TypeScript module exports are held to two more: `unknown-member`
 for a value it does not export (`Logic.total`), and `unknown-type` for a
@@ -3950,7 +4010,9 @@ kept qml/Main.qml:12:5: `Column` is not in Ljos.Ui yet
 - From S1, it gives every `Qt` member and every key of a `Qt` enum its
   home (§4.3.1), or keeps the file and says which member kept it. From S2,
   it rewrites `XMLHttpRequest`'s usual shape into `fetch`, or keeps the
-  file and says why (§4.19). It never writes `match`, `|>`, `Task` or a
+  file and says why (§4.19). A request for a `file:` URL is rewritten as
+  any other: where the request read with `QML_XHR_ALLOW_FILE_READ`, the
+  `fetch` reads where the application is let (`--allow-read`). It never writes `match`, `|>`, `Task` or a
   Controller: those are a person's step, as typing is.
 - Without `--write` it says what it would do. With `--write` it writes in
   place.

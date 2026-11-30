@@ -388,6 +388,14 @@ fn xhr_local_read_given(w: &mut LjosWorld) -> StepResult {
     w.each(|b| b.platform()?.xhr_local_read())
 }
 
+// As `ljos run --allow-read=docs` or `--allow-write=docs` says it, of a
+// directory beside the QML.
+#[given(regex = r#"^the application may (read|write) files under "([^"]+)"$"#)]
+fn files_allowed_given(w: &mut LjosWorld, access: String, dir: String) -> StepResult {
+    let write = access == "write";
+    w.each(|b| b.platform()?.allow_files(write, &dir))
+}
+
 #[given("the window system brings no files dragged in from other applications")]
 fn no_external_drops_given(w: &mut LjosWorld) -> StepResult {
     w.each(|b| b.platform()?.no_external_drops())

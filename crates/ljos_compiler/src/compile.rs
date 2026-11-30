@@ -133,6 +133,7 @@ fn compile_alone<O: TypeOracle>(
     let modules = check::modules(&allocator, project, key, &parsed.document, compiler.dialect);
     if compiler.dialect {
         check::document(&mut compiler, &parsed.document, &modules);
+        check::javascript(&mut compiler, &parsed.document);
     } else if !modules.is_empty() {
         check::modules_only(&mut compiler, &modules);
     }
