@@ -15,7 +15,7 @@ Write the Ljós QML component the user asks for, for the purpose they give.
 
 ## Steps
 
-1. `ljos:api_status` for every Qt Quick type and member you plan to use (`QtQuick.Item.width`). A row that is `unsupported` or `dropped` says what to use instead.
+1. Write in Ljós's own API and dialect, as the skill writing-ljos-dialect teaches: `import Ljos.Ui`, `match` where a value has cases, `` t`…` `` for what the user reads, typed TypeScript modules. `ljos:type_lookup` says what a type has; for a Qt Quick type kept in QML written for Qt, `ljos:api_status` (`QtQuick.Item.width`) says whether Ljós has it and what to use instead.
 2. The behaviour before the code: `ljos:features_list` shows the scenarios nearest to it; write a `.feature` that says what the component does. How a scenario is written here:
    - Use only the steps the resource `ljos://features/steps` lists, word for word: any other wording fails with "Step doesn't match any function". Pointer steps by position (`the user presses the pointer at X, Y`, then `releases`) run on Ljós and on Qt; finding a control by its role and name needs Ljós's accessibility bridge and fails on Qt.
    - A scenario sees only the files it declares. Give each with `Given the file "X.qml":` and a doc string labelled `qml`, at most 25 lines, and load it with `When "X.qml" is loaded`: after a Given, an And is a Given too.

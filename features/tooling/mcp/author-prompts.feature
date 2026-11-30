@@ -20,7 +20,7 @@ Feature: Prompts and reference pages of the authoring tools
   Rule: Each prompt names the tools to call, in the order to call them
 
     Scenario: The prompts are offered by name
-      Then the agent is offered the prompts "write-component, port-from-qtquick, add-accessibility, design-review, localise, write-feature, test-app, embed-in-rust"
+      Then the agent is offered the prompts "write-component, write-ljos-dialect, port-from-qtquick, add-accessibility, design-review, localise, write-feature, test-app, embed-in-rust"
 
     Scenario: Writing a component goes from the ledger to the scenario to the QML to the audit
       When the agent asks for the prompt "write-component" with:
@@ -29,9 +29,31 @@ Feature: Prompts and reference pages of the authoring tools
         """
       Then the prompt contains "NoteCard"
       And the prompt contains "one note in a list"
-      And the prompt names the tools "api_status, features_list, design_rules, qml_format, qml_check, qml_lint, binding_tier_explain, features_run, run_status"
+      And the prompt names the tools "type_lookup, api_status, features_list, design_rules, qml_format, qml_check, qml_lint, binding_tier_explain, features_run, run_status"
       And the prompt contains "ljos audit"
       And the prompt contains "ljos-allow(<code>): <reason>"
+
+    Scenario: A component is written in Ljós's own dialect
+      When the agent asks for the prompt "write-component" with:
+        """json
+        {"name": "NoteCard"}
+        """
+      Then the prompt contains "the prompt `write-ljos-dialect`"
+      And the prompt contains "import Ljos.Ui"
+
+    Scenario: Writing in Ljós's dialect shows each Qt habit's replacement, with examples
+      When the agent asks for the prompt "write-ljos-dialect" with:
+        """json
+        {"task": "arrow keys move the selection"}
+        """
+      Then the prompt contains "arrow keys move the selection"
+      And the prompt contains "import Ljos.Ui"
+      And the prompt contains "match (event.key)"
+      And the prompt contains "when Key.Down:"
+      And the prompt contains "reply is { status: 200"
+      And the prompt contains "using batch = open()"
+      And the prompt contains "docs/site/language/match.md"
+      And the prompt names the tools "type_lookup, docs_search, qml_format, qml_check, qml_lint"
 
     Scenario: Porting from Qt Quick starts at what the checks reject
       When the agent asks for the prompt "port-from-qtquick" with:
@@ -70,6 +92,8 @@ Feature: Prompts and reference pages of the authoring tools
         {"paths": "views"}
         """
       Then the prompt contains "qsTr"
+      And the prompt contains "`qt-tr`"
+      And the prompt contains "docs/site/controls/localisation.md"
       And the prompt contains "ljos i18n extract"
       And the prompt names the tools "qml_lint, qml_format, qml_check"
 

@@ -16,7 +16,7 @@ Make the QML files or directories the user names usable by someone who cannot se
 ## Steps
 
 1. `ljos:qml_lint` on the files. Findings whose code starts with `a11y-` are items a screen reader cannot name; `ljos:design_rules` with the area `a11y` gives each rule's fix, and references/accessibility.md its reasons.
-2. Set `Accessible.name` as a person would say it, in `qsTr`, and `Accessible.role`; `Accessible.ignored` for decoration. `ljos:type_lookup` on `QtQuick.Accessible` lists the rest.
+2. Set `Accessible.name` as a person would say it, translated (`` t`…` ``, or `qsTr` in QML written for Qt), and `Accessible.role`; `Accessible.ignored` for decoration. `ljos:type_lookup` on `QtQuick.Accessible` lists the rest.
 3. `ljos:qml_check` on the files you changed.
 4. Hold it fixed: `ljos:features_list` with the tag expression `@a11y` shows how accessibility is specified here; write a scenario that asks the accessibility tree for each name, run it with `ljos:features_run` and read `ljos:run_status`.
 5. Then check, and repeat until none of these reports an Error:
