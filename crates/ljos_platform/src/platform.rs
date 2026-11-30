@@ -1266,12 +1266,15 @@ impl Platform {
         let label = format!("{} {}", request.method, request.url);
         let grants = self.file_grants();
         let env = PathEnv::clone(&self.env());
-        let work = move || crate::file_access::serve(&request, target, &grants, &env);
         // A file is read in one go, so there is no read to stop at; a
-        // cancelled one is answered to nobody.
+        // cancelled one is answered to nobody. A write or removal looks at
+        // it before it changes the disk.
+        let cancel = Cancel::new();
+        let token = cancel.clone();
+        let work = move || crate::file_access::serve(&request, target, &grants, &env, &token);
         Ok(RequestId(self.spawn_request(
             label,
-            Some(Cancel::new()),
+            Some(cancel),
             work,
             done,
         )))
