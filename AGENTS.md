@@ -38,3 +38,4 @@ Ljós is a general-purpose Rust UI toolkit for malleable software: apps that peo
 - `mise-tasks/` are bash scripts with `#MISE` headers and `set -euo pipefail`.
 - Use `thiserror` in libraries and `anyhow` only in binaries.
 - Comments explain why, not what.
+- New QML in Ljós's API and the TypeScript beside it are written in Ljós's dialect (docs/DIALECT.md): `Ljos.*` imports and no `Qt` global, `match` and `is` over if chains and `switch`, typed `.ts`/`.lts` modules, `` t`…` `` over `qsTr`. `skills/writing-ljos-dialect/SKILL.md` has each Qt habit's replacement, with examples.
