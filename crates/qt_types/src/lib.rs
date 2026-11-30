@@ -617,7 +617,7 @@ impl Type {
 
     /// The enum key `Type.key` names: `Text.Raised`, `Qt.AlignLeft`.
     pub fn enum_value(&'static self, key: &str) -> Option<EnumValue> {
-        self.find(true, &|ty| {
+        self.find_enum(&|ty| {
             ty.enums.iter().find_map(|enumeration| {
                 let (key, number) = enumeration.keys.iter().find(|(known, _)| *known == key)?;
                 Some(EnumValue {
@@ -633,7 +633,7 @@ impl Type {
     /// (or the flags made of it), where several enums of the type have a
     /// key of that name (`NetworkInformation.TransportMedium.Unknown`).
     pub fn scoped_enum_value(&'static self, scope: &str, key: &str) -> Option<EnumValue> {
-        self.find(true, &|ty| {
+        self.find_enum(&|ty| {
             ty.enums
                 .iter()
                 .filter(|e| e.name == scope || e.alias == Some(scope))
@@ -652,7 +652,7 @@ impl Type {
     /// several of its keys at once: `Alignment`, not `AlignmentFlag` or
     /// `Orientation`. None when the type has no enum of that name.
     pub fn enum_is_flags(&'static self, name: &str) -> Option<bool> {
-        self.find(true, &|ty| {
+        self.find_enum(&|ty| {
             let own = |enumeration: &&Enum| enumeration.name == name;
             // The name of one key's enum is what the flags are made of.
             let of_flags = |enumeration: &&Enum| enumeration.alias == Some(name);
@@ -668,7 +668,7 @@ impl Type {
     /// inherits, in the order declared: those of the enum a flags name
     /// (`Alignment`) is made of, too.
     pub fn enum_keys(&'static self, name: &str) -> Option<Vec<&'static str>> {
-        self.find(true, &|ty| {
+        self.find_enum(&|ty| {
             ty.enums
                 .iter()
                 .find(|enumeration| enumeration.name == name)
@@ -679,6 +679,29 @@ impl Type {
                 })
                 .map(|enumeration| enumeration.keys.iter().map(|(key, _)| *key).collect())
         })
+    }
+
+    /// [`find`](Self::find) for an enum: where Qt's table describes the
+    /// type, an enum or key only Ljós's own description has is one the
+    /// runtime adds (`Accessible.Banner`, `Locale.Format`), as a member is
+    /// ([`Type::adds`]). Qt's comes first: a Qt newer than the addition
+    /// has it itself.
+    fn find_enum<T>(&'static self, get: &impl Fn(&'static Type) -> Option<T>) -> Option<T> {
+        self.find(true, get)
+            .or_else(|| self.additions().into_iter().find_map(get))
+    }
+
+    /// Whether the type, or one it inherits, has an enum called `name`, or
+    /// a flags name made of one, that only Ljós's own description of it
+    /// has.
+    pub fn adds_enum(&'static self, name: &str) -> bool {
+        let declares = |ty: &Type| {
+            ty.enums
+                .iter()
+                .any(|enumeration| enumeration.name == name || enumeration.alias == Some(name))
+        };
+        self.find(true, &|ty| declares(ty).then_some(())).is_none()
+            && self.additions().into_iter().any(declares)
     }
 
     /// The first thing `get` finds in the type, its extension or what it
@@ -1166,8 +1189,58 @@ fn read(qt: &'static str, own: &'static str) -> Table {
             add(&mut table.types[to], *own);
         }
     }
+    // A group property holds a value Qt's table names otherwise than Ljós's
+    // own does (`border` holds Qt's `QQuickPen`, Ljós's
+    // `QtQuick.RectangleBorder`): what that value is described as is what
+    // the runtime adds to Qt's class (`border.dash`). A group in a group
+    // is followed on.
+    let mut queue: Vec<usize> = (0..table.types.len())
+        .filter(|index| !table.types[*index].added.is_empty())
+        .collect();
+    while let Some(index) = queue.pop() {
+        let mut groups = Vec::new();
+        for own in &table.types[index].added {
+            for property in &own.properties {
+                let Some(&of) = over.classes.get(property.type_name) else {
+                    continue;
+                };
+                if let Some(to) = held_class(&table, index, property.name) {
+                    groups.push((to, of));
+                }
+            }
+        }
+        for (to, of) in groups {
+            let known = table.types[to]
+                .added
+                .iter()
+                .any(|added| Arc::ptr_eq(added, &described[of]));
+            if !known {
+                add(&mut table.types[to], of);
+                queue.push(to);
+            }
+        }
+    }
     table.shrink();
     table
+}
+
+/// The class of what the property `name` of the type at `index` holds, as
+/// [`Type::property`] finds it, while `table` is still being read.
+fn held_class(table: &Table, index: usize, name: &str) -> Option<usize> {
+    let mut at = Some(index);
+    // The chains are short; a bound keeps a table that loops from hanging.
+    for _ in 0..64 {
+        let ty = &table.types[at?];
+        if let Some(property) = ty.properties.iter().find(|p| p.name == name) {
+            return table.classes.get(property.type_name).copied();
+        }
+        let extension = ty.extension.filter(|_| !ty.extension_is_namespace);
+        if let Some(found) = extension.and_then(|extension| held_class(table, extension, name)) {
+            return Some(found);
+        }
+        at = ty.prototype;
+    }
+    None
 }
 
 /// A type of a passed-over module.

@@ -1050,7 +1050,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     }
 
     /// A locale, as `Locale.current` and `Locale.named(n)` give it.
-    fn locale(&mut self) -> Ty {
+    pub(super) fn locale(&mut self) -> Ty {
         let field = |name: &str, ty: Ty| Field {
             name: name.into(),
             ty,

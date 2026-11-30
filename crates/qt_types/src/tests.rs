@@ -988,6 +988,77 @@ module Shared
     assert!(!thing.adds("neither"));
 }
 
+/// An enum, or a key of one, only Ljós's own description of a type Qt's
+/// describes has is one the runtime adds (`Accessible.Banner`,
+/// `Locale.Format`); Qt's still comes first.
+#[test]
+fn ljos_adds_enums_and_keys_to_qt_types() {
+    const QT_ENUMS: &str = "\
+module Shared
+\tThing QThing
+\ttype QThing Thing
+\t\tenum Role Button=1
+";
+    const OWN_ENUMS: &str = "\
+module Shared
+\tThing Shared.Thing
+\ttype Shared.Thing Thing
+\t\tenum Role Button=7 Banner=61441
+\t\tenum Format Long=0 Short=1
+";
+    // `QThing` inherits nothing, so the lookups never leave this table.
+    let table: &'static Table = Box::leak(Box::new(read(QT_ENUMS, OWN_ENUMS)));
+    let thing = &table.types[table.classes["QThing"]];
+    let number = |key: &str| thing.enum_value(key).and_then(|value| value.number);
+    assert_eq!(number("Button"), Some(1), "Qt's key is Qt's");
+    assert_eq!(number("Banner"), Some(61441));
+    assert_eq!(number("Short"), Some(1));
+    let scoped = thing.scoped_enum_value("Format", "Long");
+    assert_eq!(scoped.and_then(|value| value.number), Some(0));
+    assert_eq!(thing.enum_is_flags("Format"), Some(false));
+    assert_eq!(thing.enum_keys("Format"), Some(vec!["Long", "Short"]));
+    assert!(thing.adds_enum("Format"));
+    assert!(!thing.adds_enum("Role"), "Qt's table has it");
+    assert!(!thing.adds_enum("Neither"));
+}
+
+/// What a group property of one of Qt's types holds is described as
+/// Ljós's own table describes the value it names (`border` holds Qt's
+/// `QQuickPen`, Ljós's `QtQuick.RectangleBorder`): `border.dash`.
+#[test]
+fn ljos_adds_members_to_the_value_a_group_property_holds() {
+    const QT_GROUP: &str = "\
+module Shared
+\tThing QThing
+\ttype QThing Thing
+\t\tprop pen QPen pointer readonly
+\ttype QPen
+\t\tprop width int
+\t\tprop tip QTip pointer readonly
+\ttype QTip
+\t\tprop size int
+";
+    const OWN_GROUP: &str = "\
+module Shared
+\tThing Shared.Thing
+\ttype Shared.Thing Thing
+\t\tprop pen Shared.Pen pointer readonly
+\ttype Shared.Pen
+\t\tprop width int
+\t\tprop dash int
+\t\tprop tip Shared.Tip pointer readonly
+\ttype Shared.Tip
+\t\tprop round bool
+";
+    let table: &'static Table = Box::leak(Box::new(read(QT_GROUP, OWN_GROUP)));
+    let pen = &table.types[table.classes["QPen"]];
+    assert!(pen.adds("dash"));
+    assert!(!pen.adds("width"), "Qt's table has it");
+    let tip = &table.types[table.classes["QTip"]];
+    assert!(tip.adds("round"), "a group in a group");
+    assert!(!tip.adds("size"));
+}
+
 #[test]
 fn a_module_both_tables_describe_is_read_from_qt_s() {
     let table = read(QT, BESIDE);

@@ -908,6 +908,22 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         None
     }
 
+    /// Whether `value` is `Locale` or a type it is built on.
+    fn is_locale(&self, value: O::Type) -> bool {
+        let oracle = self.c.types.oracle;
+        let mut at = oracle.module_type("QtQml", "Locale");
+        for _ in 0..64 {
+            let Some(here) = at else {
+                return false;
+            };
+            if here == value {
+                return true;
+            }
+            at = oracle.prototype(here);
+        }
+        false
+    }
+
     fn native_member(&mut self, ty: O::Type, name: &str) -> Option<Own> {
         let oracle = self.c.types.oracle;
         if let Some(property) = oracle.property(ty, name) {
@@ -921,6 +937,11 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 Ty::ERROR
             } else if let Some(primitive) = primitive(plain(text)) {
                 primitive
+            } else if property.value.is_some_and(|value| self.is_locale(value)) {
+                // Qt's table has a `locale` property hold `QLocale`, which
+                // `Locale` is built on; what is there is a locale, as
+                // `Locale.named` gives one. Ljós's own table has it `var`.
+                self.locale()
             } else if let Some(value) = property.value {
                 let value = self.item_parent(ty, name).unwrap_or(value);
                 self.object_ty(&QKind::Builtin(value))

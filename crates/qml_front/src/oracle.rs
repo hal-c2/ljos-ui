@@ -469,6 +469,7 @@ impl TypeOracle for QtTypeOracle {
                 .iter()
                 .any(|enumeration| enumeration.name == name || enumeration.alias == Some(name))
         };
+        let start = ty;
         let mut ty = Some(ty.0);
         while let Some(found) = ty {
             // An enum of the class the type is extended with is the type's
@@ -478,7 +479,9 @@ impl TypeOracle for QtTypeOracle {
             }
             ty = found.prototype();
         }
-        None
+        // An enum only Ljós's own description of the type has is the
+        // type's: the runtime adds it (`Locale.Format`).
+        start.0.adds_enum(name).then_some(start)
     }
 
     fn enum_is_flags(&self, ty: QtType, name: &str) -> bool {
