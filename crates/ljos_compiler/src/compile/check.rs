@@ -22,6 +22,7 @@
 mod builtins;
 mod controller;
 mod expr;
+mod javascript;
 mod messages;
 mod module;
 mod shadow;
@@ -29,6 +30,7 @@ mod task;
 mod ty;
 mod web;
 
+pub(super) use javascript::javascript;
 pub(super) use module::{Module, modules};
 
 use std::collections::HashMap;

@@ -275,6 +275,8 @@ enum HostSetting {
     NoExternalDrops,
     /// `QML_XHR_ALLOW_FILE_READ` is 1.
     XhrLocalRead,
+    /// `ljos run --allow-read=<dir>` or `--allow-write=<dir>`.
+    Files(ljos_platform::FileAccess, std::path::PathBuf),
 }
 
 fn apply(engine: &Engine, said: HostSetting) {
@@ -306,6 +308,8 @@ fn apply(engine: &Engine, said: HostSetting) {
             ljos_quick::set_application_palette(engine, palette)
         }
         HostSetting::XhrLocalRead => ljos_platform::Platform::of(engine).set_local_file_read(true),
+        HostSetting::Files(access, dir) => ljos_platform::Platform::of(engine)
+            .allow_files(access, ljos_platform::FileScope::Under(dir)),
         HostSetting::NoExternalDrops => ljos_platform::Platform::of(engine)
             .set_external_drops_unavailable(engine, "the window system has no drag-and-drop"),
     }

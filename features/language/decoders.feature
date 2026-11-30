@@ -411,12 +411,14 @@ Feature: Decoders: what is unknown is narrowed before it is used
       When the files are checked
       Then the check reports:
         """
+        Show.qml:2:16: warning: `lib.js` is JavaScript, which ljos check does not hold to Ljós's API: write it as `lib.ts`, which it holds as it holds this file [js-script]
+        Show.qml:3:16: warning: `util.js` is JavaScript, which ljos check does not hold to Ljós's API: write it as `util.ts`, which it holds as it holds this file [js-script]
         Show.qml:8:52: error: `a` is a number; this gives it a string [ts-assign-type]
         Show.qml:8:69: error: `label` is a string; this gives it a number [ts-assign-type]
         Show.qml:8:96: error: `sub` is not exported by lib.d.ts: it exports `add` and `unit` [unknown-member]
         Show.qml:9:48: error: `add` of util.js has no type: util.js has no declarations; write util.d.ts beside it, declaring `add` (and what has no fixed shape as `unknown`, for a decoder to narrow) [ts-boundary]
         Show.qml:9:72: error: `unit` of util.js has no type: util.js has no declarations; write util.d.ts beside it, declaring `unit` (and what has no fixed shape as `unknown`, for a decoder to narrow) [ts-boundary]
-        3 files, 5 errors, 0 warnings
+        3 files, 5 errors, 2 warnings
         ljos: 5 errors
         """
 
@@ -434,9 +436,10 @@ Feature: Decoders: what is unknown is narrowed before it is used
       When the files are checked
       Then the check reports:
         """
+        Show.qml:2:16: warning: `util.js` is JavaScript, which ljos check does not hold to Ljós's API: write it as `util.ts`, which it holds as it holds this file [js-script]
         Show.qml:5:44: error: `add` of util.js has no type: util.js has no declarations; write util.d.ts beside it, declaring `add` (and what has no fixed shape as `unknown`, for a decoder to narrow) [ts-boundary]
         Show.qml:6:52: error: `add` of util.js has no type: util.js has no declarations; write util.d.ts beside it, declaring `add` (and what has no fixed shape as `unknown`, for a decoder to narrow) [ts-boundary]
-        1 files, 2 errors, 0 warnings
+        1 files, 2 errors, 1 warnings
         ljos: 2 errors
         """
 
@@ -462,8 +465,9 @@ Feature: Decoders: what is unknown is narrowed before it is used
       When the files are checked
       Then the check reports:
         """
+        Show.qml:2:16: warning: `esm.mjs` is JavaScript, which ljos check does not hold to Ljós's API: write it as `esm.ts`, which it holds as it holds this file [js-script]
         Show.qml:6:52: error: `a` is a number; this gives it a string [ts-assign-type]
-        2 files, 1 errors, 0 warnings
+        2 files, 1 errors, 1 warnings
         ljos: 1 errors
         """
 

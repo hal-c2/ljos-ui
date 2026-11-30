@@ -266,6 +266,31 @@ impl<M> App<M> {
         self
     }
 
+    /// Lets the application's scripts read the files under `dir` with
+    /// `fetch("file:///…")`, GET and HEAD, as `ljos run --allow-read=DIR`
+    /// does. May be called more than once. Without it a script reads only
+    /// the program's own files (docs/DIALECT.md §4.19).
+    #[must_use]
+    pub fn allow_read(self, dir: impl Into<std::path::PathBuf>) -> Self {
+        self.allow_files(ljos_platform::FileAccess::Read, dir.into())
+    }
+
+    /// Lets the application's scripts write and remove the files under
+    /// `dir` with `fetch`, PUT and DELETE, as `ljos run --allow-write=DIR`
+    /// does. Writing does not let them read.
+    #[must_use]
+    pub fn allow_write(self, dir: impl Into<std::path::PathBuf>) -> Self {
+        self.allow_files(ljos_platform::FileAccess::Write, dir.into())
+    }
+
+    fn allow_files(mut self, access: ljos_platform::FileAccess, dir: std::path::PathBuf) -> Self {
+        let scope = ljos_platform::FileScope::Under(dir);
+        self.modules.push(Box::new(move |engine: &Engine| {
+            ljos_platform::Platform::of(engine).allow_files(access, scope.clone());
+        }));
+        self
+    }
+
     /// The application's locale (`de_DE`, `is`), over the system's: what
     /// `Qt.locale()` and [`Locale::of`](crate::locale::Locale::of)
     /// describe, which numbers, dates and times are written by. The UI

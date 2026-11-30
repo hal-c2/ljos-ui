@@ -39,6 +39,7 @@ mod drop;
 pub mod drop_systems;
 mod fakes;
 mod fetch;
+mod file_access;
 #[cfg(feature = "http")]
 mod http;
 mod icon;
@@ -82,6 +83,7 @@ pub use fetch::{
     Cancel, FetchError, Fetcher, Incoming, Method, NoNetwork, Request, Response, is_remote,
     reason_phrase,
 };
+pub use file_access::{FileAccess, FileGrants, FileScope};
 #[cfg(feature = "http")]
 pub use http::HttpFetcher;
 pub use icon::{Icon, IconError};

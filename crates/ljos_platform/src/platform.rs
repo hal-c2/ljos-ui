@@ -257,6 +257,8 @@ pub struct Platform {
     fetcher: RefCell<Arc<dyn Fetcher>>,
     /// Whether `XMLHttpRequest` reads local files: `QML_XHR_ALLOW_FILE_READ`.
     local_file_read: Cell<bool>,
+    /// Where `fetch` reads and writes files: nowhere until the host says.
+    file_grants: RefCell<crate::FileGrants>,
     open_url: RefCell<Rc<dyn OpenUrlService>>,
     badge: RefCell<Rc<dyn BadgeService>>,
     menu_bar: RefCell<Rc<dyn MenuBarService>>,
@@ -331,6 +333,7 @@ impl Default for Platform {
             local_file_read: Cell::new(
                 std::env::var_os("QML_XHR_ALLOW_FILE_READ").is_some_and(|v| v == "1"),
             ),
+            file_grants: RefCell::default(),
             open_url: RefCell::new(Rc::new(RecordedUrls::default())),
             badge: RefCell::new(Rc::new(RecordedBadge::default())),
             menu_bar: RefCell::new(Rc::new(RecordedMenuBar::default())),
@@ -765,8 +768,6 @@ impl Platform {
         *self.permissions.borrow_mut() = service;
     }
 
-    /// The installed fetcher, for work that fetches on a thread of its
-    /// own rather than through [`Platform::fetch`].
     /// Whether `XMLHttpRequest` reads local files.
     pub fn local_file_read(&self) -> bool {
         self.local_file_read.get()
@@ -778,6 +779,22 @@ impl Platform {
         self.local_file_read.set(on);
     }
 
+    /// Lets a script's `fetch` read or write the files of `scope`
+    /// (`ljos run --allow-read`, `--allow-write`). A host says this before
+    /// the application runs; what it was let, it is let for the run. The
+    /// program's own files it reads anyway. `XMLHttpRequest`'s reads keep
+    /// to [`Platform::local_file_read`], as Qt's do.
+    pub fn allow_files(&self, access: crate::FileAccess, scope: crate::FileScope) {
+        self.file_grants.borrow_mut().allow(access, scope);
+    }
+
+    /// Where a script's `fetch` may read and write files.
+    pub fn file_grants(&self) -> crate::FileGrants {
+        self.file_grants.borrow().clone()
+    }
+
+    /// The installed fetcher, for work that fetches on a thread of its
+    /// own rather than through [`Platform::fetch`].
     pub fn fetcher(&self) -> Arc<dyn Fetcher> {
         Arc::clone(&self.fetcher.borrow())
     }
@@ -1233,6 +1250,31 @@ impl Platform {
         let token = cancel.clone();
         let work = move || fetcher.request_cancellable(&request, &token);
         RequestId(self.spawn_request(label, Some(cancel), work, done))
+    }
+
+    /// [`Platform::request_cancellable`] for a local file: the program's
+    /// own, or one a `file:` URL names, read and written where
+    /// [`Platform::allow_files`] lets. A URL a server answers is given back.
+    pub(crate) fn request_file(
+        &self,
+        request: Request,
+        done: impl FnOnce(&Engine, Result<Response, FetchError>) + 'static,
+    ) -> Result<RequestId, Request> {
+        let Some(target) = crate::file_access::target(self, &request.url) else {
+            return Err(request);
+        };
+        let label = format!("{} {}", request.method, request.url);
+        let grants = self.file_grants();
+        let env = PathEnv::clone(&self.env());
+        let work = move || crate::file_access::serve(&request, target, &grants, &env);
+        // A file is read in one go, so there is no read to stop at; a
+        // cancelled one is answered to nobody.
+        Ok(RequestId(self.spawn_request(
+            label,
+            Some(Cancel::new()),
+            work,
+            done,
+        )))
     }
 
     /// Stops a request [`Platform::request_cancellable`] sent: its `done`
