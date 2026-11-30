@@ -26,7 +26,9 @@
 //!
 //! [`Platform::allow_files`]: crate::Platform::allow_files
 
-use std::io;
+use std::ffi::OsStr;
+use std::fs::File;
+use std::io::{self, Write as _};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -174,8 +176,9 @@ pub(crate) fn target(platform: &Platform, url: &str) -> Option<Target> {
 
 /// Answers `request` for the file `target` names, with what `grants`
 /// let, on a thread of its own. A write or removal stopped by `cancel`
-/// before it changes the disk does not change it; one stopped after its
-/// file was moved into place is done, and only its answer is dropped.
+/// before its last look at it, just before the rename or the unlink,
+/// does not change the disk; one stopped after that is done, and only
+/// its answer is dropped.
 pub(crate) fn serve(
     request: &Request,
     target: Target,
@@ -232,7 +235,7 @@ pub(crate) fn serve(
     }
     match request.method {
         Method::Put => write(request, &real, cancel),
-        Method::Delete => remove(url, &real),
+        Method::Delete => remove(request, &real, cancel),
         _ => read(url, &real, head),
     }
 }
@@ -261,6 +264,9 @@ fn read(url: &str, path: &Path, head: bool) -> Result<Response, FetchError> {
     Ok(file_response(url, bytes.len() as u64, bytes, false))
 }
 
+/// The number of the next file a write makes beside the file it writes.
+static NEXT: AtomicU64 = AtomicU64::new(0);
+
 /// Writes `body` as the whole of the file at `path`: into a file beside
 /// it, then over it, so a reader sees the old file or the new one and
 /// never half of one.
@@ -281,25 +287,25 @@ fn write(request: &Request, path: &Path, cancel: &Cancel) -> Result<Response, Fe
                 "{url} is a directory, not a file"
             )));
         }
+        // A pipe or a device is no file to put a file over.
+        Ok(meta) if !meta.is_file() => {
+            return Err(FetchError::Failed(format!("{url} is not a regular file")));
+        }
         Ok(meta) => Some(meta),
         Err(err) if err.kind() == io::ErrorKind::NotFound => None,
         Err(err) => return Err(failed(err)),
     };
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let mut beside = name.to_owned();
-    beside.push(format!(
-        ".{}-{}.part",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    let beside = dir.join(beside);
+    // A file replaced is no more readable while it is written than it was.
+    let (beside, mut file) = create_beside(dir, name, old.is_some()).map_err(failed)?;
     let written = (|| {
-        std::fs::write(&beside, body)?;
+        file.write_all(body)?;
         // What the file was let be (read by others, run) it stays.
         if let Some(old) = &old {
-            std::fs::set_permissions(&beside, old.permissions())?;
+            file.set_permissions(old.permissions())?;
         }
-        // The last moment the write can still be not done.
+        drop(file);
+        // The last look at an abort: one after it is too late to stop the
+        // rename, and only drops the answer.
         if cancel.is_cancelled() {
             return Err(io::Error::new(io::ErrorKind::Interrupted, "cancelled"));
         }
@@ -318,11 +324,45 @@ fn write(request: &Request, path: &Path, cancel: &Cancel) -> Result<Response, Fe
     Ok(status(if old.is_some() { 204 } else { 201 }))
 }
 
-fn remove(url: &str, path: &Path) -> Result<Response, FetchError> {
+/// A new file beside the one named `name` in `dir`, made by this write
+/// alone: a name already taken, a link too, is passed over rather than
+/// written through. `private`, only its owner may read it until it is
+/// given the permissions of the file it replaces.
+fn create_beside(dir: &Path, name: &OsStr, private: bool) -> io::Result<(PathBuf, File)> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    if private {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(0o600);
+    }
+    #[cfg(not(unix))]
+    let _ = private;
+    let mut taken = None;
+    for _ in 0..100 {
+        let mut beside = name.to_owned();
+        beside.push(format!(
+            ".{}-{}.part",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let beside = dir.join(beside);
+        match options.open(&beside) {
+            Ok(file) => return Ok((beside, file)),
+            Err(err) if err.kind() == io::ErrorKind::AlreadyExists => taken = Some(err),
+            Err(err) => return Err(err),
+        }
+    }
+    Err(taken.unwrap_or_else(|| io::Error::other("no name beside it is free")))
+}
+
+fn remove(request: &Request, path: &Path, cancel: &Cancel) -> Result<Response, FetchError> {
+    let url = request.url.as_str();
     match std::fs::symlink_metadata(path) {
         Ok(meta) if meta.is_dir() => Err(FetchError::Failed(format!(
             "{url} is a directory, not a file"
         ))),
+        Ok(_) if cancel.is_cancelled() => Err(Cancel::error(request)),
         Ok(_) => match std::fs::remove_file(path) {
             Ok(()) => Ok(status(204)),
             Err(err) => Err(FetchError::Failed(format!(
@@ -579,6 +619,101 @@ mod tests {
         );
         assert!(!fresh.exists());
         assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
+    }
+
+    /// A link already at the name a write's own file takes is not followed
+    /// out of the grant.
+    #[cfg(unix)]
+    #[test]
+    fn a_write_does_not_follow_what_is_already_at_its_own_files_name() {
+        let root = dir("part-link");
+        std::fs::create_dir_all(root.join("docs")).unwrap();
+        let outside = root.join("outside.txt");
+        std::fs::write(&outside, "outside").unwrap();
+        let first = NEXT.load(Ordering::Relaxed);
+        for n in first..first + 64 {
+            let part = root.join(format!("docs/out.txt.{}-{n}.part", std::process::id()));
+            std::os::unix::fs::symlink(&outside, part).unwrap();
+        }
+        let mut grants = FileGrants::default();
+        grants.allow(FileAccess::Write, FileScope::Under(root.join("docs")));
+        let put = Request::new(Method::Put, "file:///docs/out.txt").body("inside");
+        let written = serve(
+            &put,
+            Target::Path(root.join("docs/out.txt")),
+            &grants,
+            &PathEnv::default(),
+            &Cancel::new(),
+        );
+        assert_eq!(std::fs::read_to_string(&outside).unwrap(), "outside");
+        assert_eq!(written.map(|r| r.status), Ok(201));
+        assert_eq!(
+            std::fs::read_to_string(root.join("docs/out.txt")).unwrap(),
+            "inside"
+        );
+        assert!(
+            !std::fs::symlink_metadata(root.join("docs/out.txt"))
+                .unwrap()
+                .is_symlink()
+        );
+    }
+
+    /// A pipe or a device at the name is not replaced by a file.
+    #[cfg(unix)]
+    #[test]
+    fn a_write_over_what_is_not_a_regular_file_is_refused() {
+        let root = dir("put-fifo");
+        let fifo = root.join("pipe");
+        let made = std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let mut grants = FileGrants::default();
+        grants.allow(FileAccess::Write, FileScope::Anywhere);
+        let put = Request::new(Method::Put, "file:///pipe").body("x");
+        let refused = serve(
+            &put,
+            Target::Path(fifo.clone()),
+            &grants,
+            &PathEnv::default(),
+            &Cancel::new(),
+        );
+        assert!(
+            matches!(&refused, Err(FetchError::Failed(m)) if m.contains("not a regular file")),
+            "{refused:?}"
+        );
+        use std::os::unix::fs::FileTypeExt as _;
+        assert!(
+            std::fs::symlink_metadata(&fifo)
+                .unwrap()
+                .file_type()
+                .is_fifo()
+        );
+    }
+
+    #[test]
+    fn a_removal_stopped_after_its_file_is_found_leaves_it() {
+        let root = dir("remove-cancel");
+        let file = root.join("kept.txt");
+        std::fs::write(&file, "kept").unwrap();
+        let cancel = Cancel::new();
+        cancel.cancel();
+        let delete = Request::new(Method::Delete, "file:///kept.txt");
+        assert!(remove(&delete, &file, &cancel).is_err());
+        assert!(file.exists());
+    }
+
+    /// The bytes that replace a file others may not read are not open to
+    /// them while they are written.
+    #[cfg(unix)]
+    #[test]
+    fn the_file_beside_one_it_replaces_is_its_owners_alone() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let root = dir("private-part");
+        let (part, _file) = create_beside(&root, OsStr::new("secret.txt"), true).unwrap();
+        let mode = std::fs::metadata(&part).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
     }
 
     #[test]
