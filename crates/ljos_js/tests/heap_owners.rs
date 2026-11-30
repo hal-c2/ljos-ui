@@ -104,8 +104,16 @@ fn a_promise_job_is_charged_to_the_owner_that_queued_it() {
     let host_before = host.heap_held_by(HeapOwner::HOST);
     let pumped = host.pump_jobs(Instant::now() + Duration::from_secs(1));
     assert!(pumped.faults.is_empty(), "{:?}", pumped.faults);
-    assert!(host.heap_held_by(plugin) >= before + MIB);
-    assert!(host.heap_held_by(HeapOwner::HOST) < host_before + MIB);
+    let (held, host_held) = (
+        host.heap_held_by(plugin),
+        host.heap_held_by(HeapOwner::HOST),
+    );
+    let told = format!(
+        "ran {}, plugin {before} -> {held}, host {host_before} -> {host_held}",
+        pumped.ran
+    );
+    assert!(held >= before + MIB, "{told}");
+    assert!(host_held < host_before + MIB, "{told}");
 }
 
 #[test]

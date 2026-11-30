@@ -2698,29 +2698,47 @@ impl JsHost {
         }
     }
 
-    /// Drains the promise job queue until it is empty or `until` passes.
-    /// A job that fails (interrupted at `until`, out of memory, a throw no
-    /// promise caught) does not stop the others; its fault is handed back,
-    /// labelled `promise job`, for the host to report as it would a
-    /// dispatch's. A native function that panicked in a job stops the
-    /// pump, and the panic comes back as [`JsFault::Panic`], as it does
-    /// from [`JsHost::enter`]: kept, it would surface in whatever dispatch
-    /// came next.
+    /// Runs promise jobs until the queue is empty or `until` passes, each
+    /// held to the configured slice ([`JsConfig::slice`]); see
+    /// [`JsHost::pump_jobs_for`].
     pub fn pump_jobs(&self, until: Instant) -> Pumped {
+        self.pump(Some(until), self.cfg.slice)
+    }
+
+    /// Runs promise jobs for about one `slice.hard`, on the host's own
+    /// clock ([`JsHost::set_clock`]). Each job (a `then` callback, the rest
+    /// of an `async` function after an `await`) is a dispatch of its own,
+    /// held to `slice` as [`JsHost::enter`] holds one: jobs queued together
+    /// do not share one deadline, so a job is never interrupted for the
+    /// time the ones before it took. Once the pump's time has passed no
+    /// further job starts; what is left stays queued, and the host is told
+    /// ([`HostObjects::jobs_queued`]) to pump again on its next turn, so
+    /// the jobs never hold the thread for long and nothing polls for them.
+    ///
+    /// A job that fails (interrupted, out of memory, a throw no promise
+    /// caught) does not stop the others; its fault is handed back,
+    /// labelled `promise job`, for the host to report as it would a
+    /// dispatch's. An interrupted job still settles the promise it was to
+    /// settle, that of its `async` function or the one its `then` gave:
+    /// it rejects with a fresh `InternalError: interrupted`, so what awaits
+    /// it goes on (see `vendor/QUICKJS.md`). A native function that
+    /// panicked in a job stops the pump, and the panic comes back as
+    /// [`JsFault::Panic`], as it does from [`JsHost::enter`]: kept, it
+    /// would surface in whatever dispatch came next.
+    pub fn pump_jobs_for(&self, slice: Slice) -> Pumped {
+        self.pump(None, slice)
+    }
+
+    /// `until` of `None` is one `slice.hard` from now.
+    fn pump(&self, until: Option<Instant>, slice: Slice) -> Pumped {
         if self.state.entered.replace(true) {
             return Pumped::default();
         }
         let guard = EnterGuard(&self.state.entered);
         self.interrupt.fired.set(false);
         self.state.stopped.set(false);
-        // A job's deadline is the pump's, and so is the ceiling: nested runs
-        // and native work give time back, but never past `until`.
         let now = self.interrupt.now(Timing::Enter);
-        self.interrupt.arm(now, None);
-        self.interrupt.deadline.set(Some(until));
-        self.interrupt.ceiling.set(Some(until));
-        self.interrupt.began.set(Some(now));
-        self.interrupt.settle();
+        let until = until.unwrap_or(now + slice.hard);
         let mut pumped = Pumped::default();
         self.peak.mark();
         let heap_before = self.heap_bytes();
@@ -2739,6 +2757,9 @@ impl JsHost {
             self.peak.clear_over_share();
             self.malloc_owners.take_refused();
             self.hold_to_share();
+            self.interrupt.fired.set(false);
+            let job_start = self.interrupt.now(Timing::Enter);
+            self.interrupt.arm(job_start, Some(slice));
             match self.rt.execute_pending_job() {
                 Ok(true) => pumped.ran += 1,
                 Ok(false) => break,
@@ -2748,7 +2769,7 @@ impl JsHost {
                 }
                 Err(e) => {
                     pumped.ran += 1;
-                    let after = self.interrupt.now(Timing::Leave) - now;
+                    let after = self.interrupt.now(Timing::Leave) - job_start;
                     let mapper = self.state.mapper.borrow().clone();
                     let text = self.state.text.borrow().clone();
                     let refused = self.peak.over_share();

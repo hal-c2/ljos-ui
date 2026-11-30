@@ -1576,10 +1576,11 @@ impl Engine {
             .is_some_and(|js| js.host.has_pending_jobs())
     }
 
-    /// Runs the promise jobs that wait, and those they queue, for at most a
-    /// dispatch's slice: a chain that never ends is cut off as a dispatch
-    /// that never ends is, reported as one is (a warning and a fault), and
-    /// what is left runs on the next pass.
+    /// Runs the promise jobs that wait, and those they queue, for about a
+    /// dispatch's slice, each job held to a slice of its own: one that
+    /// never ends is cut off as a dispatch that never ends is, reported as
+    /// one is (a warning and a fault), and rejects the promise it was to
+    /// settle. What is left runs on the next pass.
     pub(crate) fn pump_js_jobs(&self) {
         let js = self.inner.js.borrow().clone();
         let Some(js) = js else { return };
@@ -1588,8 +1589,9 @@ impl Engine {
         }
         self.forget_thrown_through();
         let began_in = self.swap_js_stopped(None);
-        let until = std::time::Instant::now() + js.slice().hard;
-        let pumped = js.host.pump_jobs(until);
+        // The host's clock, not this one, times the jobs: a test's clock
+        // (`JsHost::set_clock`) times the pump too.
+        let pumped = js.host.pump_jobs_for(js.slice());
         let mut stopped = self.swap_js_stopped(began_in).flatten();
         for fault in &pumped.faults {
             // An exception before it in the same pump does not take it.

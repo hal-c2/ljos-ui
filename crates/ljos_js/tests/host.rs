@@ -3083,6 +3083,79 @@ fn a_promise_job_that_never_ends_is_interrupted_at_the_deadline() {
     assert!(!host.has_pending_jobs());
 }
 
+/// Jobs that take more than a slice between them are each held to a slice
+/// of their own: the pump stops starting them at its deadline, and the
+/// rest wait for the next pump, not cut off for what came before them.
+#[test]
+fn promise_jobs_queued_together_each_have_a_slice_of_their_own() {
+    let host = JsHost::new(JsConfig {
+        slice: TENTH,
+        ..JsConfig::default()
+    })
+    .unwrap();
+    let now = fake_clock(&host);
+    host.enter("setup", TENTH, |s| {
+        s.eval::<(), _>(format!(
+            "globalThis.done = 0; for (let i = 0; i < 5; i++) Promise.resolve().then(() => {{ {SHORT}; done += 1; }})"
+        ))
+    })
+    .unwrap();
+    let mut faults = Vec::new();
+    let mut pumps = 0;
+    while host.has_pending_jobs() && pumps < 10 {
+        let pumped = host.pump_jobs(now.get() + TENTH.hard);
+        faults.extend(pumped.faults);
+        pumps += 1;
+    }
+    assert!(faults.is_empty(), "{faults:?}");
+    assert!(
+        pumps > 1,
+        "five jobs of about 30 ms ran in one pump of 100 ms"
+    );
+    assert_eq!(eval_num(&host, "globalThis.done").unwrap(), 5.0);
+}
+
+/// QuickJS ends an async function or a `then` callback that an interrupt
+/// stops without settling its promise; what awaited it would wait forever.
+#[test]
+fn an_interrupted_promise_job_rejects_the_promise_it_was_to_settle() {
+    for (what, call) in [
+        (
+            "an async function",
+            "(async () => { await null; for (;;) {} })()",
+        ),
+        (
+            "a then callback",
+            "Promise.resolve().then(() => { for (;;) {} })",
+        ),
+    ] {
+        let host = JsHost::new(JsConfig {
+            slice: TENTH,
+            ..JsConfig::default()
+        })
+        .unwrap();
+        let now = fake_clock(&host);
+        host.enter("setup", TENTH, |s| {
+            s.eval::<(), _>(format!(
+                "globalThis.said = 'pending'; {call}.then(() => {{ said = 'resolved'; }}, e => {{ said = `rejected: ${{e.name}}: ${{e.message}}`; }})"
+            ))
+        })
+        .unwrap();
+        let first = host.pump_jobs(now.get() + TENTH.hard);
+        assert!(
+            matches!(&first.faults[..], [JsFault::JsInterrupted { label, .. }] if label == "promise job"),
+            "{what}: {:?}",
+            first.faults
+        );
+        let after = host.pump_jobs(now.get() + TENTH.hard);
+        assert!(after.faults.is_empty(), "{what}: {:?}", after.faults);
+        let said = host
+            .enter("said", TENTH, |s| s.eval::<String, _>("globalThis.said"))
+            .unwrap();
+        assert_eq!(said, "rejected: InternalError: interrupted", "{what}");
+    }
+}
+
 #[test]
 fn faults_convert_for_the_supervisor() {
     let f = ljos_js::JsFault::JsOutOfMemory {
