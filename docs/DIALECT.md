@@ -2758,8 +2758,9 @@ await fetch("file:///home/me/mail/drafts/1.eml", { method: "DELETE" })
 `text/plain`, `message/rfc822` and the rest of a short table), or
 `application/octet-stream` for any other name, one with no extension
 too. Another method rejects before anything is
-looked at. A directory, what is not a regular file (a device, a pipe),
-a `PUT` into a directory that is not there, and
+looked at. A directory, a `GET`, `HEAD` or `PUT` of what is not a
+regular file (a device, a pipe; `DELETE` removes it as any name), a
+`PUT` into a directory that is not there, and
 what the system refuses reject with a `TypeError` whose message says
 which, as a request that cannot be made does. The program's own files
 (those built into it, and the directories it mounts) are read by `GET`
@@ -2777,8 +2778,11 @@ may not read file:///…: `ljos run --allow-read=DIR` lets it read the
 files under DIR``, and a write the same with `write`. A path is held to a
 directory after `..`, `%2e%2e` and links are resolved, so neither leaves
 it. Letting a script write does not let it read. A `PUT` or `DELETE`
-aborted before it changes the file leaves it as it was; one aborted after
-its file was moved into place is done, and only its answer is dropped.
+aborted before its last look at the abort, just before the file is moved
+into place or removed, leaves it as it was; one aborted after that look
+is done, and only its answer is dropped. A `PUT` writes into a file of
+its own beside the one it replaces, never through a link already there,
+readable by its owner alone until it takes the old file's permissions.
 `QML_XHR_ALLOW_FILE_READ` stays `XMLHttpRequest`'s, as Qt has it, and
 lets `fetch` read nothing.
 
