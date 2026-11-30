@@ -303,3 +303,92 @@ Feature: Checking files that use the modules Ljós adds
         Main.qml:5:11: warning: `CopyAction` of QtQuick.Controls.Fusion.impl is a QML file of Qt's that Ljós's own table of types does not list: what it has is not known, so a name written bare in it is looked up around it, and Ljós cannot make it [unlisted-type]
         1 files, 0 errors, 1 warnings
         """
+
+  Rule: Ljos.Controls' Overlay is known, by its name and through a namespace
+
+    A popup of Ljós's controls is put on its window's overlay and given its
+    shades as Qt Quick Controls' is, so a file of Ljós's API that imports
+    Ljos.Controls reads `Overlay` and its attached properties from there.
+
+    Scenario: A popup on the overlay, with shades of its own, has nothing to report
+      Given the file "Sheet.qml":
+        """qml
+        import Ljos.Ui
+        import Ljos.Controls
+        Popup {
+          modal: true
+          parent: Overlay.overlay
+          Overlay.modal: Rectangle { fill: "#80000000" }
+          Overlay.modeless: Rectangle { fill: "transparent" }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        1 files, 0 errors, 0 warnings
+        """
+
+    Scenario: Overlay through a namespace has nothing to report
+      Given the file "Drawer.qml":
+        """qml
+        import Ljos.Ui
+        import Ljos.Controls as C
+        C.Popup {
+          parent: C.Overlay.overlay
+          C.Overlay.modal: Rectangle { fill: "#80000000" }
+          C.Overlay.modeless: Rectangle { fill: "transparent" }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        1 files, 0 errors, 0 warnings
+        """
+
+  Rule: A script-string property takes the expression itself, not its value
+
+    A ScriptAction's `script` is run when the animation reaches it, so what
+    is written there is the code to run, as a handler's is. Its value is
+    never given to the property, and is not checked against the property's
+    type. The code itself is still checked.
+
+    Scenario: A script that assigns or calls has nothing to report
+      Given the file "Fade.qml":
+        """qml
+        import Ljos.Ui
+        Item {
+          id: group
+          property int reveal: 1
+          function gone(): void {}
+          SequentialAnimation {
+            ScriptAction { script: group.reveal = 0 }
+            ScriptAction { script: group.gone() }
+            ScriptAction { script: { group.reveal = 2; group.gone() } }
+          }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        1 files, 0 errors, 0 warnings
+        """
+
+    Scenario: The code of a script is still checked
+      Given the file "Fade.qml":
+        """qml
+        import Ljos.Ui
+        Item {
+          id: group
+          property int reveal: 1
+          SequentialAnimation {
+            ScriptAction { script: group.reveal = "none" }
+          }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Fade.qml:6:51: error: `reveal` is an int; this gives it a string [ts-assign-type]
+        1 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
