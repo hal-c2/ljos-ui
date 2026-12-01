@@ -223,15 +223,37 @@ function metres(s: Street): Street {
     }
 }
 
+// The route every `sampleStep` metres, laid once: where a spot lies along
+// it and where it runs over the river are asked of these, so the module
+// does not lay the road again for each question as it loads.
+const sampleStep = 2
+
+function sampleRoute(): Pose[] {
+    const out: Pose[] = []
+    for (let s = 0; s <= length; s += sampleStep) {
+        out.push(pose(s))
+    }
+    return out
+}
+
+const samples: readonly Pose[] = sampleRoute()
+
+// Squared distances: only which is nearest matters, and a square root
+// for each of thousands of samples is most of what this would cost.
 function nearestS(p: Spot): number {
     let best = 0
     let bestD = Number.POSITIVE_INFINITY
-    for (let s = 0; s <= length; s += 2) {
-        const q = pose(s)
-        const d = Math.hypot(q.x - p.x, q.y - p.y)
+    for (let i = 0; i < samples.length; i += 1) {
+        const q = samples[i]
+        if (q === undefined) {
+            continue
+        }
+        const dx = q.x - p.x
+        const dy = q.y - p.y
+        const d = dx * dx + dy * dy
         if (d < bestD) {
             bestD = d
-            best = s
+            best = i * sampleStep
         }
     }
     return best
@@ -335,11 +357,37 @@ function bridges(): Span[] {
         }
     }
     const half = (riverWidth / 2) * metresPerUnit
+    const reach = half * half
+    // The water's box, widened by the river's half width: the road away
+    // from the river is told dry by four comparisons, not one for each
+    // point of the water.
+    let left = Number.POSITIVE_INFINITY
+    let right = Number.NEGATIVE_INFINITY
+    let top = Number.POSITIVE_INFINITY
+    let bottom = Number.NEGATIVE_INFINITY
+    for (const w of water) {
+        left = Math.min(left, w.x - half)
+        right = Math.max(right, w.x + half)
+        top = Math.min(top, w.y - half)
+        bottom = Math.max(bottom, w.y + half)
+    }
     const out: Span[] = []
     let open = -1
-    for (let s = 0; s <= length; s += 4) {
-        const p = pose(s)
-        const wet = water.some((w) => Math.hypot(w.x - p.x, w.y - p.y) < half)
+    // Every 4 m: every other sample.
+    for (let i = 0; i < samples.length; i += 2) {
+        const s = i * sampleStep
+        const p = samples[i]
+        if (p === undefined) {
+            continue
+        }
+        const near = p.x > left && p.x < right && p.y > top && p.y < bottom
+        const wet =
+            near &&
+            water.some((w) => {
+                const dx = w.x - p.x
+                const dy = w.y - p.y
+                return dx * dx + dy * dy < reach
+            })
         if (wet && open < 0) {
             open = s
         } else if (!wet && open >= 0) {
