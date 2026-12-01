@@ -622,12 +622,18 @@ impl Geometry {
 
     /// Commits what was set to the geometry `obj` (an object whose base
     /// is a `Geometry`): the models that use it are drawn again. A
-    /// geometry that cannot be drawn is reported and draws nothing.
+    /// geometry that cannot be drawn is reported and draws nothing; one with
+    /// no vertices draws nothing and is not reported.
     pub fn update(e: &Engine, obj: ObjectId) {
         let committed = e.with_mut(obj, |g: &mut Geometry| {
             g.data.update();
             g.snapshot = Some(Arc::new(g.data.clone()));
             g.revision = g.revision.wrapping_add(1);
+            // Qt 6.11: a geometry with no vertices draws nothing and says
+            // nothing. A list a script fills later is empty until then.
+            if g.data.vertex_data().is_empty() {
+                return Ok(());
+            }
             g.data.validate()
         });
         match committed {
