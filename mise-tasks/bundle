@@ -39,21 +39,23 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+# mise starts a task in the checkout: a path typed is where the author was.
+dir="$(from_asked "$dir")"
 [ -d "$dir" ] || die "$(task_name): $dir is not a directory"
 dir="$(physical "$dir")"
 [ -f "$dir/$root.qml" ] || die "$(task_name): $dir has no $root.qml (name the root with --root)"
 name="$(basename "$dir")"
 [ -n "$title" ] || title="$root"
-[ -n "$out" ] || out="$(checkout_dir bundle)/$name"
+if [ -n "$out" ]; then out="$(from_asked "$out")"; else out="$(checkout_dir bundle)/$name"; fi
 
-args=(build -p ljos_example_packed_app --bin packed-app --profile "$profile" --message-format=json-render-diagnostics)
+args=(build -p ljos_example_packed_app --bin packed-app --profile "$profile")
 if [ ${#features[@]} -gt 0 ]; then
   args+=(--features "$(IFS=,; printf '%s' "${features[*]}")")
 fi
 [ -z "$triple" ] || args+=(--target "$triple")
 
 if [ "$dry" = true ]; then
-  printf 'LJOS_APP_DIR=%s LJOS_APP_ROOT=%s LJOS_APP_TITLE=%q cargo %s\n' "$dir" "$root" "$title" "${args[*]}"
+  printf 'LJOS_APP_DIR=%s LJOS_APP_ROOT=%s LJOS_APP_TITLE=%q cargo %s --message-format=json-render-diagnostics\n' "$dir" "$root" "$title" "${args[*]}"
   echo "into $out"
   exit 0
 fi
@@ -115,7 +117,15 @@ if [ -n "$triple" ]; then
   esac
 fi
 
-built="$(LJOS_APP_DIR="$dir" LJOS_APP_ROOT="$root" LJOS_APP_TITLE="$title" cargo "${args[@]}" | built_programs | tail -n 1)"
+# Every application builds to the same packed-app in the target directory,
+# so two runs at once would race for it: each run pins the program it built
+# into a directory of its own (pin_programs). Cargo runs in the checkout,
+# where the workspace is, wherever the script was started.
+pins="$(mkdir -p "$(checkout_dir bundle)" && mktemp -d "$(checkout_dir bundle)/run.XXXXXX")"
+trap 'rm -rf "$pins"' EXIT
+programs="$(cd "$ljos_root" && LJOS_APP_DIR="$dir" LJOS_APP_ROOT="$root" LJOS_APP_TITLE="$title" pin_programs "$pins" "${args[@]}")" ||
+  die "$(task_name): cargo failed"
+built="$(pinned_program packed-app "$programs")"
 [ -n "$built" ] || die "$(task_name): cargo built no program"
 mkdir -p "$(dirname "$out")"
 cp "$built" "$out"

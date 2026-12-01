@@ -25,6 +25,9 @@ Feature: A directory of QML built into a small program of its own
           }
       }
       """
+    # The author runs the task without mise, from the scenario's directory;
+    # the `mise run` this suite runs under must not say they were elsewhere.
+    And the author's environment has no "MISE_ORIGINAL_CWD"
 
   Rule: The application is told the command line after the program
 
@@ -66,6 +69,12 @@ Feature: A directory of QML built into a small program of its own
       When the author runs "mise-tasks/bundle . --dry --root Main"
       Then the command exits with status 0
       And the command's output mentions "LJOS_APP_ROOT=Main"
+
+    Scenario: A relative output path is where the author is
+      When the author runs "mise-tasks/bundle . --dry --out watch"
+      Then the command exits with status 0
+      And the command's output mentions "into /"
+      And the command's output mentions "/watch"
 
     Scenario: A directory without its root file is refused before anything is built
       When the author runs "mise-tasks/bundle . --dry --root Missing"
