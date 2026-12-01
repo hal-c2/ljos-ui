@@ -4419,6 +4419,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "ljos_example_packed_app"
+version = "0.0.0"
+dependencies = [
+ "ljos",
+ "ljos_folderlistmodel",
+ "ljos_jsonmodel",
+ "ljos_localstorage",
+ "ljos_lottie",
+ "ljos_positioning",
+ "ljos_quick3d",
+ "ljos_timeline",
+ "ljos_xml",
+]
+
+[[package]]
 name = "ljos_example_qtjennydemo"
 version = "0.0.0"
 dependencies = [

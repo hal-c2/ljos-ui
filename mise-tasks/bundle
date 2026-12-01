@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+#MISE description="Build a directory of QML into one small program of its own (examples/packed-app): the QML compiled into a pack it carries, no parser, only the parts of the toolkit asked for, built for size and stripped; --target builds it for another machine, --dry says what it would build"
+#USAGE arg "[dir]" help="The application's directory (default: the current one)"
+#USAGE flag "--root <name>" help="The root component, a file of the directory without .qml (default: Main)"
+#USAGE flag "--title <title>" help="The window's title for a root that does not set one (default: the root's name)"
+#USAGE flag "--target <triple>" help="Build for another machine (aarch64-unknown-linux-gnu, say): needs Rust's standard library for it, a linker (zig on PATH will do) and, on Linux, a sysroot with fontconfig's development files (PKG_CONFIG_SYSROOT_DIR)"
+#USAGE flag "--3d" help="With QtQuick3D's views (wgpu)"
+#USAGE flag "--inspector" help="With the MCP inspector `ljos observe` attaches to (LJOS_MCP=inspect turns it on); links the compiler"
+#USAGE flag "--with <parts>" help="What else to build in, comma-separated: the facade's optional parts (collation, woff, monospace) and the opt-in modules (folderlistmodel, localstorage, xml, jsonmodel, lottie, timeline, positioning); see examples/packed-app/Cargo.toml"
+#USAGE flag "--profile <name>" help="Cargo's profile (default: small, for size; release builds quicker and larger)"
+#USAGE flag "--out <file>" help="Where the program goes (default: bundle/<directory's name> under this checkout's corner of the target directory)"
+#USAGE flag "--dry" help="Say what would be built, and build nothing"
+set -euo pipefail
+# shellcheck source-path=SCRIPTDIR source=_lib/env.sh
+. "$(dirname "$0")/_lib/env.sh"
+# Not cd'd to the checkout: a directory named on the command line is where
+# the author is. The arguments are read here rather than from mise's usage
+# variables, so that the script runs the same when it is started directly.
+dir=. root=Main title="" triple="" features=() out="" dry=false profile=small
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --root) root="${2:?--root needs a name}"; shift ;;
+    --root=*) root="${1#*=}" ;;
+    --title) title="${2:?--title needs a title}"; shift ;;
+    --title=*) title="${1#*=}" ;;
+    --target) triple="${2:?--target needs a triple}"; shift ;;
+    --target=*) triple="${1#*=}" ;;
+    --3d) features+=(quick3d) ;;
+    --inspector) features+=(inspector) ;;
+    --with) IFS=, read -r -a parts <<<"${2:?--with needs parts}"; features+=("${parts[@]}"); shift ;;
+    --with=*) IFS=, read -r -a parts <<<"${1#*=}"; features+=("${parts[@]}") ;;
+    --profile) profile="${2:?--profile needs a name}"; shift ;;
+    --profile=*) profile="${1#*=}" ;;
+    --out) out="${2:?--out needs a file}"; shift ;;
+    --out=*) out="${1#*=}" ;;
+    --dry) dry=true ;;
+    -*) die "$(task_name): no option $1" ;;
+    *) dir="$1" ;;
+  esac
+  shift
+done
+[ -d "$dir" ] || die "$(task_name): $dir is not a directory"
+dir="$(physical "$dir")"
+[ -f "$dir/$root.qml" ] || die "$(task_name): $dir has no $root.qml (name the root with --root)"
+name="$(basename "$dir")"
+[ -n "$title" ] || title="$root"
+[ -n "$out" ] || out="$(checkout_dir bundle)/$name"
+
+args=(build -p ljos_example_packed_app --bin packed-app --profile "$profile" --message-format=json-render-diagnostics)
+if [ ${#features[@]} -gt 0 ]; then
+  args+=(--features "$(IFS=,; printf '%s' "${features[*]}")")
+fi
+[ -z "$triple" ] || args+=(--target "$triple")
+
+if [ "$dry" = true ]; then
+  printf 'LJOS_APP_DIR=%s LJOS_APP_ROOT=%s LJOS_APP_TITLE=%q cargo %s\n' "$dir" "$root" "$title" "${args[*]}"
+  echo "into $out"
+  exit 0
+fi
+
+need_pinned_rust
+if [ -n "$triple" ]; then
+  need_rust_target "$triple"
+  env_triple="$(printf '%s' "${triple//-/_}" | tr '[:lower:]' '[:upper:]')"
+  linker_var="CARGO_TARGET_${env_triple}_LINKER"
+  cc_var="CC_${triple//-/_}"
+  ar_var="AR_${triple//-/_}"
+  if [ -z "${!linker_var:-}" ] && command -v zig >/dev/null 2>&1; then
+    # zig's clang with its own libc for the triple: the linker and the C
+    # compiler of the C the toolkit builds (QuickJS). cc and cargo pass
+    # Rust's spelling of the target, which zig does not read, so it is
+    # dropped for zig's own. glibc 2.34 is the oldest the program needs
+    # (the inspector reads mallinfo2): Debian 12, Ubuntu 22.04 and later.
+    zig_triple="${triple/-unknown/}"
+    case "$zig_triple" in *-gnu) zig_triple="$zig_triple.2.34" ;; esac
+    wrap="$(checkout_dir bundle)/zig/$triple"
+    mkdir -p "$wrap"
+    # shellcheck disable=SC2016 # the wrapper expands its own arguments
+    for tool in cc ar; do
+      {
+        echo '#!/usr/bin/env bash'
+        echo 'args=()'
+        # rustc asks the linker for an erratum fix zig's lld does not take
+        # (and needs not: it is for a core the program is not tuned for).
+        echo 'for a in "$@"; do case "$a" in --target=*|-target=*|-Wl,--fix-cortex-a53-843419) ;; *) args+=("$a") ;; esac; done'
+        if [ "$tool" = cc ]; then
+          printf 'exec zig cc -target %s ${args[@]+"${args[@]}"}\n' "$zig_triple"
+        else
+          echo 'exec zig ar ${args[@]+"${args[@]}"}'
+        fi
+      } >"$wrap/$tool"
+      chmod +x "$wrap/$tool"
+    done
+    export "$linker_var=$wrap/cc" "$cc_var=$wrap/cc" "$ar_var=$wrap/ar"
+  fi
+  [ -n "${!linker_var:-}" ] ||
+    die "$(task_name): no linker for $triple: put zig on PATH, or set $linker_var"
+  case "$triple" in
+    *-linux-*)
+      # The sysroot is the target's alone: the build script, which links
+      # fontconfig too, runs here and takes the host's. pkg-config's crate
+      # reads a variable named after the target before the plain one, so the
+      # plain ones move there.
+      tvar="${triple//-/_}"
+      for v in PKG_CONFIG_SYSROOT_DIR PKG_CONFIG_PATH PKG_CONFIG_LIBDIR; do
+        tv="${v}_${tvar}"
+        if [ -z "${!tv:-}" ] && [ -n "${!v:-}" ]; then export "$tv=${!v}"; fi
+        unset "$v"
+      done
+      sysroot_var="PKG_CONFIG_SYSROOT_DIR_${tvar}"
+      [ -n "${!sysroot_var:-}" ] && [ -d "${!sysroot_var}" ] ||
+        die "$(task_name): the text stack links fontconfig: set PKG_CONFIG_SYSROOT_DIR (and PKG_CONFIG_PATH) to a sysroot of $triple with fontconfig's development files"
+      export "PKG_CONFIG_ALLOW_CROSS_${tvar}=1"
+      ;;
+  esac
+fi
+
+built="$(LJOS_APP_DIR="$dir" LJOS_APP_ROOT="$root" LJOS_APP_TITLE="$title" cargo "${args[@]}" | built_programs | tail -n 1)"
+[ -n "$built" ] || die "$(task_name): cargo built no program"
+mkdir -p "$(dirname "$out")"
+cp "$built" "$out"
+echo "$out: $(wc -c <"$out" | tr -d ' ') bytes ($profile profile${triple:+, $triple}${features[0]:+, ${features[*]}})"
