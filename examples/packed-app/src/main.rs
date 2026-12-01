@@ -17,49 +17,25 @@ mod modules;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
-    let mut args = std::env::args();
-    let program = args.next().unwrap_or_else(|| "packed-app".to_owned());
+    let options = match Options::parse(std::env::args()) {
+        Ok(options) => options,
+        Err(e) => {
+            eprintln!("packed-app: {e}");
+            return ExitCode::from(2);
+        }
+    };
     let mut app = ljos::App::new(env!("LJOS_APP_TITLE"))
         .source(ljos::include_qml!("qml.pack"))
         .root(env!("LJOS_APP_ROOT"))
         .register(modules::register);
-    let mut headless = false;
-    let mut own = vec![program];
-    let mut options = true;
-    let mut rest = args.peekable();
-    while let Some(arg) = rest.next() {
-        if !options {
-            own.push(arg);
-            continue;
-        }
-        let (name, value) = match arg.split_once('=') {
-            Some((name, value)) => (name.to_owned(), Some(value.to_owned())),
-            None => (arg.clone(), None),
-        };
-        match name.as_str() {
-            "--" => options = false,
-            "--headless" if value.is_none() => headless = true,
-            "--allow-read" | "--allow-write" => {
-                let Some(dir) = value.or_else(|| rest.next()) else {
-                    eprintln!("packed-app: {name} needs a directory");
-                    return ExitCode::from(2);
-                };
-                app = if name == "--allow-read" {
-                    app.allow_read(dir)
-                } else {
-                    app.allow_write(dir)
-                };
-            }
-            _ => {
-                // The first argument that is not ours starts the
-                // application's own, as `ljos run`'s `--` would.
-                options = false;
-                own.push(arg);
-            }
-        }
+    for dir in options.read {
+        app = app.allow_read(dir);
     }
-    let app = app.arguments(own);
-    let ran = if headless {
+    for dir in options.write {
+        app = app.allow_write(dir);
+    }
+    let app = app.arguments(options.own);
+    let ran = if options.headless {
         app.run_headless()
     } else {
         app.run()
@@ -70,5 +46,124 @@ fn main() -> ExitCode {
             eprintln!("packed-app: {e}");
             ExitCode::FAILURE
         }
+    }
+}
+
+/// The command line split into the program's options and the
+/// application's own arguments.
+#[derive(Debug, Default, PartialEq)]
+struct Options {
+    headless: bool,
+    read: Vec<String>,
+    write: Vec<String>,
+    /// The program, then the application's arguments: what
+    /// `Application.arguments` holds.
+    own: Vec<String>,
+}
+
+impl Options {
+    fn parse(args: impl IntoIterator<Item = String>) -> Result<Self, String> {
+        let mut args = args.into_iter();
+        let program = args.next().unwrap_or_else(|| "packed-app".to_owned());
+        let mut options = Options {
+            own: vec![program],
+            ..Options::default()
+        };
+        let mut ours = true;
+        let mut rest = args.peekable();
+        while let Some(arg) = rest.next() {
+            if !ours {
+                options.own.push(arg);
+                continue;
+            }
+            let (name, value) = match arg.split_once('=') {
+                Some((name, value)) => (name.to_owned(), Some(value.to_owned())),
+                None => (arg.clone(), None),
+            };
+            match name.as_str() {
+                "--" => ours = false,
+                "--headless" if value.is_none() => options.headless = true,
+                "--allow-read" | "--allow-write" => {
+                    let Some(dir) = value.or_else(|| rest.next()) else {
+                        return Err(format!("{name} needs a directory"));
+                    };
+                    if name == "--allow-read" {
+                        options.read.push(dir);
+                    } else {
+                        options.write.push(dir);
+                    }
+                }
+                _ => {
+                    // The first argument that is not ours starts the
+                    // application's own, as `ljos run`'s `--` would.
+                    ours = false;
+                    options.own.push(arg);
+                }
+            }
+        }
+        Ok(options)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Options;
+
+    fn parse(line: &[&str]) -> Result<Options, String> {
+        Options::parse(line.iter().map(|s| (*s).to_owned()))
+    }
+
+    fn own(line: &[&str]) -> Vec<String> {
+        line.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    #[test]
+    fn a_directory_is_given_after_an_equals_sign_or_as_the_next_argument() {
+        let options = parse(&["app", "--allow-read=/mail", "--allow-write", "/drafts"]).unwrap();
+        assert_eq!(options.read, ["/mail"]);
+        assert_eq!(options.write, ["/drafts"]);
+        assert_eq!(options.own, own(&["app"]));
+    }
+
+    #[test]
+    fn an_access_option_with_no_directory_is_refused() {
+        assert_eq!(
+            parse(&["app", "--allow-write"]).unwrap_err(),
+            "--allow-write needs a directory"
+        );
+    }
+
+    #[test]
+    fn headless_is_a_flag_and_takes_no_value() {
+        assert!(parse(&["app", "--headless"]).unwrap().headless);
+        let options = parse(&["app", "--headless=yes"]).unwrap();
+        assert!(!options.headless);
+        assert_eq!(options.own, own(&["app", "--headless=yes"]));
+    }
+
+    #[test]
+    fn after_a_double_dash_everything_is_the_applications() {
+        let options = parse(&["app", "--headless", "--", "--allow-read=/x", "--headless"]).unwrap();
+        assert!(options.headless);
+        assert!(options.read.is_empty());
+        assert_eq!(options.own, own(&["app", "--allow-read=/x", "--headless"]));
+    }
+
+    #[test]
+    fn the_first_argument_not_ours_starts_the_applications() {
+        let options = parse(&["app", "--store", "/mail", "--headless"]).unwrap();
+        assert!(!options.headless);
+        assert_eq!(options.own, own(&["app", "--store", "/mail", "--headless"]));
+    }
+
+    #[test]
+    fn with_nothing_after_the_program_the_application_is_told_only_its_name() {
+        assert_eq!(
+            parse(&["app"]).unwrap(),
+            Options {
+                own: own(&["app"]),
+                ..Options::default()
+            }
+        );
     }
 }
