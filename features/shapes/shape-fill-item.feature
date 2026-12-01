@@ -40,6 +40,49 @@ Feature: A ShapePath filled with an item's picture, and the fill's transform
         | fromShear(0.5, 0.5, 10)          | QMatrix4x4(1, 0.5, 0, 0, 0.5, 1, 0, -5, 0, 0, 1, 0, 0, 0, 0, 1)        |
         | fromAffineMatrix(1, 2, 3, 4, 5, 6) | QMatrix4x4(1, 3, 0, 5, 2, 4, 0, 6, 0, 0, 1, 0, 0, 0, 0, 1)           |
 
+    Scenario Outline: <call> with too few numbers throws, and extra ones are left out
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          objectName: "root"
+          property string said: {
+            try {
+              return String(PlanarTransform.<call>)
+            } catch (e) {
+              return "throws " + e.message.split("\n")[0]
+            }
+          }
+        }
+        """
+      Then the property "said" of "root" is "<said>"
+
+      Examples:
+        | call                            | said                                                           |
+        | fromScale(2)                    | throws Unable to determine callable overload.  Candidates are: |
+        | fromRotate()                    | throws Unable to determine callable overload.  Candidates are: |
+        | fromShear(1)                    | throws Unable to determine callable overload.  Candidates are: |
+        | fromTranslate(3)                | throws Insufficient arguments                                  |
+        | fromAffineMatrix(1, 2, 3, 4, 5) | throws Insufficient arguments                                  |
+        | fromTranslate(3, 4, 5)          | QMatrix4x4(1, 0, 0, 3, 0, 1, 0, 4, 0, 0, 1, 0, 0, 0, 0, 1)     |
+
+    Scenario: An overloaded call names its overloads
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          objectName: "root"
+          property string said: {
+            try {
+              PlanarTransform.fromScale(2)
+            } catch (e) {
+              return e.message.split("\n").map(l => l.trim()).join(" / ")
+            }
+          }
+        }
+        """
+      Then the property "said" of "root" is "Unable to determine callable overload.  Candidates are: / fromScale(float,float) / fromScale(float,float,float) / fromScale(float,float,float,float)"
+
     Scenario: A rotation turns clockwise on the screen, about a point
       Given the QML:
         """qml
@@ -293,6 +336,34 @@ Feature: A ShapePath filled with an item's picture, and the fill's transform
         """
       Then the pixel at 5, 5 of the window is "#ffff00"
       And the pixel at 50, 50 of the window is "#ffff00"
+
+    Scenario: An Image's pixels fill one to a pixel, upright, moved by the fill's transform
+      Given a 20 by 20 image file "quadrants.png" of quadrants "#ff0000, #00ff00, #0000ff, #ffff00"
+      And the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Shapes
+        Rectangle {
+          width: 100; height: 100
+          Image { id: picture; source: "quadrants.png"; visible: false }
+          Shape {
+            width: 100; height: 100
+            ShapePath {
+              fillItem: picture; fillTransform: PlanarTransform.fromTranslate(30, 30)
+              strokeColor: "transparent"
+              PathRectangle { width: 100; height: 100 }
+            }
+          }
+        }
+        """
+      Then the pixel at 35, 35 of the window is "#ff0000"
+      And the pixel at 45, 35 of the window is "#00ff00"
+      And the pixel at 35, 45 of the window is "#0000ff"
+      And the pixel at 45, 45 of the window is "#ffff00"
+      And the pixel at 5, 5 of the window is "#ff0000"
+      And the pixel at 95, 35 of the window is "#00ff00"
+      And the pixel at 5, 95 of the window is "#0000ff"
+      And the pixel at 95, 95 of the window is "#ffff00"
 
   @qt-parity
   Rule: The fill's transform moves a gradient, never a plain colour
