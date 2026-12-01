@@ -7,6 +7,7 @@ use qml_front::project::ControlsStyle;
 
 use super::{
     HostSetting, LjosBackend, application_font, failed, set_js_clock, set_js_clock_stalled,
+    set_js_slice,
 };
 use crate::backend::{Environment, Result};
 
@@ -121,6 +122,14 @@ impl Environment for LjosBackend {
         self.js_stall = Some(stall);
         if let Some(live) = &self.live {
             set_js_clock_stalled(&live.engine, stall)?;
+        }
+        Ok(())
+    }
+
+    fn js_slice(&mut self, hard: Duration) -> Result<()> {
+        self.js_slice = Some(hard);
+        if let Some(live) = &self.live {
+            set_js_slice(&live.engine, hard)?;
         }
         Ok(())
     }

@@ -197,6 +197,8 @@ pub struct LjosBackend {
     /// when the scenario gave them one.
     js_native: Option<Duration>,
     js_stall: Option<Duration>,
+    /// The limit on one run of JavaScript, when the scenario gave one.
+    js_slice: Option<Duration>,
     /// What each reading of the application's clock takes, when the
     /// scenario said.
     clock_reading: Option<Duration>,
@@ -604,6 +606,9 @@ impl LjosBackend {
         }
         if let Some(stall) = self.js_stall {
             set_js_clock_stalled(&live.engine, stall)?;
+        }
+        if let Some(hard) = self.js_slice {
+            set_js_slice(&live.engine, hard)?;
         }
         if let Some(cost) = self.clock_reading {
             live.engine.set_clock(Rc::new(ReadingCosts {
@@ -2418,6 +2423,14 @@ fn set_js_clock(engine: &Engine, native: Duration) -> Result<()> {
             now.get()
         })))
         .map_err(|e| failed(format!("the JS clock is not set: {e}")))
+}
+
+/// The soft limit is the hard one: what is asked of here is when a run is
+/// stopped, and a warning before then would only fill the log.
+fn set_js_slice(engine: &Engine, hard: Duration) -> Result<()> {
+    engine
+        .set_js_dispatch_budget(hard, hard)
+        .map_err(|e| failed(format!("the limit on a run of JavaScript is not set: {e}")))
 }
 
 /// The clock of `Given JavaScript is timed by a clock ... loses the

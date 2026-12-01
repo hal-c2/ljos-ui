@@ -1018,6 +1018,15 @@ pub trait Environment: Backend {
         ))
     }
 
+    /// One run of JavaScript (a binding, a handler) is stopped after
+    /// `hard`, in place of the long limit the tests otherwise give it, so a
+    /// scenario can tell that limit from a load's.
+    fn js_slice(&mut self, _hard: std::time::Duration) -> Result<()> {
+        Err(BackendError::NotImplemented(
+            "a time limit on one run of JavaScript",
+        ))
+    }
+
     /// Each reading of the application's clock moves it on by `cost`, so
     /// that what the application spreads over time by that clock (making
     /// delegates ahead) takes the time of several screen refreshes.

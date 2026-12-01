@@ -295,7 +295,7 @@ pub(crate) struct JsState {
 
 impl JsState {
     /// The budget of one dispatch into JS.
-    fn slice(&self) -> Slice {
+    pub(crate) fn slice(&self) -> Slice {
         self.budget.get().unwrap_or(self.host.config().slice)
     }
 
