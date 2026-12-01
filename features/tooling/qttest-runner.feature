@@ -148,6 +148,30 @@ Feature: Running QML test files
         Totals: 3 passed, 1 failed, 0 skipped
         """
 
+    Scenario: An exception whose message has several lines is told whole
+      Given the file "tst_lines.qml":
+        """qml
+        import QtQuick
+        import QtTest
+        TestCase {
+          name: "Lines"
+          function test_a() {
+            throw new Error("first:\n    second")
+          }
+        }
+        """
+      When the tests are run
+      Then the test report is:
+        """
+        PASS   : Lines::initTestCase()
+        FAIL!  : Lines::test_a() Uncaught exception: first:
+            second
+           Loc: [tst_lines.qml(6)]
+        PASS   : Lines::cleanupTestCase()
+        Totals: 2 passed, 1 failed, 0 skipped
+        """
+      And the test run exits with status 1
+
     Scenario: The exit status is the number of failed tests
       Given the file "tst_three.qml":
         """qml

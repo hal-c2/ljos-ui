@@ -386,8 +386,15 @@ impl Host {
         let thrown = entry.level == LogLevel::Warning
             && (capture || (top_level && engine.js_origin().is_none()));
         if thrown && let Some((file, line, message)) = split_place(first) {
+            // The message whole, as Qt prints it: `Qt.createQmlObject` puts
+            // what is wrong with the text on the lines after the first.
+            let mut message = exception_message(message).to_owned();
+            if let Some((_, rest)) = entry.message.split_once('\n') {
+                message.push('\n');
+                message.push_str(rest);
+            }
             self.state.borrow_mut().uncaught = Some(Uncaught {
-                message: exception_message(message).to_owned(),
+                message,
                 place: Some((path_of(file), line)),
             });
             return;
