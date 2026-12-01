@@ -2652,6 +2652,25 @@ impl QuickScene {
             self.pointer.grab = None;
             self.pointer.lost = Some(obj);
         }
+        // Its own picture as a layer, and a layer only it sampled, are not
+        // kept until some other sampler's paint changes.
+        let sampler = (record.paint.as_ref()).is_some_and(|p| p.picture_layers().next().is_some());
+        if self.layer_base.remove(&obj).is_some() || sampler {
+            self.prune_layers();
+        }
+    }
+
+    /// Lets go of the layers no paint in the scene samples any more.
+    fn prune_layers(&mut self) {
+        let sampled: FxHashSet<ObjectId> = (self.items.values())
+            .filter_map(|e| e.paint.as_ref())
+            .flat_map(|p| p.picture_layers().map(|(item, _)| item))
+            .collect();
+        let had = self.layer_base.len();
+        self.layer_base.retain(|o, _| sampled.contains(o));
+        if self.layer_base.len() != had {
+            self.items_gen += 1;
+        }
     }
 
     /// Step 8a: render-node structure follows the items' `children`.
@@ -3015,15 +3034,7 @@ impl QuickScene {
         }
         // A layer no effect samples any more is no longer taken.
         if shaders {
-            let sampled: FxHashSet<ObjectId> = (self.items.values())
-                .filter_map(|e| e.paint.as_ref())
-                .flat_map(|p| p.picture_layers().map(|(item, _)| item))
-                .collect();
-            let had = self.layer_base.len();
-            self.layer_base.retain(|o, _| sampled.contains(o));
-            if self.layer_base.len() != had {
-                self.items_gen += 1;
-            }
+            self.prune_layers();
         }
         // What a ShaderEffect samples of one is read from the scene's
         // paint, so a change of how it is sampled paints the effect again.
