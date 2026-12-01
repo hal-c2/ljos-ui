@@ -441,6 +441,15 @@ impl ShapeCache {
         if seg.cmd.pixels_only || self.is_dense(&seg.cmd, bucket, tolerance) {
             match self.texture(seg, device, scale, ppp, ctx) {
                 Ok(()) => return,
+                // A picture has no triangles to fall back on: it is tried
+                // again on the next draw, when the budget may allow it.
+                Err(why) if matches!(resolve(&seg.cmd.brush), Resolved::Image(_)) => {
+                    seg.approximated = true;
+                    seg.texture = None;
+                    seg.mesh = None;
+                    tracing::debug!("B0: {why}; the picture fill waits for a later frame");
+                    return;
+                }
                 Err(why) => {
                     seg.approximated = true;
                     tracing::debug!("B0: {why}; the shape is drawn as triangles");
