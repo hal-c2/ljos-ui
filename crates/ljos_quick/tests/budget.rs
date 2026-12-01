@@ -399,6 +399,8 @@ fn ten_listview_delegates() {
     // follows so that a pattern given later is drawn: a value and about an
     // allocation a delegate. The graph's pages then grow at another count,
     // which keeps 3.7 kB less here.
+    // A text's inputs keep the lines a `lineLaidOut` handler laid out: 8
+    // bytes, in both copies a text keeps of its inputs (16 bytes a text).
     assert_eq!(
         b,
         Budget {
@@ -416,7 +418,7 @@ fn ten_listview_delegates() {
                 atoms: 0,
             },
             allocations: 1218,
-            bytes: 152136,
+            bytes: 152296,
         }
     );
 }
@@ -457,6 +459,8 @@ fn ten_wrapped_listview_delegates() {
     // are 48 bytes more, and whether `border.dash` was given, which its
     // paint follows, a value and two allocations a delegate.
     // 23.2 kB kept a delegate.
+    // A text's inputs keep the lines a `lineLaidOut` handler laid out: 8
+    // bytes, in both copies a text keeps of its inputs (16 bytes a text).
     assert_eq!(
         b,
         Budget {
@@ -474,7 +478,7 @@ fn ten_wrapped_listview_delegates() {
                 atoms: 0,
             },
             allocations: 1251,
-            bytes: 208849,
+            bytes: 209009,
         }
     );
 }
@@ -515,6 +519,8 @@ fn ten_plain_items() {
     // A context knows the file it is made for, so an id a Bound inline
     // component reads is looked for no further out: 8 bytes a context
     // (128 bytes).
+    // A text's inputs keep the lines a `lineLaidOut` handler laid out: 8
+    // bytes, in both copies a text keeps of its inputs (16 bytes a text).
     assert_eq!(
         b,
         Budget {
@@ -532,7 +538,7 @@ fn ten_plain_items() {
                 atoms: 0,
             },
             allocations: 665,
-            bytes: 120472,
+            bytes: 120632,
         }
     );
 }
@@ -555,6 +561,8 @@ fn ten_plain_items_torn_down() {
     // lists, not a list it gathered by walking all its items. 6.9 kB
     // given back an instance; the rest of what one kept is room the next
     // ones use.
+    // A text's inputs keep the lines a `lineLaidOut` handler laid out: 8
+    // bytes, in both copies a text keeps of its inputs (16 bytes a text).
     assert_eq!(
         plain_teardown(),
         Teardown {
@@ -562,7 +570,7 @@ fn ten_plain_items_torn_down() {
             scopes: 20,
             nodes: 30,
             allocations: 53,
-            freed: 68814,
+            freed: 68974,
         }
     );
 }
@@ -623,12 +631,14 @@ fn bytes_a_thousand_instances_keep() {
     // graph's pages fill at another count, 0.2 kB more one-line (20.9 and
     // 23.2 kB before). The rest
     // is mostly the graph's nodes, the objects and the text's runs.
+    // A text's inputs keep the lines a `lineLaidOut` handler laid out: 8
+    // bytes, in both copies a text keeps of its inputs (16 bytes a text).
     assert_eq!(
         kept,
         Kept {
-            one_line: 21182,
-            wrapped: 23270,
-            plain: 11151,
+            one_line: 21198,
+            wrapped: 23286,
+            plain: 11167,
         }
     );
 }

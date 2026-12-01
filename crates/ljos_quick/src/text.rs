@@ -11,6 +11,7 @@
 //! the blocks it touches. Its links are [`links`], and selecting across
 //! several `Text` items is [`scope`].
 
+mod lines;
 mod links;
 mod rich;
 mod scope;
@@ -448,6 +449,19 @@ impl Text {
     #[qml(signal, name = "linkHovered")]
     fn link_hovered(link: String);
 
+    /// `forceLayout()`: lays the text out now, so its sizes and line count
+    /// are those of what it holds now.
+    #[qml(invokable, name = "forceLayout")]
+    fn force_layout(cx: &Cx) -> Result<(), EngineError> {
+        let t = cx.engine.untrack(|| TextInputs::read(cx.engine, cx.this));
+        cx.engine.untrack(|| measure_now(cx.engine, cx.this, &t))
+    }
+
+    /// A line was laid out. A handler may move it (`x`, `y`), give it more
+    /// room (`height`) or another width to break the text at (`width`).
+    #[qml(signal, name = "lineLaidOut")]
+    fn line_laid_out(line: Option<ObjectId>);
+
     /// `linkAt(x, y)`: the address of the link at a point of the item, or
     /// an empty string.
     #[qml(invokable, name = "linkAt")]
@@ -719,6 +733,9 @@ pub struct TextInputs {
     pub selection: Option<(std::ops::Range<usize>, Color)>,
     /// The room `fontSizeMode` fits the font to, when it does.
     pub fit: Option<Fit>,
+    /// The lines as a `lineLaidOut` handler laid them out, when the text
+    /// has one.
+    pub(crate) placed: Option<Rc<lines::Placed>>,
 }
 
 /// Where a font is fitted to, inside the padding.
@@ -914,9 +931,10 @@ impl TextInputs {
             && font
                 .as_ref()
                 .is_some_and(|f| f.capitalization == Font::SMALL_CAPS);
-        TextInputs {
+        let mut t = TextInputs {
             text,
             small_caps,
+            placed: None,
             color: color(color_v, Color::BLACK),
             overline: font.as_ref().is_some_and(|f| f.overline),
             text_style: int(&style_v),
@@ -959,7 +977,9 @@ impl TextInputs {
             } else {
                 (num(engine, obj, Item::HEIGHT.index) - pad[1] - pad[3]).max(0.0)
             },
-        }
+        };
+        t.placed = lines::lay(engine, obj, &t);
+        t
     }
 
     /// Whether `other` measures as this does: only what is painted
@@ -978,10 +998,14 @@ impl TextInputs {
             && self.v_align == other.v_align
             && self.align_height == other.align_height
             && self.fit == other.fit
+            && self.placed == other.placed
     }
 
     /// The layout at the size the text is drawn at.
     fn layout(&self, te: &mut TextEngine) -> Arc<TextLayout> {
+        if let Some(p) = &self.placed {
+            return Arc::clone(&p.layout);
+        }
         let style = self.fitted(te);
         self.layout_at(te, &style)
     }
@@ -1594,8 +1618,15 @@ pub(crate) fn paint(
     let top = pad_t + vertical_offset(t.v_align, avail_h, l.content_height);
     let color = to_rgba(t.color);
     let shadow = to_rgba(t.style_color);
-    for line in &l.lines {
-        let left = pad_l + horizontal_offset(t.h_align, l.rtl, avail_w, line);
+    for (i, line) in l.lines.iter().enumerate() {
+        // Where a `lineLaidOut` handler moved the line.
+        let moved = t
+            .placed
+            .as_ref()
+            .and_then(|p| p.shift.get(i).copied())
+            .unwrap_or_default();
+        let left = pad_l + moved.x + horizontal_offset(t.h_align, l.rtl, avail_w, line);
+        let top = top + moved.y;
         for run in &line.runs {
             if clear && !ljos_render::run_has_color_glyphs(&run.glyphs) {
                 continue;
