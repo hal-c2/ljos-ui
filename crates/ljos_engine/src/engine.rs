@@ -4031,6 +4031,46 @@ impl Engine {
         None
     }
 
+    /// Where a script imported without `.pragma library` finds `name`,
+    /// from `ctx` outwards as [`Engine::context_name`] looks: the value of
+    /// an id or of a name a context was given outright, or the root or
+    /// context object that has a property, method or signal of the name.
+    pub(crate) fn script_holder(
+        &self,
+        ctx: ContextId,
+        name: &str,
+    ) -> Option<Result<ObjectId, Value>> {
+        crate::lookups::name();
+        let mut cur = Some(ctx);
+        while let Some(at) = cur {
+            let objects = {
+                let contexts = self.inner.contexts.borrow();
+                let c = contexts.get(at)?;
+                if let Some(o) = c.id(name) {
+                    drop(contexts);
+                    return Some(Err(self.id_value(at, o)));
+                }
+                if let Some(v) = c.props.get(name) {
+                    return Some(Err(v.clone()));
+                }
+                cur = c.parent;
+                [c.root, c.context_object]
+            };
+            let has = |o: ObjectId| {
+                let store = self.inner.store.borrow();
+                store.objects.get(o).is_some_and(|h| {
+                    h.meta.property_index(name).is_some()
+                        || h.meta.method_index(name).is_some()
+                        || h.meta.signal_index(name).is_some()
+                })
+            };
+            if let Some(o) = objects.into_iter().flatten().find(|o| has(*o)) {
+                return Some(Ok(o));
+            }
+        }
+        None
+    }
+
     pub fn context_parent(&self, ctx: ContextId) -> Option<ContextId> {
         self.inner.contexts.borrow().get(ctx)?.parent
     }

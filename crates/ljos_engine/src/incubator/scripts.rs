@@ -10,18 +10,27 @@
 //! changed is made again with each top-level variable carried over unless
 //! the value the file starts it with changed. The objects that set a
 //! script up in `Component.onCompleted` are kept and do not run it again.
+//!
+//! A script that is not a library runs in its importer's context, as in Qt:
+//! a name it does not declare is looked up as the importing document's own
+//! bindings look up a name they cannot place, its ids first, then the
+//! members of its root ([`SCOPE`]). A library sees no document.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
 use ljos_ir::Script;
-use ljos_js::{JsRef, JsValue, Scope};
+use ljos_js::{HostFn, JsRef, JsValue, Scope};
+use slotmap::{Key, KeyData};
 
 use super::Instance;
 use crate::engine::Engine;
+use crate::error::EngineError;
 use crate::ids::ContextId;
+use crate::js::JsState;
 use crate::log::LogLevel;
+use crate::value::Value;
 
 /// Each script's object: by the importing context (none for a library)
 /// and the script's file. A context's entries go with it
@@ -38,6 +47,10 @@ struct Held {
     /// The text the object was made from.
     text: String,
     object: JsRef,
+    /// What the script reads its importer's names through, for a script
+    /// that is not a library: moved to the context an instance a reload
+    /// keeps goes on in.
+    scope: Option<JsRef>,
     /// Taken only while reloads are tracked, for a reload to tell a
     /// variable whose declaration was edited from one the script set.
     starts: Option<Rc<Starts>>,
@@ -54,6 +67,48 @@ const STARTS: &str = r#"(o) => Object.keys(o).flatMap((k) => {
     return [k + "\t" + (j === undefined ? "?" + typeof v : j)];
 }).join("\n")"#;
 
+/// `__ljos_scriptScope(context)`: what a script that is not a library is
+/// given for the names of the context it runs in (script.rs of the
+/// compiler reads every name it does not declare and no global has through
+/// it). `__ljos_scriptName` finds a name: `[false, value]` for an id or a
+/// name the context was given, `[true, object]` for the object that has a
+/// member of the name. A function of the document's is called on that
+/// object, as Qt calls it. What nothing has is a ReferenceError to read,
+/// as a global the script does not have is; to write, the error Qt gives.
+/// Setting `__ljos_ctx` moves it to another context.
+const SCOPE: &str = r#"(() => {
+  const g = globalThis;
+  const find = g.__ljos_scriptName;
+  g.__ljos_scriptScope = function (ctx) {
+    const scope = new Proxy(Object.create(null), {
+      get(_, name) {
+        if (typeof name !== "string") return undefined;
+        const found = find(ctx, name);
+        if (found === undefined) {
+          if (name in g) return g[name];
+          throw new ReferenceError(name + " is not defined");
+        }
+        if (!found[0]) return found[1];
+        const holder = found[1];
+        const v = holder[name];
+        return typeof v === "function"
+          ? new Proxy(v, { apply: (f, self, args) => Reflect.apply(f, self === scope ? holder : self, args) })
+          : v;
+      },
+      set(_, name, v) {
+        if (name === "__ljos_ctx") { ctx = v; return true; }
+        const found = typeof name === "string" ? find(ctx, name) : undefined;
+        if (found !== undefined && found[0]) { found[1][name] = v; return true; }
+        throw new Error("Invalid write to global property \"" + String(name) + "\"");
+      },
+      has(_, name) {
+        return typeof name === "string" && (find(ctx, name) !== undefined || name in g);
+      },
+    });
+    return scope;
+  };
+})();"#;
+
 /// Gives `to` what `from` holds in the variables named, one per line.
 const CARRY: &str = r#"(from, to, names) => {
     for (const k of names.split("\n")) if (k) to[k] = from[k];
@@ -65,6 +120,37 @@ pub(crate) struct ScriptObjects {
 }
 
 impl Engine {
+    /// `__ljos_scriptScope` and what it looks names up with.
+    pub(crate) fn install_script_scope(&self, js: &JsState) -> Result<(), EngineError> {
+        let w = Rc::downgrade(&self.inner);
+        let find: HostFn = Rc::new(move |_scope, args| {
+            let (Some(inner), [JsValue::String(ctx), JsValue::String(name)]) = (w.upgrade(), args)
+            else {
+                return Ok(JsValue::Undefined);
+            };
+            let Ok(ctx) = ctx.parse::<u64>() else {
+                return Ok(JsValue::Undefined);
+            };
+            let engine = Engine::from_inner(inner);
+            Ok(
+                match engine.script_holder(KeyData::from_ffi(ctx).into(), name) {
+                    Some(Ok(o)) => {
+                        JsValue::Array(vec![JsValue::Bool(true), engine.to_js(&Value::Object(o))])
+                    }
+                    Some(Err(v)) => JsValue::Array(vec![JsValue::Bool(false), engine.to_js(&v)]),
+                    None => JsValue::Undefined,
+                },
+            )
+        });
+        js.host
+            .set_global_function("__ljos_scriptName", find)
+            .map_err(EngineError::js)?;
+        js.host
+            .eval_script("script-scope", SCOPE)
+            .map_err(EngineError::js)?;
+        Ok(())
+    }
+
     /// How many script objects the engine holds. For tests that watch
     /// for a leak.
     pub fn script_objects_held(&self) -> usize {
@@ -129,13 +215,14 @@ impl Engine {
             Some(h) => Some(h.clone()),
             None => None,
         };
-        let object = self.load_script(s, all, script, &url())?;
+        let (object, scope) = self.load_script(s, all, script, &url(), owner)?;
         let starts = self
             .reload_tracking()
             .then(|| Rc::new(script_starts(s, &object)));
         let held = Held {
             text: script.source.clone(),
             object: object.clone(),
+            scope,
             starts,
         };
         if let Some(old) = &old {
@@ -150,6 +237,7 @@ impl Engine {
     pub(crate) fn scripts_go_on(&self, old: ContextId, new: ContextId) {
         let objects = self.extension::<ScriptObjects>();
         let mut into: Vec<(Held, Held)> = Vec::new();
+        let mut moved: Vec<JsRef> = Vec::new();
         {
             let mut made = objects.made.borrow_mut();
             let theirs: Vec<(String, Held)> = made
@@ -161,20 +249,27 @@ impl Engine {
                 match made.get(&(Some(new), k.clone())) {
                     Some(ours) => into.push((h, ours.clone())),
                     None => {
+                        moved.extend(h.scope.clone());
                         made.insert((Some(new), k), h);
                     }
                 }
             }
         }
-        if into.is_empty() {
+        if into.is_empty() && moved.is_empty() {
             return;
         }
         let Ok(js) = self.js() else { return };
+        let ctx = context_key(new);
         let _ = js
             .host
             .enter("reload scripts", js.host.config().slice, |s| {
                 for (old, new) in &into {
                     carry(s, old, new);
+                }
+                for scope in &moved {
+                    if let Some(o) = s.restore(scope).ok().and_then(|v| v.into_object()) {
+                        let _ = o.set("__ljos_ctx", ctx.as_str());
+                    }
                 }
                 Ok(())
             });
@@ -194,9 +289,10 @@ impl Engine {
         all: &[Script],
         script: &Script,
         url: &str,
-    ) -> Option<JsRef> {
+        owner: Option<ContextId>,
+    ) -> Option<(JsRef, Option<JsRef>)> {
         let Ok(js) = self.js() else {
-            return self.evaluate_script(s, all, script, url, &mut Vec::new());
+            return self.evaluate_script(s, all, script, url, owner, &mut Vec::new());
         };
         let label = format!("script {}", script.key);
         let load = js.host.config().load_slice;
@@ -204,7 +300,7 @@ impl Engine {
         let slice = load_slice(run, load);
         let made = js.host.native(|| {
             js.host.enter(&label, slice, |s| {
-                Ok(self.evaluate_script(s, all, script, url, &mut Vec::new()))
+                Ok(self.evaluate_script(s, all, script, url, owner, &mut Vec::new()))
             })
         });
         // What the script threw is told by `evaluate_script`; a fault of
@@ -219,14 +315,17 @@ impl Engine {
     /// has, any other script a copy of the importing script's own (as qml6
     /// does). `chain` is what is being made, which the compiler keeps from
     /// going round; a project changed under it gets a warning instead.
+    /// `owner` is the context a script that is not a library runs in; the
+    /// object is given back with the scope it reads that context through.
     fn evaluate_script(
         &self,
         s: &Scope<'_>,
         all: &[Script],
         script: &Script,
         url: &str,
+        owner: Option<ContextId>,
         chain: &mut Vec<String>,
-    ) -> Option<JsRef> {
+    ) -> Option<(JsRef, Option<JsRef>)> {
         let imports = ljos_js::rquickjs::Array::new(s.ctx().clone()).ok()?;
         chain.push(script.key.clone());
         for (index, import) in script.imports.iter().enumerate() {
@@ -236,7 +335,9 @@ impl Engine {
                 Some(inner) if inner.library => {
                     self.made_script(s, all, inner, &|| at.clone(), None)
                 }
-                Some(inner) => self.evaluate_script(s, all, inner, &at, chain),
+                Some(inner) => self
+                    .evaluate_script(s, all, inner, &at, owner, chain)
+                    .map(|(object, _)| object),
                 None => None,
             };
             match made.map(|held| s.restore(&held)) {
@@ -260,14 +361,25 @@ impl Engine {
         if let Ok(js) = self.js() {
             js.lines.borrow_mut().add_script(url, &script.source);
         }
+        let undefined = || ljos_js::rquickjs::Value::new_undefined(s.ctx().clone());
+        let scope = match owner.filter(|_| !script.library) {
+            Some(ctx) => s
+                .ctx()
+                .globals()
+                .get::<_, ljos_js::rquickjs::Function>("__ljos_scriptScope")
+                .and_then(|f| f.call((context_key(ctx),)))
+                .unwrap_or_else(|_| undefined()),
+            None => undefined(),
+        };
+        let kept = (!scope.is_undefined()).then(|| s.keep(scope.clone()));
         let mut options = ljos_js::rquickjs::context::EvalOptions::default();
         options.filename = Some(url.to_owned());
         let made: Result<ljos_js::rquickjs::Value, _> = s
             .ctx()
             .eval_with_options::<ljos_js::rquickjs::Function, _>(script.source.as_bytes(), options)
-            .and_then(|f| f.call((url, imports)));
+            .and_then(|f| f.call((url, imports, scope)));
         match made {
-            Ok(object) => Some(s.keep(object)),
+            Ok(object) => Some((s.keep(object), kept)),
             Err(error) => {
                 // What the script threw, as a person would want to read it.
                 let detail = match s.ctx().catch().into_exception() {
@@ -283,6 +395,12 @@ impl Engine {
             }
         }
     }
+}
+
+/// A context as `__ljos_scriptScope` is given it: a number too wide for a
+/// JavaScript one, so its digits.
+fn context_key(ctx: ContextId) -> String {
+    ctx.data().as_ffi().to_string()
 }
 
 fn script_starts(s: &Scope<'_>, object: &JsRef) -> Starts {

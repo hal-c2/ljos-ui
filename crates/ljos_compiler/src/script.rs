@@ -35,7 +35,7 @@ pub(crate) fn lower(path: &str, key: &str, source: &str) -> Script {
     // own, not a member of the name it is imported as.
     let mut imports = Vec::new();
     let text = with_imports(source, &text, key, &mut imports);
-    let text = in_context(&text, false);
+    let text = in_context(&text, !library);
     // Read and written through, so that a `var` the script changes is what
     // the importer reads next.
     let members: Vec<String> = names
