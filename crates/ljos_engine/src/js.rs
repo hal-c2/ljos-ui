@@ -2316,6 +2316,9 @@ impl Engine {
         // `Qt.createComponent`, `Qt.createQmlObject`, `Qt.resolvedUrl`:
         // see incubator/dynamic.rs.
         self.install_dynamic_globals(js)?;
+        // What a script that is not a library reads its importer's names
+        // through: see incubator/scripts.rs.
+        self.install_script_scope(js)?;
         // What stands for a `list<T>` property: see list_faces.rs.
         self.install_list_globals(js)?;
         // The `URL` and `URLSearchParams` globals: see url_global.rs.

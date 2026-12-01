@@ -342,3 +342,71 @@ Feature: JavaScript files imported by name
         | a library         | library | 31,31                        |
         | a member chain    | member  | true,true                    |
         | a compound write  | point   | QPointF(5, 2),QPointF(5, 2)  |
+
+  Rule: A script that is not a library runs in its importer's context
+
+    Background:
+      Given the file "page.js":
+        """
+        function render() { label.text = "from js"; return label.text }
+        function sum() { return count + width + root.count }
+        function setCount() { count = 9; return count }
+        function asked() { return typeof nope }
+        function readUnknown() { try { return nope } catch (e) { return e.name + ": " + e.message } }
+        function writeUnknown() { try { nope2 = 1; return "wrote" } catch (e) { return e.message.replace(/"/g, "'") } }
+        """
+      And the file "pagelib.js":
+        """
+        .pragma library
+        function render() { try { return label.text } catch (e) { return e.name + ": " + e.message } }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import "page.js" as Page
+        import "pagelib.js" as PageLib
+        Item {
+          id: root
+          objectName: "root"
+          property int count: 3
+          width: 7
+          Text { id: label; text: "a" }
+          property string text: label.text
+          property var out
+          function render() { out = Page.render() }
+          function sum() { out = Page.sum() }
+          function setCount() { out = Page.setCount() }
+          function asked() { out = Page.asked() }
+          function readUnknown() { out = Page.readUnknown() }
+          function writeUnknown() { out = Page.writeUnknown() }
+          function library() { out = PageLib.render() }
+        }
+        """
+
+    Scenario: The script reads and writes an id of the importing file
+      When the method "render" of "root" is called
+      Then the property "out" of "root" is "from js"
+      And the property "text" of "root" is "from js"
+
+    Scenario: The script reads the properties of the importing file's root
+      When the method "sum" of "root" is called
+      Then the property "out" of "root" is 13
+
+    Scenario: The script writes a property of the importing file's root
+      When the method "setCount" of "root" is called
+      Then the property "out" of "root" is 9
+      And the property "count" of "root" is 9
+
+    Scenario Outline: A name nothing has is <what>
+      When the method "<method>" of "root" is called
+      Then the property "out" of "root" is "<out>"
+
+      Examples:
+        | what                     | method       | out                                       |
+        | undefined to typeof      | asked        | undefined                                 |
+        | a ReferenceError to read | readUnknown  | ReferenceError: nope is not defined       |
+        | an error to write        | writeUnknown | Invalid write to global property 'nope2'  |
+
+    Scenario: A library does not see the importing file's ids
+      When the method "library" of "root" is called
+      Then the property "out" of "root" is "ReferenceError: label is not defined"
