@@ -2820,7 +2820,7 @@ pub(crate) const VALUE_HELD: &str = "__ljos_vp";
 pub(crate) const PLACE: &str = "__ljos_place";
 
 /// What the variable that keeps a variable's place is named after it.
-const HELD: &str = "$ljos";
+pub(crate) const HELD: &str = "$ljos";
 
 /// A variable, for a write to one of its members. It has to start with a
 /// name: QML is mostly written without semicolons, and a line that starts

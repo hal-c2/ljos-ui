@@ -297,3 +297,48 @@ Feature: JavaScript files imported by name
         Item { property string f: X.fx() }
         """
       Then loading "Cycle.qml" is rejected
+
+  Rule: A value type a script reads is a reference to where it was read
+
+    Background:
+      Given the file "grow.js":
+        """
+        function grow(o) { var f = o.font; f.pixelSize = 31; return o.font.pixelSize }
+        function bold(o) { o.font.bold = true; return o.font.bold }
+        function move(o) { const p = o.spot; p.x += 4; return String(o.spot) }
+        """
+      And the file "growlib.js":
+        """
+        .pragma library
+        function grow(o) { var f = o.font; f.pixelSize = 31; return o.font.pixelSize }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import "grow.js" as Grow
+        import "growlib.js" as GrowLib
+        Item {
+          id: root
+          objectName: "root"
+          property point spot: Qt.point(1, 2)
+          Text { id: a; font.pixelSize: 14 }
+          Text { id: b; font.pixelSize: 14 }
+          Text { id: c }
+          property string out
+          function plain() { out = [Grow.grow(a), a.font.pixelSize].join() }
+          function library() { out = [GrowLib.grow(b), b.font.pixelSize].join() }
+          function member() { out = [Grow.bold(c), c.font.bold].join() }
+          function point() { out = [Grow.move(root), root.spot].join() }
+        }
+        """
+
+    Scenario Outline: A member written through a variable is written back from <script>
+      When the method "<method>" of "root" is called
+      Then the property "out" of "root" is "<out>"
+
+      Examples:
+        | script            | method  | out                          |
+        | a plain script    | plain   | 31,31                        |
+        | a library         | library | 31,31                        |
+        | a member chain    | member  | true,true                    |
+        | a compound write  | point   | QPointF(5, 2),QPointF(5, 2)  |
