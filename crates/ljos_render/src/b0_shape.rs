@@ -177,9 +177,10 @@ fn periods_over(g: &BrushGradient, bounds: Rect) -> f32 {
 /// What a texture was filled for.
 #[derive(Clone, Copy, PartialEq)]
 struct RasterKey {
-    /// The device transform without its translation.
+    /// The transform into the texture without its translation: the device
+    /// transform, scaled down when the shape is too large for a texture.
     linear: [f64; 4],
-    /// Where the shape lies within a device pixel, in eighths.
+    /// Where the shape lies within a texel, in eighths.
     offset: [i32; 2],
     size: [usize; 2],
 }
@@ -563,36 +564,68 @@ impl ShapeCache {
         let (x0, y0) = (b.x0.floor() - 1.0, b.y0.floor() - 1.0);
         let (x1, y1) = (b.x1.ceil() + 1.0, b.y1.ceil() + 1.0);
         let (w, h) = (x1 - x0, y1 - y0);
+        if !(w >= 1.0 && h >= 1.0 && w.is_finite() && h.is_finite()) {
+            return Err(NoTexture::Cannot("a shape has no size a texture can hold"));
+        }
         let max_side = (crate::b0::max_texture_side(ctx) as f64).min(MAX_SIDE);
-        if !(w >= 1.0 && h >= 1.0 && w <= max_side && h <= max_side && w * h <= MAX_PIXELS) {
+        let fit = (max_side / w)
+            .min(max_side / h)
+            .min((MAX_PIXELS / (w * h)).sqrt())
+            .min(1.0);
+        if fit < 1.0 && !seg.cmd.pixels_only {
+            // A dense stroke has exact triangles to fall back on, sharper
+            // than pixels stretched over the screen.
             return Err(NoTexture::Cannot("a shape is too large for a texture"));
         }
-        let (w, h) = (w as usize, h as usize);
-        let bytes = w * h * 4;
+        // A brush only pixels can draw (a picture, a radial gradient) is
+        // filled at a scale the texture can hold and stretched over the
+        // whole shape: blurrier, but every part of it shows and a tiled or
+        // transformed pattern keeps its geometry.
+        let (tw, th) = if fit < 1.0 {
+            ((w * fit).floor().max(1.0), (h * fit).floor().max(1.0))
+        } else {
+            (w, h)
+        };
+        let (tw, th) = (tw as usize, th as usize);
+        let bytes = tw * th * 4;
         if self.frame_texture_bytes + bytes > TEXTURE_BUDGET {
             return Err(NoTexture::OverBudget);
         }
-        let c = device.as_coeffs();
-        let (dx, dy) = (c[4] - x0, c[5] - y0);
+        let to_texture = Affine::scale_non_uniform(tw as f64 / w, th as f64 / h)
+            * Affine::translate((-x0, -y0))
+            * device;
+        let c = to_texture.as_coeffs();
         let key = RasterKey {
             linear: [c[0], c[1], c[2], c[3]],
-            offset: [(dx * 8.0).round() as i32, (dy * 8.0).round() as i32],
-            size: [w, h],
+            offset: [(c[4] * 8.0).round() as i32, (c[5] * 8.0).round() as i32],
+            size: [tw, th],
         };
+        // Texels larger than device pixels are blended, not doubled.
+        let options = if fit < 1.0 {
+            TextureOptions {
+                magnification: TextureFilter::Linear,
+                ..TEXTURE_OPTIONS
+            }
+        } else {
+            TEXTURE_OPTIONS
+        };
+        seg.approximated = fit < 1.0;
+        if fit < 1.0 {
+            tracing::debug!("B0: a shape too large for a texture is drawn from fewer pixels");
+        }
         if seg.texture.as_ref().is_none_or(|t| t.key != key) {
-            let to_texture = Affine::new([c[0], c[1], c[2], c[3], dx, dy]);
-            let pixels = self.rasterise(&seg.cmd, to_texture, w as u16, h as u16, scale);
-            let image = ColorImage::from_rgba_premultiplied([w, h], &pixels);
+            let pixels = self.rasterise(&seg.cmd, to_texture, tw as u16, th as u16, scale * fit);
+            let image = ColorImage::from_rgba_premultiplied([tw, th], &pixels);
             match &mut seg.texture {
                 Some(t) => {
-                    t.handle.set(image, TEXTURE_OPTIONS);
+                    t.handle.set(image, options);
                     t.key = key;
                     t.bytes = bytes;
                 }
                 None => {
                     seg.texture = Some(HeldTexture {
                         key,
-                        handle: crate::b0::upload(ctx, "ljos-shape", image, TEXTURE_OPTIONS),
+                        handle: crate::b0::upload(ctx, "ljos-shape", image, options),
                         bytes,
                     });
                 }
@@ -1063,22 +1096,14 @@ mod tests {
     fn frame(
         cache: &mut ShapeCache,
         seg: &mut ShapeSeg,
-        ctx: &Context,
+        ctx: Option<&Context>,
         n: u64,
         taken: usize,
     ) -> (bool, bool) {
         cache.begin_frame();
         cache.frame_texture_bytes = taken;
         let (mut warnings, mut again) = (0, false);
-        let mesh = cache.draw(
-            seg,
-            everywhere(),
-            1.0,
-            Some(ctx),
-            n,
-            &mut warnings,
-            &mut again,
-        );
+        let mesh = cache.draw(seg, everywhere(), 1.0, ctx, n, &mut warnings, &mut again);
         (mesh.is_some(), again)
     }
 
@@ -1089,12 +1114,12 @@ mod tests {
         let ctx = Context::default();
         let (mut cache, mut seg) = (ShapeCache::default(), picture_fill(16.0));
         assert_eq!(
-            frame(&mut cache, &mut seg, &ctx, 1, TEXTURE_BUDGET),
+            frame(&mut cache, &mut seg, Some(&ctx), 1, TEXTURE_BUDGET),
             (false, true),
             "a fill the budget has no room for draws nothing and asks for a frame more"
         );
         assert_eq!(
-            frame(&mut cache, &mut seg, &ctx, 2, 0),
+            frame(&mut cache, &mut seg, Some(&ctx), 2, 0),
             (true, false),
             "the frame it asked for has room and draws it"
         );
@@ -1107,30 +1132,57 @@ mod tests {
         let ctx = Context::default();
         let (mut cache, mut seg) = (ShapeCache::default(), picture_fill(16.0));
         assert_eq!(
-            frame(&mut cache, &mut seg, &ctx, 1, TEXTURE_BUDGET),
+            frame(&mut cache, &mut seg, Some(&ctx), 1, TEXTURE_BUDGET),
             (false, true)
         );
         assert_eq!(
-            frame(&mut cache, &mut seg, &ctx, 2, TEXTURE_BUDGET),
+            frame(&mut cache, &mut seg, Some(&ctx), 2, TEXTURE_BUDGET),
             (false, false),
             "still short: no second frame is asked for"
         );
-        assert_eq!(frame(&mut cache, &mut seg, &ctx, 3, 0), (true, false));
+        assert_eq!(frame(&mut cache, &mut seg, Some(&ctx), 3, 0), (true, false));
         assert_eq!(
-            frame(&mut cache, &mut seg, &ctx, 4, TEXTURE_BUDGET),
+            frame(&mut cache, &mut seg, Some(&ctx), 4, TEXTURE_BUDGET),
             (true, false),
             "once drawn, it keeps its texture and asks for nothing"
         );
     }
 
-    /// A picture no texture can hold is never drawn, so it never asks for a
-    /// frame to try again.
+    /// A picture larger than any texture is filled at a scale a texture can
+    /// hold and stretched over the shape, rather than left out.
     #[test]
-    fn a_picture_fill_too_large_for_a_texture_asks_for_no_frame() {
+    fn a_picture_fill_too_large_for_a_texture_is_drawn_from_fewer_pixels() {
         let ctx = Context::default();
+        let max_side = crate::b0::max_texture_side(&ctx);
         let (mut cache, mut seg) = (ShapeCache::default(), picture_fill(20_000.0));
+        assert_eq!(
+            frame(&mut cache, &mut seg, Some(&ctx), 1, 0),
+            (true, false),
+            "an over-limit picture fill is drawn and asks for nothing"
+        );
+        let texture = seg.texture.as_ref().expect("drawn from a texture");
+        let [w, h] = texture.key.size;
+        assert!(
+            w <= max_side && h <= max_side && w == h && w > 1,
+            "a {w}×{h} texture within the {max_side} limit, the shape's own proportions"
+        );
+        let mesh = seg.mesh.as_ref().expect("a quad");
+        let right = mesh.vertices.iter().map(|v| v.pos.x).fold(0.0, f32::max);
+        assert!(
+            right > 20_000.0,
+            "the quad covers the whole shape, to {right}"
+        );
+        assert_eq!(frame(&mut cache, &mut seg, Some(&ctx), 2, 0), (true, false));
+        assert_eq!(cache.rasterised, 1, "the next frame keeps the texture");
+    }
+
+    /// A picture fill with no egui Context to upload a texture to is never
+    /// drawn, so it never asks for a frame to try again.
+    #[test]
+    fn a_picture_fill_with_no_context_asks_for_no_frame() {
+        let (mut cache, mut seg) = (ShapeCache::default(), picture_fill(16.0));
         for n in 1..=3 {
-            assert_eq!(frame(&mut cache, &mut seg, &ctx, n, 0), (false, false));
+            assert_eq!(frame(&mut cache, &mut seg, None, n, 0), (false, false));
         }
     }
 }
