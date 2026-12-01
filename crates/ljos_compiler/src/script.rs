@@ -4,13 +4,17 @@
 //! here: the names the file declares at its top level, which are the
 //! members of the name it is imported as.
 
+use std::collections::HashSet;
+
 use ljos_ir::{Script, ScriptImport};
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{BindingPattern, Statement};
 use oxc_parser::Parser;
-use oxc_span::SourceType;
+use oxc_span::{SourceType, Span};
 
+use crate::compile::{HELD, PLACE, VALUE_AT, VALUE_HELD, VALUE_IN};
 use crate::i18n::without_directives;
+use crate::js::{Edit, ValueSource};
 
 pub(crate) mod module;
 
@@ -31,6 +35,7 @@ pub(crate) fn lower(path: &str, key: &str, source: &str) -> Script {
     // own, not a member of the name it is imported as.
     let mut imports = Vec::new();
     let text = with_imports(source, &text, key, &mut imports);
+    let text = in_context(&text, false);
     // Read and written through, so that a `var` the script changes is what
     // the importer reads next.
     let members: Vec<String> = names
@@ -51,7 +56,7 @@ pub(crate) fn lower(path: &str, key: &str, source: &str) -> Script {
         ""
     };
     let source = format!(
-        "(function (__ljos_url, __ljos_imports) {{{qt}{text}\n;return {{ {} }};\n}})",
+        "(function (__ljos_url, __ljos_imports, {SCOPE}) {{{qt}{text}\n;return {{ {} }};\n}})",
         members.join(", ")
     );
     Script {
@@ -61,6 +66,154 @@ pub(crate) fn lower(path: &str, key: &str, source: &str) -> Script {
         source,
         imports,
     }
+}
+
+/// What a script that is not a library is given for the names of the
+/// document that imports it: its ids and the members of its root, looked up
+/// as the document's own bindings look up a name they cannot place
+/// (incubator/scripts.rs). A library is given `undefined`.
+const SCOPE: &str = "__ljos_scope";
+
+/// The script's text as it runs: a value type it reads off an object, or
+/// holds in a variable, is written back there when the script writes one of
+/// its members, as in a QML file (`var f = item.font; f.pixelSize = 31`).
+/// With `scoped`, a name the script does not declare and no global has is
+/// read and written through [`SCOPE`]. A script that does not parse is
+/// left as it is: running it tells what is wrong with it. No edit makes a
+/// line, so what the script throws is told at its own line.
+fn in_context(text: &str, scoped: bool) -> String {
+    let Ok(analysis) = crate::js::analyze(text, crate::js::Form::Statement, &[]) else {
+        return text.to_string();
+    };
+    let mut edits = analysis.edits.clone();
+    let through = |name: &str| {
+        scoped
+            && qml_front::names::global(name).is_none()
+            && !qml_front::names::CORE_GLOBALS.contains(&name)
+            && !name.starts_with("__ljos")
+    };
+    let value_bases: HashSet<u32> = analysis
+        .member_writes
+        .iter()
+        .filter_map(|write| match write {
+            ValueSource::Free(start) => Some(*start),
+            _ => None,
+        })
+        .collect();
+    for free in analysis.free.iter().filter(|free| through(&free.name)) {
+        let name = &free.name;
+        let text = if free.shorthand {
+            format!("{name}: {SCOPE}.{name}")
+        } else if free.asked {
+            format!("({name:?} in {SCOPE} ? {SCOPE}.{name} : undefined)")
+        } else if value_bases.contains(&free.span.start) {
+            format!("{VALUE_AT}({SCOPE}, {name:?})")
+        } else {
+            format!("{SCOPE}.{name}")
+        };
+        edits.push(Edit {
+            span: free.span,
+            text,
+        });
+    }
+    // `var f = o.font` of an `f` whose members are written: the variable
+    // keeps where its value was read from beside it.
+    let mut placed: HashSet<u32> = HashSet::new();
+    for place in &analysis.places {
+        let crosses = |at: u32| {
+            edits
+                .iter()
+                .any(|edit| edit.span.start < at && edit.span.end > at)
+        };
+        let held = format!("{}{HELD}", place.name);
+        let rest = format!(", {} = {held}.v", place.name);
+        let made = match &place.source {
+            ValueSource::Member { object, name, end } if !crosses(object.end) => vec![
+                Edit {
+                    span: Span::new(place.binding.start, object.start),
+                    text: format!("{held} = {PLACE}("),
+                },
+                Edit {
+                    span: Span::new(object.end, *end),
+                    text: format!(", {name:?}){rest}"),
+                },
+            ],
+            ValueSource::Element { object, key, end }
+                if !crosses(object.end) && !crosses(key.start) && !crosses(key.end) =>
+            {
+                vec![
+                    Edit {
+                        span: Span::new(place.binding.start, object.start),
+                        text: format!("{held} = {PLACE}("),
+                    },
+                    Edit {
+                        span: Span::new(object.end, key.start),
+                        text: ", ".into(),
+                    },
+                    Edit {
+                        span: Span::new(key.end, *end),
+                        text: format!("){rest}"),
+                    },
+                ]
+            }
+            // A name of the document's: it covers the edit made for the
+            // name itself. A global has no place to go back to.
+            ValueSource::Free(start) => analysis
+                .free
+                .iter()
+                .find(|free| free.span.start == *start && through(&free.name))
+                .map(|free| {
+                    vec![Edit {
+                        span: Span::new(place.binding.start, free.span.end),
+                        text: format!("{held} = {PLACE}({SCOPE}, {:?}){rest}", free.name),
+                    }]
+                })
+                .unwrap_or_default(),
+            _ => Vec::new(),
+        };
+        if !made.is_empty() {
+            edits.extend(made);
+            placed.insert(place.symbol);
+        }
+    }
+    for write in &analysis.member_writes {
+        match write {
+            ValueSource::Member { object, name, end } => {
+                edits.push(Edit {
+                    span: Span::new(object.start, object.start),
+                    text: format!("{VALUE_AT}("),
+                });
+                edits.push(Edit {
+                    span: Span::new(object.end, *end),
+                    text: format!(", {name:?})"),
+                });
+            }
+            ValueSource::Element { object, key, end } => {
+                edits.push(Edit {
+                    span: Span::new(object.start, object.start),
+                    text: format!("{VALUE_AT}("),
+                });
+                edits.push(Edit {
+                    span: Span::new(object.end, key.start),
+                    text: ", ".into(),
+                });
+                edits.push(Edit {
+                    span: Span::new(key.end, *end),
+                    text: ")".into(),
+                });
+            }
+            ValueSource::Local { span, name, symbol } => edits.push(Edit {
+                span: *span,
+                text: if placed.contains(symbol) {
+                    format!("{VALUE_HELD}({name}, {name}{HELD}, ($v) => {name} = $v)")
+                } else {
+                    format!("{VALUE_IN}({name}, ($v) => {name} = $v)")
+                },
+            }),
+            ValueSource::Free(_) => {}
+        }
+    }
+    crate::js::apply(text, &edits)
 }
 
 /// A TypeScript module, its types erased. It is made once, whoever
@@ -324,7 +477,43 @@ fn declared(text: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::syntax_error;
+    use super::{in_context, syntax_error};
+
+    #[test]
+    fn a_value_type_read_into_a_variable_is_written_back() {
+        let text = "function grow(o) {\n  var f = o.font; f.pixelSize = 31\n}\n";
+        for scoped in [false, true] {
+            let made = in_context(text, scoped);
+            assert!(made.contains("__ljos_place(o, \"font\")"), "{made}");
+            assert!(made.contains("__ljos_vp(f, f$ljos,"), "{made}");
+            assert_eq!(made.lines().count(), text.lines().count(), "{made}");
+        }
+        let made = in_context("function bold(o) { o.font.bold = true }", false);
+        assert!(
+            made.contains("__ljos_vt(o.font, \"bold\")") || made.contains("__ljos_vt(o, \"font\")"),
+            "{made}"
+        );
+    }
+
+    #[test]
+    fn a_name_of_the_document_is_read_through_its_scope() {
+        let text = "var n = 1\nfunction f(a) { label.text = a; count++; return typeof nope + Math.max(n, width) + ({ root }).root }\n";
+        let made = in_context(text, true);
+        assert!(
+            made.contains("__ljos_vt(__ljos_scope, \"label\").text = a"),
+            "{made}"
+        );
+        assert!(made.contains("__ljos_scope.count++"), "{made}");
+        assert!(
+            made.contains("(\"nope\" in __ljos_scope ? __ljos_scope.nope : undefined)"),
+            "{made}"
+        );
+        assert!(made.contains("Math.max(n, __ljos_scope.width)"), "{made}");
+        assert!(made.contains("{ root: __ljos_scope.root }"), "{made}");
+        assert_eq!(made.lines().count(), text.lines().count(), "{made}");
+        // A library sees no document.
+        assert!(!in_context(text, false).contains("__ljos_scope"));
+    }
 
     #[test]
     fn a_script_that_does_not_parse_says_where() {
