@@ -260,6 +260,7 @@ impl Engine {
         }
         let Ok(js) = self.js() else { return };
         let ctx = context_key(new);
+        let mut stranded = 0;
         let _ = js
             .host
             .enter("reload scripts", js.host.config().slice, |s| {
@@ -267,12 +268,24 @@ impl Engine {
                     carry(s, old, new);
                 }
                 for scope in &moved {
-                    if let Some(o) = s.restore(scope).ok().and_then(|v| v.into_object()) {
-                        let _ = o.set("__ljos_ctx", ctx.as_str());
-                    }
+                    let set = s
+                        .restore(scope)
+                        .ok()
+                        .and_then(|v| v.into_object())
+                        .is_some_and(|o| o.set("__ljos_ctx", ctx.as_str()).is_ok());
+                    stranded += usize::from(!set);
                 }
                 Ok(())
             });
+        // A scope left on the old context reads none of the new one's
+        // names: each would be a ReferenceError with no word of why.
+        if stranded > 0 {
+            self.log(
+                LogLevel::Warning,
+                "qml",
+                format!("{stranded} script(s) kept by the reload still read the replaced instance's names"),
+            );
+        }
     }
 
     /// Makes `script` as a load: with the time limit a module of a file's
