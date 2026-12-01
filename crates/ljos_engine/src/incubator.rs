@@ -2110,20 +2110,43 @@ impl Engine {
             return self.member_target(target, &through, name);
         }
         self.make_when_reached(obj, path);
+        let unknown = |cur: ObjectId| EngineError::UnknownProperty {
+            ty: self
+                .meta_of(cur)
+                .map(|m| m.name.to_string())
+                .unwrap_or_default(),
+            name: dotted.clone(),
+        };
         let mut cur = obj;
+        // The segments read so far that name no object yet: a group of
+        // `cur`'s own, whose members are written dotted (`up.indicator` of
+        // a `SpinBox`, where `up` is a group and `indicator` an object).
+        let mut group = String::new();
         for seg in path {
+            if !group.is_empty() {
+                group.push('.');
+            }
+            group.push_str(seg);
+            let is_group = self.meta_of(cur).is_some_and(|m| {
+                m.property_index(&group)
+                    .and_then(|p| m.property(p))
+                    .is_some_and(|i| i.flags.contains(PropertyFlags::GROUP))
+            });
+            if is_group {
+                continue;
+            }
             cur = self
-                .untrack(|| self.read_by_name(cur, seg))
+                .untrack(|| self.read_by_name(cur, &group))
                 .as_object()
-                .ok_or_else(|| EngineError::UnknownProperty {
-                    ty: self
-                        .meta_of(cur)
-                        .map(|m| m.name.to_string())
-                        .unwrap_or_default(),
-                    name: dotted.clone(),
-                })?;
+                .ok_or_else(|| unknown(cur))?;
+            group.clear();
         }
-        let prop = self.property_index(cur, name)?;
+        let prop = if group.is_empty() {
+            self.property_index(cur, name)?
+        } else {
+            self.find_property(cur, &format!("{group}.{name}"))
+                .ok_or_else(|| unknown(cur))?
+        };
         Ok(Target { obj: cur, prop })
     }
 
@@ -2159,13 +2182,19 @@ impl Engine {
     }
 
     /// The object `path` leads to from `obj` through properties that hold
-    /// objects. None where a step is a group of `obj`'s own (`border`), or
-    /// holds no object.
+    /// objects, and through groups to a member of theirs that holds one
+    /// (`up.indicator`). None where the path ends in a group of the
+    /// object's own (`border`), or a step holds no object.
     fn object_at_path(&self, obj: ObjectId, path: &[String]) -> Option<ObjectId> {
         self.make_when_reached(obj, path);
         let mut cur = obj;
+        let mut name = String::new();
         for seg in path {
-            let p = self.find_property(cur, seg)?;
+            if !name.is_empty() {
+                name.push('.');
+            }
+            name.push_str(seg);
+            let p = self.find_property(cur, &name)?;
             let group = self
                 .meta_of(cur)
                 .and_then(|m| {
@@ -2174,14 +2203,15 @@ impl Engine {
                 })
                 .unwrap_or(false);
             if group {
-                return None;
+                continue;
             }
             cur = self.untrack(|| self.read(cur, p)).as_object()?;
             if !self.is_alive(cur) {
                 return None;
             }
+            name.clear();
         }
-        Some(cur)
+        name.is_empty().then_some(cur)
     }
 
     fn apply_literal(&self, inst: &Rc<Instance>, t: &Target, lit: &Literal, at: (u32, u32)) {
