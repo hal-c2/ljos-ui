@@ -81,6 +81,8 @@ pub enum PrimitiveType {
 pub enum GeometryError {
     #[error("the geometry has no position attribute")]
     NoPosition,
+    #[error("the geometry has no {0:?} attribute")]
+    NoAttribute(Semantic),
     #[error("the {0:?} attribute must be {1}")]
     WrongType(Semantic, &'static str),
     #[error("the stride is zero")]
@@ -353,7 +355,10 @@ impl CustomGeometry {
 
     /// The vertices' `N` floats of `semantic`.
     fn read_vec<const N: usize>(&self, semantic: Semantic) -> Result<Vec<[f32; N]>, GeometryError> {
-        let a = self.attribute(semantic).ok_or(GeometryError::NoPosition)?;
+        let a = self.attribute(semantic).ok_or(match semantic {
+            Semantic::Position => GeometryError::NoPosition,
+            other => GeometryError::NoAttribute(other),
+        })?;
         if a.component != ComponentType::F32 {
             return Err(GeometryError::WrongType(semantic, "F32"));
         }
@@ -719,6 +724,23 @@ mod tests {
         assert_eq!(
             (m.topology, m.indices),
             (Topology::Points, vec![0, 1, 2, 3])
+        );
+    }
+
+    #[test]
+    fn a_missing_attribute_is_named_as_itself() {
+        let g = quad();
+        assert_eq!(
+            g.read_vec::<3>(Semantic::Normal),
+            Err(GeometryError::NoAttribute(Semantic::Normal))
+        );
+        assert_eq!(
+            g.read_vec::<2>(Semantic::TexCoord0),
+            Err(GeometryError::NoAttribute(Semantic::TexCoord0))
+        );
+        assert_eq!(
+            CustomGeometry::new().read_vec::<3>(Semantic::Position),
+            Err(GeometryError::NoPosition)
         );
     }
 
