@@ -73,6 +73,25 @@ const TEXTURE_OPTIONS: TextureOptions = TextureOptions {
     mipmap_mode: None,
 };
 
+/// Why a shape got no texture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum NoTexture {
+    /// This frame's shape textures are over [`TEXTURE_BUDGET`]; a later
+    /// frame may have room.
+    OverBudget,
+    /// No later frame of this shape can have one.
+    Cannot(&'static str),
+}
+
+impl NoTexture {
+    fn why(self) -> &'static str {
+        match self {
+            Self::OverBudget => "the shape textures of this frame are over their budget",
+            Self::Cannot(why) => why,
+        }
+    }
+}
+
 /// One shape of a display list, in the node's coordinates.
 #[derive(Clone)]
 pub(crate) struct ShapeCmd {
@@ -183,6 +202,12 @@ pub(crate) struct ShapeSeg {
     texture: Option<HeldTexture>,
     /// The shape could not be drawn the way it should be.
     approximated: bool,
+    /// A picture fill drew nothing because this frame's textures were over
+    /// their budget, which a later frame may have room for.
+    waiting: bool,
+    /// A frame was asked for to try it again: one is asked for when it
+    /// starts waiting, not each frame it stays so.
+    asked: bool,
     last_drawn: u64,
 }
 
@@ -203,6 +228,8 @@ impl ShapeSeg {
             mesh: None,
             texture: None,
             approximated: false,
+            waiting: false,
+            asked: false,
             last_drawn: 0,
         }
     }
@@ -396,7 +423,10 @@ impl ShapeCache {
     }
 
     /// The mesh to hand to egui for `seg` this frame, if any of it shows
-    /// inside `clip`.
+    /// inside `clip`. `again` is set when a picture fill had to wait for a
+    /// later frame's texture budget, so the host draws that frame even when
+    /// nothing else changes.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn draw(
         &mut self,
         seg: &mut ShapeSeg,
@@ -405,6 +435,7 @@ impl ShapeCache {
         ctx: Option<&Context>,
         frame: u64,
         warnings: &mut u32,
+        again: &mut bool,
     ) -> Option<Arc<Mesh>> {
         let on_screen = erect(seg.to_screen.transform_rect_bbox(seg.cmd.bounds)).expand(1.0 / ppp);
         if !on_screen.intersects(clip) {
@@ -425,6 +456,10 @@ impl ShapeCache {
         if seg.approximated {
             *warnings += 1;
         }
+        // Asked once, so a budget that stays short does not keep an idle
+        // window drawing; the fill is still tried on every draw that comes.
+        *again |= seg.waiting && !seg.asked;
+        seg.asked = seg.waiting;
         seg.mesh.clone().filter(|m| !m.is_empty())
     }
 
@@ -438,19 +473,24 @@ impl ShapeCache {
         let bucket = (scale.log2().ceil() as i32).clamp(-24, 24);
         let tolerance = MESH_TOLERANCE / 2f64.powi(bucket);
         seg.approximated = false;
+        seg.waiting = false;
         if seg.cmd.pixels_only || self.is_dense(&seg.cmd, bucket, tolerance) {
             match self.texture(seg, device, scale, ppp, ctx) {
                 Ok(()) => return,
                 // A picture has no triangles to fall back on: it is tried
-                // again on the next draw, when the budget may allow it.
-                Err(why) if matches!(resolve(&seg.cmd.brush), Resolved::Image(_)) => {
+                // again on the next draw. Only the budget can allow it
+                // then, so only the budget asks for that draw.
+                Err(miss) if matches!(resolve(&seg.cmd.brush), Resolved::Image(_)) => {
                     seg.approximated = true;
+                    seg.waiting = miss == NoTexture::OverBudget;
                     seg.texture = None;
                     seg.mesh = None;
-                    tracing::debug!("B0: {why}; the picture fill waits for a later frame");
+                    let why = miss.why();
+                    tracing::debug!("B0: {why}; the picture fill draws nothing this frame");
                     return;
                 }
-                Err(why) => {
+                Err(miss) => {
+                    let why = miss.why();
                     seg.approximated = true;
                     tracing::debug!("B0: {why}; the shape is drawn as triangles");
                 }
@@ -514,8 +554,10 @@ impl ShapeCache {
         scale: f64,
         ppp: f32,
         ctx: Option<&Context>,
-    ) -> Result<(), &'static str> {
-        let ctx = ctx.ok_or("a shape drawn from pixels needs an egui Context")?;
+    ) -> Result<(), NoTexture> {
+        let ctx = ctx.ok_or(NoTexture::Cannot(
+            "a shape drawn from pixels needs an egui Context",
+        ))?;
         let b = device.transform_rect_bbox(seg.cmd.bounds);
         // One pixel of margin: the edge's coverage reaches past the bounds.
         let (x0, y0) = (b.x0.floor() - 1.0, b.y0.floor() - 1.0);
@@ -523,12 +565,12 @@ impl ShapeCache {
         let (w, h) = (x1 - x0, y1 - y0);
         let max_side = (crate::b0::max_texture_side(ctx) as f64).min(MAX_SIDE);
         if !(w >= 1.0 && h >= 1.0 && w <= max_side && h <= max_side && w * h <= MAX_PIXELS) {
-            return Err("a shape is too large for a texture");
+            return Err(NoTexture::Cannot("a shape is too large for a texture"));
         }
         let (w, h) = (w as usize, h as usize);
         let bytes = w * h * 4;
         if self.frame_texture_bytes + bytes > TEXTURE_BUDGET {
-            return Err("the shape textures of this frame are over their budget");
+            return Err(NoTexture::OverBudget);
         }
         let c = device.as_coeffs();
         let (dx, dy) = (c[4] - x0, c[5] - y0);
@@ -982,4 +1024,113 @@ fn linear(f: &Feathered, g: &BrushGradient, nominal_half_pixel: f32) -> Colored 
         }
     }
     (pos, dir, color, idx)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use egui::{Context, Rect as ERect, pos2};
+    use vello_cpu::kurbo::{self, Affine, Rect};
+
+    use super::{ShapeCache, ShapeCmd, ShapeSeg, TEXTURE_BUDGET};
+    use crate::display_list::{Brush, FillRule, ImageBrush, ShapeStyle};
+    use crate::image::ImageHandle;
+
+    /// A rectangle `side` logical pixels square, filled with a picture.
+    fn picture_fill(side: f64) -> ShapeSeg {
+        let path = Arc::new(kurbo::Shape::to_path(&Rect::new(0.0, 0.0, side, side), 0.1));
+        let image = ImageHandle::from_straight(2, 2, vec![255; 16]).expect("2×2 pixels");
+        let brush = Brush::Image(Arc::new(ImageBrush {
+            image,
+            transform: Affine::IDENTITY,
+            repeat: [false; 2],
+            smooth: false,
+            opacity: 1.0,
+        }));
+        let cmd = ShapeCmd::new(&path, &ShapeStyle::Fill(FillRule::NonZero), &brush)
+            .expect("a picture fill paints");
+        ShapeSeg::new(cmd, Affine::IDENTITY, 1.0)
+    }
+
+    fn everywhere() -> ERect {
+        ERect::from_min_max(pos2(-1e6, -1e6), pos2(1e6, 1e6))
+    }
+
+    /// What one frame draws of `seg` when `taken` bytes of the texture
+    /// budget are spent before it: its mesh, and whether it asked for a
+    /// frame more.
+    fn frame(
+        cache: &mut ShapeCache,
+        seg: &mut ShapeSeg,
+        ctx: &Context,
+        n: u64,
+        taken: usize,
+    ) -> (bool, bool) {
+        cache.begin_frame();
+        cache.frame_texture_bytes = taken;
+        let (mut warnings, mut again) = (0, false);
+        let mesh = cache.draw(
+            seg,
+            everywhere(),
+            1.0,
+            Some(ctx),
+            n,
+            &mut warnings,
+            &mut again,
+        );
+        (mesh.is_some(), again)
+    }
+
+    /// An idle scene draws nothing unless asked: a picture fill the budget
+    /// had no room for asks for one frame more, which draws it.
+    #[test]
+    fn a_picture_fill_over_the_budget_asks_for_the_frame_that_draws_it() {
+        let ctx = Context::default();
+        let (mut cache, mut seg) = (ShapeCache::default(), picture_fill(16.0));
+        assert_eq!(
+            frame(&mut cache, &mut seg, &ctx, 1, TEXTURE_BUDGET),
+            (false, true),
+            "a fill the budget has no room for draws nothing and asks for a frame more"
+        );
+        assert_eq!(
+            frame(&mut cache, &mut seg, &ctx, 2, 0),
+            (true, false),
+            "the frame it asked for has room and draws it"
+        );
+    }
+
+    /// A budget that stays short asks once, not every frame, so the window
+    /// goes idle; the fill is drawn by whichever draw finds room.
+    #[test]
+    fn a_picture_fill_waiting_on_the_budget_asks_once() {
+        let ctx = Context::default();
+        let (mut cache, mut seg) = (ShapeCache::default(), picture_fill(16.0));
+        assert_eq!(
+            frame(&mut cache, &mut seg, &ctx, 1, TEXTURE_BUDGET),
+            (false, true)
+        );
+        assert_eq!(
+            frame(&mut cache, &mut seg, &ctx, 2, TEXTURE_BUDGET),
+            (false, false),
+            "still short: no second frame is asked for"
+        );
+        assert_eq!(frame(&mut cache, &mut seg, &ctx, 3, 0), (true, false));
+        assert_eq!(
+            frame(&mut cache, &mut seg, &ctx, 4, TEXTURE_BUDGET),
+            (true, false),
+            "once drawn, it keeps its texture and asks for nothing"
+        );
+    }
+
+    /// A picture no texture can hold is never drawn, so it never asks for a
+    /// frame to try again.
+    #[test]
+    fn a_picture_fill_too_large_for_a_texture_asks_for_no_frame() {
+        let ctx = Context::default();
+        let (mut cache, mut seg) = (ShapeCache::default(), picture_fill(20_000.0));
+        for n in 1..=3 {
+            assert_eq!(frame(&mut cache, &mut seg, &ctx, n, 0), (false, false));
+        }
+    }
 }

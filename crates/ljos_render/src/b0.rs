@@ -2553,6 +2553,7 @@ impl RenderBackend for EpaintBackend {
                             sink.ctx,
                             self.frame,
                             &mut stats.warnings,
+                            &mut stats.again,
                         );
                         if s.has_texture() {
                             self.textured.insert(node);
