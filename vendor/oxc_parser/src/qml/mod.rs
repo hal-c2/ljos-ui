@@ -11,9 +11,11 @@ mod recovery;
 pub mod sugar;
 
 use oxc_allocator::ArenaVec;
-use oxc_ast::ast::{Comment, Expression, IdentifierName, ObjectExpression, ObjectPropertyKind};
+use oxc_ast::ast::{
+    ArrowFunctionBody, Comment, Expression, IdentifierName, ObjectExpression, ObjectPropertyKind,
+};
 use oxc_diagnostics::Diagnostics;
-use oxc_span::Span;
+use oxc_span::{GetSpan, Span};
 
 use crate::{
     ParserImpl,
@@ -477,7 +479,23 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
 
     fn parse_qml_expression_value(&mut self) -> QmlBindingValue<'a> {
         let expression = self.parse_expr();
-        self.asi();
+        // A function with a block body ends at its brace, as a block does, so
+        // a member may follow it on the same line: `onX: (e) => { } width: 3`.
+        // Qt 6.11.2 (qml6) takes `function` and a block arrow, but not an
+        // async one, an expression arrow or a parenthesised function.
+        let ends_at_brace = match &expression {
+            Expression::ArrowFunctionExpression(arrow) => {
+                matches!(arrow.body, ArrowFunctionBody::FunctionBody(_)) && !arrow.r#async
+            }
+            Expression::FunctionExpression(function) => !function.r#async,
+            _ => false,
+        };
+        // A parenthesised function ends at its `)`, after the function's span.
+        if ends_at_brace && expression.span().end == self.prev_token_end {
+            self.bump(Kind::Semicolon);
+        } else {
+            self.asi();
+        }
         QmlBindingValue::Expression(expression)
     }
 

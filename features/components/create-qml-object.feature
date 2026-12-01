@@ -58,6 +58,10 @@ Feature: Qt.createQmlObject
       When the method "makeAt" of "root" is called with "import QtQuick; Panel { }", "dyn/snippet"
       Then the property "n" of "root" is 2
 
+    Scenario: A member may follow an arrow function's block on the same line
+      When the method "make" of "root" is called with "import QtQuick; Item { objectName: 'made'; Keys.onPressed: (event) => { } width: 3 }"
+      Then the property "width" of "root/made" is 3
+
     Scenario: An empty text makes nothing
       When the method "make" of "root" is called with ""
       Then the property "kids" of "root" is 0
@@ -77,7 +81,7 @@ Feature: Qt.createQmlObject
           property int line: first ? first.lineNumber : 0
           property bool inBad: first !== null && first.fileName.endsWith("/dyn/bad")
           property bool unnamed: first !== null && first.fileName.endsWith("/inline")
-          property bool located: /object: \n    file:.*\/dyn\/bad:2:\d+: /.test(caught)
+          property bool located: /object: \n    file:.*\/dyn\/bad:2:\d+: \S/.test(caught)
           property bool started: caught.startsWith("Error: Qt.createQmlObject(): failed to create object: ")
           function attempt(f) {
             try { f() } catch (e) {
@@ -107,6 +111,16 @@ Feature: Qt.createQmlObject
       When the method "makeAt" of "root" is called with "import QtQuick\nItem { ", "dyn/bad"
       Then the property "started" of "root" is true
       And the property "inBad" of "root" is true
+
+    Scenario Outline: Text that does not parse says where and why
+      When the method "makeAt" of "root" is called with "import QtQuick\n<text>", "dyn/bad"
+      Then the property "located" of "root" is true
+      And the property "line" of "root" is 2
+
+      Examples:
+        | text                                    |
+        | Item { width: 3 3 }                     |
+        | Item { x: (e) => 1 width: 3 }           |
 
     Scenario: A required property the text does not set
       When the method "makeAt" of "root" is called with "import QtQuick\nItem { required property int k }", "dyn/bad"
