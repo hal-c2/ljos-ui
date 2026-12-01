@@ -150,3 +150,39 @@ Feature: Members of an object a property holds
         """
       When the property "label" of "inner" is set to "hi"
       Then the property "said" of "root" is "hi"
+
+  Rule: A group of a type's own leads on to the object one of its members holds
+    A `SpinBox` has the groups `up` and `down`, and each holds its button in `indicator`. A style
+    is customised through them: `up.indicator.visible: false` writes a property of that button.
+
+    Scenario: A value and a binding through a group's member
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Item {
+          objectName: "root"
+          property int n: 3
+          SpinBox { objectName: "s"; up.indicator.visible: false; down.indicator.width: n * 2 }
+          RangeSlider { objectName: "r"; first.handle.width: 5 }
+        }
+        """
+      Then the property "up.indicator.visible" of "s" is false
+      And the property "down.indicator.width" of "s" is 6
+      And the property "first.handle.width" of "r" is 5
+      When the property "n" of "root" is set to 4
+      Then the property "down.indicator.width" of "s" is 8
+
+    Scenario: A handler through a group's member
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Item {
+          objectName: "root"
+          property real seen: 0
+          SpinBox { objectName: "s"; up.indicator.onWidthChanged: seen = up.indicator.width }
+        }
+        """
+      When the property "up.indicator.width" of "s" is set to 7
+      Then the property "seen" of "root" is 7
