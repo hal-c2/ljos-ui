@@ -71,10 +71,14 @@ Feature: A directory of QML built into a small program of its own
       And the command's output mentions "LJOS_APP_ROOT=Main"
 
     Scenario: A relative output path is where the author is
-      When the author runs "mise-tasks/bundle . --dry --out watch"
+      Given the file "sub/README":
+        """
+        Where the author stands, below the application's directory.
+        """
+      When the author runs "mise-tasks/bundle .. --dry --out watch" in "sub"
       Then the command exits with status 0
       And the command's output mentions "into /"
-      And the command's output mentions "/watch"
+      And the command's output mentions "/sub/watch"
 
     Scenario: A directory without its root file is refused before anything is built
       When the author runs "mise-tasks/bundle . --dry --root Missing"
