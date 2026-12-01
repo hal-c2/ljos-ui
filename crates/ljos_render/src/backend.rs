@@ -86,8 +86,8 @@ pub struct EncodeStats {
     /// Ops or clips the backend could only approximate or skip (each also logged at debug level).
     pub warnings: u32,
     /// Something was drawn without all of it, which the next frame may
-    /// complete (glyphs a full atlas had no room for): the host draws one
-    /// more. It is said once, not every frame the shortage lasts.
+    /// complete (glyphs a full atlas had no room for, a picture fill over
+    /// the frame's texture budget): the host draws one more. It is said once, not every frame the shortage lasts.
     pub again: bool,
 }
 
