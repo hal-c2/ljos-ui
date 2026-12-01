@@ -236,8 +236,10 @@ fn listen() {
         let _ = Reflect::set(&what, &key.into(), &JsValue::TRUE);
     }
     call(&mutations, "observe", &[&root, &what]);
-    // A box resized by layout alone, with no change of its own, still
-    // resizes the page.
+    // A box resized by layout alone, with no change of its own, resizes the
+    // page when it is in the page's flow. One inside a box of a fixed size
+    // that scrolls or clips does not, and is heard only when something
+    // that moves it is (a change above, an image or font that loads).
     let resizes = observer("ResizeObserver", &moved);
     if let Some(resizes) = &resizes {
         call(resizes, "observe", &[&root]);
@@ -255,6 +257,14 @@ fn listen() {
         "addEventListener",
         &[&"load".into(), handler, &JsValue::TRUE],
     );
+    // A web font that loads changes the width of the text set in it.
+    if let Ok(fonts) = Reflect::get(&document, &"fonts".into()) {
+        call(
+            &fonts,
+            "addEventListener",
+            &[&"loadingdone".into(), handler],
+        );
+    }
     call(&window, "addEventListener", &[&"resize".into(), handler]);
     HUB.with_borrow_mut(|hub| {
         hub.listening = Some(Listening {
@@ -285,6 +295,13 @@ fn unlisten() {
             "removeEventListener",
             &[&"load".into(), handler, &JsValue::TRUE],
         );
+        if let Ok(fonts) = Reflect::get(&document, &"fonts".into()) {
+            call(
+                &fonts,
+                "removeEventListener",
+                &[&"loadingdone".into(), handler],
+            );
+        }
     }
     if let Some(window) = global("window") {
         call(&window, "removeEventListener", &[&"resize".into(), handler]);
