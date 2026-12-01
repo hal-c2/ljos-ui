@@ -34,6 +34,7 @@ bench:history|dry|table|builds earlier commits' release ljos and measures them i
 bench:hot|dry|--check|needs valgrind, nm and the headless sandbox; --check says what a run would rewrite where they are
 bench:js|dry||a release ljos, valgrind and Qt's qmltestrunner, measured five times over
 build|run||
+bundle|run|--dry examples/smartwatch|
 check|dry||CI runs it in full as its own job (clippy)
 check:wasm|dry||mise run check ends in it; CI's clippy job runs it when a change reaches the web build
 ci:changes|run|HEAD|

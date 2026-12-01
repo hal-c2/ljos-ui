@@ -360,3 +360,11 @@ ljos_test.opt-level = "s"
 inherits = "release"
 lto = "fat"
 codegen-units = 1
+
+# A program carried to a small machine (mise run bundle): dist's one module,
+# optimised for size and without its symbols. Panics still unwind, because
+# the engine's supervisor catches a script's panic and keeps the app up.
+[profile.small]
+inherits = "dist"
+opt-level = "s"
+strip = true

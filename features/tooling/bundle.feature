@@ -1,0 +1,73 @@
+# Sources:
+#   docs/ARCHITECTURE.md principle 5 (the parser is the app's choice)
+#   docs/BENCHMARKS.md, "Cross-compiling for a small board"
+#   https://doc.qt.io/qt-6/qml-qtquick-application.html (arguments)
+
+@ljos-only @headless
+Feature: A directory of QML built into a small program of its own
+  `mise run bundle DIR` builds the QML of DIR into one program: its QML
+  compiled into a pack the program carries, no parser, and only the parts
+  of the toolkit it asks for. It is built for size and stripped, for this
+  machine or for another one (`--target`), so that it is one file to copy
+  to a device, or into a guest, and run. The program takes the options a
+  shipped application needs, which directories its scripts may read and
+  write, and passes the rest of its command line to the application.
+  `--dry` says what would be built and builds nothing.
+
+  Background:
+    Given the file "Main.qml":
+      """qml
+      import QtQuick
+      Item {
+          Component.onCompleted: {
+              console.log("arguments " + Application.arguments.slice(1).join(" "))
+              Qt.quit()
+          }
+      }
+      """
+
+  Rule: The application is told the command line after the program
+
+    Scenario: What follows the program is the application's own
+      When the packed application runs with the arguments "--store /mail --drafts /drafts"
+      Then the packed application's errors mention "debug: arguments --store /mail --drafts /drafts"
+
+    Scenario: With nothing after the program it is told nothing
+      When the packed application runs
+      Then the packed application's errors mention "debug: arguments"
+      And the packed application's errors do not mention "undefined"
+
+  Rule: The build takes only what it is asked for
+
+    Scenario: A dry run names the program, the size profile and the directory
+      When the author runs "mise-tasks/bundle . --dry"
+      Then the command exits with status 0
+      And the command's output mentions "-p ljos_example_packed_app"
+      And the command's output mentions "--profile small"
+      And the command's output mentions "LJOS_APP_DIR="
+      And the command's output does not mention "--features"
+
+    Scenario: Quick3D and the inspector are asked for by name
+      When the author runs "mise-tasks/bundle . --dry --3d --inspector"
+      Then the command exits with status 0
+      And the command's output mentions "--features quick3d,inspector"
+
+    Scenario: An opt-in module is built in by name
+      When the author runs "mise-tasks/bundle . --dry --with folderlistmodel,woff"
+      Then the command exits with status 0
+      And the command's output mentions "--features folderlistmodel,woff"
+
+    Scenario: Another machine's program is built for its target
+      When the author runs "mise-tasks/bundle . --dry --target aarch64-unknown-linux-gnu"
+      Then the command exits with status 0
+      And the command's output mentions "--target aarch64-unknown-linux-gnu"
+
+    Scenario: A root other than Main is named
+      When the author runs "mise-tasks/bundle . --dry --root Main"
+      Then the command exits with status 0
+      And the command's output mentions "LJOS_APP_ROOT=Main"
+
+    Scenario: A directory without its root file is refused before anything is built
+      When the author runs "mise-tasks/bundle . --dry --root Missing"
+      Then the command exits with status 1
+      And the command's output mentions "Missing.qml"

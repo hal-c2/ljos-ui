@@ -519,7 +519,7 @@ inspector above (`When the agent calls the tool …`, `When the agent reads the 
 | `Then the command exits with status N` | |
 | `Then the command's output mentions "text"` / `does not mention "text"` | in what it wrote to its output or as errors |
 
-### A packed application (`tooling/packed-log.feature`, `tooling/pack-files.feature`; all `@ljos-only`)
+### A packed application (`tooling/packed-log.feature`, `tooling/pack-files.feature`, `tooling/bundle.feature`; all `@ljos-only`)
 
 The scenario's files (the QML, and the pictures, fonts and other files given with the steps of
 files above) are a project, compiled into a pack the way a program's build script does
@@ -528,6 +528,7 @@ files above) are a project, compiled into a pack the way a program's build scrip
 | Step | Meaning |
 |---|---|
 | `When the packed application runs` | the pack built and run by a program of its own, until it quits; it carries the files its build carries by default |
+| `When the packed application runs with the arguments "--store /mail"` | the same, given those words, split at spaces, as the application's own command line after the program |
 | `When the project is packed` | the pack built, not run; a QML file that does not compile fails the build |
 | `When the project is packed with the files that do not compile` | the same, with a file that does not compile kept in the pack with why |
 | `When the project is packed carrying only "png, ttf" files` / `carrying no other files` | the same, carrying the files of those kinds alone, or none besides the QML; the files a module's build keeps (`RESOURCES`) are carried either way |

@@ -1,0 +1,71 @@
+[package]
+name = "ljos_example_packed_app"
+description = "One directory of QML built into a small program of its own: the QML compiled into a pack the program carries, no parser, and only the parts of the toolkit it asks for (mise run bundle)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "packed-app"
+path = "src/main.rs"
+
+[features]
+default = []
+# QtQuick3D (View3D, Model, RuntimeLoader and their kin) and glTF files,
+# drawn on the painter's device through wgpu.
+quick3d = ["ljos/quick3d", "dep:ljos_quick3d"]
+# The read-only MCP inspector `ljos observe` attaches to (LJOS_MCP and its
+# kin turn it on as the program starts). Links the compiler and an HTTP
+# server, so it is for a program that is being looked at.
+inspector = ["ljos/mcp"]
+# The facade's optional parts an application may want back.
+collation = ["ljos/collation"]
+woff = ["ljos/woff"]
+monospace = ["ljos/monospace"]
+# The opt-in modules, each its own crate, registered when asked for
+# (mise run bundle --with <name>).
+folderlistmodel = ["dep:ljos_folderlistmodel"]
+localstorage = ["dep:ljos_localstorage"]
+xml = ["dep:ljos_xml"]
+jsonmodel = ["dep:ljos_jsonmodel"]
+lottie = ["dep:ljos_lottie"]
+timeline = ["dep:ljos_timeline"]
+positioning = ["dep:ljos_positioning"]
+
+[dependencies]
+# Without media, collation, WOFF or the bundled monospace face: what a
+# small program leaves out unless its QML needs it.
+ljos = { path = "../../crates/ljos", default-features = false, features = ["shell"] }
+ljos_quick3d = { path = "../../crates/ljos_quick3d", optional = true }
+# Qt.labs.folderlistmodel: a list model of the files in a folder.
+ljos_folderlistmodel = { path = "../../crates/ljos_folderlistmodel", optional = true }
+# QtQuick.LocalStorage: SQLite databases.
+ljos_localstorage = { path = "../../crates/ljos_localstorage", optional = true }
+# XmlListModel.
+ljos_xml = { path = "../../crates/ljos_xml", optional = true }
+# The JSON list model.
+ljos_jsonmodel = { path = "../../crates/ljos_jsonmodel", optional = true }
+# Qt.labs.lottieqt: Lottie animations.
+ljos_lottie = { path = "../../crates/ljos_lottie", optional = true }
+# QtQuick.Timeline: keyframed animations.
+ljos_timeline = { path = "../../crates/ljos_timeline", optional = true }
+# QtPositioning.
+ljos_positioning = { path = "../../crates/ljos_positioning", optional = true }
+
+[build-dependencies]
+ljos = { path = "../../crates/ljos", default-features = false, features = ["build"] }
+# The QML that imports QtQuick3D is compiled against the module's types.
+ljos_quick3d = { path = "../../crates/ljos_quick3d", optional = true }
+ljos_folderlistmodel = { path = "../../crates/ljos_folderlistmodel", optional = true }
+ljos_localstorage = { path = "../../crates/ljos_localstorage", optional = true }
+ljos_xml = { path = "../../crates/ljos_xml", optional = true }
+ljos_jsonmodel = { path = "../../crates/ljos_jsonmodel", optional = true }
+ljos_lottie = { path = "../../crates/ljos_lottie", optional = true }
+ljos_timeline = { path = "../../crates/ljos_timeline", optional = true }
+ljos_positioning = { path = "../../crates/ljos_positioning", optional = true }
+
+[lints]
+workspace = true
