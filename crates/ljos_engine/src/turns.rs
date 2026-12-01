@@ -61,6 +61,11 @@ pub const DEFAULT_WATCHDOG_THRESHOLD: Duration = Duration::from_secs(1);
 pub const BUDGET_VARIABLE: &str = "LJOS_TURN_BUDGET_MS";
 /// Sets the watchdog's threshold in milliseconds; `0` turns it off.
 pub const WATCHDOG_VARIABLE: &str = "LJOS_TURN_WATCHDOG_MS";
+/// Sets, in milliseconds, how long one run of script may take before it is
+/// interrupted; `0` leaves the default. For a machine far slower than the
+/// ones the default is meant for (an emulated one), where a script that
+/// finishes in time elsewhere would be stopped half way.
+pub const JS_SLICE_VARIABLE: &str = "LJOS_JS_SLICE_MS";
 /// How often a long turn may be warned of. A frame that is slow every time
 /// would otherwise fill the log; the ones left out are counted.
 const WARN_EVERY: Duration = Duration::from_secs(1);
@@ -505,7 +510,7 @@ impl Drop for TurnState {
 
 /// A duration given in milliseconds by `variable`: `Some(None)` for 0,
 /// `None` when it is not set or not a number.
-fn from_env(variable: &str) -> Option<Option<Duration>> {
+pub(crate) fn from_env(variable: &str) -> Option<Option<Duration>> {
     let ms: u64 = std::env::var(variable).ok()?.trim().parse().ok()?;
     Some((ms > 0).then(|| Duration::from_millis(ms)))
 }

@@ -27,7 +27,7 @@ mod desktop;
 mod packed;
 pub(crate) mod rate;
 pub use desktop::Setting;
-pub use packed::{Errors, Log, Packing};
+pub use packed::{Errors, Given, Log, Packing};
 
 use crate::backend::{
     inspector::{self, Answer, Ask, Refusal, Seen},
@@ -1518,8 +1518,14 @@ impl Slot {
     /// # Errors
     /// The project does not compile, the program cannot be built, or it
     /// fails or does not end.
-    pub fn run_packed(&mut self, files: &Files, log: Log, errors: Errors) -> Result<(), String> {
-        self.rig(files)?.run_packed(log, errors)
+    pub fn run_packed(
+        &mut self,
+        files: &Files,
+        log: Log,
+        errors: Errors,
+        given: &Given,
+    ) -> Result<(), String> {
+        self.rig(files)?.run_packed(log, errors, given)
     }
 
     /// Starts the project as a packed application and leaves it running.

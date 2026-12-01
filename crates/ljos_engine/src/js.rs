@@ -1392,7 +1392,11 @@ impl Engine {
         if let Some(js) = self.inner.js.borrow().clone() {
             return Ok(js);
         }
-        let host = JsHost::new(JsConfig::default()).map_err(EngineError::js)?;
+        let mut config = JsConfig::default();
+        if let Some(Some(hard)) = crate::turns::from_env(crate::turns::JS_SLICE_VARIABLE) {
+            config.slice.hard = hard;
+        }
+        let host = JsHost::new(config).map_err(EngineError::js)?;
         host.set_host_objects(Rc::new(EngineHost {
             inner: Rc::downgrade(&self.inner),
         }));

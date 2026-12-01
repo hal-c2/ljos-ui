@@ -7,7 +7,7 @@
 use cucumber::{given, then, when};
 use gherkin::Step;
 
-use crate::author::{Errors, Log, Packing};
+use crate::author::{Errors, Given, Log, Packing};
 use crate::value;
 use crate::world::LjosWorld;
 
@@ -397,7 +397,27 @@ fn command_mentions_not(w: &mut LjosWorld, text: String) -> StepResult {
 #[when("the packed application runs")]
 fn packed_runs(w: &mut LjosWorld) -> StepResult {
     let (author, files) = w.author_acts();
-    author.run_packed(files, Log::Stderr, Errors::Read)
+    author.run_packed(files, Log::Stderr, Errors::Read, &Given::default())
+}
+
+#[when(regex = r#"^the packed application runs with the arguments "(.*)"$"#)]
+fn packed_runs_with_arguments(w: &mut LjosWorld, own: String) -> StepResult {
+    let given = Given {
+        args: own.split_whitespace().map(str::to_owned).collect(),
+        ..Given::default()
+    };
+    let (author, files) = w.author_acts();
+    author.run_packed(files, Log::Stderr, Errors::Read, &given)
+}
+
+#[when(regex = r#"^the packed application runs with "([A-Z_]+)" set to "(.*)"$"#)]
+fn packed_runs_with_variable(w: &mut LjosWorld, name: String, value: String) -> StepResult {
+    let given = Given {
+        env: vec![(name, value)],
+        ..Given::default()
+    };
+    let (author, files) = w.author_acts();
+    author.run_packed(files, Log::Stderr, Errors::Read, &given)
 }
 
 #[when(
@@ -413,7 +433,7 @@ fn packed_runs_with(w: &mut LjosWorld, how: String) -> StepResult {
         _ => (Log::Stderr, Errors::Closed),
     };
     let (author, files) = w.author_acts();
-    author.run_packed(files, log, errors)
+    author.run_packed(files, log, errors, &Given::default())
 }
 
 #[when("the author starts the packed application")]
