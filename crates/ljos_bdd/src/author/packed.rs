@@ -39,6 +39,14 @@ pub enum Errors {
     Closed,
 }
 
+/// What a run of the packed application is given besides its pack: the
+/// application's own arguments, and variables set in its environment.
+#[derive(Clone, Debug, Default)]
+pub struct Given {
+    pub args: Vec<String>,
+    pub env: Vec<(String, String)>,
+}
+
 /// What the program does with the log, as `packed_log` takes it.
 #[derive(Clone, Copy, Debug)]
 pub enum Log {
@@ -108,7 +116,7 @@ impl Rig {
 
     /// The project compiled into a pack beside it, and the program that
     /// runs a pack.
-    fn packed_command(&mut self, log: Log) -> Result<Command, String> {
+    fn packed_command(&mut self, log: Log, given: &Given) -> Result<Command, String> {
         let file = self.pack(&Packing::default())?;
         let bin = testrun::example_bin("LJOS_PACKED_LOG_BIN", "ljos", "packed_log")
             .map_err(|e| e.to_string())?;
@@ -117,6 +125,13 @@ impl Rig {
         command
             .arg(file)
             .args(["Main", log.arg()])
+            .args(if given.args.is_empty() {
+                &[][..]
+            } else {
+                &["--"][..]
+            })
+            .args(&given.args)
+            .envs(given.env.iter().map(|(k, v)| (k, v)))
             .current_dir(self.dir.path())
             .env(
                 "DBUS_SESSION_BUS_ADDRESS",
@@ -132,9 +147,14 @@ impl Rig {
     }
 
     /// Runs the packed application to its end, at most [`LIMIT`].
-    pub(super) fn run_packed(&mut self, log: Log, errors: Errors) -> Result<(), String> {
+    pub(super) fn run_packed(
+        &mut self,
+        log: Log,
+        errors: Errors,
+        given: &Given,
+    ) -> Result<(), String> {
         self.packed = None;
-        let mut command = self.packed_command(log)?;
+        let mut command = self.packed_command(log, given)?;
         let mut command = match errors {
             Errors::Closed => {
                 let mut sh = Command::new("sh");
@@ -210,7 +230,7 @@ impl Rig {
     pub(super) fn start_packed(&mut self) -> Result<(), String> {
         self.server = None;
         self.app = None;
-        let mut command = self.packed_command(Log::Stderr)?;
+        let mut command = self.packed_command(Log::Stderr, &Given::default())?;
         let mut child = Reaped::spawn(command.stdout(Stdio::null()).stderr(Stdio::piped()))
             .map_err(|e| format!("cannot start the packed application: {e}"))?;
         let stderr = child

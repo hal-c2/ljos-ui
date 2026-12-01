@@ -5,8 +5,11 @@
 //! scenarios of `features/tooling/packed-log.feature` run it.
 //!
 //! ```text
-//! cargo run -p ljos --example packed_log -- app.pack Main [stderr|own|setup|kept]
+//! cargo run -p ljos --example packed_log -- app.pack Main [stderr|own|setup|kept] [-- ARGUMENT…]
 //! ```
+//!
+//! The arguments after a second `--` are the application's own: its
+//! `Application.arguments` holds the program and then those.
 //!
 //! - `stderr`, the default: the log goes to stderr, a line each after its
 //!   level (`debug: hello`), as `ljos run` writes it.
@@ -30,9 +33,17 @@ fn heard(entry: &LogEntry) {
 }
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args = std::env::args();
+    let program = args.next().unwrap_or_default();
+    let mut args: Vec<String> = args.collect();
+    let own: Vec<String> = match args.iter().position(|a| a == "--") {
+        Some(at) => std::iter::once(program)
+            .chain(args.drain(at..).skip(1))
+            .collect(),
+        None => vec![program],
+    };
     let [pack, root, rest @ ..] = args.as_slice() else {
-        eprintln!("usage: packed_log PACK ROOT [stderr|own|setup|kept]");
+        eprintln!("usage: packed_log PACK ROOT [stderr|own|setup|kept] [-- ARGUMENT…]");
         return ExitCode::from(2);
     };
     let source = match std::fs::read(pack)
@@ -45,7 +56,7 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let app = ljos::App::new("Packed").source(source);
+    let app = ljos::App::new("Packed").source(source).arguments(own);
     let root = root.clone();
     let kept: Rc<RefCell<Option<Rc<Engine>>>> = Rc::default();
     let ran = match rest.first().map(String::as_str).unwrap_or("stderr") {

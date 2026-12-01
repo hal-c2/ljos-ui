@@ -283,6 +283,19 @@ impl<M> App<M> {
         self.allow_files(ljos_platform::FileAccess::Write, dir.into())
     }
 
+    /// The command line the application was started with, the program
+    /// first: what `Application.arguments` holds when the root is made,
+    /// as `ljos run FILE -- ARGS` gives a QML file its own. A program that
+    /// takes options of its own passes on the rest; without this the
+    /// list is empty.
+    #[must_use]
+    pub fn arguments(self, args: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        let args: Vec<String> = args.into_iter().map(Into::into).collect();
+        self.register(move |engine: &Engine| {
+            ljos_controls::set_application_arguments(engine, args.iter().cloned());
+        })
+    }
+
     fn allow_files(mut self, access: ljos_platform::FileAccess, dir: std::path::PathBuf) -> Self {
         let scope = ljos_platform::FileScope::Under(dir);
         self.modules.push(Box::new(move |engine: &Engine| {
