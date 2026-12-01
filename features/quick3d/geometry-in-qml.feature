@@ -64,3 +64,9 @@ Feature: A geometry written in QML
       When the method "bad" of "mesh" is called
       Then the log has a warning matching "no position attribute"
       And the pixel at 110, 90 of the window is "#1e1e1e"
+
+    Scenario: A geometry with no vertices draws nothing and says nothing
+      When the method "clear" of "mesh" is called
+      And the method "update" of "mesh" is called
+      Then the pixel at 110, 90 of the window is "#1e1e1e"
+      And the log has no warnings
