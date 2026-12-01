@@ -31,10 +31,8 @@ Feature: Where an item is drawn on a web page
       """qml
       import QtQuick
       import Example.Pins
-      Window {
+      Item {
         objectName: "root"
-        width: 400; height: 300
-        visible: true
         Flickable {
           id: view
           width: 300; height: 300
@@ -45,7 +43,7 @@ Feature: Where an item is drawn on a web page
             Rectangle { id: tile; x: 30; y: 40; width: 60; height: 20 }
           }
         }
-        Rectangle { id: corner; anchors.right: parent.right; width: 20; height: 20 }
+        Rectangle { id: corner; x: Window.width - width; width: 20; height: 20 }
         Pin { id: pin; objectName: "pin"; target: tile }
         function slide() { tile.x = 50 }
         function slideTwice() { tile.x = 70; box.y = 30 }
