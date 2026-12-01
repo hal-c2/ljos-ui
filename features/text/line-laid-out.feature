@@ -39,22 +39,22 @@ Feature: A handler lays out each line of a text
   text around something beside it. A script may ask a text to be laid out
   at once.
 
-  Rule: Each line a text lays out is told to a handler, which may move it
+  Background:
+    Given the file "Lines.qml":
+      """qml
+      import QtQuick
+      Text {
+        width: 100; wrapMode: Text.Wrap
+        text: "one two three four five six seven"
+        font.family: "Liberation Sans"; font.pixelSize: 14
+        property var lines: ({})
+        property real last: 0
+        property string seen
+        function look() { seen = JSON.stringify(lines) }
+      }
+      """
 
-    Background:
-      Given the file "Lines.qml":
-        """qml
-        import QtQuick
-        Text {
-          width: 100; wrapMode: Text.Wrap
-          text: "one two three four five six seven"
-          font.family: "Liberation Sans"; font.pixelSize: 14
-          property var lines: ({})
-          property real last: 0
-          property string seen
-          function look() { seen = JSON.stringify(lines) }
-        }
-        """
+  Rule: Each line a text lays out is told to a handler, which may move it
 
     Scenario: Each line is told where it is and how large
       Given the QML:
@@ -254,3 +254,111 @@ Feature: A handler lays out each line of a text
       When 100 milliseconds pass
       Then the pixel at 15, 25 of the window is "#ffffff"
       And the pixel at 115, 125 of the window is "#000000"
+
+  Rule: A handler that says no size, or asks for the text again, is told what Qt tells it
+
+    Scenario: An empty text has one line, which is told
+      Given the QML:
+        """qml
+        import QtQuick
+        Text {
+          objectName: "empty"; text: ""
+          font.family: "Liberation Sans"; font.pixelSize: 14
+          property string seen
+          onLineLaidOut: line => {
+            seen = JSON.stringify([line.number, line.x, line.y, line.width, line.height, line.isLast])
+          }
+        }
+        """
+      When 50 milliseconds pass
+      Then the property "seen" of "empty" is "[0,0,0,8388607,16,true]"
+      And the property "lineCount" of "empty" is 1
+      And the property "implicitHeight" of "empty" is 16
+
+    Scenario Outline: A line given no width holds as little as it can
+      Given the QML:
+        """qml
+        import QtQuick
+        Lines {
+          objectName: "none"; wrapMode: <mode>
+          onLineLaidOut: line => { if (line.number === 0) line.width = <width> }
+        }
+        """
+      When 50 milliseconds pass
+      Then the property "lineCount" of "none" is <lines>
+
+      Examples:
+        | mode          | width | lines |
+        | Text.Wrap     | 0     | 4     |
+        | Text.Wrap     | -5    | 4     |
+        | Text.WordWrap | 0     | 3     |
+
+    Scenario: A line given a height of 0 keeps its own height, and less than 0 gives room back
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          Lines {
+            objectName: "own"; lineHeight: 2
+            onLineLaidOut: line => { if (line.number === 0) line.height = 0 }
+          }
+          Lines {
+            objectName: "less"
+            onLineLaidOut: line => { if (line.number === 1) line.height = -10 }
+          }
+        }
+        """
+      When 50 milliseconds pass
+      Then the property "implicitHeight" of "own" is 80
+      And the property "implicitHeight" of "less" is 22
+
+    # Qt draws a text's own lines at the top of the room lineHeight makes,
+    # and a line a handler was told of where it was told it is: at the
+    # bottom (y 16 of a room 32 high, measured on qml6).
+    Scenario: A line told of in a room lineHeight makes is drawn where it was told it is
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          objectName: "root"
+          property real moved
+          Lines { id: plain; lineHeight: 2 }
+          Lines { id: told; lineHeight: 2; onLineLaidOut: line => { last = line.y } }
+          function check() { moved = told.baselineOffset - plain.baselineOffset }
+        }
+        """
+      When 50 milliseconds pass
+      And the method "check" of "root" is called
+      Then the property "moved" of "root" is 16
+
+    # Qt crashes: a handler that calls forceLayout() on its own text recurses
+    # until the stack runs out (qml6 6.12). Ljós lays the text out once.
+    @qt-diverges
+    Scenario: A handler that lays its own text out again is not told again from inside itself
+      Given the QML:
+        """qml
+        import QtQuick
+        Lines {
+          objectName: "again"
+          property int told: 0
+          onLineLaidOut: line => { told++; forceLayout() }
+        }
+        """
+      When 50 milliseconds pass
+      Then the property "lineCount" of "again" is 3
+      And the property "told" of "again" is at most 6
+
+    # Qt keeps a size that is not a number and spoils the text's sizes (an
+    # implicitHeight of NaN on qml6 6.12). Ljós keeps the line as it was.
+    @qt-diverges
+    Scenario: A line given a size that is not a number keeps its own
+      Given the QML:
+        """qml
+        import QtQuick
+        Lines {
+          objectName: "nan"
+          onLineLaidOut: line => { if (line.number === 1) { line.height = NaN; line.x = Infinity } }
+        }
+        """
+      When 50 milliseconds pass
+      Then the property "implicitHeight" of "nan" is 48

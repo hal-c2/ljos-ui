@@ -44,7 +44,7 @@ fn parts(engine: &Engine, obj: ObjectId) -> Vec<AccessiblePart> {
     if !engine.is_alive(obj) {
         return Vec::new();
     }
-    let t = super::TextInputs::read(engine, obj);
+    let t = super::TextInputs::read_unplaced(engine, obj);
     let Some(handle) = t.rich.clone() else {
         return Vec::new();
     };
