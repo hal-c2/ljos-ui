@@ -16,8 +16,8 @@
 //! y axis the parallelogram nearest the trapezoid Qt draws.
 
 use ljos_engine::{
-    Cx, Engine, LogLevel, MetaRef, ObjectId, QmlObject, QmlType, QtObject, Value, Vector3d,
-    Version, qml_impl,
+    Cx, Engine, EngineError, LogLevel, MetaRef, ObjectId, QmlObject, QmlType, QtObject, Value,
+    Vector3d, Version, qml_impl, qml_singleton,
 };
 use ljos_render::kurbo::{Affine, Point};
 
@@ -372,7 +372,7 @@ fn about(origin: Vector3d, m: Projective) -> Projective {
 }
 
 /// The members `m11`..`m44` of a matrix value; `None` when it is not one.
-fn matrix_of(e: &Engine, v: &Value) -> Option<[f64; 16]> {
+pub(crate) fn matrix_of(e: &Engine, v: &Value) -> Option<[f64; 16]> {
     let mut m = [0.0; 16];
     match v {
         Value::List(l) if l.len() == 16 => {
@@ -624,6 +624,20 @@ const INSTALL: &str = r#"(function () {
       for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) out[c * 4 + r] = v[r * 4 + c];
       return make(out);
     },
+    map(p) {
+      const v = values(this);
+      const w = v[12] * p.x + v[13] * p.y + v[15];
+      return Qt.point((v[0] * p.x + v[1] * p.y + v[3]) / w, (v[4] * p.x + v[5] * p.y + v[7]) / w);
+    },
+    mapRect(r) {
+      const corners = [[r.x, r.y], [r.x + r.width, r.y], [r.x, r.y + r.height],
+        [r.x + r.width, r.y + r.height]].map(([x, y]) => this.map(Qt.point(x, y)));
+      const xs = corners.map((c) => c.x);
+      const ys = corners.map((c) => c.y);
+      const x = Math.min(...xs);
+      const y = Math.min(...ys);
+      return Qt.rect(x, y, Math.max(...xs) - x, Math.max(...ys) - y);
+    },
     fuzzyEquals(o, epsilon) {
       const e = epsilon === undefined ? 0.00001 : epsilon;
       const w = values(o);
@@ -658,6 +672,131 @@ pub fn matrix_value(e: &Engine, rows: [f64; 16]) -> Value {
         .unwrap_or_default()
 }
 
+/// `PlanarTransform` (`QtQuick`): makers of the 2D matrices that
+/// `ShapePath.fillTransform` takes. Measured on Qt 6.12
+/// (shapes/shape-fill-item.feature): an origin left out is 0, a turn is in
+/// degrees and goes clockwise on screen, and a call short of the numbers
+/// it needs is an error rather than a guess.
+#[derive(Debug, Default, QmlObject)]
+#[qml_singleton]
+#[qml(module = "QtQuick", name = "PlanarTransform")]
+pub struct PlanarTransform {}
+
+/// A number a call needs; missing, the call has no overload that fits.
+fn needed(v: &Value) -> Result<f64, EngineError> {
+    match v {
+        Value::Undefined => Err(EngineError::Js(
+            "Error: Unable to determine callable overload.".into(),
+        )),
+        v => Ok(v.to_number()),
+    }
+}
+
+/// An origin's coordinate, 0 when left out.
+fn optional(v: &Value) -> f64 {
+    match v {
+        Value::Undefined => 0.0,
+        v => v.to_number(),
+    }
+}
+
+/// The 4×4 rows of the 2D affine map `x' = a·x + c·y + e`,
+/// `y' = b·x + d·y + f`.
+fn planar(cx: &Cx, [a, b, c, d, e, f]: [f64; 6]) -> Value {
+    matrix_value(
+        cx.engine,
+        [
+            a, c, 0.0, e, //
+            b, d, 0.0, f, //
+            0.0, 0.0, 1.0, 0.0, //
+            0.0, 0.0, 0.0, 1.0,
+        ],
+    )
+}
+
+/// `m` about `(ox, oy)`: moved there, applied, and moved back.
+fn about_point(m: Affine, ox: f64, oy: f64) -> [f64; 6] {
+    let t = Affine::translate((ox, oy)) * m * Affine::translate((-ox, -oy));
+    t.as_coeffs()
+}
+
+#[qml_impl]
+impl PlanarTransform {
+    #[qml(invokable)]
+    fn identity(cx: &Cx) -> Value {
+        planar(cx, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0])
+    }
+
+    #[qml(invokable, name = "fromAffineMatrix")]
+    fn from_affine_matrix(
+        cx: &Cx,
+        a: Value,
+        b: Value,
+        c: Value,
+        d: Value,
+        e: Value,
+        f: Value,
+    ) -> Result<Value, EngineError> {
+        let n = [
+            needed(&a)?,
+            needed(&b)?,
+            needed(&c)?,
+            needed(&d)?,
+            needed(&e)?,
+            needed(&f)?,
+        ];
+        Ok(planar(cx, n))
+    }
+
+    #[qml(invokable, name = "fromTranslate")]
+    fn from_translate(cx: &Cx, x: Value, y: Value) -> Result<Value, EngineError> {
+        let (x, y) = (needed(&x)?, needed(&y)?);
+        Ok(planar(cx, [1.0, 0.0, 0.0, 1.0, x, y]))
+    }
+
+    #[qml(invokable, name = "fromScale")]
+    fn from_scale(
+        cx: &Cx,
+        sx: Value,
+        sy: Value,
+        ox: Value,
+        oy: Value,
+    ) -> Result<Value, EngineError> {
+        let m = Affine::scale_non_uniform(needed(&sx)?, needed(&sy)?);
+        Ok(planar(cx, about_point(m, optional(&ox), optional(&oy))))
+    }
+
+    #[qml(invokable, name = "fromRotate")]
+    fn from_rotate(cx: &Cx, degrees: Value, ox: Value, oy: Value) -> Result<Value, EngineError> {
+        // y points down, so a positive turn goes clockwise on screen.
+        let degrees = needed(&degrees)?;
+        // Qt 6.12: a quarter turn is exact, with no 6e-17 left where a
+        // sine or cosine is zero.
+        let (sin, cos) = match degrees.rem_euclid(360.0) {
+            0.0 => (0.0, 1.0),
+            90.0 => (1.0, 0.0),
+            180.0 => (0.0, -1.0),
+            270.0 => (-1.0, 0.0),
+            _ => degrees.to_radians().sin_cos(),
+        };
+        let m = Affine::new([cos, sin, -sin, cos, 0.0, 0.0]);
+        Ok(planar(cx, about_point(m, optional(&ox), optional(&oy))))
+    }
+
+    #[qml(invokable, name = "fromShear")]
+    fn from_shear(
+        cx: &Cx,
+        sh: Value,
+        sv: Value,
+        ox: Value,
+        oy: Value,
+    ) -> Result<Value, EngineError> {
+        let (sh, sv) = (needed(&sh)?, needed(&sv)?);
+        let m = Affine::new([1.0, sv, sh, 1.0, 0.0, 0.0]);
+        Ok(planar(cx, about_point(m, optional(&ox), optional(&oy))))
+    }
+}
+
 pub(crate) fn register(engine: &Engine) {
     for meta in [
         Rotation::static_meta(),
@@ -668,6 +807,7 @@ pub(crate) fn register(engine: &Engine) {
     ] {
         engine.register_type("QtQuick", Version::new(2, 15), MetaRef::Static(meta));
     }
+    engine.register_singleton::<PlanarTransform>("QtQuick", Version::new(2, 15));
     engine.on_js_started(|e| {
         let r = e.eval_js(INSTALL).map(|f| e.call_js(&f, &[]));
         if let Err(err) = r {

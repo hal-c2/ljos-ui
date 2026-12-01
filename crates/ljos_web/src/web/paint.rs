@@ -202,6 +202,15 @@ fn style_of(ctx: &Ctx, paint: &Paint) -> Option<JsValue> {
 fn brush_of(ctx: &Ctx, brush: &Brush) -> JsValue {
     match brush {
         Brush::Solid(c) => JsValue::from_str(&css(*c)),
+        Brush::Image(_) => {
+            unsupported("Brush::Image");
+            JsValue::from_str("transparent")
+        }
+        // A canvas gradient has no transform of its own.
+        Brush::Gradient(g) if g.transform != ljos_render::kurbo::Affine::IDENTITY => {
+            unsupported("moved Brush::Gradient");
+            JsValue::from_str("transparent")
+        }
         Brush::Gradient(g) => {
             let grad = match g.geometry {
                 GradientGeometry::Linear { start, end } => {

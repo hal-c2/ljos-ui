@@ -695,7 +695,7 @@ fn numbers(v: &Value, ty: Type) -> Vec<f64> {
 /// What a sampler property gives: an Image's or Canvas's pixels, or a
 /// ShaderEffectSource's picture. Other items give none, as in Qt, where
 /// only they are texture providers.
-fn texture(e: &Engine, v: &Value) -> Texture {
+pub(crate) fn texture(e: &Engine, v: &Value) -> Texture {
     let Value::Object(o) = v else {
         return Texture::None;
     };

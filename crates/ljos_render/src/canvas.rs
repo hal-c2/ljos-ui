@@ -132,7 +132,7 @@ fn settings() -> RenderSettings {
     }
 }
 
-fn pixmap_of(image: &ImageHandle) -> Option<Arc<Pixmap>> {
+pub(crate) fn pixmap_of(image: &ImageHandle) -> Option<Arc<Pixmap>> {
     let (w, h) = (
         u16::try_from(image.width()).ok()?,
         u16::try_from(image.height()).ok()?,

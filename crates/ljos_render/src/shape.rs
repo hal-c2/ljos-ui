@@ -7,9 +7,12 @@ use vello_cpu::peniko::{
     ColorStop, ColorStops, Extend, Fill, Gradient, LinearGradientPosition, RadialGradientPosition,
     SweepGradientPosition,
 };
-use vello_cpu::{PaintType, RenderContext};
+use vello_cpu::peniko::{ImageQuality, ImageSampler};
+use vello_cpu::{Image, ImageSource, PaintType, RenderContext};
 
-use crate::display_list::{Brush, BrushGradient, FillRule, GradientGeometry, ShapeStyle, Spread};
+use crate::display_list::{
+    Brush, BrushGradient, FillRule, GradientGeometry, ImageBrush, ShapeStyle, Spread,
+};
 use crate::rgba::Rgba;
 
 /// How far a flattened curve may lie from the true one, in device pixels.
@@ -30,6 +33,8 @@ pub(crate) enum Resolved<'a> {
     Solid(Rgba),
     /// A gradient with at least two stops and room to change in.
     Gradient(&'a BrushGradient),
+    /// A picture with pixels in it.
+    Image(&'a ImageBrush),
 }
 
 /// Sort out the brushes that need no gradient. Both backends go through
@@ -38,8 +43,13 @@ pub(crate) fn resolve(brush: &Brush) -> Resolved<'_> {
     let g = match brush {
         Brush::Solid(c) if c.is_transparent() => return Resolved::Nothing,
         Brush::Solid(c) => return Resolved::Solid(*c),
+        Brush::Image(_) if brush.is_invisible() => return Resolved::Nothing,
+        Brush::Image(i) => return Resolved::Image(i),
         Brush::Gradient(g) => g,
     };
+    if g.transform.determinant().abs() <= f64::EPSILON {
+        return Resolved::Nothing;
+    }
     let (Some(first), Some(last)) = (g.stops.first(), g.stops.last()) else {
         return Resolved::Nothing;
     };
@@ -75,6 +85,7 @@ pub(crate) fn paint_of(brush: &Brush) -> Option<(PaintType, Option<Affine>)> {
     let g = match resolve(brush) {
         Resolved::Nothing => return None,
         Resolved::Solid(c) => return Some((PaintType::Solid(alpha_color(c)), None)),
+        Resolved::Image(i) => return image_paint(i),
         Resolved::Gradient(g) => g,
     };
     let (kind, transform) = match g.geometry {
@@ -132,7 +143,32 @@ pub(crate) fn paint_of(brush: &Brush) -> Option<(PaintType, Option<Affine>)> {
             extend,
             ..Default::default()
         }),
-        transform,
+        match transform {
+            _ if g.transform == Affine::IDENTITY => transform,
+            Some(t) => Some(g.transform * t),
+            None => Some(g.transform),
+        },
+    ))
+}
+
+fn image_paint(i: &ImageBrush) -> Option<(PaintType, Option<Affine>)> {
+    let pixmap = crate::canvas::pixmap_of(&i.image)?;
+    let extend = |repeat: bool| if repeat { Extend::Repeat } else { Extend::Pad };
+    Some((
+        PaintType::Image(Image {
+            image: ImageSource::Pixmap(pixmap),
+            sampler: ImageSampler {
+                x_extend: extend(i.repeat[0]),
+                y_extend: extend(i.repeat[1]),
+                quality: if i.smooth {
+                    ImageQuality::Medium
+                } else {
+                    ImageQuality::Low
+                },
+                alpha: i.opacity.clamp(0.0, 1.0),
+            },
+        }),
+        Some(i.transform),
     ))
 }
 

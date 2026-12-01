@@ -13,13 +13,14 @@
 
 use ljos_engine::{Cx, Engine, EngineError, ObjectId, Point, QmlObject, Rect, Value, qml_impl};
 use ljos_render::kurbo;
-use ljos_render::{DisplayListBuilder, ShapeStyle};
+use ljos_render::{DisplayListBuilder, ShaderTexture, ShapeStyle};
 
 use super::builder::encloses;
 use super::path::geometry;
 use super::shape_path::{PathPaint, ShapePath, margin};
 use crate::enums::EnumTable;
 use crate::item::{Item, is_a, num, write_computed};
+use crate::shader_effect::{SourcePaint, Texture};
 
 /// `Shape.Null`: nothing to paint yet.
 pub const STATUS_NULL: i32 = 0;
@@ -249,12 +250,49 @@ impl ShapePaint {
         }
     }
 
+    /// The ShaderEffectSources and items with a layer whose pictures fill
+    /// its paths.
+    pub(crate) fn sources(&self) -> impl Iterator<Item = ObjectId> + '_ {
+        self.textures().filter_map(|t| match t {
+            Texture::Source(s) | Texture::Layer(s, _) => Some(*s),
+            _ => None,
+        })
+    }
+
+    /// The items whose layer fills one of its paths, and how each is taken.
+    pub(crate) fn layers(&self) -> impl Iterator<Item = (ObjectId, &SourcePaint)> + '_ {
+        self.textures().filter_map(|t| match t {
+            Texture::Layer(s, how) => Some((*s, &**how)),
+            _ => None,
+        })
+    }
+
+    fn textures(&self) -> impl Iterator<Item = &Texture> + '_ {
+        self.paths
+            .iter()
+            .filter_map(|p| p.fill.as_ref().and_then(|(_, f)| f.texture()))
+    }
+
     /// The paths in the Shape's coordinates. They are not cut off at the
-    /// Shape's `size`.
-    pub fn paint(&self, _size: kurbo::Size, out: &mut DisplayListBuilder) {
+    /// Shape's `size`. `picture` gives what the scene has of a
+    /// ShaderEffectSource's or a layer's picture, at `scale` of its pixels
+    /// to a logical one.
+    pub fn paint(
+        &self,
+        _size: kurbo::Size,
+        picture: impl Fn(ObjectId) -> Option<ShaderTexture>,
+        scale: f64,
+        out: &mut DisplayListBuilder,
+    ) {
+        let picture = |t: &Texture| match t {
+            Texture::Source(s) | Texture::Layer(s, _) => picture(*s),
+            _ => None,
+        };
         for p in &self.paths {
-            if let Some((rule, brush)) = &p.fill {
-                out.shape(p.path.clone(), ShapeStyle::Fill(*rule), brush.clone());
+            if let Some((rule, fill)) = &p.fill
+                && let Some(brush) = fill.brush(picture, scale)
+            {
+                out.shape(p.path.clone(), ShapeStyle::Fill(*rule), brush);
             }
             if let Some((stroke, brush)) = &p.stroke {
                 out.shape(

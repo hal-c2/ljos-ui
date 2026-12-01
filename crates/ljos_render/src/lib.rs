@@ -42,9 +42,9 @@ pub use compose::{
 pub use damage::{PixelRect, frame_damage, merge as merge_damage};
 pub use display_list::{
     Border, Brush, BrushGradient, Decorations, DisplayList, DisplayListBuilder, DisplayListId,
-    DrawOp, EmbedId, FillRule, GlyphRun, GradientGeometry, GradientStop, Insets, LinearGradient,
-    Paint, PaintContent, PaintCx, PathStyle, PositionedGlyph, ShapeStyle, Spread, TextAlign,
-    TileMode, fill_area,
+    DrawOp, EmbedId, FillRule, GlyphRun, GradientGeometry, GradientStop, ImageBrush, Insets,
+    LinearGradient, Paint, PaintContent, PaintCx, PathStyle, PositionedGlyph, ShapeStyle, Spread,
+    TextAlign, TileMode, fill_area,
 };
 pub use glyph::{
     FontTables, Os2Table, color_glyph_ink, font_tables, glyph_advances, glyph_ink_bounds,

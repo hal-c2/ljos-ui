@@ -7,7 +7,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use vello_cpu::kurbo::{BezPath, Cap, Join, Point, Rect, Shape, Size, Stroke, Vec2};
+use vello_cpu::kurbo::{Affine, BezPath, Cap, Join, Point, Rect, Shape, Size, Stroke, Vec2};
 use vello_cpu::peniko::FontData;
 
 use crate::image::ImageHandle;
@@ -344,6 +344,9 @@ pub struct BrushGradient {
     pub stops: Vec<GradientStop>,
     /// What happens outside the stops. A conical gradient has no outside.
     pub spread: Spread,
+    /// From the gradient's own coordinates, where `geometry` lies, to the
+    /// node's: the identity unless the gradient was moved as a whole.
+    pub transform: Affine,
 }
 
 impl BrushGradient {
@@ -354,7 +357,16 @@ impl BrushGradient {
             geometry,
             stops,
             spread,
+            transform: Affine::IDENTITY,
         }
+    }
+
+    /// The gradient moved by `transform`, from its own coordinates to the
+    /// node's, after any it had.
+    #[must_use]
+    pub fn with_transform(mut self, transform: Affine) -> Self {
+        self.transform = transform * self.transform;
+        self
     }
 
     /// Colour at `t` once folded into `0..=1`.
@@ -384,6 +396,13 @@ impl BrushGradient {
     /// The gradient's parameter at `p`, before the spread folds it. `None`
     /// where a radial gradient between two circles has no colour.
     pub fn param(&self, p: Point) -> Option<f32> {
+        let p = if self.transform == Affine::IDENTITY {
+            p
+        } else if self.transform.determinant().abs() > f64::EPSILON {
+            self.transform.inverse() * p
+        } else {
+            return None;
+        };
         match self.geometry {
             GradientGeometry::Linear { start, end } => {
                 let d = end - start;
@@ -446,6 +465,22 @@ impl BrushGradient {
     }
 }
 
+/// A picture a [`Brush::Image`] paints with.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ImageBrush {
+    /// The pixels.
+    pub image: ImageHandle,
+    /// From the picture's pixels to the node's coordinates.
+    pub transform: Affine,
+    /// Whether the picture repeats past its edges, across and down;
+    /// otherwise its edge pixels carry on.
+    pub repeat: [bool; 2],
+    /// Sampled smoothly rather than from the nearest pixel.
+    pub smooth: bool,
+    /// What the picture's alpha is multiplied by.
+    pub opacity: f32,
+}
+
 /// What a [`DrawOp::Shape`] is painted with.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Brush {
@@ -453,6 +488,8 @@ pub enum Brush {
     Solid(Rgba),
     /// A linear, radial or conical gradient.
     Gradient(Arc<BrushGradient>),
+    /// A picture.
+    Image(Arc<ImageBrush>),
 }
 
 impl Brush {
@@ -465,6 +502,11 @@ impl Brush {
             Self::Gradient(g) => {
                 Self::Gradient(Arc::new(g.map_colors(|c| c.with_opacity(opacity))))
             }
+            Self::Image(_) if opacity >= 1.0 => self.clone(),
+            Self::Image(i) => Self::Image(Arc::new(ImageBrush {
+                opacity: i.opacity * opacity.max(0.0),
+                ..(**i).clone()
+            })),
         }
     }
 
@@ -473,6 +515,12 @@ impl Brush {
         match self {
             Self::Solid(c) => c.is_transparent(),
             Self::Gradient(g) => g.stops.iter().all(|s| s.color.is_transparent()),
+            Self::Image(i) => {
+                i.opacity <= 0.0
+                    || i.image.width() == 0
+                    || i.image.height() == 0
+                    || i.transform.determinant().abs() <= f64::EPSILON
+            }
         }
     }
 }
@@ -929,8 +977,19 @@ impl DrawOp {
                             geometry,
                             stops: g.stops.clone(),
                             spread: g.spread,
+                            // The geometry is scaled already, so the transform
+                            // works on scaled coordinates.
+                            transform: if s == 0.0 {
+                                g.transform
+                            } else {
+                                Affine::scale(s) * g.transform * Affine::scale(1.0 / s)
+                            },
                         }))
                     }
+                    Brush::Image(i) => Brush::Image(Arc::new(ImageBrush {
+                        transform: Affine::scale(s) * i.transform,
+                        ..(**i).clone()
+                    })),
                 },
             },
             Self::Shader { rect, op } => Self::Shader {
