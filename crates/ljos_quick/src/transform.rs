@@ -682,12 +682,24 @@ pub fn matrix_value(e: &Engine, rows: [f64; 16]) -> Value {
 #[qml(module = "QtQuick", name = "PlanarTransform")]
 pub struct PlanarTransform {}
 
-/// A number a call needs; missing, the call has no overload that fits.
-fn needed(v: &Value) -> Result<f64, EngineError> {
+/// A number a call needs. Missing, Qt 6.12 says the call is short when
+/// the method has one form, and lists the forms when it has several: a
+/// method whose origin may be left out is overloaded there, `least`
+/// numbers and up to two more.
+fn needed(v: &Value, overloads: Option<(&str, usize)>) -> Result<f64, EngineError> {
     match v {
-        Value::Undefined => Err(EngineError::Js(
-            "Error: Unable to determine callable overload.".into(),
-        )),
+        Value::Undefined => Err(EngineError::Js(match overloads {
+            None => "Insufficient arguments".into(),
+            Some((name, least)) => {
+                let forms: Vec<String> = (least..=least + 2)
+                    .map(|n| format!("{name}({})", vec!["float"; n].join(",")))
+                    .collect();
+                format!(
+                    "Unable to determine callable overload.  Candidates are:\n    {}",
+                    forms.join("\n    ")
+                )
+            }
+        })),
         v => Ok(v.to_number()),
     }
 }
@@ -738,19 +750,19 @@ impl PlanarTransform {
         f: Value,
     ) -> Result<Value, EngineError> {
         let n = [
-            needed(&a)?,
-            needed(&b)?,
-            needed(&c)?,
-            needed(&d)?,
-            needed(&e)?,
-            needed(&f)?,
+            needed(&a, None)?,
+            needed(&b, None)?,
+            needed(&c, None)?,
+            needed(&d, None)?,
+            needed(&e, None)?,
+            needed(&f, None)?,
         ];
         Ok(planar(cx, n))
     }
 
     #[qml(invokable, name = "fromTranslate")]
     fn from_translate(cx: &Cx, x: Value, y: Value) -> Result<Value, EngineError> {
-        let (x, y) = (needed(&x)?, needed(&y)?);
+        let (x, y) = (needed(&x, None)?, needed(&y, None)?);
         Ok(planar(cx, [1.0, 0.0, 0.0, 1.0, x, y]))
     }
 
@@ -762,14 +774,17 @@ impl PlanarTransform {
         ox: Value,
         oy: Value,
     ) -> Result<Value, EngineError> {
-        let m = Affine::scale_non_uniform(needed(&sx)?, needed(&sy)?);
+        let m = Affine::scale_non_uniform(
+            needed(&sx, Some(("fromScale", 2)))?,
+            needed(&sy, Some(("fromScale", 2)))?,
+        );
         Ok(planar(cx, about_point(m, optional(&ox), optional(&oy))))
     }
 
     #[qml(invokable, name = "fromRotate")]
     fn from_rotate(cx: &Cx, degrees: Value, ox: Value, oy: Value) -> Result<Value, EngineError> {
         // y points down, so a positive turn goes clockwise on screen.
-        let degrees = needed(&degrees)?;
+        let degrees = needed(&degrees, Some(("fromRotate", 1)))?;
         // Qt 6.12: a quarter turn is exact, with no 6e-17 left where a
         // sine or cosine is zero.
         let (sin, cos) = match degrees.rem_euclid(360.0) {
@@ -791,7 +806,10 @@ impl PlanarTransform {
         ox: Value,
         oy: Value,
     ) -> Result<Value, EngineError> {
-        let (sh, sv) = (needed(&sh)?, needed(&sv)?);
+        let (sh, sv) = (
+            needed(&sh, Some(("fromShear", 2)))?,
+            needed(&sv, Some(("fromShear", 2)))?,
+        );
         let m = Affine::new([1.0, sv, sh, 1.0, 0.0, 0.0]);
         Ok(planar(cx, about_point(m, optional(&ox), optional(&oy))))
     }
