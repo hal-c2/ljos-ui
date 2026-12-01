@@ -2,6 +2,7 @@
 //! should.
 
 mod event;
+mod geometry;
 pub mod item;
 mod list;
 mod model;
