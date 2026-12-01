@@ -3,12 +3,13 @@
 //!
 //! The runtime's items map points themselves (`mapToItem`, `mapToGlobal`),
 //! so this asks them rather than walk the tree again. What moves an item on
-//! the page ends as a change the page can see: an element's style or the
-//! tree of elements (its geometry, an item it is in), a scroll, or the
-//! window's size. A watch listens for those while it lives, and maps again
+//! the page ends as a change the page can see: an element's attributes or
+//! the tree of elements (its geometry, an item it is in), an image loading,
+//! a scroll, or the window's size. A watch listens for those while it lives, and maps again
 //! once in the frame after any of them: nothing is asked while nothing moves.
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use js_sys::{Array, Function, Object, Reflect};
@@ -70,8 +71,9 @@ fn page_bounds(engine: &Engine, item: ObjectId) -> Option<[f64; 4]> {
 /// is resized, when the page or a box on it scrolls, and when the window is
 /// resized. The first comes on the next frame, never inside this call; many
 /// changes before a frame are told once, with where they ended, and a
-/// change that leaves the rectangle where it was is not told. It tells
-/// until the [`PageRectWatch`] is dropped.
+/// change that leaves the rectangle where it was is not told. Once the
+/// item is gone it is told `None`, even if its id is given to another. It
+/// tells until the [`PageRectWatch`] is dropped.
 pub fn watch_page_rect(
     _engine: &Engine,
     item: ObjectId,
@@ -80,12 +82,15 @@ pub fn watch_page_rect(
     let id = HUB.with_borrow_mut(|hub| {
         hub.next += 1;
         let id = hub.next;
-        hub.watches.push(Watch {
+        hub.watches.insert(
             id,
-            item,
-            seen: Seen::default(),
-            told: Rc::new(RefCell::new(told)),
-        });
+            Watch {
+                item,
+                face: face_of(item),
+                seen: Seen::default(),
+                told: Rc::new(RefCell::new(told)),
+            },
+        );
         id
     });
     listen();
@@ -102,11 +107,11 @@ pub struct PageRectWatch {
 
 impl Drop for PageRectWatch {
     fn drop(&mut self) {
-        let last = HUB.with_borrow_mut(|hub| {
-            hub.watches.retain(|w| w.id != self.id);
-            hub.watches.is_empty()
-        });
-        if last {
+        // What the watcher holds goes after the hub is let go: it may hold
+        // another watch, whose own drop asks the hub again.
+        let gone = HUB.with_borrow_mut(|hub| hub.watches.remove(&self.id));
+        drop(gone);
+        if HUB.with_borrow(|hub| hub.watches.is_empty()) {
             unlisten();
         }
     }
@@ -115,8 +120,10 @@ impl Drop for PageRectWatch {
 type Told = Rc<RefCell<dyn FnMut(&Engine, Option<kurbo::Rect>)>>;
 
 struct Watch {
-    id: u64,
     item: ObjectId,
+    /// Who `item` was when watched: an id freed with its item may be given
+    /// to another, which the watch must not follow.
+    face: Option<JsValue>,
     seen: Seen<Option<[f64; 4]>>,
     told: Told,
 }
@@ -131,7 +138,8 @@ struct Listening {
 #[derive(Default)]
 struct Hub {
     next: u64,
-    watches: Vec<Watch>,
+    /// By id, which is the order they were made in.
+    watches: BTreeMap<u64, Watch>,
     frame: Frame,
     listening: Option<Listening>,
     came: Option<Closure<dyn FnMut()>>,
@@ -219,14 +227,14 @@ fn listen() {
     let Some(mutations) = observer("MutationObserver", &moved) else {
         return;
     };
-    // Style and class are where an item's geometry is drawn, and the tree of
-    // elements is what an item joins or leaves; text is what a box grows by.
+    // Any attribute may move what is drawn after it (`style`, `class`,
+    // `hidden`, an image's `src`), the tree of elements is what an item joins
+    // or leaves, and text is what a box grows by. A change that moves nothing
+    // is told nothing: the rectangle is compared before it is told.
     let what = Object::new();
     for key in ["subtree", "attributes", "childList", "characterData"] {
         let _ = Reflect::set(&what, &key.into(), &JsValue::TRUE);
     }
-    let filter = Array::of2(&"style".into(), &"class".into());
-    let _ = Reflect::set(&what, &"attributeFilter".into(), &filter);
     call(&mutations, "observe", &[&root, &what]);
     // A box resized by layout alone, with no change of its own, still
     // resizes the page.
@@ -239,6 +247,13 @@ fn listen() {
         &document,
         "addEventListener",
         &[&"scroll".into(), handler, &scroll_options()],
+    );
+    // An image that loads takes its height and moves what is after it,
+    // changing no element; `load` does not bubble, so it too is caught.
+    call(
+        &document,
+        "addEventListener",
+        &[&"load".into(), handler, &JsValue::TRUE],
     );
     call(&window, "addEventListener", &[&"resize".into(), handler]);
     HUB.with_borrow_mut(|hub| {
@@ -265,6 +280,11 @@ fn unlisten() {
             "removeEventListener",
             &[&"scroll".into(), handler, &scroll_options()],
         );
+        call(
+            &document,
+            "removeEventListener",
+            &[&"load".into(), handler, &JsValue::TRUE],
+        );
     }
     if let Some(window) = global("window") {
         call(&window, "removeEventListener", &[&"resize".into(), handler]);
@@ -283,11 +303,18 @@ fn moved() {
             .as_ref()
             .clone()
     });
-    // A page draws in frames; without them (a worker) the next task will do.
-    if let Some(raf) = global("requestAnimationFrame").and_then(|f| f.dyn_into::<Function>().ok()) {
-        let _ = raf.call1(&JsValue::NULL, &came);
-    } else if let Some(later) = global("setTimeout").and_then(|f| f.dyn_into::<Function>().ok()) {
-        let _ = later.call1(&JsValue::NULL, &came);
+    // A page draws in frames; without them (a worker, which may have the
+    // call and refuse it) the next task will do. If neither takes it, the
+    // next change asks again rather than wait for a frame never coming.
+    let asked = ["requestAnimationFrame", "setTimeout"]
+        .into_iter()
+        .any(|name| {
+            global(name)
+                .and_then(|f| f.dyn_into::<Function>().ok())
+                .is_some_and(|f| f.call1(&JsValue::NULL, &came).is_ok())
+        });
+    if !asked {
+        HUB.with_borrow_mut(|hub| hub.frame.came());
     }
 }
 
@@ -295,15 +322,31 @@ fn moved() {
 /// a watcher may make or drop a watch while it is told.
 fn frame() {
     let _call = store::Call::enter();
-    let items: Vec<(u64, ObjectId)> = HUB.with_borrow_mut(|hub| {
+    let items: Vec<(u64, ObjectId, Option<JsValue>)> = HUB.with_borrow_mut(|hub| {
         hub.frame.came();
-        hub.watches.iter().map(|w| (w.id, w.item)).collect()
+        hub.watches
+            .iter_mut()
+            .map(|(&id, w)| {
+                // An item watched before it had a face is who it is when it
+                // first has one.
+                if w.face.is_none() {
+                    w.face = face_of(w.item);
+                }
+                (id, w.item, w.face.clone())
+            })
+            .collect()
     });
     let mut tell: Vec<(u64, Told, Option<[f64; 4]>)> = Vec::new();
-    for (id, item) in items {
-        let now = page_bounds(&ENGINE, item);
+    for (id, item, face) in items {
+        let same =
+            face.is_some_and(|face| face_of(item).is_some_and(|now| Object::is(&now, &face)));
+        let now = if same {
+            page_bounds(&ENGINE, item)
+        } else {
+            None
+        };
         HUB.with_borrow_mut(|hub| {
-            if let Some(w) = hub.watches.iter_mut().find(|w| w.id == id)
+            if let Some(w) = hub.watches.get_mut(&id)
                 && w.seen.changed(now)
             {
                 tell.push((id, w.told.clone(), now));
@@ -312,7 +355,7 @@ fn frame() {
     }
     for (id, told, now) in tell {
         // One told before it may have dropped this watch.
-        if HUB.with_borrow(|hub| hub.watches.iter().any(|w| w.id == id)) {
+        if HUB.with_borrow(|hub| hub.watches.contains_key(&id)) {
             (told.borrow_mut())(&ENGINE, now.map(rect));
         }
     }
