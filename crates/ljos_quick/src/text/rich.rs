@@ -310,7 +310,7 @@ pub(crate) fn bump(engine: &Engine, obj: ObjectId, shared: &Shared) {
 /// nothing changed, and never shows a stale document to a caller that set
 /// the text a moment ago.
 pub(crate) fn current(engine: &Engine, obj: ObjectId) -> Option<(Shared, View, f64)> {
-    let t = engine.untrack(|| TextInputs::read(engine, obj));
+    let t = engine.untrack(|| TextInputs::read_unplaced(engine, obj));
     let handle = t.rich.clone()?;
     let te = super::text_engine();
     let metrics = handle.layout(&mut te.borrow_mut(), &t);

@@ -453,6 +453,11 @@ impl Text {
     /// are those of what it holds now.
     #[qml(invokable, name = "forceLayout")]
     fn force_layout(cx: &Cx) -> Result<(), EngineError> {
+        // Qt 6.11: a `lineLaidOut` handler that calls it crashes (measured on
+        // qml6 6.12); here it does nothing, as the text is being laid out.
+        if lines::laying(cx.this) {
+            return Ok(());
+        }
         let t = cx.engine.untrack(|| TextInputs::read(cx.engine, cx.this));
         cx.engine.untrack(|| measure_now(cx.engine, cx.this, &t))
     }
@@ -766,8 +771,16 @@ fn resolve_format(format: i32, text: &str) -> TextFormat {
 impl TextInputs {
     /// Reads the text properties (tracked). The item's size is only read
     /// where it changes the result, so resizing a plain label does not lay
-    /// it out again.
+    /// it out again. A `lineLaidOut` handler is told of the lines here.
     pub fn read(engine: &Engine, obj: ObjectId) -> Self {
+        let mut t = Self::read_unplaced(engine, obj);
+        t.placed = lines::lay(engine, obj, &t);
+        t
+    }
+
+    /// [`Self::read`] without the lines a `lineLaidOut` handler lays out,
+    /// for a reader that wants only the document: it runs no script.
+    pub(crate) fn read_unplaced(engine: &Engine, obj: ObjectId) -> Self {
         // Read together: a text's inputs are read as it is made, by its
         // layout and by its paint, and one at a time each read looked the
         // object and its reader up again.
@@ -931,7 +944,7 @@ impl TextInputs {
             && font
                 .as_ref()
                 .is_some_and(|f| f.capitalization == Font::SMALL_CAPS);
-        let mut t = TextInputs {
+        TextInputs {
             text,
             small_caps,
             placed: None,
@@ -977,9 +990,7 @@ impl TextInputs {
             } else {
                 (num(engine, obj, Item::HEIGHT.index) - pad[1] - pad[3]).max(0.0)
             },
-        };
-        t.placed = lines::lay(engine, obj, &t);
-        t
+        }
     }
 
     /// Whether `other` measures as this does: only what is painted

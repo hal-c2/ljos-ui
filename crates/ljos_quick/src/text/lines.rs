@@ -16,6 +16,7 @@
 //! a line of a wrapped text is the width it is broken at, and the lines
 //! after go back to the item's.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -51,6 +52,43 @@ pub struct TextLine {
 /// width of a line, measured on qml6).
 const UNBOUNDED: f64 = 8_388_607.0;
 
+/// The width a line given no width (0 or less) is broken at: the narrowest
+/// the text engine tells apart from none, so the line holds one word, or
+/// one character where the text may wrap anywhere (Qt does the same).
+const NARROWEST: f64 = 1.0 / 64.0;
+
+thread_local! {
+    /// The texts whose handlers are being told of their lines.
+    static LAYING: RefCell<Vec<ObjectId>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Whether the handlers of `obj` are being told of its lines: what lays it
+/// out again from one of them (`forceLayout()`) would never end.
+pub(crate) fn laying(obj: ObjectId) -> bool {
+    LAYING.with(|l| l.borrow().contains(&obj))
+}
+
+/// Marks a text as being laid out until it is dropped.
+struct Laying(ObjectId);
+
+impl Laying {
+    fn new(obj: ObjectId) -> Self {
+        LAYING.with(|l| l.borrow_mut().push(obj));
+        Laying(obj)
+    }
+}
+
+impl Drop for Laying {
+    fn drop(&mut self) {
+        LAYING.with(|l| {
+            let mut l = l.borrow_mut();
+            if let Some(i) = l.iter().rposition(|o| *o == self.0) {
+                l.remove(i);
+            }
+        });
+    }
+}
+
 /// The lines a handler laid out, and how far each moved from where its
 /// layout put it.
 pub(crate) struct Placed {
@@ -85,9 +123,10 @@ impl std::fmt::Debug for Placed {
 /// The lines of the Text `obj` as its `lineLaidOut` handlers lay them out,
 /// if it has one. Plain text only: a document lays itself out
 /// ([`super::rich`]), and a font fitted to the room or set in small
-/// capitals is laid out in pieces of its own.
+/// capitals is laid out in pieces of its own. An empty text has one line,
+/// which is told too.
 pub(crate) fn lay(engine: &Engine, obj: ObjectId, t: &TextInputs) -> Option<Rc<Placed>> {
-    if t.rich.is_some() || t.fit.is_some() || t.small_caps || t.text.is_empty() {
+    if t.rich.is_some() || t.fit.is_some() || t.small_caps {
         return None;
     }
     // Most texts hear nothing: that is said without finding the signal by
@@ -103,6 +142,12 @@ pub(crate) fn lay(engine: &Engine, obj: ObjectId, t: &TextInputs) -> Option<Rc<P
     // so a font that arrives later (a `FontLoader` completed after the
     // text) lays them out again.
     crate::font_set::follow(engine);
+    if laying(obj) {
+        // Read again from one of its own handlers: the lines as the text
+        // engine lays them, not a handler told again from inside itself.
+        return None;
+    }
+    let _laying = Laying::new(obj);
     engine.untrack(|| place(engine, obj, signal, t))
 }
 
@@ -188,18 +233,27 @@ fn place(
         {
             break;
         }
+        // Qt 6.11: a size that is not a number (NaN, Infinity) is kept and
+        // spoils the text's (an implicitHeight of NaN, measured on qml6
+        // 6.12); here the line keeps what it was told instead.
         let read = |prop: ljos_engine::PropIndex, was: f64| {
             let v = engine.read(line_obj, prop).to_number();
             if v.is_finite() { v } else { was }
         };
         let to_x = read(TextLine::X.index, 0.0);
         let to_y = read(TextLine::Y.index, y);
-        let to_width = read(TextLine::WIDTH.index, given);
-        let to_height = read(TextLine::HEIGHT.index, height);
-        if wraps && to_width > 0.0 && (to_width - broken_at).abs() > 1e-9 {
+        // A width of 0 or less is no width: the line is broken as narrow as
+        // it can be (measured on qml6).
+        let to_width = read(TextLine::WIDTH.index, given).max(0.0);
+        // A height of 0 is the line's own height, not its room; one below
+        // 0 is room the lines below take back (measured on qml6).
+        let to_height = Some(read(TextLine::HEIGHT.index, height))
+            .filter(|h| *h != 0.0)
+            .unwrap_or(natural);
+        if wraps && (to_width - broken_at).abs() > 1e-9 {
             // Broken again at the line's own width, from where it starts.
             let start = from + line.range.start;
-            let Some(again) = laid(start, Some(to_width), number) else {
+            let Some(again) = laid(start, Some(to_width.max(NARROWEST)), number) else {
                 break;
             };
             let Some(l) = again.lines.first().cloned() else {
@@ -208,9 +262,10 @@ fn place(
             (layout, from, next, broken_at) = (again, start, 0, to_width);
             line = l;
         }
-        // Where the layout put it, and where it goes: the room above it
-        // as the handler left it, and the bottom of its own room.
-        let top = above + (to_y - y) + (to_height - height);
+        // Where the layout put it, and where it goes: where the handler
+        // moved it, at the bottom of its room as the handler left it (a
+        // room grown by 24 moves the line down by 24, as on qml6).
+        let top = to_y + (to_height - height);
         shift.push(kurbo::Vec2::new(to_x, top - line.top));
         key.extend([to_x, top, line.width, (from + line.range.end) as f64]);
         tops.push(top);
