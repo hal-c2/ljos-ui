@@ -39,3 +39,4 @@ Feature: A function value ends at its closing brace
       | Keys.onPressed: (event) => 1        |
       | property int w: 3                   |
       | property var f: async () => { }     |
+      | property var f: (function () { })   |

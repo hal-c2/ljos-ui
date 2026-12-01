@@ -903,6 +903,39 @@ Feature: What survives a reload
       And the method "hit" of "root" is called
       Then the property "hits" of "root" is 3
 
+    Scenario: A script without ".pragma library" reads the names of the instance that replaced its own
+      Given the file "page.js":
+        """js
+        var asked = 0
+        function look() { asked += 1; return asked + ":" + label.text + ":" + width }
+        """
+      And the file "size.js":
+        """js
+        function of(n) { return n * 5 }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import "page.js" as Page
+        import "size.js" as Size
+        Item {
+          objectName: "root"
+          width: Size.of(1)
+          property string seen
+          function look() { seen = Page.look() }
+          Text { id: label; text: "kept" }
+        }
+        """
+      When the method "look" of "root" is called
+      And the file "size.js" is changed to:
+        """js
+        function of(n) { return n * 10 }
+        """
+      And a reload happens
+      And the method "look" of "root" is called
+      Then the property "seen" of "root" is "2:kept:10"
+      And the log has no warnings
+
   Rule: An object a singleton holds still fits a property typed by its file
 
     Background:
