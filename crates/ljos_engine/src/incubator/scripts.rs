@@ -201,7 +201,7 @@ impl Engine {
         let label = format!("script {}", script.key);
         let load = js.host.config().load_slice;
         let run = js.slice();
-        let slice = if run.hard > load.hard { run } else { load };
+        let slice = load_slice(run, load);
         let made = js.host.native(|| {
             js.host.enter(&label, slice, |s| {
                 Ok(self.evaluate_script(s, all, script, url, &mut Vec::new()))
@@ -298,6 +298,17 @@ fn script_starts(s: &Scope<'_>, object: &JsRef) -> Starts {
         .collect()
 }
 
+/// The time a script's load gets: the longer of a run's and a load's, each
+/// bound on its own. A program that raises only the run's hard limit (a slow
+/// machine's `LJOS_JS_SLICE_MS`) keeps a run's few-millisecond soft bound, and
+/// a load held to that would warn on every script it makes.
+fn load_slice(run: ljos_js::Slice, load: ljos_js::Slice) -> ljos_js::Slice {
+    ljos_js::Slice {
+        soft: run.soft.max(load.soft),
+        hard: run.hard.max(load.hard),
+    }
+}
+
 /// Gives `new` the variables of `old` whose start is the same in both.
 /// Without the starts of both, nothing is known to be the same.
 fn carry(s: &Scope<'_>, old: &Held, new: &Held) {
@@ -321,4 +332,28 @@ fn carry(s: &Scope<'_>, old: &Held, new: &Held) {
         ))
         .ok()
     })();
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::load_slice;
+
+    fn slice(soft: u64, hard: u64) -> ljos_js::Slice {
+        ljos_js::Slice {
+            soft: Duration::from_millis(soft),
+            hard: Duration::from_millis(hard),
+        }
+    }
+
+    #[test]
+    fn a_longer_run_keeps_the_loads_soft_bound() {
+        assert_eq!(load_slice(slice(4, 5000), slice(50, 2000)), slice(50, 5000));
+    }
+
+    #[test]
+    fn a_default_run_takes_the_load_whole() {
+        assert_eq!(load_slice(slice(4, 100), slice(50, 2000)), slice(50, 2000));
+    }
 }
