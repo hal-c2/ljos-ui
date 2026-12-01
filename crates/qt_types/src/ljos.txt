@@ -3393,6 +3393,7 @@ module QtQuick
 	Pinch QtQuick.Pinch
 	PinchArea QtQuick.PinchArea
 	PinchHandler QtQuick.PinchHandler
+	PlanarTransform QtQuick.PlanarTransform
 	PointHandler QtQuick.PointHandler
 	PointerDevice QtQuick.PointerDevice
 	PointerHandler QtQuick.PointerHandler
@@ -4738,6 +4739,15 @@ module QtQuick
 		signal scaleChanged delta:real
 		signal rotationChanged delta:real
 		signal translationChanged delta:vector2d
+	type QtQuick.PlanarTransform PlanarTransform
+		prototype QtQml.QtObject named
+		is singleton
+		method identity
+		method fromAffineMatrix
+		method fromTranslate
+		method fromScale
+		method fromRotate
+		method fromShear
 	type QtQuick.PointHandler PointHandler
 		prototype QtQuick.PointerHandler named
 		prop point QtQuick.HandlerPoint pointer readonly
@@ -8303,6 +8313,8 @@ module QtQuick.Shapes
 		prop dashOffset QtQml.real named
 		prop dashPattern QtQml.var named list
 		prop fillGradient QtQml.QtObject named pointer reset
+		prop fillItem QtQml.QtObject named pointer reset
+		prop fillTransform QtQml.var named
 		signal strokeColorChanged
 		signal strokeWidthChanged
 		signal fillColorChanged
@@ -8314,6 +8326,8 @@ module QtQuick.Shapes
 		signal dashOffsetChanged
 		signal dashPatternChanged
 		signal fillGradientChanged
+		signal fillItemChanged
+		signal fillTransformChanged
 
 module QtQuick.Studio.Components
 	SvgPathItem QtQuick/Studio/Components/SvgPathItem.qml

@@ -88,10 +88,11 @@ pub(crate) struct ShapeCmd {
 impl ShapeCmd {
     /// `None` when the shape paints nothing.
     pub(crate) fn new(path: &Arc<BezPath>, style: &ShapeStyle, brush: &Brush) -> Option<Self> {
-        let gradient = match resolve(brush) {
+        let (gradient, image) = match resolve(brush) {
             Resolved::Nothing => return None,
-            Resolved::Solid(_) => None,
-            Resolved::Gradient(g) => Some(g),
+            Resolved::Solid(_) => (None, false),
+            Resolved::Gradient(g) => (Some(g), false),
+            Resolved::Image(_) => (None, true),
         };
         if let ShapeStyle::Stroke(s) = style
             && !stroke_is_visible(s)
@@ -110,12 +111,14 @@ impl ShapeCmd {
         {
             return None;
         }
-        let pixels_only = gradient.is_some_and(|g| match g.geometry {
-            GradientGeometry::Radial { .. } | GradientGeometry::Conical { .. } => true,
-            GradientGeometry::Linear { .. } => {
-                g.spread != Spread::Pad && periods_over(g, bounds) > MAX_PERIODS
-            }
-        });
+        // Triangles carry colours at their corners: a picture needs pixels.
+        let pixels_only = image
+            || gradient.is_some_and(|g| match g.geometry {
+                GradientGeometry::Radial { .. } | GradientGeometry::Conical { .. } => true,
+                GradientGeometry::Linear { .. } => {
+                    g.spread != Spread::Pad && periods_over(g, bounds) > MAX_PERIODS
+                }
+            });
         Some(Self {
             path: Arc::clone(path),
             style: style.clone(),
@@ -640,7 +643,8 @@ fn build_geom(cmd: &ShapeCmd, tolerance: f64, nominal_half_pixel: f32) -> Geom {
         .unwrap_or_default();
     let mut approximated = false;
     let (pos, dir, color, idx) = match resolve(&cmd.brush) {
-        Resolved::Nothing => (Vec::new(), Vec::new(), Vec::new(), Vec::new()),
+        // A picture is always drawn as pixels (`pixels_only`).
+        Resolved::Nothing | Resolved::Image(_) => (Vec::new(), Vec::new(), Vec::new(), Vec::new()),
         Resolved::Solid(c) => solid(feathered, c),
         Resolved::Gradient(g) => match g.geometry {
             GradientGeometry::Linear { .. } => linear(&feathered, g, nominal_half_pixel),

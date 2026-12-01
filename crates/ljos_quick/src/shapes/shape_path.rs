@@ -9,18 +9,28 @@
 //! - a stroke of no width, or less, is not drawn;
 //! - a dash pattern and its offset count in stroke widths, and only
 //!   `ShapePath.DashLine` uses them;
-//! - `fillGradient` wins over `fillColor`.
+//! - `fillGradient` wins over `fillItem`, and `fillItem` over `fillColor`,
+//!   whatever its alpha; an item that is not a texture (neither an Image,
+//!   a ShaderEffectSource nor an item with a layer) leaves `fillColor`;
+//! - a fill item's picture lies from the Shape's origin, one texture pixel
+//!   to a pixel, and its edge pixels carry on past it unless a
+//!   ShaderEffectSource repeats;
+//! - `fillTransform` moves the picture or the gradient into the Shape, and
+//!   leaves a plain colour as it is.
 
 use std::sync::Arc;
 
-use ljos_engine::{Color, Cx, Engine, EngineError, LogLevel, ObjectId, QmlObject, Value, qml_impl};
-use ljos_render::kurbo::{BezPath, Cap, Join, Stroke};
-use ljos_render::{Brush, FillRule};
+use ljos_engine::{
+    Color, Cx, Engine, EngineError, LogLevel, ObjectId, QmlObject, Value, WriteKind, qml_impl,
+};
+use ljos_render::kurbo::{Affine, BezPath, Cap, Join, Stroke};
+use ljos_render::{Brush, FillRule, ImageBrush, ShaderTexture};
 
 use super::path::{Path, PathGeometry, geometry};
 use crate::enums::EnumTable;
 use crate::item::num;
 use crate::rectangle::to_rgba;
+use crate::shader_effect::Texture;
 
 /// `ShapePath.OddEvenFill`, the default.
 pub const ODD_EVEN_FILL: i32 = 0;
@@ -119,6 +129,14 @@ pub struct ShapePath {
     /// with instead of `fillColor`.
     #[qml(notify, reset)]
     pub fill_gradient: Option<ObjectId>,
+    /// An Image, a ShaderEffectSource or an item with a layer whose
+    /// picture fills the path instead of `fillColor`.
+    #[qml(notify, reset)]
+    pub fill_item: Option<ObjectId>,
+    /// A `matrix4x4` from the fill's picture or gradient to the Shape; the
+    /// identity until one is given.
+    #[qml(notify)]
+    pub fill_transform: Value,
 }
 
 impl Default for ShapePath {
@@ -136,6 +154,8 @@ impl Default for ShapePath {
             dash_offset: 0.0,
             dash_pattern: vec![Value::Real(4.0), Value::Real(2.0)],
             fill_gradient: None,
+            fill_item: None,
+            fill_transform: Value::Undefined,
         }
     }
 }
@@ -145,6 +165,20 @@ impl ShapePath {
     #[qml(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let obj = cx.this;
+        // A matrix is a script value, which a default cannot be.
+        let unset = matches!(
+            cx.engine.read(obj, ShapePath::FILL_TRANSFORM.index),
+            Value::Undefined
+        );
+        if unset && !cx.engine.is_bound(obj, ShapePath::FILL_TRANSFORM.index) {
+            let identity = crate::transform::matrix_value(cx.engine, IDENTITY);
+            cx.engine.write(
+                obj,
+                ShapePath::FILL_TRANSFORM.index,
+                identity,
+                WriteKind::Host,
+            )?;
+        }
         // Here and not where the stroke is built: once for each pattern,
         // however often it is painted.
         cx.engine.effect_in(obj, move |e| {
@@ -244,28 +278,113 @@ fn stroke_of(engine: &Engine, obj: ObjectId) -> Option<(Arc<Stroke>, Brush)> {
     Some((Arc::new(stroke), Brush::Solid(to_rgba(ink))))
 }
 
+const IDENTITY: [f64; 16] = [
+    1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+];
+
+/// What a path is filled with.
+#[derive(Clone, Debug)]
+pub(crate) enum Fill {
+    /// A colour or a gradient.
+    Brush(Brush),
+    /// An item's picture, which the scene has, moved by `transform`.
+    Item { texture: Texture, transform: Affine },
+}
+
+/// The fill's transform (tracked): the plane part of its `matrix4x4`, as
+/// it maps x and y; the identity when it is not a matrix.
+fn fill_transform(engine: &Engine, obj: ObjectId) -> Affine {
+    let v = engine.read(obj, ShapePath::FILL_TRANSFORM.index);
+    match crate::transform::matrix_of(engine, &v) {
+        Some(m) => {
+            let a = Affine::new([m[0], m[4], m[1], m[5], m[3], m[7]]);
+            if a.as_coeffs().iter().all(|c| c.is_finite()) {
+                a
+            } else {
+                Affine::IDENTITY
+            }
+        }
+        None => Affine::IDENTITY,
+    }
+}
+
 /// What a `ShapePath` is filled with (tracked), or `None` when it is not.
-fn fill_of(engine: &Engine, obj: ObjectId) -> Option<(FillRule, Brush)> {
+fn fill_of(engine: &Engine, obj: ObjectId) -> Option<(FillRule, Fill)> {
     let rule = match num(engine, obj, ShapePath::FILL_RULE.index) as i32 {
         WINDING_FILL => FillRule::NonZero,
         _ => FillRule::EvenOdd,
     };
+    let transform = fill_transform(engine, obj);
     let gradient = engine
         .read(obj, ShapePath::FILL_GRADIENT.index)
         .as_object()
         .filter(|g| engine.is_alive(*g))
         .and_then(|g| super::gradient::brush(engine, g));
-    let brush = match gradient {
-        Some(brush) => brush,
-        None => {
-            let ink = color(engine, obj, ShapePath::FILL_COLOR);
-            if ink.a == 0 {
-                return None;
+    if let Some(brush) = gradient {
+        let brush = match brush {
+            Brush::Gradient(g) if transform != Affine::IDENTITY => {
+                Brush::Gradient(Arc::new((*g).clone().with_transform(transform)))
             }
-            Brush::Solid(to_rgba(ink))
-        }
+            other => other,
+        };
+        return Some((rule, Fill::Brush(brush)));
+    }
+    let item = engine.read(obj, ShapePath::FILL_ITEM.index);
+    let texture = match item.as_object().filter(|o| engine.is_alive(*o)) {
+        Some(_) => crate::shader_effect::texture(engine, &item),
+        None => Texture::None,
     };
-    Some((rule, brush))
+    if !matches!(texture, Texture::None) {
+        return Some((rule, Fill::Item { texture, transform }));
+    }
+    let ink = color(engine, obj, ShapePath::FILL_COLOR);
+    if ink.a == 0 {
+        return None;
+    }
+    Some((rule, Fill::Brush(Brush::Solid(to_rgba(ink)))))
+}
+
+impl Fill {
+    /// The brush to paint with; `picture` gives what the scene has of a
+    /// ShaderEffectSource's or a layer's picture, and `scale` is how many
+    /// of its pixels a logical pixel has. `None` while there is no picture.
+    pub(crate) fn brush(
+        &self,
+        picture: impl Fn(&Texture) -> Option<ShaderTexture>,
+        scale: f64,
+    ) -> Option<Brush> {
+        let (texture, transform) = match self {
+            Self::Brush(b) => return Some(b.clone()),
+            Self::Item { texture, transform } => (texture, *transform),
+        };
+        // A picture the scene took is as many pixels to a logical one as
+        // the window has; an image's are its own.
+        // Qt 6.12: lays one texture pixel to a logical pixel at any device
+        // pixel ratio, so a layer's picture grows on a denser screen.
+        let (texture, per_pixel) = match texture {
+            Texture::Image(image, smooth) => {
+                (ShaderTexture::new(Some(image.clone()), *smooth), 1.0)
+            }
+            Texture::None => return None,
+            other => (picture(other)?, scale.max(f64::MIN_POSITIVE)),
+        };
+        let image = texture.image?;
+        Some(Brush::Image(Arc::new(ImageBrush {
+            image,
+            transform: transform * Affine::scale(1.0 / per_pixel),
+            repeat: texture.wrap,
+            smooth: texture.smooth,
+            opacity: 1.0,
+        })))
+    }
+
+    /// The items whose pictures it needs, and how a layer's is taken.
+    pub(crate) fn texture(&self) -> Option<&Texture> {
+        match self {
+            Self::Item { texture, .. } => Some(texture),
+            Self::Brush(_) => None,
+        }
+    }
 }
 
 /// How far the ink of a `ShapePath` is taken to reach beyond its path, for
@@ -288,7 +407,7 @@ pub(crate) fn margin(engine: &Engine, obj: ObjectId) -> f64 {
 #[derive(Clone, Debug)]
 pub struct PathPaint {
     pub(crate) path: Arc<BezPath>,
-    pub(crate) fill: Option<(FillRule, Brush)>,
+    pub(crate) fill: Option<(FillRule, Fill)>,
     pub(crate) stroke: Option<(Arc<Stroke>, Brush)>,
 }
 

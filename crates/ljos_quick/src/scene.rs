@@ -371,6 +371,32 @@ enum Paint {
     External(Rc<dyn crate::paint_item::ItemPaint>),
 }
 
+impl Paint {
+    /// The ShaderEffectSources and layered items whose pictures it paints
+    /// with: a ShaderEffect's samplers, a Shape's fill items.
+    fn picture_sources(&self) -> impl Iterator<Item = ObjectId> + '_ {
+        let (fx, shape) = match self {
+            Self::Shader(fx) => (Some(fx), None),
+            Self::Shape(s) => (None, Some(s)),
+            _ => (None, None),
+        };
+        (fx.into_iter().flat_map(|f| f.sources()))
+            .chain(shape.into_iter().flat_map(|s| s.sources()))
+    }
+
+    /// The items whose layer it paints with, and how each is taken.
+    fn picture_layers(
+        &self,
+    ) -> impl Iterator<Item = (ObjectId, &crate::shader_effect::SourcePaint)> + '_ {
+        let (fx, shape) = match self {
+            Self::Shader(fx) => (Some(fx), None),
+            Self::Shape(s) => (None, Some(s)),
+            _ => (None, None),
+        };
+        (fx.into_iter().flat_map(|f| f.layers())).chain(shape.into_iter().flat_map(|s| s.layers()))
+    }
+}
+
 bitflags::bitflags! {
     /// What of an item waits for the frame ([`Marks`]).
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -2940,9 +2966,17 @@ impl QuickScene {
                         self.source_base.insert(obj, (src, seen));
                         Paint::Source(shown)
                     }
-                    Paint::Shader(fx) => {
-                        shaders = true;
-                        for (item, how) in fx.layers() {
+                    p @ (Paint::Shader(_) | Paint::Shape(_)) => {
+                        // A Shape takes part only while it, or what it
+                        // painted before, fills with a layer.
+                        let had_layers = e
+                            .paint
+                            .as_ref()
+                            .is_some_and(|old| old.picture_layers().next().is_some());
+                        shaders |= matches!(p, Paint::Shader(_))
+                            || had_layers
+                            || p.picture_layers().next().is_some();
+                        for (item, how) in p.picture_layers() {
                             let had = self.layer_base.remove(&item);
                             // A layer newly sampled draws its item and the
                             // items in it even while hidden.
@@ -2956,7 +2990,7 @@ impl QuickScene {
                             );
                             self.layer_base.insert(item, (shown, seen));
                         }
-                        Paint::Shader(fx)
+                        p
                     }
                     p => p,
                 };
@@ -2982,11 +3016,8 @@ impl QuickScene {
         // A layer no effect samples any more is no longer taken.
         if shaders {
             let sampled: FxHashSet<ObjectId> = (self.items.values())
-                .filter_map(|e| match &e.paint {
-                    Some(Paint::Shader(fx)) => Some(fx.layers().map(|(item, _)| item)),
-                    _ => None,
-                })
-                .flatten()
+                .filter_map(|e| e.paint.as_ref())
+                .flat_map(|p| p.picture_layers().map(|(item, _)| item))
                 .collect();
             let had = self.layer_base.len();
             self.layer_base.retain(|o, _| sampled.contains(o));
@@ -2998,8 +3029,8 @@ impl QuickScene {
         // paint, so a change of how it is sampled paints the effect again.
         if !sources.is_empty() {
             for e in self.items.values() {
-                if let Some(Paint::Shader(fx)) = &e.paint
-                    && fx.sources().any(|s| sources.contains(&s))
+                if let Some(p) = &e.paint
+                    && p.picture_sources().any(|s| sources.contains(&s))
                 {
                     self.tree.mark_content_dirty(e.node);
                 }
@@ -3020,7 +3051,16 @@ impl QuickScene {
                 Paint::Text(t) => text::paint(&mut te, t, cx.size, b),
                 Paint::Image(i) => i.paint(cx.size, b),
                 Paint::Editor(p) => p.paint(cx.size, b),
-                Paint::Shape(s) => s.paint(cx.size, b),
+                Paint::Shape(s) => s.paint(
+                    cx.size,
+                    |s| match (paint(s), layers.get(&s)) {
+                        (Some(Paint::Source(src)), _) => Some(src.texture()),
+                        (_, Some((layer, _))) => Some(layer.texture()),
+                        _ => None,
+                    },
+                    f64::from(cx.scale_factor),
+                    b,
+                ),
                 Paint::Canvas(c) => c.paint(cx.size, b),
                 Paint::MultiEffect(p) => p.paint(cx.size, b),
                 Paint::Shader(p) => p.paint(
@@ -3427,8 +3467,8 @@ impl QuickScene {
             return false;
         }
         for e in self.items.values() {
-            if let Some(Paint::Shader(fx)) = &e.paint
-                && fx.sources().any(|s| taken.contains(&s))
+            if let Some(p) = &e.paint
+                && p.picture_sources().any(|s| taken.contains(&s))
             {
                 self.tree.mark_content_dirty(e.node);
             }
