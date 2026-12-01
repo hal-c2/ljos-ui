@@ -54,6 +54,16 @@ fn js_clock(w: &mut LjosWorld, secs: u64) -> StepResult {
     })
 }
 
+// The tests otherwise give one run a long limit, so a slow runner does not
+// stop a handler that means to finish.
+#[given(regex = r"^one run of JavaScript may take (\d+(?:\.\d+)?) seconds?$")]
+fn js_slice(w: &mut LjosWorld, secs: f64) -> StepResult {
+    w.each(|b| {
+        b.environment()?
+            .js_slice(std::time::Duration::from_secs_f64(secs))
+    })
+}
+
 // What the application spreads over time by its clock, such as making the
 // delegates a view keeps ahead, then takes the time of several screen
 // refreshes, whatever the machine's speed.

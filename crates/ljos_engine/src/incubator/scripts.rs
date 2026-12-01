@@ -129,7 +129,7 @@ impl Engine {
             Some(h) => Some(h.clone()),
             None => None,
         };
-        let object = self.evaluate_script(s, all, script, &url(), &mut Vec::new())?;
+        let object = self.load_script(s, all, script, &url())?;
         let starts = self
             .reload_tracking()
             .then(|| Rc::new(script_starts(s, &object)));
@@ -178,6 +178,41 @@ impl Engine {
                 }
                 Ok(())
             });
+    }
+
+    /// Makes `script` as a load: with the time limit a module of a file's
+    /// own has, and that time given back to the run that first read it.
+    /// Whichever binding reads a script first runs its top level, and a
+    /// table worked out there (a road laid out once) is no more that
+    /// binding's work than the file's own module is; held to the binding's
+    /// limit it was cut off, and tried again by every binding after. A
+    /// program that gives one run longer than a load (a slow machine's
+    /// `LJOS_JS_SLICE_MS`) gives the script that long too.
+    fn load_script(
+        &self,
+        s: &Scope<'_>,
+        all: &[Script],
+        script: &Script,
+        url: &str,
+    ) -> Option<JsRef> {
+        let Ok(js) = self.js() else {
+            return self.evaluate_script(s, all, script, url, &mut Vec::new());
+        };
+        let label = format!("script {}", script.key);
+        let load = js.host.config().load_slice;
+        let run = js.slice();
+        let slice = if run.hard > load.hard { run } else { load };
+        let made = js.host.native(|| {
+            js.host.enter(&label, slice, |s| {
+                Ok(self.evaluate_script(s, all, script, url, &mut Vec::new()))
+            })
+        });
+        // What the script threw is told by `evaluate_script`; a fault of
+        // the run around it (a panic in native code it called) is told here.
+        made.unwrap_or_else(|fault| {
+            self.log(LogLevel::Warning, "qml", format!("{}: {fault}", script.key));
+            None
+        })
     }
 
     /// Makes `script` and what it imports: a library is the one the engine
