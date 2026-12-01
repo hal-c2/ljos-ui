@@ -299,18 +299,21 @@ fn frame() {
         hub.frame.came();
         hub.watches.iter().map(|w| (w.id, w.item)).collect()
     });
-    let mut tell: Vec<(Told, Option<[f64; 4]>)> = Vec::new();
+    let mut tell: Vec<(u64, Told, Option<[f64; 4]>)> = Vec::new();
     for (id, item) in items {
         let now = page_bounds(&ENGINE, item);
         HUB.with_borrow_mut(|hub| {
             if let Some(w) = hub.watches.iter_mut().find(|w| w.id == id)
                 && w.seen.changed(now)
             {
-                tell.push((w.told.clone(), now));
+                tell.push((id, w.told.clone(), now));
             }
         });
     }
-    for (told, now) in tell {
-        (told.borrow_mut())(&ENGINE, now.map(rect));
+    for (id, told, now) in tell {
+        // One told before it may have dropped this watch.
+        if HUB.with_borrow(|hub| hub.watches.iter().any(|w| w.id == id)) {
+            (told.borrow_mut())(&ENGINE, now.map(rect));
+        }
     }
 }
