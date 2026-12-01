@@ -22,6 +22,9 @@ pub use super::event::{
     KeyEvent, KeyKind, Modifiers, MouseButtons, PointerEvent, PointerId, PointerKind,
     PointerSource, ScrollPhase, Time, WheelEvent,
 };
+pub use super::geometry::{
+    PageRectWatch, map_to_page, map_to_scene, page_rect, scene_rect, watch_page_rect,
+};
 pub use super::text::{
     ElideMode, LayoutParams, Line, LineRun, TextEngine, TextLayout, TextStyle, WrapMode,
 };
