@@ -2,10 +2,10 @@
 //! (ARCHITECTURE.md §14), the same on every platform.
 //!
 //! An adapter takes an update only while a service reads its tree, and a
-//! service can begin to between two of the host's calls: the adapter then
-//! makes the next update it is given its whole tree. That must be egui's,
-//! with the graft node in it; the scene's tree alone is a subtree under a
-//! node the adapter does not have.
+//! service can begin to read between two of the host's calls: the adapter
+//! then makes the next update it is given its whole tree. That must be
+//! egui's, with the graft node in it; the scene's tree alone is a subtree
+//! under a node the adapter does not have.
 
 use egui::accesskit::TreeUpdate;
 use ljos_egui::GraftUpdates;
@@ -18,15 +18,16 @@ pub(crate) trait Adapter {
 
 /// Sends `updates`. `sent_root` is the last egui tree the adapter took,
 /// so an unchanged one is not sent again; `told` whether it has the
-/// scene's tree, as `graft_updates` made `updates` with it.
+/// scene's tree, as `graft_updates` made `updates` with it. Whether
+/// another pass is wanted to say where the focus is.
 pub(crate) fn send(
     adapter: &mut impl Adapter,
     updates: GraftUpdates,
     sent_root: &mut Option<TreeUpdate>,
     told: &mut bool,
-) {
+) -> bool {
     if updates.grafted.is_none() && sent_root.as_ref() == Some(&updates.root) {
-        return;
+        return false;
     }
     let mut took = false;
     adapter.update_if_active(|| {
@@ -36,14 +37,18 @@ pub(crate) fn send(
     if !took {
         // Nothing reads the tree, or a service began to after the call:
         // the next pass sends egui's tree and the scene's whole, in turn.
+        // That pass waits for a cause of its own (the activation's, or a
+        // change): the focus has nobody to be told to, and asking for it
+        // here would ask again every pass while nothing reads.
         *sent_root = None;
         *told = false;
-        return;
+        return false;
     }
     *sent_root = Some(updates.root);
     if let Some(grafted) = updates.grafted {
         adapter.update_if_active(|| grafted);
     }
+    updates.again
 }
 
 impl Adapter for accesskit_winit::Adapter {
@@ -114,6 +119,18 @@ mod tests {
         }
     }
 
+    /// What `graft_updates` makes of an unchanged scene whose focus egui
+    /// put on the graft node: the scene's whole tree, and one more pass
+    /// for the focus, to an adapter not told it.
+    fn unchanged_pass(told: &mut bool) -> GraftUpdates {
+        let first = !std::mem::replace(told, true);
+        GraftUpdates {
+            root: root(),
+            grafted: first.then(grafted),
+            again: first,
+        }
+    }
+
     fn pass() -> GraftUpdates {
         GraftUpdates {
             root: root(),
@@ -169,6 +186,27 @@ mod tests {
             1,
             "egui's unchanged tree was not sent"
         );
+    }
+
+    #[test]
+    fn an_adapter_nobody_reads_asks_for_no_pass_while_nothing_changes() {
+        let mut adapter = Fake::default();
+        let (mut sent_root, mut told) = (None, false);
+        for pass in 0..4 {
+            let updates = unchanged_pass(&mut told);
+            let again = send(&mut adapter, updates, &mut sent_root, &mut told);
+            assert!(!again, "pass {pass} asked for another with nothing read");
+        }
+        assert!(adapter.updates.is_empty());
+        // Once a service reads, the next pass tells it both trees and asks
+        // the one pass that says where the focus is.
+        adapter.active = true;
+        let updates = unchanged_pass(&mut told);
+        assert!(send(&mut adapter, updates, &mut sent_root, &mut told));
+        let ids: Vec<_> = adapter.updates.iter().map(|u| u.tree_id).collect();
+        assert_eq!(ids, [TreeId::ROOT, grafted().tree_id]);
+        let updates = unchanged_pass(&mut told);
+        assert!(!send(&mut adapter, updates, &mut sent_root, &mut told));
     }
 
     #[test]
