@@ -38,3 +38,8 @@ pub fn font_definitions() -> egui::FontDefinitions {
 pub use view::{
     GraftUpdates, KeyboardPolicy, LjosView, ResizeMode, ViewError, ViewStats, Waker, WindowDrag,
 };
+// rename-qml: keep-start
+/// Renamed to [`LjosView`].
+#[deprecated(note = "renamed to LjosView")]
+pub type QmlView = LjosView;
+// rename-qml: keep-end

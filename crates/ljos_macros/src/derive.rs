@@ -5,7 +5,7 @@ use quote::{format_ident, quote};
 use syn::spanned::Spanned;
 use syn::{Attribute, Data, DeriveInput, Error, Fields, Ident, LitStr, Result, Type};
 
-use crate::{camel, engine_path, is_qml};
+use crate::{camel, engine_path, is_ljos_attr};
 
 #[derive(Default)]
 pub(crate) struct ContainerAttrs {
@@ -72,7 +72,7 @@ pub(crate) struct FieldAttrs {
 
 pub(crate) fn container_attrs(attrs: &[Attribute]) -> Result<ContainerAttrs> {
     let mut c = ContainerAttrs::default();
-    for a in attrs.iter().filter(|a| is_qml(a)) {
+    for a in attrs.iter().filter(|a| is_ljos_attr(a)) {
         a.parse_nested_meta(|m| {
             if m.path.is_ident("name") {
                 c.name = Some(m.value()?.parse::<LitStr>()?.value());
@@ -137,7 +137,7 @@ pub(crate) fn self_to(path: &syn::Path, ty: &Ident) -> TokenStream2 {
 
 pub(crate) fn field_attrs(attrs: &[Attribute]) -> Result<FieldAttrs> {
     let mut f = FieldAttrs::default();
-    for a in attrs.iter().filter(|a| is_qml(a)) {
+    for a in attrs.iter().filter(|a| is_ljos_attr(a)) {
         a.parse_nested_meta(|m| {
             let p = &m.path;
             if p.is_ident("base") {

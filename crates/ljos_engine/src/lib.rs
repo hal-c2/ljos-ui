@@ -222,6 +222,13 @@ pub use value_types::{
 };
 
 pub use ljos_macros::{LjosObject, ljos_impl, ljos_singleton};
+// rename-qml: keep-start
+/// The names from before the rename away from "QML", for one release.
+#[doc(hidden)]
+pub mod deprecated;
+#[doc(hidden)]
+pub use deprecated::*;
+// rename-qml: keep-end
 pub use ljos_reactive::{NodeId, OverrideId, Provenance, RestoreMode, ScopeId, WriteKind};
 
 /// Paths for generated code. Not a public API.

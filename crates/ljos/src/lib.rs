@@ -179,6 +179,11 @@ pub mod prelude {
     };
     pub use ljos_quick::{ColorScheme, Item, StyleHints};
     pub use ljos_runtime::{Time, TimerId};
+    // rename-qml: keep-start
+    // The names from before the rename away from "QML", for one release.
+    #[doc(hidden)]
+    pub use ljos_engine::deprecated::*;
+    // rename-qml: keep-end
 }
 
 #[cfg(not(target_arch = "wasm32"))]

@@ -1,0 +1,15 @@
+# rename-qml: keep-file
+[package]
+name = "qml_syntax"
+description = "Renamed to ljos_syntax; this crate re-exports it for one release."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ljos_syntax = { path = "../ljos_syntax" }
+
+[lints]
+workspace = true

@@ -6942,6 +6942,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "qml_edit"
+version = "0.0.0"
+dependencies = [
+ "ljos_edit",
+]
+
+[[package]]
+name = "qml_fmt"
+version = "0.0.0"
+dependencies = [
+ "ljos_fmt",
+]
+
+[[package]]
+name = "qml_front"
+version = "0.0.0"
+dependencies = [
+ "ljos_front",
+]
+
+[[package]]
+name = "qml_syntax"
+version = "0.0.0"
+dependencies = [
+ "ljos_syntax",
+]
+
+[[package]]
 name = "qmltypes"
 version = "0.0.0"
 dependencies = [

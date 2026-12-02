@@ -46,6 +46,12 @@ pub struct LjosParserReturn<'a> {
     pub sugar: Vec<sugar::Edit>,
 }
 
+// rename-qml: keep-start
+/// Renamed to [`LjosParserReturn`].
+#[deprecated(note = "renamed to LjosParserReturn")]
+pub type QmlParserReturn<'a> = LjosParserReturn<'a>;
+// rename-qml: keep-end
+
 impl<'a, C: ParserConfig> ParserImpl<'a, C> {
     pub(crate) fn parse_qml(mut self) -> LjosParserReturn<'a> {
         let document = self.parse_qml_document();

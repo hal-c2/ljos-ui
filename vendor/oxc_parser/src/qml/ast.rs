@@ -173,3 +173,72 @@ pub struct LjosEnumMember<'a> {
     /// What was written, or one more than the member before.
     pub value: i64,
 }
+
+// rename-qml: keep-start
+// The names from before the rename away from "QML" (scripts/rename-qml.py),
+// for one release.
+
+/// Renamed to [`LjosDocument`].
+#[deprecated(note = "renamed to LjosDocument")]
+pub type QmlDocument<'a> = LjosDocument<'a>;
+
+/// Renamed to [`LjosPragma`].
+#[deprecated(note = "renamed to LjosPragma")]
+pub type QmlPragma<'a> = LjosPragma<'a>;
+
+/// Renamed to [`LjosImport`].
+#[deprecated(note = "renamed to LjosImport")]
+pub type QmlImport<'a> = LjosImport<'a>;
+
+/// Renamed to [`LjosImportSource`].
+#[deprecated(note = "renamed to LjosImportSource")]
+pub type QmlImportSource<'a> = LjosImportSource<'a>;
+
+/// Renamed to [`LjosQualifiedName`].
+#[deprecated(note = "renamed to LjosQualifiedName")]
+pub type QmlQualifiedName<'a> = LjosQualifiedName<'a>;
+
+/// Renamed to [`LjosObject`].
+#[deprecated(note = "renamed to LjosObject")]
+pub type QmlObject<'a> = LjosObject<'a>;
+
+/// Renamed to [`LjosMember`].
+#[deprecated(note = "renamed to LjosMember")]
+pub type QmlMember<'a> = LjosMember<'a>;
+
+/// Renamed to [`LjosBinding`].
+#[deprecated(note = "renamed to LjosBinding")]
+pub type QmlBinding<'a> = LjosBinding<'a>;
+
+/// Renamed to [`LjosBindingValue`].
+#[deprecated(note = "renamed to LjosBindingValue")]
+pub type QmlBindingValue<'a> = LjosBindingValue<'a>;
+
+/// Renamed to [`LjosPropertyDeclaration`].
+#[deprecated(note = "renamed to LjosPropertyDeclaration")]
+pub type QmlPropertyDeclaration<'a> = LjosPropertyDeclaration<'a>;
+
+/// Renamed to [`LjosTypeName`].
+#[deprecated(note = "renamed to LjosTypeName")]
+pub type QmlTypeName<'a> = LjosTypeName<'a>;
+
+/// Renamed to [`LjosSignalDeclaration`].
+#[deprecated(note = "renamed to LjosSignalDeclaration")]
+pub type QmlSignalDeclaration<'a> = LjosSignalDeclaration<'a>;
+
+/// Renamed to [`LjosSignalParameter`].
+#[deprecated(note = "renamed to LjosSignalParameter")]
+pub type QmlSignalParameter<'a> = LjosSignalParameter<'a>;
+
+/// Renamed to [`LjosInlineComponent`].
+#[deprecated(note = "renamed to LjosInlineComponent")]
+pub type QmlInlineComponent<'a> = LjosInlineComponent<'a>;
+
+/// Renamed to [`LjosEnumDeclaration`].
+#[deprecated(note = "renamed to LjosEnumDeclaration")]
+pub type QmlEnumDeclaration<'a> = LjosEnumDeclaration<'a>;
+
+/// Renamed to [`LjosEnumMember`].
+#[deprecated(note = "renamed to LjosEnumMember")]
+pub type QmlEnumMember<'a> = LjosEnumMember<'a>;
+// rename-qml: keep-end

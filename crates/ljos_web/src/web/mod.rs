@@ -10,6 +10,12 @@ mod paint;
 mod store;
 mod text;
 mod value;
+// rename-qml: keep-start
+#[doc(hidden)]
+pub mod deprecated;
+#[doc(hidden)]
+pub use deprecated::*;
+// rename-qml: keep-end
 
 pub use list::{ListAppend, ListHooks, ListInsert, ListRemove, LjosList};
 pub use model::{ItemModel, ModelChange, ModelListener, ModelListeners, RowKey};
@@ -45,6 +51,10 @@ pub mod prelude {
         LjosValue, ModelChange, ModelListener, ModelListeners, ObjectId, Prop, PropIndex, QtObject,
         RowKey, SignalIndex, Value, Version, ljos_impl, ljos_singleton,
     };
+    // rename-qml: keep-start
+    #[doc(hidden)]
+    pub use super::deprecated::*;
+    // rename-qml: keep-end
 }
 
 /// `ljos::module!`: a module's types by their names. The engine's registry

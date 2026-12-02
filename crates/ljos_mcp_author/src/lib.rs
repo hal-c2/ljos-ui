@@ -31,6 +31,11 @@ mod tiers;
 mod tools;
 
 pub use front::{ApiUse, LjosFrontEnd, Resolution, Usage};
+// rename-qml: keep-start
+/// Renamed to [`LjosFrontEnd`].
+#[deprecated(note = "renamed to LjosFrontEnd")]
+pub type QmlFrontEnd = LjosFrontEnd;
+// rename-qml: keep-end
 pub use frontend::{Diagnostic, FrontEnd, ModuleInfo, Severity, StubFrontEnd, TypeInfo};
 pub use ledger::{ApiStatus, Ledger, LedgerError, LedgerRow, MemberKind};
 pub use lints::{DECLARATIVE, IMPLEMENTED, Lint, lint, lints};

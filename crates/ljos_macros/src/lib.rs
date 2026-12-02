@@ -143,7 +143,7 @@ mod web;
 use derive::derive;
 use ljos_impl::ljos_impl_parts;
 
-#[proc_macro_derive(LjosObject, attributes(qml))]
+#[proc_macro_derive(LjosObject, attributes(ljos, qml))]
 pub fn derive_ljos_object(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
     derive(&input)
@@ -234,6 +234,34 @@ pub fn ljos_impl(attr: TokenStream, item: TokenStream) -> TokenStream {
         .into()
 }
 
+// rename-qml: keep-start
+// The names the macros had before the rename (scripts/rename-qml.py), kept
+// for one release so crates that depend on Ljós build while they move. A
+// proc macro has to sit at its crate's root, so these are here, not in a
+// module of old names.
+
+/// Deprecated: renamed to `#[derive(LjosObject)]`.
+#[doc(hidden)]
+#[proc_macro_derive(QmlObject, attributes(ljos, qml))]
+pub fn derive_qml_object(input: TokenStream) -> TokenStream {
+    derive_ljos_object(input)
+}
+
+/// Deprecated: renamed to `#[ljos_singleton]`.
+#[doc(hidden)]
+#[proc_macro_attribute]
+pub fn qml_singleton(attr: TokenStream, item: TokenStream) -> TokenStream {
+    ljos_singleton(attr, item)
+}
+
+/// Deprecated: renamed to `#[ljos_impl]`.
+#[doc(hidden)]
+#[proc_macro_attribute]
+pub fn qml_impl(attr: TokenStream, item: TokenStream) -> TokenStream {
+    ljos_impl(attr, item)
+}
+// rename-qml: keep-end
+
 /// The path generated code names the engine crate by, as the crate
 /// being compiled reaches it: `::ljos_engine` when it depends on the
 /// engine directly (or is the engine, which names itself so), else the
@@ -279,8 +307,12 @@ fn camel(s: &str) -> String {
     out
 }
 
-fn is_qml(a: &Attribute) -> bool {
-    a.path().is_ident("qml")
+// rename-qml: keep-start
+/// `#[ljos(...)]`, or the `#[qml(...)]` it was called until the rename
+/// (scripts/rename-qml.py), which is read the same for one release.
+// rename-qml: keep-end
+fn is_ljos_attr(a: &Attribute) -> bool {
+    a.path().is_ident("ljos") || a.path().is_ident("qml")
 }
 
 #[cfg(test)]

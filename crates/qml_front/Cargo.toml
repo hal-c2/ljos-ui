@@ -1,0 +1,15 @@
+# rename-qml: keep-file
+[package]
+name = "qml_front"
+description = "Renamed to ljos_front; this crate re-exports it for one release."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ljos_front = { path = "../ljos_front" }
+
+[lints]
+workspace = true
