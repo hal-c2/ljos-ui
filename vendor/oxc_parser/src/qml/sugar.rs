@@ -423,6 +423,39 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
         }
     }
 
+    /// An arm's value, after its colon. A block there is a mistake the
+    /// proposal has no form for, as an arm's value is an expression: read
+    /// as an object it would say only that a `,` is missing, so it is said
+    /// as it is, the block skipped, and the arm left out.
+    fn sugar_arm_value(&mut self) -> Option<Expression<'a>> {
+        if !self.at(Kind::LCurly) {
+            return Some(self.context_add(Context::In, Self::parse_assignment_expression_or_higher));
+        }
+        let open = self.cur_token().span();
+        let checkpoint = self.checkpoint();
+        let errors = self.errors.len();
+        let value = self.context_add(Context::In, Self::parse_assignment_expression_or_higher);
+        // `{ n = 1 }` is an object whose error is said only at the end of
+        // the script, unless it turns out to be a pattern assigned to.
+        let assigns = self.state.cover_initialized_name.keys().any(|at| *at >= open.start);
+        if self.fatal_error.is_none()
+            && self.errors.len() == errors
+            && !assigns
+            && (self.at(Kind::Semicolon) || self.at(Kind::RCurly))
+        {
+            return Some(value);
+        }
+        self.rewind(checkpoint);
+        self.state.cover_initialized_name.retain(|at, _| *at < open.start);
+        self.sugar_error(
+            "an arm's value is an expression, not a block: write it after the colon, as in `when 1: n = n + 1;`, or call a function that holds the statements",
+            open,
+        );
+        self.parse_block_statement();
+        let _ = self.eat(Kind::Semicolon);
+        None
+    }
+
     /// `match (subject) { when pattern: value; … default: value; }`. The
     /// tree gets the subject, in parentheses that span the whole `match`;
     /// what it means is in the edit.
@@ -453,22 +486,21 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
                 self.sugar_error("`default:` is the last arm of a `match`", span);
             }
             if self.at(Kind::Default) {
-                let default = self.cur_token().span();
                 self.bump_any();
                 self.expect(Kind::Colon);
-                let value = self.context_add(Context::In, Self::parse_assignment_expression_or_higher);
+                has_default = true;
+                let Some(value) = self.sugar_arm_value() else { continue };
                 let end = self.sugar_clause_end();
-                body.push(text(" return ", default));
+                body.push(sugar_return(value.span()));
                 body.push(Piece::Copy(value.span()));
                 body.push(text(";", end));
-                has_default = true;
             } else if self.sugar_word("when") {
                 let when = self.cur_token().span();
                 self.bump_any();
                 let pat = self.parse_sugar_pattern();
                 let colon = self.cur_token().span();
                 self.expect(Kind::Colon);
-                let value = self.context_add(Context::In, Self::parse_assignment_expression_or_higher);
+                let Some(value) = self.sugar_arm_value() else { continue };
                 let end = self.sugar_clause_end();
                 let mut steps = Vec::new();
                 self.sugar_steps(&pat, &path, &mut steps);
@@ -591,7 +623,7 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
                 pieces.push(text(";", keyword));
             }
             pieces.extend(sugar_temps(&temps, keyword));
-            pieces.push(text(" return ", keyword));
+            pieces.push(sugar_return(pat.span()));
             pieces.extend(test);
             pieces.push(text(close_text, keyword));
         }
@@ -1149,13 +1181,21 @@ fn sugar_object_shape(path: &[Piece], span: Span) -> Vec<Piece> {
     out
 }
 
+/// A `return` of what starts at `value`. It is written at `value`, so that
+/// a line break between the arm's colon and its value is kept before the
+/// `return`: one after it would end the statement with nothing returned.
+fn sugar_return(value: Span) -> Piece {
+    text(" return ", Span::empty(value.start))
+}
+
 /// One arm, `when pattern: value;`, as `if`s that return the value.
 fn sugar_arm(out: &mut Vec<Piece>, steps: &[Step], when: Span, colon: Span, value: Span, end: Span) {
     let binds = steps.iter().any(|s| matches!(s, Step::Bind { .. }));
     if !binds {
         out.push(text(" if (", when));
         join_tests(out, steps.iter(), colon);
-        out.push(text(") return ", colon));
+        out.push(text(")", colon));
+        out.push(sugar_return(value));
         out.push(Piece::Copy(value));
         out.push(text(";", end));
         return;
@@ -1191,7 +1231,7 @@ fn sugar_arm(out: &mut Vec<Piece>, steps: &[Step], when: Span, colon: Span, valu
             }
         }
     }
-    out.push(text(" return ", colon));
+    out.push(sugar_return(value));
     out.push(Piece::Copy(value));
     let mut close = String::from(";");
     for _ in 0..opened {
