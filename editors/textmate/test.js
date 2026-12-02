@@ -257,9 +257,31 @@ const named = (list, scope) => list.filter((t) => t.scopes.at(-1) === scope);
   assert.strictEqual(named(arms, 'keyword.control.match.ljos').length, 1);
   assert.strictEqual(named(arms, 'keyword.control.when.ljos').length, 2);
   assert.deepStrictEqual(named(arms, 'variable.other.binding.ljos').map((t) => t.text), ['x']);
-  assert.ok(named(arms, 'keyword.control.when.ljos').every((t) => t.scopes.includes('meta.block.ts')));
+  assert.ok(named(arms, 'keyword.control.when.ljos').every((t) =>
+    t.scopes.includes('meta.var.expr.ts') && t.scopes.includes('meta.match.body.ljos')));
   const using = tokens('function f() { using r = open(p); }');
   assert.strictEqual(named(using, 'storage.type.using.ljos').length, 1);
+
+  // Arms are read only in a match's body: a `when` or `default` anywhere
+  // else is TypeScript's name or key, and opens no pattern.
+  const body = tokens('const s = match (n) { when 0: "zero"; default: "other" };');
+  assert.strictEqual(named(body, 'keyword.control.default.ljos').length, 1);
+  assert.ok(named(body, 'keyword.control.when.ljos')[0].scopes.includes('meta.match.body.ljos'));
+  for (const plain of [
+    'const when = flag ? 1 : 2;',
+    'const o = { when : 1, default : 2 };',
+    'function f(when) { return when ? a : b; }',
+    'match(x); const o = { when : 1 };',
+    'when ? a : b;',
+  ]) {
+    for (const inject of [true, false]) {
+      const arm = (t) =>
+        t.scopes.includes('meta.pattern.ljos') ||
+        ['keyword.control.when.ljos', 'keyword.control.default.ljos'].includes(t.scopes.at(-1));
+      const arms = tokens(plain, { inject }).filter(arm);
+      assert.deepStrictEqual(arms.map((t) => t.text), [], `no arm in ${plain}`);
+    }
+  }
 
   // Strings and comments stay what they are.
   for (const quiet of ['const s = "a |> b(%) is c";', 'const t = 1; // x |> f(%) is y']) {
