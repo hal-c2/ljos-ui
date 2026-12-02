@@ -160,6 +160,18 @@ pub fn ljos_module_for(uri: &str) -> Option<&'static str> {
         .map(|row| row.lowers_to.uri())
 }
 
+/// The module of Ljós's that has the Qt module `uri`'s types under their
+/// own names, so that a file of Ljós's API which imports it needs that
+/// module's import instead and nothing else changed (`QtQuick.Effects`,
+/// whose `MultiEffect` is `Ljos.Ui`'s). None for a module whose types the
+/// pass renames, or which Ljós's API has nothing of.
+#[must_use]
+pub fn ljos_module_as_is(uri: &str) -> Option<&'static str> {
+    ROWS.iter()
+        .find(|row| row.uri == uri && matches!(row.qt, Qt::Shapes | Qt::Effects))
+        .map(|row| row.lowers_to.uri())
+}
+
 /// Whether `uri` is a Ljós module the pass writes for one of Qt's.
 pub(crate) fn written(uri: &str) -> bool {
     ROWS.iter().any(|row| row.lowers_to.uri() == uri)

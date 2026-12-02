@@ -3585,7 +3585,14 @@ cannot read says so in its name, and so does a component that Qt cannot.
 - **`ljos migrate`.** A file migrate lowers whole is written as `.ljos`
   under its new name, with the rewrites above; a file kept stays `.qml`.
   A `.qml` file already in Ljós's API (`qml-ljos-syntax`) is renamed the
-  same way, with nothing else changed. Without `--write` it says
+  same way, with nothing else changed but its imports of Qt's modules,
+  since a `.ljos` file has none Ljós's API takes the place of
+  (`ljos-qt-import`). One whose types a Ljós module has under the same
+  names (`QtQuick.Effects`, `QtQuick.Shapes`: `Ljos.Ui`'s) is taken out,
+  or becomes that module's import where the file has none. One whose
+  types Ljós's API names otherwise (`QtQuick` beside `Ljos.Ui`) keeps the
+  file `.qml`, and migrate names the import: what the file names of it is
+  a person's to rewrite. Without `--write` it says
   `would rename Gauge.qml to Gauge.ljos`.
 - **`ljos fmt`.** Formats a `.ljos` file as a `.qml` one and keeps its
   syntax as written (§4.21); a directory gives both.
