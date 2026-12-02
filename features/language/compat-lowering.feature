@@ -664,7 +664,7 @@ Feature: Qt's QML lowered to Ljós's API
       When the author runs "ljos migrate --write app"
       Then the command prints:
         """
-        kept app/Main.qml:2:1: it imports `Ljos.Ui` beside Qt's modules, which lower to it
+        kept app/Main.qml:1:1: it imports `QtQuick` beside Ljós's API, which a `.ljos` file does not: `Ljos.Ui` takes its place, under names of its own; write what it names in Ljós's API, then migrate it
         1 files, 0 lowered, 1 kept
         """
       And the file "app/Main.qml" is:

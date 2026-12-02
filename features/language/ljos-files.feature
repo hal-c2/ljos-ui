@@ -223,7 +223,7 @@ Feature: A file of Ljós's API ends in `.ljos`
       """
       kept Pad.qml:2:1: it imports `QtQuick` beside Ljós's API, which a `.ljos` file does not: `Ljos.Ui` takes its place, under names of its own; write what it names in Ljós's API, then migrate it
       1 files, 0 lowered, 1 kept
-      Pad.qml:1:7: warning: `import Ljos.Ui` is Ljós's API, which Qt's tools cannot read in a `.qml` file; rename `Pad.qml` to `Pad.ljos` [qml-ljos-syntax]
+      Pad.qml:1:1: warning: `import Ljos.Ui` is Ljós's API, which Qt's tools cannot read in a `.qml` file; rename `Pad.qml` to `Pad.ljos` [qml-ljos-syntax]
       1 files, 0 errors, 1 warnings
       """
 
