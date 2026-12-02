@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #MISE description="Build a directory of QML into one small program of its own (examples/packed-app): the QML compiled into a pack it carries, no parser, only the parts of the toolkit asked for, built for size and stripped; --target builds it for another machine, --dry says what it would build"
 #USAGE arg "[dir]" help="The application's directory (default: the current one)"
-#USAGE flag "--root <name>" help="The root component, a file of the directory without .qml (default: Main)"
+#USAGE flag "--root <name>" help="The root component, a file of the directory without .ljos or .qml (default: Main)"
 #USAGE flag "--title <title>" help="The window's title for a root that does not set one (default: the root's name)"
 #USAGE flag "--target <triple>" help="Build for another machine (aarch64-unknown-linux-gnu, say): needs Rust's standard library for it, a linker (zig on PATH will do) and, on Linux, a sysroot with fontconfig's development files (PKG_CONFIG_SYSROOT_DIR)"
 #USAGE flag "--3d" help="With QtQuick3D's views (wgpu)"
@@ -43,7 +43,8 @@ done
 dir="$(from_asked "$dir")"
 [ -d "$dir" ] || die "$(task_name): $dir is not a directory"
 dir="$(physical "$dir")"
-[ -f "$dir/$root.qml" ] || die "$(task_name): $dir has no $root.qml (name the root with --root)"
+[ -f "$dir/$root.ljos" ] || [ -f "$dir/$root.qml" ] ||
+  die "$(task_name): $dir has no $root.ljos or $root.qml (name the root with --root)"
 name="$(basename "$dir")"
 [ -n "$title" ] || title="$root"
 if [ -n "$out" ]; then out="$(from_asked "$out")"; else out="$(checkout_dir bundle)/$name"; fi
