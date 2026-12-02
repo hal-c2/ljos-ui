@@ -466,6 +466,29 @@ Feature: Checking the scripts of a file written in Ljós's API
         ljos: 2 errors
         """
 
+    # A `void` argument may be left out, so `resolve()` settles a `Promise<void>`; a promise
+    # that gives a value still needs it.
+    Scenario: A promise that gives nothing is resolved with no argument
+      Given the file "Gauge.qml":
+        """qml
+        import Ljos.Ui
+        Item {
+          function settle(): Promise<void> {
+            return new Promise<void>((resolve) => { resolve() })
+          }
+          function wrong(): Promise<number> {
+            return new Promise<number>((resolve) => { resolve() })
+          }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Gauge.qml:7:55: error: this call needs 1 arguments, and is given 0 [ts-assign-type]
+        1 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
     Scenario: An operator gives the type of what it makes, and takes only what it works on
       Given the file "Gauge.ljos":
         """ljos
