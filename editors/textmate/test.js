@@ -52,8 +52,8 @@ for (const g of ['ljos', 'lts']) {
 }
 // match, when, default, is, using
 for (const g of ['ljos', 'lts']) {
-  assert.ok(find(g, 'match-expression', 'const v = match (x) {'));
-  assert.ok(!find(g, 'match-expression', 'text.match(re)'));
+  assert.ok(rx(g, 'match-block', 'begin').test('const v = match (x) {'));
+  assert.ok(!rx(g, 'match-block', 'begin').test('text.match(re)'));
   assert.ok(rx(g, 'when-arm', 'begin').test('  when { status: 200, let body }: body;'));
   assert.ok(find(g, 'default-arm', '  default: 3;'));
   assert.ok(find(g, 'is-operator', 'if (x is String) {'));
@@ -178,10 +178,10 @@ function selects(selector, stack) {
   });
 }
 
-// Tokens of one .lts line: each named match with the scopes around it. The
+// Tokens of one .lts (or .ljos) line: each named match with the scopes around it. The
 // earliest match wins; on a tie an `L:` injection comes first, then the
 // scope's end, then its rules in order.
-function tokens(text, { inject = true } = {}) {
+function tokens(text, { inject = true, grammar = 'lts' } = {}) {
   const rule = (r) => {
     if (!r.include) return [r];
     const [scope, name] = r.include.split('#');
@@ -189,7 +189,7 @@ function tokens(text, { inject = true } = {}) {
       const part = { comment: [ts.comment], string: [ts.string], 'numeric-literal': [ts.number] }[name];
       return part || tsTop;
     }
-    const repo = scope === '' || scope === 'source.lts' ? grammars.lts.repository : undefined;
+    const repo = scope === '' ? grammars[grammar].repository : grammars.lts.repository;
     const found = repo[name];
     return found.patterns && !found.begin && !found.match ? found.patterns.flatMap(rule) : [found];
   };
@@ -226,7 +226,7 @@ function tokens(text, { inject = true } = {}) {
     }
     return pos;
   };
-  run(grammars.lts.patterns, 0, undefined, ['source.lts']);
+  run(grammars[grammar].patterns, 0, undefined, [`source.${grammar}`]);
   return out;
 }
 const named = (list, scope) => list.filter((t) => t.scopes.at(-1) === scope);
@@ -281,6 +281,20 @@ const named = (list, scope) => list.filter((t) => t.scopes.at(-1) === scope);
       const arms = tokens(plain, { inject }).filter(arm);
       assert.deepStrictEqual(arms.map((t) => t.text), [], `no arm in ${plain}`);
     }
+  }
+
+  // .ljos reads arms the same way, in a match's body only.
+  const ljos = (line) => tokens(line, { grammar: 'ljos' });
+  const binding = ljos('    readonly property string s: match (n) { when 0: "zero"; default: "other" }');
+  for (const keyword of ['keyword.control.when.ljos', 'keyword.control.default.ljos']) {
+    const [t] = named(binding, keyword);
+    assert.ok(t && t.scopes.includes('meta.match.body.ljos'), `${keyword} in the body`);
+  }
+  for (const plain of ['    function f() { const when = flag ? 1 : 2; }', '    property var o: ({ when : 1, default : 2 })']) {
+    const arms = ljos(plain).filter((t) =>
+      t.scopes.includes('meta.pattern.ljos') ||
+      ['keyword.control.when.ljos', 'keyword.control.default.ljos'].includes(t.scopes.at(-1)));
+    assert.deepStrictEqual(arms.map((t) => t.text), [], `no arm in ${plain}`);
   }
 
   // Strings and comments stay what they are.

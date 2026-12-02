@@ -14,14 +14,6 @@
     }
   ],
   "repository": {
-    "match-expression": {
-      "match": "(?<![.\\w$])\\b(match)\\b(?=\\s*\\()",
-      "captures": {
-        "1": {
-          "name": "keyword.control.match.ljos"
-        }
-      }
-    },
     "when-arm": {
       "begin": "(?<![.\\w$])\\b(when)\\b(?=\\s)",
       "beginCaptures": {
@@ -447,13 +439,7 @@
           "include": "#is-operator"
         },
         {
-          "include": "#match-expression"
-        },
-        {
-          "include": "#when-arm"
-        },
-        {
-          "include": "#default-arm"
+          "include": "#match-block"
         },
         {
           "include": "#using-declaration"
@@ -497,6 +483,48 @@
         {
           "match": "\\?\\?=?|\\?\\.|\\.\\.\\.|[!=]==?|[<>]=?|&&=?|\\|\\|=?|\\*\\*=?|[-+*/%&|^]=?|<<=?|>>>?=?|[~!?]",
           "name": "keyword.operator.ljos"
+        }
+      ]
+    },
+    "match-block": {
+      "comment": "A match: the keyword, its subject and its body. Arms and `default:` are read only in the body, so a `when` or `default` elsewhere stays a name or a key. It ends after the body, or at once if `match` is not followed by one (a function named match).",
+      "begin": "(?<![.\\w$])\\b(match)\\b(?=\\s*\\()",
+      "beginCaptures": {
+        "1": {
+          "name": "keyword.control.match.ljos"
+        }
+      },
+      "end": "(?<=\\})|(?=[^\\s({])",
+      "name": "meta.match.ljos",
+      "patterns": [
+        {
+          "begin": "\\(",
+          "end": "\\)",
+          "name": "meta.match.subject.ljos",
+          "patterns": [
+            {
+              "include": "#expression-basic"
+            }
+          ]
+        },
+        {
+          "begin": "\\{",
+          "end": "\\}",
+          "name": "meta.match.body.ljos",
+          "patterns": [
+            {
+              "include": "#when-arm"
+            },
+            {
+              "include": "#default-arm"
+            },
+            {
+              "include": "#match-block"
+            },
+            {
+              "include": "#expression-basic"
+            }
+          ]
         }
       ]
     }
