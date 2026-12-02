@@ -290,6 +290,11 @@ pub enum ShellError {
     Setup(SetupError),
     #[error(transparent)]
     View(#[from] ViewError),
+    /// Another instance owns the application's name
+    /// ([`ShellConfig::single_instance`]) and did not take this process's
+    /// links, so no second window is opened.
+    #[error("single instance: {0}")]
+    Instance(String),
 }
 
 /// Why a window has no painter: what its painter said when it was given

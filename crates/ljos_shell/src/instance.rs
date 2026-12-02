@@ -30,6 +30,28 @@ pub(crate) type Served = ();
 /// What is told about a link that came in.
 pub(crate) type Deliver = Box<dyn Fn(String) + Send + Sync>;
 
+/// An instance owns the application's name and did not take the links:
+/// a second window would break the one-instance promise, so this process
+/// stops and says which links it could not hand over.
+// Made only where there is a bus to hand over on.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[derive(Debug, thiserror::Error)]
+#[error("another instance owns {id} and did not take {}: {why}", links(.urls))]
+pub(crate) struct Unanswered {
+    pub(crate) id: String,
+    pub(crate) urls: Vec<String>,
+    pub(crate) why: String,
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn links(urls: &[String]) -> String {
+    if urls.is_empty() {
+        "the request to be raised".to_owned()
+    } else {
+        urls.join(", ")
+    }
+}
+
 #[cfg(target_os = "linux")]
 mod linux {
     use std::collections::HashMap;
@@ -39,7 +61,7 @@ mod linux {
     use zbus::fdo::RequestNameReply;
     use zbus::zvariant::{OwnedValue, Value};
 
-    use super::{Claimed, Deliver};
+    use super::{Claimed, Deliver, Unanswered};
 
     const INTERFACE: &str = "org.freedesktop.Application";
 
@@ -73,19 +95,54 @@ mod linux {
         }
     }
 
-    pub(crate) fn claim(id: &str, urls: &[String], deliver: Deliver) -> zbus::Result<Claimed> {
+    /// Why claiming the name came to nothing.
+    pub(crate) enum Failed {
+        /// No bus to ask on (none in the session, or it refused this
+        /// process): there is no instance to hand over to either. What
+        /// the bus said is read only by the tests, which say it.
+        NoBus(#[cfg_attr(not(test), allow(dead_code))] zbus::Error),
+        /// The name is taken, and its owner did not take the links.
+        Unanswered(Unanswered),
+    }
+
+    /// Claims `id` on the bus `builder` connects to (the session's, or a
+    /// test's own).
+    pub(crate) fn claim_on(
+        builder: connection::Builder<'_>,
+        id: &str,
+        urls: &[String],
+        deliver: Deliver,
+    ) -> Result<Claimed, Failed> {
         let path = path_of(id);
         // The object is served before the name is asked for, so that an
         // `Open` that comes the moment the name is ours is answered.
-        let bus = connection::Builder::session()?
-            .serve_at(path.as_str(), Application { deliver })?
-            .build()?;
-        if is_ours(bus.request_name_with_flags(id, RequestNameFlags::DoNotQueue.into()))? {
-            Ok(Claimed::First(Some(bus)))
-        } else {
-            hand_over(&bus, id, &path, urls)?;
-            Ok(Claimed::HandedOver)
+        let bus = builder
+            .serve_at(path.clone(), Application { deliver })
+            .and_then(connection::Builder::build)
+            .map_err(Failed::NoBus)?;
+        let ask = || is_ours(bus.request_name_with_flags(id, RequestNameFlags::DoNotQueue.into()));
+        if ask().map_err(Failed::NoBus)? {
+            return Ok(Claimed::First(Some(bus)));
         }
+        let Err(first) = hand_over(&bus, id, &path, urls) else {
+            return Ok(Claimed::HandedOver);
+        };
+        // The owner may have quit between the two calls, freeing the name:
+        // then this process is the instance. One still there that did not
+        // answer is not raced with a second window.
+        match ask() {
+            Ok(true) => Ok(Claimed::First(Some(bus))),
+            Ok(false) | Err(_) => Err(Failed::Unanswered(Unanswered {
+                id: id.to_owned(),
+                urls: urls.to_vec(),
+                why: first.to_string(),
+            })),
+        }
+    }
+
+    pub(crate) fn claim(id: &str, urls: &[String], deliver: Deliver) -> Result<Claimed, Failed> {
+        let builder = connection::Builder::session().map_err(Failed::NoBus)?;
+        claim_on(builder, id, urls, deliver)
     }
 
     /// Whether asking for the name made it this process's; `false` when
@@ -128,18 +185,22 @@ mod linux {
 
 /// Claims `id` for this process, or hands `urls` to the instance that
 /// has it. Without a session bus every process is its own instance.
-pub(crate) fn claim(id: &str, urls: &[String], deliver: Deliver) -> Claimed {
+///
+/// # Errors
+/// An instance owns `id` and did not take `urls`.
+pub(crate) fn claim(id: &str, urls: &[String], deliver: Deliver) -> Result<Claimed, Unanswered> {
     #[cfg(target_os = "linux")]
     {
         match linux::claim(id, urls, deliver) {
-            Ok(claimed) => claimed,
-            Err(_) => Claimed::First(None),
+            Ok(claimed) => Ok(claimed),
+            Err(linux::Failed::NoBus(_)) => Ok(Claimed::First(None)),
+            Err(linux::Failed::Unanswered(e)) => Err(e),
         }
     }
     #[cfg(not(target_os = "linux"))]
     {
         let _ = (id, urls, deliver);
-        Claimed::First(None)
+        Ok(Claimed::First(None))
     }
 }
 
@@ -165,5 +226,115 @@ mod tests {
         assert!(!is_ours(Ok(RequestNameReply::Exists)).unwrap());
         assert!(!is_ours(Err(zbus::Error::NameTaken)).unwrap());
         assert!(is_ours(Err(zbus::Error::InvalidReply)).is_err());
+    }
+
+    use std::io::{BufRead, BufReader};
+    use std::process::{Child, Command, Stdio};
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    use super::Claimed;
+    use super::linux::{Failed, claim_on};
+    use zbus::blocking::connection;
+
+    /// A bus of the test's own, so that names are claimed and links handed
+    /// over as on a desktop without touching the session's.
+    struct Bus {
+        daemon: Child,
+        address: String,
+    }
+
+    impl Bus {
+        fn start() -> Bus {
+            let mut daemon = Command::new("dbus-daemon")
+                .args(["--session", "--nofork", "--print-address=1"])
+                .arg(format!(
+                    "--address=unix:tmpdir={}",
+                    std::env::temp_dir().display()
+                ))
+                .stdout(Stdio::piped())
+                .spawn()
+                .expect("dbus-daemon runs the bus the hand-over is tested on");
+            let mut address = String::new();
+            BufReader::new(daemon.stdout.take().expect("piped"))
+                .read_line(&mut address)
+                .expect("dbus-daemon prints its address");
+            Bus {
+                daemon,
+                address: address.trim().to_owned(),
+            }
+        }
+
+        fn builder(&self) -> connection::Builder<'static> {
+            connection::Builder::address(self.address.as_str()).expect("the daemon's address")
+        }
+    }
+
+    impl Drop for Bus {
+        fn drop(&mut self) {
+            let _ = self.daemon.kill();
+            let _ = self.daemon.wait();
+        }
+    }
+
+    const ID: &str = "dev.ljos.InstanceTest";
+
+    fn links() -> (super::Deliver, mpsc::Receiver<String>) {
+        let (tx, rx) = mpsc::channel();
+        let tx = std::sync::Mutex::new(tx);
+        (
+            Box::new(move |url: String| {
+                let _ = tx.lock().expect("one sender").send(url);
+            }),
+            rx,
+        )
+    }
+
+    fn nothing() -> super::Deliver {
+        Box::new(|url: String| panic!("a process that handed over was given {url}"))
+    }
+
+    #[test]
+    fn a_second_process_hands_its_links_to_the_first_with_open() {
+        let bus = Bus::start();
+        let (deliver, got) = links();
+        let first = claim_on(bus.builder(), ID, &[], deliver);
+        assert!(matches!(first, Ok(Claimed::First(Some(_)))));
+        let urls = vec!["demo://users/3".to_owned(), "demo://users/4".to_owned()];
+        let second = claim_on(bus.builder(), ID, &urls, nothing());
+        assert!(matches!(second, Ok(Claimed::HandedOver)));
+        let wait = Duration::from_secs(10);
+        assert_eq!(got.recv_timeout(wait).as_deref(), Ok("demo://users/3"));
+        assert_eq!(got.recv_timeout(wait).as_deref(), Ok("demo://users/4"));
+        // With no links the first is only raised: `Activate`, which gives
+        // it nothing to open.
+        let third = claim_on(bus.builder(), ID, &[], nothing());
+        assert!(matches!(third, Ok(Claimed::HandedOver)));
+        // `Activate` was answered before the call returned.
+        assert!(got.try_recv().is_err());
+        drop(first);
+    }
+
+    #[test]
+    fn a_name_its_owner_does_not_answer_on_is_not_raced_with_a_second_window() {
+        let bus = Bus::start();
+        // Owns the name and serves no `org.freedesktop.Application`.
+        let mute = bus.builder().name(ID).and_then(connection::Builder::build);
+        let mute = mute.expect("the name is free on a bus of the test's own");
+        let urls = vec!["demo://users/3".to_owned()];
+        match claim_on(bus.builder(), ID, &urls, nothing()) {
+            Err(Failed::Unanswered(e)) => {
+                assert_eq!(e.urls, urls);
+                assert!(e.to_string().contains("demo://users/3"), "{e}");
+            }
+            Ok(Claimed::First(_)) => panic!("a second instance ran while one owns the name"),
+            Ok(Claimed::HandedOver) => panic!("nothing served the links, yet they went"),
+            Err(Failed::NoBus(e)) => panic!("the test's bus refused: {e}"),
+        }
+        // Once the owner lets the name go, it is this process's.
+        mute.release_name(ID).expect("the name was the mute owner's");
+        let (deliver, _got) = links();
+        let after = claim_on(bus.builder(), ID, &urls, deliver);
+        assert!(matches!(after, Ok(Claimed::First(Some(_)))));
     }
 }
