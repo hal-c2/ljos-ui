@@ -149,7 +149,8 @@ Feature: A `.ljos` file is strict, and starts from a prelude
       When the files are checked
       Then the check reports:
         """
-        1 files, 0 errors, 0 warnings
+        Count.qml:1:7: warning: `import Ljos.Ui` is Ljós's API, which Qt's tools cannot read in a `.qml` file; rename `Count.qml` to `Count.ljos` [qml-ljos-syntax]
+        1 files, 0 errors, 1 warnings
         """
 
   Rule: Components are bound unless the file says Unbound
@@ -217,6 +218,29 @@ Feature: A `.ljos` file is strict, and starts from a prelude
         }
         """
 
+    Scenario: Migrate types a var from every write, not its literal alone
+      Given the file "Half.qml":
+        """qml
+        import Ljos.Ui
+        Item {
+          property var n: 0
+          Component.onCompleted: n = n / 2
+        }
+        """
+      When the author runs "ljos migrate --write ."
+      Then the command prints:
+        """
+        lowered ./Half.qml to ./Half.ljos (2 edits)
+        1 files, 1 lowered, 0 kept
+        """
+      And the file "Half.ljos" is:
+        """ljos
+        Item {
+          property real n: 0
+          Component.onCompleted: n = n / 2
+        }
+        """
+
     Scenario: A component the file hands elsewhere is written Unbound
       Given the file "Shelf.qml":
         """qml
@@ -241,6 +265,7 @@ Feature: A `.ljos` file is strict, and starts from a prelude
       Given the file "Names.qml":
         """qml
         import Ljos.Ui
+        import Ljos.Layout
         Column {
           Repeater {
             model: ["a", "b"]
