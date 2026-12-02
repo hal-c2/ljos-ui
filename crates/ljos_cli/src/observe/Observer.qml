@@ -222,6 +222,10 @@ ApplicationWindow {
             audit.showPicture(ok, r)
         else if (route === "export")
             timeline.saved(ok, s)
+        else if (route === "routes" && ok)
+            routes.list = s.routers
+        else if (route === "navigated")
+            routes.navigated(ok)
         else if (route.indexOf("sample-") === 0 && ok)
             overview.part(route.substring(7), s)
     }
@@ -301,7 +305,7 @@ ApplicationWindow {
     // The page shown.
     readonly property var pages: ["Overview", "Processes", "Mailboxes", "Objects", "Logs", "Trace",
                                    "Supervision", "Frames", "Memory", "Models", "Wakes", "Components",
-                                   "Bindings", "Growth", "Audit"]
+                                   "Bindings", "Growth", "Routes", "Audit"]
     property int page: 0
     onPageChanged: {
         // An error is of the page it was met on.
@@ -351,6 +355,9 @@ ApplicationWindow {
             hot.load()
         else if (page === 13 && (all || changed.indexOf("frames") >= 0 || changed.indexOf("reloads") >= 0))
             growth.load()
+        // A navigation shows another page, which is drawn.
+        else if (page === 14 && (all || changed.indexOf("paints") >= 0 || changed.indexOf("reloads") >= 0))
+            routes.load()
         if (all || changed.indexOf("logs") >= 0)
             logs.load()
         if (all || changed.indexOf("traces") >= 0)
@@ -7179,6 +7186,141 @@ ApplicationWindow {
                     }
                 }
 
+                // ----- Routes ------------------------------------------
+                // Each router of the application (`app_routes`): where it
+                // is, the route it shows, its history and its routes. Go
+                // sends it somewhere as a link does (`app_navigate`), so
+                // its guards and loaders run and Back comes back.
+                ColumnLayout {
+                    id: routes
+                    spacing: Spacing.xs
+                    property var list: []
+
+                    function load() {
+                        window.ask("app_routes", {}, "routes")
+                    }
+
+                    function go(to) {
+                        if (to !== "")
+                            window.ask("app_navigate", { to: to }, "navigated")
+                    }
+
+                    function navigated(ok) {
+                        if (ok)
+                            load()
+                    }
+
+                    function pairs(o) {
+                        var keys = Object.keys(o || {})
+                        return keys.length === 0 ? "—"
+                            : keys.map(function(k) { return k + "=" + o[k] }).join(", ")
+                    }
+
+                    Flow {
+                        id: routesHead
+                        Layout.fillWidth: true
+                        spacing: 12
+                        Text {
+                            Accessible.role: Accessible.Heading
+                            text: "Routes"; color: Colors.text; font.pixelSize: Typography.titleSize; font.bold: true
+                        }
+                        TextField {
+                            id: goTo
+                            width: Math.min(260, routesHead.width)
+                            placeholderText: "/path or scheme://link"
+                            Accessible.name: "Location to go to"
+                            onAccepted: routes.go(text)
+                        }
+                        Button {
+                            text: "Go"
+                            enabled: goTo.text !== "" && routes.list.length > 0
+                            onClicked: routes.go(goTo.text)
+                        }
+                    }
+
+                    Text {
+                        visible: routes.list.length === 0
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        text: "The application has no router"
+                        color: Colors.textMuted
+                    }
+
+                    ScrollView {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        clip: true
+                        contentWidth: availableWidth
+                        Column {
+                            width: parent.width
+                            spacing: Spacing.sm
+                            Repeater {
+                                model: window.page === 14 ? routes.list : []
+                                delegate: Rectangle {
+                                    id: router
+                                    required property var modelData
+                                    width: parent.width
+                                    height: routerColumn.implicitHeight + 2 * Spacing.sm
+                                    radius: 9
+                                    color: Colors.surfaceRaised
+                                    border.color: Colors.separator
+                                    Column {
+                                        id: routerColumn
+                                        x: Spacing.sm; y: Spacing.sm
+                                        width: parent.width - 2 * Spacing.sm
+                                        spacing: Spacing.xs
+                                        Text {
+                                            width: parent.width
+                                            wrapMode: Text.Wrap
+                                            text: (router.modelData.objectName || "Router") + " at " + router.modelData.location
+                                                + (router.modelData.loading ? " · loading" : "")
+                                            color: Colors.text; font.bold: true; font.pixelSize: Typography.subtitleSize
+                                        }
+                                        Text { width: parent.width; wrapMode: Text.Wrap; text: "route: " + router.modelData.pattern; color: Colors.text; font.family: window.mono }
+                                        Text { width: parent.width; wrapMode: Text.Wrap; text: "params: " + routes.pairs(router.modelData.params); color: Colors.textMuted; font.family: window.mono }
+                                        Text { width: parent.width; wrapMode: Text.Wrap; text: "search: " + routes.pairs(router.modelData.search); color: Colors.textMuted; font.family: window.mono }
+                                        Text {
+                                            visible: router.modelData.error !== ""
+                                            width: parent.width; wrapMode: Text.Wrap
+                                            text: "last refused: " + router.modelData.error
+                                            color: Colors.danger
+                                        }
+                                        Text { text: "History"; color: Colors.textMuted; font.bold: true }
+                                        Repeater {
+                                            model: router.modelData.history
+                                            delegate: Text {
+                                                required property string modelData
+                                                required property int index
+                                                width: routerColumn.width
+                                                elide: Text.ElideRight
+                                                text: (index === router.modelData.index ? "▸ " : "  ") + modelData
+                                                color: index === router.modelData.index ? Colors.text : Colors.textMuted
+                                                font.family: window.mono
+                                            }
+                                        }
+                                        Text { text: "Routes"; color: Colors.textMuted; font.bold: true }
+                                        Flow {
+                                            width: parent.width
+                                            spacing: 8
+                                            Repeater {
+                                                model: router.modelData.routes
+                                                delegate: ToolButton {
+                                                    required property string modelData
+                                                    text: modelData
+                                                    // A pattern with a parameter is no
+                                                    // place to go until it is filled.
+                                                    onClicked: goTo.text = modelData
+                                                    font.family: window.mono
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // ----- Audit -------------------------------------------
                 // The design audit of what the application shows
                 // (`app_audit`), run when Run audit is pressed and never
@@ -7392,7 +7534,7 @@ ApplicationWindow {
                                 anchors.margins: Spacing.xs
                                 clip: true
                                 spacing: 2
-                                model: window.page === 14 ? audit.rows : null
+                                model: window.page === 15 ? audit.rows : null
                                 ScrollBar.vertical: ScrollBar { Accessible.name: "Scroll the findings" }
                                 delegate: Item {
                                     id: arow

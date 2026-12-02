@@ -112,6 +112,7 @@ pub(crate) fn request_kind(req: &DevReq) -> &'static str {
         Kind::Trace(_) => "app_trace",
         Kind::Frames(_) => "app_frames",
         Kind::Audit(_) => "app_audit",
+        Kind::Routes(_) => "app_routes",
         Kind::Memory(_) => "app_metrics",
         Kind::Release(_) => "holder release",
         Kind::Resource(r) => match r {
@@ -134,6 +135,7 @@ pub(crate) fn request_kind(req: &DevReq) -> &'static str {
             Act::Reload => "app_reload",
             Act::Alias(_) => "app_alias",
             Act::Eval(_) => "app_eval",
+            Act::Navigate(_) => "app_navigate",
             Act::Batch(_) => "app_batch",
         },
     }

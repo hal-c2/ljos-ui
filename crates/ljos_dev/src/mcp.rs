@@ -72,6 +72,7 @@ mod process;
 mod redact;
 mod reload;
 mod room;
+mod routes;
 mod rust_heap;
 mod script;
 mod surface;
@@ -1445,6 +1446,7 @@ impl Inspector {
                 let text = tools::pretty(&value);
                 Ok(ToolReply::from(value).with_text(text))
             }
+            (Kind::Routes(_), _) => Ok(routes::routes(engine)),
             (Kind::Metrics, _) => Ok(tools::metrics(
                 engine,
                 &self.stats,
@@ -1826,6 +1828,7 @@ fn needs_scene(kind: &Kind) -> bool {
         | Kind::Watch(_)
         | Kind::Frames(_)
         | Kind::Memory(_)
+        | Kind::Routes(_)
         | Kind::Release(_) => false,
         Kind::Objects(args) => objects::needs_scene(args),
         // A locator is found in what was looked at.

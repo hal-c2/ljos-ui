@@ -613,6 +613,7 @@ pub enum Kind {
     Trace(super::trace::TraceArgs),
     Frames(super::timeline::FramesArgs),
     Audit(super::audit::AuditArgs),
+    Routes(super::routes::RoutesArgs),
     Memory(super::memory::MemoryArgs),
     Resource(Resource),
     /// Something that changes the application or its input.
@@ -638,6 +639,7 @@ pub enum Act {
     Reload,
     Alias(AliasArgs),
     Eval(EvalArgs),
+    Navigate(super::routes::NavigateArgs),
     Batch(Vec<(&'static str, Act)>),
 }
 
@@ -663,10 +665,10 @@ impl Kind {
 }
 
 /// Where the tools that act begin in [`TOOLS`]; the ones before only read.
-pub const FIRST_ACT: usize = 13;
+pub const FIRST_ACT: usize = 14;
 
 /// The tools, in the order a client is offered them.
-pub const TOOLS: [&str; 27] = [
+pub const TOOLS: [&str; 29] = [
     "app_status",
     "app_snapshot",
     "app_find",
@@ -680,6 +682,7 @@ pub const TOOLS: [&str; 27] = [
     "app_trace",
     "app_frames",
     "app_audit",
+    "app_routes",
     "app_click",
     "app_type",
     "app_press",
@@ -689,6 +692,7 @@ pub const TOOLS: [&str; 27] = [
     "app_resize",
     "app_set_appearance",
     "app_batch",
+    "app_navigate",
     "app_set_property",
     "app_invoke",
     "app_reload",
@@ -740,6 +744,10 @@ pub fn registry() -> ToolRegistry {
             "app_audit",
             super::audit::AUDIT,
         )))
+        .declare(read(ToolDef::new::<super::routes::RoutesArgs>(
+            "app_routes",
+            super::routes::ROUTES,
+        )))
         .declare(input(ToolDef::new::<ClickArgs>("app_click", CLICK)))
         .declare(input(ToolDef::new::<TypeArgs>("app_type", TYPE)))
         .declare(input(ToolDef::new::<PressArgs>("app_press", PRESS)))
@@ -752,6 +760,10 @@ pub fn registry() -> ToolRegistry {
             APPEARANCE,
         )))
         .declare(input(ToolDef::new::<BatchArgs>("app_batch", BATCH)))
+        .declare(input(ToolDef::new::<super::routes::NavigateArgs>(
+            "app_navigate",
+            super::routes::NAVIGATE,
+        )))
         .declare(mutate(ToolDef::new::<SetPropertyArgs>(
             "app_set_property",
             SET_PROPERTY,
@@ -958,6 +970,13 @@ fn parse_act(tool: &'static str, args: Value) -> Result<Act, SurfaceError> {
             Act::SetProperty(a)
         }
         "app_invoke" => Act::Invoke(read(tool, args)?),
+        "app_navigate" => {
+            let a: super::routes::NavigateArgs = read(tool, args)?;
+            if a.to.trim().is_empty() {
+                return Err(bad(tool, "`to` is a location or a link"));
+            }
+            Act::Navigate(a)
+        }
         "app_reload" => {
             read::<Nothing>(tool, args)?;
             Act::Reload
@@ -1088,6 +1107,7 @@ pub fn parse(tool: &str, args: Value) -> Result<Kind, SurfaceError> {
             Kind::Snapshot(a)
         }
         "app_find" => Kind::Find(read(tool, args)?),
+        "app_routes" => Kind::Routes(read(tool, args)?),
         "app_audit" => {
             let a: super::audit::AuditArgs = read(tool, args)?;
             a.options()?;
