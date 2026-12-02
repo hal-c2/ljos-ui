@@ -106,7 +106,7 @@ Feature: A `.ljos` file imports and exports with TC39's module syntax
   Rule: A file exports components, and another imports them by name
 
     Scenario: A file of components exports two, keeps one, and has no root
-      Given the file "Widgets.ljos":
+      Given the file "Kit.ljos":
         """qml
         /// A small round count.
         export component Badge: Rectangle {
@@ -121,7 +121,7 @@ Feature: A `.ljos` file imports and exports with TC39's module syntax
         """
       And the file "Main.ljos":
         """qml
-        import { Badge, Chip } from "./Widgets.ljos"
+        import { Badge, Chip } from "./Kit.ljos"
         Row {
           Badge { objectName: "badge"; count: 3 }
           Chip { objectName: "chip" }
@@ -131,7 +131,7 @@ Feature: A `.ljos` file imports and exports with TC39's module syntax
       And the property "width" of "chip" is 14
 
     Scenario: A component the file does not export is no other file's
-      Given the file "Widgets.ljos":
+      Given the file "Kit.ljos":
         """qml
         export component Badge: Rectangle { }
         component Spacer: Item { }
@@ -139,13 +139,13 @@ Feature: A `.ljos` file imports and exports with TC39's module syntax
       And the file "Main.ljos":
         """qml
         Item {
-          Widgets.Spacer { }
+          Kit.Spacer { }
         }
         """
       When the files are checked
       Then the check reports:
         """
-        Main.ljos:2:3: error: `Widgets.Spacer` is not exported by `Widgets.ljos`, which exports `Badge` [unknown-type]
+        Main.ljos:2:3: error: `Kit.Spacer` is not exported by `Kit.ljos`, which exports `Badge` [unknown-type]
         2 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
@@ -167,20 +167,20 @@ Feature: A `.ljos` file imports and exports with TC39's module syntax
   Rule: Saving a file reloads the files that import it
 
     Scenario: An export the importer still names keeps the old generation live
-      Given the file "Widgets.ljos":
+      Given the file "Kit.ljos":
         """qml
         export component Badge: Rectangle { width: 5 }
         """
       And the file "Main.ljos":
         """qml
-        import { Badge } from "./Widgets.ljos"
+        import { Badge } from "./Kit.ljos"
         Item { Badge { objectName: "badge" } }
         """
-      When the file "Widgets.ljos" is changed to:
+      When the file "Kit.ljos" is changed to:
         """qml
         export component Pill: Rectangle { width: 5 }
         """
-      Then the application's errors mention "Main.ljos:1:10: Widgets.ljos does not export Badge"
+      Then the application's errors mention "Main.ljos:1:10: Kit.ljos does not export Badge"
       And the property "width" of "badge" is 5
 
   Rule: Migrating to `.ljos` writes TC39's imports
@@ -236,7 +236,7 @@ Feature: A `.ljos` file imports and exports with TC39's module syntax
         """
 
     Scenario: An inline component another file names is exported
-      Given the file "Widgets.qml":
+      Given the file "Kit.qml":
         """qml
         import Ljos.Ui
         Item {
@@ -247,10 +247,10 @@ Feature: A `.ljos` file imports and exports with TC39's module syntax
       And the file "Main.qml":
         """qml
         import Ljos.Ui
-        Item { Widgets.Badge { } }
+        Item { Kit.Badge { } }
         """
       When the author runs "ljos migrate --write ."
-      Then the file "Widgets.ljos" is:
+      Then the file "Kit.ljos" is:
         """qml
         Item {
           export component Badge: Rectangle { }
@@ -259,6 +259,6 @@ Feature: A `.ljos` file imports and exports with TC39's module syntax
         """
       And the file "Main.ljos" is:
         """qml
-        import { Badge } from "./Widgets.ljos"
+        import { Badge } from "./Kit.ljos"
         Item { Badge { } }
         """

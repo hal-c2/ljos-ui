@@ -9,7 +9,7 @@
 Feature: A `.ljos` file names nothing for Qt
   `QtObject` is `Object` where a type goes, and a script's `Object` is
   ECMAScript's. The enums Ljós took whole from Qt's namespace are renamed
-  where Ljós has a home for them, and those of widgets are gone from a
+  where Ljós has a home for them, and those of desktop toolbars are gone from a
   `.ljos` file. A `.qml` file keeps every name.
 
   Rule: Object is Ljós's type, and a script's Object is ECMAScript's
@@ -64,32 +64,32 @@ Feature: A `.ljos` file names nothing for Qt
         }
         """
 
-    Scenario: A widget's enum keeps its file `.qml`
+    Scenario: A desktop toolbar's enum keeps its file `.qml`
       Given the file "Dock.qml":
         """qml
         import Ljos.Ui
         Item {
-          property int area: DockWidgetArea.LeftDockWidgetArea
+          property int area: ToolBarArea.LeftToolBarArea
         }
         """
       When the author runs "ljos migrate --write ."
       Then the command prints:
         """
-        kept ./Dock.qml:3:22: `DockWidgetArea` is a widget's enum, which no type of Ljós's API takes
+        kept ./Dock.qml:3:22: `ToolBarArea` belongs to desktop toolbars, which no type of Ljós's API has
         1 files, 0 lowered, 1 kept
         """
 
-    Scenario: A widget's enum is not in a `.ljos` file's sight
+    Scenario: A desktop toolbar's enum is not in a `.ljos` file's sight
       Given the file "Dock.ljos":
         """qml
         Item {
-          property int area: DockWidgetArea.LeftDockWidgetArea
+          property int area: ToolBarArea.LeftToolBarArea
         }
         """
       When the files are checked
       Then the check reports:
         """
-        Dock.ljos:2:22: error: `DockWidgetArea` is not a name the file can see [unknown-name]
+        Dock.ljos:2:22: error: `ToolBarArea` is not a name the file can see [unknown-name]
         1 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
