@@ -1194,6 +1194,18 @@ pub trait Platform: Backend {
         Err(BackendError::NotImplemented("the system's Back"))
     }
 
+    /// The system opens the application at a link: its URL scheme, or an
+    /// https link it answers for.
+    fn open_link(&mut self, _url: &str) -> Result<()> {
+        Err(BackendError::NotImplemented("links from outside"))
+    }
+
+    /// Whether the application took the last link it was opened at; when
+    /// it did not, the link was the system's to open elsewhere.
+    fn link_taken(&mut self) -> Result<bool> {
+        Err(BackendError::NotImplemented("links from outside"))
+    }
+
     /// A step of a drag from another application, as the window system
     /// reports it.
     fn drag_from_outside(&mut self, _step: &OutsideDrag) -> Result<()> {
