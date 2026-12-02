@@ -374,11 +374,7 @@ impl Migrate {
                         QtImports::None => rename(&mut failed),
                         QtImports::Kept { uri, ljos, at } => {
                             kept += 1;
-                            let (line, column) = line_column(text, at);
-                            outln!(
-                                "kept {}:{line}:{column}: it imports `{uri}` beside Ljós's API, which a `.ljos` file does not: `{ljos}` takes its place, under names of its own; write what it names in Ljós's API, then migrate it",
-                                file.display()
-                            );
+                            beside_ljos_api(file, text, &uri, ljos, at);
                         }
                         QtImports::Lowered { text: done, edits } => {
                             lowered += 1;
@@ -397,6 +393,17 @@ impl Migrate {
                 }
                 Outcome::Kept(why) => {
                     kept += 1;
+                    use ljos_compiler::rename::{QtImports, qt_imports};
+                    // A file in Ljós's API that imports Qt's modules too is
+                    // kept by the pass for importing `Ljos.Ui` beside them;
+                    // what is the person's to rewrite is the Qt import.
+                    if matches!(why.cause, qml_compat::Cause::ImportsWhatItLowersTo { .. })
+                        && ljos_compiler::rename::ljos_syntax(text)
+                        && let QtImports::Kept { uri, ljos, at } = qt_imports(text)
+                    {
+                        beside_ljos_api(file, text, &uri, ljos, at);
+                        continue;
+                    }
                     let (line, column) = line_column(text, why.at);
                     outln!("kept {}:{line}:{column}: {}", file.display(), why);
                 }
@@ -690,6 +697,16 @@ fn replace(path: &Path, text: &str) -> std::io::Result<()> {
 }
 
 /// The 1-based line and column (in characters) of byte `at` of `text`.
+/// Says why `file`, in Ljós's API, stays `.qml`: it imports `uri`, at
+/// `at`, whose types `ljos` names otherwise.
+fn beside_ljos_api(file: &Path, text: &str, uri: &str, ljos: &str, at: usize) {
+    let (line, column) = line_column(text, at);
+    outln!(
+        "kept {}:{line}:{column}: it imports `{uri}` beside Ljós's API, which a `.ljos` file does not: `{ljos}` takes its place, under names of its own; write what it names in Ljós's API, then migrate it",
+        file.display()
+    );
+}
+
 fn line_column(text: &str, at: usize) -> (usize, usize) {
     let before = &text[..at.min(text.len())];
     let line = before.matches('\n').count() + 1;

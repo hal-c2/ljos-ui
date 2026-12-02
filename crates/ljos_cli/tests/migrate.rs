@@ -160,7 +160,9 @@ fn a_ljos_module_beside_qt_s_stays_and_the_rest_is_lowered() {
 
 /// Beside Qt's modules, a Ljós module the pass writes for them keeps the
 /// file as it was: its types would stand for Qt's, whose members are then
-/// not renamed, and the lowered file would import it twice.
+/// not renamed, and the lowered file would import it twice. A file that
+/// imports `Ljos.Ui` is in Ljós's API, so what it is told to rewrite is
+/// the Qt import (features/language/ljos-files.feature).
 #[test]
 fn a_ljos_module_the_pass_writes_beside_qt_s_keeps_the_file() {
     let dir = tempfile::tempdir().unwrap();
@@ -172,7 +174,7 @@ fn a_ljos_module_the_pass_writes_beside_qt_s_keeps_the_file() {
     assert_eq!(status, 0, "{err}");
     assert_eq!(
         out,
-        "kept app/Main.qml:2:1: it imports `Ljos.Ui` beside Qt's modules, which lower to it\n\
+        "kept app/Main.qml:1:1: it imports `QtQuick` beside Ljós's API, which a `.ljos` file does not: `Ljos.Ui` takes its place, under names of its own; write what it names in Ljós's API, then migrate it\n\
          kept app/Stack.qml:2:1: it imports `Ljos.Layout` beside Qt's modules, which lower to it\n\
          2 files, 0 lowered, 2 kept\n"
     );
