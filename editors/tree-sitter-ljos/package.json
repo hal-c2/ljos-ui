@@ -4,7 +4,6 @@
   "description": "Tree-sitter grammar for Ljós's own dialect (.ljos)",
   "private": true,
   "license": "MIT",
-  "main": "bindings/node",
   "scripts": {
     "generate": "tree-sitter generate",
     "test": "tree-sitter test"

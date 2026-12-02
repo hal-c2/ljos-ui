@@ -7,67 +7,89 @@
 const vscode = require('vscode');
 const { LanguageClient, TransportKind } = require('vscode-languageclient/node');
 
-/** @type {LanguageClient | undefined} */
+/** @type {LanguageClient | undefined} The client this extension owns, starting or running. */
 let client;
+/** @type {vscode.FileSystemWatcher | undefined} One for the extension's life, shared by every client. */
+let watcher;
+// Activation, both restarts and deactivation run one after another: a
+// restart that came while another was stopping or starting would otherwise
+// start a second server and lose track of the first.
+let lifecycle = Promise.resolve();
+
+/** @param {() => Promise<void>} step */
+function enqueue(step) {
+  const next = lifecycle.then(step);
+  lifecycle = next.catch(() => {});
+  return next;
+}
 
 // .qml and .ts files get the server too: it checks them as Ljós reads them.
 const DOCUMENT_LANGUAGES = ['ljos', 'lts', 'qml', 'typescript'];
 
+function serverPath() {
+  return vscode.workspace.getConfiguration('ljos').get('path') || 'ljos';
+}
+
 function createClient() {
-  const command = vscode.workspace.getConfiguration('ljos').get('path') || 'ljos';
   const serverOptions = {
-    command,
+    command: serverPath(),
     args: ['lsp'],
     transport: TransportKind.stdio,
   };
   const clientOptions = {
     documentSelector: DOCUMENT_LANGUAGES.map((language) => ({ scheme: 'file', language })),
     outputChannelName: 'Ljós',
-    synchronize: {
-      fileEvents: vscode.workspace.createFileSystemWatcher('**/*.{ljos,lts,qml,ts}'),
-    },
+    synchronize: { fileEvents: watcher },
   };
   return new LanguageClient('ljos', 'Ljós', serverOptions, clientOptions);
 }
 
+// Run only through `enqueue`, so a stop never meets a start still pending.
 async function start() {
-  client = createClient();
+  const starting = createClient();
+  client = starting;
   try {
-    await client.start();
+    await starting.start();
   } catch (error) {
-    const command = vscode.workspace.getConfiguration('ljos').get('path') || 'ljos';
-    client = undefined;
+    if (client === starting) client = undefined;
+    await starting.dispose().catch(() => {});
     vscode.window.showErrorMessage(
-      `Ljós: could not start \`${command} lsp\` (${error.message}). Set "ljos.path" to the ljos executable.`,
+      `Ljós: could not start \`${serverPath()} lsp\` (${error.message}). Set "ljos.path" to the ljos executable.`,
     );
   }
 }
 
+// The client stays owned until its server has shut down.
 async function stop() {
   const running = client;
-  client = undefined;
-  if (running) await running.stop();
+  if (!running) return;
+  try {
+    await running.stop();
+  } finally {
+    if (client === running) client = undefined;
+  }
 }
+
+const restart = () => enqueue(async () => {
+  await stop();
+  await start();
+});
 
 /** @param {vscode.ExtensionContext} context */
 async function activate(context) {
+  watcher = vscode.workspace.createFileSystemWatcher('**/*.{ljos,lts,qml,ts}');
   context.subscriptions.push(
-    vscode.commands.registerCommand('ljos.restartServer', async () => {
-      await stop();
-      await start();
-    }),
-    vscode.workspace.onDidChangeConfiguration(async (event) => {
-      if (event.affectsConfiguration('ljos.path')) {
-        await stop();
-        await start();
-      }
+    watcher,
+    vscode.commands.registerCommand('ljos.restartServer', restart),
+    vscode.workspace.onDidChangeConfiguration((event) => {
+      if (event.affectsConfiguration('ljos.path')) return restart();
     }),
   );
-  await start();
+  await enqueue(start);
 }
 
 function deactivate() {
-  return stop();
+  return enqueue(stop);
 }
 
 module.exports = { activate, deactivate };

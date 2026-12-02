@@ -69,4 +69,60 @@ assert.ok(hit('    id: root') >= 0);
 assert.ok(hit('    onClicked: toggle()') >= 0);
 assert.ok(hit('    Rectangle {') >= 0);
 assert.ok(hit('    anchors.fill: parent') >= 0);
+// A match arm's `default:` is the keyword, not a property binding.
+const binding = qml.find((p) => p.match && p.match.includes('(:)(?!:)'));
+assert.ok(new RegExp(binding.match).test('    width: 3'));
+assert.ok(!new RegExp(binding.match).test('        default: 3;'), 'default: is not a binding');
+assert.ok(find('ljos', 'default-arm', '        default: 3;'));
+
+// A small TextMate scanner for one line: begin/end and match rules and
+// includes, the earliest match winning and the first rule on a tie, which is
+// how TextMate reads them. Enough to see where a nested rule ends.
+function scan(g, text) {
+  const repo = grammars[g].repository;
+  // An include names a rule, or a list of them; source.ts is left out.
+  const rules = (list, seen = new Set()) =>
+    list.flatMap((r) => {
+      if (!r.include) return r.begin || r.match ? [r] : rules(r.patterns || [], seen);
+      if (!r.include.startsWith('#') || seen.has(r.include)) return [];
+      return rules([repo[r.include.slice(1)]], new Set(seen).add(r.include));
+    });
+  const scopes = [];
+  let steps = 0;
+  const run = (list, pos, end, name) => {
+    while (pos < text.length) {
+      assert.ok(++steps < 10000, `scan: no progress at ${pos} in ${text}`);
+      let best;
+      const close = end && { end };
+      const candidates = (close ? [close] : []).concat(rules(list));
+      for (const r of candidates) {
+        const re = new RegExp(r === close ? end : r.begin || r.match, 'g');
+        re.lastIndex = pos;
+        const m = re.exec(text);
+        if (m && (!best || m.index < best.m.index)) best = { r, m };
+      }
+      if (!best) return text.length;
+      const after = best.m.index + Math.max(best.m[0].length, 1);
+      if (best.r === close) {
+        scopes.push([name, best.m.index]);
+        return best.m.index + best.m[0].length;
+      }
+      pos = best.r.begin
+        ? Math.max(run(best.r.patterns || [], best.m.index + best.m[0].length, best.r.end, best.r.name), after)
+        : after;
+    }
+    return pos;
+  };
+  run(grammars[g].patterns, 0, undefined, undefined);
+  return scopes;
+}
+// `${render({ value: 1 }) + suffix}` ends at its own brace, not the object's.
+{
+  const text = 'text: `a ${render({ value: 1 }) + suffix} b`';
+  const ends = scan('ljos', text);
+  const interpolation = ends.find(([name]) => name === 'meta.template.expression.ljos');
+  assert.strictEqual(interpolation[1], text.lastIndexOf('}'), 'the interpolation ends at its own }');
+  const simple = 'text: `a ${value} b`';
+  assert.strictEqual(scan('ljos', simple).find(([n]) => n === 'meta.template.expression.ljos')[1], simple.indexOf('}'));
+}
 console.log('textmate: ok');

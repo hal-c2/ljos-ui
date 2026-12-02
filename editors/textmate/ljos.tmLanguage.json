@@ -224,6 +224,9 @@
               },
               "patterns": [
                 {
+                  "include": "#template-braces"
+                },
+                {
                   "include": "#expression-basic"
                 }
               ]
@@ -398,7 +401,7 @@
           }
         },
         {
-          "match": "^\\s*([A-Za-z_][\\w$.]*)\\s*(:)(?!:)",
+          "match": "^\\s*(?!default\\s*:)([A-Za-z_][\\w$.]*)\\s*(:)(?!:)",
           "captures": {
             "1": {
               "name": "variable.other.property.ljos"
@@ -407,6 +410,19 @@
               "name": "punctuation.separator.ljos"
             }
           }
+        }
+      ]
+    },
+    "template-braces": {
+      "comment": "A brace inside ${…}, as in ${f({ a: 1 })}, closes only its own: so the interpolation ends at its own }.",
+      "begin": "\\{",
+      "end": "\\}",
+      "patterns": [
+        {
+          "include": "#template-braces"
+        },
+        {
+          "include": "#expression-basic"
         }
       ]
     },
