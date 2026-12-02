@@ -13,6 +13,11 @@
 - **Ergonomics amendment (2026-11-12):** `match`, the pipe `|>`, `fetch`
   and `Task`, Controllers, and no `Qt` in a file of Ljós's API (§4.3.1,
   §4.17 to §4.21; M7's slices S1 to S7 in §13). Designed, not built.
+- **Dialect 2 amendment (2026-12-02):** a `.ljos` file (§4.23) is strict
+  and starts from a prelude (§4.24), imports and exports with TC39's
+  module syntax (§4.25), keeps `///` doc comments as its types'
+  descriptions (§4.26), and drops the names it still had from Qt (§4.27);
+  M8 in §13. Designed, not built.
 - **Decision record:** [ADR 0004](adr/0004-compat-lowering-before-the-ir.md)
   (compat is a lowering pass in front of a Qt-agnostic IR).
 - **Inputs:** [ARCHITECTURE.md](ARCHITECTURE.md) (which wins over this
@@ -77,7 +82,10 @@ exactly one place: the compat pass and its type table.
   compiled away before any of those read a script, in one desugar that
   every consumer calls. The syntax is in QML files' scripts and in `.lts`
   modules, and a `.ts` module stays plain TypeScript (§4.21).
-  There is still no `option` and no extension to QML's own syntax.
+  There is still no `option`. QML's own syntax gains only what TC39
+  already writes, in a `.ljos` file: an `import … from` declaration at
+  its head and `export` before `component` (§4.25). Its object syntax,
+  bindings and QML's module imports are unchanged.
 - **No second script language.** There is no ReScript-like front end (note
   11's B). JavaScript stays, but only as compat.
 - **No formal soundness.** H1 closes TypeScript's known holes by rule and
@@ -241,9 +249,9 @@ file imports ``. The models are `Ljos.Models`' (§4.8), which a lowered
 file imports for them; `Ljos.Core` still brings `QtQml.Models`. `Qt` is a global of Qt's QML
 only: a file that imports `Ljos.Ui` has none (§4.3.1, S1).
 
-DECISION: the types keep their names. `Object` for `QtObject` would hide
-JavaScript's `Object` in a script; the rename stays open (§18). The
-value-type constructors (`point(x, y)`) come with the lowering of
+DECISION: the types keep their names, but for `QtObject`, which is
+`Object` where a type goes and leaves a script's `Object` JavaScript's
+(§4.27, §15). The value-type constructors (`point(x, y)`) come with the lowering of
 `Qt.point` and the others, since a constructor and the global it replaces
 must say the same thing.
 
@@ -496,7 +504,7 @@ Qt's and says which member kept it (`` kept Main.qml:12:9: `Qt.platform`
 needs `App`, which a file beside it has ``). So no lowered file
 reaches `Qt`, which was M2's exit criterion (§13).
 
-`QtObject` is renamed with the rest (§18 asks for the name). `Ljos.Ui` and
+`QtObject` is renamed with the rest (`Object`, §4.27). `Ljos.Ui` and
 `Ljos.Core` say nothing named for Qt after S1, beside the types the API
 has not taken yet, which keep their names until M5.
 
@@ -3605,6 +3613,519 @@ DECISION: no fallback between the extensions in a URL. A URL that found
 `Page.ljos` when it said `Page.qml` would make a file's name a guess
 again, and the rename rewrites the strings that name the file.
 
+### 4.24 A `.ljos` file is strict, and starts from a prelude
+
+Designed 2026-12-02 (dialect 2, §13's M8), not built. It builds on §4.23:
+once the extension says a file is Ljós's, nothing about the file has to be
+guessed from what it imports, so a `.ljos` file can say less and be held to
+more. A `.qml` file is untouched by everything in §4.24 to §4.27: compat
+stays as §6 describes it.
+
+**What is strict.** In a `.ljos` file:
+
+- **No `Qt`.** §4.3.1 holds for every `.ljos` file, whatever it imports
+  (`qt-global`).
+- **Every property has a type.** `property var` and `property variant`
+  are `ljos-untyped-property`, an error whose fix names the type the
+  property's value has where the checker can tell (`property var n: 3` →
+  `property int n: 3`), and `unknown` where it cannot. `unknown` is a type
+  (§4.4): it says on purpose that a decoder narrows the value, which `var`
+  never said. A `list` property says its element (`list<Card>`); a bare
+  `list` is the same error.
+- **Components are bound.** `pragma ComponentBehavior: Bound` is the
+  default, so a component a file declares (an inline `component`, a
+  `Component { }`, a delegate) is bound to the place it is declared: it
+  reads the ids around it as they are written, the checker types them, and
+  it is made only where it was declared, as Qt documents Bound. A file that
+  hands a component it declares to something that makes it elsewhere says
+  `pragma ComponentBehavior: Unbound`. `pragma ComponentBehavior: Bound` in
+  a `.ljos` file is `ljos-redundant-pragma`, a warning whose fix deletes
+  the line.
+- **Scripts are §5.1's.** As §4.23 says, unless the file says `pragma
+  Scripts: JavaScript`. That pragma relaxes the scripts only: a `.ljos`
+  file under it still has typed properties, bound components, the prelude
+  and no `Qt`, so a migrated file is in Ljós's API at once and its scripts
+  are typed later (§8).
+
+**The prelude.** A `.ljos` file sees `Ljos.Ui`, `Ljos.Core` and
+`Ljos.Layout` without importing them, as a Rust file sees `std`'s prelude
+and an Elixir module sees `Kernel`. Those three hold what nearly every
+file names (`Item`, `Text`, `Rectangle`, `Timer`, `Component`, `Row`,
+`Column`, `Box`, `rgba`, `later`, `App`), so the three import lines at the
+head of almost every file go:
+
+```qml
+// Before (a .qml file in Ljós's API)        // A .ljos file
+import Ljos.Ui                               import Ljos.Controls
+import Ljos.Core
+import Ljos.Layout                           Column {
+import Ljos.Controls                             Text { text: t`Hello` }
+                                                 Button { text: t`Go` }
+Column {                                     }
+    Text { text: t`Hello` }
+    Button { text: t`Go` }
+}
+```
+
+- **Where a name is looked for**, in this order, the first that has it
+  winning: the file's own (its ids, properties, inline components, a
+  script's locals); what the file imports by name (§4.25's named imports,
+  and an imported module's types); the files of its own directory; the
+  prelude. `Ljos.Core`'s functions stay last of all, as §4.3 says, so
+  `property int size` is still the property.
+- **No clash inside the prelude.** The three modules export no name twice.
+  `own_types` holds it: a type or function added to one of them under a
+  name another has fails the test, which names both.
+- **Two explicit imports that give one name** are `import-clash`, an
+  error at the second import that names both modules and the name, where
+  Qt quietly takes the last. The fix is to import one of them under a name
+  (`import Ljos.Controls as C`).
+- **A file of the directory that shadows the prelude** (`Text.ljos` beside
+  a file that writes `Text { }`) is `prelude-shadow`, a warning that names
+  both. Importing the file by name says it is meant and silences it:
+  `import { Text } from "./Text.ljos"`. A name the file imports by name
+  shadows the prelude without a word, since the import line says so.
+- **An explicit import of a prelude module** is allowed. Unqualified
+  (`import Ljos.Ui`) it changes nothing and is `prelude-import`, a warning
+  whose fix deletes the line. Qualified (`import Ljos.Ui as Ui`) it adds
+  `Ui.Text` beside the bare `Text`, and is not warned.
+- **Opting out.** `pragma Prelude: none` drops the prelude: the file sees
+  only what it imports, as a `.qml` file does. It is for a file that
+  defines a type a prelude name would hide everywhere (a library's own
+  `Text`). There is no way to drop one module of the three: a file that
+  wants that imports the other two.
+- **Ljós's other modules** (`Ljos.Controls`, `Ljos.Models`, `Ljos.Design`,
+  `Ljos.Platform`, `Ljos.Blocks`) are imported, so a file says which
+  style it draws and which effects it may have.
+
+**The formatter and Studio.** `ljos fmt` never adds or removes an import:
+a redundant prelude import is the checker's to say and `ljos migrate`'s
+or the fix's to delete, so formatting a file never changes what it sees.
+Studio and the MCP authoring tools write a new `.ljos` file with no
+prelude import. When they place a type of another module they add that
+module's import, a type of a project file they place by name needs none,
+and a type a TypeScript module exports gets its named import (§4.25),
+merged into an existing import of the same module.
+
+**At run time** nothing changes: the prelude is a list of three imports
+the front end puts before the file's own, so the IR, the engine and a
+compiled file are those of the same file with the three lines written out.
+A `.ljos` file costs what its `.qml` twin did.
+
+**Lowering, `ljos migrate`.** Renaming a file of Ljós's API from `.qml`
+to `.ljos` (§4.23) also:
+
+- deletes `import Ljos.Ui`, `import Ljos.Core` and `import Ljos.Layout`
+  where they are unqualified (a qualified one stays);
+- writes `pragma Prelude: none` instead where the file's directory has a
+  file named for a prelude type that the file uses, so what it names does
+  not change, and says so (`Text.qml beside Card.qml: wrote pragma
+  Prelude: none`);
+- types each `property var`: from the literal it is given (`3` → `int`,
+  `1.5` → `real`, `"a"` → `string`, `true` → `bool`, `[1, 2]` →
+  `list<int>`), from the property it is bound to where that has a type,
+  and `unknown` otherwise; and says how many it typed `unknown`;
+- deletes `pragma ComponentBehavior: Bound`, and writes `pragma
+  ComponentBehavior: Unbound` where the Qt file did not say Bound and a
+  component it declares leaves it: it is given to a property, passed to a
+  function or a signal, or returned. A component used only where it is
+  declared (a delegate, a `Loader` of the file) needs nothing.
+
+DECISION: the prelude is `Ljos.Ui`, `Ljos.Core` and `Ljos.Layout`, the
+three that hold what files name most, and no style: a file says which
+controls it draws, so Ljós's own style and Basic stay a choice.
+
+DECISION: in the order a name is looked for, the file's directory comes
+before the prelude, and a shadowing file is a warning, not an error. A
+project's own `Button.ljos` is common and meant; the warning says it to
+the reader, and the named import says the author meant it.
+
+DECISION: opting out is all or nothing (`pragma Prelude: none`), not per
+module: three modules are few enough to import by hand, and a file that
+drops one prelude module and keeps two would be read by nobody correctly.
+
+DECISION: two explicit imports of one name are an error in a `.ljos`
+file. Qt lets the last import win, which a reader cannot see.
+
+DECISION: `ComponentBehavior: Bound` is the default because it is what
+lets the checker type a delegate's reads of the ids around it, and
+`Unbound` stays as an explicit opt-out because a component that is made
+elsewhere is a real pattern (a property of type `Component` given to
+another file).
+
+### 4.25 Imports and exports: TC39's modules
+
+Designed 2026-12-02 (M8), not built. A `.ljos` file imports scripts,
+TypeScript types and other files' components with TC39's import
+declaration, and exports the components it declares with TC39's `export`.
+The syntax is ECMAScript's, character for character; what is new is only
+where it may stand (the head of a `.ljos` file, and before `component`).
+QML's object syntax, and its `import Ljos.Controls` of a module, stay.
+
+```qml
+// Before (Qt's form, still a .qml file's)   // A .ljos file
+import "logic.ts" as Logic                   import { type Filter, none, only } from "./logic.lts"
+import "parts"                               import { Gauge } from "./parts/"
+import "Widgets.qml"                         import { Badge, Chip } from "./Widgets.ljos"
+
+Item {                                       Item {
+    property Logic.Filter working: Logic.none    property Filter working: none
+    Gauge { }                                    Gauge { }
+    Widgets.Badge { }                            Badge { }
+}                                            }
+```
+
+**What a `.ljos` file may import, and how.**
+
+| What | Form | Gives |
+|---|---|---|
+| A TypeScript module (`.ts`, `.lts`), or a JavaScript one through its `.d.ts` (§5.1's `ts-boundary`) | `import { a, type T } from "./m.lts"`, `import * as M from "./m.lts"` | its exports, values and types, under the names the import gives |
+| The components of a `.ljos` or `.qml` file | `import { Card, Badge } from "./Card.ljos"` | the file's root component under the file's name, and each component it exports |
+| The components of a directory | `import { Gauge, Dial } from "./parts/"`, `import * as Parts from "./parts/"` | the root component of each file there, by its name, as QML's `import "parts"` gives them |
+| A module of types (Ljós's, Qt's, a program's own) | `import Ljos.Controls`, `import Ljos.Controls as C` (QML's, unchanged) | the module's types |
+
+- **Specifiers.** A path is relative (`./`, `../`) and names a file with
+  its extension, or a directory with a trailing `/`, as an ECMAScript
+  host resolves a relative specifier. A bare specifier is not a path.
+  Module imports keep QML's form because a module of types is not a file,
+  and TC39 has no form for one; writing `"Ljos.Controls"` as a string
+  would invent a resolution rule that no TypeScript tool reads.
+- **No default import or export.** As in a `.ts` module (§4.4), there is
+  no `export default` and no default import. A file's root component is a
+  named export, under the file's name: `Card.ljos`'s root is `Card`.
+- **`import type`** and `type` on a name are TypeScript's, as a module
+  writes them; a type-only name is not a value in the file's scripts.
+- **No side-effect import.** `import "./m.lts"` brings no name and runs
+  nothing a file can see. In a `.ljos` file it is `ljos-import-names`,
+  whose fix names what the file uses of it.
+- **Named imports are names of the file.** A named import is a name in
+  sight in the file's bindings, handlers and types, after the file's own
+  names (§4.24's order). An id, a property or an inline component of the
+  file that has an imported name is `import-shadow`, an error at the
+  import, where QML would quietly take the file's own. A value imported is
+  a copy taken when the module ran, read-only (`ts-readonly`), as §4.4
+  says of a module's exports.
+- **Unqualified TypeScript types.** `property Filter working` is a type
+  the file imports by name. §14's Q5 kept TS types qualified "so a name's
+  source is always visible"; a named import shows the source on its line,
+  as it does in TypeScript, so a `.ljos` file may name a type either way
+  (`import * as Logic` and `Logic.Filter` still work).
+- **QML's script and path imports** (`import "logic.ts" as Logic`,
+  `import "parts"`, `import "Widgets.qml"`) are `ljos-qml-import` in a
+  `.ljos` file, an error whose fix writes the TC39 form. A `.qml` file
+  keeps them, and may not use the TC39 form (it is Qt's QML, §4.23).
+- **The file's directory** needs no import: each file beside it is a type
+  by its name, as in QML. Its exported components are reached by
+  qualified name (`Widgets.Badge`) or imported by name.
+
+**Exports.** An inline component of a `.ljos` file is the file's own
+unless it is written `export component`:
+
+```qml
+// Widgets.ljos: a file of components, with no root object
+/// A small round count, for a tab or an icon.
+export component Badge: Rectangle {
+    required property int count
+    radius: height / 2
+    Text { anchors.centerIn: parent; text: `${parent.count}` }
+}
+
+export component Chip: Row {
+    required property string label
+    Badge { count: 1 }
+    Text { text: parent.label }
+}
+
+component Spacer: Item { width: 4 }   // used only here
+```
+
+- `export` stands before `component` as it stands before a TC39
+  declaration (`export function`, `export const`); nothing else is
+  exported, so there is no `export { … }` list, no re-export (`export
+  { x } from …`, `export * from …`) and no `export default`. A file
+  that gathers components imports them.
+- **A file of components.** A `.ljos` file may have no root object when
+  it exports at least one component. It is then no type itself:
+  `Widgets { }` is `unknown-type`, whose message lists what the file
+  exports. One with neither is a parse error, as an empty QML file is.
+- **Names.** An exported component is a type named `Badge` where it is
+  imported, and `Widgets.Badge` where the file's name reaches it (the
+  directory, a module); the IR names it as it names any inline component,
+  `Widgets.Badge`, so the engine, the Observer and a saved object tree see
+  one name. A component not exported is reached from no other file:
+  `Widgets.Spacer` elsewhere is `unknown-type`, whose message says it is
+  not exported.
+- **A `.qml` file** has no `export`: all of its inline components are
+  reachable, as in Qt, and a `.ljos` file imports them by name.
+
+**Modules and `qmldir`.** A module's types are its files', as before.
+A `qmldir` lists a `.ljos` file as it lists a `.qml` one (§4.23); the
+file's root is the type the line names, and the components it exports are
+the module's under the file's qualifier (`Widgets.Badge`), as Qt makes a
+`.qml` file's inline components. A `qmldir` line for a file with no root
+object names it all the same (`Widgets 1.0 Widgets.ljos`): the module has
+no `Widgets` type, and `Widgets.Badge` and `Widgets.Chip`. Nothing new is
+written in `qmldir`.
+
+**Resolution lives in one place.** The rule that takes a file, a
+specifier and a project to the file or directory meant, and lists what a
+file exports, is `qml_front`'s, beside its rule for a directory import,
+so the compiler, the checker, `ljos lsp`, the MCP tools, `ljos types` and
+ljos-web resolve the same way. `qml_front` builds to wasm (`check:wasm`).
+
+**The desugar and the front end (§4.21).** An import declaration is not
+desugared: TC39's syntax is what TypeScript reads, so it passes to `--tsc`
+and to an `.lts` declaration as written. `qml_syntax` parses it into the
+file's import list beside QML's imports (`Import::Names`, `Import::Star`
+with the specifier and each name's span), `qml_front` binds the names, and
+the compiler lowers each to what QML's forms compile to: a module import
+to the module's script import with a hidden qualifier, a component to its
+type. So the IR and the engine gain nothing, and an import costs what QML's
+form did. In the TypeScript `--tsc` writes for a `.ljos` file, the import
+lines are copied as they are, and a component import is written as a
+type import of the file's generated declaration, so `tsc` resolves every
+name the checker does.
+
+**Hot reload.** A file's imports are edges of the project's graph, beside
+the names QML resolves by directory. When a file is saved, the files that
+import it are compiled again with it in one patch (§12.1's transaction),
+as the files that name it by directory are today. A file that no longer
+exports a name another imports keeps the old generation live and shows the
+importer's error, which names the import (`Card.ljos:1:10: Widgets.ljos
+does not export Chip`); renaming an exported component is the same, until
+its importers are saved too. An exported component keeps its objects'
+identity across a reload (`ObjectKey`'s component is the file and the
+component's name), so moving it into another file is a remake of its
+objects, as moving any component is.
+
+**ljos-web.** It parses with `qml_syntax::parse`, which keeps the import
+declarations as written, and resolves them with `qml_front`'s rule; an
+exported component is an inline component to it, which it already renders.
+A specifier names a file of the project it was given, so a page fetches
+nothing an import does not name.
+
+**Lowering, `ljos migrate`.** To `.ljos`:
+
+- `import "logic.ts" as Logic` → `import * as Logic from "./logic.ts"`;
+  every `Logic.x` stays. Narrowing it to named imports is a person's step
+  (an `ljos lsp` code action, "Import the names used", writes it); migrate
+  writes the namespace form, which changes nothing else in the file.
+- `import "calc.js" as Calc` → `import * as Calc from "./calc.js"` where
+  the script is a library (`.pragma library`) or keeps no state of its own
+  between calls (no top-level `var` or `let` it writes), since a module is
+  one instance and a classic script is one per importing object. Otherwise
+  the file stays `.qml`, and says which script kept it.
+- `import "parts"` → `import { Gauge, Dial } from "./parts/"`, naming the
+  types the file uses of it; `import "parts" as Parts` →
+  `import * as Parts from "./parts/"`.
+- `import "Widgets.qml"` and `Widgets.Badge`: the import becomes
+  `import { Badge } from "./Widgets.ljos"` only when `Badge` is free in the
+  file (§4.3's free-name rule), and each `Widgets.Badge` then becomes
+  `Badge`; otherwise the qualified name stays, through `import * as
+  Widgets from "./Widgets.ljos"`.
+- Each inline component another file of the project names, and every
+  inline component of a file a `qmldir` lists (a library's users cannot be
+  seen), is written `export component`. Others stay the file's own.
+
+DECISION: the import declaration is TC39's, and module imports keep
+QML's form. A module of types has no file to name, and inventing a
+specifier scheme for it (`"ljos:controls"`) would be the Ljós form that
+"TC39 first" rules out.
+
+DECISION: no `export default`, no re-export, and a file's root is a
+named export under its file's name. That matches §4.4's modules, keeps
+one name per component across every file that uses it, and gives a
+reader of `import { Card } from "./Card.ljos"` the type's name on the
+line.
+
+DECISION: `export component` is the only export a `.ljos` file has. A
+`.ljos` file's components are private unless exported, so a file can
+keep a helper to itself; in a `.qml` file they stay reachable, as Qt has
+them.
+
+DECISION: a file may hold only exported components. Several small
+components that belong together (a `Widgets.ljos`) is what the user
+asked to write in one file, and QML's one-root rule is what stopped it.
+
+DECISION: an imported name that an id, a property or a component of the
+file also has is an error, not a shadow. QML's own scope would quietly
+take the file's own, which is a guess the import line contradicts.
+
+### 4.26 Doc comments are metadata
+
+Designed 2026-12-02 (M8), not built. A `///` comment directly before a
+property, a signal, a function, an enum, an inline component or a file's
+root object is its description. It is a comment to ECMAScript and to QML,
+so it adds no syntax; Ljós reads it, keeps it with the type, and every
+tool that describes a type shows it:
+
+```qml
+/// A dial that shows a level between 0 and 1, and lets the user set it.
+Item {
+    /// How full the dial is, from 0 (empty) to 1 (full).
+    property real level: 0
+
+    /// The user let go at a new level.
+    /// @param level the level the dial was left at
+    signal released(level: real)
+
+    /// @deprecated use `level`
+    property real value: level
+}
+```
+
+- **What attaches.** One or more `///` lines with nothing but blank space
+  between them and the declaration they precede. A blank line between
+  breaks it: a `///` comment followed by a blank line is a free comment,
+  and `doc-detached`, a warning whose fix removes the blank line. A root
+  object's comment stands after the imports and pragmas; an exported
+  component's stands before `export`.
+- **What it says.** CommonMark, after the `///` and one space are taken
+  off each line. The first paragraph is the summary, which a list or a
+  tooltip shows; the rest is the description. Three of JSDoc's tags are
+  read, because TypeScript's tools read them in the generated declarations:
+  `@param name text` for a signal's or a function's parameter,
+  `@deprecated text`, and `@example` followed by a code block. Another
+  tag is `doc-tag`, a warning.
+- **TypeScript modules** keep TypeScript's form: a `/** … */` JSDoc
+  comment, which `tsc` and every editor already read. `///` in a `.ts` or
+  `.lts` module is TypeScript's triple-slash directive, and stays that.
+  In a `.ljos` file a `/** … */` before a declaration is `doc-style`, a
+  warning whose fix rewrites it as `///` lines, and `/// <reference …>`
+  is `ts-forbidden`.
+- **Native types.** A native type's Rust doc comment (`///` on the type
+  and on each member its `#[qml]` attribute, `#[ljos]` after the rename,
+  declares) is its description, in the same CommonMark with the same
+  tags. The macro passes it to the type's description, so a native and a
+  `.ljos` component are described from source the same way.
+- **An alias** with no comment of its own has its target's; an
+  overriding property with none has the one it overrides.
+
+**Where it goes.**
+
+- **The type description.** `qt_types`' format gains `doc` lines under a
+  type and a member, so `ljos.txt` (the API ledger), `ljostypes.json` and
+  `ljos types` carry each description. `ljos.txt` therefore shows a
+  native's description changing in review.
+- **The IR.** `ljos_ir` keeps a file's descriptions in a section of their
+  own (`CompiledFile::docs`), keyed by the component and the member, which
+  the engine never reads: nothing is loaded or kept for it at run time.
+  `ljos bundle` keeps the section unless `--strip-docs`, so an Observer on
+  a shipped app can still describe it.
+- **`ljos lsp`** answers `textDocument/hover` on a property, signal,
+  function, enum or type with its type and its description, for a name of
+  the file, of a file or module it imports, and of a native type.
+- **The MCP tools.** `app_objects`' members, `type_describe` and the
+  authoring tools' type lists carry `summary` and `description`, so an
+  agent reads what a property is for where it reads its type.
+- **The Observer** shows a member's summary beside its value, and the
+  description on hover.
+- **Generated `.d.ts`** (`ljos types --dts`, the `.ljos/types/`
+  declarations, `--tsc`) writes each description as a JSDoc comment above
+  the declaration, with its tags, so `tsc` and editors show it and strike
+  out what is `@deprecated`.
+- **The ljos.dev Components playground** reads each property's
+  description from the same `ljos types` output the site builds with,
+  instead of a table of its own, which it drops.
+
+**The checker.** `doc-missing` is a warning, off unless `ljos check
+--require-docs`, for an exported component, a property, signal or
+function of one, and a module's type, with no description: a library sets
+it in CI, an application need not.
+
+**Lowering, `ljos migrate`.** Qt's QML has no doc comments of its own;
+its documentation is QDoc's `/*! … */` blocks, mostly in other files. To
+`.ljos`: a `/** … */` or `/*! … */` comment directly before a
+declaration is written as `///` lines, its ` * ` gutter taken off and its
+text kept; a QDoc command it holds (`\qmlproperty`, `\a`, `\sa`) is kept
+as text, and migrate counts them (`Gauge.ljos: 2 doc comments kept QDoc
+commands`) for a person to rewrite. Any other comment is left as it is.
+
+DECISION: `///`, not `/** … */`, in a `.ljos` file. It is one line per
+line, reads as a comment in every QML tool, and is what a Rust author
+writes on a native type, so a native and a component are documented
+alike. TypeScript modules keep JSDoc, which their own tools read.
+
+DECISION: descriptions are in the type description and a section of the
+IR the engine does not read, never in the engine's objects. Docs cost no
+memory or time in a running app (§11); the tools that show them read them
+where they are.
+
+DECISION: only `@param`, `@deprecated` and `@example`. They are the tags
+TypeScript's tools act on, so the generated declarations keep their
+meaning; a richer tag set would be a documentation language of Ljós's own.
+
+### 4.27 Names a `.ljos` file still has from Qt
+
+Designed 2026-12-02 (M8). The Rust rename after §4.23 (`QmlObject` →
+`Object`, `#[qml]` → `#[ljos]`) renames Ljós's own code; this renames
+what a `.ljos` file says. Each name below was weighed by one rule: a name
+goes when it says Qt, when it says something the type is not, or when it
+is a widget's that no Ljós type takes. A known word that says what the
+type is (`Item`, `Rectangle`, `Loader`, `Repeater`) stays, since a
+rename there costs every reader and buys nothing.
+
+**`QtObject` is `Object`.** It is built (`Ljos.Core`'s `Object`,
+`features/language/ljos-core.feature`), and §15 records the decision;
+this settles the clash §4.1 left open:
+
+- `Object` is Ljós's type only where a type goes: an object declaration
+  (`Object { id: state }`), a property's type (`property Object o`,
+  `list<Object>`), a parameter's type, `Component<Object>`. Ljós's
+  `Object` has no enums, attached properties or static members, so a
+  script never needs it as a value.
+- In a script, `Object` is ECMAScript's: `Object.keys(row)`,
+  `Object.entries(row)`, `Object.freeze(x)`. The checker types them as
+  TypeScript's lib does, holding them to §5.1 (`Object.assign` is
+  `ts-readonly` on a readonly target).
+- `globalThis.Object` is not needed, and stays `ts-forbidden` with every
+  other `globalThis` read.
+- The generated declarations name Ljós's type `LjosObject`, so lib's
+  `Object` keeps its name in TypeScript; a `.ljos` file's `property Object
+  o` is written `LjosObject` in what `--tsc` reads, and a module names it
+  with `import type { LjosObject } from …` of the declarations, as it
+  names any other.
+- A `.qml` file keeps `QtObject`. `QtQml_QtObject`, the class the
+  declarations used where two modules exported the name, becomes
+  `LjosObject`.
+
+**The rest.**
+
+| Qt's name in `.ljos` today | In a `.ljos` file | Why | `ljos migrate` writes |
+|---|---|---|---|
+| `QtObject` | `Object` | says Qt | the type name, where a type goes (built) |
+| `pragma ComponentBehavior: Bound` | nothing (the default, §4.24) | says what is now always so | deletes it; writes `Unbound` where §4.24 says |
+| `KeyModifier` | `Modifier` | two enums for one thing; `Modifier` is §4.3.1's | `KeyModifier.X` → `Modifier.X` |
+| `ApplicationState`, `Application` | `App.State`, `App` | `App` is Ljós's application (§4.3) | `Application.state` → `App.state`, `ApplicationState.Active` → `App.State.Active` |
+| `DateFormat`, `DayOfWeek` | `Locale.Format`, `Locale.Day` | a calendar is `Locale`'s (§4.3) | the enum's name |
+| `TimeSpec` | none | an `Instant` is UTC (§4.3); there is nothing to choose | keeps the file |
+| `ItemDataRole` (`Qt.DisplayRole`) | `Role` (`Role.Display`) | a model's role, said once | the enum and its keys, by the rule of §4.3.1 |
+| `TimerId` | none | an id of Qt's C++ timers, which no QML type takes | keeps the file |
+| Widgets' enums: `DockWidgetArea`, `ToolBarArea`, `ToolButtonStyle`, `ArrowType`, `Corner`, `BGMode`, `ContextMenuPolicy`, `HighDpiScaleFactorRoundingPolicy`, `ImageConversionFlag`, `ChecksumType` | not in `Ljos.Ui` | §4.3.1's generator took every enum of `Qt`; these belong to widgets, and no type of Ljós's API takes one | keeps the file, naming the enum |
+| `Flickable` | kept (§18) | a known word, and what it does | — |
+| `objectName` | kept | the name tests, the Observer and `app_objects` find an object by; `name` would clash with the most common property there is | — |
+| `Component.onCompleted` | kept (§4.11) | ordering is real | — |
+
+A name in the table is renamed in `Ljos.Ui`'s or `Ljos.Core`'s face (§4.2)
+and carried to the pass as `was=` in `ljos.txt`, by one area's rule
+(§10.1), as every rename is; one that goes is left out of the face and
+stays in Qt's table, so a `.qml` file keeps it.
+
+DECISION: `Object` is Ljós's where a type goes and ECMAScript's in a
+script. The two never meet: a type position and an expression are told
+apart by the parser, and Ljós's `Object` has nothing a script could read.
+
+DECISION: the generated declarations call Ljós's type `LjosObject`, so
+TypeScript's own `Object` is never hidden in a module or in `--tsc`.
+
+DECISION: the enums of widgets go from `Ljos.Ui`. They were taken whole
+by the generator; keeping them would put names in the prelude (§4.24)
+that no `.ljos` file can use.
+
+DECISION: `Item`, `Rectangle`, `Flickable`, `objectName`, `Loader`,
+`Repeater` and `Component.onCompleted` stay. None says Qt or misleads,
+and every QML reader knows them; renaming them is cost with no gain.
+
 ## 5. The checker
 
 ### 5.1 Rules
@@ -3644,6 +4165,18 @@ print. Those the checker builds are marked ✓.
 | ✓ `ts-forbidden` | No `class`, `this` outside QML's scope object, prototypes, `delete`, `for…in`, `with`, `eval`, or `arguments`. |
 | ✓ `ts-boundary` | A compat `.js` module is called only through a `.d.ts` declaration (Q7, §14). |
 | ✓ `js-script` | A warning where a file imports a classic `.js` or `.mjs` script, which the checker does not hold to the subset; the fix is to write it as `.ts`. Each script the file reaches, directly or through another's `.import` or ECMAScript `import`, is still looked at for `XMLHttpRequest`, an error (`ts-forbidden`) at its own line, as in the file (§4.19). |
+| `ljos-untyped-property` | In a `.ljos` file, every property has a type: no `var`, `variant` or bare `list`; `unknown` says on purpose that a decoder narrows it (§4.24). |
+| `ljos-redundant-pragma` | A warning for `pragma ComponentBehavior: Bound` in a `.ljos` file, where it is the default (§4.24). |
+| `prelude-import` | A warning for an unqualified import of `Ljos.Ui`, `Ljos.Core` or `Ljos.Layout` in a `.ljos` file, which the prelude already gives (§4.24). |
+| `prelude-shadow` | A warning where a file of the directory has a prelude type's name and a `.ljos` file beside it names it without importing it by name (§4.24). |
+| `import-clash` | In a `.ljos` file, two explicit imports give one name; Qt would take the last (§4.24). |
+| `import-shadow` | In a `.ljos` file, a name imported by name is also an id, a property or a component of the file (§4.25). |
+| `ljos-qml-import` | In a `.ljos` file, a script or path import is QML's form (`import "x.ts" as X`, `import "parts"`); the fix writes TC39's (§4.25). |
+| `ljos-import-names` | In a `.ljos` file, an import brings names: no side-effect `import "./m.lts"` (§4.25). |
+| `doc-detached` | A warning for a `///` comment a blank line keeps from the declaration after it (§4.26). |
+| `doc-tag` | A warning for a JSDoc tag in a doc comment other than `@param`, `@deprecated` and `@example` (§4.26). |
+| `doc-style` | A warning for a `/** … */` comment before a declaration in a `.ljos` file; the fix writes `///` lines (§4.26). |
+| `doc-missing` | Under `ljos check --require-docs` only, a warning for an exported component, a member of one, or a module's type with no description (§4.26). |
 
 The names a TypeScript module exports are held to two more: `unknown-member`
 for a value it does not export (`Logic.total`), and `unknown-type` for a
@@ -4166,6 +4699,13 @@ kept qml/Main.qml:12:5: `Column` is not in Ljos.Ui yet
   and comment. M3 moves them onto `qml_edit`'s lossless CST edits (ADR
   0003 part 4), so Studio and migrate share one edit engine, and an edit
   that adds a line (a new import) is possible.
+- **To `.ljos`** (M8, §4.24 to §4.27): the prelude's imports go, each
+  `property var` is typed, `ComponentBehavior` is made the file's
+  default or written `Unbound`, QML's script and path imports become
+  TC39's, an inline component another file names is exported, a
+  `/** … */` or `/*! … */` before a declaration becomes `///` lines, and
+  §4.27's names are renamed. What cannot be lowered keeps the file
+  `.qml`, with the reason, as every lowering does.
 
 ## 9. How Studio, MCP and ljos-web consume it
 
@@ -4177,7 +4717,13 @@ kept qml/Main.qml:12:5: `Column` is not in Ljos.Ui yet
   - `check` already returns the checker's codes;
   - M3 adds `migrate` (lower, list kept, write) and `explain` (a code's
     rule, with the fix);
-  - M4 adds `types` (the shared namespace, as `.d.ts`).
+  - M4 adds `types` (the shared namespace, as `.d.ts`);
+  - M8 gives each member a `summary` and a `description` (§4.26), and the
+    authoring tools write a `.ljos` file without the prelude's imports,
+    with TC39 imports merged by module (§4.24, §4.25).
+- **`ljos lsp`** (M8) shows a member's description on hover, offers
+  "Import the names used" for an `import * as` line, and fixes each new
+  rule of §5.1.
 - **ljos-web** links `qml_compat` and the checker (§7). The same feature
   files run on its backend, so compat and the API have one meaning on every
   target.
@@ -4398,6 +4944,7 @@ PR: a lane puts its corpus counts in its PR body.
 | **M5** Natives renamed | natives take the API's names; faces removed; `QtQuick` becomes a table only the pass reads; `createQmlObject` text lowered at the call | no Qt name in `ljos_engine`/`ljos_quick` outside the table; budget test equal or better |
 | **M6** Controls | `Ljos.Controls` and styles | Controls corpus lowered; qml6 parity on its features |
 | **M7** Ergonomics | S1 no `Qt` (§4.3.1); S2 `fetch` (§4.19); S3 `Controller` (§4.20); S4 `Task` (§4.19); S5 `match`, `is` (§4.18) and `.lts` modules (§4.21); S6 `\|>` (§4.17.1); S7 the desugar in `ljos check --tsc`, MCP and `ljos lsp` (§4.21). One PR each, merged in that order | no lowered or Ljós file reaches `Qt`; a pending `fetch` leaves the engine idle; the gestures and `Task` are Controllers; `tsc` accepts every desugared Ljós file the checker accepts; the desugar builds to wasm; every new API has a site page that passes `ljos check` |
+| **M8** Dialect 2 | After LJOS-EXT (§4.23) merges, one PR each, in this order: D2-1 `///` doc comments read by `qml_syntax`, kept in `qt_types`' format, `ljos.txt` and the IR's docs section, shown by `ljos lsp` hover, the MCP tools and the `.d.ts` (§4.26); D2-2 the names of §4.27 (`Ljos.Ui`'s and `Ljos.Core`'s faces, `LjosObject` in the `.d.ts`, migrate); D2-3 strict `.ljos` (typed properties, Bound by default) with migrate's typing (§4.24); D2-4 the prelude, its order and its rules (§4.24); D2-5 TC39 imports in `qml_syntax` and `qml_front`'s resolution, `--tsc` and ljos-web (§4.25); D2-6 `export component` and files of components, `qmldir`, and reload's import edges (§4.25); D2-7 migrate's imports and exports, and Studio's writer (§4.24, §4.25) | each step's `@backlog` scenarios (`features/language/ljos-*.feature`, `features/tooling/doc-comments.feature`) pass and lose the tag; `migrate --write` of the corpus's lowered files to `.ljos` re-checks clean; a `.ljos` file with the prelude compiles to the IR its `.qml` twin did |
 
 ## 14. Answers to note 11's open questions
 
@@ -4557,6 +5104,38 @@ bindings and states without a rule.
 - DECISION (§4.19): a Task's function is `run:` and the call that runs it
   is `start()`; lit's `task:` and `run()` are not taken. `run` reads as
   what the Task does, and `start` cannot be mistaken for it.
+- DECISION (§4.24, dialect 2, 2026-12-02): a `.ljos` file is strict
+  (typed properties, `ComponentBehavior: Bound` by default, no `Qt`) and
+  sees `Ljos.Ui`, `Ljos.Core` and `Ljos.Layout` without importing them;
+  a name is looked for in the file, then its named imports and imported
+  modules, then its directory, then the prelude; `pragma Prelude: none`
+  opts out of all three.
+- DECISION (§4.25): scripts, types and other files' components come in
+  with TC39's `import … from`, and a file exports components with
+  `export component`; a file's root is a named export under its file's
+  name, and there is no default export or re-export. QML's module
+  imports keep their form. Q5's "TS types are qualified" holds for a
+  `.qml` file; a `.ljos` file may name a type it imports by name.
+- DECISION (§4.25): resolving a specifier is `qml_front`'s, so every
+  tool and ljos-web share it; the import declaration is parsed, not
+  desugared, and lowers to what QML's script and type imports compile
+  to, so the IR and the engine gain nothing.
+- DECISION (§4.26): a `///` comment is a declaration's description in a
+  `.ljos` file and on a native type's Rust member; a TypeScript module
+  keeps JSDoc. Descriptions live in the type description and an IR
+  section the engine never reads.
+- DECISION (§4.27): `Object` is Ljós's in a type position and
+  ECMAScript's in a script; the generated declarations call Ljós's
+  `LjosObject`. Widgets' enums leave `Ljos.Ui`; `KeyModifier`,
+  `ApplicationState`, `DateFormat`, `DayOfWeek` and `ItemDataRole` take
+  §4.27's names; `Item`, `Rectangle`, `Flickable`, `objectName`,
+  `Loader`, `Repeater` and `Component.onCompleted` stay.
+- DECISION (M8): dialect 2 is built after LJOS-EXT and before the Rust
+  rename, except its native half: D2-1's Rust doc comments are read by
+  the `#[qml]` macro, which the rename renames to `#[ljos]` with no
+  change to what it reads. A step that touches a native's name (D2-2)
+  waits for the rename if the rename is in flight, so a face is renamed
+  once.
 
 ## 16. Risks
 
@@ -4622,6 +5201,30 @@ bindings and states without a rule.
   which `ljos migrate` fixes. Between a save and the next check (or
   `ljos lsp`'s rewrite on save), an editor sees the module's types as
   they were.
+- **R18: the prelude hides a name.** A type added to `Ljos.Ui`,
+  `Ljos.Core` or `Ljos.Layout` reaches every `.ljos` file at once. A
+  project file of that name still wins (§4.24's order), with
+  `prelude-shadow`; a name a file used from a non-prelude module it
+  imports also still wins. What can break is a script's free name that
+  meets a new prelude function: the order puts `Ljos.Core`'s functions
+  last, and `own_types` lists each name the prelude gains in `ljos.txt`
+  for review.
+- **R19: `tsc` and a `.ljos` import.** `tsc` cannot resolve
+  `"./Card.ljos"` on its own. `--tsc` and the `.ljos/types/`
+  declarations write one for each `.ljos` file, and the base tsconfig
+  maps the extension; without the first `ljos check` an editor shows the
+  import unresolved, as R17 says of `.lts`.
+- **R20: a classic script that keeps state.** A `.js` script imported
+  without `.pragma library` is one instance per importing object, a
+  module one per program. Migrate converts only a library or a script
+  with no top-level state it writes, and keeps the rest `.qml`; a script
+  whose state is hidden in a closure it hands out is not seen, and would
+  then be shared. The checker's tier-2 run of the corpus, before and
+  after, is the check.
+- **R21: docs in the bundle.** The IR's docs section grows a shipped app
+  by its comments' size. It is read lazily and never by the engine, and
+  `ljos bundle --strip-docs` drops it; a size budget in `bench` holds a
+  docs-heavy library to it.
 - **R11: a Ljós file using a kept Qt sibling.** It sees Qt's names on it.
   The checker types it by Qt's table. That works, but the file mixes two
   APIs until the sibling migrates.
@@ -4656,3 +5259,6 @@ choice is the project lead's.
 | Static rows (§4.8) | (a) typed lists with `key`, ListModel for edits; (b) a typed ListModel for everything | (a): constant tables cost nothing at start, and reducers return lists |
 | States (§4.9) | (a) typed unions plus `when:`; (b) a state-machine type | (a): 37 imperative assignments in 8 files do not pay for (b) |
 | Lists as persistent vectors (§4.8) | (a) plain arrays, diffed in O(n); (b) persistent vectors, O(changes) | (a) now, measure, then (b) if a view of thousands of rows shows it |
+| Renaming `Flickable` (§4.27) | (a) keep it; (b) `Scroll`, as the content it moves | (a): it says what it does, and `ScrollView` is `Ljos.Controls`' scrolling with bars |
+| A prelude per project (§4.24) | (a) the three modules only; (b) a project names more in its `ljostypes.json` | (a) now: a prelude a reader cannot see from the file costs more than an import line saves |
+| A namespace re-export (§4.25) | (a) none; (b) `export * from "./parts/"` in a file of components | (a) until a library asks: a directory import already gathers a directory |

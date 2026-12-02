@@ -318,6 +318,7 @@ An owned, arena-free, serialisable IR. The oxc arena is dropped after lowering.
 - **`ComponentDef`.** One per file and one per inline component. It holds an object tree of `ObjectDef`s, where each `ObjectDef` carries its type, `ObjectKey` segment, property declarations, assignments, bindings, handlers, attached and grouped blocks, and children. The `ComponentDef` also records its `ComponentSignature`, a hash of property names and types, signals and inline components.
 - **Bindings** are `ExprId`s that point either to tier-1 bytecode (`Arc<[Op]>` plus a constant pool) or to a JS function in the file's JS module. They are shared by every instance of the component.
 - **Serialisation** uses `postcard`. The IR is what production bundles contain, alongside JS source and optional bytecode.
+- **Descriptions (designed 2026-12-02, [DIALECT.md §4.26](DIALECT.md)).** A file's doc comments go in a section of their own, keyed by component and member, which the engine never reads. The tools that describe a type (`ljos lsp`, the MCP tools, the Observer) read it lazily, and `ljos bundle --strip-docs` drops it, so descriptions cost a running app nothing.
 
 ### 5.4 Binding tiers
 
@@ -1146,6 +1147,7 @@ notify watcher (120 ms debounce, 15 ms once every file written is closed; BLAKE3
 
 - A different type at the same key causes a remount.
 - A changed `ComponentSignature` keeps each property by name only if its type is unchanged.
+- A `.ljos` file's TC39 imports are edges of the reload graph, beside the names resolved by directory (designed 2026-12-02, [DIALECT.md §4.25](DIALECT.md)). Saving a file recompiles its importers in the same patch, and an importer that names an export the file no longer has is a reload error that keeps the old generation live.
 - Renaming an `id` creates a new object.
 - A lint asks for `id`s on stateful siblings of the same type, so that `Typed{nth}` matching is not confused when they are reordered.
 

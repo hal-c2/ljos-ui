@@ -1,0 +1,228 @@
+# Sources:
+#   docs/DIALECT.md (§4.23: `.ljos` and `.qml`; §4.24: a `.ljos` file is strict, and starts from a prelude; §5.1)
+#   https://doc.qt.io/qt-6/qtqml-documents-structure.html (pragma ComponentBehavior)
+# Qt has no `.ljos` file, no prelude and no strict mode: there is nothing to compare with.
+
+@ljos-only @headless @backlog
+Feature: A `.ljos` file is strict, and starts from a prelude
+  A `.ljos` file sees `Ljos.Ui`, `Ljos.Core` and `Ljos.Layout` without
+  importing them. It types every property, and the components it
+  declares are bound to where they are declared unless it says
+  otherwise. A `.qml` file is untouched by all of it.
+
+  Rule: The prelude gives Ljos.Ui, Ljos.Core and Ljos.Layout
+
+    Scenario: A `.ljos` file names a text, a timer and a column without importing them
+      Given the file "Main.ljos":
+        """qml
+        Column {
+          objectName: "root"
+          property int ticks: 0
+          Text { text: t`Hello` }
+          Timer { interval: 50; running: true; onTriggered: parent.ticks += 1 }
+        }
+        """
+      When 80 milliseconds pass
+      Then the property "ticks" of "root" is 1
+
+    Scenario: An unqualified import of a prelude module is a warning, and a qualified one is not
+      Given the file "Pad.ljos":
+        """qml
+        import Ljos.Ui
+        import Ljos.Core as Core
+        Item {
+          property Core.Timer clock
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Pad.ljos:1:1: warning: `Ljos.Ui` is in every `.ljos` file's prelude; this import changes nothing [prelude-import]
+        1 files, 0 errors, 1 warnings
+        """
+
+    Scenario: A file beside it that has a prelude type's name wins, with a warning
+      Given the file "Text.ljos":
+        """qml
+        Item { property string text }
+        """
+      And the file "Card.ljos":
+        """qml
+        Item {
+          Text { text: t`Hello` }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Card.ljos:2:3: warning: `Text` is `Text.ljos` beside this file, which hides the prelude's `Text`; import it by name to say so [prelude-shadow]
+        2 files, 0 errors, 1 warnings
+        """
+
+    Scenario: Importing the shadowing file by name says it is meant
+      Given the file "Text.ljos":
+        """qml
+        Item { property string text }
+        """
+      And the file "Card.ljos":
+        """qml
+        import { Text } from "./Text.ljos"
+        Item {
+          Text { text: t`Hello` }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        2 files, 0 errors, 0 warnings
+        """
+
+    Scenario: `pragma Prelude: none` leaves the file only what it imports
+      Given the file "Bare.ljos":
+        """qml
+        pragma Prelude: none
+        import Ljos.Ui
+        Item {
+          Timer { interval: 100 }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Bare.ljos:4:3: error: `Timer` is not a type of anything the file imports [unknown-type]
+        1 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
+    Scenario: Two imports that give one name are an error
+      Given the file "Pick.ljos":
+        """qml
+        import Ljos.Controls
+        import Ljos.Blocks
+        Item {
+          Button { }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Pick.ljos:2:1: error: `Ljos.Blocks` and `Ljos.Controls` both give `Button`; import one of them under a name [import-clash]
+        1 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
+  Rule: A `.ljos` file types every property
+
+    Scenario: A `var` property is an error whose fix names the type
+      Given the file "Count.ljos":
+        """qml
+        Item {
+          property var n: 3
+          property unknown row
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Count.ljos:2:12: error: a property of a `.ljos` file has a type; this one holds an `int` [ljos-untyped-property]
+        1 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
+    Scenario: The same property in a `.qml` file is allowed, as Qt has it
+      Given the file "Count.qml":
+        """qml
+        import Ljos.Ui
+        Item {
+          property var n: 3
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        1 files, 0 errors, 0 warnings
+        """
+
+  Rule: Components are bound unless the file says Unbound
+
+    Scenario: A delegate reads an id around it with no pragma
+      Given the file "Main.ljos":
+        """qml
+        Item {
+          id: root
+          objectName: "root"
+          property int gap: 6
+          property int seen: 0
+          Repeater {
+            model: 2
+            delegate: Item { Component.onCompleted: root.seen += root.gap }
+          }
+        }
+        """
+      Then the property "seen" of "root" is 12
+
+    Scenario: Writing the default is a warning
+      Given the file "Main.ljos":
+        """qml
+        pragma ComponentBehavior: Bound
+        Item { }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Main.ljos:1:1: warning: components are bound in every `.ljos` file; this pragma changes nothing [ljos-redundant-pragma]
+        1 files, 0 errors, 1 warnings
+        """
+
+  Rule: Migrating to `.ljos` writes what strict asks for
+
+    Scenario: Migrate drops the prelude's imports, types each var, and drops Bound
+      Given the file "Pad.qml":
+        """qml
+        pragma ComponentBehavior: Bound
+        import Ljos.Ui
+        import Ljos.Core
+        import Ljos.Controls
+        Item {
+          property var n: 3
+          property var label: "a"
+          property var row
+          Button { text: label }
+        }
+        """
+      When the author runs "ljos migrate --write ."
+      Then the command prints:
+        """
+        lowered ./Pad.qml to ./Pad.ljos (5 edits; 1 property typed `unknown`)
+        1 files, 1 lowered, 0 kept
+        """
+      And the file "Pad.ljos" is:
+        """qml
+        import Ljos.Controls
+        Item {
+          property int n: 3
+          property string label: "a"
+          property unknown row
+          Button { text: label }
+        }
+        """
+
+    Scenario: A component the file hands elsewhere is written Unbound
+      Given the file "Shelf.qml":
+        """qml
+        import Ljos.Ui
+        import Ljos.Core
+        Item {
+          property Component made: card
+          Component { id: card; Item { } }
+        }
+        """
+      When the author runs "ljos migrate --write ."
+      Then the file "Shelf.ljos" is:
+        """qml
+        pragma ComponentBehavior: Unbound
+        Item {
+          property Component made: card
+          Component { id: card; Item { } }
+        }
+        """
