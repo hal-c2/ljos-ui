@@ -7,19 +7,23 @@
 //! location a route computed while the application runs might match is
 //! not wrong. Only what is written out is checked: a `Link`'s `to`, and
 //! the first argument of `navigate` on a receiver known to be a `Router`
-//! (the `id` of one in the same file, or a parameter typed `Router`).
+//! where the call is: a parameter typed `Router`, or the `id` of one in the
+//! same file that no script around the call declares again. Parameters
+//! are checked when they are written out with the location; options held
+//! in a variable are the router's to check when it runs.
 //!
 //! This runs for every file that imports `Ljos`, in Qt's dialect too:
 //! where a route is is the application's, whichever scripts it writes.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use ljos_route::{Location, Pattern, Table};
 use oxc_ast::ast::{
-    Argument, CallExpression, Expression, FormalParameter, ObjectPropertyKind, PropertyKey,
+    Argument, BindingIdentifier, CallExpression, Expression, FormalParameter, Function,
+    ObjectPropertyKind, PropertyKey, TSType, TSTypeName, VariableDeclaration,
 };
 use oxc_ast_visit::{Visit, walk};
-use oxc_syntax::scope::ScopeFlags;
+use oxc_syntax::scope::{ScopeFlags, ScopeId};
 use qml_front::TypeOracle;
 use qml_syntax::{
     GetSpan, Span,
@@ -141,14 +145,15 @@ pub(super) fn check<'a, O: TypeOracle>(
     }
     let mut routers = HashSet::new();
     router_ids(&document.root, &mut routers);
-    let mut typed = Typed {
-        names: &mut routers,
-    };
-    scripts(&document.root, &mut typed);
+    let mut scopes = Scopes::default();
+    scripts(&document.root, &mut scopes);
     let mut found = Vec::new();
     links(&document.root, &known.table, &mut found);
     let mut calls = Calls {
         routers: &routers,
+        scopes: &scopes.declared,
+        open: Vec::new(),
+        entered: 0,
         table: &known.table,
         found: &mut found,
     };
@@ -212,20 +217,26 @@ fn links(object: &QmlObject<'_>, table: &Table, found: &mut Found) {
             })
         };
         if let Some(Expression::StringLiteral(to)) = binding("to") {
-            location(to.value.as_str(), to.span, binding("params"), table, found);
+            let params = binding("params").map_or(Params::None, Params::Written);
+            location(to.value.as_str(), to.span, params, table, found);
         }
     }
     each_object(object, &mut |child| links(child, table, found));
 }
 
+/// The parameters given with a location.
+#[derive(Clone, Copy)]
+enum Params<'e, 'a> {
+    /// None are given.
+    None,
+    /// What is written here.
+    Written(&'e Expression<'a>),
+    /// What is given is not written out where the location is.
+    Unknown,
+}
+
 /// Checks one location written out, at `span`, given `params`.
-fn location(
-    text: &str,
-    span: Span,
-    params: Option<&Expression<'_>>,
-    table: &Table,
-    found: &mut Found,
-) {
+fn location(text: &str, span: Span, params: Params<'_, '_>, table: &Table, found: &mut Found) {
     let path = text.split(['?', '#']).next().unwrap_or_default();
     if path.split('/').any(|s| s.starts_with(':')) {
         let pattern = Pattern::parse(path).ok();
@@ -233,7 +244,12 @@ fn location(
             found.push((Code::UnknownRoute, unknown(text, table), span));
             return;
         };
-        let given: Vec<String> = match params.map(Expression::without_parentheses) {
+        let written = match params {
+            Params::None => None,
+            Params::Written(e) => Some(e),
+            Params::Unknown => return,
+        };
+        let given: Vec<String> = match written.map(Expression::without_parentheses) {
             None => Vec::new(),
             Some(Expression::ObjectExpression(o)) => {
                 let mut keys = Vec::new();
@@ -283,7 +299,7 @@ fn location(
                 parameters(&extra).trim_start_matches("the ")
             ));
         }
-        let at = params.map_or(span, GetSpan::span);
+        let at = written.map_or(span, GetSpan::span);
         found.push((Code::RouteParams, message, at));
     } else if table.find(&Location::parse(path)).is_none() {
         found.push((Code::UnknownRoute, unknown(text, table), span));
@@ -313,73 +329,203 @@ fn unknown(text: &str, table: &Table) -> String {
     )
 }
 
-/// Visits every script of `object` and the objects in it.
+/// Visits every script of `object` and the objects in it. A binding's
+/// script is a function of its own, as a handler is: what it declares
+/// with `var` is its own.
 fn scripts<'a>(object: &QmlObject<'a>, v: &mut impl Visit<'a>) {
+    let none = std::cell::Cell::new(None);
     for member in &object.members {
-        match member {
-            QmlMember::Function(function) => v.visit_function(function, ScopeFlags::Function),
-            QmlMember::Binding(b) => match &b.value {
-                QmlBindingValue::Expression(e) => v.visit_expression(e),
-                QmlBindingValue::Statement(s) => v.visit_statement(s),
-                _ => {}
-            },
-            QmlMember::Property(p) => match &p.value {
-                Some(QmlBindingValue::Expression(e)) => v.visit_expression(e),
-                Some(QmlBindingValue::Statement(s)) => v.visit_statement(s),
-                _ => {}
-            },
+        let script = match member {
+            QmlMember::Function(function) => {
+                v.visit_function(function, ScopeFlags::Function);
+                continue;
+            }
+            QmlMember::Binding(b) => Some(&b.value),
+            QmlMember::Property(p) => p.value.as_ref(),
+            _ => None,
+        };
+        match script {
+            Some(QmlBindingValue::Expression(e)) => {
+                v.enter_scope(ScopeFlags::Function, &none);
+                v.visit_expression(e);
+                v.leave_scope();
+            }
+            Some(QmlBindingValue::Statement(s)) => {
+                v.enter_scope(ScopeFlags::Function, &none);
+                v.visit_statement(s);
+                v.leave_scope();
+            }
             _ => {}
         }
     }
     each_object(object, &mut |child| scripts(child, v));
 }
 
-/// The parameters typed `Router`.
-struct Typed<'s> {
-    names: &'s mut HashSet<String>,
+/// The names each scope of the scripts declares, in the order the scopes
+/// are entered, each with whether it is a parameter typed `Router`. A
+/// name is what the nearest scope declaring it says, wherever in the
+/// scope that is: `var` and a function are hoisted, and `let` and `const`
+/// are the scope's from its start.
+#[derive(Default)]
+struct Scopes {
+    declared: Vec<HashMap<String, bool>>,
+    /// The scopes entered, innermost last, each with whether it is a
+    /// function's and whether a `var` was being declared outside it.
+    open: Vec<(usize, bool, bool)>,
+    /// A `var`'s names are being visited: they are the function's.
+    var: bool,
 }
 
-impl<'a> Visit<'a> for Typed<'_> {
-    fn visit_formal_parameter(&mut self, it: &FormalParameter<'a>) {
-        if let Some(annotation) = &it.type_annotation
-            && let oxc_ast::ast::TSType::TSTypeReference(reference) = &annotation.type_annotation
-            && let oxc_ast::ast::TSTypeName::IdentifierReference(id) = &reference.type_name
-            && id.name == "Router"
-            && let Some(name) = it.pattern.get_identifier_name()
-        {
-            self.names.insert(name.to_string());
+impl Scopes {
+    fn declare(&mut self, name: &str, router: bool) {
+        let at = if self.var {
+            self.open.iter().rev().find(|(_, function, _)| *function)
+        } else {
+            self.open.last()
+        };
+        let Some(&(at, _, _)) = at else {
+            return;
+        };
+        let names = &mut self.declared[at];
+        if router {
+            names.insert(name.to_owned(), true);
+        } else {
+            names.entry(name.to_owned()).or_insert(false);
         }
-        walk::walk_formal_parameter(self, it);
     }
 }
 
-/// `router.navigate("<written out>", …)`.
+impl<'a> Visit<'a> for Scopes {
+    fn enter_scope(&mut self, flags: ScopeFlags, _: &std::cell::Cell<Option<ScopeId>>) {
+        self.open.push((
+            self.declared.len(),
+            flags.contains(ScopeFlags::Function),
+            self.var,
+        ));
+        self.declared.push(HashMap::new());
+        self.var = false;
+    }
+
+    fn leave_scope(&mut self) {
+        if let Some((_, _, var)) = self.open.pop() {
+            self.var = var;
+        }
+    }
+
+    fn visit_binding_identifier(&mut self, it: &BindingIdentifier<'a>) {
+        self.declare(it.name.as_str(), false);
+    }
+
+    fn visit_function(&mut self, it: &Function<'a>, flags: ScopeFlags) {
+        // A function declared is named in the scope around it.
+        if it.is_declaration()
+            && let Some(id) = &it.id
+        {
+            self.declare(id.name.as_str(), false);
+        }
+        walk::walk_function(self, it, flags);
+    }
+
+    fn visit_variable_declaration(&mut self, it: &VariableDeclaration<'a>) {
+        for d in &it.declarations {
+            let outside = std::mem::replace(&mut self.var, it.kind.is_var());
+            self.visit_binding_pattern(&d.id);
+            self.var = outside;
+            if let Some(annotation) = &d.type_annotation {
+                self.visit_ts_type_annotation(annotation);
+            }
+            if let Some(init) = &d.init {
+                self.visit_expression(init);
+            }
+        }
+    }
+
+    fn visit_formal_parameter(&mut self, it: &FormalParameter<'a>) {
+        walk::walk_formal_parameter(self, it);
+        if let Some(annotation) = &it.type_annotation
+            && let TSType::TSTypeReference(reference) = &annotation.type_annotation
+            && let TSTypeName::IdentifierReference(id) = &reference.type_name
+            && id.name == "Router"
+            && let Some(name) = it.pattern.get_identifier_name()
+        {
+            self.declare(name.as_str(), true);
+        }
+    }
+}
+
+/// `router.navigate("<written out>", …)`, where `router` is, in the scope
+/// of the call, a parameter typed `Router` or the `id` of one.
 struct Calls<'s> {
+    /// The ids of the file's `Router`s: what a name no script declares is.
     routers: &'s HashSet<String>,
+    scopes: &'s [HashMap<String, bool>],
+    /// The scopes the call is in, innermost last.
+    open: Vec<usize>,
+    entered: usize,
     table: &'s Table,
     found: &'s mut Found,
 }
 
+impl Calls<'_> {
+    fn is_router(&self, name: &str) -> bool {
+        self.open
+            .iter()
+            .rev()
+            .find_map(|at| self.scopes.get(*at)?.get(name).copied())
+            .unwrap_or_else(|| self.routers.contains(name))
+    }
+}
+
+/// What a `navigate` call gives as its parameters.
+fn call_params<'e, 'a>(options: Option<&'e Argument<'a>>) -> Params<'e, 'a> {
+    let Some(options) = options else {
+        return Params::None;
+    };
+    // Options held elsewhere (a variable, a call, a spread argument) are
+    // known when it runs, and the router checks them then.
+    let Some(Expression::ObjectExpression(o)) =
+        options.as_expression().map(Expression::without_parentheses)
+    else {
+        return Params::Unknown;
+    };
+    let mut open = false;
+    for p in &o.properties {
+        match p {
+            ObjectPropertyKind::ObjectProperty(p) => match &p.key {
+                PropertyKey::StaticIdentifier(k) if k.name == "params" => {
+                    return Params::Written(&p.value);
+                }
+                PropertyKey::StringLiteral(k) if k.value == "params" => {
+                    return Params::Written(&p.value);
+                }
+                PropertyKey::StaticIdentifier(_) | PropertyKey::StringLiteral(_) => {}
+                _ => open = true,
+            },
+            ObjectPropertyKind::SpreadProperty(_) => open = true,
+        }
+    }
+    // `{ replace: true }` gives none; `{ ...more }` may.
+    if open { Params::Unknown } else { Params::None }
+}
+
 impl<'a> Visit<'a> for Calls<'_> {
+    fn enter_scope(&mut self, _: ScopeFlags, _: &std::cell::Cell<Option<ScopeId>>) {
+        self.open.push(self.entered);
+        self.entered += 1;
+    }
+
+    fn leave_scope(&mut self) {
+        self.open.pop();
+    }
+
     fn visit_call_expression(&mut self, it: &CallExpression<'a>) {
         if let Expression::StaticMemberExpression(member) = it.callee.without_parentheses()
             && member.property.name == "navigate"
             && let Expression::Identifier(receiver) = member.object.without_parentheses()
-            && self.routers.contains(receiver.name.as_str())
+            && self.is_router(receiver.name.as_str())
             && let Some(Argument::StringLiteral(to)) = it.arguments.first()
         {
-            // `{ params: { … } }` written out is checked as a link's.
-            let params = match it.arguments.get(1).and_then(Argument::as_expression) {
-                Some(Expression::ObjectExpression(o)) => o.properties.iter().find_map(|p| match p {
-                    ObjectPropertyKind::ObjectProperty(p)
-                        if matches!(&p.key, PropertyKey::StaticIdentifier(k) if k.name == "params") =>
-                    {
-                        Some(&p.value)
-                    }
-                    _ => None,
-                }),
-                _ => None,
-            };
+            let params = call_params(it.arguments.get(1));
             location(to.value.as_str(), to.span, params, self.table, self.found);
         }
         walk::walk_call_expression(self, it);
