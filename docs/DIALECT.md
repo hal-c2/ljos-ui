@@ -3689,8 +3689,10 @@ Column {                                     }
   `import { Text } from "./Text.ljos"`. A name the file imports by name
   shadows the prelude without a word, since the import line says so.
 - **An explicit import of a prelude module** is allowed. Unqualified
-  (`import Ljos.Ui`) it changes nothing and is `prelude-import`, a warning
-  whose fix deletes the line. Qualified (`import Ljos.Ui as Ui`) it adds
+  (`import Ljos.Ui`) in a file the prelude is on, it changes nothing and
+  is `prelude-import`, a warning whose fix deletes the line. In a file
+  that says `pragma Prelude: none` the same line is how the file sees the
+  module, so it is not warned. Qualified (`import Ljos.Ui as Ui`) it adds
   `Ui.Text` beside the bare `Text`, and is not warned.
 - **Opting out.** `pragma Prelude: none` drops the prelude: the file sees
   only what it imports, as a `.qml` file does. It is for a file that
@@ -3727,10 +3729,20 @@ to `.ljos` (§4.23) also:
   gains one of each prelude module it names a type or function of and did
   not import (as a file of Qt's QML has them through `QtQuick`), since
   without the prelude nothing else brings them;
-- types each `property var`: from the literal it is given (`3` → `int`,
-  `1.5` → `real`, `"a"` → `string`, `true` → `bool`, `[1, 2]` →
-  `list<int>`), from the property it is bound to where that has a type,
-  and `unknown` otherwise; and says how many it typed `unknown`;
+- types each `property var` with the narrowest type that holds every
+  value the property is given: its initial value (`3` → `int`, `1.5` →
+  `real`, `"a"` → `string`, `true` → `bool`, `[1, 2]` → `list<int>`, a
+  binding to a typed property → that type) and every write the run sees,
+  in the file's handlers and functions and in the other files it is given
+  (`n = n / 2` makes `property var n: 0` a `real`). A literal alone never
+  narrows a property that is written again: an `int` and a write the
+  checker types `real`, or cannot show to be whole, give `real`; values
+  of two kinds, or a write the checker cannot type, give `unknown`. So a
+  migrated property holds what the `var` held, and nothing is truncated.
+  A file outside the paths given is not seen, so a project is migrated
+  whole; a write from such a file that no longer fits is that file's
+  type error when it is checked, not a silent change. Migrate says how
+  many it typed `unknown`;
 - deletes `pragma ComponentBehavior: Bound`, and writes `pragma
   ComponentBehavior: Unbound` where the Qt file did not say Bound and a
   component it declares leaves it: it is given to a property, passed to a
@@ -3743,7 +3755,10 @@ to `.ljos` (§4.23) also:
   modelData`, typed from the model where the checker can tell, `unknown`
   otherwise); where it cannot (a read through `model.` it cannot name, a
   delegate whose model is not seen), it writes `Unbound` and says which
-  delegate kept it.
+  delegate kept it. A component that reads a name which is both an id
+  around it and a property of its own object, where Bound and Unbound
+  would find different things, also keeps `Unbound`, and migrate names
+  the read, so no lookup changes.
 
 DECISION: the prelude is `Ljos.Ui`, `Ljos.Core` and `Ljos.Layout`, the
 three that hold what files name most, and no style: a file says which
@@ -4189,7 +4204,7 @@ print. Those the checker builds are marked ✓.
 | ✓ `js-script` | A warning where a file imports a classic `.js` or `.mjs` script, which the checker does not hold to the subset; the fix is to write it as `.ts`. Each script the file reaches, directly or through another's `.import` or ECMAScript `import`, is still looked at for `XMLHttpRequest`, an error (`ts-forbidden`) at its own line, as in the file (§4.19). |
 | `ljos-untyped-property` | In a `.ljos` file, every property has a type: no `var`, `variant` or bare `list`; `unknown` says on purpose that a decoder narrows it (§4.24). |
 | `ljos-redundant-pragma` | A warning for `pragma ComponentBehavior: Bound` in a `.ljos` file, where it is the default (§4.24). |
-| `prelude-import` | A warning for an unqualified import of `Ljos.Ui`, `Ljos.Core` or `Ljos.Layout` in a `.ljos` file, which the prelude already gives (§4.24). |
+| `prelude-import` | A warning for an unqualified import of `Ljos.Ui`, `Ljos.Core` or `Ljos.Layout` in a `.ljos` file whose prelude is on, which the prelude already gives; a file with `pragma Prelude: none` needs the import and is not warned (§4.24). |
 | `prelude-shadow` | A warning where a file of the directory has a prelude type's name and a `.ljos` file beside it names it without importing it by name (§4.24). |
 | `import-clash` | In a `.ljos` file, two explicit imports give one name; Qt would take the last (§4.24). |
 | `import-shadow` | In a `.ljos` file, a name imported by name is also an id, a property or a component of the file (§4.25). |
