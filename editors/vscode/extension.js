@@ -32,7 +32,8 @@ function serverPath() {
 }
 
 // How long a server has to answer `shutdown` before it is ended.
-const SHUTDOWN_MS = 2000;
+// An object so editors:check can shorten it.
+const timing = { shutdownMs: 2000 };
 
 /** @type {WeakMap<LanguageClient, { child?: import('child_process').ChildProcess }>} */
 const servers = new WeakMap();
@@ -59,35 +60,50 @@ function createClient() {
   return made;
 }
 
-/**
- * Ends the server process of `of`: true once it has exited.
- * @param {LanguageClient} of
- */
-function end(of) {
-  const child = servers.get(of)?.child;
-  if (!child || child.exitCode !== null || child.signalCode !== null) return Promise.resolve(true);
+/** True once `child` has exited, false if it is still running after `ms`. */
+function exitWithin(child, ms) {
+  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve(true);
   return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(false), SHUTDOWN_MS);
+    const timer = setTimeout(() => resolve(false), ms);
     child.once('exit', () => {
       clearTimeout(timer);
       resolve(true);
     });
-    child.kill('SIGKILL');
   });
 }
 
 /**
- * Resolves once `of` is not starting: the client restarts a crashed
- * server by itself, and a stop in that phase is refused.
+ * Ends the server process of `of`: true once it has exited. A server that
+ * was asked to shut down gets `graceMs` to exit by itself first.
+ * @param {LanguageClient} of
+ */
+async function end(of, graceMs = 0) {
+  const child = servers.get(of)?.child;
+  if (!child) return true;
+  if (graceMs > 0 && (await exitWithin(child, graceMs))) return true;
+  const exited = exitWithin(child, timing.shutdownMs);
+  child.kill('SIGKILL');
+  return exited;
+}
+
+/**
+ * Resolves once `of` is not starting, or after `timing.shutdownMs`: the client
+ * restarts a crashed server by itself, and a stop in that phase is refused.
+ * The wait is bounded so deactivation never hangs on a server that never
+ * comes up; the stop that follows then ends its process.
  * @param {LanguageClient} of
  */
 function settled(of) {
   if (of.state !== State.Starting) return Promise.resolve();
   return new Promise((resolve) => {
-    const listener = of.onDidChangeState(({ newState }) => {
-      if (newState === State.Starting) return;
+    const done = () => {
+      clearTimeout(timer);
       listener.dispose();
       resolve();
+    };
+    const timer = setTimeout(done, timing.shutdownMs);
+    const listener = of.onDidChangeState(({ newState }) => {
+      if (newState !== State.Starting) done();
     });
   });
 }
@@ -99,31 +115,42 @@ async function start() {
   try {
     await starting.start();
   } catch (error) {
-    if (client === starting) client = undefined;
     await starting.dispose().catch(() => {});
-    await end(starting);
+    // A process that cannot be ended stays owned, so the next stop tries
+    // again and no restart starts a second server beside it.
+    if (!(await end(starting))) {
+      vscode.window.showErrorMessage(
+        `Ljós: could not start \`${serverPath()} lsp\` (${error.message}), and its process did not stop.`,
+      );
+      return;
+    }
+    if (client === starting) client = undefined;
     vscode.window.showErrorMessage(
       `Ljós: could not start \`${serverPath()} lsp\` (${error.message}). Set "ljos.path" to the ljos executable.`,
     );
   }
 }
 
-// The client stays owned until its server has stopped: shut down when it
-// answers, ended when it does not. Only a server that outlives both stays
-// owned, and the error stops the restart, so no second one starts beside it.
+// The client stays owned until its process has exited, whatever the client
+// says: a stop that timed out leaves the client Stopped with its server
+// still running, so a later stop resolving proves nothing. The server gets
+// `timing.shutdownMs` to exit after `shutdown`, and is ended otherwise. Only a
+// process that outlives that stays owned, and the error stops the restart,
+// so no second server starts beside it.
 async function stop() {
   const running = client;
   if (!running) return;
   await settled(running);
+  let failure;
   try {
-    await running.stop(SHUTDOWN_MS);
+    await running.stop(timing.shutdownMs);
   } catch (error) {
-    if (!(await end(running))) {
-      vscode.window.showErrorMessage(
-        `Ljós: the language server did not stop (${error.message}); it was not restarted.`,
-      );
-      throw error;
-    }
+    failure = error;
+  }
+  if (!(await end(running, failure ? 0 : timing.shutdownMs))) {
+    const reason = failure ? failure.message : 'it did not exit';
+    vscode.window.showErrorMessage(`Ljós: the language server did not stop (${reason}); it was not restarted.`);
+    throw failure ?? new Error('the language server did not exit');
   }
   if (client === running) client = undefined;
 }
@@ -150,4 +177,4 @@ function deactivate() {
   return enqueue(stop);
 }
 
-module.exports = { activate, deactivate };
+module.exports = { activate, deactivate, timing };
