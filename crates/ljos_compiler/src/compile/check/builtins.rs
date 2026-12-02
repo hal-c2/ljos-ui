@@ -25,6 +25,10 @@ pub(super) fn global(name: &str) -> Option<Global> {
         "Map" => Global::Map,
         "Array" => Global::Array,
         "JSON" => Global::Json,
+        "encodeURIComponent" => Global::Uri("encodeURIComponent"),
+        "decodeURIComponent" => Global::Uri("decodeURIComponent"),
+        "encodeURI" => Global::Uri("encodeURI"),
+        "decodeURI" => Global::Uri("decodeURI"),
         _ => return None,
     })
 }
@@ -96,7 +100,12 @@ pub(super) fn global_member(arena: &mut Arena, global: Global, name: &str) -> Op
             Some(method(arena, found))
         }
         Global::Class(class) => super::web::static_member(arena, class, name),
-        Global::Qt | Global::QsTr | Global::QsTrId | Global::Map | Global::Fetch => None,
+        Global::Qt
+        | Global::QsTr
+        | Global::QsTrId
+        | Global::Map
+        | Global::Fetch
+        | Global::Uri(_) => None,
     }
 }
 
@@ -146,6 +155,7 @@ pub(super) fn global_call(arena: &mut Arena, global: Global) -> Option<Sig> {
             Ty::STRING,
         ),
         Global::Fetch => super::web::fetch(arena),
+        Global::Uri(_) => sig(vec![param("text", Ty::STRING)], None, Ty::STRING),
         Global::Math
         | Global::Console
         | Global::Qt

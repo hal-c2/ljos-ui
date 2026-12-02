@@ -121,6 +121,9 @@ pub struct Project<O> {
     /// Per file, the functions of its root object another file may call
     /// in place. Worked out when first asked for.
     callable: RefCell<HashMap<String, Arc<Vec<String>>>>,
+    /// The routes the files declare, read when a file is first checked
+    /// against them.
+    routes: OnceCell<crate::compile::routes::Known>,
     /// One of those is being worked out: it is not to ask for another.
     summarising: Cell<bool>,
     /// For a project [`open`](Self::open)ed: what is known of the tree
@@ -177,6 +180,7 @@ impl<O: TypeOracle> Project<O> {
             module_dirs: BTreeSet::new(),
             dynamic: OnceCell::new(),
             callable: RefCell::new(HashMap::new()),
+            routes: OnceCell::new(),
             summarising: Cell::new(false),
             tree: None,
             compat: None,
@@ -504,6 +508,7 @@ impl<O: TypeOracle> Project<O> {
         let _ = self.front.add(key, &source);
         self.sources.insert(key.to_string(), source);
         self.dynamic = OnceCell::new();
+        self.routes = OnceCell::new();
         self.callable.get_mut().clear();
     }
 
@@ -682,6 +687,7 @@ impl<O: TypeOracle> Project<O> {
             self.settle_compat();
         }
         self.dynamic = OnceCell::new();
+        self.routes = OnceCell::new();
         self.callable.get_mut().clear();
     }
 
@@ -1349,6 +1355,11 @@ impl<O: TypeOracle> Project<O> {
     /// What the front end makes of the files.
     pub fn front(&self) -> &project::Project {
         &self.front
+    }
+
+    pub(crate) fn routes(&self) -> &crate::compile::routes::Known {
+        self.routes
+            .get_or_init(|| crate::compile::routes::known(self))
     }
 
     pub(crate) fn dynamic_names(&self) -> &HashSet<String> {

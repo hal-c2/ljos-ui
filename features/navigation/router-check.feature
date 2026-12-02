@@ -62,7 +62,7 @@ Feature: The checker holds links to the routes there are
     Then the check reports:
       """
       Main.qml:4:20: error: No route matches "/user/7"; the routes are /, /users, /users/:id [unknown-route]
-      Main.qml:5:43: error: No route matches "/setings"; the routes are /, /users, /users/:id [unknown-route]
+      Main.qml:5:45: error: No route matches "/setings"; the routes are /, /users, /users/:id [unknown-route]
       2 files, 2 errors, 0 warnings
       ljos: 2 errors
       """
