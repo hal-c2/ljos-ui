@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+#MISE description="Check the editor support in editors/: tree-sitter-ljos's generated parser is current and its corpus passes, and the TextMate grammars are valid and match what they are written for"
+#MISE dir="{{config_root}}"
+set -euo pipefail
+# shellcheck source-path=SCRIPTDIR source=../_lib/env.sh
+. "$(dirname "$0")/../_lib/env.sh"
+cd "$ljos_root"
+need tree-sitter "install the tree-sitter CLI (Arch: pacman -S tree-sitter-cli; macOS: brew install tree-sitter-cli; or cargo install tree-sitter-cli)"
+need node "install Node.js (Arch: pacman -S nodejs; Debian, Ubuntu: apt install nodejs; macOS: brew install node)"
+
+grammar="$ljos_root/editors/tree-sitter-ljos"
+
+# src/ is committed, so it has to be what grammar.js generates: made in a
+# scratch copy, so a check never changes the checkout.
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cp -R "$grammar/." "$work/"
+(cd "$work" && tree-sitter generate >/dev/null 2>&1) ||
+  die "editors:check: tree-sitter generate fails on editors/tree-sitter-ljos/grammar.js"
+if ! diff -r "$grammar/src" "$work/src" >/dev/null; then
+  die "editors:check: editors/tree-sitter-ljos/src is not what grammar.js generates; run tree-sitter generate there and commit it"
+fi
+echo "editors:check: the generated parser is current"
+
+(cd "$grammar" && tree-sitter test)
+
+node "$ljos_root/editors/textmate/test.js"
+
+# The VS Code extension's manifest and its language configuration are JSON.
+for f in editors/vscode/package.json editors/vscode/language-configuration.json; do
+  node -e 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))' "$f" ||
+    die "editors:check: $f is not valid JSON"
+done
+node --check editors/vscode/extension.js
+echo "editors:check: ok"
