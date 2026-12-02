@@ -207,7 +207,7 @@ pub struct Run {
     /// Run as the one instance of the desktop entry ID
     /// (`org.example.Notes`): a later `ljos run` with the same ID hands its
     /// `--open` links to the first over the session bus and exits. Linux
-    /// and the BSDs only; elsewhere every process runs.
+    /// only; elsewhere, the BSDs included, every process runs.
     #[arg(long, value_name = "ID", value_parser = desktop_entry_id)]
     single_instance: Option<String>,
     /// What the application is given after `--`, in `Application.arguments`

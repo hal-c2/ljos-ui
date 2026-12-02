@@ -1,7 +1,7 @@
 //! One instance per application where the desktop expects it
 //! ([`crate::ShellConfig::single_instance`], ARCHITECTURE.md §10.4).
 //!
-//! - Linux and the BSDs: the first instance owns the session-bus name of
+//! - Linux: the first instance owns the session-bus name of
 //!   its desktop entry and serves `org.freedesktop.Application` there, as
 //!   the desktop-entry specification's D-Bus activation describes. A link
 //!   the desktop opens with it (the `.desktop` file's
@@ -10,7 +10,8 @@
 //!   The first hands each link into its loop, where the router that takes
 //!   it navigates.
 //! - Elsewhere the system already keeps one instance (macOS, Android,
-//!   iOS) or there is no hand-off yet (Windows): every process runs.
+//!   iOS) or there is no hand-off yet (Windows, the BSDs): every process
+//!   runs.
 
 /// What claiming the application's name came to.
 pub(crate) enum Claimed {
@@ -18,6 +19,8 @@ pub(crate) enum Claimed {
     /// served while it is kept.
     First(#[allow(dead_code)] Option<Served>),
     /// Another instance took the links; this one has nothing to do.
+    /// Only the session bus hands links over.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     HandedOver,
 }
 
