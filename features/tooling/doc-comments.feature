@@ -16,7 +16,7 @@ Feature: A `///` comment is its declaration's description
 
     Scenario: The generated declarations carry it as JSDoc
       Given the file "Dial.ljos":
-        """qml
+        """ljos
         /// A dial that shows a level between 0 and 1.
         Item {
           /// How full the dial is, from 0 to 1.
@@ -48,7 +48,7 @@ Feature: A `///` comment is its declaration's description
     Scenario: The MCP tools give a member's summary
       Given the authoring tools are connected
       And the file "Dial.ljos":
-        """qml
+        """ljos
         Item {
           /// How full the dial is, from 0 to 1.
           ///
@@ -74,7 +74,7 @@ Feature: A `///` comment is its declaration's description
 
     Scenario: A doc comment a blank line keeps from its declaration is a warning
       Given the file "Dial.ljos":
-        """qml
+        """ljos
         Item {
           /// How full the dial is.
 
@@ -90,7 +90,7 @@ Feature: A `///` comment is its declaration's description
 
     Scenario: A JSDoc block in a `.ljos` file is a warning whose fix writes `///`
       Given the file "Dial.ljos":
-        """qml
+        """ljos
         Item {
           /** How full the dial is. */
           property real level: 0
@@ -105,7 +105,7 @@ Feature: A `///` comment is its declaration's description
 
     Scenario: A tag other than param, deprecated and example is a warning
       Given the file "Dial.ljos":
-        """qml
+        """ljos
         Item {
           /// How full the dial is.
           /// @since 2.1
@@ -134,7 +134,7 @@ Feature: A `///` comment is its declaration's description
         """
       When the author runs "ljos migrate --write ."
       Then the file "Dial.ljos" is:
-        """qml
+        """ljos
         Item {
             /// How full the dial is, from 0 to 1.
             property real level: 0

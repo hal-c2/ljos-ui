@@ -579,10 +579,9 @@ What is built (`features/language/ts-modules.feature`):
   built: **a module's top level is not an effect a program may rely on.**
   A module none of whose exports any reached file reads may be left out
   of a build, and its top level not run. Reaching a module only to run it
-  will have no syntax: TC39 imports in `.ljos` files, planned in
-  DIALECT-2 (#916), refuse an import that names nothing
-  (`import "./m.lts"`). Work a module must do runs from a function that a
-  file calls. A shaken build can then drop unread modules and exports
+  will have no syntax: TC39 imports in `.ljos` files (§4.25) refuse an
+  import that names nothing (`import "./m.lts"` is `ljos-import-names`).
+  Work a module must do runs from a function that a file calls. A shaken build can then drop unread modules and exports
   with no annotation, which is the promise Rollup's `sideEffects: false`
   asks a package to make.
 - `Logic.x` is typed by what the module exports. A name it does not
@@ -3618,8 +3617,11 @@ again, and the rename rewrites the strings that name the file.
 Designed 2026-12-02 (dialect 2, §13's M8), not built. It builds on §4.23:
 once the extension says a file is Ljós's, nothing about the file has to be
 guessed from what it imports, so a `.ljos` file can say less and be held to
-more. A `.qml` file is untouched by everything in §4.24 to §4.27: compat
-stays as §6 describes it.
+more. A `.qml` file is untouched by everything in §4.24 to §4.27, a `.qml`
+file that §4.23 still reads in Ljós's API because it imports `Ljos.Ui`
+among them: it has no prelude and no TC39 imports, and only its scripts
+are held to §5.1, until `qml-ljos-syntax`'s rename makes it a `.ljos`
+file. Compat stays as §6 describes it.
 
 **What is strict.** In a `.ljos` file:
 
@@ -4963,7 +4965,7 @@ PR: a lane puts its corpus counts in its PR body.
 | **M5** Natives renamed | natives take the API's names; faces removed; `QtQuick` becomes a table only the pass reads; `createQmlObject` text lowered at the call | no Qt name in `ljos_engine`/`ljos_quick` outside the table; budget test equal or better |
 | **M6** Controls | `Ljos.Controls` and styles | Controls corpus lowered; qml6 parity on its features |
 | **M7** Ergonomics | S1 no `Qt` (§4.3.1); S2 `fetch` (§4.19); S3 `Controller` (§4.20); S4 `Task` (§4.19); S5 `match`, `is` (§4.18) and `.lts` modules (§4.21); S6 `\|>` (§4.17.1); S7 the desugar in `ljos check --tsc`, MCP and `ljos lsp` (§4.21). One PR each, merged in that order | no lowered or Ljós file reaches `Qt`; a pending `fetch` leaves the engine idle; the gestures and `Task` are Controllers; `tsc` accepts every desugared Ljós file the checker accepts; the desugar builds to wasm; every new API has a site page that passes `ljos check` |
-| **M8** Dialect 2 | After LJOS-EXT (§4.23) merges, one PR each, in this order: D2-1 `///` doc comments read by `qml_syntax`, kept in `qt_types`' format, `ljos.txt` and the IR's docs section, shown by `ljos lsp` hover, the MCP tools and the `.d.ts` (§4.26); D2-2 the names of §4.27 (`Ljos.Ui`'s and `Ljos.Core`'s faces, `LjosObject` in the `.d.ts`, migrate); D2-3 strict `.ljos` (typed properties, Bound by default) with migrate's typing (§4.24); D2-4 the prelude, its order and its rules (§4.24); D2-5 TC39 imports in `qml_syntax` and `qml_front`'s resolution, `--tsc` and ljos-web (§4.25); D2-6 `export component` and files of components, `qmldir`, and reload's import edges (§4.25); D2-7 migrate's imports and exports, and Studio's writer (§4.24, §4.25) | each step's `@backlog` scenarios (`features/language/ljos-*.feature`, `features/tooling/doc-comments.feature`) pass and lose the tag; `migrate --write` of the corpus's lowered files to `.ljos` re-checks clean; a `.ljos` file with the prelude compiles to the IR its `.qml` twin did |
+| **M8** Dialect 2 | On §4.23's `.ljos` files (LJOS-EXT, on main since 2026-12-02), one PR each, in this order: D2-1 `///` doc comments read by `qml_syntax`, kept in `qt_types`' format, `ljos.txt` and the IR's docs section, shown by `ljos lsp` hover, the MCP tools and the `.d.ts` (§4.26); D2-2 the names of §4.27 (`Ljos.Ui`'s and `Ljos.Core`'s faces, `LjosObject` in the `.d.ts`, migrate); D2-3 strict `.ljos` (typed properties, Bound by default) with migrate's typing (§4.24); D2-4 the prelude, its order and its rules (§4.24); D2-5 TC39 imports in `qml_syntax` and `qml_front`'s resolution, `--tsc` and ljos-web (§4.25); D2-6 `export component` and files of components, `qmldir`, and reload's import edges (§4.25); D2-7 migrate's imports and exports, and Studio's writer (§4.24, §4.25) | each step's `@backlog` scenarios (`features/language/ljos-*.feature`, `features/tooling/doc-comments.feature`) pass and lose the tag; `migrate --write` of the corpus's lowered files to `.ljos` re-checks clean; a `.ljos` file with the prelude compiles to the IR its `.qml` twin did |
 
 ## 14. Answers to note 11's open questions
 
@@ -5149,7 +5151,7 @@ bindings and states without a rule.
   `ApplicationState`, `DateFormat`, `DayOfWeek` and `ItemDataRole` take
   §4.27's names; `Item`, `Rectangle`, `Flickable`, `objectName`,
   `Loader`, `Repeater` and `Component.onCompleted` stay.
-- DECISION (M8): dialect 2 is built after LJOS-EXT and before the Rust
+- DECISION (M8): dialect 2 is built on LJOS-EXT (§4.23) and before the Rust
   rename, except its native half: D2-1's Rust doc comments are read by
   the `#[qml]` macro, which the rename renames to `#[ljos]` with no
   change to what it reads. A step that touches a native's name (D2-2)

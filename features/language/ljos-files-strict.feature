@@ -14,7 +14,7 @@ Feature: A `.ljos` file is strict, and starts from a prelude
 
     Scenario: A `.ljos` file names a text, a timer and a column without importing them
       Given the file "Main.ljos":
-        """qml
+        """ljos
         Column {
           objectName: "root"
           property int ticks: 0
@@ -28,7 +28,7 @@ Feature: A `.ljos` file is strict, and starts from a prelude
 
     Scenario: An unqualified import of a prelude module is a warning, and a qualified one is not
       Given the file "Pad.ljos":
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core as Core
         Item {
@@ -44,11 +44,11 @@ Feature: A `.ljos` file is strict, and starts from a prelude
 
     Scenario: A file beside it that has a prelude type's name wins, with a warning
       Given the file "Text.ljos":
-        """qml
+        """ljos
         Item { property string text }
         """
       And the file "Card.ljos":
-        """qml
+        """ljos
         Item {
           Text { text: t`Hello` }
         }
@@ -62,11 +62,11 @@ Feature: A `.ljos` file is strict, and starts from a prelude
 
     Scenario: Importing the shadowing file by name says it is meant
       Given the file "Text.ljos":
-        """qml
+        """ljos
         Item { property string text }
         """
       And the file "Card.ljos":
-        """qml
+        """ljos
         import { Text } from "./Text.ljos"
         Item {
           Text { text: t`Hello` }
@@ -80,7 +80,7 @@ Feature: A `.ljos` file is strict, and starts from a prelude
 
     Scenario: `pragma Prelude: none` leaves the file only what it imports
       Given the file "Bare.ljos":
-        """qml
+        """ljos
         pragma Prelude: none
         import Ljos.Ui
         Item {
@@ -97,15 +97,15 @@ Feature: A `.ljos` file is strict, and starts from a prelude
 
     Scenario: Two imports that give one name are an error
       Given the file "Kit.ljos":
-        """qml
+        """ljos
         export component Badge: Rectangle { }
         """
       And the file "Shop.ljos":
-        """qml
+        """ljos
         export component Badge: Rectangle { }
         """
       And the file "Pick.ljos":
-        """qml
+        """ljos
         import { Badge } from "./Kit.ljos"
         import { Badge } from "./Shop.ljos"
         Item {
@@ -124,7 +124,7 @@ Feature: A `.ljos` file is strict, and starts from a prelude
 
     Scenario: A `var` property is an error whose fix names the type
       Given the file "Count.ljos":
-        """qml
+        """ljos
         Item {
           property var n: 3
           property unknown row
@@ -156,7 +156,7 @@ Feature: A `.ljos` file is strict, and starts from a prelude
 
     Scenario: A delegate reads an id around it with no pragma
       Given the file "Main.ljos":
-        """qml
+        """ljos
         Item {
           id: root
           objectName: "root"
@@ -173,7 +173,7 @@ Feature: A `.ljos` file is strict, and starts from a prelude
 
     Scenario: Writing the default is a warning
       Given the file "Main.ljos":
-        """qml
+        """ljos
         pragma ComponentBehavior: Bound
         Item { }
         """
@@ -207,7 +207,7 @@ Feature: A `.ljos` file is strict, and starts from a prelude
         1 files, 1 lowered, 0 kept
         """
       And the file "Pad.ljos" is:
-        """qml
+        """ljos
         import Ljos.Controls
         Item {
           property int n: 3
@@ -229,7 +229,7 @@ Feature: A `.ljos` file is strict, and starts from a prelude
         """
       When the author runs "ljos migrate --write ."
       Then the file "Shelf.ljos" is:
-        """qml
+        """ljos
         pragma ComponentBehavior: Unbound
         Item {
           property Component made: card
@@ -250,7 +250,7 @@ Feature: A `.ljos` file is strict, and starts from a prelude
         """
       When the author runs "ljos migrate --write ."
       Then the file "Names.ljos" is:
-        """qml
+        """ljos
         Column {
           Repeater {
             model: ["a", "b"]
