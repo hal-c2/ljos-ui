@@ -114,8 +114,8 @@ pub fn qt_imports(text: &str) -> QtImports {
             end += 1;
         }
         let line_end = text[end..].find('\n').map_or(text.len(), |at| end + at + 1);
-        let alone = text[line_start..start].trim().is_empty()
-            && text[end..line_end].trim().is_empty();
+        let alone =
+            text[line_start..start].trim().is_empty() && text[end..line_end].trim().is_empty();
         let replacement = if imported.iter().any(|m| m == ours) {
             String::new()
         } else {

@@ -66,9 +66,9 @@ fn cases() -> Vec<Case> {
                         panic!("{key}.ljos: `reject-type` takes `<line> <TScode>`")
                     });
                     Expect::RejectType {
-                        line: line
-                            .parse()
-                            .unwrap_or_else(|_| panic!("{key}.ljos: `{line}` is not a line number")),
+                        line: line.parse().unwrap_or_else(|_| {
+                            panic!("{key}.ljos: `{line}` is not a line number")
+                        }),
                         code: code.to_owned(),
                     }
                 }
