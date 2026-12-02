@@ -107,6 +107,30 @@ pub fn encode_query<'a>(pairs: impl IntoIterator<Item = (&'a str, &'a str)>) -> 
     out
 }
 
+/// The ways other than as it is that a location may hold `s`: in a query
+/// as `URLSearchParams` writes it (`blue+bird`), in a path segment, and as
+/// `encodeURIComponent` writes it (`blue%20bird`). What hides a value in a
+/// location hides these too.
+#[must_use]
+pub fn encoded_forms(s: &str) -> Vec<String> {
+    let component = escape(
+        s,
+        |c| {
+            c.is_ascii_alphanumeric()
+                || matches!(
+                    c,
+                    b'-' | b'_' | b'.' | b'!' | b'~' | b'*' | b'\'' | b'(' | b')'
+                )
+        },
+        false,
+    );
+    let mut forms = vec![form(s), encode_segment(s), component];
+    forms.sort_unstable();
+    forms.dedup();
+    forms.retain(|f| f != s);
+    forms
+}
+
 fn form(s: &str) -> String {
     escape(
         s,
@@ -132,6 +156,17 @@ fn escape(s: &str, keep: impl Fn(u8) -> bool, plus: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_value_has_each_form_a_location_may_write_it_in() {
+        assert_eq!(
+            encoded_forms("blue bird/1"),
+            ["blue%20bird%2F1", "blue+bird%2F1"]
+        );
+        // A segment keeps `$`, which the other two escape.
+        assert_eq!(encoded_forms("a$b"), ["a%24b"]);
+        assert!(encoded_forms("swordfish").is_empty());
+    }
 
     #[test]
     fn decodes_what_a_browser_encodes() {

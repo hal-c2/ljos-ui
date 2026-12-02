@@ -43,6 +43,8 @@ ljos_ir = { path = "../ljos_ir" }
 # A compiled file's precompiled module, as the pack carries it.
 ljos_js = { path = "../ljos_js" }
 ljos_quick = { path = "../ljos_quick" }
+# How a location writes a value, so what hides a field hides it there too.
+ljos_route = { path = "../ljos_route" }
 ljos_runtime = { path = "../ljos_runtime" }
 qml_front = { path = "../qml_front" }
 blake3.workspace = true

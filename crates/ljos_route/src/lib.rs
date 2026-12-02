@@ -18,7 +18,7 @@ mod location;
 mod pattern;
 mod table;
 
-pub use encode::{decode, encode_query, encode_segment};
+pub use encode::{decode, encode_query, encode_segment, encoded_forms};
 pub use history::History;
 pub use link::deep_link;
 pub use location::Location;

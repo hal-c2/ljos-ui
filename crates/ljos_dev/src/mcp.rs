@@ -377,6 +377,9 @@ pub struct Inspector {
     /// Every warning told, as it was told: one that comes back is told
     /// from this, not masked anew from the compiler's text.
     told: RefCell<told::ToldWarnings>,
+    /// What the routers' strings were masked as: their history outlives
+    /// what the log's book of secrets keeps.
+    route_masks: RefCell<routes::RouteMasks>,
     /// How many of the warnings last told were withheld
     /// ([`set_warnings`](Self::set_warnings)).
     withheld: usize,
@@ -498,6 +501,7 @@ impl Inspector {
             warnings: RefCell::new(None),
             quoted: RefCell::new(redact::SecretBook::default()),
             told: RefCell::new(told::ToldWarnings::default()),
+            route_masks: RefCell::new(routes::RouteMasks::default()),
             withheld: 0,
             changes,
             seen: None,
@@ -616,7 +620,30 @@ impl Inspector {
 
     /// Makes `secrets` known to the log, and masks the new ones in what
     /// was told before they were: a warning may quote what a field holds.
-    fn learn<'a>(&self, secrets: impl IntoIterator<Item = &'a String>) {
+    fn learn<'a>(&self, engine: &Engine, secrets: impl IntoIterator<Item = &'a String>) {
+        let secrets: Vec<&String> = secrets.into_iter().collect();
+        {
+            // The book may forget a secret as it learns: what the routers
+            // hold is masked with all it knows first, and kept so.
+            let logs = self.logs.borrow();
+            let book = logs.book();
+            let fresh: Vec<String> = secrets
+                .iter()
+                .filter(|s| !s.is_empty() && !book.knows(s))
+                .flat_map(|s| std::iter::once((*s).clone()).chain(ljos_route::encoded_forms(s)))
+                .collect();
+            if fresh.is_empty() {
+                return;
+            }
+            let mut all: Vec<&str> = book
+                .secrets()
+                .iter()
+                .chain(&fresh)
+                .map(String::as_str)
+                .collect();
+            all.sort_by_key(|s| std::cmp::Reverse(s.len()));
+            self.route_masks.borrow_mut().keep(engine, &all);
+        }
         let new = self.logs.borrow_mut().learn(secrets);
         if new.is_empty() {
             return;
@@ -887,7 +914,7 @@ impl Inspector {
             return;
         };
         let secrets = capture::secrets(engine, scene, self.cfg.redact_all);
-        self.learn(&secrets);
+        self.learn(engine, &secrets);
         let now = self.feed.state();
         let mut value = match &now.last {
             Some(o) if now.seq != self.reload_answered => {
@@ -1147,13 +1174,13 @@ impl Inspector {
                 )));
             }
             if let Some(c) = &capture {
-                self.learn(&c.secrets);
+                self.learn(engine, &c.secrets);
                 self.traces.borrow_mut().learn(&c.secrets);
             }
             self.answer(engine, scene, clock, &mut capture, request);
             // An act may have left a field holding another secret.
             if let Some(c) = &capture {
-                self.learn(&c.secrets);
+                self.learn(engine, &c.secrets);
                 self.traces.borrow_mut().learn(&c.secrets);
             }
         }
@@ -1356,7 +1383,7 @@ impl Inspector {
             // hold what a field holds now.
             if capture.is_none() {
                 let now = capture::secrets(engine, scene, self.cfg.redact_all);
-                self.learn(&now);
+                self.learn(engine, &now);
             }
             self.secret_watch.start(engine, scene, self.cfg.redact_all);
             let answer = args.options().and_then(|mut options| {
@@ -1398,7 +1425,7 @@ impl Inspector {
             // (fields made meanwhile included) and what they hold now.
             let heard = self.secret_watch.stop(engine);
             let now = capture::secrets(engine, scene, self.cfg.redact_all);
-            self.learn(heard.iter().chain(&now));
+            self.learn(engine, heard.iter().chain(&now));
             let book = self.logs.borrow();
             let book = book.book();
             let answer = match answer {
@@ -1431,7 +1458,7 @@ impl Inspector {
             // hold what a field holds now, which no look at the scene has
             // seen yet; so may a location the application wrote it into.
             let now = capture::secrets(engine, scene, self.cfg.redact_all);
-            self.learn(&now);
+            self.learn(engine, &now);
         }
         let queued = self.inbox.len();
         let capacity = self.inbox.capacity();
@@ -1453,14 +1480,12 @@ impl Inspector {
             (Kind::Routes(_), _) => {
                 // A location, its search and the history are the
                 // application's strings: a field's text may be in them.
-                let mut reply = routes::routes(engine);
                 let logs = self.logs.borrow();
-                let book = logs.book();
-                book.mask_json(&mut reply.structured);
-                if let Some(text) = reply.text.as_mut() {
-                    book.mask_text(text);
-                }
-                Ok(reply)
+                Ok(routes::routes(
+                    engine,
+                    &self.route_masks.borrow(),
+                    logs.book().secrets(),
+                ))
             }
             (Kind::Metrics, _) => Ok(tools::metrics(
                 engine,
@@ -1541,7 +1566,7 @@ impl Inspector {
                     Some(c) => c.secrets.clone(),
                     None => capture::secrets(engine, scene, self.cfg.redact_all),
                 };
-                self.learn(&now);
+                self.learn(engine, &now);
                 let secrets = self.logs.borrow().book().secrets().to_vec();
                 found.and_then(|found| {
                     objects::objects(engine, scene, args, found, &secrets, per_copy)

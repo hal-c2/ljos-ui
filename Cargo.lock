@@ -4290,6 +4290,7 @@ dependencies = [
  "ljos_platform",
  "ljos_quick",
  "ljos_render",
+ "ljos_route",
  "ljos_runtime",
  "mach2",
  "notify",
