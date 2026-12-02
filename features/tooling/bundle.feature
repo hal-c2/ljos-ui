@@ -70,6 +70,16 @@ Feature: A directory of QML built into a small program of its own
       Then the command exits with status 0
       And the command's output mentions "LJOS_APP_ROOT=Main"
 
+    Scenario: A root in Ljós's dialect is its .ljos file
+      Given the file "watch/Main.ljos":
+        """qml
+        import Ljos.Ui
+        Item {}
+        """
+      When the author runs "mise-tasks/bundle watch --dry"
+      Then the command exits with status 0
+      And the command's output mentions "LJOS_APP_ROOT=Main"
+
     Scenario: A relative output path is where the author is
       Given the file "sub/README":
         """
@@ -83,4 +93,5 @@ Feature: A directory of QML built into a small program of its own
     Scenario: A directory without its root file is refused before anything is built
       When the author runs "mise-tasks/bundle . --dry --root Missing"
       Then the command exits with status 1
+      And the command's output mentions "Missing.ljos"
       And the command's output mentions "Missing.qml"
