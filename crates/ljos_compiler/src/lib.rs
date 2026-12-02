@@ -260,6 +260,11 @@ pub enum Code {
     /// A QML file of the project the compile did not read: not UTF-8,
     /// unreadable, or a link ([`Project::left_out`]).
     LeftOut,
+    /// A `Link`'s `to` or a `navigate` call's location, written out, that
+    /// no `Route` of the project matches.
+    UnknownRoute,
+    /// A path with parameters given other parameters than it names.
+    RouteParams,
 }
 
 impl Code {
@@ -317,6 +322,8 @@ impl Code {
             Code::QtTr => "qt-tr",
             Code::I18nConcat => "i18n-concat",
             Code::LeftOut => "left-out",
+            Code::UnknownRoute => "unknown-route",
+            Code::RouteParams => "route-params",
         }
     }
 }

@@ -438,6 +438,34 @@ Feature: Checking the scripts of a file written in Ljós's API
         ljos: 5 errors
         """
 
+    # As TypeScript's lib types it: the executor of `new Promise<T>` is given a `resolve` that
+    # takes a `T` and a `reject` that takes anything.
+    Scenario: A promise made with `new` gives what its type argument says
+      Given the file "Gauge.qml":
+        """qml
+        import Ljos.Ui
+        Item {
+          property string label: ""
+          function later(): Promise<number> {
+            return new Promise<number>((resolve, reject) => {
+              if (label === "") { reject(new Error("empty")) } else { resolve(label.length) }
+            })
+          }
+          function wrong(): void {
+            const p: Promise<string> = new Promise<number>((resolve) => resolve(1))
+            new Promise<number>((resolve) => resolve("one"))
+          }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Gauge.qml:10:40: error: `p` is a Promise<string>; this gives it a Promise<number> [ts-assign-type]
+        Gauge.qml:11:54: error: `value` is a number; this gives it a string [ts-assign-type]
+        1 files, 2 errors, 0 warnings
+        ljos: 2 errors
+        """
+
     Scenario: An operator gives the type of what it makes, and takes only what it works on
       Given the file "Gauge.ljos":
         """ljos

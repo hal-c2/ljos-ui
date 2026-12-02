@@ -2385,6 +2385,51 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     });
                     return self.apply(f, &new.arguments, new.span);
                 }
+                // `new Promise<T>(executor)`, as TypeScript's lib types it:
+                // what the promise gives is written, as nothing else says
+                // it. A loader that waits on something outside it settles
+                // its promise through the functions the executor is given.
+                if let Expression::Identifier(id) = &new.callee
+                    && id.name.as_str() == "Promise"
+                    && self.local("Promise").is_none()
+                    && let Some(arguments) = &new.type_arguments
+                    && let [value] = arguments.params.as_slice()
+                {
+                    let value = self.annot(value);
+                    let param = |name: &str, ty, optional| Param {
+                        name: name.into(),
+                        ty,
+                        optional,
+                        written: None,
+                    };
+                    let one = |arena: &mut super::ty::Arena, p: Param| {
+                        arena.function(Sig {
+                            params: Box::new([p]),
+                            rest: None,
+                            ret: Ty::VOID,
+                            guard: None,
+                        })
+                    };
+                    let resolve = one(&mut self.arena, param("value", value, false));
+                    let reject = one(&mut self.arena, param("reason", Ty::UNKNOWN, true));
+                    let executor = self.arena.function(Sig {
+                        params: Box::new([
+                            param("resolve", resolve, false),
+                            param("reject", reject, false),
+                        ]),
+                        rest: None,
+                        ret: Ty::VOID,
+                        guard: None,
+                    });
+                    let made = self.arena.intern(Kind::Promise(value));
+                    let f = self.arena.function(Sig {
+                        params: Box::new([param("executor", executor, false)]),
+                        rest: None,
+                        ret: made,
+                        guard: None,
+                    });
+                    return self.apply(f, &new.arguments, new.span);
+                }
                 // DECISION: `new Error(message)` is made too, for an
                 // assertion function to throw; it is an object, its members
                 // not read.
@@ -2427,7 +2472,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 let callee = self.text(new.callee.span());
                 self.untyped(
                     callee,
-                    "`new` makes only a `Map<K, V>()`, an `Array<T>(length)`, an `Error(message)`, a `Request`, `Headers`, an `AbortController`, a `Uint8Array`, a `DisposableStack` or an `AsyncDisposableStack` in Ljós's API",
+                    "`new` makes only a `Map<K, V>()`, an `Array<T>(length)`, a `Promise<T>(executor)`, an `Error(message)`, a `Request`, `Headers`, an `AbortController`, a `Uint8Array`, a `DisposableStack` or an `AsyncDisposableStack` in Ljós's API",
                     new.span,
                 )
             }

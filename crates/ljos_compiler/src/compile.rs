@@ -36,6 +36,7 @@ use crate::{
 mod check;
 pub(crate) use check::{is_dialect, scripts_are_javascript};
 mod expressions;
+pub(crate) mod routes;
 mod statics;
 
 /// Compiles the file `key` of the project.
@@ -204,6 +205,7 @@ fn compile_alone<O: TypeOracle>(
     }
     compiler.collect_enums(&parsed.document.root, None);
     compiler.object(&parsed.document.root, None);
+    routes::check(&mut compiler, &parsed.document);
     // A module is Ljós code whichever file imports it, so it is checked
     // for a file in Qt's QML too, whose own scripts are not.
     let modules = check::modules(&allocator, project, key, &parsed.document, compiler.dialect);

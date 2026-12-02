@@ -320,7 +320,9 @@ The `Qt` object (815 uses in 114 files) is one namespace for vectors,
 colours, factories, time and the app. It is split by what its members are,
 and nothing is global: a Ljós file sees only what it imports, plus the
 ECMAScript built-ins the subset allows (`Math`, `JSON` through decoders,
-`String`, `Number`, `Array` read-only methods, `Map`). `JSON.parse(text)`
+`String`, `Number`, `Array` read-only methods, `Map`, and
+`encodeURIComponent`, `decodeURIComponent`, `encodeURI` and `decodeURI`,
+each a string made of a string). `JSON.parse(text)`
 gives `unknown`, for a decoder to narrow (§4.4), and `JSON.stringify(value)`
 a string; neither takes a reviver, a replacer or an indent, which are
 `null` and functions of `any` in TypeScript's own declarations.
@@ -4187,6 +4189,8 @@ print. Those the checker builds are marked ✓.
 | `i18n-literal` | A message and the forms of `plural`, `select` and `selectOrdinal` are written out (a string or a template), so they can be extracted (§4.13). |
 | `i18n-other` | The forms of `plural`, `select` and `selectOrdinal` have `other` (§4.13). |
 | ✓ `i18n-concat` (warning) | A translated text is not joined to another value with `+`: the two are one message (§4.13). |
+| ✓ `unknown-route` | A `Link`'s `to` or a `navigate` call's location, written as a string, is matched by a `Route` of the project (ARCHITECTURE.md §10.4). |
+| ✓ `route-params` | A path with parameters (`/users/:id`) is given exactly the parameters it names. |
 | ✓ `ts-lts-syntax` | No `match`, `is` or `\|>` in a `.ts` module; the fix renames it to `.lts` and rewrites the imports that name it (§4.21). |
 | ✓ `module-clash` | No `name.ts` and `name.lts` in the same directory: one module name, one file (§4.21). |
 | `qml-ljos-syntax` (warning) | No `import Ljos.Ui`, `match`, `is` or `\|>` in a `.qml` file; the fix renames it to `.ljos` and rewrites what names it by its file name (§4.23). |

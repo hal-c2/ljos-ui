@@ -10,6 +10,8 @@ publish.workspace = true
 [dependencies]
 ljos_ir = { path = "../ljos_ir" }
 ljos_aot = { path = "../ljos_aot" }
+# The patterns of the routes a file links to (`compile/routes.rs`).
+ljos_route = { path = "../ljos_route" }
 qml_syntax = { path = "../qml_syntax" }
 qml_front = { path = "../qml_front" }
 qml_compat = { path = "../qml_compat" }

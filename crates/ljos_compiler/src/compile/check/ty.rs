@@ -54,6 +54,9 @@ pub(crate) enum Global {
     Json,
     /// `fetch` (docs/DIALECT.md §4.19).
     Fetch,
+    /// `encodeURIComponent`, `decodeURIComponent`, `encodeURI` or
+    /// `decodeURI`, by its name: a string made of a string.
+    Uri(&'static str),
     /// A class of the web's a script names, to make one with `new` or for
     /// what it has of its own: `Headers`, `AbortSignal.timeout`.
     Class(Web),
@@ -125,6 +128,7 @@ impl Global {
             Self::Array => "Array",
             Self::Json => "JSON",
             Self::Fetch => "fetch",
+            Self::Uri(name) => name,
             Self::Class(web) => web.name(),
         }
     }
@@ -686,7 +690,8 @@ impl Arena {
                 | Kind::Method(..)
                 | Kind::Global(Global::QsTr)
                 | Kind::Global(Global::QsTrId)
-                | Kind::Global(Global::Fetch) => "a function".into(),
+                | Kind::Global(Global::Fetch)
+                | Kind::Global(Global::Uri(_)) => "a function".into(),
                 Kind::Global(Global::Class(web)) => format!("the class {}", web.name()),
                 Kind::Global(global) => global.name().into(),
                 Kind::Union(_) => unreachable!("a union's parts are not unions"),
