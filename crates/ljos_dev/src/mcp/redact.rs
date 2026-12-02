@@ -83,14 +83,15 @@ fn mask_keys(map: &mut serde_json::Map<String, Value>, secrets: &[String]) {
     }
 }
 
-pub(crate) fn mask_text(s: &mut String, secrets: &[String]) {
-    if secrets.iter().any(|x| x == s) {
+pub(crate) fn mask_text<S: AsRef<str>>(s: &mut String, secrets: &[S]) {
+    if secrets.iter().any(|x| x.as_ref() == s.as_str()) {
         *s = REDACTED.to_string();
         return;
     }
     for secret in secrets {
-        if s.contains(secret.as_str()) {
-            *s = s.replace(secret.as_str(), REDACTED);
+        let secret = secret.as_ref();
+        if s.contains(secret) {
+            *s = s.replace(secret, REDACTED);
         }
     }
 }
@@ -105,12 +106,17 @@ pub(crate) fn mask_error(e: &mut SurfaceError, secrets: &[String]) {
 }
 
 /// Every secret the inspector has seen a field hold, the oldest first.
+/// Each is kept with the forms a location writes it in
+/// ([`ljos_route::encoded_forms`]): an application that puts a field's
+/// text into a link has it written back as `blue+bird` or `blue%20bird`,
+/// which must be masked as `blue bird` is.
 #[derive(Debug, Default)]
 pub(crate) struct SecretBook {
-    order: VecDeque<String>,
+    order: VecDeque<(String, Vec<String>)>,
     known: HashSet<String>,
+    /// What the secrets and their forms hold between them.
     bytes: usize,
-    /// `known`, longest first, as the masks want it.
+    /// `known` and their forms, longest first, as the masks want them.
     longest_first: Vec<String>,
     /// Whether the bounds ever made it forget a secret.
     forgot: bool,
@@ -118,10 +124,10 @@ pub(crate) struct SecretBook {
 
 impl SecretBook {
     /// Adds what `secrets` holds that is not known yet, and returns all of
-    /// it, longest first: what was written down before must be masked with
-    /// them too. One the bounds made it forget again at once is among them,
-    /// though not among [`SecretBook::secrets`]: what was written down
-    /// keeps it masked, as it keeps the ones forgotten later.
+    /// it with its forms, longest first: what was written down before must
+    /// be masked with them too. One the bounds made it forget again at once
+    /// is among them, though not among [`SecretBook::secrets`]: what was
+    /// written down keeps it masked, as it keeps the ones forgotten later.
     pub(crate) fn learn<'a>(
         &mut self,
         secrets: impl IntoIterator<Item = &'a String>,
@@ -136,25 +142,39 @@ impl SecretBook {
         }
         new.sort_unstable();
         new.dedup();
-        for s in &new {
-            self.bytes += s.len();
+        let mut masks = Vec::with_capacity(new.len());
+        for s in new {
+            let forms = ljos_route::encoded_forms(&s);
+            self.bytes += s.len() + forms.iter().map(String::len).sum::<usize>();
             self.known.insert(s.clone());
-            self.order.push_back(s.clone());
+            masks.extend(forms.iter().cloned());
+            masks.push(s.clone());
+            self.order.push_back((s, forms));
         }
         while self.order.len() > MAX_SECRETS
             || (self.bytes > MAX_SECRET_BYTES && self.order.len() > 1)
         {
-            if let Some(old) = self.order.pop_front() {
-                self.bytes -= old.len();
+            if let Some((old, forms)) = self.order.pop_front() {
+                self.bytes -= old.len() + forms.iter().map(String::len).sum::<usize>();
                 self.known.remove(&old);
                 self.forgot = true;
             }
         }
-        self.longest_first = self.order.iter().cloned().collect();
+        self.longest_first = self
+            .order
+            .iter()
+            .flat_map(|(s, forms)| std::iter::once(s).chain(forms))
+            .cloned()
+            .collect();
         self.longest_first
             .sort_by_key(|s| std::cmp::Reverse(s.len()));
-        new.sort_by_key(|s| std::cmp::Reverse(s.len()));
-        new
+        masks.sort_by_key(|s| std::cmp::Reverse(s.len()));
+        masks
+    }
+
+    /// Whether `secret` is one it holds now.
+    pub(crate) fn knows(&self, secret: &str) -> bool {
+        self.known.contains(secret)
     }
 
     /// Whether a secret it learned is no longer among
@@ -230,6 +250,16 @@ mod tests {
             map["is <redacted>"],
             serde_json::json!({ "<redacted>": ["<redacted>"] })
         );
+    }
+
+    #[test]
+    fn a_secret_is_masked_in_the_forms_a_location_writes_it_in() {
+        let mut book = SecretBook::default();
+        let new = book.learn(&["blue bird".to_string()]);
+        assert_eq!(new, ["blue%20bird", "blue+bird", "blue bird"]);
+        let mut s = "/sign-in?token=blue+bird#blue%20bird, blue bird".to_string();
+        book.mask_text(&mut s);
+        assert_eq!(s, "/sign-in?token=<redacted>#<redacted>, <redacted>");
     }
 
     #[test]

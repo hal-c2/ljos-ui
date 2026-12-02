@@ -5,6 +5,8 @@
 //! the routes' guards and loaders and into the history, so the system's
 //! Back comes back from it.
 
+use std::collections::{HashMap, HashSet};
+
 use ljos_engine::Engine;
 use ljos_mcp_core::{ErrorCode, SurfaceError, ToolReply};
 use schemars::JsonSchema;
@@ -39,6 +41,74 @@ fn pairs(p: &[(String, String)]) -> Value {
     )
 }
 
+/// The application's strings in every router: what a field's text may
+/// have been written into.
+fn strings(info: &ljos_quick::RouterInfo) -> impl Iterator<Item = &String> {
+    std::iter::once(&info.object_name)
+        .chain([&info.location, &info.pattern, &info.error])
+        .chain(info.params.iter().flat_map(|(k, v)| [k, v]))
+        .chain(info.search.iter().flat_map(|(k, v)| [k, v]))
+        .chain(&info.history)
+        .chain(&info.routes)
+}
+
+/// What each string the routers hold was masked as while the inspector
+/// knew its secrets. The routers keep their history for as long as they
+/// live, and the inspector's book is bounded: once it forgets a secret, a
+/// location Back still goes through is told as it was masked here.
+#[derive(Debug, Default)]
+pub(crate) struct RouteMasks {
+    told: HashMap<String, String>,
+}
+
+impl RouteMasks {
+    /// Masks every string the routers hold now with `secrets` (all the
+    /// inspector knows, before it may forget any, and what it learns),
+    /// keeping those that change. What no router holds any more is let go:
+    /// the masks are bounded by the routers' own strings.
+    pub(crate) fn keep(&mut self, engine: &Engine, secrets: &[&str]) {
+        let all: Vec<ljos_quick::RouterInfo> = infos(engine);
+        let held: HashSet<&String> = all.iter().flat_map(strings).collect();
+        self.told.retain(|raw, _| held.contains(raw));
+        for raw in held {
+            let mut masked = self.told.get(raw).unwrap_or(raw).clone();
+            super::redact::mask_text(&mut masked, secrets);
+            if masked != *raw {
+                self.told.insert(raw.clone(), masked);
+            }
+        }
+    }
+
+    /// `s` as it was masked, then masked with what the inspector knows now.
+    fn mask(&self, s: &mut String, secrets: &[String]) {
+        if let Some(was) = self.told.get(s.as_str()) {
+            s.clone_from(was);
+        }
+        super::redact::mask_text(s, secrets);
+    }
+
+    fn mask_info(&self, info: &mut ljos_quick::RouterInfo, secrets: &[String]) {
+        let m = |s: &mut String| self.mask(s, secrets);
+        m(&mut info.object_name);
+        m(&mut info.location);
+        m(&mut info.pattern);
+        m(&mut info.error);
+        for (k, v) in info.params.iter_mut().chain(info.search.iter_mut()) {
+            m(k);
+            m(v);
+        }
+        info.history.iter_mut().for_each(m);
+        info.routes.iter_mut().for_each(m);
+    }
+}
+
+fn infos(engine: &Engine) -> Vec<ljos_quick::RouterInfo> {
+    ljos_quick::routers(engine)
+        .into_iter()
+        .filter_map(|r| ljos_quick::router_info(engine, r))
+        .collect()
+}
+
 fn router_json(info: &ljos_quick::RouterInfo) -> Value {
     json!({
         "objectName": info.object_name,
@@ -54,12 +124,13 @@ fn router_json(info: &ljos_quick::RouterInfo) -> Value {
     })
 }
 
-/// Every router of the application, in the order they were made.
-pub(crate) fn routes(engine: &Engine) -> ToolReply {
-    let all: Vec<ljos_quick::RouterInfo> = ljos_quick::routers(engine)
-        .into_iter()
-        .filter_map(|r| ljos_quick::router_info(engine, r))
-        .collect();
+/// Every router of the application, in the order they were made, each
+/// string masked with what `masks` kept and `secrets`.
+pub(crate) fn routes(engine: &Engine, masks: &RouteMasks, secrets: &[String]) -> ToolReply {
+    let mut all = infos(engine);
+    for info in &mut all {
+        masks.mask_info(info, secrets);
+    }
     let text = if all.is_empty() {
         "The application has no router.".to_owned()
     } else {
