@@ -74,7 +74,7 @@ impl Platform for LjosBackend {
 
     fn open_link(&mut self, url: &str) -> Result<()> {
         let live = self.live()?;
-        let taken = ljos_quick::deliver_url(&live.engine, url);
+        let taken = ljos_quick::deliver_url(&live.engine, url) != ljos_quick::Delivery::NotTaken;
         live.settle()?;
         self.link_taken = Some(taken);
         Ok(())

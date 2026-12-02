@@ -33,7 +33,10 @@ Feature: A router shows the route a location matches
           Route { path: ""; component: Item { objectName: "userList" } }
           Route {
             path: ":id"
-            component: Item { objectName: "user"; required property string id; property string shown: id }
+            component: Item {
+              objectName: "user"; required property string id; property string shown: id
+              property string within: parent ? parent.objectName : ""
+            }
           }
         }
         Route { path: "/files/*"; component: Item { objectName: "file"; required property string splat } }
@@ -55,6 +58,7 @@ Feature: A router shows the route a location matches
     When the method "navigate" of "router" is called with "/users/42"
     Then the object "users" exists
     And the object "user" exists
+    And the property "within" of "user" is "usersOutlet"
     And the object "userList" does not exist
 
   Scenario: A route with an empty path is what its parent shows alone

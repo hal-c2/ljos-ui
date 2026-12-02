@@ -13,12 +13,18 @@ Feature: An agent reads where the router is and sends it somewhere
   It needs the capability `input`, as a click does.
 
   Background:
-    Given the QML:
+    Given the file "slow.ts":
+      """ts
+      export function never(): Promise<string> { return new Promise<string>(() => {}) }
+      """
+    And the QML:
       """qml
       import QtQuick
       import Ljos
+      import "slow.ts" as S
       Router {
         objectName: "router"; initial: "/"; scheme: "demo"
+        Route { path: "/slow"; load: S.never; component: Item { objectName: "slow" } }
         Route { path: "/"; component: Item { objectName: "home" } }
         Route { path: "/users/:id"; component: Item { objectName: "user"; required property string id } }
       }
@@ -30,7 +36,7 @@ Feature: An agent reads where the router is and sends it somewhere
     When the agent calls the tool "app_routes"
     Then the answer's "/routers/0/location" is "/"
     And the answer's "/routers/0/pattern" is "/"
-    And the answer's "/routers/0/routes" has 2 entries
+    And the answer's "/routers/0/routes" has 3 entries
 
   Scenario: The agent sends the router to a location
     When the agent calls the tool "app_navigate" with:
@@ -74,6 +80,18 @@ Feature: An agent reads where the router is and sends it somewhere
       """
     Then the agent is refused with "not_actionable"
     And the refusal mentions "no route matches /nowhere"
+
+  Scenario: A location that waits for its data is not refused for one refused before
+    When the agent calls the tool "app_navigate" with:
+      """json
+      {"to": "/nowhere"}
+      """
+    And the agent calls the tool "app_navigate" with:
+      """json
+      {"to": "/slow"}
+      """
+    Then the answer's "/location" is "/"
+    And the answer's "/loading" is true
 
   Scenario: An empty target is a malformed argument
     When the agent calls the tool "app_navigate" with:

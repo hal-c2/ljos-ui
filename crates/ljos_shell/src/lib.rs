@@ -265,9 +265,10 @@ impl ShellConfig {
 }
 
 /// A link from outside goes to the router that takes it; one no router
-/// takes is another application's, and the log says so.
+/// takes is another application's, and the log says so. One that comes
+/// before any router waits for the first, which logs it if it does not take it.
 pub(crate) fn open_url(engine: &ljos_engine::Engine, url: &str) {
-    if !ljos_quick::deliver_url(engine, url) {
+    if ljos_quick::deliver_url(engine, url) == ljos_quick::Delivery::NotTaken {
         engine.log(
             ljos_engine::LogLevel::Warning,
             "ljos.router",
