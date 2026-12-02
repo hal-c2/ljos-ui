@@ -749,9 +749,12 @@ module.exports = grammar({
     object_pattern_pair: ($) =>
       seq(field('key', choice($.identifier, $.string, $.computed_key)), ':', $._pattern),
     object_pattern_key: ($) => $.identifier,
-    // `choices.current`, `choices[index]`.
+    // `choices.current`, `choices[index]`. A computed index is a node of
+    // its own, so its names are read as the expressions they are, not as
+    // segments of the reference.
     pattern_name: ($) =>
-      seq($.identifier, repeat(choice(seq('.', $.identifier), seq('[', $._expressions, ']')))),
+      seq($.identifier, repeat(choice(seq('.', $.identifier), $.pattern_index))),
+    pattern_index: ($) => seq('[', $._expressions, ']'),
     extractor_pattern: ($) =>
       prec(1, seq($.pattern_name, '(', commaSep(choice($._pattern, $.rest_pattern)), ')')),
     parenthesized_pattern: ($) => seq('(', $._pattern, ')'),

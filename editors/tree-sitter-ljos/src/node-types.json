@@ -5836,11 +5836,11 @@
     }
   },
   {
-    "type": "pattern_name",
+    "type": "pattern_index",
     "named": true,
     "fields": {},
     "children": {
-      "multiple": true,
+      "multiple": false,
       "required": true,
       "types": [
         {
@@ -5977,6 +5977,25 @@
         },
         {
           "type": "yield_expression",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "pattern_name",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "pattern_index",
           "named": true
         }
       ]

@@ -30,4 +30,7 @@ Item {
 //                                                          ^ constant
 //                                                                             ^ function
 //                                                                                       ^ variable
+    readonly property string pick: match (n) { when choices[index]: "a"; default: "b" }
+//                                                  ^ constant
+//                                                          ^ variable
 }
