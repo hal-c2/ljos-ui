@@ -4,7 +4,7 @@ A cockpit for Svala GT, a made-up car: an instrument cluster above an
 infotainment touchscreen, in a dark neon look with a light one beside it.
 
 ```sh
-mise run dev examples/car-cockpit/Main.qml
+mise run dev examples/car-cockpit/Main.ljos
 ```
 
 ## What it shows
@@ -35,7 +35,7 @@ mise run dev examples/car-cockpit/Main.qml
 
 ## How it is made
 
-- `Cockpit.qml` is everything the car is. The pages only read it and call its
+- `Cockpit.ljos` is everything the car is. The pages only read it and call its
   functions, so a test or an agent drives the car through the same doors a
   finger does (`features/examples/car-cockpit.feature`).
 - `logic/road.ts` is the one world every view shows: the route with its
@@ -61,7 +61,7 @@ mise run dev examples/car-cockpit/Main.qml
   the first three because the 3D scenes use `QtQuick3D`, the last because it
   reads the local time from `Date`. `CarModel` is the car itself, rigged; the
   car panel and the cluster each look at it with their own camera.
-- The glow is `Neon.qml` on 2D (neon edges, the dials' arcs and needles, the
+- The glow is `Neon.ljos` on 2D (neon edges, the dials' arcs and needles, the
   active control) and the scene environment's glow on 3D (the car's light
   strips, the lane the assist holds and the lit lamps). Text is never blurred. Settings → Glow turns both off.
 

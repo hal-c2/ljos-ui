@@ -22,7 +22,7 @@ Feature: The car cockpit example
   Rule: The car's doors, frunk, trunk and charge port open from the car page
 
     Background:
-      When "Main.qml" is loaded
+      When "Main.ljos" is loaded
       And the property "width" of "cockpit" is set to 400
       And the property "height" of "cockpit" is set to 225
       And the user clicks the "button" "Car"
@@ -84,7 +84,7 @@ Feature: The car cockpit example
 
     Scenario: With reduced motion a door is open at once, and the camera stays where it is
       Given the system setting "reduced motion" is true
-      When "Main.qml" is loaded
+      When "Main.ljos" is loaded
       And the property "width" of "cockpit" is set to 400
       And the property "height" of "cockpit" is set to 225
       And the user clicks the "button" "Car"
@@ -95,7 +95,7 @@ Feature: The car cockpit example
   Rule: The car model is a button of its own, named apart from the buttons beside it
 
     Scenario: The model says which part it is on, and the part's button keeps its name
-      When "Main.qml" is loaded
+      When "Main.ljos" is loaded
       And the property "width" of "cockpit" is set to 400
       And the property "height" of "cockpit" is set to 225
       And the user clicks the "button" "Car"
@@ -103,7 +103,7 @@ Feature: The car cockpit example
       And the accessibility tree has a "button" named "Left door"
 
     Scenario: Pressing the model works the part it is named after
-      When "Main.qml" is loaded
+      When "Main.ljos" is loaded
       And the property "width" of "cockpit" is set to 400
       And the property "height" of "cockpit" is set to 225
       And the user clicks the "button" "Car"
@@ -116,7 +116,7 @@ Feature: The car cockpit example
   Rule: The gear selector sets the gear, and the drive runs only in gear
 
     Background:
-      When "Main.qml" is loaded
+      When "Main.ljos" is loaded
       And the property "width" of "cockpit" is set to 400
       And the property "height" of "cockpit" is set to 225
 
@@ -191,7 +191,7 @@ Feature: The car cockpit example
   Rule: The player plays, pauses and skips
 
     Background:
-      When "Main.qml" is loaded
+      When "Main.ljos" is loaded
       And the property "width" of "cockpit" is set to 400
       And the property "height" of "cockpit" is set to 225
       And the user clicks the "button" "Media"
@@ -217,7 +217,7 @@ Feature: The car cockpit example
   Rule: Distances follow the units the driver chose
 
     Scenario: In miles the next turn is counted in feet or miles, not metres
-      When "Main.qml" is loaded
+      When "Main.ljos" is loaded
       And the property "width" of "cockpit" is set to 400
       And the property "height" of "cockpit" is set to 225
       Then the property "ahead.unit" of "navPanel" is "m"
@@ -228,7 +228,7 @@ Feature: The car cockpit example
     # The car starts parked 8 % along the route, 510 m short of its first
     # corner, and its drive clock only runs in gear: nothing moves it here.
     Scenario: The next turn is spoken as a whole sentence in the chosen unit
-      When "Main.qml" is loaded
+      When "Main.ljos" is loaded
       And the property "width" of "cockpit" is set to 400
       And the property "height" of "cockpit" is set to 225
       Then the property "travelled" of "car" is 0.08
@@ -245,7 +245,7 @@ Feature: The car cockpit example
     # length moves the car along it and counts what is left; the car
     # stops at the end.
     Scenario: Each kilometre driven takes a kilometre off the distance to go
-      When "Main.qml" is loaded
+      When "Main.ljos" is loaded
       And the property "width" of "cockpit" is set to 400
       And the property "height" of "cockpit" is set to 225
       And the property "travelled" of "car" is set to 0
@@ -259,7 +259,7 @@ Feature: The car cockpit example
     # It stops 2 m short of the end, stands five seconds and sets off on
     # the route again.
     Scenario: At the end of the route the car waits and starts again
-      When "Main.qml" is loaded
+      When "Main.ljos" is loaded
       And the property "width" of "cockpit" is set to 400
       And the property "height" of "cockpit" is set to 225
       And the property "visible" of "assist" is set to false
@@ -281,7 +281,7 @@ Feature: The car cockpit example
     # Avenue, runs from 929 m to 957 m along the route; its light stands
     # 3 m before it.
     Background:
-      When "Main.qml" is loaded
+      When "Main.ljos" is loaded
       And the property "width" of "cockpit" is set to 400
       And the property "height" of "cockpit" is set to 225
 
@@ -458,7 +458,7 @@ Feature: The car cockpit example
     # far into a corner, and the road still runs on between steps.
     Scenario: With reduced motion the road still moves and leans less
       Given the system setting "reduced motion" is true
-      When "Main.qml" is loaded
+      When "Main.ljos" is loaded
       And the property "width" of "cockpit" is set to 400
       And the property "height" of "cockpit" is set to 225
       And the method "goTo" of "car" is called with 935
@@ -470,7 +470,7 @@ Feature: The car cockpit example
   Rule: Settings change the look and the glow
 
     Background:
-      When "Main.qml" is loaded
+      When "Main.ljos" is loaded
       And the property "width" of "cockpit" is set to 400
       And the property "height" of "cockpit" is set to 225
       And the user clicks the "button" "Settings"
@@ -495,7 +495,7 @@ Feature: The car cockpit example
 
     Scenario: The clock's next wake is the start of the next minute
       Given the system clock reads "2026-10-11T17:57:09Z"
-      When "Main.qml" is loaded
+      When "Main.ljos" is loaded
       And the property "width" of "cockpit" is set to 400
       And the property "height" of "cockpit" is set to 225
       Then the property "turn.interval" of "clock" is 51000

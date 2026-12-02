@@ -10,9 +10,9 @@ toolkit, so the same scripted session can measure each of them.
 
 ```sh
 python3 bench/inbox/fixture/generate.py bench/inbox/data   # once; --check verifies it
-mise run run bench/inbox/Main.qml --release                 # --check: 2 s, no window
-LANGUAGE=ja ljos run bench/inbox/Main.qml                   # in Japanese
-ljos render bench/inbox --out inbox.png --system-fonts --language ja
+mise run run bench/inbox/Main.ljos --release                 # --check: 2 s, no window
+LANGUAGE=ja ljos run bench/inbox/Main.ljos                   # in Japanese
+ljos render bench/inbox --entry Main.ljos --out inbox.png --system-fonts --language ja
 ```
 
 The fixture is generated rather than committed (7 MB of JSON): seed

@@ -1,7 +1,7 @@
 //! All of this example is its QML, its scripts and the car in `assets/`:
 //!
 //! ```text
-//! ljos run examples/car-cockpit/Main.qml
+//! ljos run examples/car-cockpit/Main.ljos
 //! ```
 //!
 //! This crate is only here because every directory of `examples/` is a

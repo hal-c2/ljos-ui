@@ -21,11 +21,11 @@ Feature: The smartwatch example
   Rule: The watch lays itself out for the screen it has
 
     Scenario: A square screen is round
-      When "Main.qml" is loaded
+      When "Main.ljos" is loaded
       Then the property "round" of "display" is true
 
     Scenario: A tall screen is a rounded square
-      When "Main.qml" is loaded
+      When "Main.ljos" is loaded
       And the property "width" of "display" is set to 410
       And the property "height" of "display" is set to 502
       Then the property "round" of "display" is false
@@ -33,7 +33,7 @@ Feature: The smartwatch example
   Rule: The face shows the time and changes with a long press
 
     Background:
-      When "Main.qml" is loaded
+      When "Main.ljos" is loaded
 
     Scenario: The watch starts on its first face, awake
       Then the property "page" of "watch" is "face"
@@ -53,7 +53,7 @@ Feature: The smartwatch example
   Rule: Swipes leave the face, and the side button always comes home
 
     Background:
-      When "Main.qml" is loaded
+      When "Main.ljos" is loaded
 
     Scenario Outline: A swipe from the face opens a screen
       When the user drags from <from> to <to>
@@ -84,7 +84,7 @@ Feature: The smartwatch example
   Rule: The crown moves through a list, and a tap opens what it points at
 
     Background:
-      When "Main.qml" is loaded
+      When "Main.ljos" is loaded
       And the user drags from 400, 227 to 60, 227
       And 400 milliseconds pass
 
@@ -125,7 +125,7 @@ Feature: The smartwatch example
   Rule: Notifications open, and are dismissed
 
     Background:
-      When "Main.qml" is loaded
+      When "Main.ljos" is loaded
       And the user drags from 227, 400 to 227, 80
       And 400 milliseconds pass
 
@@ -147,7 +147,7 @@ Feature: The smartwatch example
   Rule: The heart screen samples only while it is shown
 
     Background:
-      When "Main.qml" is loaded
+      When "Main.ljos" is loaded
 
     Scenario: On the face no heart sample is taken
       Then the property "running" of "beat" is false
@@ -177,7 +177,7 @@ Feature: The smartwatch example
   Rule: A workout counts its time, pauses and ends
 
     Background:
-      When "Main.qml" is loaded
+      When "Main.ljos" is loaded
       And the user drags from 400, 227 to 60, 227
       And 400 milliseconds pass
       And the user clicks the "button" "Workout"
@@ -202,7 +202,7 @@ Feature: The smartwatch example
   Rule: A finished run stays in the day's exercise ring
 
     Background:
-      When "Main.qml" is loaded
+      When "Main.ljos" is loaded
       And the property "sleeps" of "display" is set to false
 
     Scenario: Closing a run's summary keeps its minute in the exercise ring
@@ -229,7 +229,7 @@ Feature: The smartwatch example
   Rule: The timer counts down to its end, and the stopwatch counts up
 
     Background:
-      When "Main.qml" is loaded
+      When "Main.ljos" is loaded
       And the user drags from 400, 227 to 60, 227
       And 400 milliseconds pass
 
@@ -295,7 +295,7 @@ Feature: The smartwatch example
   Rule: The player plays and skips, and the crown is its volume
 
     Background:
-      When "Main.qml" is loaded
+      When "Main.ljos" is loaded
       And the user drags from 400, 227 to 60, 227
       And 400 milliseconds pass
       And the user clicks the "button" "Music"
@@ -339,7 +339,7 @@ Feature: The smartwatch example
   Rule: Quick settings switch the watch's modes
 
     Background:
-      When "Main.qml" is loaded
+      When "Main.ljos" is loaded
       And the user drags from 227, 60 to 227, 380
       And 400 milliseconds pass
 
@@ -357,7 +357,7 @@ Feature: The smartwatch example
   Rule: Left alone, the watch dims to its always-on face and wakes only on the minute
 
     Background:
-      When "Main.qml" is loaded
+      When "Main.ljos" is loaded
 
     Scenario: After a while untouched the watch dims, and only the minute clock runs
       When 16 seconds pass
@@ -411,7 +411,7 @@ Feature: The smartwatch example
     counts down to sleep; shown again, the face reads the time at once.
 
     Background:
-      When "Main.qml" is loaded
+      When "Main.ljos" is loaded
 
     Scenario: A watch shown nowhere ticks no second hand
       When the property "shown" of "display" is set to false
@@ -463,7 +463,7 @@ Feature: The smartwatch example
 
     Scenario: With reduced motion a screen is in place at once and fades in
       Given the system setting "reduced motion" is true
-      When "Main.qml" is loaded
+      When "Main.ljos" is loaded
       And the user drags from 400, 227 to 60, 227
       And 60 milliseconds pass
       Then the property "shift" of "pages" is 1
@@ -473,7 +473,7 @@ Feature: The smartwatch example
       Then the property "opacity" of "stage" is 1
 
     Scenario: Without reduced motion a screen slides in
-      When "Main.qml" is loaded
+      When "Main.ljos" is loaded
       And the user drags from 400, 227 to 60, 227
       And 60 milliseconds pass
       Then the property "shift" of "pages" is at least 0.05
@@ -484,20 +484,20 @@ Feature: The smartwatch example
   Rule: With reduced motion the 3D watch turns five times slower, even when it is asked for while the watch turns
 
     Scenario: The turntable turns once in 24 seconds
-      When "Showcase.qml" is loaded
+      When "Showcase.ljos" is loaded
       And 4 seconds pass
       Then the property "spin" of "showcase" is at least 50
       And the property "spin" of "showcase" is at most 70
 
     Scenario: Asked for while the watch turns, reduced motion slows the turntable from there
-      When "Showcase.qml" is loaded
+      When "Showcase.ljos" is loaded
       And the system setting "reduced motion" changes to true
       And 4 seconds pass
       Then the property "spin" of "showcase" is at least 8
       And the property "spin" of "showcase" is at most 16
 
     Scenario: Asked for while the viewer drags the watch, reduced motion leaves the turntable waiting
-      When "Showcase.qml" is loaded
+      When "Showcase.ljos" is loaded
       And the user presses the pointer at 450, 450
       And the user moves the pointer to 470, 450
       And the user moves the pointer to 520, 450
@@ -512,6 +512,6 @@ Feature: The smartwatch example
   Rule: On the 3D model nobody can touch the watch, so it stays awake
 
     Scenario: Left alone, the 3D watch keeps its lit face
-      When "Showcase.qml" is loaded
+      When "Showcase.ljos" is loaded
       And 16 seconds pass
       Then the property "ambient" of "watch" is false
