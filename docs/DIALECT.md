@@ -3631,9 +3631,9 @@ print. Those the checker builds are marked ✓.
 | ✓ `i18n-concat` (warning) | A translated text is not joined to another value with `+`: the two are one message (§4.13). |
 | ✓ `ts-lts-syntax` | No `match`, `is` or `\|>` in a `.ts` module; the fix renames it to `.lts` and rewrites the imports that name it (§4.21). |
 | ✓ `module-clash` | No `name.ts` and `name.lts` in the same directory: one module name, one file (§4.21). |
-| ✓ `qml-ljos-syntax` (warning) | No `import Ljos.Ui`, `match`, `is` or `\|>` in a `.qml` file; the fix renames it to `.ljos` and rewrites what names it by its file name (§4.23). |
-| ✓ `ljos-qt-import` | A `.ljos` file does not import a module of Qt's that Ljós's API takes the place of (`QtQuick`, `QtQml`, …); the message names the Ljós module (§4.23). |
-| ✓ `file-clash` | No `Name.qml` and `Name.ljos` in the same directory: one type name, one file (§4.23). |
+| `qml-ljos-syntax` (warning) | No `import Ljos.Ui`, `match`, `is` or `\|>` in a `.qml` file; the fix renames it to `.ljos` and rewrites what names it by its file name (§4.23). |
+| `ljos-qt-import` | A `.ljos` file does not import a module of Qt's that Ljós's API takes the place of (`QtQuick`, `QtQml`, …); the message names the Ljós module (§4.23). |
+| `file-clash` | No `Name.qml` and `Name.ljos` in the same directory: one type name, one file (§4.23). |
 | `lts-export-type` | An `.lts` module's exports carry the types `isolatedDeclarations` asks for, so its declaration is TypeScript's own emit (§4.21). |
 | `tsconfig-lts` | Warning: a project with an `.lts` module has no `tsconfig.json`, or one that does not extend `.ljos/tsconfig.base.json`, or one that sets `rootDirs` without its two entries; `ljos migrate` applies the fix (§4.21). |
 | `lts-generated` | The generated directory, `.ljos/`, cannot be written: said with the cause, after what the check found, which is still reported; or an `.lts` module is outside the project root it is checked with, so it has no place there and nothing is written (§4.21). |
