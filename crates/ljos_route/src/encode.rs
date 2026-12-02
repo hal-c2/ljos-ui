@@ -24,7 +24,11 @@ fn decode_bytes(s: &str, plus: bool) -> String {
     let mut i = 0;
     while i < b.len() {
         let escaped = (b[i] == b'%')
-            .then(|| b.get(i + 1).and_then(|h| hex(*h)).zip(b.get(i + 2).and_then(|l| hex(*l))))
+            .then(|| {
+                b.get(i + 1)
+                    .and_then(|h| hex(*h))
+                    .zip(b.get(i + 2).and_then(|l| hex(*l)))
+            })
             .flatten();
         if let Some((hi, lo)) = escaped {
             out.push(hi << 4 | lo);
@@ -59,9 +63,32 @@ fn hex(c: u8) -> Option<u8> {
 /// a `/`, `?` or `#` stays one segment.
 #[must_use]
 pub fn encode_segment(s: &str) -> String {
-    escape(s, |c| {
-        c.is_ascii_alphanumeric() || matches!(c, b'-' | b'.' | b'_' | b'~' | b'!' | b'$' | b'&' | b'\'' | b'(' | b')' | b'*' | b'+' | b',' | b';' | b'=' | b':' | b'@')
-    }, false)
+    escape(
+        s,
+        |c| {
+            c.is_ascii_alphanumeric()
+                || matches!(
+                    c,
+                    b'-' | b'.'
+                        | b'_'
+                        | b'~'
+                        | b'!'
+                        | b'$'
+                        | b'&'
+                        | b'\''
+                        | b'('
+                        | b')'
+                        | b'*'
+                        | b'+'
+                        | b','
+                        | b';'
+                        | b'='
+                        | b':'
+                        | b'@'
+                )
+        },
+        false,
+    )
 }
 
 /// A query of names and values, as `URLSearchParams` writes it: a space

@@ -32,6 +32,7 @@ Feature: Links, the system's Back and links from outside reach the router
           component: Item {
             objectName: "home"
             Link { objectName: "toUser"; to: "/users/:id"; params: ({ id: 5 }); width: 50; height: 20; Accessible.name: "User 5" }
+            Link { objectName: "toHome"; to: "/"; y: 20; width: 50; height: 20 }
           }
         }
         Route { path: "/about"; component: Item { objectName: "about" } }
@@ -42,6 +43,10 @@ Feature: Links, the system's Back and links from outside reach the router
   Scenario: A clicked link goes where it says
     When the user clicks the "link" "User 5"
     Then the property "location" of "router" is "/users/5"
+
+  Scenario: A link knows whether the router is where it goes
+    Then the property "active" of "toHome" is true
+    And the property "active" of "toUser" is false
 
   Scenario: Back goes to the location before
     When the method "navigate" of "router" is called with "/about"

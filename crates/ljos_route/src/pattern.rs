@@ -48,7 +48,11 @@ fn fill_message(pattern: &str, missing: &[String], unknown: &[String]) -> String
     let list = |v: &[String]| v.join(", ");
     match (missing.len(), unknown.len()) {
         (0, 0) => out.push_str(" takes these parameters"),
-        (m, 0) => out.push_str(&format!(" needs the parameter{} {}", plural(m), list(missing))),
+        (m, 0) => out.push_str(&format!(
+            " needs the parameter{} {}",
+            plural(m),
+            list(missing)
+        )),
         (0, u) => out.push_str(&format!(" has no parameter{} {}", plural(u), list(unknown))),
         (m, u) => out.push_str(&format!(
             " needs the parameter{} {} and has no parameter{} {}",
@@ -113,7 +117,10 @@ impl Pattern {
                 if !ok {
                     return Err(PatternError::BadName(path.to_owned()));
                 }
-                if segments.iter().any(|s| matches!(s, Segment::Param(n) if n == name)) {
+                if segments
+                    .iter()
+                    .any(|s| matches!(s, Segment::Param(n) if n == name))
+                {
                     return Err(PatternError::Twice {
                         path: path.to_owned(),
                         name: name.to_owned(),
@@ -283,9 +290,18 @@ mod tests {
 
     #[test]
     fn refuses_what_is_not_a_pattern() {
-        assert!(matches!(Pattern::parse("/*/x"), Err(PatternError::SplatNotLast(_))));
-        assert!(matches!(Pattern::parse("/:"), Err(PatternError::BadName(_))));
-        assert!(matches!(Pattern::parse("/:a/:a"), Err(PatternError::Twice { .. })));
+        assert!(matches!(
+            Pattern::parse("/*/x"),
+            Err(PatternError::SplatNotLast(_))
+        ));
+        assert!(matches!(
+            Pattern::parse("/:"),
+            Err(PatternError::BadName(_))
+        ));
+        assert!(matches!(
+            Pattern::parse("/:a/:a"),
+            Err(PatternError::Twice { .. })
+        ));
         let splat = Pattern::parse("/files/*").unwrap();
         assert!(matches!(splat.join("x"), Err(PatternError::AfterSplat(_))));
     }
@@ -307,8 +323,14 @@ mod tests {
         assert_eq!(p.matches(&segs("/users")), None);
         assert_eq!(p.matches(&segs("/users/1/x")), None);
         let s = Pattern::parse("/files/*").unwrap();
-        assert_eq!(s.matches(&segs("/files/a/b.txt")), Some(vec![("splat".into(), "a/b.txt".into())]));
-        assert_eq!(s.matches(&segs("/files")), Some(vec![("splat".into(), String::new())]));
+        assert_eq!(
+            s.matches(&segs("/files/a/b.txt")),
+            Some(vec![("splat".into(), "a/b.txt".into())])
+        );
+        assert_eq!(
+            s.matches(&segs("/files")),
+            Some(vec![("splat".into(), String::new())])
+        );
     }
 
     #[test]
@@ -333,7 +355,10 @@ mod tests {
             "\"/users/:id\" needs the parameter id and has no parameter name"
         );
         assert_eq!(
-            Pattern::root().fill([("a", "1"), ("b", "2")]).unwrap_err().to_string(),
+            Pattern::root()
+                .fill([("a", "1"), ("b", "2")])
+                .unwrap_err()
+                .to_string(),
             "\"/\" has no parameters a, b"
         );
     }

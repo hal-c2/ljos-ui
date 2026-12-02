@@ -40,7 +40,11 @@ Feature: A route's parameters and search are made typed by its scripts
         function goUser() { router.navigate("/users/:id", { params: { id: 9 } }) }
         Route {
           path: "/list"; validateSearch: R.listSearch
-          component: Item { objectName: "list"; required property var search; property int page: search.page; property string sort: search.sort }
+          component: Item {
+            objectName: "list"; required property var search; property int page: search.page; property string sort: search.sort
+            Link { objectName: "byName"; to: "/list"; search: ({ sort: "name" }) }
+            Link { objectName: "byDate"; to: "/list"; search: ({ sort: "date" }) }
+          }
         }
         Route {
           path: "/users/:id"; parseParams: R.userParams
@@ -57,6 +61,13 @@ Feature: A route's parameters and search are made typed by its scripts
   Scenario: A search with nothing in it is made as the script says
     Then the property "page" of "list" is 1
     And the property "sort" of "list" is "name"
+
+  Scenario: A link is active only where the router's search is the one it gives
+    Then the property "active" of "byName" is true
+    And the property "active" of "byDate" is false
+    When the method "goSecond" of "router" is called
+    Then the property "active" of "byName" is false
+    And the property "active" of "byDate" is true
 
   Scenario: A search given as an object is written into the location
     When the method "goSecond" of "router" is called

@@ -86,7 +86,10 @@ mod tests {
     fn reads_a_path_its_search_and_hash() {
         let l = Location::parse("/users/7?tab=posts&q=a+b#top");
         assert_eq!(l.path, "/users/7");
-        assert_eq!(l.search, [("tab".into(), "posts".into()), ("q".into(), "a b".into())]);
+        assert_eq!(
+            l.search,
+            [("tab".into(), "posts".into()), ("q".into(), "a b".into())]
+        );
         assert_eq!(l.hash.as_deref(), Some("top"));
         assert_eq!(l.to_string(), "/users/7?tab=posts&q=a+b#top");
     }
