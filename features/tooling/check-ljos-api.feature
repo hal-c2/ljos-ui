@@ -441,8 +441,8 @@ Feature: Checking the scripts of a file written in Ljós's API
     # As TypeScript's lib types it: the executor of `new Promise<T>` is given a `resolve` that
     # takes a `T` and a `reject` that takes anything.
     Scenario: A promise made with `new` gives what its type argument says
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property string label: ""
@@ -460,8 +460,8 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:10:40: error: `p` is a Promise<string>; this gives it a Promise<number> [ts-assign-type]
-        Gauge.qml:11:54: error: `value` is a number; this gives it a string [ts-assign-type]
+        Gauge.ljos:10:40: error: `p` is a Promise<string>; this gives it a Promise<number> [ts-assign-type]
+        Gauge.ljos:11:54: error: `value` is a number; this gives it a string [ts-assign-type]
         1 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
@@ -469,8 +469,8 @@ Feature: Checking the scripts of a file written in Ljós's API
     # A `void` argument may be left out, so `resolve()` settles a `Promise<void>`; a promise
     # that gives a value still needs it.
     Scenario: A promise that gives nothing is resolved with no argument
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           function settle(): Promise<void> {
@@ -484,7 +484,7 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:7:55: error: this call needs 1 arguments, and is given 0 [ts-assign-type]
+        Gauge.ljos:7:55: error: this call needs 1 arguments, and is given 0 [ts-assign-type]
         1 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
