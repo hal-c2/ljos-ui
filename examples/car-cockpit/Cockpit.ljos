@@ -122,12 +122,12 @@ Object {
         + (car.frunk ? 1 : 0) + (car.trunk ? 1 : 0) + (car.chargePort ? 1 : 0)
 
     function isOpen(part: Car.Part): bool {
-        switch (part) {
-            case "doorLeft": return car.doorLeft
-            case "doorRight": return car.doorRight
-            case "frunk": return car.frunk
-            case "trunk": return car.trunk
-            case "chargePort": return car.chargePort
+        return match (part) {
+            when "doorLeft": car.doorLeft;
+            when "doorRight": car.doorRight;
+            when "frunk": car.frunk;
+            when "trunk": car.trunk;
+            when "chargePort": car.chargePort;
         }
     }
 
@@ -137,22 +137,12 @@ Object {
         if (!car.isOpen(part) && (car.locked || car.moving || car.gear !== "P")) {
             return false
         }
-        switch (part) {
-            case "doorLeft":
-                car.doorLeft = !car.doorLeft
-                break
-            case "doorRight":
-                car.doorRight = !car.doorRight
-                break
-            case "frunk":
-                car.frunk = !car.frunk
-                break
-            case "trunk":
-                car.trunk = !car.trunk
-                break
-            case "chargePort":
-                car.chargePort = !car.chargePort
-                break
+        match (part) {
+            when "doorLeft": car.doorLeft = !car.doorLeft;
+            when "doorRight": car.doorRight = !car.doorRight;
+            when "frunk": car.frunk = !car.frunk;
+            when "trunk": car.trunk = !car.trunk;
+            when "chargePort": car.chargePort = !car.chargePort;
         }
         return true
     }
@@ -217,12 +207,12 @@ Object {
 
     // What a page is called on its tile and to a screen reader.
     function pageTitle(page: Car.Page): string {
-        switch (page) {
-            case "nav": return t`Navigation`
-            case "media": return t`Media`
-            case "climate": return t`Climate`
-            case "car": return t`Car`
-            case "settings": return t`Settings`
+        return match (page) {
+            when "nav": t`Navigation`;
+            when "media": t`Media`;
+            when "climate": t`Climate`;
+            when "car": t`Car`;
+            when "settings": t`Settings`;
         }
     }
 }
