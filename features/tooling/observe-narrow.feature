@@ -99,6 +99,7 @@ Feature: The observer fits a narrow window
       | Components  | 680   |
       | Bindings    | 680   |
       | Growth      | 680   |
+      | Routes      | 680   |
       | Audit       | 680   |
       | Processes   | 390   |
       | Mailboxes   | 390   |
@@ -112,4 +113,5 @@ Feature: The observer fits a narrow window
       | Components  | 390   |
       | Bindings    | 390   |
       | Growth      | 390   |
+      | Routes      | 390   |
       | Audit       | 390   |

@@ -1009,6 +1009,15 @@ impl Hands<'_> {
             Act::SetProperty(a) => self.set_property(a),
             Act::Invoke(a) => self.invoke(a),
             Act::Eval(a) => self.eval(a),
+            Act::Navigate(a) => super::routes::navigate(self.engine, a).map(|(summary, v)| {
+                let mut done = Done::new(summary);
+                if let Value::Object(fields) = v {
+                    for (k, v) in fields {
+                        done = done.with(&k, v);
+                    }
+                }
+                done
+            }),
             Act::Reload | Act::Alias(_) | Act::Batch(_) => Err(SurfaceError::new(
                 ErrorCode::Internal,
                 "this act is not run by itself",

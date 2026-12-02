@@ -1027,6 +1027,16 @@
     "read_only": true
   },
   {
+    "description": "Each Router: its location, the route it shows (pattern), params, search, whether it is loading, the error of its last navigation, the history Back goes through and every route it has.",
+    "input_schema": {
+      "additionalProperties": false,
+      "title": "RoutesArgs",
+      "type": "object"
+    },
+    "name": "app_routes",
+    "read_only": true
+  },
+  {
     "description": "Click the item `target` at its centre, or the window's point `at`: a move, a press and a release through a mouse's hit test, so what is on top gets it. `button` is left (default), right or middle; `count` 2 is a double click. Answers once the frame settled, with what changed.",
     "input_schema": {
       "$defs": {
@@ -1391,6 +1401,25 @@
       "type": "object"
     },
     "name": "app_batch",
+    "read_only": false
+  },
+  {
+    "description": "Send a Router to `to`: a location (`/users/3?tab=posts`) for the first router, or a link from outside (`demo://users/3`, `https://host/path`) for the router whose scheme or hosts take it. Goes through guards and loaders into the history, as a click on a link does.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "to": {
+          "description": "A location from `/`, or a link from outside.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "to"
+      ],
+      "title": "NavigateArgs",
+      "type": "object"
+    },
+    "name": "app_navigate",
     "read_only": false
   },
   {
