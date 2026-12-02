@@ -291,7 +291,7 @@ ljos-ui/
 
 ---
 
-## 5. Front end: from `.qml` to IR
+## 5. Front end: from `.qml` and `.ljos` to IR
 
 Sources: 06; 01 §3.4, §3.7.
 
@@ -302,6 +302,7 @@ Sources: 06; 01 §3.4, §3.7.
 - **Baselines** for the 495/495 parse and 464/495 compile figures must be re-measured on a fresh build before anyone quotes them. The earlier numbers came from a stale binary. Use a `CARGO_TARGET_DIR` outside `/tmp`, which has a disk quota.
 
 - **Compat lowering (proposed 2026-11-04, [ADR 0004](adr/0004-compat-lowering-before-the-ir.md)).** Ljós has an API of its own: the same syntax, cleaned-up types and members, typed properties, and scripts in a strict TypeScript subset ([DIALECT.md](DIALECT.md)). A file in Qt's QML can be lowered to it before the front end: `qml_compat` edits the text line by line, all or nothing per group of files that name one another, and `ljos migrate` writes the same edits. The IR and the engine know only the Ljós API; the Qt surface lives in the pass and its type table. The default is `--compat keep`, under which the pass does not run.
+- **File extensions (2026-12-02, [DIALECT.md §4.23](DIALECT.md)).** A file of Ljós's API ends in `.ljos`, a file of Qt's QML in `.qml`, and the extension alone sets the mode: the checker's rules and Ljós's names for a `.ljos` file, Qt's QML (run as written, or lowered) for a `.qml` one. A file's type is its name without either extension, and its key in a project is its path without it; the IR records which extension it had (`CompiledFile::dialect`), so the engine names a file by its own URL and tells its mode from the file, not from what it imports. `.lts` modules beside `.ts` ones (DIALECT.md §4.21) follow the same rule for scripts.
 
 ### 5.2 Semantics (`qml_front`)
 
@@ -1652,6 +1653,7 @@ ljos_test, ljos_bdd  host the inspector in-process over transport-worker.
 | `qml_format` | Format; returns a diff unless writing is allowed | `fs` to write |
 | `qml_edit_apply` | One structured edit (binding or object) through `qml_edit`; answers the splices unless writing is allowed | `fs` to write |
 | `module_rename_lts` | Rename a `.ts` module that uses Ljós's syntax to `.lts`, with the imports that name it (`ts-lts-syntax`'s fix); answers the rename unless writing is allowed | `fs` to write |
+| `file_rename_ljos` | Rename a `.qml` file written in Ljós's API to `.ljos`, with what names it by its file name: `qmldir`, `QML_FILES` and whole-string paths (`qml-ljos-syntax`'s fix); answers the rename unless writing is allowed | `fs` to write |
 | `blocks_list` | The project's functional blocks (ADR 0003) and their contracts, from qmldir `# block` comments and type dumps, paginated | — |
 | `qml_apply_fix` | Apply a diagnostic's fix (dry-run by default) | `fs` |
 | `type_lookup` | Type, property, signal, method and enum info, with the base chain, default property and attached types | — |
