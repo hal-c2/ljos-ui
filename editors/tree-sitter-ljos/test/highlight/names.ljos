@@ -1,0 +1,33 @@
+Item {
+    id: root
+//  ^ keyword
+    property real level: 1
+//           ^ type
+//                ^ property
+    property Item.Foo pane
+//           ^ type
+//                ^ type
+    onClicked: toggle(true)
+//  ^ function.method
+//             ^ function
+    anchors.fill: parent
+//  ^ property
+//          ^ property
+    text: t`// heading`
+//        ^ function
+//             ^ string
+    function toggle(on: bool): void { level = MAX_LEVEL + root.width + Math.max(1) }
+//           ^ function
+//                  ^ variable.parameter
+//                      ^ type
+//                                    ^ variable
+//                                            ^ constant
+//                                                             ^ property
+//                                                                     ^ type
+//                                                                          ^ function.method
+    readonly property string sign: match (n) { when choices.current: "a"; when Point(let x): "b"; default: "c" }
+//                                                  ^ constant
+//                                                          ^ constant
+//                                                                             ^ function
+//                                                                                       ^ variable
+}

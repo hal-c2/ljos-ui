@@ -1,0 +1,264 @@
+================================================================================
+A pipe on the right of an assignment is assigned whole
+================================================================================
+
+function f() {
+    result = n |> Math.abs(%)
+    const g = x => x |> f(%)
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (formal_parameters)
+    (block
+      (expression_statement
+        (assignment_expression
+          (identifier)
+          (pipe_expression
+            (identifier)
+            (call_expression
+              (member_expression
+                (identifier)
+                (identifier))
+              (arguments
+                (topic))))))
+      (lexical_declaration
+        (variable_declarator
+          (identifier)
+          (arrow_function
+            (identifier)
+            (pipe_expression
+              (identifier)
+              (call_expression
+                (identifier)
+                (arguments
+                  (topic))))))))))
+
+================================================================================
+Array and typed object destructuring in parameters
+================================================================================
+
+Item {
+    signal picked(string node)
+    function first([a, b]: number[], { x }: Point = origin): number { return a ?? 0 }
+    function pair([a]) { }
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (object_declaration
+    (qualified_identifier
+      (identifier))
+    (object_body
+      (signal_declaration
+        (identifier)
+        (formal_parameters
+          (parameter
+            (type_name
+              (identifier))
+            (identifier))))
+      (function_declaration
+        (identifier)
+        (formal_parameters
+          (parameter
+            (array_pattern_binding
+              (identifier)
+              (identifier))
+            (type_annotation
+              (array_type
+                (type_name
+                  (identifier)))))
+          (parameter
+            (object_pattern_binding
+              (identifier))
+            (type_annotation
+              (type_name
+                (identifier)))
+            (identifier)))
+        (type_annotation
+          (type_name
+            (identifier)))
+        (block
+          (return_statement
+            (binary_expression
+              (identifier)
+              (number)))))
+      (function_declaration
+        (identifier)
+        (formal_parameters
+          (parameter
+            (array_pattern_binding
+              (identifier))))
+        (block)))))
+
+================================================================================
+A readonly array type
+================================================================================
+
+function count(xs: readonly number[]): number { return xs.length }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (formal_parameters
+      (parameter
+        (identifier)
+        (type_annotation
+          (readonly_type
+            (array_type
+              (type_name
+                (identifier)))))))
+    (type_annotation
+      (type_name
+        (identifier)))
+    (block
+      (return_statement
+        (member_expression
+          (identifier)
+          (identifier))))))
+
+================================================================================
+using in a for…of header
+================================================================================
+
+function f() {
+    for (using file of files) { file.read() }
+    for (await using conn of pool) { }
+    for (const x of xs) { }
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (formal_parameters)
+    (block
+      (for_of_statement
+        (identifier)
+        (identifier)
+        (block
+          (expression_statement
+            (call_expression
+              (member_expression
+                (identifier)
+                (identifier))
+              (arguments)))))
+      (for_of_statement
+        (identifier)
+        (identifier)
+        (block))
+      (for_of_statement
+        (identifier)
+        (identifier)
+        (block)))))
+
+================================================================================
+Comment markers inside strings and templates
+================================================================================
+
+Item {
+    text: "// heading"
+    title: t`// heading ${n /* count */} $5`
+    // a comment after
+    label: '/* not a comment */' // a comment
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (object_declaration
+    (qualified_identifier
+      (identifier))
+    (object_body
+      (property_binding
+        (qualified_identifier
+          (identifier))
+        (string
+          (string_fragment)))
+      (property_binding
+        (qualified_identifier
+          (identifier))
+        (tagged_template
+          (identifier)
+          (template_string
+            (string_fragment)
+            (template_substitution
+              (identifier)
+              (comment))
+            (string_fragment)
+            (string_fragment)
+            (string_fragment))))
+      (comment)
+      (property_binding
+        (qualified_identifier
+          (identifier))
+        (string
+          (string_fragment)))
+      (comment))))
+
+================================================================================
++0 and computed references in patterns
+================================================================================
+
+Item {
+    readonly property string sign: match (n) {
+        when +0: "positive";
+        when -0: "negative";
+        when 0: "zero";
+        when choices[index]: "picked";
+        when choices.current: "current";
+        default: "other";
+    }
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (object_declaration
+    (qualified_identifier
+      (identifier))
+    (object_body
+      (property_declaration
+        (type_name
+          (identifier))
+        (identifier)
+        (match_expression
+          (parenthesized_expression
+            (identifier))
+          (match_arm
+            (positive_number
+              (number))
+            (string
+              (string_fragment)))
+          (match_arm
+            (negative_number
+              (number))
+            (string
+              (string_fragment)))
+          (match_arm
+            (number)
+            (string
+              (string_fragment)))
+          (match_arm
+            (pattern_name
+              (identifier)
+              (identifier))
+            (string
+              (string_fragment)))
+          (match_arm
+            (pattern_name
+              (identifier)
+              (identifier))
+            (string
+              (string_fragment)))
+          (match_arm
+            (default_label)
+            (string
+              (string_fragment))))))))

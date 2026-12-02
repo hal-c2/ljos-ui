@@ -60,6 +60,10 @@
           "named": true
         },
         {
+          "type": "positive_number",
+          "named": true
+        },
+        {
           "type": "regex",
           "named": true
         },
@@ -433,6 +437,10 @@
           "named": true
         },
         {
+          "type": "positive_number",
+          "named": true
+        },
+        {
           "type": "regex",
           "named": true
         },
@@ -512,6 +520,10 @@
         },
         {
           "type": "parenthesized_type",
+          "named": true
+        },
+        {
+          "type": "readonly_type",
           "named": true
         },
         {
@@ -823,6 +835,10 @@
         },
         {
           "type": "pipe_expression",
+          "named": true
+        },
+        {
+          "type": "readonly_type",
           "named": true
         },
         {
@@ -2552,6 +2568,10 @@
           "named": true
         },
         {
+          "type": "positive_number",
+          "named": true
+        },
+        {
           "type": "regex",
           "named": true
         },
@@ -3141,6 +3161,10 @@
             "named": true
           },
           {
+            "type": "readonly_type",
+            "named": true
+          },
+          {
             "type": "tuple_type",
             "named": true
           },
@@ -3433,6 +3457,10 @@
           "named": true
         },
         {
+          "type": "readonly_type",
+          "named": true
+        },
+        {
           "type": "tuple_type",
           "named": true
         },
@@ -3513,6 +3541,10 @@
           },
           {
             "type": "pattern_name",
+            "named": true
+          },
+          {
+            "type": "positive_number",
             "named": true
           },
           {
@@ -3718,6 +3750,10 @@
           "named": true
         },
         {
+          "type": "readonly_type",
+          "named": true
+        },
+        {
           "type": "tuple_type",
           "named": true
         },
@@ -3848,6 +3884,10 @@
           },
           {
             "type": "pattern_name",
+            "named": true
+          },
+          {
+            "type": "positive_number",
             "named": true
           },
           {
@@ -4619,6 +4659,10 @@
           "named": true
         },
         {
+          "type": "positive_number",
+          "named": true
+        },
+        {
           "type": "regex",
           "named": true
         },
@@ -4884,6 +4928,10 @@
           "named": true
         },
         {
+          "type": "positive_number",
+          "named": true
+        },
+        {
           "type": "regex",
           "named": true
         },
@@ -4977,6 +5025,10 @@
           "named": true
         },
         {
+          "type": "readonly_type",
+          "named": true
+        },
+        {
           "type": "tuple_type",
           "named": true
         },
@@ -5057,6 +5109,10 @@
         },
         {
           "type": "pattern_name",
+          "named": true
+        },
+        {
+          "type": "positive_number",
           "named": true
         },
         {
@@ -5392,10 +5448,18 @@
       },
       "name": {
         "multiple": false,
-        "required": false,
+        "required": true,
         "types": [
           {
+            "type": "array_pattern_binding",
+            "named": true
+          },
+          {
             "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "object_pattern_binding",
             "named": true
           }
         ]
@@ -5437,6 +5501,10 @@
             "named": true
           },
           {
+            "type": "readonly_type",
+            "named": true
+          },
+          {
             "type": "tuple_type",
             "named": true
           },
@@ -5459,10 +5527,6 @@
       "multiple": false,
       "required": false,
       "types": [
-        {
-          "type": "object_pattern_binding",
-          "named": true
-        },
         {
           "type": "type_annotation",
           "named": true
@@ -5682,6 +5746,10 @@
           "named": true
         },
         {
+          "type": "positive_number",
+          "named": true
+        },
+        {
           "type": "regex",
           "named": true
         },
@@ -5745,6 +5813,10 @@
           "named": true
         },
         {
+          "type": "readonly_type",
+          "named": true
+        },
+        {
           "type": "tuple_type",
           "named": true
         },
@@ -5772,7 +5844,139 @@
       "required": true,
       "types": [
         {
+          "type": "array",
+          "named": true
+        },
+        {
+          "type": "arrow_function",
+          "named": true
+        },
+        {
+          "type": "as_expression",
+          "named": true
+        },
+        {
+          "type": "assignment_expression",
+          "named": true
+        },
+        {
+          "type": "await_expression",
+          "named": true
+        },
+        {
+          "type": "binary_expression",
+          "named": true
+        },
+        {
+          "type": "call_expression",
+          "named": true
+        },
+        {
+          "type": "false",
+          "named": true
+        },
+        {
+          "type": "function_expression",
+          "named": true
+        },
+        {
           "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "is_expression",
+          "named": true
+        },
+        {
+          "type": "match_expression",
+          "named": true
+        },
+        {
+          "type": "member_expression",
+          "named": true
+        },
+        {
+          "type": "new_expression",
+          "named": true
+        },
+        {
+          "type": "non_null_expression",
+          "named": true
+        },
+        {
+          "type": "null",
+          "named": true
+        },
+        {
+          "type": "number",
+          "named": true
+        },
+        {
+          "type": "object",
+          "named": true
+        },
+        {
+          "type": "parenthesized_expression",
+          "named": true
+        },
+        {
+          "type": "pipe_expression",
+          "named": true
+        },
+        {
+          "type": "sequence_expression",
+          "named": true
+        },
+        {
+          "type": "spread_element",
+          "named": true
+        },
+        {
+          "type": "string",
+          "named": true
+        },
+        {
+          "type": "subscript_expression",
+          "named": true
+        },
+        {
+          "type": "tagged_template",
+          "named": true
+        },
+        {
+          "type": "template_string",
+          "named": true
+        },
+        {
+          "type": "ternary_expression",
+          "named": true
+        },
+        {
+          "type": "this",
+          "named": true
+        },
+        {
+          "type": "topic",
+          "named": true
+        },
+        {
+          "type": "true",
+          "named": true
+        },
+        {
+          "type": "unary_expression",
+          "named": true
+        },
+        {
+          "type": "undefined",
+          "named": true
+        },
+        {
+          "type": "update_expression",
+          "named": true
+        },
+        {
+          "type": "yield_expression",
           "named": true
         }
       ]
@@ -6061,6 +6265,21 @@
     }
   },
   {
+    "type": "positive_number",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "number",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "pragma_statement",
     "named": true,
     "fields": {
@@ -6315,6 +6534,10 @@
             "named": true
           },
           {
+            "type": "readonly_type",
+            "named": true
+          },
+          {
             "type": "tuple_type",
             "named": true
           },
@@ -6490,6 +6713,69 @@
       "types": [
         {
           "type": "identifier",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "readonly_type",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "array_type",
+          "named": true
+        },
+        {
+          "type": "function_type",
+          "named": true
+        },
+        {
+          "type": "generic_type",
+          "named": true
+        },
+        {
+          "type": "intersection_type",
+          "named": true
+        },
+        {
+          "type": "keyof_type",
+          "named": true
+        },
+        {
+          "type": "literal_type",
+          "named": true
+        },
+        {
+          "type": "object_type",
+          "named": true
+        },
+        {
+          "type": "parenthesized_type",
+          "named": true
+        },
+        {
+          "type": "readonly_type",
+          "named": true
+        },
+        {
+          "type": "tuple_type",
+          "named": true
+        },
+        {
+          "type": "type_name",
+          "named": true
+        },
+        {
+          "type": "typeof_type",
+          "named": true
+        },
+        {
+          "type": "union_type",
           "named": true
         }
       ]
@@ -8492,6 +8778,10 @@
           "named": true
         },
         {
+          "type": "readonly_type",
+          "named": true
+        },
+        {
           "type": "tuple_type",
           "named": true
         },
@@ -8548,6 +8838,10 @@
         },
         {
           "type": "parenthesized_type",
+          "named": true
+        },
+        {
+          "type": "readonly_type",
           "named": true
         },
         {
@@ -8611,6 +8905,10 @@
         },
         {
           "type": "parenthesized_type",
+          "named": true
+        },
+        {
+          "type": "readonly_type",
           "named": true
         },
         {
@@ -8689,6 +8987,10 @@
         },
         {
           "type": "parenthesized_type",
+          "named": true
+        },
+        {
+          "type": "readonly_type",
           "named": true
         },
         {
@@ -8941,6 +9243,10 @@
         },
         {
           "type": "parenthesized_type",
+          "named": true
+        },
+        {
+          "type": "readonly_type",
           "named": true
         },
         {

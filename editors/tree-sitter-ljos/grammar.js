@@ -10,9 +10,11 @@
  * parses; `ljos check` is what rejects it).
  */
 
+// §4.17.1 gives the pipe assignment's precedence: `r = n |> f(%)` assigns
+// the pipe, as assignment is right-associative and the pipe left.
 const PREC = {
-  pipe: 1,
   assign: 2,
+  pipe: 2,
   arrow: 2,
   ternary: 3,
   nullish: 4,
@@ -72,7 +74,6 @@ module.exports = grammar({
     [$.union_type],
     [$.pattern_name],
     [$.type_name],
-    [$.arrow_function, $.assignment_expression],
     [$.array_pattern_binding],
     [$.object_pattern_binding, $.shorthand_property],
     [$.object_pattern_binding, $.object],
@@ -81,6 +82,11 @@ module.exports = grammar({
     [$._expression, $.method_definition],
     [$._expression, $.shorthand_property],
     [$.parameter, $.type_name],
+    [$.type_name, $.array_pattern_binding],
+    [$.tuple_type, $.array_pattern_binding],
+    [$.array_pattern_binding, $.array],
+    [$.type_name, $.array_pattern_binding, $._expression],
+    [$.tuple_type, $.array_pattern_binding, $.array],
   ],
 
   rules: {
@@ -218,7 +224,12 @@ module.exports = grammar({
           optional($.type_annotation),
           optional(seq('=', field('default', $._expression))),
         ),
-        $.object_pattern_binding,
+        // `function first([a]: number[])`, `({ x }: Point)`.
+        seq(
+          field('name', choice($.object_pattern_binding, $.array_pattern_binding)),
+          optional($.type_annotation),
+          optional(seq('=', field('default', $._expression))),
+        ),
         // QML's own form, `signal picked(string node)`.
         seq(field('type', $._type), field('name', $.identifier)),
       ),
@@ -246,6 +257,7 @@ module.exports = grammar({
         $.typeof_type,
         $.keyof_type,
         $.parenthesized_type,
+        $.readonly_type,
       ),
 
     type_identifier: ($) => $.identifier,
@@ -273,6 +285,8 @@ module.exports = grammar({
     typeof_type: ($) => seq('typeof', $.type_name),
     keyof_type: ($) => prec(PREC.unary, seq('keyof', $._type)),
     parenthesized_type: ($) => seq('(', $._type, ')'),
+    // `readonly number[]`, `readonly [string, number]`.
+    readonly_type: ($) => prec(PREC.unary, seq('readonly', $._type)),
 
     // ── Statements ───────────────────────────────────────────────────
 
@@ -342,7 +356,8 @@ module.exports = grammar({
         'for',
         optional('await'),
         '(',
-        choice('const', 'let', 'var'),
+        // §4.22: `for (using file of files)`.
+        choice('const', 'let', 'var', 'using', seq('await', 'using')),
         field('left', choice($.identifier, $.object_pattern_binding, $.array_pattern_binding)),
         choice('of', 'in'),
         field('right', $._expression),
@@ -439,10 +454,20 @@ module.exports = grammar({
       );
     },
 
+    // A fragment is immediate, and above a comment, so `"// heading"` is a
+    // string and not a comment that swallows the closing quote.
     string: ($) =>
       choice(
-        seq('"', repeat(choice(alias(/[^"\\\r\n]+/, $.string_fragment), $.escape_sequence)), '"'),
-        seq("'", repeat(choice(alias(/[^'\\\r\n]+/, $.string_fragment), $.escape_sequence)), "'"),
+        seq(
+          '"',
+          repeat(choice(alias(token.immediate(prec(1, /[^"\\\r\n]+/)), $.string_fragment), $.escape_sequence)),
+          '"',
+        ),
+        seq(
+          "'",
+          repeat(choice(alias(token.immediate(prec(1, /[^'\\\r\n]+/)), $.string_fragment), $.escape_sequence)),
+          "'",
+        ),
       ),
     escape_sequence: (_) => token.immediate(seq('\\', /(.|\r?\n)/)),
 
@@ -451,7 +476,10 @@ module.exports = grammar({
         '`',
         repeat(
           choice(
-            alias(/[^`\\$]+|\$/, $.string_fragment),
+            // As in a string; a lone `$` has no precedence, so `${` is
+            // the longer token and starts a substitution.
+            alias(token.immediate(prec(1, /[^`\\$]+/)), $.string_fragment),
+            alias(token.immediate('$'), $.string_fragment),
             $.escape_sequence,
             $.template_substitution,
           ),
@@ -509,8 +537,9 @@ module.exports = grammar({
         $.block,
       ),
 
+    // Right-associative, so a body takes a pipe at the same precedence whole.
     arrow_function: ($) =>
-      prec(
+      prec.right(
         PREC.arrow,
         seq(
           optional('async'),
@@ -690,6 +719,7 @@ module.exports = grammar({
       choice(
         $.number,
         $.negative_number,
+        $.positive_number,
         $.string,
         $.template_string,
         $.regex,
@@ -706,6 +736,8 @@ module.exports = grammar({
         $.parenthesized_pattern,
       ),
     negative_number: ($) => seq('-', $.number),
+    // §4.18: `+0` is not `0`, which matches `-0` too.
+    positive_number: ($) => seq('+', $.number),
     regex: (_) =>
       token(seq('/', /([^/\\\n\[]|\\.|\[([^\]\\\n]|\\.)*\])+/, '/', /[a-z]*/)),
     binding_pattern: ($) => seq(choice('let', 'const'), field('name', $.identifier)),
@@ -717,7 +749,9 @@ module.exports = grammar({
     object_pattern_pair: ($) =>
       seq(field('key', choice($.identifier, $.string, $.computed_key)), ':', $._pattern),
     object_pattern_key: ($) => $.identifier,
-    pattern_name: ($) => sep1($.identifier, '.'),
+    // `choices.current`, `choices[index]`.
+    pattern_name: ($) =>
+      seq($.identifier, repeat(choice(seq('.', $.identifier), seq('[', $._expressions, ']')))),
     extractor_pattern: ($) =>
       prec(1, seq($.pattern_name, '(', commaSep(choice($._pattern, $.rest_pattern)), ')')),
     parenthesized_pattern: ($) => seq('(', $._pattern, ')'),
