@@ -105,12 +105,11 @@ Rectangle {
     }
 
     Keys.onPressed: (event: KeyEvent) => {
-        if (event.key === Key.Escape || event.key === Key.Home) {
-            watch.pressSide()
-            event.accepted = true
-        } else if (event.key === Key.Return || event.key === Key.Enter) {
-            watch.select()
-            event.accepted = true
+        event.accepted = true
+        match (event.key) {
+            when Key.Escape or Key.Home: watch.pressSide();
+            when Key.Return or Key.Enter: watch.select();
+            default: event.accepted = false;
         }
     }
 

@@ -36,12 +36,11 @@ Rectangle {
         Accessible.name: t`Search issues`
         onTextChanged: bar.inbox.query = search.text
         Keys.onPressed: (event: KeyEvent) => {
-            if (event.key === Key.Escape) {
-                search.text = ""
-                event.accepted = true
-            } else if (event.key === Key.Down) {
-                bar.down()
-                event.accepted = true
+            event.accepted = true
+            match (event.key) {
+                when Key.Escape: search.text = "";
+                when Key.Down: bar.down();
+                default: event.accepted = false;
             }
         }
     }
