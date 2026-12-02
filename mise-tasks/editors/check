@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="Check the editor support in editors/: tree-sitter-ljos's generated parser is current and its corpus passes, the TextMate grammars are valid and match what they are written for, and the VS Code extension restarts its server safely"
+#MISE description="Check the editor support in editors/: tree-sitter-ljos's generated parser is current and its corpus passes, the TextMate grammars are valid, match what they are written for and reach into TypeScript's scopes, and the VS Code extension restarts its server safely"
 #MISE dir="{{config_root}}"
 set -euo pipefail
 # shellcheck source-path=SCRIPTDIR source=../_lib/env.sh

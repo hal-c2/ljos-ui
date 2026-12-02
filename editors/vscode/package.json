@@ -41,6 +41,11 @@
         "language": "lts",
         "scopeName": "source.lts",
         "path": "./syntaxes/lts.tmLanguage.json"
+      },
+      {
+        "scopeName": "ljos.dialect.injection",
+        "path": "./syntaxes/ljos-dialect.injection.tmLanguage.json",
+        "injectTo": ["source.lts", "source.ljos"]
       }
     ],
     "configuration": {

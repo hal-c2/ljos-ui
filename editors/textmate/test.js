@@ -1,6 +1,7 @@
 // Offline check of the TextMate grammars: valid JSON, every include resolves
-// inside the file (or names source.ts), every regex compiles, and a few
-// patterns match the text they are written for. Oniguruma is not available
+// inside the file (or names source.ts), every regex compiles, a few patterns
+// match the text they are written for, and the injection grammar brings the
+// dialect into TypeScript's nested scopes. Oniguruma is not available
 // offline, so regexes are tried as JavaScript's, which reads these the same.
 'use strict';
 const fs = require('fs');
@@ -9,6 +10,7 @@ const assert = require('assert');
 
 const load = (f) => JSON.parse(fs.readFileSync(path.join(__dirname, f), 'utf8'));
 const grammars = { ljos: load('ljos.tmLanguage.json'), lts: load('lts.tmLanguage.json') };
+const injection = load('ljos-dialect.injection.tmLanguage.json');
 
 function walk(node, visit) {
   if (Array.isArray(node)) return node.forEach((n) => walk(n, visit));
@@ -124,5 +126,149 @@ function scan(g, text) {
   assert.strictEqual(interpolation[1], text.lastIndexOf('}'), 'the interpolation ends at its own }');
   const simple = 'text: `a ${value} b`';
   assert.strictEqual(scan('ljos', simple).find(([n]) => n === 'meta.template.expression.ljos')[1], simple.indexOf('}'));
+}
+
+// The injection: every rule it brings is one of source.lts's, and VS Code
+// loads it into both grammars (the extension's manifest and sync script).
+{
+  for (const { include } of injection.patterns) {
+    const [scope, rule] = include.split('#');
+    assert.strictEqual(scope, 'source.lts', `injection: ${include} is not a source.lts rule`);
+    assert.ok(grammars.lts.repository[rule], `injection: unknown rule ${include}`);
+  }
+  const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'vscode', 'package.json'), 'utf8'));
+  const entry = manifest.contributes.grammars.find((g) => g.scopeName === injection.scopeName);
+  assert.ok(entry, 'package.json contributes the injection grammar');
+  assert.deepStrictEqual(entry.injectTo, ['source.lts', 'source.ljos']);
+  assert.strictEqual(path.basename(entry.path), 'ljos-dialect.injection.tmLanguage.json');
+  const sync = fs.readFileSync(path.join(__dirname, '..', 'vscode', 'scripts', 'sync-grammars.js'), 'utf8');
+  assert.ok(sync.includes(`'${path.basename(entry.path)}'`), 'the sync script copies the injection grammar');
+}
+
+// A stand-in for source.ts, shaped like TypeScript's grammar where it
+// matters here: a declaration, a block and a call each open a scope whose
+// rules are TypeScript's own, so none of source.lts's top-level rules reach
+// inside. The real grammar is not available offline.
+const ts = {
+  comment: { match: '//.*', name: 'comment.line.double-slash.ts' },
+  string: { begin: '"', end: '"', name: 'string.quoted.double.ts' },
+  arrow: { match: '=>', name: 'storage.type.function.arrow.ts' },
+  ret: { match: '\\breturn\\b', name: 'keyword.control.flow.ts' },
+  number: { match: '\\b\\d+\\b', name: 'constant.numeric.decimal.ts' },
+};
+ts.round = { begin: '\\(', end: '\\)', name: 'meta.brace.round.ts' };
+ts.block = { begin: '\\{', end: '\\}', name: 'meta.block.ts' };
+ts.decl = { begin: '\\b(?:const|let|var)\\b', end: ';', name: 'meta.var.expr.ts' };
+ts.round.patterns = [ts.comment, ts.string, ts.block, ts.round];
+ts.block.patterns = [ts.comment, ts.string, ts.decl, ts.ret, ts.block, ts.round];
+ts.decl.patterns = [ts.comment, ts.string, ts.arrow, ts.block, ts.round];
+const tsTop = [ts.comment, ts.string, ts.decl, ts.block, ts.round];
+
+// `L:a b -c, …`: does one of the selector's parts match the scope stack?
+// A scope matches a name equal to it or one of its dot-prefixed parents.
+function selects(selector, stack) {
+  const is = (scope, name) => scope === name || scope.startsWith(`${name}.`);
+  return selector.split(',').some((part) => {
+    const words = part.trim().replace(/^[LR]:/, '').split(/\s+/);
+    const want = words.filter((w) => !w.startsWith('-'));
+    const not = words.filter((w) => w.startsWith('-')).map((w) => w.slice(1));
+    let at = 0;
+    for (const scope of stack) if (at < want.length && is(scope, want[at])) at += 1;
+    return at === want.length && !not.some((n) => stack.some((s) => is(s, n)));
+  });
+}
+
+// Tokens of one .lts line: each named match with the scopes around it. The
+// earliest match wins; on a tie an `L:` injection comes first, then the
+// scope's end, then its rules in order.
+function tokens(text, { inject = true } = {}) {
+  const rule = (r) => {
+    if (!r.include) return [r];
+    const [scope, name] = r.include.split('#');
+    if (scope === 'source.ts') {
+      const part = { comment: [ts.comment], string: [ts.string], 'numeric-literal': [ts.number] }[name];
+      return part || tsTop;
+    }
+    const repo = scope === '' || scope === 'source.lts' ? grammars.lts.repository : undefined;
+    const found = repo[name];
+    return found.patterns && !found.begin && !found.match ? found.patterns.flatMap(rule) : [found];
+  };
+  const out = [];
+  const injected = injection.patterns.flatMap(rule);
+  const run = (patterns, pos, end, stack) => {
+    const own = patterns.flatMap(rule);
+    for (let steps = 0; pos < text.length; steps++) {
+      assert.ok(steps < 10000, `tokens: no progress at ${pos} in ${text}`);
+      const candidates = [
+        ...(inject && selects(injection.injectionSelector, stack) ? injected : []),
+        ...(end ? [{ end }] : []),
+        ...own,
+      ];
+      let best;
+      for (const r of candidates) {
+        const re = new RegExp(r.end && !r.begin ? r.end : r.begin || r.match, 'g');
+        re.lastIndex = pos;
+        const m = re.exec(text);
+        if (m && (!best || m.index < best.m.index)) best = { r, m };
+      }
+      if (!best) return text.length;
+      const { r, m } = best;
+      const next = m.index + Math.max(m[0].length, 1);
+      if (r.end && !r.begin) return m.index + m[0].length;
+      // A begin rule's name is its scope; a match rule's is its token's.
+      const inner = r.begin && r.name ? [...stack, r.name] : stack;
+      const captures = Object.entries((r.begin ? r.beginCaptures : r.captures) || {});
+      for (const [group, { name }] of captures) {
+        if (m[group] !== undefined) out.push({ text: m[group], scopes: [...inner, name] });
+      }
+      if (!r.begin && !captures.length && r.name) out.push({ text: m[0], scopes: [...stack, r.name] });
+      pos = r.begin ? Math.max(run(r.patterns || [], m.index + m[0].length, r.end, inner), next) : next;
+    }
+    return pos;
+  };
+  run(grammars.lts.patterns, 0, undefined, ['source.lts']);
+  return out;
+}
+const named = (list, scope) => list.filter((t) => t.scopes.at(-1) === scope);
+{
+  // The issue's line: source.ts takes the declaration, and its initializer
+  // is TypeScript's scope.
+  const line = 'const result = value |> Math.max(%, 0);';
+  assert.deepStrictEqual(named(tokens(line, { inject: false }), 'keyword.operator.pipe.ljos'), [],
+    'without the injection the declaration hides the pipe');
+  const pipe = named(tokens(line), 'keyword.operator.pipe.ljos');
+  assert.strictEqual(pipe.length, 1);
+  assert.ok(pipe[0].scopes.includes('meta.var.expr.ts'));
+  const topic = named(tokens(line), 'variable.language.topic.ljos');
+  assert.strictEqual(topic.length, 1);
+  assert.deepStrictEqual(topic[0].scopes.slice(1, -1), ['meta.var.expr.ts', 'meta.brace.round.ts']);
+
+  // Nested: a declaration in a block in an arrow function in a declaration.
+  const nested = tokens('const f = () => { const v = x |> g(%); return v is Point; };');
+  const deep = named(nested, 'keyword.operator.pipe.ljos')[0];
+  assert.deepStrictEqual(deep.scopes.slice(1, -1), ['meta.var.expr.ts', 'meta.block.ts', 'meta.var.expr.ts']);
+  assert.strictEqual(named(nested, 'variable.language.topic.ljos').length, 1);
+  const is = named(nested, 'keyword.operator.is.ljos');
+  assert.strictEqual(is.length, 1);
+  assert.ok(is[0].scopes.includes('meta.block.ts'));
+
+  // match, its arms' patterns and `using` inside TypeScript's scopes.
+  const arms = tokens('const s = match (n) { when { kind: "a", let x }: x; when 0: "zero" };');
+  assert.strictEqual(named(arms, 'keyword.control.match.ljos').length, 1);
+  assert.strictEqual(named(arms, 'keyword.control.when.ljos').length, 2);
+  assert.deepStrictEqual(named(arms, 'variable.other.binding.ljos').map((t) => t.text), ['x']);
+  assert.ok(named(arms, 'keyword.control.when.ljos').every((t) => t.scopes.includes('meta.block.ts')));
+  const using = tokens('function f() { using r = open(p); }');
+  assert.strictEqual(named(using, 'storage.type.using.ljos').length, 1);
+
+  // Strings and comments stay what they are.
+  for (const quiet of ['const s = "a |> b(%) is c";', 'const t = 1; // x |> f(%) is y']) {
+    const dialect = tokens(quiet).filter((t) => t.scopes.at(-1).endsWith('.ljos'));
+    assert.deepStrictEqual(dialect, [], `nothing of the dialect in ${quiet}`);
+  }
+  // At the top level source.lts's own rules still apply.
+  const top = tokens('value |> % + 1', { inject: false });
+  assert.strictEqual(named(top, 'keyword.operator.pipe.ljos').length, 1);
+  assert.strictEqual(named(top, 'variable.language.topic.ljos').length, 1);
 }
 console.log('textmate: ok');
