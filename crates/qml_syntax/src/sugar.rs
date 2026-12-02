@@ -290,6 +290,47 @@ mod tests {
     }
 
     #[test]
+    fn a_value_on_the_line_after_its_colon_is_what_the_arm_returns() {
+        // A `return` that ends its line returns nothing, so the line
+        // break the lowering keeps is written before it.
+        let out = lowered(
+            "match (k) { when 1:\n  f(); when let x and if (x > 1):\n  g(x); default:\n  h(); }\n",
+        );
+        assert_eq!(
+            out,
+            ";(() => { if (k === 1)\n return f(); { const x = k; if ((x > 1)) {\n return g(x); } }\n return h();})()\n"
+        );
+        let out = lowered("const t = a.b is\n  1\n");
+        assert!(!out.contains("return\n"), "{out}");
+        assert!(out.contains("\n return $s === 1"), "{out}");
+    }
+
+    #[test]
+    fn a_block_as_an_arm_s_value_is_an_error_at_it_and_an_object_is_not() {
+        for text in [
+            "match (v) { when 1: { f(); } default: g(); }\n",
+            "match (v) { when 1: { n = 1 }; default: g(); }\n",
+            "match (v) { when 1: g(); default: {\n  f();\n} }\n",
+        ] {
+            let out = desugar(text);
+            let [error] = out.diagnostics.as_slice() else {
+                panic!("{text}: {:?}", out.diagnostics);
+            };
+            assert!(error.to_string().contains("not a block"), "{error}");
+            assert_eq!(
+                out.text.lines().count(),
+                text.lines().count(),
+                "{}",
+                out.text
+            );
+        }
+        assert_eq!(
+            lowered("x = match (v) { when 1: { a: 1 }; when 2: { b }.b; default: {}; }\n"),
+            "x = (() => { if (v === 1) return { a: 1 }; if (v === 2) return { b }.b; return {};})()\n"
+        );
+    }
+
+    #[test]
     fn an_is_with_a_binding_declares_it_before_the_statement() {
         assert_eq!(
             lowered("if (v is [let a, ...]) use(a)\n"),
