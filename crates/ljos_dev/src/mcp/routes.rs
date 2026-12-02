@@ -6,7 +6,7 @@
 //! Back comes back from it.
 
 use ljos_engine::Engine;
-use ljos_mcp_core::{SurfaceError, ToolReply};
+use ljos_mcp_core::{ErrorCode, SurfaceError, ToolReply};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -91,8 +91,17 @@ fn name(r: &ljos_quick::RouterInfo) -> &str {
 
 /// Sends a router to `to`: the location it is at then.
 pub(crate) fn navigate(engine: &Engine, a: &NavigateArgs) -> Result<(String, Value), SurfaceError> {
-    let (router, at) = ljos_quick::navigate_to(engine, &a.to)
-        .map_err(|why| SurfaceError::invalid_argument(format!("`app_navigate`: {why}")))?;
+    // A target nothing takes is not found; one a router took and turned
+    // down was well formed, so asking again in other words will not help.
+    let (router, at) = ljos_quick::navigate_to(engine, &a.to).map_err(|why| match why {
+        ljos_quick::NavigateError::NoRouter(why) => {
+            SurfaceError::not_found(format!("`app_navigate`: {why}"))
+        }
+        ljos_quick::NavigateError::Refused(why) => SurfaceError::new(
+            ErrorCode::NotActionable,
+            format!("`app_navigate`: the router refused `{}`: {why}", a.to),
+        ),
+    })?;
     let loading = ljos_quick::router_info(engine, router).is_some_and(|i| i.loading);
     let summary = if loading {
         format!(

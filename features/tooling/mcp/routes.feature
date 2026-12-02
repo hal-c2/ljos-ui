@@ -64,4 +64,21 @@ Feature: An agent reads where the router is and sends it somewhere
       """json
       {"to": "https://elsewhere.org/"}
       """
-    Then the answer's text contains "no router takes"
+    Then the agent is refused with "not_found"
+    And the refusal mentions "no router takes"
+
+  Scenario: A location the router refuses is told apart from one no router takes
+    When the agent calls the tool "app_navigate" with:
+      """json
+      {"to": "/nowhere"}
+      """
+    Then the agent is refused with "not_actionable"
+    And the refusal mentions "no route matches /nowhere"
+
+  Scenario: An empty target is a malformed argument
+    When the agent calls the tool "app_navigate" with:
+      """json
+      {"to": "  "}
+      """
+    Then the agent is refused with "invalid_argument"
+    And the refusal mentions "`to` is a location or a link"

@@ -171,10 +171,17 @@ impl Router {
         let routers = Routers::of(e);
         {
             let mut all = routers.all.borrow_mut();
+            // A reload makes new routers and drops the old: what the old
+            // kept goes with them rather than piling up reload by reload.
+            all.retain(|(_, o)| e.is_alive(*o));
             let at = all.partition_point(|(m, _)| *m < made);
             all.insert(at, (made, me));
         }
-        routers.states.borrow_mut().entry(me).or_default();
+        {
+            let mut states = routers.states.borrow_mut();
+            states.retain(|o, _| e.is_alive(*o));
+            states.entry(me).or_default();
+        }
         make_back(e, me)?;
         let first = routers
             .pending_url
@@ -1292,6 +1299,20 @@ pub fn deliver_url(engine: &Engine, url: &str) -> bool {
     false
 }
 
+/// Why [`navigate_to`] sent no router: a caller that retries tells a
+/// target nothing takes from one a router took and turned down.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum NavigateError {
+    /// No router takes the location or link: there is none, or none has
+    /// its scheme or host.
+    #[error("{0}")]
+    NoRouter(String),
+    /// A router took it and refused it: no route matches, a guard or
+    /// loader turned it down, or its redirects never ended. Its `error`.
+    #[error("{0}")]
+    Refused(String),
+}
+
 /// Sends a router to a location, as `navigate` does: `to` is a location
 /// (`/users/3`) for the first router, or a link from outside for the
 /// router that takes it. The router and the location it is at then, or
@@ -1299,23 +1320,23 @@ pub fn deliver_url(engine: &Engine, url: &str) -> bool {
 ///
 /// # Errors
 /// No router takes `to`, or the router refused it.
-pub fn navigate_to(engine: &Engine, to: &str) -> Result<(ObjectId, String), String> {
+pub fn navigate_to(engine: &Engine, to: &str) -> Result<(ObjectId, String), NavigateError> {
     let all = routers(engine);
     let (router, location) = if to.starts_with('/') {
         let r = all
             .first()
             .copied()
-            .ok_or("the application has no router")?;
+            .ok_or_else(|| NavigateError::NoRouter("the application has no router".into()))?;
         (r, to.to_owned())
     } else {
         all.iter()
             .find_map(|r| link_location(engine, *r, to).map(|l| (*r, l)))
-            .ok_or_else(|| format!("no router takes {to}"))?
+            .ok_or_else(|| NavigateError::NoRouter(format!("no router takes {to}")))?
     };
     go(engine, router, &location, How::Push);
     let error = engine.get(router, Router::ERROR).unwrap_or_default();
     if !error.is_empty() {
-        return Err(error);
+        return Err(NavigateError::Refused(error));
     }
     let at = engine.get(router, Router::LOCATION).unwrap_or_default();
     Ok((router, at))
