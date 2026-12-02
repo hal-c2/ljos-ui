@@ -2480,7 +2480,9 @@ pub(crate) fn run<M: Send + 'static>(
                     let _ = crate::lock(&proxy).send_event(ShellEvent::OpenUrl(url));
                 })
             };
-            match crate::instance::claim(id, &config.open_urls, deliver) {
+            match crate::instance::claim(id, &config.open_urls, deliver)
+                .map_err(|e| ShellError::Instance(e.to_string()))?
+            {
                 crate::instance::Claimed::HandedOver => return Ok(()),
                 crate::instance::Claimed::First(served) => served,
             }
