@@ -1,0 +1,235 @@
+# Sources:
+#   docs/DIALECT.md (§4.23: `.ljos` and `.qml` files; §5.1: qml-ljos-syntax, ljos-qt-import, file-clash)
+# `.ljos` files are Ljós's own: Qt reads none, so there is nothing to compare with.
+
+@ljos-only @headless @backlog
+Feature: A file of Ljós's API ends in `.ljos`
+  The extension, not what a file imports, says which API a file is
+  written in: a `.ljos` file is Ljós's API, a `.qml` file is Qt's QML.
+  A highlighter, a language server, GitHub and a coding model can then
+  tell from the name alone how to read it. A `.ljos` file's type is its
+  name without the extension, as a `.qml` file's is, and a `.qml` file
+  written in Ljós's API is told to take the new name.
+
+  Scenario: A `.ljos` file runs
+    Given the QML:
+      """ljos
+      import Ljos.Ui
+      Item {
+        objectName: "root"
+        property int n: 3
+      }
+      """
+    Then the property "n" of "root" is 3
+
+  Scenario: A `.ljos` file's type is its name without the extension
+    Given the file "Badge.ljos":
+      """ljos
+      import Ljos.Ui
+      Item { property int count: 7 }
+      """
+    And the QML:
+      """ljos
+      import Ljos.Ui
+      Item {
+        objectName: "root"
+        Badge { id: badge }
+        property int count: badge.count
+      }
+      """
+    Then the property "count" of "root" is 7
+
+  Scenario: A directory imported by path gives its `.ljos` files
+    Given the file "parts/Badge.ljos":
+      """ljos
+      import Ljos.Ui
+      Item { property int count: 4 }
+      """
+    And the QML:
+      """ljos
+      import Ljos.Ui
+      import "parts"
+      Item {
+        objectName: "root"
+        Badge { id: badge }
+        property int count: badge.count
+      }
+      """
+    Then the property "count" of "root" is 4
+
+  Scenario: A `.qml` file and a `.ljos` file use each other by name, each in its own API
+    Given the file "Badge.ljos":
+      """ljos
+      import Ljos.Ui
+      Item { property int count: 5 }
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      Item {
+        objectName: "root"
+        Badge { id: badge }
+        property int count: badge.count
+      }
+      """
+    Then the property "count" of "root" is 5
+
+  Scenario: A finding in a `.ljos` file names the file as it is on disk
+    Given the file "Pad.ljos":
+      """ljos
+      import Ljos.Ui
+      Item {
+        property real gap: 4
+        function grow() { gap = "8" }
+      }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      Pad.ljos:4:33: error: `gap` is a real; this gives it a string [ts-assign-type]
+      1 files, 1 errors, 0 warnings
+      ljos: 1 errors
+      """
+
+  Scenario: A `.qml` file in Ljós's API is told to take the `.ljos` name
+    Given the file "Pad.qml":
+      """qml
+      import Ljos.Ui
+      Item {
+        property real gap: 4
+      }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      Pad.qml:1:7: warning: `import Ljos.Ui` is Ljós's API, which Qt's tools cannot read in a `.qml` file; rename `Pad.qml` to `Pad.ljos` [qml-ljos-syntax]
+      1 files, 0 errors, 1 warnings
+      """
+
+  Scenario: A `.ljos` file does not import a Qt module Ljós's API takes the place of
+    Given the file "Pad.ljos":
+      """ljos
+      import QtQuick
+      Item {
+        property real gap: 4
+      }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      Pad.ljos:1:7: error: a `.ljos` file is written in Ljós's API, which takes the place of `QtQuick`; import `Ljos.Ui`, or name the file `Pad.qml` [ljos-qt-import]
+      1 files, 1 errors, 0 warnings
+      ljos: 1 errors
+      """
+
+  Scenario: One type name in two files is an error
+    Given the file "Pad.qml":
+      """qml
+      import QtQuick
+      Item { }
+      """
+    And the file "Pad.ljos":
+      """ljos
+      import Ljos.Ui
+      Item { }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      Pad.ljos:1:1: error: `Pad.qml` and `Pad.ljos` are one type name; keep one file [file-clash]
+      Pad.qml:1:1: error: `Pad.qml` and `Pad.ljos` are one type name; keep one file [file-clash]
+      2 files, 2 errors, 0 warnings
+      ljos: 2 errors
+      """
+
+  Scenario: Migrating renames a file in Ljós's API to `.ljos`, and what names it by its file name
+    Given the file "qmldir" without its indentation:
+      """
+      Gauge 1.0 Gauge.qml
+      """
+    And the file "Gauge.qml" without its indentation:
+      """qml
+      import Ljos.Ui
+      Item {
+          property real level: 1
+      }
+      """
+    And the file "Main.qml" without its indentation:
+      """qml
+      import Ljos.Ui
+      Item {
+          Loader { source: "Gauge.qml" }
+      }
+      """
+    When the files are migrated and checked
+    Then the check reports:
+      """
+      renamed Gauge.qml to Gauge.ljos, and what names it in Main.qml, qmldir; files outside . were not looked in
+      renamed Main.qml to Main.ljos; files outside . were not looked in
+      2 files, 0 lowered, 0 kept
+      2 files, 0 errors, 0 warnings
+      """
+    And the migrated file "qmldir" is:
+      """
+      Gauge 1.0 Gauge.ljos
+      """
+    And the migrated file "Main.ljos" is:
+      """ljos
+      import Ljos.Ui
+      Item {
+          Loader { source: "Gauge.ljos" }
+      }
+      """
+
+  Scenario: The language server offers the rename to `.ljos`
+    Given the file "Pad.qml":
+      """qml
+      import Ljos.Ui
+      Item {
+          property real gap: 4
+      }
+      """
+    When the language server is asked for the actions on "Pad.qml"
+    Then the language server offers the action "Rename Pad.qml to Pad.ljos"
+    And the action "Rename Pad.qml to Pad.ljos" renames "Pad.qml" to "Pad.ljos"
+
+  Rule: An agent renames a file with `file_rename_ljos`
+
+    Background:
+      Given the authoring tools are connected with the capabilities "fs"
+
+    Scenario: The rename is made with what names the file
+      Given the file "Gauge.qml":
+        """qml
+        import Ljos.Ui
+        Item { }
+        """
+      And the file "qmldir":
+        """
+        Gauge 1.0 Gauge.qml
+        """
+      When the agent calls the tool "file_rename_ljos" with:
+        """json
+        {"path": "Gauge.qml", "write": true}
+        """
+      Then the answer's "/to" is "Gauge.ljos"
+      And the answer's "/importers" has 1 entries
+      And the answer's "/importers/0" is "qmldir"
+      And the answer's "/written" is true
+      And the file "qmldir" is:
+        """
+        Gauge 1.0 Gauge.ljos
+        """
+
+    Scenario: Qt's QML stays `.qml`
+      Given the file "Gauge.qml":
+        """qml
+        import QtQuick
+        Item { }
+        """
+      When the agent calls the tool "file_rename_ljos" with:
+        """json
+        {"path": "Gauge.qml", "write": true}
+        """
+      Then the agent is refused with "invalid_argument"
+      And the refusal mentions "runs in compat mode as it is"

@@ -3492,6 +3492,109 @@ what a module imports: `size = 3`, `size++`, `[n, size] = …`,
 `[n = (size = 3)] = [n]` or `held = undefined` is `ts-readonly`, with the
 reason the name keeps its value.
 
+### 4.23 Files: `.ljos` and `.qml`
+
+A file of Ljós's API ends in `.ljos`; a file of Qt's QML ends in `.qml`.
+The extension, not what the file imports, says which a file is, so a
+syntax highlighter, a language server, GitHub and a coding model can tell
+from the name alone how to read it, and none of Qt's tools flags `match`,
+`|>` or a TypeScript type as a mistake in a file that was never Qt's. It is
+`.lts` beside `.ts` (§4.21) one level up: a module that stock TypeScript
+cannot read says so in its name, and so does a component that Qt cannot.
+
+- **The mode.** A `.ljos` file is written in Ljós's API whatever it
+  imports: the checker holds its scripts to §5.1 (unless it says `pragma
+  Scripts: JavaScript`), its types are Ljós's faces, and the compat pass
+  never runs on it. A `.qml` file is Qt's QML: it runs as written, or is
+  lowered under `--compat lower` (§6). The extension is read from the
+  file's name; nothing guesses it from the text.
+- **Qt's modules in a `.ljos` file.** A `.ljos` file does not import a
+  module whose place Ljós's API takes (`QtQuick`, `QtQml`, and the rest
+  the compat pass lowers, §6.1): that is `ljos-qt-import`, an error whose
+  message names the Ljós module to import, or says to name the file
+  `.qml`. A Qt module Ljós's API has nothing of yet (`QtQuick3D`,
+  `QtMultimedia`) is imported as it is in a `.qml` file.
+- **Ljós in a `.qml` file.** A `.qml` file that imports `Ljos.Ui`, or uses
+  `match`, `is` or `|>`, is written for Ljós, which no Qt tool reads. That
+  is `qml-ljos-syntax`, whose message says why and whose fix renames the
+  file to `.ljos` (`Gauge.qml` → `Gauge.ljos`) with what names it (below).
+  `ljos check` prints the fix, the MCP tool `file_rename_ljos` applies it,
+  `ljos lsp` offers it as a code action, and `ljos migrate` makes the same
+  rename. Until ljos-web and Studio read `.ljos` (§9), it is a warning, and
+  a `.qml` file that imports `Ljos.Ui` is still read in Ljós's API, as it
+  was before `.ljos`: the warning is how such a file learns its name. It
+  becomes an error, and the import then no longer makes the mode, in the
+  release after both read `.ljos`.
+- **Type names.** A file's type is its name without the extension:
+  `Button.ljos` is `Button`, as `Button.qml` is, and so is a `.ui.ljos`
+  file's (`Form.ui.ljos` is `Form`, as Design Studio's `Form.ui.qml`).
+  A `.qml` file and a `.ljos` file may use each other by name, as any two
+  files of a project do; each keeps its own mode.
+- **One name, one file.** `Button.qml` and `Button.ljos` in one directory
+  are `file-clash`, an error of `ljos check` on both: a directory import,
+  a `qmldir` and a reader would each have to pick one. A run reads the
+  `.ljos` one, the file a migration wrote, and says it left the `.qml`
+  out and why, as it says of any file it leaves out. `qml-ljos-syntax`'s
+  rename never lands on an existing file; where the `.ljos` is there,
+  the fix is not offered and the message names the file in the way.
+- **Where files are found.** Everything that looks for a project's QML
+  files looks for `.ljos` files beside them: a directory imported by path
+  (`import "parts"`), the files of a module's directory, `qmldir` entries
+  (`Button 1.0 Button.ljos`), `qt_add_qml_module`'s `QML_FILES`, the
+  project tree a run or a check reads, `tst_*.ljos` test files, the hot
+  reload's watcher, and every command that takes a directory (`ljos run`,
+  `check`, `fmt`, `migrate`, `types`, `test`) or a file (any of them,
+  `ljos lsp`). The MCP authoring tools take `.ljos` files and a directory
+  gives its `.ljos` files with its `.qml` and `.lts` ones. ljos_compiler
+  keys a file by its path without the extension, as before, and remembers
+  which extension it had, so a message, a URL and the IR name the file
+  as it is on disk.
+- **URLs.** A `.ljos` file's URL ends in `.ljos`
+  (`file:///app/Page.ljos`), and a URL names one file: `Loader { source:
+  "Page.ljos" }` and `Component.create("Page.ljos")` load it, and
+  `"Page.qml"` does not find a `Page.ljos`. The compiled file records its
+  extension (`CompiledFile::dialect`), so the engine names it and tells
+  its mode from the file, never from its imports.
+- **The rename.** `qml-ljos-syntax`'s fix and `ljos migrate` rename the
+  file and rewrite what names it by its file name: a `qmldir` entry
+  (`Gauge 1.0 Gauge.qml`), a CMake `QML_FILES` entry, and a string in a
+  QML file or script that is the file's path relative to the one that
+  holds it (`source: "parts/Gauge.qml"`, `Qt.resolvedUrl("Gauge.qml")`).
+  A string is rewritten only where it is the whole path, so a message or
+  a comment that happens to hold the name is left alone. Files that name
+  it by its type (`Gauge { }`) need nothing.
+- **`ljos migrate`.** A file migrate lowers whole is written as `.ljos`
+  under its new name, with the rewrites above; a file kept stays `.qml`.
+  A `.qml` file already in Ljós's API (`qml-ljos-syntax`) is renamed the
+  same way, with nothing else changed. Without `--write` it says
+  `would rename Gauge.qml to Gauge.ljos`.
+- **`ljos fmt`.** Formats a `.ljos` file as a `.qml` one and keeps its
+  syntax as written (§4.21); a directory gives both.
+- **Editors.** `editors/` holds a tree-sitter grammar and TextMate
+  grammars for `.ljos` and `.lts`, and a VS Code extension that starts
+  `ljos lsp`. Until GitHub's Linguist knows Ljós, this repository's
+  `.gitattributes` shows `.ljos` files as QML.
+
+DECISION: the extension sets the mode, and nothing is guessed from the
+text. A file's mode decides what its scripts may say and which names its
+types have; a reader that had to parse the imports first, or a file that
+changed its mode when an import was added, would undo what the extension
+is for.
+
+DECISION: `qml-ljos-syntax` is a warning while ljos-web and Studio read
+only `.qml`, and the `Ljos.Ui` import keeps a `.qml` file in Ljós's API
+until then. Making it an error at once would break every application
+written in Ljós's API before `.ljos`, in repositories this one does not
+build.
+
+DECISION: `.ljos` wins a clash at run time and is an error in the check.
+The clash is what a half-made migration leaves, and the `.ljos` file is
+the one it wrote.
+
+DECISION: no fallback between the extensions in a URL. A URL that found
+`Page.ljos` when it said `Page.qml` would make a file's name a guess
+again, and the rename rewrites the strings that name the file.
+
 ## 5. The checker
 
 ### 5.1 Rules
@@ -3518,6 +3621,9 @@ print. Those the checker builds are marked ✓.
 | ✓ `i18n-concat` (warning) | A translated text is not joined to another value with `+`: the two are one message (§4.13). |
 | ✓ `ts-lts-syntax` | No `match`, `is` or `\|>` in a `.ts` module; the fix renames it to `.lts` and rewrites the imports that name it (§4.21). |
 | ✓ `module-clash` | No `name.ts` and `name.lts` in the same directory: one module name, one file (§4.21). |
+| ✓ `qml-ljos-syntax` (warning) | No `import Ljos.Ui`, `match`, `is` or `\|>` in a `.qml` file; the fix renames it to `.ljos` and rewrites what names it by its file name (§4.23). |
+| ✓ `ljos-qt-import` | A `.ljos` file does not import a module of Qt's that Ljós's API takes the place of (`QtQuick`, `QtQml`, …); the message names the Ljós module (§4.23). |
+| ✓ `file-clash` | No `Name.qml` and `Name.ljos` in the same directory: one type name, one file (§4.23). |
 | `lts-export-type` | An `.lts` module's exports carry the types `isolatedDeclarations` asks for, so its declaration is TypeScript's own emit (§4.21). |
 | `tsconfig-lts` | Warning: a project with an `.lts` module has no `tsconfig.json`, or one that does not extend `.ljos/tsconfig.base.json`, or one that sets `rootDirs` without its two entries; `ljos migrate` applies the fix (§4.21). |
 | `lts-generated` | The generated directory, `.ljos/`, cannot be written: said with the cause, after what the check found, which is still reported; or an `.lts` module is outside the project root it is checked with, so it has no place there and nothing is written (§4.21). |
@@ -4329,8 +4435,9 @@ bindings and states without a rule.
   (`MetaBuilder::face` + `rename`). It has the same native and indices, so
   a renamed member costs nothing at run time. M5 renames the natives
   themselves.
-- DECISION: the checker runs only on files that import `Ljos.Ui`
-  themselves and do not say `pragma Scripts: JavaScript`. The pass writes
+- DECISION: the checker runs only on files of Ljós's API, `.ljos` files
+  (and, until §4.23's warning is an error, `.qml` files that import
+  `Ljos.Ui` themselves), that do not say `pragma Scripts: JavaScript`. The pass writes
   the pragma into every file it lowers, so a migrated file compiles as the
   file did (PR #184 review). Migrate does not refuse a file the checker
   would reject, nor rewrite `==` to `===`: either would change what runs or
