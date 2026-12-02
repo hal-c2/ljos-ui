@@ -412,7 +412,8 @@ struct Routers {
     /// is not here and stays as given.
     sized: RefCell<Vec<(ObjectId, PropIndex)>>,
     driver: RefCell<Option<Value>>,
-    /// The number of the last navigation, of any router.
+    /// The number of the last navigation, of any router: what a loader
+    /// settles is found by it alone.
     next: Cell<i32>,
     /// Pages being made, with their router and depth: an `Outlet` that
     /// completes in one finds them here before the page is shown.
@@ -439,6 +440,9 @@ struct State {
     current: Option<Prepared>,
     /// The navigation whose loaders are awaited.
     pending: Option<(i32, Prepared)>,
+    /// The number of this router's last navigation: only a newer one of
+    /// its own stops one it is running.
+    latest: i32,
     /// The page shown at each depth.
     shown: Vec<Shown>,
     /// The outlet of each depth: the router itself at 0, the `Outlet` of
@@ -669,6 +673,7 @@ fn go_from(e: &Engine, me: ObjectId, location: &str, how: How, redirects: u8, fi
     let number = routers.number();
     if let Some(s) = routers.states.borrow_mut().get_mut(&me) {
         s.pending = None;
+        s.latest = number;
     }
     let loc = Location::parse(location);
     let location = loc.to_string();
@@ -686,9 +691,16 @@ fn go_from(e: &Engine, me: ObjectId, location: &str, how: How, redirects: u8, fi
     let pattern = table.pattern(leaf).to_string();
 
     let route_fn = |r: ObjectId, p| e.untrack(|| e.read(r, p));
-    // A route's script may navigate: the navigation it starts is newer and
-    // wins, and this one stops where it is, storing and refusing nothing.
-    let newer = || routers.next.get() != number;
+    // A route's script may navigate this router: the navigation it starts
+    // is newer and wins, and this one stops where it is, storing and
+    // refusing nothing. One of another router stops nothing here.
+    let newer = || {
+        routers
+            .states
+            .borrow()
+            .get(&me)
+            .is_some_and(|s| s.latest != number)
+    };
     // The parameters, as each route's script makes them.
     let mut params: Vec<(String, Value)> = m
         .params
