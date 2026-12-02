@@ -87,6 +87,8 @@
 (not_pattern "not" @keyword.operator)
 (is_expression "is" @keyword.operator)
 (type_predicate "is" @keyword.operator)
+; Only the reference's own segments: a computed index keeps the
+; colours of the expression it is.
 (pattern_name (identifier) @constant)
 (extractor_pattern (pattern_name (identifier) @function))
 (object_pattern_key (identifier) @property)

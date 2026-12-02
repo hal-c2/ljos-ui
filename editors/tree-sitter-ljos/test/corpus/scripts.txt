@@ -249,7 +249,8 @@ Item {
           (match_arm
             (pattern_name
               (identifier)
-              (identifier))
+              (pattern_index
+                (identifier)))
             (string
               (string_fragment)))
           (match_arm
