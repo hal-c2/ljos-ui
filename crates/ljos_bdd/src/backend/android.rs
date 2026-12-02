@@ -185,6 +185,20 @@ fn front_record(activities: &str) -> Option<&str> {
         .next()
 }
 
+/// What `dumpsys activity activities` says of `package`: its records and
+/// the lines that name it, in the order told, at most `most` of them. What
+/// tells a reopened application that never came to front from one that is
+/// there but not resumed, or finishing.
+fn about_package<'a>(activities: &'a str, package: &str, most: usize) -> Vec<&'a str> {
+    let named = format!("{package}/");
+    activities
+        .lines()
+        .filter(|l| l.contains(&named))
+        .map(str::trim)
+        .take(most)
+        .collect()
+}
+
 /// The count the system shows on `package`'s icon, from `dumpsys
 /// notification --noredact`: the number of its notification in the badge
 /// channel, when the system lets that notification show a badge (the
@@ -762,13 +776,51 @@ impl Phone {
     /// Starts the activity with the inspector; `anew` ends a running
     /// process first. The application reads the inspector's extra once,
     /// as its process starts.
-    fn start(&self, anew: bool) -> Result<()> {
+    fn start(&self, anew: bool) -> Result<String> {
         let stop = if anew { "-S " } else { "" };
         self.shell(&format!(
             "am start -W {stop}--es {MCP_EXTRA} {CAPS} -n {}/{ACTIVITY}",
             self.id
         ))
-        .map(drop)
+    }
+
+    /// Why the application, started (`am start` said `started`), is not
+    /// in front: what is, the application's records and process, the
+    /// window with the focus and the end of logcat. Each part says its own
+    /// failure rather than hide the rest.
+    fn not_in_front(&self, started: &str) -> String {
+        let said = |r: Result<String>| r.unwrap_or_else(|e| format!("(not known: {e})"));
+        let activities = said(self.shell("dumpsys activity activities"));
+        let resumed: Vec<&str> = activities
+            .lines()
+            .filter(|l| l.contains("topResumedActivity") || l.contains("ResumedActivity:"))
+            .map(str::trim)
+            .collect();
+        let records = about_package(&activities, &self.id, 12);
+        let process = match self.pid() {
+            Ok(Some(pid)) => format!("runs as {pid}"),
+            Ok(None) => "not running".to_owned(),
+            Err(e) => format!("not known ({e})"),
+        };
+        let windows = said(self.shell("dumpsys window"));
+        let focus = focused_window(&windows).unwrap_or("nothing");
+        let log = said(self.shell("logcat -d -t 40"));
+        format!(
+            "am start said:\n{}\nin front: {}\nthe application's records:\n{}\n\
+             its process: {process}\nthe focus: {focus}\nlogcat's last lines:\n{}",
+            started.trim(),
+            if resumed.is_empty() {
+                "nothing resumed".to_owned()
+            } else {
+                resumed.join(" | ")
+            },
+            if records.is_empty() {
+                "none".to_owned()
+            } else {
+                records.join("\n")
+            },
+            log.trim_end()
+        )
     }
 
     /// Whether the application is the one the user sees.
@@ -2205,11 +2257,12 @@ impl Device for AndroidBackend {
     fn open_again(&mut self) -> Result<()> {
         let phone = self.phone()?.clone();
         let before = self.running.as_ref().map(|r| r.app.pid);
-        phone.start(false)?;
+        let started = phone.start(false)?;
         if !phone.wait_front(true, STARTUP)? {
             return Err(BackendError::Failed(format!(
-                "the application was not in front {} s after it was opened",
-                STARTUP.as_secs()
+                "the application was not in front {} s after it was opened\n{}",
+                STARTUP.as_secs(),
+                phone.not_in_front(&started)
             )));
         }
         // A new process is a new inspector; the one before went with the
@@ -2278,11 +2331,12 @@ impl Device for AndroidBackend {
         self.finishing = true;
         phone.always_finish(true)?;
         let ended = (|| {
-            phone.start(false)?;
+            let started = phone.start(false)?;
             if !phone.wait_front(true, STARTUP)? {
                 return Err(BackendError::Failed(format!(
-                    "the application was not in front {} s after it was opened",
-                    STARTUP.as_secs()
+                    "the application was not in front {} s after it was opened\n{}",
+                    STARTUP.as_secs(),
+                    phone.not_in_front(&started)
                 )));
             }
             phone.shell("input keyevent KEYCODE_HOME")?;
@@ -2551,9 +2605,9 @@ fn forwards_port(listed: &str, serial: &str, port: u16) -> bool {
 mod tests {
     use super::{
         AndroidBackend, BackendError, FORGET_EVENTS, Setting, Shown, Watched, abort_query,
-        badge_in, clipboard_call, display_turn, download_path, dropped_touches, focused_window,
-        forwards_port, front_record, is_dont_keep, is_question, kept_permissions, locked_to,
-        not_idle, not_put_back, package_in_front, percent_decoded, permission_asked,
+        about_package, badge_in, clipboard_call, display_turn, download_path, dropped_touches,
+        focused_window, forwards_port, front_record, is_dont_keep, is_question, kept_permissions,
+        locked_to, not_idle, not_put_back, package_in_front, percent_decoded, permission_asked,
         permission_button, picker_shown, picture_size, port_taken_here, quoted, restored,
         scenario_dir, screen_nodes, screens_kept, secrets_answer, secrets_call, seen_until,
         since_query, stays_idle, tear_down, trimmed_bytes, url_port,
@@ -3134,6 +3188,27 @@ mod tests {
              com.google.android.permissioncontroller/.GrantPermissionsActivity t12}\n";
         assert_eq!(front_record(activities), Some("1f2e"));
         assert_eq!(front_record("nothing resumed\n"), None);
+    }
+
+    // The shape of `dumpsys activity activities` with the launcher in
+    // front and the application's record behind it, as a reopen that never
+    // came to front would leave it (run 46894921593 said only the timeout).
+    #[test]
+    fn an_application_not_in_front_is_told_by_its_records() {
+        let activities = "  ResumedActivity: ActivityRecord{77aa u0 \
+             com.google.android.apps.nexuslauncher/.NexusLauncherActivity t2}\n\
+             * Hist #1: ActivityRecord{1f2e u0 dev.ljos.app/dev.ljos.LjosActivity t31 f}\n\
+             state=DESTROYING finishing=true\n\
+             * Hist #0: ActivityRecord{9a0b u0 com.other/.Main t30}\n";
+        assert_eq!(
+            about_package(activities, "dev.ljos.app", 12),
+            ["* Hist #1: ActivityRecord{1f2e u0 dev.ljos.app/dev.ljos.LjosActivity t31 f}"]
+        );
+        assert_eq!(
+            about_package(activities, "dev.ljos.app", 0),
+            Vec::<&str>::new()
+        );
+        assert!(about_package(activities, "dev.ljos", 12).is_empty());
     }
 
     #[test]
