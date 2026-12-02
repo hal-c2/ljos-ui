@@ -291,6 +291,9 @@ struct Hands<'a> {
     per_copy: usize,
     drive: DriveState,
     unsettled: bool,
+    /// Masks a router's string as `app_routes` does, with what the
+    /// inspector kept and knows, not only what this act's captures hold.
+    mask_route: &'a dyn Fn(&mut String),
 }
 
 impl Hands<'_> {
@@ -1009,15 +1012,17 @@ impl Hands<'_> {
             Act::SetProperty(a) => self.set_property(a),
             Act::Invoke(a) => self.invoke(a),
             Act::Eval(a) => self.eval(a),
-            Act::Navigate(a) => super::routes::navigate(self.engine, a).map(|(summary, v)| {
-                let mut done = Done::new(summary);
-                if let Value::Object(fields) = v {
-                    for (k, v) in fields {
-                        done = done.with(&k, v);
+            Act::Navigate(a) => {
+                super::routes::navigate(self.engine, a, self.mask_route).map(|(summary, v)| {
+                    let mut done = Done::new(summary);
+                    if let Value::Object(fields) = v {
+                        for (k, v) in fields {
+                            done = done.with(&k, v);
+                        }
                     }
-                }
-                done
-            }),
+                    done
+                })
+            }
             Act::Reload | Act::Alias(_) | Act::Batch(_) => Err(SurfaceError::new(
                 ErrorCode::Internal,
                 "this act is not run by itself",
@@ -1054,7 +1059,14 @@ impl Inspector {
             Some(test) => test,
             None => &real,
         };
+        // Borrowed only once the router has gone where it goes: a router
+        // logs as it navigates, and the log is the book's.
+        let mask_route = |s: &mut String| {
+            let logs = self.logs.borrow();
+            self.route_masks.borrow().mask(s, logs.book().secrets());
+        };
         let mut hands = Hands {
+            mask_route: &mask_route,
             engine,
             scene,
             clock,
