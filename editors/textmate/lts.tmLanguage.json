@@ -26,14 +26,6 @@
     }
   ],
   "repository": {
-    "match-expression": {
-      "match": "(?<![.\\w$])\\b(match)\\b(?=\\s*\\()",
-      "captures": {
-        "1": {
-          "name": "keyword.control.match.ljos"
-        }
-      }
-    },
     "when-arm": {
       "begin": "(?<![.\\w$])\\b(when)\\b(?=\\s)",
       "beginCaptures": {
