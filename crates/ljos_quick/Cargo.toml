@@ -29,6 +29,7 @@ ljos_engine = { path = "../ljos_engine" }
 ljos_platform = { path = "../ljos_platform" }
 ljos_reactive = { path = "../ljos_reactive" }
 ljos_render = { path = "../ljos_render", default-features = false }
+ljos_route = { path = "../ljos_route" }
 ljos_runtime = { path = "../ljos_runtime" }
 ljos_shader = { path = "../ljos_shader" }
 ljos_text = { path = "../ljos_text", default-features = false }

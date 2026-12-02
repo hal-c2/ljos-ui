@@ -10,7 +10,7 @@ Feature: A route's loader and guard run before it shows
   A route may give a `load` function, which gets the route's parameters,
   search and location and gives the route's data or a promise of it. The
   route shows once the data is there, and its page is given it as its
-  required property `data`; until then the router shows where it was, and
+  required property `loaderData`; until then the router shows where it was, and
   `loading` is true. A `beforeLoad` function runs first and may send the
   router somewhere else by giving a location. A newer navigation wins
   over one still loading. Nothing waits on a timer: a pending loader
@@ -21,10 +21,10 @@ Feature: A route's loader and guard run before it shows
       """ts
       export interface User { name: string }
       let finish: ((user: User) => void) | undefined
-      let fail: ((why: Error) => void) | undefined
+      let fail: ((why: unknown) => void) | undefined
       let signedIn = false
       export function loadUser(ctx: { params: { id: string } }): Promise<User> {
-        return new Promise((resolve, reject) => { finish = resolve; fail = reject })
+        return new Promise<User>((resolve, reject) => { finish = resolve; fail = reject })
       }
       export function arrive(name: string): void { if (finish !== undefined) { finish({ name }) } }
       export function refuse(why: string): void { if (fail !== undefined) { fail(new Error(why)) } }
@@ -51,7 +51,7 @@ Feature: A route's loader and guard run before it shows
         Route { path: "/loop"; beforeLoad: R.loop; component: Item { objectName: "loop" } }
         Route {
           path: "/users/:id"; load: R.loadUser
-          component: Item { objectName: "user"; required property var data; property string name: data.name }
+          component: Item { objectName: "user"; required property var loaderData; property string name: loaderData.name }
         }
       }
       """

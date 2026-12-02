@@ -67,7 +67,10 @@ mod tests {
 
     #[test]
     fn https_on_its_hosts_opens_the_path_and_search() {
-        assert_eq!(open("https://example.org/users/7?x=1").as_deref(), Some("/users/7?x=1"));
+        assert_eq!(
+            open("https://example.org/users/7?x=1").as_deref(),
+            Some("/users/7?x=1")
+        );
         assert_eq!(open("https://Example.org:443").as_deref(), Some("/"));
         assert_eq!(open("https://me@example.org/a").as_deref(), Some("/a"));
         assert_eq!(open("https://example.org?x=1").as_deref(), Some("/?x=1"));

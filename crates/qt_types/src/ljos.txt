@@ -18,6 +18,10 @@
 module Ljos
 	Back Ljos.Back
 	ErrorBoundary Ljos.ErrorBoundary
+	Link Ljos.Link
+	Outlet Ljos.Outlet
+	Route Ljos.Route
+	Router Ljos.Router
 	SelectionScope Ljos.SelectionScope
 	SystemMenu Ljos.SystemMenu
 	type Ljos.Back Back
@@ -53,6 +57,67 @@ module Ljos
 		signal withinChanged
 		signal restartsChanged
 		method retry
+	type Ljos.Link Link
+		prototype QtQuick.MouseArea named
+		prop to QtQml.string named
+		prop params QtQml.var named
+		prop search QtQml.var named
+		prop replace QtQml.bool named
+		prop active QtQml.bool named readonly
+		signal toChanged
+		signal paramsChanged
+		signal searchChanged
+		signal replaceChanged
+		signal activeChanged
+	type Ljos.Outlet Outlet
+		prototype QtQuick.Item named
+	type Ljos.Route Route
+		prototype QtQml.QtObject named
+		default routes
+		prop path QtQml.string named
+		prop component QtQml.Component named pointer
+		prop load QtQml.var named
+		prop beforeLoad QtQml.var named
+		prop parseParams QtQml.var named
+		prop validateSearch QtQml.var named
+		prop routes Ljos.Route named list pointer
+		signal pathChanged
+		signal componentChanged
+		signal loadChanged
+		signal beforeLoadChanged
+		signal parseParamsChanged
+		signal validateSearchChanged
+	type Ljos.Router Router
+		prototype QtQuick.Item named
+		default routes
+		prop routes Ljos.Route named list pointer
+		prop initial QtQml.string named
+		prop scheme QtQml.string named
+		prop hosts QtQml.var named
+		prop location QtQml.string named readonly
+		prop path QtQml.string named readonly
+		prop pattern QtQml.string named readonly
+		prop params QtQml.var named readonly
+		prop search QtQml.var named readonly
+		prop loading QtQml.bool named readonly
+		prop error QtQml.string named readonly
+		prop canGoBack QtQml.bool named readonly
+		prop backProgress QtQml.real named readonly
+		signal initialChanged
+		signal schemeChanged
+		signal hostsChanged
+		signal locationChanged
+		signal pathChanged
+		signal patternChanged
+		signal paramsChanged
+		signal searchChanged
+		signal loadingChanged
+		signal errorChanged
+		signal canGoBackChanged
+		signal backProgressChanged
+		signal navigated
+		method navigate
+		method back returns:bool
 	type Ljos.SelectionScope SelectionScope
 		prototype QtQuick.Item named
 		prop selectedText QtQml.string named readonly

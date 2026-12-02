@@ -4206,6 +4206,7 @@ dependencies = [
  "ljos_i18n",
  "ljos_ir",
  "ljos_oxc_parser",
+ "ljos_route",
  "miniz_oxide 0.8.9",
  "oxc_allocator",
  "oxc_ast",
@@ -4475,6 +4476,10 @@ dependencies = [
  "ljos_compiler",
  "thiserror 2.0.21",
 ]
+
+[[package]]
+name = "ljos_example_router"
+version = "0.0.0"
 
 [[package]]
 name = "ljos_example_smartwatch"

@@ -61,6 +61,7 @@ mod particles;
 #[cfg(feature = "pdf")]
 pub mod pdf;
 mod pinch_area;
+mod router;
 pub mod task;
 #[doc(hidden)]
 pub use particles::{emitters_looked_at, particle_reads, particles_painted};
@@ -188,6 +189,9 @@ pub use positioners::{Column, Flow, Grid, Positioner, PositionerAttached, Row};
 pub use rectangle::{Rectangle, RectangleBorder, RectanglePaint, to_rgba};
 pub use repeater::Repeater;
 pub use reread::{Reread, Rereads};
+pub use router::{
+    Link, Outlet, Route, Router, RouterInfo, deliver_url, navigate_to, router_info, routers,
+};
 pub use safe_area::{SafeArea, SafeAreaAttached, safe_area_insets, set_safe_area_insets};
 pub use scene::{
     DOUBLE_CLICK_INTERVAL, DRAG_THRESHOLD, FrameOutput, INCUBATION_BUDGET, MAX_POLISH_PASSES,
@@ -335,6 +339,7 @@ pub fn register(engine: &Engine) {
     // Module `Ljos`, and Loader and ErrorBoundary as UI boundaries.
     error_boundary::register(engine);
     back::register(engine);
+    router::register(engine);
     #[cfg(feature = "pdf")]
     pdf::register(engine);
     loader::register(engine);

@@ -205,7 +205,10 @@ mod tests {
     fn lists_patterns_from_the_root() {
         let t = table();
         let all: Vec<String> = t.patterns().map(ToString::to_string).collect();
-        assert_eq!(all, ["/", "/users", "/users", "/users/:id", "/files/*", "/*"]);
+        assert_eq!(
+            all,
+            ["/", "/users", "/users", "/users/:id", "/files/*", "/*"]
+        );
         assert_eq!(t.own_path(3), ":id");
         assert_eq!(t.parent(3), Some(1));
         assert_eq!(t.depth(3), 1);
