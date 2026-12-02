@@ -43,9 +43,10 @@
 //! handler is script too, so `app_invoke` is refused under `redact_all`.
 //! A refusal is masked as an answer is, with the secrets from before the
 //! act and after it.
-//! What the application logged (`app_logs`, `ljos://app/logs`) and the
-//! faults it threw (`app_processes`) are masked with every secret the
-//! inspector has seen a field hold, the ones changed or cleared since too.
+//! What the application logged (`app_logs`, `ljos://app/logs`), the
+//! faults it threw (`app_processes`) and where its routers are and have
+//! been (`app_routes`) are masked with every secret the inspector has seen
+//! a field hold, the ones changed or cleared since too.
 
 mod act;
 mod args;
@@ -1420,12 +1421,15 @@ impl Inspector {
         let capture = capture.as_ref();
         let repeats_the_app = matches!(
             kind,
-            Kind::Logs(_) | Kind::Resource(Resource::Logs | Resource::Reload) | Kind::Processes(_)
+            Kind::Logs(_)
+                | Kind::Resource(Resource::Logs | Resource::Reload)
+                | Kind::Processes(_)
+                | Kind::Routes(_)
         );
         if repeats_the_app && capture.is_none() {
             // What the application logged or threw, or a warning quotes, may
             // hold what a field holds now, which no look at the scene has
-            // seen yet.
+            // seen yet; so may a location the application wrote it into.
             let now = capture::secrets(engine, scene, self.cfg.redact_all);
             self.learn(&now);
         }
@@ -1446,7 +1450,18 @@ impl Inspector {
                 let text = tools::pretty(&value);
                 Ok(ToolReply::from(value).with_text(text))
             }
-            (Kind::Routes(_), _) => Ok(routes::routes(engine)),
+            (Kind::Routes(_), _) => {
+                // A location, its search and the history are the
+                // application's strings: a field's text may be in them.
+                let mut reply = routes::routes(engine);
+                let logs = self.logs.borrow();
+                let book = logs.book();
+                book.mask_json(&mut reply.structured);
+                if let Some(text) = reply.text.as_mut() {
+                    book.mask_text(text);
+                }
+                Ok(reply)
+            }
             (Kind::Metrics, _) => Ok(tools::metrics(
                 engine,
                 &self.stats,
