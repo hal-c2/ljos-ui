@@ -23,7 +23,9 @@
 //! 5. The location goes into the history and the pages are shown: the
 //!    outermost route's in the router, each one below in the `Outlet` of
 //!    the page above. A page shown for the same route as before is kept,
-//!    its required properties written again.
+//!    its required properties, or what it finds in its context, written
+//!    again. A page that cannot be made refuses the location: the router
+//!    shows where it was, with the history it had.
 //!
 //! The system's Back goes back through the history: the router has a
 //! `Back` of its own, made as it completes, so a page's or a popup's own
@@ -272,8 +274,10 @@ impl Outlet {
             state.outlets[depth] = Some(me);
             state.rendering
         };
-        if !rendering {
-            render(e, router);
+        if !rendering && let Err(why) = render(e, router) {
+            // The location was shown already: the page below this outlet
+            // is what is missing, and the log says why.
+            e.log(LogLevel::Warning, "ljos.router", format!("Router: {why}"));
         }
         Ok(())
     }
@@ -821,14 +825,20 @@ fn refuse(e: &Engine, me: ObjectId, why: &str) {
     });
 }
 
-/// Shows a location that is ready.
+/// Shows a location that is ready, or refuses it when its pages cannot be
+/// made.
 fn commit(e: &Engine, me: ObjectId, p: Prepared) {
     let routers = Routers::of(e);
-    let can_go_back = {
+    // Known before anything is taken down: what is shown stays as it is.
+    if let Some(at) = p.chain.iter().position(|r| component(e, *r).is_none()) {
+        return refuse(e, me, &no_component(&p, at));
+    }
+    let (before, can_go_back) = {
         let mut states = routers.states.borrow_mut();
         let Some(s) = states.get_mut(&me) else {
             return;
         };
+        let before = (s.history.clone(), s.current.clone());
         match (&mut s.history, p.how) {
             (None, _) => s.history = Some(History::new(p.location.clone())),
             (Some(h), How::Back) => {
@@ -840,31 +850,83 @@ fn commit(e: &Engine, me: ObjectId, p: Prepared) {
             (Some(h), How::Push) => h.push(p.location.clone()),
         }
         s.current = Some(p.clone());
-        s.history.as_ref().is_some_and(History::can_go_back)
+        (before, s.history.as_ref().is_some_and(History::can_go_back))
     };
+    publish(e, me, Some(&p), can_go_back);
+    if let Err(why) = render(e, me) {
+        // Back where it was, unless what was made went somewhere else
+        // meanwhile: that navigation is the router's now.
+        let restored = {
+            let mut states = routers.states.borrow_mut();
+            states
+                .get_mut(&me)
+                .filter(|s| s.current.as_ref().is_some_and(|c| c.location == p.location))
+                .map(|s| {
+                    let (history, current) = before;
+                    s.history = history;
+                    s.current = current.clone();
+                    (
+                        current,
+                        s.history.as_ref().is_some_and(History::can_go_back),
+                    )
+                })
+        };
+        if let Some((current, can_go_back)) = restored {
+            publish(e, me, current.as_ref(), can_go_back);
+            if current.is_none() {
+                drop_from(e, me, 0);
+            } else {
+                let _ = render(e, me);
+            }
+        }
+        return refuse(e, me, &why);
+    }
+    let _ = e.emit_by_name(me, "navigated", &[]);
+    e.request_wake();
+}
+
+/// Writes where the router is, `None` being where it is before its first
+/// location.
+fn publish(e: &Engine, me: ObjectId, p: Option<&Prepared>, can_go_back: bool) {
+    let none = || Value::map(Vec::<(&str, Value)>::new());
+    let (location, path, pattern) = p.map_or(("", "", ""), |p| {
+        (p.location.as_str(), p.path.as_str(), p.pattern.as_str())
+    });
     e.batch(|| {
+        set(e, me, Router::LOCATION.index, Value::from(location));
+        set(e, me, Router::PATH.index, Value::from(path));
+        set(e, me, Router::PATTERN.index, Value::from(pattern));
         set(
             e,
             me,
-            Router::LOCATION.index,
-            Value::from(p.location.as_str()),
+            Router::PARAMS.index,
+            p.map_or_else(none, |p| Value::map(p.params.clone())),
         );
-        set(e, me, Router::PATH.index, Value::from(p.path.as_str()));
         set(
             e,
             me,
-            Router::PATTERN.index,
-            Value::from(p.pattern.as_str()),
+            Router::SEARCH.index,
+            p.map_or_else(none, |p| p.search.clone()),
         );
-        set(e, me, Router::PARAMS.index, Value::map(p.params.clone()));
-        set(e, me, Router::SEARCH.index, p.search.clone());
         set(e, me, Router::LOADING.index, Value::Bool(false));
         set(e, me, Router::ERROR.index, Value::from(""));
         set(e, me, Router::CAN_GO_BACK.index, Value::Bool(can_go_back));
     });
-    render(e, me);
-    let _ = e.emit_by_name(me, "navigated", &[]);
-    e.request_wake();
+}
+
+/// The component a route shows.
+fn component(e: &Engine, route: ObjectId) -> Option<ObjectId> {
+    e.untrack(|| e.read(route, Route::COMPONENT.index))
+        .as_object()
+}
+
+/// Why the route at `depth` of `p` shows nothing.
+fn no_component(p: &Prepared, depth: usize) -> String {
+    if depth + 1 == p.chain.len() {
+        format!("the route {} has no component", p.pattern)
+    } else {
+        format!("a route above {} has no component", p.pattern)
+    }
 }
 
 /// Goes to the location before; false when there is none.
@@ -956,25 +1018,30 @@ fn same(a: &Value, b: &Value) -> bool {
 }
 
 /// Shows the current location's pages, keeping those shown for the same
-/// route. Runs again when what it made asks for a render.
-fn render(e: &Engine, me: ObjectId) {
+/// route. Runs again when what it made asks for a render. Says why when a
+/// page could not be made.
+fn render(e: &Engine, me: ObjectId) -> Result<(), String> {
     let routers = Routers::of(e);
     {
         let mut states = routers.states.borrow_mut();
         let Some(s) = states.get_mut(&me) else {
-            return;
+            return Ok(());
         };
         if s.rendering {
             s.again = true;
-            return;
+            return Ok(());
         }
         s.rendering = true;
     }
+    let mut shown = Ok(());
     for _ in 0..16 {
-        e.untrack(|| render_once(e, me));
+        let once = e.untrack(|| render_once(e, me));
+        if shown.is_ok() {
+            shown = once;
+        }
         let mut states = routers.states.borrow_mut();
         let Some(s) = states.get_mut(&me) else {
-            return;
+            return shown;
         };
         if !std::mem::take(&mut s.again) {
             break;
@@ -983,9 +1050,10 @@ fn render(e: &Engine, me: ObjectId) {
     if let Some(s) = routers.states.borrow_mut().get_mut(&me) {
         s.rendering = false;
     }
+    shown
 }
 
-fn render_once(e: &Engine, me: ObjectId) {
+fn render_once(e: &Engine, me: ObjectId) -> Result<(), String> {
     let routers = Routers::of(e);
     let Some(p) = routers
         .states
@@ -993,7 +1061,7 @@ fn render_once(e: &Engine, me: ObjectId) {
         .get(&me)
         .and_then(|s| s.current.clone())
     else {
-        return;
+        return Ok(());
     };
     for depth in 0..p.chain.len() {
         let route = p.chain[depth];
@@ -1010,7 +1078,7 @@ fn render_once(e: &Engine, me: ObjectId) {
         let Some(outlet) = outlet else {
             // The page above has no outlet (yet): nothing deeper shows.
             drop_from(e, me, depth);
-            return;
+            return Ok(());
         };
         let given = values(&p, depth);
         let kept = {
@@ -1024,13 +1092,15 @@ fn render_once(e: &Engine, me: ObjectId) {
         if let Some((page, old)) = kept {
             let required = required_names(e, page);
             let keep = if required.is_empty() {
-                // What it found in its context it keeps: it is made again
-                // only for parameters of its own that changed.
-                p.names[depth].iter().all(|n| {
+                // It is made again only for parameters of its own that
+                // changed; the search, its data and the location it finds
+                // in its context are written there.
+                let own = p.names[depth].iter().all(|n| {
                     let a = old.iter().find(|(k, _)| k == n).map(|(_, v)| v);
                     let b = given.iter().find(|(k, _)| k == n).map(|(_, v)| v);
                     matches!((a, b), (Some(a), Some(b)) if same(a, b))
-                })
+                });
+                own && rewrite_context(e, page, &old, &given)
             } else {
                 e.batch(|| {
                     for (name, v) in &given {
@@ -1061,16 +1131,8 @@ fn render_once(e: &Engine, me: ObjectId) {
             }
         }
         drop_from(e, me, depth);
-        let Some(component) = e
-            .untrack(|| e.read(route, Route::COMPONENT.index))
-            .as_object()
-        else {
-            e.log(
-                LogLevel::Warning,
-                "ljos.router",
-                format!("Route \"{}\": no component", p.pattern),
-            );
-            return;
+        let Some(component) = component(e, route) else {
+            return Err(no_component(&p, depth));
         };
         let refs: Vec<(&str, Value)> = given.iter().map(|(k, v)| (k.as_str(), v.clone())).collect();
         let made = e.create_in_context(component, Some(outlet), &refs, |e, root| {
@@ -1086,8 +1148,10 @@ fn render_once(e: &Engine, me: ObjectId) {
                     .making
                     .borrow_mut()
                     .retain(|(_, r, d)| !(*r == me && *d == depth));
-                e.log(LogLevel::Warning, "ljos.router", format!("Router: {err}"));
-                return;
+                return Err(format!(
+                    "the page of {} could not be made: {err}",
+                    p.pattern
+                ));
             }
         };
         routers.making.borrow_mut().retain(|(o, _, _)| *o != page);
@@ -1103,6 +1167,45 @@ fn render_once(e: &Engine, me: ObjectId) {
         }
     }
     drop_from(e, me, p.chain.len());
+    Ok(())
+}
+
+/// Writes what changed of `given` into the object the context of `page`
+/// finds it in, so that what reads it there sees the new value; false when
+/// something changed and there is no such object to write it to.
+fn rewrite_context(
+    e: &Engine,
+    page: ObjectId,
+    old: &[(String, Value)],
+    given: &[(String, Value)],
+) -> bool {
+    let changed: Vec<&(String, Value)> = given
+        .iter()
+        .filter(|(name, v)| {
+            old.iter()
+                .find(|(k, _)| k == name)
+                .is_none_or(|(_, o)| !same(o, v))
+        })
+        .collect();
+    if changed.is_empty() {
+        return true;
+    }
+    let Some(row) = e.context_of(page).and_then(|ctx| e.context_object(ctx)) else {
+        return false;
+    };
+    let props: Option<Vec<_>> = changed
+        .iter()
+        .map(|(name, v)| Some((e.find_property(row, name)?, v.clone())))
+        .collect();
+    let Some(props) = props else {
+        return false;
+    };
+    e.batch(|| {
+        for (idx, v) in props {
+            let _ = e.write_internal(row, idx, v, WriteKind::Imperative);
+        }
+    });
+    true
 }
 
 /// A page with no size of its own fills its outlet; an outlet with no

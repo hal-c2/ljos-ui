@@ -22,7 +22,11 @@ Feature: A router shows the route a location matches
       import Ljos
       Router {
         id: router; objectName: "router"; initial: "/"
+        property int arrived: 0
+        onNavigated: arrived += 1
         Route { path: "/"; component: Item { objectName: "home" } }
+        Route { path: "/broken" }
+        Route { path: "/failing"; component: Item { objectName: "failing"; required property string missing } }
         Route {
           path: "/users"
           component: Item { objectName: "users"; Outlet { objectName: "usersOutlet" } }
@@ -82,3 +86,24 @@ Feature: A router shows the route a location matches
     When the method "navigate" of "router" is called with "/users/7?tab=posts"
     Then the property "path" of "router" is "/users/7"
     And the property "pattern" of "router" is "/users/:id"
+
+  Scenario: A route with nothing to show refuses the location
+    When the method "navigate" of "router" is called with "/users/1"
+    And the property "arrived" of "router" is set to 0
+    And the method "navigate" of "router" is called with "/broken"
+    Then the property "location" of "router" is "/users/1"
+    And the property "shown" of "user" is "1"
+    And the property "error" of "router" is "the route /broken has no component"
+    And the property "arrived" of "router" is 0
+
+  Scenario: A page that cannot be made leaves the router where it was
+    When the method "navigate" of "router" is called with "/users/1"
+    And the property "arrived" of "router" is set to 0
+    And the method "navigate" of "router" is called with "/failing"
+    Then the property "location" of "router" is "/users/1"
+    And the object "user" exists
+    And the object "failing" does not exist
+    And the property "arrived" of "router" is 0
+    And the property "canGoBack" of "router" is true
+    When the method "back" of "router" is called
+    Then the property "location" of "router" is "/"

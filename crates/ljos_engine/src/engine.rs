@@ -3897,6 +3897,12 @@ impl Engine {
         }
     }
 
+    /// The object whose properties `ctx` finds by name, if it has one:
+    /// writing one of them changes what the bindings that read it see.
+    pub fn context_object(&self, ctx: ContextId) -> Option<ObjectId> {
+        self.inner.contexts.borrow().get(ctx)?.context_object
+    }
+
     /// Puts `name` in scope for everything created in `ctx` and its
     /// children (`setContextProperty`).
     pub fn set_context_property(&self, ctx: ContextId, name: &str, v: Value) {
