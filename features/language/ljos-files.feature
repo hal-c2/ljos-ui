@@ -86,7 +86,7 @@ Feature: A file of Ljós's API ends in `.ljos`
     When the files are checked
     Then the check reports:
       """
-      Pad.ljos:4:27: error: `gap` is a real; this gives it a string [ts-assign-type]
+      Pad.ljos:4:33: error: `gap` is a real; this gives it a string [ts-assign-type]
       1 files, 1 errors, 0 warnings
       ljos: 1 errors
       """
