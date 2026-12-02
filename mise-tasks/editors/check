@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="Check the editor support in editors/: tree-sitter-ljos's generated parser is current and its corpus passes, and the TextMate grammars are valid and match what they are written for"
+#MISE description="Check the editor support in editors/: tree-sitter-ljos's generated parser is current and its corpus passes, the TextMate grammars are valid and match what they are written for, and the VS Code extension restarts its server safely"
 #MISE dir="{{config_root}}"
 set -euo pipefail
 # shellcheck source-path=SCRIPTDIR source=../_lib/env.sh
@@ -32,4 +32,5 @@ for f in editors/vscode/package.json editors/vscode/language-configuration.json;
     die "editors:check: $f is not valid JSON"
 done
 node --check editors/vscode/extension.js
+node editors/vscode/test.js
 echo "editors:check: ok"
