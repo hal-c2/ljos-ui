@@ -1,0 +1,13 @@
+{
+  "name": "tree-sitter-ljos",
+  "version": "0.1.0",
+  "description": "Tree-sitter grammar for Ljós's own dialect (.ljos)",
+  "private": true,
+  "license": "MIT",
+  "main": "bindings/node",
+  "scripts": {
+    "generate": "tree-sitter generate",
+    "test": "tree-sitter test"
+  },
+  "tree-sitter": [{ "scope": "source.ljos", "file-types": ["ljos"], "highlights": "queries/highlights.scm" }]
+}

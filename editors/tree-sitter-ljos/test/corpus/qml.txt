@@ -1,0 +1,154 @@
+================================================================================
+Imports and pragmas
+================================================================================
+
+pragma Singleton
+import Ljos.Ui
+import "logic/dial.ts" as Dial
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (pragma_statement
+    name: (identifier))
+  (import_statement
+    source: (qualified_identifier
+      (identifier)
+      (identifier)))
+  (import_statement
+    source: (string
+      (string_fragment))
+    alias: (identifier)))
+
+================================================================================
+An object with declarations and bindings
+================================================================================
+
+Rectangle {
+    id: root
+    readonly property real cx: width / 2
+    required property string name
+    signal picked(node: string)
+    anchors.fill: parent
+    onClicked: root.toggle()
+    function toggle(on: boolean): void { visible = !on }
+    Text { text: root.name }
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (object_declaration
+    type: (qualified_identifier
+      (identifier))
+    body: (object_body
+      (property_binding
+        name: (qualified_identifier
+          (identifier))
+        value: (identifier))
+      (property_declaration
+        type: (type_name
+          (identifier))
+        name: (identifier)
+        value: (binary_expression
+          left: (identifier)
+          right: (number)))
+      (property_declaration
+        type: (type_name
+          (identifier))
+        name: (identifier))
+      (signal_declaration
+        name: (identifier)
+        parameters: (formal_parameters
+          (parameter
+            name: (identifier)
+            (type_annotation
+              (type_name
+                (identifier))))))
+      (property_binding
+        name: (qualified_identifier
+          (identifier)
+          (identifier))
+        value: (identifier))
+      (property_binding
+        name: (qualified_identifier
+          (identifier))
+        value: (call_expression
+          function: (member_expression
+            object: (identifier)
+            property: (identifier))
+          arguments: (arguments)))
+      (function_declaration
+        name: (identifier)
+        parameters: (formal_parameters
+          (parameter
+            name: (identifier)
+            (type_annotation
+              (type_name
+                (identifier)))))
+        return_type: (type_annotation
+          (type_name
+            (identifier)))
+        body: (block
+          (expression_statement
+            (assignment_expression
+              left: (identifier)
+              right: (unary_expression
+                argument: (identifier))))))
+      (object_declaration
+        type: (qualified_identifier
+          (identifier))
+        body: (object_body
+          (property_binding
+            name: (qualified_identifier
+              (identifier))
+            value: (member_expression
+              object: (identifier)
+              property: (identifier))))))))
+
+================================================================================
+Components, enums and a Type on property animation
+================================================================================
+
+Item {
+    component Side: Item { width: 4 }
+    enum Mode { Day, Night = 2 }
+    Behavior on x { NumberAnimation { duration: 120 } }
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (object_declaration
+    type: (qualified_identifier
+      (identifier))
+    body: (object_body
+      (component_declaration
+        name: (identifier)
+        value: (object_declaration
+          type: (qualified_identifier
+            (identifier))
+          body: (object_body
+            (property_binding
+              name: (qualified_identifier
+                (identifier))
+              value: (number)))))
+      (enum_declaration
+        name: (identifier)
+        (identifier)
+        (identifier)
+        (number))
+      (object_declaration
+        type: (qualified_identifier
+          (identifier))
+        target: (qualified_identifier
+          (identifier))
+        body: (object_body
+          (object_declaration
+            type: (qualified_identifier
+              (identifier))
+            body: (object_body
+              (property_binding
+                name: (qualified_identifier
+                  (identifier))
+                value: (number)))))))))
