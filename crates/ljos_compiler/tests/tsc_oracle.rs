@@ -4,7 +4,7 @@
 //!
 //! `// expect: accept`: neither reports anything.
 //! `// expect: reject-type <line> <TScode>`: TypeScript reports `<TScode>`
-//! at that line of the QML file, the error the case is about, and the
+//! at that line of the `.ljos` file, the error the case is about, and the
 //! checker reports an error.
 //! `// expect: reject-subset <code>`: TypeScript accepts it, and the checker
 //! reports it with `<code>`, a rule of the subset TypeScript does not have.
@@ -47,7 +47,7 @@ fn cases() -> Vec<Case> {
     let mut cases: Vec<Case> = std::fs::read_dir(dir())
         .expect("the cases")
         .map(|entry| entry.expect("a case").path())
-        .filter(|path| path.extension().is_some_and(|e| e == "qml"))
+        .filter(|path| path.extension().is_some_and(|e| e == "ljos"))
         .map(|path| {
             let key = path
                 .file_stem()
@@ -58,22 +58,22 @@ fn cases() -> Vec<Case> {
             let header = text.lines().next().unwrap_or_default();
             let said = header
                 .strip_prefix("// expect: ")
-                .unwrap_or_else(|| panic!("{key}.qml: the first line is not `// expect: …`"));
+                .unwrap_or_else(|| panic!("{key}.ljos: the first line is not `// expect: …`"));
             let expect = match said.split_once(' ') {
                 None if said == "accept" => Expect::Accept,
                 Some(("reject-type", at)) => {
                     let (line, code) = at.split_once(' ').unwrap_or_else(|| {
-                        panic!("{key}.qml: `reject-type` takes `<line> <TScode>`")
+                        panic!("{key}.ljos: `reject-type` takes `<line> <TScode>`")
                     });
                     Expect::RejectType {
                         line: line
                             .parse()
-                            .unwrap_or_else(|_| panic!("{key}.qml: `{line}` is not a line number")),
+                            .unwrap_or_else(|_| panic!("{key}.ljos: `{line}` is not a line number")),
                         code: code.to_owned(),
                     }
                 }
                 Some(("reject-subset", code)) => Expect::RejectSubset(code.to_owned()),
-                _ => panic!("{key}.qml: `{said}` is not an expectation"),
+                _ => panic!("{key}.ljos: `{said}` is not an expectation"),
             };
             Case { key, expect }
         })
