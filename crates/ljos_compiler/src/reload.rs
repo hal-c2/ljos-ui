@@ -981,6 +981,24 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
         Some(paths.find(|p| p.exists()).unwrap_or(first))
     }
 
+    /// The extension the file `key` has on disk: `.ljos` when that file
+    /// is there (a run reads it in the place of a `.qml` one), else
+    /// `.qml` when that one is, else what the session last had, for a
+    /// file given by [`set_file`](Self::set_file) alone.
+    fn dialect_on_disk(&self, key: &str) -> ljos_ir::Dialect {
+        let on_disk = |dialect: ljos_ir::Dialect| {
+            self.path_named(&dialect.file_name(key))
+                .is_some_and(|path| path.is_file())
+        };
+        if on_disk(ljos_ir::Dialect::Ljos) {
+            ljos_ir::Dialect::Ljos
+        } else if on_disk(ljos_ir::Dialect::Qml) {
+            ljos_ir::Dialect::Qml
+        } else {
+            self.project.dialect(key)
+        }
+    }
+
     /// The file `key` now has this text. Whether it is new or not. A key
     /// ending in `.js` or `.mjs` is a JavaScript file.
     pub fn set_file(&mut self, key: &str, source: impl Into<String>) {
@@ -994,7 +1012,10 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
             }
             return;
         }
-        if self.sources.get(key) == Some(&source) {
+        // Rederived on every change, as `Project::add_file` does: a file
+        // renamed from `.qml` to `.ljos` keeps its key but not its API.
+        let dialect = self.dialect_on_disk(key);
+        if self.sources.get(key) == Some(&source) && self.project.dialect(key) == dialect {
             return;
         }
         // A file in a selector's directory is compiled only as the file it
@@ -1027,16 +1048,7 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
             }
         }
         self.note_source(key);
-        // A file new to the session takes the extension it has on disk.
-        if !self.sources.contains_key(key)
-            && self
-                .path_of(key)
-                .is_some_and(|path| path.extension().is_some_and(|x| x == ljos_ir::files::LJOS))
-        {
-            self.project.add_ljos(key, source.as_str());
-        } else {
-            self.project.add(key, source.as_str());
-        }
+        self.project.add_as(key, dialect, source.as_str());
         self.sources.insert(key.to_owned(), source);
         self.dirty.insert(key.to_owned());
         // It may import what nothing did before, and a file may have been

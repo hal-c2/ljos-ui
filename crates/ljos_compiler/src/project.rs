@@ -249,11 +249,15 @@ impl<O: TypeOracle> Project<O> {
         self.add(key, source);
     }
 
-    /// Adds the file `key` with the extension `dialect` says.
+    /// Adds the file `key` with the extension `dialect` says, whatever
+    /// extension it had before.
     pub fn add_as(&mut self, key: &str, dialect: Dialect, source: impl Into<String>) {
         match dialect {
             Dialect::Ljos => self.add_ljos(key, source),
-            Dialect::Qml => self.add(key, source),
+            Dialect::Qml => {
+                self.ljos.remove(key);
+                self.add(key, source);
+            }
         }
     }
 
@@ -262,13 +266,7 @@ impl<O: TypeOracle> Project<O> {
     /// not a `.qml` or `.ljos` file.
     pub fn add_file(&mut self, name: &str, source: impl Into<String>) -> Option<String> {
         let (key, dialect) = file_names::split(name)?;
-        match dialect {
-            Dialect::Ljos => self.add_ljos(key, source),
-            Dialect::Qml => {
-                self.ljos.remove(key);
-                self.add(key, source);
-            }
-        }
+        self.add_as(key, dialect, source);
         Some(key.to_string())
     }
 

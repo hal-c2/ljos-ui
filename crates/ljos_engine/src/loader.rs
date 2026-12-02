@@ -585,7 +585,7 @@ impl MapSource {
     /// shipped program to embed and read back with
     /// [`from_pack`](Self::from_pack): a count, then per file its key
     /// and its IR; then the files that did not compile, each key with
-    /// why; then the files carried besides the QML, each path with its
+    /// why and the extension of the file it was read from; then the files carried besides the QML, each path with its
     /// bytes; then their other addresses, each with its path. Every
     /// count, and every string or bytes, is preceded by its length as a
     /// little-endian `u32`, and each list is in key order. Bytecode and
@@ -625,6 +625,7 @@ impl MapSource {
         for (key, why) in &self.failures {
             field(&mut out, key.as_bytes())?;
             field(&mut out, why.as_bytes())?;
+            field(&mut out, self.dialect(key).extension().as_bytes())?;
         }
         out.extend_from_slice(&len(self.resources.len())?);
         for (path, bytes) in &self.resources {
@@ -705,7 +706,18 @@ impl MapSource {
         for _ in 0..len(&mut rest)? {
             let key = text(&mut rest, "key")?;
             let why = text(&mut rest, "failure")?;
-            source.insert_failure(key, why);
+            // A failed file has no IR to carry its dialect, so its URL
+            // would otherwise name a `.ljos` file `.qml`.
+            let dialect = match text(&mut rest, "extension")?.as_str() {
+                ljos_ir::files::LJOS => ljos_ir::Dialect::Ljos,
+                ljos_ir::files::QML => ljos_ir::Dialect::Qml,
+                other => {
+                    return Err(EngineError::Load(format!(
+                        "{key}: a pack failure's extension `{other}` is neither qml nor ljos"
+                    )));
+                }
+            };
+            source.insert_failure_as(key, dialect, why);
         }
         let mut carried = Vec::new();
         for _ in 0..len(&mut rest)? {
@@ -1758,6 +1770,7 @@ mod tests {
         let mut given = MapSource::new();
         given.insert("Main", standing_in("QtQuick", None));
         given.insert_failure("Broken", "3:1: Expected `}`");
+        given.insert_failure_as("Torn", ljos_ir::Dialect::Ljos, "1:1: Unexpected token");
         given.insert_resource("fonts/Symbols.woff2", b"wOF2".to_vec());
         given.insert_resource("pics/dot.png", b"\x89PNG".to_vec());
         given.insert_resource_address("qrc:/qt/qml/App/pics/dot.png", "pics/dot.png");
@@ -1771,8 +1784,14 @@ mod tests {
             assert_eq!(read.keys().collect::<Vec<_>>(), ["Main"]);
             assert_eq!(
                 read.failures().collect::<Vec<_>>(),
-                [("Broken", "3:1: Expected `}`")]
+                [
+                    ("Broken", "3:1: Expected `}`"),
+                    ("Torn", "1:1: Unexpected token")
+                ]
             );
+            // A failed `.ljos` file is still named as it is on disk.
+            assert_eq!(read.url("Torn"), "file:///Torn.ljos");
+            assert_eq!(read.url("Broken"), "file:///Broken.qml");
             let carried: Vec<(&str, &[u8])> = read.resources().map(|(p, b)| (p, &**b)).collect();
             assert_eq!(
                 carried,
