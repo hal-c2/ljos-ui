@@ -1,3 +1,7 @@
 # Ljós's own dialect reads as QML, and an .lts module as TypeScript, until GitHub's Linguist knows them (editors/README.md).
 *.ljos linguist-language=QML
 *.lts linguist-language=TypeScript
+# The parser tree-sitter generates from grammar.js: reviewed as grammar.js, not line by line.
+editors/tree-sitter-ljos/src/parser.c linguist-generated
+editors/tree-sitter-ljos/src/grammar.json linguist-generated
+editors/tree-sitter-ljos/src/node-types.json linguist-generated
