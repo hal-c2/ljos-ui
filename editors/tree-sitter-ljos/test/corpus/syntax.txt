@@ -1,0 +1,206 @@
+================================================================================
+The pipe with the topic
+================================================================================
+
+Item {
+    readonly property real discount:
+        oldPrice - newPrice |> Math.max(%, 0) / oldPrice * 100 |> Math.round(%)
+    property int r: n |> % % 2
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (object_declaration
+    type: (qualified_identifier
+      (identifier))
+    body: (object_body
+      (property_declaration
+        type: (type_name
+          (identifier))
+        name: (identifier)
+        value: (pipe_expression
+          head: (pipe_expression
+            head: (binary_expression
+              left: (identifier)
+              right: (identifier))
+            body: (binary_expression
+              left: (binary_expression
+                left: (call_expression
+                  function: (member_expression
+                    object: (identifier)
+                    property: (identifier))
+                  arguments: (arguments
+                    (topic)
+                    (number)))
+                right: (identifier))
+              right: (number)))
+          body: (call_expression
+            function: (member_expression
+              object: (identifier)
+              property: (identifier))
+            arguments: (arguments
+              (topic)))))
+      (property_declaration
+        type: (type_name
+          (identifier))
+        name: (identifier)
+        value: (pipe_expression
+          head: (identifier)
+          body: (binary_expression
+            left: (topic)
+            right: (number)))))))
+
+================================================================================
+match with literals, either-of, bindings and guards
+================================================================================
+
+Item {
+    readonly property string kind: match (code) {
+        when 200: "ok";
+        when 301 or 304: "moved";
+        when let c and if (c >= 500): "failed " + c;
+        default: "other";
+    }
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (object_declaration
+    type: (qualified_identifier
+      (identifier))
+    body: (object_body
+      (property_declaration
+        type: (type_name
+          (identifier))
+        name: (identifier)
+        value: (match_expression
+          subject: (parenthesized_expression
+            (identifier))
+          (match_arm
+            pattern: (number)
+            value: (string
+              (string_fragment)))
+          (match_arm
+            pattern: (or_pattern
+              (number)
+              (number))
+            value: (string
+              (string_fragment)))
+          (match_arm
+            pattern: (and_pattern
+              (binding_pattern
+                name: (identifier))
+              (guard_pattern
+                (parenthesized_expression
+                  (binary_expression
+                    left: (identifier)
+                    right: (number)))))
+            value: (binary_expression
+              left: (string
+                (string_fragment))
+              right: (identifier)))
+          (match_arm
+            (default_label)
+            value: (string
+              (string_fragment))))))))
+
+================================================================================
+Object, array and extractor patterns, and a pipe into match
+================================================================================
+
+function f(r: Reply): string {
+    const a = r is { status: 200, let body }
+    return x |> match (%) {
+        when [0, ...let rest]: "list";
+        when Point(let x, 0): "axis";
+        default: "none";
+    }
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    name: (identifier)
+    parameters: (formal_parameters
+      (parameter
+        name: (identifier)
+        (type_annotation
+          (type_name
+            (identifier)))))
+    return_type: (type_annotation
+      (type_name
+        (identifier)))
+    body: (block
+      (lexical_declaration
+        (variable_declarator
+          name: (identifier)
+          value: (is_expression
+            value: (identifier)
+            pattern: (object_pattern
+              (object_pattern_pair
+                key: (identifier)
+                (number))
+              (binding_pattern
+                name: (identifier))))))
+      (return_statement
+        (pipe_expression
+          head: (identifier)
+          body: (match_expression
+            subject: (parenthesized_expression
+              (topic))
+            (match_arm
+              pattern: (array_pattern
+                (number)
+                (rest_pattern
+                  (binding_pattern
+                    name: (identifier))))
+              value: (string
+                (string_fragment)))
+            (match_arm
+              pattern: (extractor_pattern
+                (pattern_name
+                  (identifier))
+                (binding_pattern
+                  name: (identifier))
+                (number))
+              value: (string
+                (string_fragment)))
+            (match_arm
+              (default_label)
+              value: (string
+                (string_fragment)))))))))
+
+================================================================================
+using declarations and templates
+================================================================================
+
+function g() {
+    using r = open(path)
+    log(t`Just now`)
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    name: (identifier)
+    parameters: (formal_parameters)
+    body: (block
+      (lexical_declaration
+        (variable_declarator
+          name: (identifier)
+          value: (call_expression
+            function: (identifier)
+            arguments: (arguments
+              (identifier)))))
+      (expression_statement
+        (call_expression
+          function: (identifier)
+          arguments: (arguments
+            (tagged_template
+              tag: (identifier)
+              template: (template_string
+                (string_fragment)))))))))
