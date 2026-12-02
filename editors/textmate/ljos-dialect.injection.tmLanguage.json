@@ -1,0 +1,26 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Ljós dialect in TypeScript",
+  "scopeName": "ljos.dialect.injection",
+  "injectionSelector": "L:source.lts -comment -string",
+  "patterns": [
+    {
+      "include": "source.lts#using-declaration"
+    },
+    {
+      "include": "source.lts#match-expression"
+    },
+    {
+      "include": "source.lts#when-arm"
+    },
+    {
+      "include": "source.lts#pipe"
+    },
+    {
+      "include": "source.lts#topic"
+    },
+    {
+      "include": "source.lts#is-operator"
+    }
+  ]
+}

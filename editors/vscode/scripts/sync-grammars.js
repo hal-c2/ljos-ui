@@ -7,7 +7,7 @@ const path = require('path');
 const from = path.join(__dirname, '..', '..', 'textmate');
 const to = path.join(__dirname, '..', 'syntaxes');
 fs.mkdirSync(to, { recursive: true });
-for (const f of ['ljos.tmLanguage.json', 'lts.tmLanguage.json']) {
+for (const f of ['ljos.tmLanguage.json', 'lts.tmLanguage.json', 'ljos-dialect.injection.tmLanguage.json']) {
   fs.copyFileSync(path.join(from, f), path.join(to, f));
 }
 console.log(`synced the grammars into ${to}`);
