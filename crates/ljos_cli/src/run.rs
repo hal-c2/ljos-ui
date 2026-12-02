@@ -198,6 +198,18 @@ pub struct Run {
         value_parser = grant_dir
     )]
     allow_write: Vec<PathBuf>,
+    /// Open the application at a link (`--open demo://users/3`), which
+    /// goes to the `Router` whose `scheme` or `hosts` take it, as a link
+    /// the system opens later does. May be given more than once. The
+    /// `.desktop` file's `Exec=ljos run app.qml --open %u` passes it.
+    #[arg(long, value_name = "URL")]
+    open: Vec<String>,
+    /// Run as the one instance of the desktop entry ID
+    /// (`org.example.Notes`): a later `ljos run` with the same ID hands its
+    /// `--open` links to the first over the session bus and exits. Linux
+    /// and the BSDs only; elsewhere every process runs.
+    #[arg(long, value_name = "ID", value_parser = desktop_entry_id)]
+    single_instance: Option<String>,
     /// What the application is given after `--`, in `Application.arguments`
     /// after the program and the entry file. `-style NAME` among them
     /// chooses the controls style before `QT_QUICK_CONTROLS_STYLE` and the
@@ -513,6 +525,28 @@ const ANY_DIR: &str = "\0";
 /// A directory `--allow-read=` or `--allow-write=` names. An empty one is
 /// refused: an empty `$DIR` in a script that starts the run would
 /// otherwise let it reach every file, as the bare flag does.
+/// A desktop entry's name that is also a session-bus name, as D-Bus
+/// activation needs: two or more elements of letters, digits, `_` and
+/// `-`, none starting with a digit.
+fn desktop_entry_id(value: &str) -> Result<String, String> {
+    let elements: Vec<&str> = value.split('.').collect();
+    let good = elements.len() >= 2
+        && value.len() <= 255
+        && elements.iter().all(|e| {
+            !e.is_empty()
+                && !e.starts_with(|c: char| c.is_ascii_digit())
+                && e.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+        });
+    if good {
+        Ok(value.to_owned())
+    } else {
+        Err(format!(
+            "`{value}` is not a desktop entry name such as `org.example.Notes`"
+        ))
+    }
+}
+
 fn grant_dir(value: &str) -> Result<PathBuf, String> {
     match value {
         ANY_DIR => Ok(PathBuf::new()),
@@ -706,6 +740,10 @@ impl Run {
             Some((w, h)) => config.with_size(w, h),
             None => config.root_sized(),
         };
+        let mut config = config.opened_at(self.open.iter().cloned());
+        if let Some(id) = &self.single_instance {
+            config = config.single_instance(id.clone());
+        }
         let tools = Tools {
             top: self.top,
             inspector: match self.mcp {
@@ -921,6 +959,28 @@ mod tests {
         Line::try_parse_from([&["ljos-run"], args].concat())
             .map(|l| l.run)
             .map_err(|e| e.to_string())
+    }
+
+    #[test]
+    fn links_and_one_instance_are_asked_for() {
+        let run = line(&[
+            "app.qml",
+            "--open",
+            "demo://users/3",
+            "--open",
+            "demo://about",
+            "--single-instance",
+            "dev.ljos.router-demo",
+        ])
+        .unwrap();
+        assert_eq!(run.open, ["demo://users/3", "demo://about"]);
+        assert_eq!(run.single_instance.as_deref(), Some("dev.ljos.router-demo"));
+        for bad in ["notes", "org..notes", "org.3notes", "org.no tes"] {
+            let Err(err) = line(&["app.qml", "--single-instance", bad]) else {
+                panic!("{bad} was taken");
+            };
+            assert!(err.contains("not a desktop entry name"), "{bad}: {err}");
+        }
     }
 
     #[test]

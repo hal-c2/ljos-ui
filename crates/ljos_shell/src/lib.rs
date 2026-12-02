@@ -66,6 +66,7 @@ mod gl_mesh;
 mod gl_scene3d;
 #[cfg(gl_painter)]
 mod gl_shader;
+mod instance;
 // The Android shell's; built everywhere so that its tests run on any host.
 #[cfg_attr(not(all(feature = "android", target_os = "android")), allow(dead_code))]
 mod gpu_flags;
@@ -173,6 +174,18 @@ pub struct ShellConfig {
     /// application does on a wide-gamut display. The environment's
     /// `LJOS_COLOR_SPACE` (`srgb` or `untagged`) overrides it.
     pub color_space: ColorSpace,
+    /// Links the application is opened at (`demo://users/3`), given to
+    /// the router that takes each once the root is made, as a link the
+    /// system opens later is (ARCHITECTURE.md §10.4). One no router takes
+    /// is logged.
+    pub open_urls: Vec<String>,
+    /// The name of the application's desktop entry (`org.example.Notes`)
+    /// when it runs as one instance: on Linux the first process owns that
+    /// name on the session bus, and a later one hands its
+    /// [`ShellConfig::open_urls`] to the first and returns from [`run`]
+    /// without opening a window (`src/instance.rs`). `None` runs every
+    /// process on its own. [`run_headless`] ignores it.
+    pub single_instance: Option<String>,
 }
 
 impl Default for ShellConfig {
@@ -190,6 +203,8 @@ impl Default for ShellConfig {
             prefer_x11: false,
             drawn_on_processor: false,
             color_space: ColorSpace::Srgb,
+            open_urls: Vec::new(),
+            single_instance: None,
         }
     }
 }
@@ -234,6 +249,30 @@ impl ShellConfig {
     pub fn with_color_space(mut self, space: ColorSpace) -> Self {
         self.color_space = space;
         self
+    }
+
+    /// See [`ShellConfig::open_urls`].
+    pub fn opened_at(mut self, urls: impl IntoIterator<Item = String>) -> Self {
+        self.open_urls.extend(urls);
+        self
+    }
+
+    /// See [`ShellConfig::single_instance`].
+    pub fn single_instance(mut self, desktop_entry: impl Into<String>) -> Self {
+        self.single_instance = Some(desktop_entry.into());
+        self
+    }
+}
+
+/// A link from outside goes to the router that takes it; one no router
+/// takes is another application's, and the log says so.
+pub(crate) fn open_url(engine: &ljos_engine::Engine, url: &str) {
+    if !ljos_quick::deliver_url(engine, url) {
+        engine.log(
+            ljos_engine::LogLevel::Warning,
+            "ljos.router",
+            format!("no router takes {url}"),
+        );
     }
 }
 
