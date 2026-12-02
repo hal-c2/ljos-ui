@@ -10,7 +10,7 @@ use syn::{
     Type, Visibility,
 };
 
-use crate::{camel, engine_path, is_qml};
+use crate::{camel, engine_path, is_ljos_attr};
 
 pub(crate) enum Kind {
     Signal,
@@ -30,7 +30,7 @@ pub(crate) fn take_member(attrs: &mut Vec<Attribute>) -> Result<Option<Member>> 
     let mut out: Option<Member> = None;
     let mut err = None;
     attrs.retain(|a| {
-        if !is_qml(a) {
+        if !is_ljos_attr(a) {
             return true;
         }
         let mut kind = None;

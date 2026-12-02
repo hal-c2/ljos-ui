@@ -6,8 +6,16 @@
 use std::process::Command;
 
 /// The only crates that may link the formatter: the command line and the
-/// authoring server it starts.
-const TOOLS: [&str; 3] = ["ljos_fmt", "ljos_cli", "ljos_mcp_author"];
+/// authoring server it starts, and the shim of its old name.
+const TOOLS: [&str; 4] = [
+    "ljos_fmt",
+    "ljos_cli",
+    "ljos_mcp_author",
+    // rename-qml: keep-start
+    // Re-exports ljos_fmt under its name before the rename, for one release.
+    "qml_fmt",
+    // rename-qml: keep-end
+];
 
 #[test]
 fn only_the_tools_depend_on_the_formatter() {

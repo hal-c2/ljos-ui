@@ -4040,8 +4040,7 @@ Item {
   warning whose fix rewrites it as `///` lines, and `/// <reference …>`
   is `ts-forbidden`.
 - **Native types.** A native type's Rust doc comment (`///` on the type
-  and on each member its `#[ljos]` attribute, `#[ljos]` after the rename,
-  declares) is its description, in the same CommonMark with the same
+  and on each member its `#[ljos]` attribute declares) is its description, in the same CommonMark with the same
   tags. The macro passes it to the type's description, so a native and a
   `.ljos` component are described from source the same way.
 - **An alias** with no comment of its own has its target's; an
@@ -4103,8 +4102,11 @@ meaning; a richer tag set would be a documentation language of Ljós's own.
 
 ### 4.27 Names a `.ljos` file still has from Qt
 
-Designed 2026-12-02 (M8). The Rust rename after §4.23 (`LjosObject` →
-`Object`, `#[ljos]` → `#[ljos]`) renames Ljós's own code; this renames
+Designed 2026-12-02 (M8). The Rust rename after §4.23
+<!-- rename-qml: keep-start -->
+(`QmlObject` → `LjosObject`, `#[qml]` → `#[ljos]`, `scripts/rename-qml.py`)
+<!-- rename-qml: keep-end -->
+renames Ljós's own code; this renames
 what a `.ljos` file says. Each name below was weighed by one rule: a name
 goes when it says Qt, when it says something the type is not, or when it
 is a widget's that no Ljós type takes. A known word that says what the
@@ -5180,8 +5182,9 @@ bindings and states without a rule.
   `Loader`, `Repeater` and `Component.onCompleted` stay.
 - DECISION (M8): dialect 2 is built on LJOS-EXT (§4.23) and before the Rust
   rename, except its native half: D2-1's Rust doc comments are read by
-  the `#[ljos]` macro, which the rename renames to `#[ljos]` with no
-  change to what it reads. A step that touches a native's name (D2-2)
+  the derive's helper attribute, which the rename renames from
+  <!-- rename-qml: keep-start -->`#[qml]`<!-- rename-qml: keep-end -->
+  to `#[ljos]` with no change to what it reads. A step that touches a native's name (D2-2)
   waits for the rename if the rename is in flight, so a face is renamed
   once.
 
