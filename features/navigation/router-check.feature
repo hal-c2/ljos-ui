@@ -86,6 +86,53 @@ Feature: The checker holds links to the routes there are
       ljos: 2 errors
       """
 
+  Scenario: Options held in a variable are the router's to check
+    Given the file "Main.qml":
+      """qml
+      import QtQuick
+      import Ljos
+      Item {
+        function go(r: Router) {
+          const options = { params: { id: "7" } }
+          r.navigate("/users/:id", options)
+          r.navigate("/users/:id", { replace: true, ...options })
+          r.navigate("/users/:id", { replace: true })
+        }
+      }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      Main.qml:7:18: error: "/users/:id" needs the parameter id [route-params]
+      2 files, 1 error, 0 warnings
+      ljos: 1 error
+      """
+
+  Scenario: A name is a router only where it means one
+    Given the file "Main.qml":
+      """qml
+      import QtQuick
+      import Ljos
+      Item {
+        Router { id: nav }
+        function go(r: Router) { r.navigate("/setings"); nav.navigate("/user") }
+        function share(r: { navigate: (to: string) => void }) { r.navigate("/external") }
+        function away() {
+          nav.navigate("/elsewhere")
+          const nav = { navigate: (to: string) => to }
+        }
+        function later() { if (true) { var nav = { navigate: (to: string) => to } } nav.navigate("/later") }
+      }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      Main.qml:5:45: error: No route matches "/setings"; the routes are /, /users, /users/:id [unknown-route]
+      Main.qml:5:70: error: No route matches "/user"; the routes are /, /users, /users/:id [unknown-route]
+      2 files, 2 errors, 0 warnings
+      ljos: 2 errors
+      """
+
   Scenario: The rest a `*` matches may be given as splat, or left out
     Given the file "Files.qml":
       """qml
