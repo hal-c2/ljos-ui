@@ -103,9 +103,9 @@ Feature: The checker holds links to the routes there are
     When the files are checked
     Then the check reports:
       """
-      Main.qml:7:18: error: "/users/:id" needs the parameter id [route-params]
-      2 files, 1 error, 0 warnings
-      ljos: 1 error
+      Main.qml:8:22: error: "/users/:id" needs the parameter id [route-params]
+      2 files, 1 errors, 0 warnings
+      ljos: 1 errors
       """
 
   Scenario: A name is a router only where it means one
@@ -128,7 +128,7 @@ Feature: The checker holds links to the routes there are
     Then the check reports:
       """
       Main.qml:5:45: error: No route matches "/setings"; the routes are /, /users, /users/:id [unknown-route]
-      Main.qml:5:70: error: No route matches "/user"; the routes are /, /users, /users/:id [unknown-route]
+      Main.qml:5:71: error: No route matches "/user"; the routes are /, /users, /users/:id [unknown-route]
       2 files, 2 errors, 0 warnings
       ljos: 2 errors
       """
@@ -164,7 +164,9 @@ Feature: The checker holds links to the routes there are
       import Ljos
       Item {
         property string where: "/nowhere"
+        property string key: "id"
         Link { to: where }
+        Link { to: "/users/:id"; params: ({ [key]: 7 }) }
       }
       """
     When the files are checked
