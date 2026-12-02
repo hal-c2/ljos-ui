@@ -3677,9 +3677,10 @@ Column {                                     }
   `own_types` holds it: a type or function added to one of them under a
   name another has fails the test, which names both.
 - **Two explicit imports that give one name** are `import-clash`, an
-  error at the second import that names both modules and the name, where
-  Qt quietly takes the last. The fix is to import one of them under a name
-  (`import Ljos.Controls as C`).
+  error at the second import that names both sources (modules or files)
+  and the name, where Qt quietly takes the last. The fix is to import one
+  of them under a name of its own (`import Ljos.Controls as C`, or
+  `import { Badge as ShopBadge } from "./Shop.ljos"`).
 - **A file of the directory that shadows the prelude** (`Text.ljos` beside
   a file that writes `Text { }`) is `prelude-shadow`, a warning that names
   both. Importing the file by name says it is meant and silences it:
@@ -3720,7 +3721,10 @@ to `.ljos` (§4.23) also:
 - writes `pragma Prelude: none` instead where the file's directory has a
   file named for a prelude type that the file uses, so what it names does
   not change, and says so (`Text.qml beside Card.qml: wrote pragma
-  Prelude: none`);
+  Prelude: none`). Such a file keeps every prelude import it has, and
+  gains one of each prelude module it names a type or function of and did
+  not import (as a file of Qt's QML has them through `QtQuick`), since
+  without the prelude nothing else brings them;
 - types each `property var`: from the literal it is given (`3` → `int`,
   `1.5` → `real`, `"a"` → `string`, `true` → `bool`, `[1, 2]` →
   `list<int>`), from the property it is bound to where that has a type,
@@ -3729,7 +3733,15 @@ to `.ljos` (§4.23) also:
   ComponentBehavior: Unbound` where the Qt file did not say Bound and a
   component it declares leaves it: it is given to a property, passed to a
   function or a signal, or returned. A component used only where it is
-  declared (a delegate, a `Loader` of the file) needs nothing.
+  declared (a delegate, a `Loader` of the file) needs nothing, with one
+  exception: a delegate that reads what its model puts in its context
+  (`modelData`, `index`, a role by name) with no `required property` for
+  it, which Bound does not give it, as Qt documents Bound. Migrate
+  declares those as required properties (`required property string
+  modelData`, typed from the model where the checker can tell, `unknown`
+  otherwise); where it cannot (a read through `model.` it cannot name, a
+  delegate whose model is not seen), it writes `Unbound` and says which
+  delegate kept it.
 
 DECISION: the prelude is `Ljos.Ui`, `Ljos.Core` and `Ljos.Layout`, the
 three that hold what files name most, and no style: a file says which
@@ -3911,10 +3923,14 @@ nothing an import does not name.
   (an `ljos lsp` code action, "Import the names used", writes it); migrate
   writes the namespace form, which changes nothing else in the file.
 - `import "calc.js" as Calc` → `import * as Calc from "./calc.js"` where
-  the script is a library (`.pragma library`) or keeps no state of its own
-  between calls (no top-level `var` or `let` it writes), since a module is
-  one instance and a classic script is one per importing object. Otherwise
-  the file stays `.qml`, and says which script kept it.
+  the script is a library (`.pragma library`, already one instance) or
+  keeps no state at all: its top level declares only functions and
+  `const`s of primitive values, and no function writes anything but its
+  own locals and its arguments' results (no assignment to a top-level
+  name, and no write through a top-level object, so `const state = { n:
+  0 }` with `++state.n` keeps it). A module is one instance and a classic
+  script one per importing object, so only then does sharing it change
+  nothing. Otherwise the file stays `.qml`, and says which script kept it.
 - `import "parts"` → `import { Gauge, Dial } from "./parts/"`, naming the
   types the file uses of it; `import "parts" as Parts` →
   `import * as Parts from "./parts/"`.
@@ -3922,7 +3938,10 @@ nothing an import does not name.
   `import { Badge } from "./Widgets.ljos"` only when `Badge` is free in the
   file (§4.3's free-name rule), and each `Widgets.Badge` then becomes
   `Badge`; otherwise the qualified name stays, through `import * as
-  Widgets from "./Widgets.ljos"`.
+  Widgets from "./Widgets.ljos"`. The specifier names the file as the same
+  run leaves it: `./Widgets.ljos` when `Widgets.qml` is migrated too,
+  `./Widgets.qml` when it is kept or not among the paths given (a `.ljos`
+  file imports a `.qml` file's components by name as well).
 - Each inline component another file of the project names, and every
   inline component of a file a `qmldir` lists (a library's users cannot be
   seen), is written `export component`. Others stay the file's own.

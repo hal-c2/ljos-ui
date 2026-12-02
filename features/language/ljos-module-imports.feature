@@ -32,6 +32,7 @@ Feature: A `.ljos` file imports and exports with TC39's module syntax
           property int shown: count(working)
         }
         """
+      When "Main.ljos" is loaded
       Then the property "shown" of "root" is 3
 
     Scenario: A namespace import keeps the qualified names
@@ -47,6 +48,7 @@ Feature: A `.ljos` file imports and exports with TC39's module syntax
           property int four: Logic.twice(2)
         }
         """
+      When "Main.ljos" is loaded
       Then the property "four" of "root" is 4
 
     Scenario: QML's script import is an error in a `.ljos` file, whose fix writes TC39's
@@ -112,12 +114,13 @@ Feature: A `.ljos` file imports and exports with TC39's module syntax
         export component Badge: Rectangle {
           required property int count
           width: 10 * count
+          height: 10
         }
         export component Chip: Row {
           Badge { count: 1 }
           Spacer { }
         }
-        component Spacer: Item { width: 4 }
+        component Spacer: Item { width: 4; height: 4 }
         """
       And the file "Main.ljos":
         """qml
@@ -127,6 +130,7 @@ Feature: A `.ljos` file imports and exports with TC39's module syntax
           Chip { objectName: "chip" }
         }
         """
+      When "Main.ljos" is loaded
       Then the property "width" of "badge" is 30
       And the property "width" of "chip" is 14
 
@@ -162,6 +166,7 @@ Feature: A `.ljos` file imports and exports with TC39's module syntax
           Gauge { objectName: "gauge" }
         }
         """
+      When "Main.ljos" is loaded
       Then the property "width" of "gauge" is 7
 
   Rule: Saving a file reloads the files that import it
@@ -176,7 +181,8 @@ Feature: A `.ljos` file imports and exports with TC39's module syntax
         import { Badge } from "./Kit.ljos"
         Item { Badge { objectName: "badge" } }
         """
-      When the file "Kit.ljos" is changed to:
+      When "Main.ljos" is loaded
+      And the file "Kit.ljos" is changed to:
         """qml
         export component Pill: Rectangle { width: 5 }
         """
