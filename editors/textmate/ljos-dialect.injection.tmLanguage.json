@@ -8,10 +8,7 @@
       "include": "source.lts#using-declaration"
     },
     {
-      "include": "source.lts#match-expression"
-    },
-    {
-      "include": "source.lts#when-arm"
+      "include": "source.lts#match-block"
     },
     {
       "include": "source.lts#pipe"
