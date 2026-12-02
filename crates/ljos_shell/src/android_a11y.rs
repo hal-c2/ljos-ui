@@ -201,9 +201,7 @@ impl Accessibility {
         let (Some(root), Some((_, adapter))) = (root, self.on.as_mut()) else {
             return false;
         };
-        let mut updates = view.graft_updates(root, &mut self.told);
-        let again = std::mem::take(&mut updates.again);
-        crate::a11y_send::send(adapter, updates, &mut self.sent_root, &mut self.told);
-        again
+        let updates = view.graft_updates(root, &mut self.told);
+        crate::a11y_send::send(adapter, updates, &mut self.sent_root, &mut self.told)
     }
 }

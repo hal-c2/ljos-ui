@@ -1398,9 +1398,8 @@ impl<M: Send + 'static> Desktop<M> {
                 node.set_label(title);
             }
             let view = view_of_mut(&mut slot.view, app);
-            let mut updates = view.graft_updates(root, &mut slot.tree_told);
-            let again = std::mem::take(&mut updates.again);
-            crate::a11y_send::send(
+            let updates = view.graft_updates(root, &mut slot.tree_told);
+            let again = crate::a11y_send::send(
                 &mut surface.accesskit,
                 updates,
                 &mut slot.sent_root,
