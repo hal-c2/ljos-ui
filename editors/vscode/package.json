@@ -1,0 +1,78 @@
+{
+  "name": "ljos",
+  "displayName": "Ljós",
+  "description": "Ljós: syntax highlighting for .ljos and .lts files, and the ljos language server for them and for .qml and .ts files.",
+  "version": "0.1.0",
+  "publisher": "hal-c2",
+  "license": "MIT",
+  "private": true,
+  "repository": { "type": "git", "url": "https://github.com/hal-c2/ljos-ui.git", "directory": "editors/vscode" },
+  "engines": { "vscode": "^1.85.0" },
+  "categories": ["Programming Languages"],
+  "main": "./extension.js",
+  "activationEvents": [
+    "onLanguage:ljos",
+    "onLanguage:lts",
+    "onLanguage:qml",
+    "onLanguage:typescript"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "ljos",
+        "aliases": ["Ljós", "ljos"],
+        "extensions": [".ljos"],
+        "configuration": "./language-configuration.json"
+      },
+      {
+        "id": "lts",
+        "aliases": ["Ljós TypeScript", "lts"],
+        "extensions": [".lts"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "ljos",
+        "scopeName": "source.ljos",
+        "path": "./syntaxes/ljos.tmLanguage.json"
+      },
+      {
+        "language": "lts",
+        "scopeName": "source.lts",
+        "path": "./syntaxes/lts.tmLanguage.json"
+      }
+    ],
+    "configuration": {
+      "title": "Ljós",
+      "properties": {
+        "ljos.path": {
+          "type": "string",
+          "default": "ljos",
+          "scope": "machine-overridable",
+          "description": "The ljos executable. The language server is started as `<path> lsp` over stdio."
+        },
+        "ljos.trace.server": {
+          "type": "string",
+          "enum": ["off", "messages", "verbose"],
+          "default": "off",
+          "description": "Trace the messages between the editor and `ljos lsp` in the Ljós output channel."
+        }
+      }
+    },
+    "commands": [
+      { "command": "ljos.restartServer", "title": "Ljós: Restart the language server" }
+    ]
+  },
+  "scripts": {
+    "sync": "node scripts/sync-grammars.js",
+    "vscode:prepublish": "node scripts/sync-grammars.js",
+    "package": "vsce package"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  },
+  "devDependencies": {
+    "@vscode/vsce": "^3.0.0"
+  }
+}
