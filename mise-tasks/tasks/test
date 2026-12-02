@@ -1409,8 +1409,18 @@ if [ "$out" = "$want" ]; then ok "programs pinned into a relative directory are 
 
 # With the real cargo: a program built already in the shared target is
 # pinned from the same build (cargo finds it fresh in the build directory
-# and copies it to the run's target), not built again.
-if cargo -V >/dev/null 2>&1; then
+# and copies it to the run's target), not built again. Only with mise.toml's
+# Rust, the one tasks build with (they stop on another): where a cargo keeps
+# its build's files is its own, and CI's docs job installs no tools, so it
+# has the runner's cargo whenever mise's cache misses (a changed mise.toml).
+cargo_here="$(cargo -V 2>/dev/null || true)"
+case "$cargo_here" in
+  "cargo $(rust_pin version)" | "cargo $(rust_pin version) "*) pin_cargo=true ;;
+  *) pin_cargo=false ;;
+esac
+if [ "$pin_cargo" = false ]; then
+  echo "note  cargo here is ${cargo_here:-none}, not mise.toml's $(rust_pin version): pinning a program the real cargo built is left out"
+else
   pinws="$real/pinws"
   mkdir -p "$pinws/src"
   printf '[package]\nname = "pinws"\nversion = "0.1.0"\nedition = "2021"\n\n[workspace]\n' >"$pinws/Cargo.toml"
@@ -1435,8 +1445,6 @@ if cargo -V >/dev/null 2>&1; then
       "$([ "$pinned" = "$after" ] && echo the build\'s program || echo another file)" "$("$pinws/bin/pinws")"
   )"
   if [ "$out" = "same build|the build's program|pinned" ]; then ok "with cargo, a run pins the program the shared build directory holds, without building it again"; else bad "pin_programs with the real cargo: $out"; fi
-else
-  echo "note  no cargo runs here: pinning from the real cargo's build directory is left out"
 fi
 
 # --- A program that runs cargo itself builds with the main checkout's settings
