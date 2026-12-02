@@ -1,5 +1,4 @@
 import Ljos.Ui
-import QtQuick.Effects
 
 // Bloom for what is lit: its children are drawn as they are and, with the
 // theme's bloom on, again under themselves as a soft halo of `tint`. Only
