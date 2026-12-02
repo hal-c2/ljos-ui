@@ -23,7 +23,7 @@ Feature: Ljós's own style: tabs, cards, popovers, split buttons and empty state
 
     Scenario: A strip of two tabs
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         import Ljos.Controls
@@ -58,7 +58,7 @@ Feature: Ljós's own style: tabs, cards, popovers, split buttons and empty state
 
     Scenario: A key that brings the focus to a tab shows its ring
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         import Ljos.Controls
@@ -82,7 +82,7 @@ Feature: Ljós's own style: tabs, cards, popovers, split buttons and empty state
 
     Scenario: Tabs that do not fit end at the strip's edge
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Controls
         Item {
@@ -102,7 +102,7 @@ Feature: Ljós's own style: tabs, cards, popovers, split buttons and empty state
 
     Scenario: What is put in a card is inside its padding
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         import Ljos.Controls
@@ -130,7 +130,7 @@ Feature: Ljós's own style: tabs, cards, popovers, split buttons and empty state
 
     Scenario Outline: A popover on the <edge> edge of its button opens <where>
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Controls
         Item {
@@ -168,7 +168,7 @@ Feature: Ljós's own style: tabs, cards, popovers, split buttons and empty state
     @api-QtQuick.Controls.Popup.margins
     Scenario Outline: A popover <how> opens <where>
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Controls
         Item {
@@ -407,7 +407,7 @@ Feature: Ljós's own style: tabs, cards, popovers, split buttons and empty state
     @api-QtQuick.Item.scale
     Scenario Outline: A popover <with> under an ancestor scaled to nothing keeps its parent's corner
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Controls
         Item {
@@ -485,7 +485,7 @@ Feature: Ljós's own style: tabs, cards, popovers, split buttons and empty state
     @api-QtQuick.Controls.Popup.x
     Scenario: A popup under an ancestor scaled to nothing keeps the place it is given
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Controls
         Item {
@@ -504,7 +504,7 @@ Feature: Ljós's own style: tabs, cards, popovers, split buttons and empty state
 
     Scenario: A popover fades in on the overlay surface and closes at once
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         import Ljos.Controls
@@ -535,7 +535,7 @@ Feature: Ljós's own style: tabs, cards, popovers, split buttons and empty state
 
     Scenario: Escape closes a popover that holds only text
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Controls
         Item {
@@ -557,7 +557,7 @@ Feature: Ljós's own style: tabs, cards, popovers, split buttons and empty state
 
     Scenario: The action's half runs it and the chevron's opens the menu below
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Controls
         Item {
@@ -588,7 +588,7 @@ Feature: Ljós's own style: tabs, cards, popovers, split buttons and empty state
 
     Scenario: A split button made wider keeps its menu under the chevron and is all action up to the seam
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Controls
         Item {
@@ -613,7 +613,7 @@ Feature: Ljós's own style: tabs, cards, popovers, split buttons and empty state
 
     Scenario: A menu taken away while open stays under the chevron
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Controls
         Item {
@@ -638,7 +638,7 @@ Feature: Ljós's own style: tabs, cards, popovers, split buttons and empty state
 
     Scenario: A compact split button shows its icon alone and is still named
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Controls
         Item {
@@ -653,7 +653,7 @@ Feature: Ljós's own style: tabs, cards, popovers, split buttons and empty state
 
     Scenario: The main action is filled and each says it was chosen
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         import Ljos.Controls
@@ -726,7 +726,7 @@ Feature: Ljós's own style: tabs, cards, popovers, split buttons and empty state
 
     Scenario: An error shows a warning, in the warning colour
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         import Ljos.Controls
@@ -745,7 +745,7 @@ Feature: Ljós's own style: tabs, cards, popovers, split buttons and empty state
 
     Scenario: While loading the icon turns
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Controls
         Item {
@@ -760,7 +760,7 @@ Feature: Ljós's own style: tabs, cards, popovers, split buttons and empty state
     Scenario: With reduced motion the icon pulses instead of turning
       Given the system setting "reduced motion" is true
       And the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Controls
         Item {
@@ -774,7 +774,7 @@ Feature: Ljós's own style: tabs, cards, popovers, split buttons and empty state
 
     Scenario: When loading ends the icon stands upright again
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Controls
         Item {
@@ -791,7 +791,7 @@ Feature: Ljós's own style: tabs, cards, popovers, split buttons and empty state
     Scenario: With reduced motion, when loading ends the icon is whole again
       Given the system setting "reduced motion" is true
       And the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Controls
         Item {
@@ -875,7 +875,7 @@ Feature: Ljós's own style: tabs, cards, popovers, split buttons and empty state
 
     Scenario: A file moves to Basic's look by its import alone
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         import Ljos.Controls.Basic
@@ -949,7 +949,7 @@ Feature: Ljós's own style: tabs, cards, popovers, split buttons and empty state
 
     Scenario: An error with no title says so in words, as Basic has no icons
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Controls.Basic
         Item {

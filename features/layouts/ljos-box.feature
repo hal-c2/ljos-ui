@@ -49,7 +49,7 @@ Feature: Ljós's one arrangement: Row, Column and Box
     @ljos-only
     Scenario Outline: The same children in a Ljós Row
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         Row {
@@ -101,7 +101,7 @@ Feature: Ljós's one arrangement: Row, Column and Box
     @ljos-only
     Scenario Outline: The same room shared out by a Ljós Row
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         Row {
@@ -129,7 +129,7 @@ Feature: Ljós's one arrangement: Row, Column and Box
     @ljos-only @qt-diverges
     Scenario: An explicit width is the request
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         Row {
@@ -150,7 +150,7 @@ Feature: Ljós's one arrangement: Row, Column and Box
     @ljos-only
     Scenario: A box of children that only have sizes packs them at the start, as a Row positioner does
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         Row {
@@ -175,7 +175,7 @@ Feature: Ljós's one arrangement: Row, Column and Box
     @ljos-only
     Scenario: A child given a Layout, hidden and shown again, asks for its own size, not the one the box gave it
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         Row {
@@ -226,7 +226,7 @@ Feature: Ljós's one arrangement: Row, Column and Box
     @ljos-only
     Scenario: A Ljós Row whose children have a Layout rounds a child's implicit size up
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         Row {
@@ -245,7 +245,7 @@ Feature: Ljós's one arrangement: Row, Column and Box
     @ljos-only
     Scenario: A Text in a Ljós Column whose children have a Layout is a whole number of pixels wide
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         Column {
@@ -261,7 +261,7 @@ Feature: Ljós's one arrangement: Row, Column and Box
     @ljos-only
     Scenario: A child whose content changes is given its new size, rounded up
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         Row {
@@ -282,7 +282,7 @@ Feature: Ljós's one arrangement: Row, Column and Box
     @ljos-only
     Scenario: A child the box gave no width comes back when its content grows
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         Row {
@@ -310,7 +310,7 @@ Feature: Ljós's one arrangement: Row, Column and Box
     @ljos-only
     Scenario: A child moved from one box to another still follows its content
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         Item {
@@ -358,7 +358,7 @@ Feature: Ljós's one arrangement: Row, Column and Box
     @ljos-only
     Scenario: A child moved from a layout to a positioner keeps the size the layout gave it
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         Item {
@@ -401,7 +401,7 @@ Feature: Ljós's one arrangement: Row, Column and Box
     @ljos-only
     Scenario: A child given the size the box gave it keeps that size when its content grows
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         Row {
@@ -423,7 +423,7 @@ Feature: Ljós's one arrangement: Row, Column and Box
     @ljos-only @qt-diverges
     Scenario: A size the author gives is not rounded
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         Row {
@@ -443,7 +443,7 @@ Feature: Ljós's one arrangement: Row, Column and Box
     @ljos-only
     Scenario: A box whose children have no Layout places a size from their content as it is, as a positioner does
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         Row {
@@ -466,7 +466,7 @@ Feature: Ljós's one arrangement: Row, Column and Box
     @ljos-only
     Scenario: A Row in a Column reads its children's minimum along it, and is held to it
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         Column {
@@ -493,7 +493,7 @@ Feature: Ljós's one arrangement: Row, Column and Box
     @ljos-only
     Scenario: A Column in a Row reads the largest of its children's minimum across it
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         Row {
@@ -519,7 +519,7 @@ Feature: Ljós's one arrangement: Row, Column and Box
     @ljos-only
     Scenario: Flipping the direction lays the same children out the other way
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         Box {
@@ -547,8 +547,8 @@ Feature: Ljós's one arrangement: Row, Column and Box
 
     @ljos-only @headless
     Scenario: An anchor on a child of a Row is reported
-      Given the file "Bar.qml":
-        """qml
+      Given the file "Bar.ljos":
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         Row {
@@ -560,8 +560,8 @@ Feature: Ljós's one arrangement: Row, Column and Box
       When the files are checked
       Then the check reports:
         """
-        Bar.qml:4:23: error: `anchors.left` on a child of a `Row` is overridden by it; use `Layout.alignment` or move it out of the Row [layout-anchored]
-        Bar.qml:5:51: error: `anchors.verticalCenter` on a child of a `Row` is overridden by it; use `Layout.alignment` or move it out of the Row [layout-anchored]
+        Bar.ljos:4:23: error: `anchors.left` on a child of a `Row` is overridden by it; use `Layout.alignment` or move it out of the Row [layout-anchored]
+        Bar.ljos:5:51: error: `anchors.verticalCenter` on a child of a `Row` is overridden by it; use `Layout.alignment` or move it out of the Row [layout-anchored]
         1 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
@@ -593,6 +593,7 @@ Feature: Ljós's one arrangement: Row, Column and Box
       Then the command prints:
         """
         would lower ./Main.qml (13 edits)
+        would rename ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
       When the author runs "ljos render . --out kept.png --settle 0 --compat keep"
@@ -687,6 +688,7 @@ Feature: Ljós's one arrangement: Row, Column and Box
       Then the command prints:
         """
         would lower ./Main.qml (16 edits)
+        would rename ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
       When the author runs "ljos render . --out kept.png --settle 0 --compat keep"
@@ -726,6 +728,7 @@ Feature: Ljós's one arrangement: Row, Column and Box
       Then the command prints:
         """
         would lower ./Main.qml (23 edits)
+        would rename ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
       When the author runs "ljos render . --out kept.png --settle 0 --compat keep"

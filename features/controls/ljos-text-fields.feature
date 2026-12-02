@@ -64,7 +64,7 @@ Feature: Ljós's controls: text fields
     @ljos-only
     Scenario: The same in Ljós's API
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Controls.Basic
         Item {
@@ -166,10 +166,11 @@ Feature: Ljós's controls: text fields
       Then the command prints:
         """
         lowered ./Main.qml (3 edits)
+        renamed ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
-      And the file "Main.qml" is:
-        """qml
+      And the file "Main.ljos" is:
+        """ljos
         import Ljos.Ui
         import Ljos.Controls.Basic
         Rectangle {
@@ -207,10 +208,11 @@ Feature: Ljós's controls: text fields
       Then the command prints:
         """
         lowered ./Main.qml (2 edits)
+        renamed ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
-      And the file "Main.qml" is:
-        """qml
+      And the file "Main.ljos" is:
+        """ljos
         import Ljos.Ui
         import Ljos.Controls.Basic
         TextArea { text: "one two"; wrapMode: TextEdit.Wrap }
@@ -228,10 +230,11 @@ Feature: Ljós's controls: text fields
       Then the command prints:
         """
         lowered ./Main.qml (2 edits)
+        renamed ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
-      And the file "Main.qml" is:
-        """qml
+      And the file "Main.ljos" is:
+        """ljos
         import Ljos.Ui
         import Ljos.Controls.Basic
         TextField { echoMode: TextInput.Password }
@@ -249,10 +252,11 @@ Feature: Ljós's controls: text fields
       Then the command prints:
         """
         lowered ./Main.qml (2 edits)
+        renamed ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
-      And the file "Main.qml" is:
-        """qml
+      And the file "Main.ljos" is:
+        """ljos
         import Ljos.Ui
         import Ljos.Controls.Basic
         TextField { validator: IntValidator { bottom: 0 } }
@@ -260,8 +264,8 @@ Feature: Ljós's controls: text fields
 
     @ljos-only @headless
     Scenario: A file of text fields in Ljós's API has nothing to report
-      Given the file "Form.qml":
-        """qml
+      Given the file "Form.ljos":
+        """ljos
         import Ljos.Ui
         import Ljos.Controls.Basic
         Item {
@@ -281,8 +285,8 @@ Feature: Ljós's controls: text fields
 
     @ljos-only @headless
     Scenario: A text field in Ljós's API named by Accessible.name needs no Label beside it
-      Given the file "Form.qml":
-        """qml
+      Given the file "Form.ljos":
+        """ljos
         import Ljos.Ui
         import Ljos.Controls.Basic
         Item {
@@ -297,8 +301,8 @@ Feature: Ljós's controls: text fields
 
     @ljos-only @headless
     Scenario: A text field in Ljós's API with only its placeholder to name it is warned of
-      Given the file "Form.qml":
-        """qml
+      Given the file "Form.ljos":
+        """ljos
         import Ljos.Ui
         import Ljos.Controls.Basic
         Item {
@@ -308,6 +312,6 @@ Feature: Ljós's controls: text fields
       When the files are checked
       Then the check reports:
         """
-        Form.qml:4:23: warning: this `TextField` has only its placeholder to say what it is for, which disappears as soon as the user types and which a screen reader may not read; set `Accessible.name`, or put a `Label` beside it (docs/design/accessibility.md#a11y-placeholder-label) [a11y-placeholder-label]
+        Form.ljos:4:23: warning: this `TextField` has only its placeholder to say what it is for, which disappears as soon as the user types and which a screen reader may not read; set `Accessible.name`, or put a `Label` beside it (docs/design/accessibility.md#a11y-placeholder-label) [a11y-placeholder-label]
         1 files, 0 errors, 1 warnings
         """

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     Diagnostic, FrontEnd, Ledger, LedgerRow, Project, TypeInfo, api, blocks, design, docs, edit,
-    features, format, rename_lts, runs, tiers,
+    features, format, rename_ljos, rename_lts, runs, tiers,
 };
 
 const PAGE: usize = 100;
@@ -101,11 +101,16 @@ pub(crate) fn expand_qml(
         let path = project.confine(p)?;
         if path.is_dir() {
             collect(&path, "qml", &mut out);
-        } else if path.extension().is_some_and(|e| e == "qml") {
+            collect(&path, "ljos", &mut out);
+        } else if path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(ljos_ir::files::is_component_extension)
+        {
             out.push(path);
         } else {
             return Err(SurfaceError::invalid_argument(format!(
-                "`{p}` is not a `.qml` file or a directory"
+                "`{p}` is not a `.qml` or `.ljos` file or a directory"
             )));
         }
     }
@@ -128,16 +133,17 @@ pub(crate) fn expand_checked(
         let path = project.confine(p)?;
         if path.is_dir() {
             collect(&path, "qml", &mut out);
+            collect(&path, "ljos", &mut out);
             collect(&path, "lts", &mut out);
         } else if path
             .extension()
-            .is_some_and(|e| e == "qml" || e == "ts" || e == "lts")
+            .is_some_and(|e| e == "qml" || e == "ljos" || e == "ts" || e == "lts")
             && !path.to_string_lossy().ends_with(".d.ts")
         {
             out.push(path);
         } else {
             return Err(SurfaceError::invalid_argument(format!(
-                "`{p}` is not a `.qml` file, a `.ts` or `.lts` module or a directory"
+                "`{p}` is not a `.qml` or `.ljos` file, a `.ts` or `.lts` module or a directory"
             )));
         }
     }
@@ -439,5 +445,16 @@ pub(crate) fn registry(
                     ..ToolAnnotations::WRITE
                 }),
             rename_lts::handler(&project),
+        )
+        .with(
+            ToolDef::new::<rename_ljos::RenameArgs>("file_rename_ljos", rename_ljos::DESCRIPTION)
+                .output::<rename_ljos::RenameOut>()
+                // Renaming twice finds nothing to rename the second time.
+                .annotated(ToolAnnotations {
+                    destructive: false,
+                    idempotent: false,
+                    ..ToolAnnotations::WRITE
+                }),
+            rename_ljos::handler(&project),
         )
 }

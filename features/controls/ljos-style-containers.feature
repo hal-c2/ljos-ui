@@ -26,7 +26,7 @@ Feature: Ljós's own style: scroll bars, views and the containers a window is la
 
     Background:
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         import Ljos.Controls
@@ -71,7 +71,7 @@ Feature: Ljós's own style: scroll bars, views and the containers a window is la
 
     Scenario: Turning the wheel over a view shows its bar
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         import Ljos.Layout
@@ -101,7 +101,7 @@ Feature: Ljós's own style: scroll bars, views and the containers a window is la
 
     Scenario: A bar put in place of the style's still brings the other bar
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         import Ljos.Controls
@@ -125,7 +125,7 @@ Feature: Ljós's own style: scroll bars, views and the containers a window is la
 
     Background:
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         import Ljos.Controls
@@ -180,7 +180,7 @@ Feature: Ljós's own style: scroll bars, views and the containers a window is la
 
     Scenario Outline: A group box makes room above its frame for <what>
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         import Ljos.Controls
@@ -205,7 +205,7 @@ Feature: Ljós's own style: scroll bars, views and the containers a window is la
 
     Scenario: The window is the canvas and its controls take the theme's type
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         import Ljos.Controls
@@ -223,7 +223,7 @@ Feature: Ljós's own style: scroll bars, views and the containers a window is la
 
     Background:
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Controls
         Item {
@@ -261,7 +261,7 @@ Feature: Ljós's own style: scroll bars, views and the containers a window is la
     Scenario Outline: A page of containers in <scheme> has nothing to report
       Given the system setting "color scheme" is "<scheme>"
       And the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         import Ljos.Controls

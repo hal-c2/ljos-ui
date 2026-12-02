@@ -41,8 +41,11 @@ ljos migrate --write Main.qml
 
 ```text
 lowered Main.qml (3 edits)
+renamed Main.qml to Main.ljos; files outside . were not looked in
 1 files, 1 lowered, 0 kept
 ```
+
+A file in Ljós's API ends in `.ljos`, so the lowered file takes that name, and what names it by its file name (a `qmldir`, a `Loader`'s `source`) is changed with it.
 
 Given this file:
 
@@ -71,7 +74,7 @@ Rectangle {
 }
 ```
 
-`ljos migrate --write` leaves every line where it was and changes the names:
+`ljos migrate --write` leaves every line where it was and changes the names, and writes it as `Main.ljos`:
 
 ```qml
 import Ljos.Ui

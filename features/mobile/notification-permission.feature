@@ -51,7 +51,7 @@ Feature: The permission to show notifications
 
     Scenario: A file of Ljós's API reads the status as Permission.Status
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Platform
         Item {

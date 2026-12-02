@@ -19,7 +19,7 @@ Feature: Transitions of Ljós's arrangement
 
     Background:
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         Item {
@@ -56,7 +56,7 @@ Feature: Transitions of Ljós's arrangement
 
     Scenario: A Column runs its move as a Row does
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         Column {
@@ -109,7 +109,7 @@ Feature: Transitions of Ljós's arrangement
 
     Scenario: Without transitions a child is placed at once
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         Row {
@@ -125,7 +125,7 @@ Feature: Transitions of Ljós's arrangement
     Background:
       Given the system setting "reduced motion" is true
       And the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         Item {

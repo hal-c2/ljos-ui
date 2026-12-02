@@ -9,6 +9,8 @@ use crate::backend::{Backend, BackendError, BackendMode, QmlFile};
 
 /// File the `Given the QML:` doc string is written to.
 pub const MAIN_FILE: &str = "Scenario.qml";
+/// The scenario's own file when it is written in Ljós's API (`"""ljos`).
+pub const MAIN_LJOS_FILE: &str = "Scenario.ljos";
 
 #[derive(Debug, World)]
 #[world(init = Self::new)]

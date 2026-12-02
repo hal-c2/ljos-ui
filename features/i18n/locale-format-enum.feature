@@ -13,7 +13,7 @@ Feature: A locale's formats named by Locale.Format
 
   Scenario: Locale.Format names the formats Qt's flat keys do
     Given the QML:
-      """qml
+      """ljos
       import Ljos.Ui
       import Ljos.Core
       Item {
@@ -34,8 +34,8 @@ Feature: A locale's formats named by Locale.Format
 
   @headless
   Scenario: A file that writes a date in a format of Locale.Format checks
-    Given the file "Today.qml":
-      """qml
+    Given the file "Today.ljos":
+      """ljos
       import Ljos.Ui
       import Ljos.Core
       Text {

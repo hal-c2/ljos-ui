@@ -387,9 +387,9 @@ fn not_loaded() -> BackendError {
     BackendError::Failed("nothing is loaded yet".into())
 }
 
-/// `Scenario.qml` → `Scenario`, the engine's file key.
+/// `Scenario.qml` or `Scenario.ljos` → `Scenario`, the engine's file key.
 fn key_of(name: &str) -> &str {
-    name.strip_suffix(".qml").unwrap_or(name)
+    ljos_ir::files::stem(name)
 }
 
 /// The directory `name` is the `qmldir` file of (empty for the scenario's
@@ -731,8 +731,8 @@ fn compile(
         // it is made, which is then told why.
         match compile_file(&project, key) {
             Ok(c) if !c.has_errors() => out.insert(key, c.file),
-            Ok(c) => out.insert_failure(key, c.failure_reason()),
-            Err(ds) => out.insert_failure(key, failure_reason(&ds)),
+            Ok(c) => out.insert_failure_as(key, c.file.dialect, c.failure_reason()),
+            Err(ds) => out.insert_failure_as(key, project.dialect(key), failure_reason(&ds)),
         }
     }
     Ok(out)
@@ -755,7 +755,11 @@ fn project_of(
         } else if ljos_compiler::is_declarations(name) {
             // Read below, as a loader reads them from disk.
         } else if qmldir_of(name).is_none() {
-            project.add(key_of(name), source.as_str());
+            // A `.ljos` file is Ljós's API whatever it imports.
+            match ljos_ir::files::split(name) {
+                Some((key, dialect)) => project.add_as(key, dialect, source.as_str()),
+                None => project.add(name, source.as_str()),
+            }
         }
     }
     // Only the declarations beside a JavaScript file of theirs, as the

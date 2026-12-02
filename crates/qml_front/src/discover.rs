@@ -110,7 +110,7 @@ pub fn qmldir(text: &str) -> Option<Module> {
         };
         if matches!(words.len(), 2 | 3)
             && is_type_name(name)
-            && path.ends_with(".qml")
+            && is_component_file(path)
             && !blocks.iter().any(|&i| types[i] == ty)
         {
             types.push(ty);
@@ -126,6 +126,12 @@ pub fn qmldir(text: &str) -> Option<Module> {
     })
 }
 
+/// Whether `path` names a component file: `.qml`, or `.ljos`, Ljós's own
+/// (docs/DIALECT.md §4.23).
+fn is_component_file(path: &str) -> bool {
+    path.ends_with(".qml") || path.ends_with(".ljos")
+}
+
 /// The type a `# block Name 1.0 File.qml ...` comment declares.
 fn block_type(line: &str) -> Option<Type> {
     let rest = line.trim_start().strip_prefix('#')?.trim_start();
@@ -135,7 +141,7 @@ fn block_type(line: &str) -> Option<Type> {
     }
     let mut words = rest.split_whitespace();
     let (name, _version, path) = (words.next()?, words.next()?, words.next()?);
-    (is_type_name(name) && path.ends_with(".qml")).then(|| Type {
+    (is_type_name(name) && is_component_file(path)).then(|| Type {
         name: name.to_string(),
         path: path.to_string(),
     })
@@ -251,7 +257,7 @@ fn module(arguments: &[String]) -> Option<Module> {
             "QML_FILES" => {
                 let file = argument.rsplit('/').next().unwrap_or(argument);
                 let name = file.split('.').next().unwrap_or(file);
-                if file.ends_with(".qml") && is_type_name(name) {
+                if is_component_file(file) && is_type_name(name) {
                     types.push(Type {
                         name: name.to_string(),
                         path: argument.clone(),

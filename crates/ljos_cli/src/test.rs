@@ -155,7 +155,7 @@ impl Test {
             found += suite.run(&mut session, &mut scripts, &imports)?;
         }
         if found == 0 {
-            anyhow::bail!("no {TEST_PREFIX}*.qml or *{SUFFIX} file to run");
+            anyhow::bail!("no {TEST_PREFIX}*.qml, {TEST_PREFIX}*.ljos or *{SUFFIX} file to run");
         }
         let report = session.finish();
         if !scripts.results.is_empty() {
@@ -289,21 +289,30 @@ impl Suite {
             root: root.clone(),
             files,
         }));
-        let place = |key: &str, module: &Option<String>| match module {
-            None => path_of(root, key),
-            Some(module) => root.join(module),
-        };
-        for (key, (module, diagnostic)) in &broken {
+        // Where each broken file is, read before the project is shared.
+        let places: HashMap<&String, PathBuf> = broken
+            .iter()
+            .map(|(key, (module, _))| {
+                let place = match module {
+                    None => path_of(root, key, project.dialect(key)),
+                    Some(module) => root.join(module),
+                };
+                (key, place)
+            })
+            .collect();
+        for (key, (_, diagnostic)) in &broken {
             // One of a test file is a failed test in the report.
             if !tests.contains(key) {
-                eprintln!("{}:{diagnostic}", place(key, module).display());
+                eprintln!("{}:{diagnostic}", places[key].display());
             }
         }
 
         let project = Rc::new(RefCell::new(project));
         for key in &tests {
             let stem = name(key);
-            let file = path_of(root, key).to_string_lossy().into_owned();
+            let file = path_of(root, key, project.borrow().dialect(key))
+                .to_string_lossy()
+                .into_owned();
             // An engine a file: a test file starts from nothing.
             let engine = Engine::new();
             crate::render::register_offscreen(&engine);
@@ -328,8 +337,8 @@ impl Suite {
                 );
                 continue;
             }
-            if let Some((module, diagnostic)) = broken.get(key) {
-                let file = place(key, module).to_string_lossy().into_owned();
+            if let Some((_, diagnostic)) = broken.get(key) {
+                let file = places[key].to_string_lossy().into_owned();
                 session.compile_failure(
                     stem,
                     &diagnostic.message,
@@ -468,7 +477,11 @@ fn project(root: &Path, imports: &[PathBuf]) -> anyhow::Result<Project<QtTypeOra
     let found = Project::load(root, QtTypeOracle).with_context(|| format!("{}", root.display()))?;
     let mut project = Project::new(QtTypeOracle);
     for key in found.files() {
-        project.add(key, found.source(key).unwrap_or_default());
+        project.add_as(
+            key,
+            found.dialect(key),
+            found.source(key).unwrap_or_default(),
+        );
     }
     for (path, text) in found.scripts() {
         project.add_script(path, text);
@@ -541,15 +554,17 @@ fn add_directories_above(project: &mut Project<QtTypeOracle>, root: &Path) {
                 .collect();
             paths.sort();
             for path in &paths {
-                let is_qml = path.extension().is_some_and(|e| e == "qml");
-                if !is_qml {
+                let Some(dialect) = path
+                    .file_name()
+                    .and_then(|n| ljos_ir::Dialect::of(&n.to_string_lossy()))
+                else {
                     continue;
-                }
+                };
                 let key = key(root, path);
                 if project.source(&key).is_none()
                     && let Ok(text) = std::fs::read_to_string(path)
                 {
-                    project.add(&key, text);
+                    project.add_as(&key, dialect, text);
                 }
             }
             let qmldir = at.join("qmldir");
@@ -582,12 +597,12 @@ fn add_import(project: &mut Project<QtTypeOracle>, root: &Path, import: &Path) {
             // the walk round in a circle.
             match entry.file_type() {
                 Ok(kind) if kind.is_dir() && !ljos_compiler::skipped_dir(&name) => stack.push(path),
-                Ok(kind) if kind.is_file() && name.ends_with(".qml") => {
+                Ok(kind) if kind.is_file() && ljos_ir::Dialect::of(&name).is_some() => {
                     let key = key(root, &path);
                     if project.source(&key).is_none()
                         && let Ok(text) = std::fs::read_to_string(&path)
                     {
-                        project.add(&key, text);
+                        project.add_as(&key, ljos_ir::Dialect::of(&name).unwrap_or_default(), text);
                     }
                 }
                 Ok(kind) if kind.is_file() && name == "qmldir" => qmldirs.push(path),
@@ -635,13 +650,15 @@ fn key(root: &Path, path: &Path) -> String {
             .map(|part| part.as_os_str().to_string_lossy().into_owned()),
     );
     let text = parts.join("/");
-    text.strip_suffix(".qml").unwrap_or(&text).to_owned()
+    ljos_ir::files::stem(&text).to_owned()
 }
 
-/// The file of a key, without the `..` a key may have.
-fn path_of(root: &Path, key: &str) -> PathBuf {
+/// The file of a key, under its dialect's extension, without the `..` a
+/// key may have.
+fn path_of(root: &Path, key: &str, dialect: ljos_ir::Dialect) -> PathBuf {
     let mut path = dir_of(root, key);
-    path.as_mut_os_string().push(".qml");
+    path.as_mut_os_string().push(".");
+    path.as_mut_os_string().push(dialect.extension());
     path
 }
 
@@ -674,6 +691,15 @@ struct FileMap {
     files: HashMap<String, Arc<CompiledFile>>,
 }
 
+impl Files {
+    fn dialect(&self, key: &str) -> ljos_ir::Dialect {
+        self.0
+            .files
+            .get(key)
+            .map_or(ljos_ir::Dialect::Qml, |f| f.dialect)
+    }
+}
+
 impl ComponentSource for Files {
     fn load(&self, key: &str) -> Option<Arc<CompiledFile>> {
         self.0.files.get(key).cloned()
@@ -683,7 +709,7 @@ impl ComponentSource for Files {
     fn url(&self, key: &str) -> String {
         format!(
             "file://{}",
-            path_of(&self.0.root, key)
+            path_of(&self.0.root, key, self.dialect(key))
                 .to_string_lossy()
                 .replace('\\', "/")
         )
@@ -693,7 +719,7 @@ impl ComponentSource for Files {
         let url = url.split(['?', '#']).next().unwrap_or(url);
         match url.strip_prefix("file://") {
             Some(path) if path.starts_with('/') => key(&self.0.root, Path::new(path)),
-            _ => url.strip_suffix(".qml").unwrap_or(url).to_owned(),
+            _ => ljos_ir::files::stem(url).to_owned(),
         }
     }
 
@@ -733,7 +759,11 @@ mod tests {
             "/work/suite/deep/tst_a.qml",
             "/work/imports/Things/Thing.qml",
         ] {
-            assert_eq!(path_of(root, &key(root, Path::new(path))), Path::new(path));
+            let dialect = ljos_ir::Dialect::of(path).unwrap_or_default();
+            assert_eq!(
+                path_of(root, &key(root, Path::new(path)), dialect),
+                Path::new(path)
+            );
         }
         assert_eq!(name("deep/tst_a"), "tst_a");
         assert_eq!(name("tst_a"), "tst_a");

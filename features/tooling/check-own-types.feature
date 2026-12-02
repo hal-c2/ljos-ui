@@ -311,8 +311,8 @@ Feature: Checking files that use the modules Ljós adds
     Ljos.Controls reads `Overlay` and its attached properties from there.
 
     Scenario: A popup on the overlay, with shades of its own, has nothing to report
-      Given the file "Sheet.qml":
-        """qml
+      Given the file "Sheet.ljos":
+        """ljos
         import Ljos.Ui
         import Ljos.Controls
         Popup {
@@ -329,8 +329,8 @@ Feature: Checking files that use the modules Ljós adds
         """
 
     Scenario: Overlay through a namespace has nothing to report
-      Given the file "Drawer.qml":
-        """qml
+      Given the file "Drawer.ljos":
+        """ljos
         import Ljos.Ui
         import Ljos.Controls as C
         C.Popup {
@@ -353,8 +353,8 @@ Feature: Checking files that use the modules Ljós adds
     type. The code itself is still checked.
 
     Scenario: A script that assigns or calls has nothing to report
-      Given the file "Fade.qml":
-        """qml
+      Given the file "Fade.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           id: group
@@ -374,8 +374,8 @@ Feature: Checking files that use the modules Ljós adds
         """
 
     Scenario: The code of a script is still checked
-      Given the file "Fade.qml":
-        """qml
+      Given the file "Fade.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           id: group
@@ -388,7 +388,7 @@ Feature: Checking files that use the modules Ljós adds
       When the files are checked
       Then the check reports:
         """
-        Fade.qml:6:51: error: `reveal` is an int; this gives it a string [ts-assign-type]
+        Fade.ljos:6:51: error: `reveal` is an int; this gives it a string [ts-assign-type]
         1 files, 1 errors, 0 warnings
         ljos: 1 errors
         """

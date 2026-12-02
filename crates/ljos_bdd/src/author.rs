@@ -44,8 +44,8 @@ const NOT_COUNTED: &str =
     "the wakes were not counted; use `When the wakes of the application's threads are counted`";
 
 /// The first line of a doc string, when it only says what the text is.
-const LABELS: [&str; 10] = [
-    "qml", "xml", "json", "text", "markdown", "toml", "gherkin", "sh", "ts", "js",
+const LABELS: [&str; 11] = [
+    "qml", "ljos", "xml", "json", "text", "markdown", "toml", "gherkin", "sh", "ts", "js",
 ];
 
 /// A doc string as the file or the text it stands for: without its label

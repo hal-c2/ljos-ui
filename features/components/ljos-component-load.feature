@@ -61,8 +61,8 @@ Feature: A component made from an address or from QML text, in Ljós's API
 
     @ljos-only
     Scenario: Component.load and Component.createFromText read it from the file whose script asks
-      Given the file "dyn/Maker.qml":
-        """qml
+      Given the file "dyn/Maker.ljos":
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -73,7 +73,7 @@ Feature: A component made from an address or from QML text, in Ljós's API
         }
         """
       And the QML:
-        """qml
+        """ljos
         pragma Scripts: JavaScript
         import Ljos.Ui
         import Ljos.Core
@@ -106,7 +106,7 @@ Feature: A component made from an address or from QML text, in Ljós's API
     @ljos-only
     Scenario: Component.load of an empty address is null
       Given the QML:
-        """qml
+        """ljos
         pragma Scripts: JavaScript
         import Ljos.Ui
         import Ljos.Core
@@ -135,7 +135,7 @@ Feature: A component made from an address or from QML text, in Ljós's API
     @ljos-only
     Scenario: Component.createFromText reads the names of the parent's file
       Given the QML:
-        """qml
+        """ljos
         pragma Scripts: JavaScript
         import Ljos.Ui
         import Ljos.Core
@@ -167,7 +167,7 @@ Feature: A component made from an address or from QML text, in Ljós's API
     @ljos-only
     Scenario: Component.createFromText of text that does not compile is told of in a file called inline
       Given the QML:
-        """qml
+        """ljos
         pragma Scripts: JavaScript
         import Ljos.Ui
         import Ljos.Core
@@ -203,7 +203,7 @@ Feature: A component made from an address or from QML text, in Ljós's API
     @ljos-only
     Scenario: Component.createFromText without a parent throws
       Given the QML:
-        """qml
+        """ljos
         pragma Scripts: JavaScript
         import Ljos.Ui
         import Ljos.Core
@@ -221,8 +221,8 @@ Feature: A component made from an address or from QML text, in Ljós's API
 
     @ljos-only @headless
     Scenario: The file in Ljós's API checks clean
-      Given the file "Maker.qml":
-        """qml
+      Given the file "Maker.ljos":
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -261,8 +261,8 @@ Feature: A component made from an address or from QML text, in Ljós's API
 
     @ljos-only
     Scenario: An object Component.load made is gone once a file of Qt's QML destroys it
-      Given the file "dyn/Maker.qml":
-        """qml
+      Given the file "dyn/Maker.ljos":
+        """ljos
         pragma Scripts: JavaScript
         import Ljos.Ui
         import Ljos.Core
@@ -321,18 +321,21 @@ Feature: A component made from an address or from QML text, in Ljós's API
         """
         lowered ./Host.qml (3 edits)
         scripts of ./Host.qml stay JavaScript: typed, ljos check finds 3
+        renamed ./Host.qml to Host.ljos; files outside . were not looked in
         lowered ./Part.qml (1 edits)
+        renamed ./Part.qml to Part.ljos, and what names it in ./Host.ljos; files outside . were not looked in
         lowered ./dyn/Part.qml (1 edits)
+        renamed ./dyn/Part.qml to Part.ljos; files outside . were not looked in
         3 files, 3 lowered, 0 kept
         """
-      And the file "Host.qml" is:
-        """qml
+      And the file "Host.ljos" is:
+        """ljos
         pragma Scripts: JavaScript
         import Ljos.Ui
         import Ljos.Core
         Item {
           id: host
-          property string url: "Part.qml"
+          property string url: "Part.ljos"
           function load() {
             const component = Component.load(url)
             return component.status === Component.Ready ? component.createObject(host) : null

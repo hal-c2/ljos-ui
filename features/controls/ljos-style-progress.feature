@@ -78,7 +78,7 @@ Feature: Ljós's own style: how far a task is and that it is still working
 
     Background:
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         import Ljos.Controls
@@ -111,7 +111,7 @@ Feature: Ljós's own style: how far a task is and that it is still working
     Scenario Outline: A page that waits in <scheme> has nothing to report
       Given the system setting "color scheme" is "<scheme>"
       And the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         import Ljos.Controls

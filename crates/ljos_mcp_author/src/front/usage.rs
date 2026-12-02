@@ -95,7 +95,9 @@ fn qml_files(root: &Path) -> Vec<std::path::PathBuf> {
                 Ok(t) if t.is_dir() && !crate::tools::skipped_dir(&name) => {
                     stack.push(entry.path())
                 }
-                Ok(t) if t.is_file() && name.ends_with(".qml") => found.push(entry.path()),
+                Ok(t) if t.is_file() && ljos_ir::files::split(&name).is_some() => {
+                    found.push(entry.path())
+                }
                 _ => {}
             }
         }
@@ -107,25 +109,30 @@ fn qml_files(root: &Path) -> Vec<std::path::PathBuf> {
 pub(super) fn collect(root: &Path) -> Usage {
     let mut loader = Loader::new(root);
     let mut usage = Usage::default();
-    let mut parsed_ok: Vec<(String, String)> = Vec::new();
+    let mut parsed_ok: Vec<(String, String, String)> = Vec::new();
     for path in qml_files(root) {
         let Some(key) = loader.key(&path) else {
             continue;
         };
+        // The file as it is named, `.qml` or `.ljos`.
+        let shown = path
+            .strip_prefix(root)
+            .map_or_else(|_| path.to_string_lossy(), |p| p.to_string_lossy())
+            .replace('\\', "/");
         let Ok(text) = std::fs::read_to_string(&path) else {
             loader.insert(&key, None);
-            usage.unparsed.push(format!("{key}.qml"));
+            usage.unparsed.push(shown);
             continue;
         };
         let allocator = Allocator::default();
         let parsed = qml_syntax::parse(&allocator, &text);
         if parsed.is_ok() {
             loader.insert(&key, Some(summarize(&parsed.document)));
-            parsed_ok.push((key, text));
+            parsed_ok.push((key, shown, text));
         } else {
             // What did parse still tells others what this file's type has.
             loader.insert_partial(&key, &text);
-            usage.unparsed.push(format!("{key}.qml"));
+            usage.unparsed.push(shown);
         }
     }
     loader.settle();
@@ -133,13 +140,13 @@ pub(super) fn collect(root: &Path) -> Usage {
     loader.settle();
 
     usage.files = parsed_ok.len();
-    for (key, text) in &parsed_ok {
-        file(&loader, key, text, &mut usage.uses);
+    for (key, shown, text) in &parsed_ok {
+        file(&loader, key, shown, text, &mut usage.uses);
     }
     usage
 }
 
-fn file(loader: &Loader<'_>, key: &str, source: &str, out: &mut Vec<ApiUse>) {
+fn file(loader: &Loader<'_>, key: &str, shown: &str, source: &str, out: &mut Vec<ApiUse>) {
     let allocator = Allocator::default();
     let mut parsed = qml_syntax::parse(&allocator, source);
     if !parsed.is_ok() {
@@ -157,7 +164,7 @@ fn file(loader: &Loader<'_>, key: &str, source: &str, out: &mut Vec<ApiUse>) {
         tree = Tree::analyze(&parsed.document, types, &mut Vec::new());
     }
 
-    let name = format!("{key}.qml");
+    let name = shown.to_owned();
     let mut walk = Walk {
         loader,
         tree: &tree,

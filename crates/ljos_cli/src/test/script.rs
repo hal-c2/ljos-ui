@@ -198,7 +198,7 @@ impl TestHost for Host {
         height: Option<f64>,
     ) -> Result<u32, String> {
         let path = qml_front::project::join(qml_front::project::directory(from), app);
-        let key = path.strip_suffix(".qml").unwrap_or(&path).to_owned();
+        let key = ljos_ir::files::stem(&path).to_owned();
         if let Some(why) = (self.broken)(&key) {
             return Err(format!("{app} does not compile: {why}"));
         }

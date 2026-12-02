@@ -51,7 +51,7 @@ Feature: Ljós's Grid and Flow
     @ljos-only
     Scenario Outline: The same children in a Ljós Grid
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         Grid {
@@ -110,7 +110,7 @@ Feature: Ljós's Grid and Flow
     @ljos-only
     Scenario Outline: The same children in a Ljós Grid that fills two rows column after column
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         Grid {
@@ -140,7 +140,7 @@ Feature: Ljós's Grid and Flow
     @ljos-only
     Scenario Outline: A Ljós Grid aligns its children in their cells
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         Grid {
@@ -175,7 +175,7 @@ Feature: Ljós's Grid and Flow
     @ljos-only @qt-diverges
     Scenario: A child that fills its column, and one that spans both
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         Grid {
@@ -200,7 +200,7 @@ Feature: Ljós's Grid and Flow
     @ljos-only
     Scenario Outline: A child's Layout.alignment comes before its Grid's item alignment
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         Grid {
@@ -228,7 +228,7 @@ Feature: Ljós's Grid and Flow
     @ljos-only
     Scenario: A Grid with no count is one line along its flow
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         Grid {
@@ -278,7 +278,7 @@ Feature: Ljós's Grid and Flow
     @ljos-only
     Scenario Outline: The same children in a Ljós Flow
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         Flow {
@@ -308,8 +308,8 @@ Feature: Ljós's Grid and Flow
 
     @ljos-only @headless
     Scenario: An anchor on a child of a Grid or a Flow is reported
-      Given the file "Tiles.qml":
-        """qml
+      Given the file "Tiles.ljos":
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         Column {
@@ -320,8 +320,8 @@ Feature: Ljós's Grid and Flow
       When the files are checked
       Then the check reports:
         """
-        Tiles.qml:4:30: error: `anchors.right` on a child of a `Grid` is overridden by it; use `Layout.alignment` or move it out of the Grid [layout-anchored]
-        Tiles.qml:5:30: error: `anchors.top` on a child of a `Flow` is overridden by it; wrap it in an `Item` or move it out of the Flow [layout-anchored]
+        Tiles.ljos:4:30: error: `anchors.right` on a child of a `Grid` is overridden by it; use `Layout.alignment` or move it out of the Grid [layout-anchored]
+        Tiles.ljos:5:30: error: `anchors.top` on a child of a `Flow` is overridden by it; wrap it in an `Item` or move it out of the Flow [layout-anchored]
         1 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
@@ -353,6 +353,7 @@ Feature: Ljós's Grid and Flow
       Then the command prints:
         """
         would lower ./Main.qml (8 edits)
+        would rename ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
       When the author runs "ljos render . --out kept.png --settle 0 --compat keep"
@@ -372,8 +373,8 @@ Feature: Ljós's Grid and Flow
         }
         """
       When the author runs "ljos migrate . --write"
-      Then the file "Main.qml" is:
-        """qml
+      Then the file "Main.ljos" is:
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         Grid {
@@ -407,8 +408,8 @@ Feature: Ljós's Grid and Flow
       And the author runs "ljos render . --out lowered.png --settle 0 --compat lower"
       Then the pictures "kept.png" and "lowered.png" have the same pixels
       When the author runs "ljos migrate . --write"
-      Then the file "Main.qml" is:
-        """qml
+      Then the file "Main.ljos" is:
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         Rectangle {
@@ -446,8 +447,8 @@ Feature: Ljós's Grid and Flow
       And the author runs "ljos render . --out lowered.png --settle 0 --compat lower"
       Then the pictures "kept.png" and "lowered.png" have the same pixels
       When the author runs "ljos migrate . --write"
-      Then the file "Main.qml" is:
-        """qml
+      Then the file "Main.ljos" is:
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         Rectangle {

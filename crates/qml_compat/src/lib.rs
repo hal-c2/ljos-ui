@@ -67,6 +67,7 @@ pub use cause::{
 pub use group::{Alone, References, group, references};
 pub use lowering::{Changed, Held, Lowering, Project, ProjectScript, ScriptEdit, rows_path};
 pub use migrated::migrated;
+pub use modules::ljos_module_for;
 pub use qt_members::{Where, where_is};
 pub use rules::messages::{Translated, Translations, rewrite_message};
 pub use rules::{FONT_RENAMES, LAYOUT_RENAMES, member_renames, type_renames};

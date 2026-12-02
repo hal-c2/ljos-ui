@@ -24,7 +24,7 @@ Feature: Ljós's own style: the controls of Ljos.Controls
 
     Scenario: A button and a field are drawn with the theme's roles
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         import Ljos.Controls
@@ -51,7 +51,7 @@ Feature: Ljós's own style: the controls of Ljos.Controls
 
     Scenario: A check box and a switch are as tall as their text, so a list of options stays dense
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Controls
         Item {
@@ -67,7 +67,7 @@ Feature: Ljós's own style: the controls of Ljos.Controls
 
     Scenario: A file that wants Basic's look imports Ljos.Controls.Basic
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Controls.Basic
         Item {
@@ -80,7 +80,7 @@ Feature: Ljós's own style: the controls of Ljos.Controls
 
     Scenario Outline: The <role> of white, black and blue is <color>
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         import Ljos.Controls
@@ -124,7 +124,7 @@ Feature: Ljós's own style: the controls of Ljos.Controls
 
     Scenario: A dark ground, a light text and a violet give their own roles
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         import Ljos.Controls
@@ -151,7 +151,7 @@ Feature: Ljós's own style: the controls of Ljos.Controls
     Scenario Outline: In <scheme>, the roles follow Ljos.Design's palette and meet their ratios
       Given the system setting "color scheme" is "<scheme>"
       And the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         import Ljos.Design
@@ -376,7 +376,7 @@ Feature: Ljós's own style: the controls of Ljos.Controls
 
     Scenario: A checked button that is filled has a mark in its text's colour
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         import Ljos.Controls
@@ -397,7 +397,7 @@ Feature: Ljós's own style: the controls of Ljos.Controls
 
     Scenario: A checkable button keeps room for its mark inside its edge, checked or not
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Controls
         Item {
@@ -414,7 +414,7 @@ Feature: Ljós's own style: the controls of Ljos.Controls
 
     Scenario: A role set by the app is the one the controls draw with
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         import Ljos.Controls
@@ -433,7 +433,7 @@ Feature: Ljós's own style: the controls of Ljos.Controls
 
     Scenario: A new accent derives the roles drawn from it again
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         import Ljos.Controls
@@ -519,7 +519,7 @@ Feature: Ljós's own style: the controls of Ljos.Controls
 
     Scenario: A key that brings the focus to a button shows its ring
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         import Ljos.Controls
@@ -542,7 +542,7 @@ Feature: Ljós's own style: the controls of Ljos.Controls
 
     Scenario: A field with the keyboard has the focus colour as its edge
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         import Ljos.Controls
@@ -623,7 +623,7 @@ Feature: Ljós's own style: the controls of Ljos.Controls
 
     Scenario: A switch's thumb slides to its end
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Controls
         Item {
@@ -641,7 +641,7 @@ Feature: Ljós's own style: the controls of Ljos.Controls
     Scenario: With reduced motion a switch's thumb is at its end at once, and its track still fades
       Given the system setting "reduced motion" is true
       And the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         import Ljos.Controls
@@ -664,7 +664,7 @@ Feature: Ljós's own style: the controls of Ljos.Controls
 
     Scenario: A pressed button gives a little
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Controls
         Item {
@@ -679,7 +679,7 @@ Feature: Ljós's own style: the controls of Ljos.Controls
     Scenario: With reduced motion a pressed button keeps its size, and its fill still changes
       Given the system setting "reduced motion" is true
       And the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         import Ljos.Controls
@@ -702,7 +702,7 @@ Feature: Ljós's own style: the controls of Ljos.Controls
 
     Scenario: A row without an icon keeps the icons' column where another row has one
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         import Ljos.Controls
@@ -727,7 +727,7 @@ Feature: Ljós's own style: the controls of Ljos.Controls
 
     Scenario: A row's shortcut is muted at its end
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         import Ljos.Controls
@@ -752,7 +752,7 @@ Feature: Ljós's own style: the controls of Ljos.Controls
 
     Scenario: A long row widens the menu to fit it
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         import Ljos.Controls
@@ -774,7 +774,7 @@ Feature: Ljós's own style: the controls of Ljos.Controls
 
     Scenario: A menu of short rows keeps its least width, and one of very long rows its most
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         import Ljos.Controls
@@ -801,7 +801,7 @@ Feature: Ljós's own style: the controls of Ljos.Controls
     # chose the side then saw a popup of no rows.
     Scenario Outline: A combo box <where> opens <way>
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Controls
         Item {
@@ -905,7 +905,7 @@ Feature: Ljós's own style: the controls of Ljos.Controls
 
     Scenario: A button's tool tip is the style's
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Controls
         Item {
@@ -920,7 +920,7 @@ Feature: Ljós's own style: the controls of Ljos.Controls
 
     Scenario: A Basic button's tool tip stays Basic's
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Controls.Basic
         Item {
@@ -936,7 +936,7 @@ Feature: Ljós's own style: the controls of Ljos.Controls
 
     Scenario: A file finds each control and the dialogs, drawn or borrowed
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Controls
         Item {
@@ -969,10 +969,11 @@ Feature: Ljós's own style: the controls of Ljos.Controls
       Then the command prints:
         """
         lowered ./Main.qml (2 edits)
+        renamed ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
-      And the file "Main.qml" is:
-        """qml
+      And the file "Main.ljos" is:
+        """ljos
         import Ljos.Ui
         import Ljos.Controls.Basic
         Button { text: "Save" }

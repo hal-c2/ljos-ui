@@ -172,7 +172,7 @@ pub fn component_source<O: TypeOracle + Clone>(
     }
     for (key, faults) in session.failures() {
         if let Some(first) = faults.first() {
-            source.insert_failure(key, first.reason());
+            source.insert_failure_as(key, session.dialect(key), first.reason());
         }
     }
     source
@@ -199,6 +199,14 @@ struct DevSource<O> {
     loaded: Arc<Mutex<Vec<String>>>,
 }
 
+impl<O: TypeOracle + Clone> DevSource<O> {
+    /// The file name of `rest`, the part of the key `key` below a root or
+    /// a mount, with the file's own extension (docs/DIALECT.md §4.23).
+    fn file_of(&self, key: &str, rest: &str) -> String {
+        lock(&self.reloader).session().dialect(key).file_name(rest)
+    }
+}
+
 impl<O: TypeOracle + Clone> ComponentSource for DevSource<O> {
     fn load(&self, key: &str) -> Option<Arc<CompiledFile>> {
         let file = lock(&self.reloader).provide(key)?.ok()?;
@@ -213,14 +221,14 @@ impl<O: TypeOracle + Clone> ComponentSource for DevSource<O> {
     fn url(&self, key: &str) -> String {
         let mounted = self.mounts.iter().find_map(|(prefix, base)| {
             let rest = key.strip_prefix(prefix.as_str())?.strip_prefix('/')?;
-            Some(format!("{base}/{}", file_of(rest)))
+            Some(format!("{base}/{}", self.file_of(key, rest)))
         });
         if let Some(url) = mounted {
             return url;
         }
         // One root has nothing to choose between, so asks no file.
         if self.roots.len() > 1 {
-            let name = file_of(key);
+            let name = self.file_of(key, key);
             if let Some((_, base)) = self
                 .roots
                 .iter()
@@ -229,16 +237,14 @@ impl<O: TypeOracle + Clone> ComponentSource for DevSource<O> {
                 return format!("{base}/{name}");
             }
         }
-        self.urls.url(key)
+        let dialect = lock(&self.reloader).session().dialect(key);
+        self.urls.url_of(key, dialect)
     }
 
     fn key(&self, url: &str) -> String {
         let mounted = self.mounts.iter().find_map(|(prefix, base)| {
             let rest = url.strip_prefix(base.as_str())?.strip_prefix('/')?;
-            Some(format!(
-                "{prefix}/{}",
-                rest.strip_suffix(".qml").unwrap_or(rest)
-            ))
+            Some(format!("{prefix}/{}", ljos_ir::files::stem(rest)))
         });
         if let Some(key) = mounted {
             return key;
@@ -248,9 +254,7 @@ impl<O: TypeOracle + Clone> ComponentSource for DevSource<O> {
                 .and_then(|rest| rest.strip_prefix('/'))
         });
         match below {
-            Some(rest) if self.roots.len() > 1 => {
-                rest.strip_suffix(".qml").unwrap_or(rest).to_owned()
-            }
+            Some(rest) if self.roots.len() > 1 => ljos_ir::files::stem(rest).to_owned(),
             _ => self.urls.key(url),
         }
     }
@@ -261,14 +265,10 @@ impl<O: TypeOracle + Clone> ComponentSource for DevSource<O> {
     }
 }
 
-/// The file of the component `key`, as the reloader names it.
-fn file_of(key: &str) -> String {
-    format!("{key}.qml")
-}
-
-/// The component a file the reloader names is, when it is QML.
+/// The component a file the reloader names is, when it is a component
+/// file, `.qml` or `.ljos`.
 fn key_of(file: &str) -> Option<&str> {
-    file.strip_suffix(".qml")
+    ljos_ir::files::split(file).map(|(key, _)| key)
 }
 
 /// The URL of the directory `dir`, escaped as every file URL the engine
@@ -395,7 +395,7 @@ pub enum Report {
 
 #[derive(Debug, thiserror::Error)]
 pub enum DevError {
-    #[error("{} is not a QML file", .0.display())]
+    #[error("{} is not a `.qml` or `.ljos` file", .0.display())]
     NotQml(PathBuf),
     #[error(transparent)]
     Read(#[from] ljos_compiler::Error),
@@ -638,7 +638,7 @@ impl DevSession {
             .strip_prefix(&dir)
             .ok()
             .and_then(|below| below.to_str())
-            .and_then(|below| below.strip_suffix(".qml"))
+            .and_then(|below| ljos_ir::files::split(below).map(|(stem, _)| stem))
             .map(|below| below.replace('\\', "/"))
         else {
             return Err(DevError::NotQml(main));
@@ -1235,7 +1235,8 @@ impl DevSession {
         }
         let (fault, more) = first.unwrap_or_else(|| {
             let fault = ReloadFault {
-                file: file_of(&self.entries[0]),
+                // No file has the entry's name, so it is named as Qt's.
+                file: format!("{}.qml", self.entries[0]),
                 line: 0,
                 column: 0,
                 message: "no entry has a file".to_owned(),

@@ -20,8 +20,8 @@ Feature: Decoders: what is unknown is narrowed before it is used
   Rule: A script narrows unknown with what TypeScript narrows it with
 
     Scenario: typeof, a comparison with null, in and Array.isArray narrow an unknown value
-      Given the file "Show.qml":
-        """qml
+      Given the file "Show.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property unknown given
@@ -49,8 +49,8 @@ Feature: Decoders: what is unknown is narrowed before it is used
         """
 
     Scenario: A member of an unknown value, and one of an object not known to have it, say how to narrow
-      Given the file "Show.qml":
-        """qml
+      Given the file "Show.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property unknown given
@@ -64,17 +64,17 @@ Feature: Decoders: what is unknown is narrowed before it is used
       When the files are checked
       Then the check reports:
         """
-        Show.qml:5:49: error: `label` has no type: `given` is unknown: narrow it first (`typeof given === "object" && given !== null && "label" in given`), or decode it with a type guard [ts-no-any]
-        Show.qml:6:50: error: `given` has no type: it is unknown, and `in` looks into an object: check `typeof given === "object" && given !== null` first [ts-no-any]
-        Show.qml:7:100: error: `label` has no type: `given` is an object not known to have it: check `"label" in given` first [ts-no-any]
-        Show.qml:8:115: error: `label` is a string; this gives it an unknown value [ts-assign-type]
+        Show.ljos:5:49: error: `label` has no type: `given` is unknown: narrow it first (`typeof given === "object" && given !== null && "label" in given`), or decode it with a type guard [ts-no-any]
+        Show.ljos:6:50: error: `given` has no type: it is unknown, and `in` looks into an object: check `typeof given === "object" && given !== null` first [ts-no-any]
+        Show.ljos:7:100: error: `label` has no type: `given` is an object not known to have it: check `"label" in given` first [ts-no-any]
+        Show.ljos:8:115: error: `label` is a string; this gives it an unknown value [ts-assign-type]
         1 files, 4 errors, 0 warnings
         ljos: 4 errors
         """
 
     Scenario: Null ruled out first, or by an early return, still lets typeof narrow to an object
-      Given the file "Show.qml":
-        """qml
+      Given the file "Show.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           function first(v: unknown): string {
@@ -95,15 +95,15 @@ Feature: Decoders: what is unknown is narrowed before it is used
       When the files are checked
       Then the check reports:
         """
-        Show.qml:13:38: error: `v` may be undefined: compare it with `undefined` first [ts-assign-type]
-        Show.qml:13:40: error: `size` has no type: `v` is unknown: narrow it first (`typeof v === "object" && v !== null && "size" in v`), or decode it with a type guard [ts-no-any]
+        Show.ljos:13:38: error: `v` may be undefined: compare it with `undefined` first [ts-assign-type]
+        Show.ljos:13:40: error: `size` has no type: `v` is unknown: narrow it first (`typeof v === "object" && v !== null && "size" in v`), or decode it with a type guard [ts-no-any]
         1 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
 
     Scenario: instanceof is not in the subset
-      Given the file "Show.qml":
-        """qml
+      Given the file "Show.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property unknown given
@@ -114,7 +114,7 @@ Feature: Decoders: what is unknown is narrowed before it is used
       When the files are checked
       Then the check reports:
         """
-        Show.qml:5:50: error: `instanceof` is not in Ljós's API: narrow with `typeof`, `in`, `Array.isArray` or a type guard [ts-forbidden]
+        Show.ljos:5:50: error: `instanceof` is not in Ljós's API: narrow with `typeof`, `in`, `Array.isArray` or a type guard [ts-forbidden]
         1 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
@@ -128,8 +128,8 @@ Feature: Decoders: what is unknown is narrowed before it is used
         }
         export function size(v: unknown): number { return v.size }
         """
-      And the file "Show.qml":
-        """qml
+      And the file "Show.ljos":
+        """ljos
         import Ljos.Ui
         import "read.ts" as Read
         Item {
@@ -153,7 +153,7 @@ Feature: Decoders: what is unknown is narrowed before it is used
         }
         """
       And the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import "read.ts" as Read
         Item {
@@ -190,8 +190,8 @@ Feature: Decoders: what is unknown is narrowed before it is used
         """
 
     Scenario: A guard narrows in if, &&, ?:, !, an early return and filter, and an assertion narrows what follows it
-      Given the file "Show.qml":
-        """qml
+      Given the file "Show.ljos":
+        """ljos
         import Ljos.Ui
         import "row.ts" as Rows
         Item {
@@ -220,8 +220,8 @@ Feature: Decoders: what is unknown is narrowed before it is used
         export function isTag(v: unknown): v is string { return 1 }
         export function isCount(v: string): v is number { return false }
         """
-      And the file "Show.qml":
-        """qml
+      And the file "Show.ljos":
+        """ljos
         import Ljos.Ui
         import "row.ts" as Rows
         import "bad.ts" as Bad
@@ -236,9 +236,9 @@ Feature: Decoders: what is unknown is narrowed before it is used
       When the files are checked
       Then the check reports:
         """
-        Show.qml:7:89: error: `count` has no type: `given` is unknown: narrow it first (`typeof given === "object" && given !== null && "count" in given`), or decode it with a type guard [ts-no-any]
-        Show.qml:8:67: error: `shown` is a real; this gives it a string [ts-assign-type]
-        Show.qml:9:92: error: `kept` is a readonly { tag: string; count: number }[]; this gives it a string[] [ts-assign-type]
+        Show.ljos:7:89: error: `count` has no type: `given` is unknown: narrow it first (`typeof given === "object" && given !== null && "count" in given`), or decode it with a type guard [ts-no-any]
+        Show.ljos:8:67: error: `shown` is a real; this gives it a string [ts-assign-type]
+        Show.ljos:9:92: error: `kept` is a readonly { tag: string; count: number }[]; this gives it a string[] [ts-assign-type]
         bad.ts:1:65: error: this function returns a boolean; this gives it a number [ts-assign-type]
         bad.ts:2:45: error: `v is number` narrows `v`, a string, to what it cannot be: a number [ts-assign-type]
         3 files, 5 errors, 0 warnings
@@ -246,8 +246,8 @@ Feature: Decoders: what is unknown is narrowed before it is used
         """
 
     Scenario: An assertion function the component declares narrows nothing, as TypeScript says
-      Given the file "Show.qml":
-        """qml
+      Given the file "Show.ljos":
+        """ljos
         import Ljos.Ui
         import "row.ts" as Rows
         Item {
@@ -265,15 +265,15 @@ Feature: Decoders: what is unknown is narrowed before it is used
       When the files are checked
       Then the check reports:
         """
-        Show.qml:6:44: error: `check` asserts, and TypeScript narrows by an assertion only through names declared with a type, which `check` is not (TS2775): move it into a TypeScript module the file imports [ts-assign-type]
-        Show.qml:6:62: error: `shown` is a real; this gives it an unknown value [ts-assign-type]
+        Show.ljos:6:44: error: `check` asserts, and TypeScript narrows by an assertion only through names declared with a type, which `check` is not (TS2775): move it into a TypeScript module the file imports [ts-assign-type]
+        Show.ljos:6:62: error: `shown` is a real; this gives it an unknown value [ts-assign-type]
         2 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
 
     Scenario: A handler decodes what it is given with a guard and an assertion
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import "row.ts" as Rows
         Item {
@@ -308,8 +308,8 @@ Feature: Decoders: what is unknown is narrowed before it is used
         """
 
     Scenario: JSON.parse gives unknown, a native var property is unknown, and JSON.stringify gives a string
-      Given the file "Show.qml":
-        """qml
+      Given the file "Show.ljos":
+        """ljos
         import Ljos.Ui
         import "row.ts" as Rows
         Item {
@@ -328,17 +328,17 @@ Feature: Decoders: what is unknown is narrowed before it is used
       When the files are checked
       Then the check reports:
         """
-        Show.qml:8:59: error: `title` has no type: `JSON.parse(text)` is unknown: keep it in a `const` and narrow that, or decode it with a type guard [ts-no-any]
-        Show.qml:11:59: error: `title` has no type: `box.gradient` is unknown: narrow it first (`typeof box.gradient === "object" && box.gradient !== null && "title" in box.gradient`), or decode it with a type guard [ts-no-any]
-        Show.qml:12:46: error: this call takes 1 arguments, and is given 2 [ts-assign-type]
-        Show.qml:13:50: error: `load` has no type: JSON has no member of that name [ts-no-any]
+        Show.ljos:8:59: error: `title` has no type: `JSON.parse(text)` is unknown: keep it in a `const` and narrow that, or decode it with a type guard [ts-no-any]
+        Show.ljos:11:59: error: `title` has no type: `box.gradient` is unknown: narrow it first (`typeof box.gradient === "object" && box.gradient !== null && "title" in box.gradient`), or decode it with a type guard [ts-no-any]
+        Show.ljos:12:46: error: this call takes 1 arguments, and is given 2 [ts-assign-type]
+        Show.ljos:13:50: error: `load` has no type: JSON has no member of that name [ts-no-any]
         2 files, 4 errors, 0 warnings
         ljos: 4 errors
         """
 
     Scenario: A handler parses what it is given, decodes it, and shows a field or the fallback
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import "row.ts" as Rows
         Item {
@@ -386,8 +386,8 @@ Feature: Decoders: what is unknown is narrowed before it is used
         """
 
     Scenario: A JavaScript file with declarations is typed by them, and one without is ts-boundary at each use
-      Given the file "Show.qml":
-        """qml
+      Given the file "Show.ljos":
+        """ljos
         import Ljos.Ui
         import "lib.js" as Lib
         import "util.js" as Util
@@ -411,20 +411,20 @@ Feature: Decoders: what is unknown is narrowed before it is used
       When the files are checked
       Then the check reports:
         """
-        Show.qml:2:16: warning: `lib.js` is JavaScript, which ljos check does not hold to Ljós's API: write it as `lib.ts`, which it holds as it holds this file [js-script]
-        Show.qml:3:16: warning: `util.js` is JavaScript, which ljos check does not hold to Ljós's API: write it as `util.ts`, which it holds as it holds this file [js-script]
-        Show.qml:8:52: error: `a` is a number; this gives it a string [ts-assign-type]
-        Show.qml:8:69: error: `label` is a string; this gives it a number [ts-assign-type]
-        Show.qml:8:96: error: `sub` is not exported by lib.d.ts: it exports `add` and `unit` [unknown-member]
-        Show.qml:9:48: error: `add` of util.js has no type: util.js has no declarations; write util.d.ts beside it, declaring `add` (and what has no fixed shape as `unknown`, for a decoder to narrow) [ts-boundary]
-        Show.qml:9:72: error: `unit` of util.js has no type: util.js has no declarations; write util.d.ts beside it, declaring `unit` (and what has no fixed shape as `unknown`, for a decoder to narrow) [ts-boundary]
+        Show.ljos:2:16: warning: `lib.js` is JavaScript, which ljos check does not hold to Ljós's API: write it as `lib.ts`, which it holds as it holds this file [js-script]
+        Show.ljos:3:16: warning: `util.js` is JavaScript, which ljos check does not hold to Ljós's API: write it as `util.ts`, which it holds as it holds this file [js-script]
+        Show.ljos:8:52: error: `a` is a number; this gives it a string [ts-assign-type]
+        Show.ljos:8:69: error: `label` is a string; this gives it a number [ts-assign-type]
+        Show.ljos:8:96: error: `sub` is not exported by lib.d.ts: it exports `add` and `unit` [unknown-member]
+        Show.ljos:9:48: error: `add` of util.js has no type: util.js has no declarations; write util.d.ts beside it, declaring `add` (and what has no fixed shape as `unknown`, for a decoder to narrow) [ts-boundary]
+        Show.ljos:9:72: error: `unit` of util.js has no type: util.js has no declarations; write util.d.ts beside it, declaring `unit` (and what has no fixed shape as `unknown`, for a decoder to narrow) [ts-boundary]
         3 files, 5 errors, 2 warnings
         ljos: 5 errors
         """
 
     Scenario: Taken apart or read in brackets, a JavaScript file without declarations is ts-boundary too
-      Given the file "Show.qml":
-        """qml
+      Given the file "Show.ljos":
+        """ljos
         import Ljos.Ui
         import "util.js" as Util
         Item {
@@ -436,9 +436,9 @@ Feature: Decoders: what is unknown is narrowed before it is used
       When the files are checked
       Then the check reports:
         """
-        Show.qml:2:16: warning: `util.js` is JavaScript, which ljos check does not hold to Ljós's API: write it as `util.ts`, which it holds as it holds this file [js-script]
-        Show.qml:5:44: error: `add` of util.js has no type: util.js has no declarations; write util.d.ts beside it, declaring `add` (and what has no fixed shape as `unknown`, for a decoder to narrow) [ts-boundary]
-        Show.qml:6:52: error: `add` of util.js has no type: util.js has no declarations; write util.d.ts beside it, declaring `add` (and what has no fixed shape as `unknown`, for a decoder to narrow) [ts-boundary]
+        Show.ljos:2:16: warning: `util.js` is JavaScript, which ljos check does not hold to Ljós's API: write it as `util.ts`, which it holds as it holds this file [js-script]
+        Show.ljos:5:44: error: `add` of util.js has no type: util.js has no declarations; write util.d.ts beside it, declaring `add` (and what has no fixed shape as `unknown`, for a decoder to narrow) [ts-boundary]
+        Show.ljos:6:52: error: `add` of util.js has no type: util.js has no declarations; write util.d.ts beside it, declaring `add` (and what has no fixed shape as `unknown`, for a decoder to narrow) [ts-boundary]
         1 files, 2 errors, 1 warnings
         ljos: 2 errors
         """
@@ -452,8 +452,8 @@ Feature: Decoders: what is unknown is narrowed before it is used
         """ts
         export declare function add(a: number, b: number): number;
         """
-      And the file "Show.qml":
-        """qml
+      And the file "Show.ljos":
+        """ljos
         import Ljos.Ui
         import "esm.mjs" as Esm
         Item {
@@ -465,8 +465,8 @@ Feature: Decoders: what is unknown is narrowed before it is used
       When the files are checked
       Then the check reports:
         """
-        Show.qml:2:16: warning: `esm.mjs` is JavaScript, which ljos check does not hold to Ljós's API: write it as `esm.ts`, which it holds as it holds this file [js-script]
-        Show.qml:6:52: error: `a` is a number; this gives it a string [ts-assign-type]
+        Show.ljos:2:16: warning: `esm.mjs` is JavaScript, which ljos check does not hold to Ljós's API: write it as `esm.ts`, which it holds as it holds this file [js-script]
+        Show.ljos:6:52: error: `a` is a number; this gives it a string [ts-assign-type]
         2 files, 1 errors, 1 warnings
         ljos: 1 errors
         """
@@ -479,8 +479,8 @@ Feature: Decoders: what is unknown is narrowed before it is used
         export function twice(n: number): string { return add(n, n) }
         export function more(n: number): number { return plus(n, 1) }
         """
-      And the file "Show.qml":
-        """qml
+      And the file "Show.ljos":
+        """ljos
         import Ljos.Ui
         import "steps.ts" as Steps
         Item {
@@ -497,8 +497,8 @@ Feature: Decoders: what is unknown is narrowed before it is used
         """
 
     Scenario: TypeScript reads the declarations of a JavaScript file as the checker does
-      Given the file "Show.qml":
-        """qml
+      Given the file "Show.ljos":
+        """ljos
         import Ljos.Ui
         import "lib.js" as Lib
         Item {
@@ -509,12 +509,12 @@ Feature: Decoders: what is unknown is narrowed before it is used
       When the files are checked with TypeScript
       Then TypeScript reports the lines:
         """
-        Show.qml:5:52: error: Argument of type 'string' is not assignable to parameter of type 'number'. [TS2345]
+        Show.ljos:5:52: error: Argument of type 'string' is not assignable to parameter of type 'number'. [TS2345]
         """
 
     Scenario: A handler calls a JavaScript file through its declarations, and it runs as it did
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import "lib.js" as Lib
         Item {

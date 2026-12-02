@@ -250,7 +250,7 @@ fn plain_key(url: &str) -> String {
         .or_else(|| url.strip_prefix("file://"))
         .or_else(|| url.strip_prefix("qrc:/"))
         .unwrap_or(url);
-    s.strip_suffix(".qml").unwrap_or(s).to_owned()
+    ljos_ir::files::stem(s).to_owned()
 }
 
 /// `rel` as a document at `base` means it (RFC 3986 section 5.2, without
@@ -363,6 +363,9 @@ pub struct MapSource {
     files: BTreeMap<String, Arc<CompiledFile>>,
     bytecode: HashMap<String, Bytecode>,
     failures: BTreeMap<String, String>,
+    /// The `.ljos` files among the failures, which have no compiled file
+    /// to say so, so their URLs still name them as they are.
+    failed_ljos: std::collections::HashSet<String>,
     base: Option<String>,
     urls: HashMap<String, String>,
     keys_by_url: HashMap<String, String>,
@@ -548,6 +551,32 @@ impl MapSource {
         self.failures.insert(key.into(), why.into());
     }
 
+    /// [`insert_failure`](Self::insert_failure) of a file read from a file
+    /// of `dialect`, whose URL then ends in its own extension.
+    pub fn insert_failure_as(
+        &mut self,
+        key: impl Into<String>,
+        dialect: ljos_ir::Dialect,
+        why: impl Into<String>,
+    ) {
+        let key = key.into();
+        if dialect == ljos_ir::Dialect::Ljos {
+            self.failed_ljos.insert(key.clone());
+        } else {
+            self.failed_ljos.remove(&key);
+        }
+        self.failures.insert(key, why.into());
+    }
+
+    /// The dialect of the file `key`, compiled or failed.
+    fn dialect(&self, key: &str) -> ljos_ir::Dialect {
+        match self.files.get(key) {
+            Some(file) => file.dialect,
+            None if self.failed_ljos.contains(key) => ljos_ir::Dialect::Ljos,
+            None => ljos_ir::Dialect::Qml,
+        }
+    }
+
     pub fn insert_bytecode(&mut self, key: impl Into<String>, code: Bytecode) {
         self.bytecode.insert(key.into(), code);
     }
@@ -712,7 +741,8 @@ impl MapSource {
         self.urls
             .iter()
             .filter_map(|(key, own)| {
-                let root = own.strip_suffix(".qml")?.strip_suffix(key.as_str())?;
+                let (own, _) = ljos_ir::files::split(own)?;
+                let root = own.strip_suffix(key.as_str())?;
                 root.ends_with('/').then_some(root)
             })
             .filter_map(|root| Some((root.len(), url.strip_prefix(root)?)))
@@ -731,13 +761,7 @@ impl ComponentSource for MapSource {
     }
 
     fn url(&self, key: &str) -> String {
-        if let Some(url) = self.urls.get(key) {
-            return url.clone();
-        }
-        match &self.base {
-            Some(b) => format!("{}/{key}.qml", b.trim_end_matches('/')),
-            None => format!("file:///{key}.qml"),
-        }
+        self.url_of(key, self.dialect(key))
     }
 
     fn key(&self, url: &str) -> String {
@@ -750,7 +774,7 @@ impl ComponentSource for MapSource {
             .and_then(|b| url.strip_prefix(b.trim_end_matches('/')))
             .and_then(|rest| rest.strip_prefix('/'));
         match under_base.or_else(|| self.beside_own(strip_query(url))) {
-            Some(rest) => rest.strip_suffix(".qml").unwrap_or(rest).to_owned(),
+            Some(rest) => ljos_ir::files::stem(rest).to_owned(),
             None => plain_key(url),
         }
     }
@@ -766,13 +790,33 @@ impl ComponentSource for MapSource {
 
     fn on_disk(&self, key: &str, url: &str) -> OnDisk {
         if self.names_by_key(key, url) {
-            return OnDisk::Absent(format!("{key}.qml"));
+            return OnDisk::Absent(self.file_name(key));
         }
         OnDisk::at(url)
     }
 }
 
 impl MapSource {
+    /// The URL of the file `key`, whose extension `dialect` gives where
+    /// the map has not got the file to say (docs/DIALECT.md §4.23): a URL
+    /// the file was given, else its name under the base.
+    pub fn url_of(&self, key: &str, dialect: ljos_ir::Dialect) -> String {
+        if let Some(url) = self.urls.get(key) {
+            return url.clone();
+        }
+        let name = dialect.file_name(key);
+        match &self.base {
+            Some(b) => format!("{}/{name}", b.trim_end_matches('/')),
+            None => format!("file:///{name}"),
+        }
+    }
+
+    /// The file `key`'s name: with `.ljos` for a file compiled from one
+    /// (docs/DIALECT.md §4.23), else `.qml`.
+    fn file_name(&self, key: &str) -> String {
+        self.dialect(key).file_name(key)
+    }
+
     /// Whether `url` is this pack's name for `key`, a file beside its own
     /// that it has not got. A pack with no base names its files by their
     /// keys (`file:///{key}.qml`): a key in a directory of its files is one
@@ -786,7 +830,7 @@ impl MapSource {
         }
         self.packed
             && self.base.is_none()
-            && url == format!("file:///{key}.qml")
+            && url == format!("file:///{}", self.file_name(key))
             && self
                 .files
                 .keys()
@@ -904,12 +948,15 @@ pub(crate) struct LoadedFile {
 }
 
 impl LoadedFile {
-    /// Whether the file is written in Ljós's API: it imports `Ljos.Ui`.
+    /// Whether the file is written in Ljós's API: a `.ljos` file, or one
+    /// that imports `Ljos.Ui` (docs/DIALECT.md §4.23).
     pub(crate) fn is_ljos_ui(&self) -> bool {
-        self.ir
-            .imports
-            .iter()
-            .any(|i| matches!(&i.source, ljos_ir::ImportSource::Module(m) if m == "Ljos.Ui"))
+        self.ir.dialect == ljos_ir::Dialect::Ljos
+            || self
+                .ir
+                .imports
+                .iter()
+                .any(|i| matches!(&i.source, ljos_ir::ImportSource::Module(m) if m == "Ljos.Ui"))
     }
 
     pub(crate) fn new(
@@ -1957,6 +2004,7 @@ mod tests {
         CompiledFile {
             version: ljos_ir::IR_VERSION,
             file: "Main".to_owned(),
+            dialect: ljos_ir::Dialect::Qml,
             source_hash: [0; 32],
             imports: vec![ljos_ir::Import {
                 source: ImportSource::Module(module.to_owned()),

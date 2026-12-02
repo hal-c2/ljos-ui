@@ -230,6 +230,14 @@ pub enum Code {
     TsLtsSyntax,
     /// A `name.ts` beside a `name.lts`: one module name, two files.
     ModuleClash,
+    // What a component file's extension says (docs/DIALECT.md §4.23).
+    /// Ljós's API (`import Ljos.Ui`, `match`, `is`) in a `.qml` file,
+    /// which Qt's tools read.
+    QmlLjosSyntax,
+    /// A `.ljos` file importing a Qt module Ljós's API takes the place of.
+    LjosQtImport,
+    /// A `Name.qml` beside a `Name.ljos`: one type name, two files.
+    FileClash,
     // What stock TypeScript reads of an `.lts` module: its declaration,
     // and the `tsconfig.json` that finds it (docs/DIALECT.md §4.21, S7).
     /// An export of an `.lts` module whose type its declaration needs
@@ -298,6 +306,9 @@ impl Code {
             Code::TsIsBinding => "ts-is-binding",
             Code::TsLtsSyntax => "ts-lts-syntax",
             Code::ModuleClash => "module-clash",
+            Code::QmlLjosSyntax => "qml-ljos-syntax",
+            Code::LjosQtImport => "ljos-qt-import",
+            Code::FileClash => "file-clash",
             Code::LtsExportType => "lts-export-type",
             Code::TsconfigLts => "tsconfig-lts",
             Code::LtsGenerated => "lts-generated",
@@ -407,12 +418,21 @@ pub enum Error {
 #[derive(Debug)]
 pub struct FileResult {
     pub key: String,
+    /// The extension the file has: its name is `key` with it.
+    pub dialect: ljos_ir::Dialect,
     /// The file it was read from.
     pub path: Option<PathBuf>,
     pub result: Result<Compiled, Vec<Diagnostic>>,
 }
 
 impl FileResult {
+    /// The file's name from its root, with its extension:
+    /// `parts/Gauge.ljos`.
+    #[must_use]
+    pub fn name(&self) -> String {
+        self.dialect.file_name(&self.key)
+    }
+
     /// The file as a program can run it, or why it cannot
     /// ([`failure_reason`]). A file with an error compiled only as far as
     /// it could, so it is not one to run.
@@ -517,6 +537,22 @@ pub fn module_clashes(dir: &Path) -> Result<Vec<CheckedModule>, Error> {
     Ok(checked)
 }
 
+/// `file-clash` of the key `key`: `Name.qml` and `Name.ljos` are one type
+/// name.
+fn file_clash(key: &str) -> Diagnostic {
+    let name = key.rsplit('/').next().unwrap_or(key);
+    Diagnostic::error(
+        Code::FileClash,
+        format!("`{name}.qml` and `{name}.ljos` are one type name; keep one file"),
+        SourceSpan {
+            start: 0,
+            end: 0,
+            line: 1,
+            column: 1,
+        },
+    )
+}
+
 /// Every `.lts` module under `dir`, checked whether or not a file imports
 /// it, and the modules they reach: each has a declaration to write
 /// (docs/DIALECT.md §4.21), which needs what is wrong with it said.
@@ -572,15 +608,39 @@ pub fn compile_roots_compat<O: TypeOracle>(
         .files()
         .map(|key| FileResult {
             key: key.to_string(),
+            dialect: project.dialect(key),
             path: project.path(key).map(Path::to_owned),
             result: compile_file(&project, key),
         })
         .collect();
+    // `Name.qml` beside `Name.ljos`: the `.ljos` file is compiled, and
+    // both are told the clash (docs/DIALECT.md §4.23).
+    let clashes: Vec<String> = project.clashes().map(str::to_owned).collect();
+    for key in &clashes {
+        let clash = file_clash(key);
+        if let Some(read) = results.iter_mut().find(|r| r.key == *key) {
+            match &mut read.result {
+                Ok(compiled) => compiled.diagnostics.insert(0, clash.clone()),
+                Err(diagnostics) => diagnostics.insert(0, clash.clone()),
+            }
+        }
+        let path = project
+            .left_out()
+            .find(|(k, _, _)| k == key)
+            .map(|(_, path, _)| path.to_owned());
+        results.push(FileResult {
+            key: key.clone(),
+            dialect: ljos_ir::Dialect::Qml,
+            path,
+            result: Err(vec![clash]),
+        });
+    }
     // A file left out of one root that another has is that one's.
     for (key, path, why) in project.left_out() {
         if project.path(key).is_none() {
             results.push(FileResult {
                 key: key.to_owned(),
+                dialect: ljos_ir::Dialect::of(&path.to_string_lossy()).unwrap_or_default(),
                 path: Some(path.to_owned()),
                 result: Err(vec![Diagnostic::warning(
                     Code::LeftOut,

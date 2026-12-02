@@ -216,7 +216,7 @@ fn nothing_to_run_is_an_error() {
     assert!(!out.status.success());
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(
-        err.contains("no tst_*.qml or *.test.ts file to run"),
+        err.contains("no tst_*.qml, tst_*.ljos or *.test.ts file to run"),
         "{err}"
     );
 }

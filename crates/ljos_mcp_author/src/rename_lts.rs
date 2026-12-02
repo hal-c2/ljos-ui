@@ -116,7 +116,7 @@ pub(crate) fn handler(project: &Arc<Project>) -> ToolHandler {
 /// what could not be written, the rest what could not be put back after it.
 /// Only a rename put back whole is said to be undone; one that was not
 /// names each file left as the rename made it, for the author to put back.
-fn not_written(
+pub(crate) fn not_written(
     failed: &[(std::path::PathBuf, std::io::Error)],
     shown: impl Fn(&std::path::Path) -> String,
 ) -> SurfaceError {

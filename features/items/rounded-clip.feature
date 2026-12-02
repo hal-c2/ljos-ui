@@ -34,7 +34,7 @@ Feature: A rounded Rectangle that clips clips to its rounded shape
 
   Scenario: Ljós's API clips the same way
     Given the QML:
-      """qml
+      """ljos
       import Ljos.Ui
       Rectangle {
         width: 120; height: 80; fill: "#ffffff"

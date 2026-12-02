@@ -26,7 +26,7 @@ pub const CODES: [&str; 2] = ["unknown-property", "unknown-signal"];
 /// The names in the project in `dir` that are no member of what they are
 /// written on, one line each in the form the compiler's warnings have.
 /// `keys` are the project's files as the compiler names them (the path
-/// below `dir` without `.qml`), and `label` what their names are put under
+/// below `dir`, with its extension), and `label` what their names are put under
 /// in a report. Without a table of types there is nothing to say.
 pub fn project(dir: &Path, label: &str, keys: &[String]) -> anyhow::Result<Vec<String>> {
     let (files, names) = super::project_files(dir, label, keys);
@@ -38,7 +38,7 @@ pub fn project(dir: &Path, label: &str, keys: &[String]) -> anyhow::Result<Vec<S
         .map(|d| {
             let name = names.get(&d.file).map_or(d.file.as_str(), String::as_str);
             format!(
-                "{name}.qml:{}:{}: warning: {} [{}]",
+                "{name}:{}:{}: warning: {} [{}]",
                 d.line, d.column, d.message, d.code
             )
         })

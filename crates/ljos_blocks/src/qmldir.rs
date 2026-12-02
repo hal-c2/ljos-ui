@@ -97,8 +97,8 @@ fn decl(text: &str) -> Result<BlockDecl, String> {
     let version = crate::Version::parse(version)
         .filter(|_| version.contains('.'))
         .ok_or_else(|| format!("`{version}` is not a version like 1.0; {GRAMMAR}"))?;
-    if !file.ends_with(".qml") {
-        return Err(format!("`{file}` is not a .qml file; {GRAMMAR}"));
+    if !file.ends_with(".qml") && !file.ends_with(".ljos") {
+        return Err(format!("`{file}` is not a .qml or .ljos file; {GRAMMAR}"));
     }
     Ok(BlockDecl {
         name: name.to_string(),
@@ -210,7 +210,7 @@ mod tests {
         assert!(
             one("# block Player 1.0 Player.js")
                 .unwrap_err()
-                .contains("not a .qml file")
+                .contains("not a .qml or .ljos file")
         );
         assert!(
             one("# block Player 1.0")

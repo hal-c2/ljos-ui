@@ -33,8 +33,8 @@ Feature: Ljós's API as TypeScript declarations, and its scripts checked by Type
   Rule: TypeScript reads a file in Ljós's API as the checker does
 
     Scenario: A script that keeps to the subset is accepted by TypeScript
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property real level: 0
@@ -46,8 +46,8 @@ Feature: Ljós's API as TypeScript declarations, and its scripts checked by Type
       Then TypeScript reports nothing
 
     Scenario: TypeScript's error is reported where it is in the QML file
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property real level: 0
@@ -57,18 +57,18 @@ Feature: Ljós's API as TypeScript declarations, and its scripts checked by Type
       When the files are checked with TypeScript
       Then the check reports the lines:
         """
-        Gauge.qml:4:38: error: `level` is a real; this gives it a string [ts-assign-type]
+        Gauge.ljos:4:38: error: `level` is a real; this gives it a string [ts-assign-type]
         """
       And TypeScript reports the lines:
         """
-        Gauge.qml:4:30: error: Type 'string' is not assignable to type 'number'. [TS2322]
+        Gauge.ljos:4:30: error: Type 'string' is not assignable to type 'number'. [TS2322]
         """
 
     # What a handler is handed when its signal says no more than an object goes by the
     # name TypeScript declares it as, `QtObject`, beside Ljós's table and Qt's alike.
     Scenario: A handler is given the types of its signal's arguments
-      Given the file "Pad.qml":
-        """qml
+      Given the file "Pad.ljos":
+        """ljos
         import Ljos.Ui
         PointerArea {
           property string said: ""
@@ -78,15 +78,15 @@ Feature: Ljós's API as TypeScript declarations, and its scripts checked by Type
       When the files are checked with TypeScript
       Then TypeScript reports the lines:
         """
-        Pad.qml:4:33: error: Type 'QtObject' is not assignable to type 'string'. [TS2322]
+        Pad.ljos:4:33: error: Type 'QtObject' is not assignable to type 'string'. [TS2322]
         """
 
     # `Timer` is Ljos.Core's, which the file does not import; TypeScript suggests the
     # declared name nearest the one it cannot find.
     @no-qt-table
     Scenario: A type a file writes is one of the modules it imports, for TypeScript too
-      Given the file "Holder.qml":
-        """qml
+      Given the file "Holder.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property Timer held
@@ -95,15 +95,15 @@ Feature: Ljós's API as TypeScript declarations, and its scripts checked by Type
       When the files are checked with TypeScript
       Then TypeScript reports the lines:
         """
-        Holder.qml:3:11: error: Cannot find name 'Timer'. Did you mean 'TimerId'? [TS2552]
+        Holder.ljos:3:11: error: Cannot find name 'Timer'. Did you mean 'TimerId'? [TS2552]
         """
 
     # `TextEdit` declares the `HAlignment` of the base it shares with `TextInput` again,
     # with `AlignJustify`, as Qt's `TextEdit` alone has it: the `horizontalAlignment` it
     # inherits holds its own.
     Scenario: A property holds the enum its type declares again
-      Given the file "Page.qml":
-        """qml
+      Given the file "Page.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           TextEdit { id: body; horizontalAlignment: TextEdit.AlignJustify }
@@ -122,8 +122,8 @@ Feature: Ljós's API as TypeScript declarations, and its scripts checked by Type
     # (`TextInput.AlignRight` is 2): without Qt's table the editors inherit their enums from
     # the base they share, beside it every item inherits `Item`'s.
     Scenario: A key of an enum the type inherits is read through the type's name
-      Given the file "Page.qml":
-        """qml
+      Given the file "Page.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           TextInput { id: field; horizontalAlignment: TextInput.AlignRight }
@@ -141,8 +141,8 @@ Feature: Ljós's API as TypeScript declarations, and its scripts checked by Type
       Then TypeScript reports nothing
 
     Scenario: A key only another type's enum has is no key of the type
-      Given the file "Field.qml":
-        """qml
+      Given the file "Field.ljos":
+        """ljos
         import Ljos.Ui
         TextInput {
           horizontalAlignment: TextInput.AlignJustify
@@ -151,21 +151,21 @@ Feature: Ljós's API as TypeScript declarations, and its scripts checked by Type
       When the files are checked with TypeScript
       Then the check reports the lines:
         """
-        Field.qml:3:42: error: `AlignJustify` has no type: the type TextInput has no member of that name [ts-no-any]
+        Field.ljos:3:42: error: `AlignJustify` has no type: the type TextInput has no member of that name [ts-no-any]
         """
       And TypeScript reports the lines:
         """
-        Field.qml:3:42: error: Property 'AlignJustify' does not exist on type 'typeof TextInput'. [TS2339]
+        Field.ljos:3:42: error: Property 'AlignJustify' does not exist on type 'typeof TextInput'. [TS2339]
         """
 
     Scenario: A type of the project's own a file writes is found, for TypeScript too
-      Given the file "Card.qml":
-        """qml
+      Given the file "Card.ljos":
+        """ljos
         import Ljos.Ui
         Rectangle {}
         """
-      And the file "Deck.qml":
-        """qml
+      And the file "Deck.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           component Slot: Item {}
@@ -184,8 +184,8 @@ Feature: Ljós's API as TypeScript declarations, and its scripts checked by Type
     # Ljós's own table gives an Item's `parent` as the object that owns it; what a script
     # reads there is the visual parent, an Item, as the checker reads it and Qt documents it.
     Scenario: An item's parent is an Item, inside a delegate too
-      Given the file "Bars.qml":
-        """qml
+      Given the file "Bars.ljos":
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         Column {
@@ -212,8 +212,8 @@ Feature: Ljós's API as TypeScript declarations, and its scripts checked by Type
     # What a view attaches to its delegate is read through the view's name, and through
     # the name of the object it is attached to.
     Scenario: What a type attaches is read through its name, for TypeScript too
-      Given the file "Rows.qml":
-        """qml
+      Given the file "Rows.ljos":
+        """ljos
         import Ljos.Ui
         ListView {
           model: 3
@@ -235,8 +235,8 @@ Feature: Ljós's API as TypeScript declarations, and its scripts checked by Type
       Then TypeScript reports nothing
 
     Scenario: What a type attaches has the type its attached type declares
-      Given the file "Rows.qml":
-        """qml
+      Given the file "Rows.ljos":
+        """ljos
         import Ljos.Ui
         ListView {
           model: 3
@@ -252,13 +252,13 @@ Feature: Ljós's API as TypeScript declarations, and its scripts checked by Type
       When the files are checked with TypeScript
       Then the check reports the lines:
         """
-        Rows.qml:8:38: error: `current` is a string; this gives it a boolean [ts-assign-type]
-        Rows.qml:9:36: error: `again` is a string; this gives it a boolean [ts-assign-type]
+        Rows.ljos:8:38: error: `current` is a string; this gives it a boolean [ts-assign-type]
+        Rows.ljos:9:36: error: `again` is a string; this gives it a boolean [ts-assign-type]
         """
       And TypeScript reports the lines:
         """
-        Rows.qml:8:38: error: Type 'boolean' is not assignable to type 'string'. [TS2322]
-        Rows.qml:9:36: error: Type 'boolean' is not assignable to type 'string'. [TS2322]
+        Rows.ljos:8:38: error: Type 'boolean' is not assignable to type 'string'. [TS2322]
+        Rows.ljos:9:36: error: Type 'boolean' is not assignable to type 'string'. [TS2322]
         """
 
   Rule: A file in Qt's QML is not given to TypeScript

@@ -72,7 +72,7 @@ Feature: No Qt global in a file of Ljós's API
     @ljos-only
     Scenario: The same file in Ljós's API has them from Ljos.Core and Ljos.Ui
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -117,8 +117,8 @@ Feature: No Qt global in a file of Ljós's API
 
     @ljos-only @headless
     Scenario: The file in Ljós's API checks clean
-      Given the file "Homes.qml":
-        """qml
+      Given the file "Homes.ljos":
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -152,8 +152,8 @@ Feature: No Qt global in a file of Ljós's API
     @api-QtQml.Qt.createComponent
     @ljos-only @headless
     Scenario: Qt in a file of Ljós's API is an error that names the member's home
-      Given the file "Main.qml":
-        """qml
+      Given the file "Main.ljos":
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -167,18 +167,18 @@ Feature: No Qt global in a file of Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Main.qml:4:31: error: `Qt.AlignLeft` is not in a Ljós file: use `Align.Left` (Ljos.Ui) [qt-global]
-        Main.qml:6:35: error: `Qt.callLater` is not in a Ljós file: use `later` (Ljos.Core) [qt-global]
-        Main.qml:7:35: error: `Qt.include` is not in a Ljós file, and Ljós's API has no home for it yet: write the file in Qt's QML [qt-global]
-        Main.qml:8:35: error: `Qt.createComponent` is not in a Ljós file: use `Component.load` (Ljos.Core) [qt-global]
+        Main.ljos:4:31: error: `Qt.AlignLeft` is not in a Ljós file: use `Align.Left` (Ljos.Ui) [qt-global]
+        Main.ljos:6:35: error: `Qt.callLater` is not in a Ljós file: use `later` (Ljos.Core) [qt-global]
+        Main.ljos:7:35: error: `Qt.include` is not in a Ljós file, and Ljós's API has no home for it yet: write the file in Qt's QML [qt-global]
+        Main.ljos:8:35: error: `Qt.createComponent` is not in a Ljós file: use `Component.load` (Ljos.Core) [qt-global]
         1 files, 4 errors, 0 warnings
         ljos: 4 errors
         """
 
     @ljos-only @headless
     Scenario: A file of Ljós's API whose scripts are JavaScript has no Qt either
-      Given the file "Loose.qml":
-        """qml
+      Given the file "Loose.ljos":
+        """ljos
         pragma Scripts: JavaScript
         import Ljos.Ui
         Item {
@@ -188,7 +188,7 @@ Feature: No Qt global in a file of Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Loose.qml:4:31: error: `Qt.platform` is not in a Ljós file: use `App.platform` (Ljos.Core) [qt-global]
+        Loose.ljos:4:31: error: `Qt.platform` is not in a Ljós file: use `App.platform` (Ljos.Core) [qt-global]
         1 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
@@ -196,7 +196,7 @@ Feature: No Qt global in a file of Ljós's API
     @ljos-only
     Scenario: A script of a file in Ljós's API that reaches Qt by a name it makes as it runs finds nothing
       Given the QML:
-        """qml
+        """ljos
         pragma Scripts: JavaScript
         import Ljos.Ui
         Item {
@@ -283,10 +283,11 @@ Feature: No Qt global in a file of Ljós's API
         """
         lowered ./Panel.qml (16 edits)
         scripts of ./Panel.qml stay JavaScript: typed, ljos check finds 2
+        renamed ./Panel.qml to Panel.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
-      And the file "Panel.qml" is:
-        """qml
+      And the file "Panel.ljos" is:
+        """ljos
         pragma Scripts: JavaScript
         import Ljos.Ui
         import Ljos.Core
@@ -378,8 +379,8 @@ Feature: No Qt global in a file of Ljós's API
         """
       When the author runs "ljos migrate --write ."
       Then the command's output mentions "lowered ./Main.qml"
-      And the file "Main.qml" is:
-        """qml
+      And the file "Main.ljos" is:
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         import Ljos.Core as LjosCore
@@ -449,7 +450,7 @@ Feature: No Qt global in a file of Ljós's API
     @ljos-only
     Scenario: App.exit with a code other than 0 says the code does not reach the process
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {

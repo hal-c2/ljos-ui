@@ -14,6 +14,8 @@ use qml_front::{
     project::{self, ControlsStyle, is_script, join},
 };
 
+use ljos_ir::files::{self as file_names, Dialect};
+
 use crate::Error;
 use crate::alias::{Aliases, Mount};
 use crate::style::{controls_style, selectors};
@@ -91,6 +93,12 @@ pub struct Project<O> {
     /// The QML files under the roots that were not read, by key, with
     /// where each is and why ([`Self::left_out`]).
     left_out: BTreeMap<String, (PathBuf, String)>,
+    /// The keys whose file is `.ljos`, of Ljós's API whatever it imports
+    /// (docs/DIALECT.md §4.23); every other file is `.qml`.
+    ljos: BTreeSet<String>,
+    /// The keys of a directory that has both `Name.qml` and `Name.ljos`
+    /// (`file-clash`): the `.ljos` file is read, the `.qml` one left out.
+    clashes: BTreeSet<String>,
     /// The JavaScript files, by their path from the root (`content/calc.js`).
     scripts: BTreeMap<String, String>,
     /// The declarations (`calc.d.ts`) beside JavaScript files, by their
@@ -159,6 +167,8 @@ impl<O: TypeOracle> Project<O> {
             displaced: BTreeMap::new(),
             paths: BTreeMap::new(),
             left_out: BTreeMap::new(),
+            ljos: BTreeSet::new(),
+            clashes: BTreeSet::new(),
             scripts: BTreeMap::new(),
             declarations: BTreeMap::new(),
             oracle,
@@ -232,6 +242,60 @@ impl<O: TypeOracle> Project<O> {
         }
     }
 
+    /// Adds the `.ljos` file `key`: as [`add`](Self::add), in Ljós's API
+    /// whatever it imports, and never lowered (docs/DIALECT.md §4.23).
+    pub fn add_ljos(&mut self, key: &str, source: impl Into<String>) {
+        self.ljos.insert(key.to_string());
+        self.add(key, source);
+    }
+
+    /// Adds the file `key` with the extension `dialect` says.
+    pub fn add_as(&mut self, key: &str, dialect: Dialect, source: impl Into<String>) {
+        match dialect {
+            Dialect::Ljos => self.add_ljos(key, source),
+            Dialect::Qml => self.add(key, source),
+        }
+    }
+
+    /// Adds the component file `name` (its path from the root, with its
+    /// extension), as its extension says: its key, or none when `name` is
+    /// not a `.qml` or `.ljos` file.
+    pub fn add_file(&mut self, name: &str, source: impl Into<String>) -> Option<String> {
+        let (key, dialect) = file_names::split(name)?;
+        match dialect {
+            Dialect::Ljos => self.add_ljos(key, source),
+            Dialect::Qml => {
+                self.ljos.remove(key);
+                self.add(key, source);
+            }
+        }
+        Some(key.to_string())
+    }
+
+    /// Which extension the file `key` has: `.ljos` for one
+    /// [`add_ljos`](Self::add_ljos) or a read from disk gave, else `.qml`.
+    #[must_use]
+    pub fn dialect(&self, key: &str) -> Dialect {
+        if self.ljos.contains(key) {
+            Dialect::Ljos
+        } else {
+            Dialect::Qml
+        }
+    }
+
+    /// The file `key`'s name as it is on disk, relative to its root:
+    /// `parts/Gauge.ljos`.
+    #[must_use]
+    pub fn file_name(&self, key: &str) -> String {
+        self.dialect(key).file_name(key)
+    }
+
+    /// The keys of the files that have a `.qml` and a `.ljos` file of one
+    /// name in one directory (`file-clash`), in order.
+    pub fn clashes(&self) -> impl Iterator<Item = &str> {
+        self.clashes.iter().map(String::as_str)
+    }
+
     /// Lowers each file written against Qt's API to Ljós's as it comes in,
     /// those already in too (docs/adr/0004-compat-lowering-before-the-ir.md).
     /// What the front end, the compiler and the IR see of such a file is
@@ -257,8 +321,11 @@ impl<O: TypeOracle> Project<O> {
             return;
         }
         let mut lowering = qml_compat::Lowering::new();
+        // A `.ljos` file is Ljós's API already: the pass never sees it.
         for (key, text) in &self.sources {
-            lowering.put(key, text.clone());
+            if !self.ljos.contains(key) {
+                lowering.put(key, text.clone());
+            }
         }
         self.compat = Some(lowering);
         self.settle_compat();
@@ -425,7 +492,8 @@ impl<O: TypeOracle> Project<O> {
     }
 
     fn put(&mut self, key: &str, source: String) {
-        let Some(lowering) = &mut self.compat else {
+        let lowered = self.compat.is_some() && !self.ljos.contains(key);
+        let Some(lowering) = self.compat.as_mut().filter(|_| lowered) else {
             self.put_text(key, source);
             return;
         };
@@ -604,6 +672,8 @@ impl<O: TypeOracle> Project<O> {
     }
 
     fn forget(&mut self, key: &str) {
+        self.ljos.remove(key);
+        self.clashes.remove(key);
         self.front.remove(key);
         self.sources.remove(key);
         self.paths.remove(key);
@@ -667,7 +737,7 @@ impl<O: TypeOracle> Project<O> {
         self.module_dirs.insert(dir.to_string());
         for ty in &module.types {
             let file = join(dir, &ty.path);
-            let file = file.strip_suffix(".qml").unwrap_or(&file);
+            let file = file_names::stem(&file);
             if self.front.has(file) {
                 self.add_type(&module.uri, &ty.name, file);
             }
@@ -754,8 +824,8 @@ impl<O: TypeOracle> Project<O> {
             by_dir.entry(dir).or_default().push(name.to_owned());
         }
         for (path, text) in texts {
-            if let Some(key) = path.strip_suffix(".qml") {
-                project.add(key, text.as_str());
+            if file_names::is_component_file(path) {
+                project.add_file(path, text.as_str());
             } else if is_script(path) {
                 project.add_script(path, text.as_str());
             }
@@ -870,7 +940,7 @@ impl<O: TypeOracle> Project<O> {
             .collect();
         let earlier_scripts: HashSet<String> = self.scripts.keys().cloned().collect();
         let mut left_out = Vec::new();
-        for path in links.into_iter().filter(|path| has_extension(path, "qml")) {
+        for path in links.into_iter().filter(|path| is_component_path(path)) {
             if let Some(key) = key(&path) {
                 left_out.push((
                     key,
@@ -879,12 +949,27 @@ impl<O: TypeOracle> Project<O> {
                 ));
             }
         }
+        // What this root gave, so a `.qml` file beside the `.ljos` one of
+        // its name is told apart from one an earlier root has.
+        let mut read_here: HashMap<String, PathBuf> = HashMap::new();
         for (dir, names) in &dirs {
-            for name in names.iter().filter(|name| name.ends_with(".qml")) {
+            // `.ljos` first: of two files of one name, it is the one read.
+            let component_files = names
+                .iter()
+                .filter(|name| name.ends_with(".ljos"))
+                .chain(names.iter().filter(|name| name.ends_with(".qml")))
+                .filter(|name| file_names::is_component_file(name));
+            for name in component_files {
                 let path = dir.join(name);
                 let Some(key) = key(&path) else {
                     continue;
                 };
+                if let Some(read) = read_here.get(&key) {
+                    let read = read.file_name().unwrap_or_default().to_string_lossy();
+                    left_out.push((key.clone(), path, format!("`{read}` is read in its place")));
+                    self.clashes.insert(key);
+                    continue;
+                }
                 let text = match std::fs::read_to_string(&path) {
                     Ok(text) => text,
                     Err(e) => {
@@ -898,7 +983,12 @@ impl<O: TypeOracle> Project<O> {
                     }
                 };
                 if !earlier.contains(&key) {
-                    self.add(&key, text);
+                    if name.ends_with(".ljos") {
+                        self.add_ljos(&key, text);
+                    } else {
+                        self.add(&key, text);
+                    }
+                    read_here.insert(key.clone(), path.clone());
                     self.paths.insert(key, path);
                 }
             }
@@ -1167,20 +1257,36 @@ impl<O: TypeOracle> Project<O> {
             .flatten()
             .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
             .map(|e| e.path())
-            .filter(|p| p.extension().is_some_and(|e| e == "qml"))
+            .filter(|p| is_component_path(p))
             .collect();
-        paths.sort();
+        // `.ljos` first: of two files of one name, it is the one read.
+        paths.sort_by_key(|p| (!has_extension(p, file_names::LJOS), p.clone()));
         let mut added = Vec::new();
         for path in paths {
             let Some(key) = key_under(base, prefix, &path) else {
                 continue;
             };
             if self.sources.contains_key(&key) || self.variants.contains_key(&key) {
+                if self
+                    .paths
+                    .get(&key)
+                    .is_some_and(|read| read.parent() == path.parent())
+                {
+                    self.clashes.insert(key.clone());
+                    let read = self.file_name(&key);
+                    let read = read.rsplit('/').next().unwrap_or(&read);
+                    self.left_out
+                        .entry(key)
+                        .or_insert((path, format!("`{read}` is read in its place")));
+                }
                 continue;
             }
             let Ok(text) = std::fs::read_to_string(&path) else {
                 continue;
             };
+            if has_extension(&path, file_names::LJOS) {
+                self.ljos.insert(key.clone());
+            }
             self.add(&key, text);
             self.paths.insert(key.clone(), path);
             added.push(key);
@@ -1528,7 +1634,7 @@ impl<'p, O: TypeOracle> Around<'p, O> {
         }
         let path = match (self.paths.get(file), self.tree) {
             (Some(path), _) => path.clone(),
-            (None, Some(tree)) => tree.root.join(format!("{file}.qml")),
+            (None, Some(tree)) => on_disk(&tree.root.join(file))?,
             (None, None) => return None,
         };
         qml_compat::root(&std::fs::read_to_string(path).ok()?)
@@ -1552,8 +1658,8 @@ impl<'p, O: TypeOracle> Around<'p, O> {
             return qml_compat::root(text);
         }
         let path = match (self.paths.get(key), self.tree) {
-            (Some(path), _) => path.parent()?.join(format!("{name}.qml")),
-            (None, Some(tree)) => tree.root.join(format!("{sibling}.qml")),
+            (Some(path), _) => on_disk(&path.parent()?.join(name))?,
+            (None, Some(tree)) => on_disk(&tree.root.join(&sibling))?,
             (None, None) => return None,
         };
         let text = std::fs::read_to_string(path).ok()?;
@@ -1731,12 +1837,12 @@ fn counted(found: &[(String, PathBuf, Module)], aliases: &Aliases) -> Vec<bool> 
         .collect()
 }
 
-/// A file's key: its path from `root` without `.qml`, with forward
-/// slashes, below `prefix` (`""` for a root of the import path).
+/// A file's key: its path from `root` without `.qml` or `.ljos`, with
+/// forward slashes, below `prefix` (`""` for a root of the import path).
 fn key_under(root: &Path, prefix: &str, path: &Path) -> Option<String> {
     let relative = path.strip_prefix(root).ok()?;
     let text = relative.to_string_lossy().replace('\\', "/");
-    let text = text.strip_suffix(".qml").unwrap_or(&text);
+    let text = file_names::stem(&text);
     Some(match (prefix, text) {
         ("", _) => text.to_owned(),
         (_, "") => prefix.to_owned(),
@@ -1813,6 +1919,25 @@ fn scan(root: &Path) -> std::io::Result<Vec<(PathBuf, Vec<String>)>> {
 
 fn has_extension(path: &Path, extension: &str) -> bool {
     path.extension().is_some_and(|x| x == extension)
+}
+
+/// Whether `path` is a component file, `.qml` or `.ljos`.
+#[must_use]
+pub fn is_component_path(path: &Path) -> bool {
+    path.file_name()
+        .is_some_and(|name| file_names::is_component_file(&name.to_string_lossy()))
+}
+
+/// The component file of the key path `stem` (a path without the
+/// extension) on disk: the `.ljos` one where there is one, as a run reads
+/// it, else the `.qml` one.
+fn on_disk(stem: &Path) -> Option<PathBuf> {
+    let name = stem.file_name()?.to_string_lossy().into_owned();
+    let ljos = stem.with_file_name(Dialect::Ljos.file_name(&name));
+    if ljos.is_file() {
+        return Some(ljos);
+    }
+    Some(stem.with_file_name(Dialect::Qml.file_name(&name)))
 }
 
 /// [`scan`], putting each link it does not follow in `links`.

@@ -28,7 +28,7 @@ Feature: fetch: a script asks the network and awaits the reply
 
     Scenario: A script awaits a fetch and decodes the JSON it gives
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui; import Ljos.Core
         Item {
           id: root; objectName: "root"
@@ -51,7 +51,7 @@ Feature: fetch: a script asks the network and awaits the reply
 
     Scenario: A name the server does not have is a response that is not ok
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui; import Ljos.Core
         Item {
           id: root; objectName: "root"
@@ -65,7 +65,7 @@ Feature: fetch: a script asks the network and awaits the reply
 
     Scenario: A script sends a body with its own headers, and those it may not set are not sent
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui; import Ljos.Core
         Item {
           id: root; objectName: "root"
@@ -86,7 +86,7 @@ Feature: fetch: a script asks the network and awaits the reply
 
     Scenario: A body of text is said to be text, and bytes are sent as they are
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui; import Ljos.Core
         Item {
           id: root; objectName: "root"
@@ -260,8 +260,8 @@ Feature: fetch: a script asks the network and awaits the reply
 
     @headless
     Scenario: What fetch gives is typed, and what json gives is unknown until it is narrowed
-      Given the file "Main.qml":
-        """qml
+      Given the file "Main.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property string label: ""
@@ -282,15 +282,15 @@ Feature: fetch: a script asks the network and awaits the reply
       When the files are checked
       Then the check reports:
         """
-        Main.qml:11:29: error: `activity` has no type: `given` is unknown: narrow it first (`typeof given === "object" && given !== null && "activity" in given`), or decode it with a type guard [ts-no-any]
+        Main.ljos:11:29: error: `activity` has no type: `given` is unknown: narrow it first (`typeof given === "object" && given !== null && "activity" in given`), or decode it with a type guard [ts-no-any]
         1 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
 
     @headless
     Scenario: A file of Ljós's API that makes an XMLHttpRequest is told to fetch
-      Given the file "Main.qml":
-        """qml
+      Given the file "Main.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           function load(): void {
@@ -301,22 +301,22 @@ Feature: fetch: a script asks the network and awaits the reply
       When the files are checked
       Then the check reports:
         """
-        Main.qml:4:30: error: `XMLHttpRequest` is not in Ljós's API: use `fetch` [ts-forbidden]
+        Main.ljos:4:30: error: `XMLHttpRequest` is not in Ljós's API: use `fetch` [ts-forbidden]
         1 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
 
     @headless
     Scenario: A name of the file's own is that one, though fetch has it too
-      Given the file "Headers.qml":
-        """qml
+      Given the file "Headers.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           enum Kind { Plain, Bold }
         }
         """
-      And the file "Main.qml":
-        """qml
+      And the file "Main.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property string shown: ""
@@ -333,8 +333,8 @@ Feature: fetch: a script asks the network and awaits the reply
 
     @headless
     Scenario: TypeScript reads fetch's types as lib.dom's
-      Given the file "Main.qml":
-        """qml
+      Given the file "Main.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property string label: ""
@@ -350,7 +350,7 @@ Feature: fetch: a script asks the network and awaits the reply
       When the files are checked with TypeScript
       Then TypeScript reports the lines:
         """
-        Main.qml:6:110: error: Object literal may only specify known properties, and 'mode' does not exist in type 'RequestInit'. [TS2353]
+        Main.ljos:6:110: error: Object literal may only specify known properties, and 'mode' does not exist in type 'RequestInit'. [TS2353]
         """
 
   Rule: ljos migrate rewrites XMLHttpRequest's usual shape into fetch, and keeps every other
@@ -388,11 +388,12 @@ Feature: fetch: a script asks the network and awaits the reply
         """
         would lower ./Main.qml (16 edits)
         scripts of ./Main.qml stay JavaScript: typed, ljos check finds 3
+        would rename ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
       When the author runs "ljos migrate --write ."
-      Then the file "Main.qml" is:
-        """qml
+      Then the file "Main.ljos" is:
+        """ljos
         pragma Scripts: JavaScript
         import Ljos.Ui
         Item {
@@ -438,10 +439,11 @@ Feature: fetch: a script asks the network and awaits the reply
       Then the command prints:
         """
         lowered ./Main.qml (11 edits)
+        renamed ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
-      And the file "Main.qml" is:
-        """qml
+      And the file "Main.ljos" is:
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {

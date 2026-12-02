@@ -95,7 +95,7 @@ impl Audit {
         let Some(entry) = file.file_name().and_then(|n| n.to_str()) else {
             bail!("{} has no file name", file.display());
         };
-        let key = entry.strip_suffix(".qml").unwrap_or(entry).to_owned();
+        let key = ljos_ir::files::stem(entry).to_owned();
 
         let engine = Engine::new();
         // From the start: a turn of the application's startup is judged

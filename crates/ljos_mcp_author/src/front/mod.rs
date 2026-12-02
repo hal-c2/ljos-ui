@@ -118,10 +118,12 @@ impl QmlFrontEnd {
     }
 
     fn analyse(&self, files: &[PathBuf], lint: bool) -> Vec<Diagnostic> {
-        let (qml, modules): (Vec<PathBuf>, Vec<PathBuf>) = files
-            .iter()
-            .cloned()
-            .partition(|path| path.extension().is_some_and(|e| e == "qml"));
+        let (qml, modules): (Vec<PathBuf>, Vec<PathBuf>) =
+            files.iter().cloned().partition(|path| {
+                path.extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(ljos_ir::files::is_component_extension)
+            });
         let (found, held) = check::run(&self.root, &qml, lint);
         let mut out = compiled::merge(&self.root, &qml, found, &held);
         out.extend(compiled::modules(&self.root, &modules));

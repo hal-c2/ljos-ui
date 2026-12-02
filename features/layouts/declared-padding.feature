@@ -101,7 +101,7 @@ Feature: A declared padding is the file's, not the Column's
     @ljos-only
     Scenario Outline: A Ljós Column component that declares padding
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Item {
           width: 400; height: 300

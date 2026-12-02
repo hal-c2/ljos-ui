@@ -1,0 +1,66 @@
+---
+source: crates/ljos_mcp_author/tests/golden_tools.rs
+expression: value
+---
+{
+  "annotations": {
+    "destructive": false,
+    "idempotent": false,
+    "open_world": false,
+    "read_only": false
+  },
+  "description": "Rename a `.qml` file in Ljós's API to `.ljos`, with what names it by file name: `qmldir`, `QML_FILES` and whole-string paths such as a `Loader`'s `source`. The fix `qml-ljos-syntax` names. Answers the rename; `write: true` makes it and needs `fs`.",
+  "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "path": {
+        "description": "The `.qml` file, relative to the project root.",
+        "type": "string"
+      },
+      "write": {
+        "default": false,
+        "description": "Rename the files instead of only answering the rename. Needs the\n`fs` capability.",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "title": "RenameArgs",
+    "type": "object"
+  },
+  "max_result_bytes": 40960,
+  "name": "file_rename_ljos",
+  "outputSchema": {
+    "properties": {
+      "from": {
+        "description": "The file's path from the project root.",
+        "type": "string"
+      },
+      "importers": {
+        "description": "The files that name it by its file name, from the project root.",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "to": {
+        "description": "Its path once renamed, from the project root.",
+        "type": "string"
+      },
+      "written": {
+        "description": "Whether the files were renamed and rewritten, or the rename only\nanswered.",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "from",
+      "to",
+      "importers",
+      "written"
+    ],
+    "title": "RenameOut",
+    "type": "object"
+  },
+  "required_cap": null
+}

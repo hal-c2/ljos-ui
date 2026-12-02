@@ -932,7 +932,9 @@ fn file_found<T>(file: &str) -> Found<T> {
 /// `Badge` of `ui/Badge.qml`: the name a file's component is used by.
 fn component_name(file: &str) -> &str {
     let name = file.rsplit(['/', '\\']).next().unwrap_or(file);
-    name.strip_suffix(".qml").unwrap_or(name)
+    name.strip_suffix(".qml")
+        .or_else(|| name.strip_suffix(".ljos"))
+        .unwrap_or(name)
 }
 
 /// What `name` is on a builtin type.

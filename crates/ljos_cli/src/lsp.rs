@@ -4,7 +4,9 @@
 //! what is found is published at its place in the text as written: the
 //! check reads Ljós's syntax desugared and maps each finding back
 //! (docs/DIALECT.md §4.21). A `.ts` module that uses Ljós's syntax is
-//! offered the rename to `.lts`, with the files that import it. Saving an
+//! offered the rename to `.lts`, with the files that import it, and a
+//! `.qml` file in Ljós's API the rename to `.ljos`, with what names it by
+//! its file name (docs/DIALECT.md §4.23). Saving an
 //! `.lts` module writes the project's `.ljos/` again.
 //!
 //! Between messages the server waits on its input and looks at nothing
@@ -38,7 +40,7 @@ use std::{
 
 use ljos_compiler::{
     Project, Severity, check_modules, compile_file,
-    rename::{Importer, LtsPlan, Unreadable, plan_lts_with},
+    rename::{Importer, LjosPlan, LtsPlan, Unreadable, ljos_syntax, plan_ljos_with, plan_lts_with},
 };
 use qml_front::QtTypeOracle;
 use serde_json::{Value, json};
@@ -435,6 +437,7 @@ impl<W: Write> Server<W> {
         if !self.unread.insert(e.path.clone()) {
             return Ok(());
         }
+        let is_component = module.extension().is_some_and(|e| e == "qml");
         let shown = |path: &Path| {
             path.strip_prefix(&self.root)
                 .unwrap_or(path)
@@ -442,9 +445,11 @@ impl<W: Write> Server<W> {
                 .to_string()
         };
         let message = format!(
-            "ljos: `{}` cannot be read, so whether it imports `{}` is not known, and the rename to `.lts` is not offered: {}",
+            "ljos: `{}` cannot be read, so whether it {} `{}` is not known, and the rename to `{}` is not offered: {}",
             shown(&e.path),
+            if is_component { "names" } else { "imports" },
             shown(module),
+            if is_component { ".ljos" } else { ".lts" },
             e.error
         );
         self.notify("window/showMessage", json!({"type": 2, "message": message}))
@@ -461,7 +466,8 @@ impl<W: Write> Server<W> {
             return Ok(Vec::new());
         };
         let name = path.to_string_lossy();
-        if !name.ends_with(".ts") || name.ends_with(".d.ts") {
+        let component = name.ends_with(".qml");
+        if !component && (!name.ends_with(".ts") || name.ends_with(".d.ts")) {
             return Ok(Vec::new());
         }
         let text = match self.open.get(uri) {
@@ -488,9 +494,26 @@ impl<W: Write> Server<W> {
             Some((_, document)) => Ok(document.text.clone()),
             None => std::fs::read_to_string(path),
         };
-        let rename = match plan_lts_with(&self.root, &path, &text, read) {
-            Ok(LtsPlan::Rename(rename)) => rename,
-            Ok(_) => return Ok(Vec::new()),
+        // A `.qml` file in Ljós's API is renamed to `.ljos` with what names
+        // it by its file name (docs/DIALECT.md §4.23), a `.ts` module that
+        // uses Ljós's syntax to `.lts` with what imports it.
+        let planned = if component {
+            if !ljos_syntax(&text) {
+                return Ok(Vec::new());
+            }
+            plan_ljos_with(&self.root, &path, read).map(|plan| match plan {
+                LjosPlan::Rename(rename) => Some(rename),
+                _ => None,
+            })
+        } else {
+            plan_lts_with(&self.root, &path, &text, read).map(|plan| match plan {
+                LtsPlan::Rename(rename) => Some(rename),
+                _ => None,
+            })
+        };
+        let rename = match planned {
+            Ok(Some(rename)) => rename,
+            Ok(None) => return Ok(Vec::new()),
             Err(e) => return Err((path, e)),
         };
         // A module that imports itself is edited before it is renamed, under
@@ -555,7 +578,7 @@ impl<W: Write> Server<W> {
 /// passes (members, lints, `--tsc`) stay with `ljos check`.
 fn check(project: &Project<QtTypeOracle>, key: &str, text: &str) -> Vec<Value> {
     let key = key.to_owned();
-    let (failed, found) = if let Some(file) = key.strip_suffix(".qml") {
+    let (failed, found) = if let Some((file, _)) = ljos_ir::files::split(&key) {
         match compile_file(project, file) {
             Ok(compiled) => (false, compiled.diagnostics),
             Err(diagnostics) => (true, diagnostics),
@@ -592,9 +615,9 @@ fn check(project: &Project<QtTypeOracle>, key: &str, text: &str) -> Vec<Value> {
 
 /// Puts `text` over the file `key` of `project`, as the editor has it.
 fn overlay(project: &mut Project<QtTypeOracle>, key: &str, text: &str) {
-    if let Some(file) = key.strip_suffix(".qml") {
+    if let Some((file, dialect)) = ljos_ir::files::split(key) {
         if project.source(file) != Some(text) {
-            project.add(file, text);
+            project.add_as(file, dialect, text);
         }
     } else if is_module(key) && project.script(key) != Some(text) {
         project.add_script(key, text);
@@ -721,7 +744,7 @@ mod tests {
     #[test]
     fn a_session_over_pipes_publishes_the_check_before_shutdown_is_answered() {
         let dir = tempfile::tempdir().unwrap();
-        let pad = dir.path().join("Pad.qml");
+        let pad = dir.path().join("Pad.ljos");
         let text = "import Ljos.Ui\nItem {\n    property real gap: 4\n    function grow() { gap = \"8\" }\n}\n";
         std::fs::write(&pad, text).unwrap();
         let (to_server, mut from_editor) = std::io::pipe().unwrap();
@@ -810,7 +833,7 @@ mod tests {
     #[test]
     fn changes_that_came_together_are_checked_once() {
         let dir = tempfile::tempdir().unwrap();
-        let pad = dir.path().join("Pad.qml");
+        let pad = dir.path().join("Pad.ljos");
         std::fs::write(&pad, "import Ljos.Ui\nItem {}\n").unwrap();
         let mut server = super::Server::new(dir.path().to_owned(), Vec::new());
         let uri = url(&pad);

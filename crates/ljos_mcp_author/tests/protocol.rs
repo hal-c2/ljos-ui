@@ -200,7 +200,7 @@ fn distinct(items: &[Value], key: impl Fn(&Value) -> String) -> BTreeSet<String>
     all
 }
 
-const TOOLS: [&str; 19] = [
+const TOOLS: [&str; 20] = [
     "qml_check",
     "qml_lint",
     "type_lookup",
@@ -220,6 +220,7 @@ const TOOLS: [&str; 19] = [
     "blocks_list",
     "qml_edit_apply",
     "module_rename_lts",
+    "file_rename_ljos",
 ];
 
 async fn tool_names(c: &Client) -> Vec<String> {

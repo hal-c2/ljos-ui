@@ -734,9 +734,12 @@ struct Loaded {
 fn load(project: &Project, file: &str) -> Result<Loaded, SurfaceError> {
     let path = project.confine(file)?;
     let shown = project.display(&path);
-    let Some(key) = shown.strip_suffix(".qml").filter(|_| path.is_file()) else {
+    let Some(key) = ljos_ir::files::split(&shown)
+        .map(|(stem, _)| stem)
+        .filter(|_| path.is_file())
+    else {
         return Err(SurfaceError::invalid_argument(format!(
-            "`{shown}` is not a `.qml` file"
+            "`{shown}` is not a `.qml` or `.ljos` file"
         )));
     };
     let source = std::fs::read_to_string(&path)

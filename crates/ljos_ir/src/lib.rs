@@ -8,7 +8,7 @@
 //!
 //! The shape, top down:
 //!
-//! - [`CompiledFile`]: one per `.qml` file. Its components, the expressions
+//! - [`CompiledFile`]: one per `.qml` or `.ljos` file. Its components, the expressions
 //!   of all of them, and one JavaScript module with a function per expression.
 //! - [`ComponentDef`]: the file's own component, each inline `component`, and
 //!   each template written inline (a `delegate`, the content of a
@@ -25,11 +25,14 @@ use serde::{Deserialize, Serialize};
 
 pub mod aot;
 pub mod color;
+pub mod files;
+
+pub use files::Dialect;
 
 /// Bumped whenever the serialised shape changes, or what the compiled
 /// functions ask of the engine, so a cache written by an older compiler is
 /// rebuilt instead of misread.
-pub const IR_VERSION: u32 = 18;
+pub const IR_VERSION: u32 = 19;
 
 macro_rules! index {
     ($(#[$doc:meta])* $name:ident) => {
@@ -67,8 +70,11 @@ index!(
 pub struct CompiledFile {
     pub version: u32,
     /// The file's key in its project: its path from the project root without
-    /// `.qml`, with forward slashes.
+    /// `.qml` or `.ljos`, with forward slashes.
     pub file: String,
+    /// Which extension the file has, so its URL names it and its mode is
+    /// the file's, not its imports' (docs/DIALECT.md §4.23).
+    pub dialect: Dialect,
     /// blake3 of the source text: what a cache is keyed by.
     pub source_hash: [u8; 32],
     pub imports: Vec<Import>,

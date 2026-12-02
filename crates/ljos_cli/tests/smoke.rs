@@ -81,7 +81,8 @@ fn mcp_server_answers_over_stdio() {
             "design_contrast",
             "blocks_list",
             "qml_edit_apply",
-            "module_rename_lts"
+            "module_rename_lts",
+            "file_rename_ljos"
         ]
     );
 

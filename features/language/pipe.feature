@@ -18,7 +18,7 @@ Feature: Handing a value from step to step with the pipe
 
     Scenario: A discount is the difference, kept at zero or more, as a share, rounded
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Item {
           id: root; objectName: "root"
@@ -37,7 +37,7 @@ Feature: Handing a value from step to step with the pipe
 
     Scenario: How long ago something came out is the minutes piped into a match of guards
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -67,7 +67,7 @@ Feature: Handing a value from step to step with the pipe
 
     Scenario: A body is any expression that uses `%`, and `%` after an operand is the remainder
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Item {
           id: root; objectName: "root"
@@ -88,7 +88,7 @@ Feature: Handing a value from step to step with the pipe
 
     Scenario: The head is read once, however many times the body reads `%`
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -104,7 +104,7 @@ Feature: Handing a value from step to step with the pipe
 
     Scenario: A pipe in a body has its own topic, its head reads the outer one, and a closure keeps the topic it saw
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Item {
           id: root; objectName: "root"
@@ -119,7 +119,7 @@ Feature: Handing a value from step to step with the pipe
 
     Scenario: A pipe as a statement, after a line with no semicolon
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -136,7 +136,7 @@ Feature: Handing a value from step to step with the pipe
 
     Scenario: A pipe may await in its head and its bodies, and reads in order
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -158,7 +158,7 @@ Feature: Handing a value from step to step with the pipe
 
     Scenario: A pipe in a generator yields from a body in parentheses
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -188,7 +188,7 @@ Feature: Handing a value from step to step with the pipe
         }
         """
       And the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import "size.lts" as Size
         Item {
@@ -200,7 +200,7 @@ Feature: Handing a value from step to step with the pipe
 
     Scenario: A name the file writes is never one the lowering declares
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Item {
           id: root; objectName: "root"
@@ -219,7 +219,7 @@ Feature: Handing a value from step to step with the pipe
 
     Scenario: A name spelled with an escape is the name it spells
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Item {
           id: root; objectName: "root"
@@ -235,8 +235,8 @@ Feature: Handing a value from step to step with the pipe
   Rule: The checker types `%` as the head, and each step as its body
 
     Scenario: The examples check clean, and the text the desugar writes is not held to the rules about how a person writes
-      Given the file "Card.qml":
-        """qml
+      Given the file "Card.ljos":
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -266,8 +266,8 @@ Feature: Handing a value from step to step with the pipe
         """
 
     Scenario: `%` has the head's type, and a step its body's
-      Given the file "Card.qml":
-        """qml
+      Given the file "Card.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           readonly property real rest: "3" |> Math.max(%, 0)
@@ -278,8 +278,8 @@ Feature: Handing a value from step to step with the pipe
       When the files are checked
       Then the check reports:
         """
-        Card.qml:3:56: error: `rest` is a number; this gives it a string [ts-assign-type]
-        Card.qml:4:43: error: `shown` is a string; this gives it a number [ts-assign-type]
+        Card.ljos:3:56: error: `rest` is a number; this gives it a string [ts-assign-type]
+        Card.ljos:4:43: error: `shown` is a string; this gives it a number [ts-assign-type]
         1 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
@@ -291,8 +291,8 @@ Feature: Handing a value from step to step with the pipe
           return n |> % / 2
         }
         """
-      And the file "Pad.qml":
-        """qml
+      And the file "Pad.ljos":
+        """ljos
         import Ljos.Ui
         import "size.ts" as Size
         Item {
@@ -310,8 +310,8 @@ Feature: Handing a value from step to step with the pipe
   Rule: What the proposal forbids is an error that says so
 
     Scenario: A body that does not use `%`, and `%` outside a body
-      Given the file "Card.qml":
-        """qml
+      Given the file "Card.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property real n: 2
@@ -324,17 +324,17 @@ Feature: Handing a value from step to step with the pipe
       When the files are checked
       Then the check reports:
         """
-        Card.qml:4:42: error: the pipe's body does not use its topic `%` [syntax]
-        Card.qml:5:51: error: the pipe's body does not use its topic `%` [syntax]
-        Card.qml:6:37: error: `%` is the topic of a pipe's body, and there is no pipe here: write it after `|>`, as in `x |> f(%)` [syntax]
-        Card.qml:7:46: error: the pipe's body does not use its topic `%` [syntax]
+        Card.ljos:4:42: error: the pipe's body does not use its topic `%` [syntax]
+        Card.ljos:5:51: error: the pipe's body does not use its topic `%` [syntax]
+        Card.ljos:6:37: error: `%` is the topic of a pipe's body, and there is no pipe here: write it after `|>`, as in `x |> f(%)` [syntax]
+        Card.ljos:7:46: error: the pipe's body does not use its topic `%` [syntax]
         1 files, 4 errors, 0 warnings
         ljos: 4 errors
         """
 
     Scenario: A body that is an arrow, a conditional, an assignment or a yield needs parentheses
-      Given the file "Card.qml":
-        """qml
+      Given the file "Card.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property real n: 2
@@ -347,10 +347,10 @@ Feature: Handing a value from step to step with the pipe
       When the files are checked
       Then the check reports:
         """
-        Card.qml:4:45: error: an arrow function as a pipe's body is written in parentheses: `|> (() => %)` [syntax]
-        Card.qml:5:42: error: a conditional as a pipe's body is written in parentheses: `|> (% > 0 ? % : 0)` [syntax]
-        Card.qml:6:37: error: an assignment as a pipe's body is written in parentheses: `|> (total = %)` [syntax]
-        Card.qml:7:65: error: a `yield` as a pipe's body is written in parentheses: `|> (yield %)` [syntax]
+        Card.ljos:4:45: error: an arrow function as a pipe's body is written in parentheses: `|> (() => %)` [syntax]
+        Card.ljos:5:42: error: a conditional as a pipe's body is written in parentheses: `|> (% > 0 ? % : 0)` [syntax]
+        Card.ljos:6:37: error: an assignment as a pipe's body is written in parentheses: `|> (total = %)` [syntax]
+        Card.ljos:7:65: error: a `yield` as a pipe's body is written in parentheses: `|> (yield %)` [syntax]
         1 files, 4 errors, 0 warnings
         ljos: 4 errors
         """

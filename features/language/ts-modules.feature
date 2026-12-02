@@ -28,7 +28,7 @@ Feature: TypeScript modules imported by a QML file
 
   Scenario: A handler of a file in Ljós's API calls a function the module exports
     Given the QML:
-      """qml
+      """ljos
       import Ljos.Ui
       import "filter.ts" as Logic
       Item {
@@ -50,7 +50,7 @@ Feature: TypeScript modules imported by a QML file
       export function both(): number { return only("a") + Filter.only("b") }
       """
     And the QML:
-      """qml
+      """ljos
       import Ljos.Ui
       import "sum.ts" as Sum
       Item {
@@ -83,7 +83,7 @@ Feature: TypeScript modules imported by a QML file
       export function times(): number { return count }
       """
     And the QML:
-      """qml
+      """ljos
       import Ljos.Ui
       import "steps.ts" as Steps
       Item {
@@ -94,8 +94,8 @@ Feature: TypeScript modules imported by a QML file
     Then the property "shown" of "root" is 1
 
   Scenario: The checker types what a module exports
-    Given the file "Pick.qml":
-      """qml
+    Given the file "Pick.ljos":
+      """ljos
       import Ljos.Ui
       import "filter.ts" as Logic
       Item {
@@ -111,8 +111,8 @@ Feature: TypeScript modules imported by a QML file
       """
 
   Scenario: A call of what a module exports is checked against its parameters
-    Given the file "Pick.qml":
-      """qml
+    Given the file "Pick.ljos":
+      """ljos
       import Ljos.Ui
       import "filter.ts" as Logic
       Item {
@@ -124,16 +124,16 @@ Feature: TypeScript modules imported by a QML file
     When the files are checked
     Then the check reports:
       """
-      Pick.qml:4:41: error: `tag` is `"a" | "b"`; this gives it `"c"` [ts-assign-type]
-      Pick.qml:5:32: error: `title` is a string; this gives it a number [ts-assign-type]
-      Pick.qml:6:37: error: this call takes 1 arguments, and is given 2 [ts-assign-type]
+      Pick.ljos:4:41: error: `tag` is `"a" | "b"`; this gives it `"c"` [ts-assign-type]
+      Pick.ljos:5:32: error: `title` is a string; this gives it a number [ts-assign-type]
+      Pick.ljos:6:37: error: this call takes 1 arguments, and is given 2 [ts-assign-type]
       2 files, 3 errors, 0 warnings
       ljos: 3 errors
       """
 
   Scenario: A name the module does not export is reported
-    Given the file "Pick.qml":
-      """qml
+    Given the file "Pick.ljos":
+      """ljos
       import Ljos.Ui
       import "filter.ts" as Logic
       Item {
@@ -144,8 +144,8 @@ Feature: TypeScript modules imported by a QML file
     When the files are checked
     Then the check reports:
       """
-      Pick.qml:4:36: error: `total` is not exported by filter.ts: it exports `only` and `label` [unknown-member]
-      Pick.qml:5:35: error: `rows` is not exported by filter.ts: export it there (`export const rows`) [unknown-member]
+      Pick.ljos:4:36: error: `total` is not exported by filter.ts: it exports `only` and `label` [unknown-member]
+      Pick.ljos:5:35: error: `rows` is not exported by filter.ts: export it there (`export const rows`) [unknown-member]
       2 files, 2 errors, 0 warnings
       ljos: 2 errors
       """
@@ -157,8 +157,8 @@ Feature: TypeScript modules imported by a QML file
       export enum Side { Left, Right }
       export function half(n: number): string { return n / 2 }
       """
-    And the file "Pick.qml":
-      """qml
+    And the file "Pick.ljos":
+      """ljos
       import Ljos.Ui
       import "bad.ts" as Bad
       Item {
@@ -209,8 +209,8 @@ Feature: TypeScript modules imported by a QML file
       export const limit: number = "10"
       export enum Side { Left, Right }
       """
-    And the file "Pick.qml":
-      """qml
+    And the file "Pick.ljos":
+      """ljos
       import Ljos.Ui
       import "bad.ts" as Bad
       Item {
@@ -222,11 +222,11 @@ Feature: TypeScript modules imported by a QML file
       import QtQuick
       Item {
         objectName: "root"
-        Loader { objectName: "loader"; source: "Pick.qml" }
+        Loader { objectName: "loader"; source: "Pick.ljos" }
       }
       """
     Then the property "status" of "loader" is 3
-    And the log has a warning matching "Pick\.qml: bad\.ts:1:36: `limit` is a number; this gives it a string"
+    And the log has a warning matching "Pick\.ljos: bad\.ts:1:36: `limit` is a number; this gives it a string"
 
   Scenario: A test file that reaches a module with an error is a failed test, at the module's line
     Given the file "bad.ts":
@@ -253,7 +253,7 @@ Feature: TypeScript modules imported by a QML file
 
   Scenario: An edit that breaks a module is refused, at the module's line, and the file runs as it was
     Given the QML:
-      """qml
+      """ljos
       import Ljos.Ui
       import "filter.ts" as Logic
       Item {
@@ -279,8 +279,8 @@ Feature: TypeScript modules imported by a QML file
       export function both(): number { return only("a") + Filter.only(2) }
       export const first: Row = { tag: "a", count: "2" }
       """
-    And the file "Pick.qml":
-      """qml
+    And the file "Pick.ljos":
+      """ljos
       import Ljos.Ui
       import "sum.ts" as Sum
       Item {
@@ -298,7 +298,7 @@ Feature: TypeScript modules imported by a QML file
 
   Scenario: A property typed by the module holds what it is given
     Given the QML:
-      """qml
+      """ljos
       import Ljos.Ui
       import "filter.ts" as Logic
       Item {
@@ -320,8 +320,8 @@ Feature: TypeScript modules imported by a QML file
     And the property "fired" of "root" is 3
 
   Scenario: What a declaration typed by the module is given is checked
-    Given the file "Pick.qml":
-      """qml
+    Given the file "Pick.ljos":
+      """ljos
       import Ljos.Ui
       import "filter.ts" as Logic
       Item {
@@ -335,18 +335,18 @@ Feature: TypeScript modules imported by a QML file
     When the files are checked
     Then the check reports:
       """
-      Pick.qml:4:33: error: `tag` is `"a" | "b"`; this gives it `"c"` [ts-assign-type]
-      Pick.qml:5:36: error: `picked.count` is a number; this gives it a string [ts-assign-type]
-      Pick.qml:6:40: error: `kept` is a list<Logic.Row>; this gives it a (number | { tag: string; count: number })[] [ts-assign-type]
-      Pick.qml:8:53: error: `tag` is `"a" | "b"`; this gives it `string` [ts-assign-type]
-      Pick.qml:8:69: error: `row` is an object; this gives it a number [ts-assign-type]
+      Pick.ljos:4:33: error: `tag` is `"a" | "b"`; this gives it `"c"` [ts-assign-type]
+      Pick.ljos:5:36: error: `picked.count` is a number; this gives it a string [ts-assign-type]
+      Pick.ljos:6:40: error: `kept` is a list<Logic.Row>; this gives it a (number | { tag: string; count: number })[] [ts-assign-type]
+      Pick.ljos:8:53: error: `tag` is `"a" | "b"`; this gives it `string` [ts-assign-type]
+      Pick.ljos:8:69: error: `row` is an object; this gives it a number [ts-assign-type]
       2 files, 5 errors, 0 warnings
       ljos: 5 errors
       """
 
   Scenario: A type the module does not export is reported
-    Given the file "Pick.qml":
-      """qml
+    Given the file "Pick.ljos":
+      """ljos
       import Ljos.Ui
       import "filter.ts" as Logic
       Item {
@@ -357,15 +357,15 @@ Feature: TypeScript modules imported by a QML file
     When the files are checked
     Then the check reports:
       """
-      Pick.qml:4:24: error: `Rows` is not a type filter.ts exports: it exports the types `Row` and `Tag` [unknown-type]
-      Pick.qml:5:34: error: `Line` is not a type filter.ts exports: it exports the types `Row` and `Tag` [unknown-type]
+      Pick.ljos:4:24: error: `Rows` is not a type filter.ts exports: it exports the types `Row` and `Tag` [unknown-type]
+      Pick.ljos:5:34: error: `Line` is not a type filter.ts exports: it exports the types `Row` and `Tag` [unknown-type]
       2 files, 2 errors, 0 warnings
       ljos: 2 errors
       """
 
   Scenario: TypeScript reads a declaration typed by the module as the checker does
-    Given the file "Pick.qml":
-      """qml
+    Given the file "Pick.ljos":
+      """ljos
       import Ljos.Ui
       import "filter.ts" as Logic
       Item {
@@ -376,7 +376,7 @@ Feature: TypeScript modules imported by a QML file
     When the files are checked with TypeScript
     Then TypeScript reports the lines:
       """
-      Pick.qml:5:47: error: Type 'string' is not assignable to type 'Row'. [TS2322]
+      Pick.ljos:5:47: error: Type 'string' is not assignable to type 'Row'. [TS2322]
       """
 
   Scenario: An object goes where a union of records is wanted by the literal that tells them apart
@@ -387,8 +387,8 @@ Feature: TypeScript modules imported by a QML file
       export const latest: Feed = { status: "done", titles: [] }
       export const odd: Feed = { status: "done" }
       """
-    And the file "Feed.qml":
-      """qml
+    And the file "Feed.ljos":
+      """ljos
       import Ljos.Ui
       import "feed.ts" as Feed
       Item {}

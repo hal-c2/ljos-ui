@@ -57,7 +57,7 @@ Feature: Ljos.Core: timers, connections, bindings and components
     @ljos-only
     Scenario: The same file in Ljós's API imports Ljos.Core beside Ljos.Ui
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -89,8 +89,8 @@ Feature: Ljos.Core: timers, connections, bindings and components
 
     @ljos-only @headless
     Scenario: A file in Ljós's API that does not import Ljos.Core has no Timer
-      Given the file "Pulse.qml":
-        """qml
+      Given the file "Pulse.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           Timer { interval: 100 }
@@ -99,7 +99,7 @@ Feature: Ljos.Core: timers, connections, bindings and components
       When the files are checked
       Then the check reports:
         """
-        Pulse.qml:3:11: error: `Timer` is not a type of anything the file imports [unknown-type]
+        Pulse.ljos:3:11: error: `Timer` is not a type of anything the file imports [unknown-type]
         1 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
@@ -130,7 +130,7 @@ Feature: Ljos.Core: timers, connections, bindings and components
     @ljos-only
     Scenario: An Object property holds an item, a timer and a plain object
       Given the QML:
-        """qml
+        """ljos
         pragma Scripts: JavaScript
         import Ljos.Ui
         import Ljos.Core
@@ -220,12 +220,15 @@ Feature: Ljos.Core: timers, connections, bindings and components
       Then the command prints:
         """
         lowered ./Clock.qml (2 edits)
+        renamed ./Clock.qml to Clock.ljos; files outside . were not looked in
         lowered ./Dial.qml (4 edits)
+        renamed ./Dial.qml to Dial.ljos; files outside . were not looked in
         lowered ./Pulse.qml (1 edits)
+        renamed ./Pulse.qml to Pulse.ljos; files outside . were not looked in
         3 files, 3 lowered, 0 kept
         """
-      And the file "Pulse.qml" is:
-        """qml
+      And the file "Pulse.ljos" is:
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -233,15 +236,15 @@ Feature: Ljos.Core: timers, connections, bindings and components
           Timer { interval: 100; running: true; onTriggered: parent.ticks += 1 }
         }
         """
-      And the file "Clock.qml" is:
-        """qml
+      And the file "Clock.ljos" is:
+        """ljos
         import Ljos.Core
         Object {
           property int hours: 0
         }
         """
-      And the file "Dial.qml" is:
-        """qml
+      And the file "Dial.ljos" is:
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Rectangle {
@@ -268,8 +271,8 @@ Feature: Ljos.Core: timers, connections, bindings and components
         1 files, 0 errors, 0 warnings
         """
       When the author runs "ljos migrate --write ."
-      Then the file "Holder.qml" is:
-        """qml
+      Then the file "Holder.ljos" is:
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -298,10 +301,11 @@ Feature: Ljos.Core: timers, connections, bindings and components
       Then the command prints:
         """
         lowered ./Names.qml (1 edits)
+        renamed ./Names.qml to Names.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
-      And the file "Names.qml" is:
-        """qml
+      And the file "Names.ljos" is:
+        """ljos
         import Ljos.Ui
         import Ljos.Models
         Item {
@@ -317,8 +321,8 @@ Feature: Ljos.Core: timers, connections, bindings and components
         Rectangle { width: 40; height: 40; color: "#336699" }
         """
       When the author runs "ljos migrate --write ."
-      Then the file "Swatch.qml" is:
-        """qml
+      Then the file "Swatch.ljos" is:
+        """ljos
         import Ljos.Ui
         Rectangle { width: 40; height: 40; fill: "#336699" }
         """

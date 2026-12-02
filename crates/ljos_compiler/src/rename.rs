@@ -37,6 +37,15 @@ pub fn lts_syntax(text: &str) -> Option<Span> {
     desugared.uses.first().copied()
 }
 
+/// Whether `text`, a `.qml` file's, is written in Ljós's API: it imports
+/// `Ljos.Ui`, or uses `match` or `is`. Such a file is renamed to `.ljos`
+/// (docs/DIALECT.md §4.23, `qml-ljos-syntax`).
+pub fn ljos_syntax(text: &str) -> bool {
+    let allocator = Allocator::default();
+    let lowered = qml_syntax::parse_lowered(&allocator, text);
+    !lowered.uses.is_empty() || crate::compile::is_dialect(&lowered.parsed.document)
+}
+
 /// A `.ts` module's rename to `.lts`, with the files that import it, as
 /// `ljos migrate`, the authoring tools and the language server make it.
 #[derive(Debug)]
@@ -127,8 +136,35 @@ pub fn plan_lts_with(
             to: to.rsplit('/').next().unwrap_or(&to).to_owned(),
         });
     }
+    plan_with(
+        base,
+        module,
+        from,
+        to,
+        target,
+        imports_modules,
+        imports,
+        read,
+    )
+    .map(LtsPlan::Rename)
+}
+
+/// The rename of the file `module` to `target` (`from` and `to` are their
+/// keys below `base`), with each file below `base` that `wanted` takes
+/// and whose text `rewrite` changes rewritten.
+#[allow(clippy::too_many_arguments)]
+fn plan_with(
+    base: &Path,
+    module: &Path,
+    from: String,
+    to: String,
+    target: PathBuf,
+    wanted: fn(&Path) -> bool,
+    rewrite: fn(&str, &str, &str, &str) -> Option<String>,
+    read: impl Fn(&Path) -> std::io::Result<String>,
+) -> Result<LtsRename, Unreadable> {
     let mut below = Vec::new();
-    crate::files_below_naming(base, imports_modules, &mut below)
+    crate::files_below_naming(base, wanted, &mut below)
         .map_err(|(path, error)| Unreadable { path, error })?;
     let mut importers = Vec::new();
     for path in below {
@@ -149,7 +185,7 @@ pub fn plan_lts_with(
             path: path.clone(),
             error,
         })?;
-        if let Some(renamed) = imports(&key, &text, &from, &to) {
+        if let Some(renamed) = rewrite(&key, &text, &from, &to) {
             let (key, path) = if key == from {
                 (to.clone(), target.clone())
             } else {
@@ -164,13 +200,199 @@ pub fn plan_lts_with(
         }
     }
     importers.sort_by(|a, b| a.key.cmp(&b.key));
-    Ok(LtsPlan::Rename(LtsRename {
+    Ok(LtsRename {
         module: module.to_owned(),
         target,
         from,
         to,
         importers,
-    }))
+    })
+}
+
+/// What renaming a `.qml` file of Ljós's API to `.ljos` would do
+/// (docs/DIALECT.md §4.23, `qml-ljos-syntax`).
+#[derive(Debug)]
+pub enum LjosPlan {
+    /// The file is not a `.qml` file.
+    NotQml,
+    /// The file is not below the directory what names it is looked for in.
+    Outside,
+    /// A file already has the new name, `to`.
+    InTheWay { to: String },
+    /// The file, and what names it by its file name, renamed: `importers`
+    /// are the files that name it, `qmldir` entries, `QML_FILES` entries
+    /// and whole-string paths among them.
+    Rename(LtsRename),
+}
+
+/// The name the file at `key`, a `.qml` one, is renamed to:
+/// `Gauge.qml` → `Gauge.ljos`.
+pub fn ljos_key(key: &str) -> String {
+    let stem = key.strip_suffix(".qml").unwrap_or(key);
+    format!("{stem}.ljos")
+}
+
+/// The plan for the component file `file`, with what names it looked for
+/// below `base`.
+///
+/// # Errors
+/// A directory below `base`, or a file there that may name the file,
+/// cannot be read (as text).
+pub fn plan_ljos(base: &Path, file: &Path) -> Result<LjosPlan, Unreadable> {
+    plan_ljos_with(base, file, |path| std::fs::read_to_string(path))
+}
+
+/// [`plan_ljos`], with each file's text as `read` gives it.
+///
+/// # Errors
+/// A directory below `base` cannot be read, or `read` fails for a file
+/// there that may name the file.
+pub fn plan_ljos_with(
+    base: &Path,
+    file: &Path,
+    read: impl Fn(&Path) -> std::io::Result<String>,
+) -> Result<LjosPlan, Unreadable> {
+    if file.extension().is_none_or(|e| e != "qml") {
+        return Ok(LjosPlan::NotQml);
+    }
+    let Some(from) = key_below(base, file) else {
+        return Ok(LjosPlan::Outside);
+    };
+    let to = ljos_key(&from);
+    let target = file.with_extension("ljos");
+    if target.exists() {
+        return Ok(LjosPlan::InTheWay {
+            to: to.rsplit('/').next().unwrap_or(&to).to_owned(),
+        });
+    }
+    plan_with(
+        base,
+        file,
+        from,
+        to,
+        target,
+        names_components,
+        references,
+        read,
+    )
+    .map(LjosPlan::Rename)
+}
+
+/// A file that may name a component file by its file name: a component
+/// file, a script, a module, a `qmldir` or a `CMakeLists.txt`.
+fn names_components(path: &Path) -> bool {
+    path.file_name()
+        .is_some_and(|name| name == "qmldir" || name == "CMakeLists.txt")
+        || path.extension().is_some_and(|e| {
+            ["qml", "ljos", "js", "mjs", "ts", "lts"]
+                .iter()
+                .any(|x| e == *x)
+        })
+}
+
+/// `text`, the file at `file` (a key from the project's root, as `from`
+/// and `to` are), with each place that names the file `from` by its file
+/// name naming `to`: a `qmldir` entry, a `QML_FILES` entry of a
+/// `CMakeLists.txt`, or a string of a component file, script or module
+/// that is the whole path, relative to `file`. `None` where it names no
+/// such file.
+pub fn references(file: &str, text: &str, from: &str, to: &str) -> Option<String> {
+    let name = |key: &str| key.rsplit('/').next().unwrap_or(key).to_string();
+    let (old, new) = (name(from), name(to));
+    let named = |path: &str| path.ends_with(&old) && join(directory(file), path) == from;
+    let spans: Vec<Span> = if file == "qmldir" || file.ends_with("/qmldir") {
+        qmldir(text, &named)
+    } else if file == "CMakeLists.txt" || file.ends_with("/CMakeLists.txt") {
+        cmake_words(text, &named)
+    } else {
+        strings(text, &named)
+    };
+    put(text, spans, &old, &new)
+}
+
+/// `text` with the name `old` at the end of each of `spans` written `new`.
+fn put(text: &str, mut spans: Vec<Span>, old: &str, new: &str) -> Option<String> {
+    if spans.is_empty() {
+        return None;
+    }
+    spans.sort_by_key(|span| span.start);
+    let mut out = String::with_capacity(text.len() + spans.len());
+    let mut at = 0;
+    for span in spans {
+        // Each span is the written path, whose last part is the name.
+        let path = &text[span.start as usize..span.end as usize];
+        out.push_str(&text[at..span.start as usize]);
+        out.push_str(&path[..path.len() - old.len()]);
+        out.push_str(new);
+        at = span.end as usize;
+    }
+    out.push_str(&text[at..]);
+    Some(out)
+}
+
+/// Each word of a `CMakeLists.txt` that `named` takes: a `QML_FILES`
+/// entry, quoted or not. A comment's words are left alone.
+fn cmake_words(text: &str, named: &dyn Fn(&str) -> bool) -> Vec<Span> {
+    let mut spans = Vec::new();
+    let mut start = 0;
+    for line in text.split_inclusive('\n') {
+        let code = line.find('#').map_or(line, |hash| &line[..hash]);
+        let mut at = 0;
+        for word in code.split(|c: char| c.is_whitespace() || "()\"".contains(c)) {
+            if !word.is_empty() && named(word) {
+                spans.push(span_of(start + at, word));
+            }
+            at += word.len() + 1;
+        }
+        start += line.len();
+    }
+    spans
+}
+
+/// Each string of a QML file, script or module that `named` takes whole,
+/// inside its quotes. A comment's text is left alone, and so is a string
+/// with an escape in it, which no path needs.
+fn strings(text: &str, named: &dyn Fn(&str) -> bool) -> Vec<Span> {
+    let bytes = text.as_bytes();
+    let mut spans = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'/' if bytes.get(i + 1) == Some(&b'/') => {
+                while i < bytes.len() && bytes[i] != b'\n' {
+                    i += 1;
+                }
+            }
+            b'/' if bytes.get(i + 1) == Some(&b'*') => {
+                i = text[i + 2..]
+                    .find("*/")
+                    .map_or(bytes.len(), |end| i + 2 + end + 2);
+            }
+            quote @ (b'"' | b'\'' | b'`') => {
+                let open = i + 1;
+                let mut escaped = false;
+                i = open;
+                while i < bytes.len() && bytes[i] != quote {
+                    if bytes[i] == b'\\' {
+                        escaped = true;
+                        i += 1;
+                    }
+                    if quote != b'`' && bytes[i.min(bytes.len() - 1)] == b'\n' {
+                        break;
+                    }
+                    i += 1;
+                }
+                let close = i.min(bytes.len());
+                let path = &text[open..close];
+                if !escaped && !(quote == b'`' && path.contains("${")) && named(path) {
+                    spans.push(span_of(open, path));
+                }
+                i += 1;
+            }
+            _ => i += 1,
+        }
+    }
+    spans
 }
 
 impl LtsRename {
@@ -269,9 +491,11 @@ fn replace(
 /// `qmldir`.
 fn imports_modules(path: &Path) -> bool {
     path.file_name().is_some_and(|name| name == "qmldir")
-        || path
-            .extension()
-            .is_some_and(|e| ["qml", "js", "mjs", "ts", "lts"].iter().any(|x| e == *x))
+        || path.extension().is_some_and(|e| {
+            ["qml", "ljos", "js", "mjs", "ts", "lts"]
+                .iter()
+                .any(|x| e == *x)
+        })
 }
 
 /// The key of `file` below `root`, `/`-separated; both are made absolute.
@@ -296,7 +520,7 @@ pub fn imports(file: &str, text: &str, from: &str, to: &str) -> Option<String> {
     let named = |path: &str| join(directory(file), path) == from && path.ends_with(&old);
     let mut spans: Vec<Span> = if file == "qmldir" || file.ends_with("/qmldir") {
         qmldir(text, &named)
-    } else if file.ends_with(".qml") {
+    } else if file.ends_with(".qml") || file.ends_with(".ljos") {
         qml(text, &named)
     } else if file.ends_with(".js") {
         script(text, &named)
@@ -422,6 +646,58 @@ fn span_of(at: usize, path: &str) -> Span {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_component_file_is_named_anew_where_its_file_name_is_written() {
+        let qmldir = "module Gauges\nGauge 1.0 Gauge.qml\n# Gauge 1.0 Gauge.qml\n";
+        assert_eq!(
+            references("qmldir", qmldir, "Gauge.qml", "Gauge.ljos").as_deref(),
+            Some("module Gauges\nGauge 1.0 Gauge.ljos\n# Gauge 1.0 Gauge.qml\n")
+        );
+        let cmake =
+            "qt_add_qml_module(app\n  QML_FILES Main.qml \"parts/Gauge.qml\" # Gauge.qml\n)\n";
+        assert_eq!(
+            references(
+                "CMakeLists.txt",
+                cmake,
+                "parts/Gauge.qml",
+                "parts/Gauge.ljos"
+            )
+            .as_deref(),
+            Some(
+                "qt_add_qml_module(app\n  QML_FILES Main.qml \"parts/Gauge.ljos\" # Gauge.qml\n)\n"
+            )
+        );
+        let qml = "Item {\n  // \"parts/Gauge.qml\"\n  Loader { source: \"parts/Gauge.qml\" }\n  \
+                   Text { text: \"see parts/Gauge.qml\" }\n  property url u: Qt.resolvedUrl('parts/Gauge.qml')\n}\n";
+        assert_eq!(
+            references("Main.qml", qml, "parts/Gauge.qml", "parts/Gauge.ljos").as_deref(),
+            Some(
+                "Item {\n  // \"parts/Gauge.qml\"\n  Loader { source: \"parts/Gauge.ljos\" }\n  \
+                 Text { text: \"see parts/Gauge.qml\" }\n  property url u: Qt.resolvedUrl('parts/Gauge.ljos')\n}\n"
+            )
+        );
+        // Beside it, the path is its own name; from elsewhere, nothing.
+        assert_eq!(
+            references(
+                "parts/Dial.ljos",
+                "Loader { source: \"Gauge.qml\" }",
+                "parts/Gauge.qml",
+                "parts/Gauge.ljos"
+            )
+            .as_deref(),
+            Some("Loader { source: \"Gauge.ljos\" }")
+        );
+        assert_eq!(
+            references(
+                "Main.qml",
+                "Loader { source: \"Gauge.qml\" }",
+                "parts/Gauge.qml",
+                "parts/Gauge.ljos"
+            ),
+            None
+        );
+    }
 
     #[test]
     fn a_qml_file_a_script_a_module_and_a_qmldir_name_the_new_file() {

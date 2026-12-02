@@ -31,8 +31,8 @@ Feature: ljos migrate writes qsTr as a tagged template
       }
       """
     When the author runs "ljos migrate --write ."
-    Then the file "Main.qml" is:
-      """qml
+    Then the file "Main.ljos" is:
+      """ljos
       import Ljos.Ui
       import Ljos.Core
       Item {
@@ -57,8 +57,8 @@ Feature: ljos migrate writes qsTr as a tagged template
       }
       """
     When the author runs "ljos migrate --write ."
-    Then the file "Main.qml" is:
-      """qml
+    Then the file "Main.ljos" is:
+      """ljos
       import Ljos.Ui
       import Ljos.Core
       Item {
@@ -193,14 +193,14 @@ Feature: ljos migrate writes qsTr as a tagged template
       </TS>
       """
     When the author runs "ljos migrate --write --catalogue app_is.ts ."
-    Then the file "FileMenu.qml" is:
-      """qml
+    Then the file "FileMenu.ljos" is:
+      """ljos
       import Ljos.Ui
       import Ljos.Core
       Item { property string open: t({ message: "Open", context: "FileMenu" }) }
       """
-    And the file "Door.qml" is:
-      """qml
+    And the file "Door.ljos" is:
+      """ljos
       import Ljos.Ui
       import Ljos.Core
       Item { property string open: t({ message: "Open", context: "Door" }) }
@@ -248,8 +248,8 @@ Feature: ljos migrate writes qsTr as a tagged template
       """
     When the author runs "ljos migrate --write --catalogue app_is.ts FileMenu.qml"
     And the author runs "ljos migrate --write --catalogue app_is.ts Door.qml"
-    Then the file "FileMenu.qml" is:
-      """qml
+    Then the file "FileMenu.ljos" is:
+      """ljos
       import Ljos.Ui
       import Ljos.Core
       Item { property string open: t({ message: "Open", context: "FileMenu" }) }

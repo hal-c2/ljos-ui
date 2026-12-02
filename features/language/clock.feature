@@ -21,7 +21,7 @@ Feature: The time as a value a binding reads
     Background:
       Given the system clock reads "2026-10-11T17:57:09.250Z"
       And the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -60,7 +60,7 @@ Feature: The time as a value a binding reads
 
     Scenario: A file that imports Ljos.Core and reads no clock is at rest
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item { property real day: Clock.Resolution.Day }
@@ -72,7 +72,7 @@ Feature: The time as a value a binding reads
     Background:
       Given the system clock reads "2026-10-11T17:57:09Z"
       And the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -112,8 +112,8 @@ Feature: The time as a value a binding reads
   Rule: The checker knows the clock
 
     Scenario: A file that reads the clock and an instant's members checks
-      Given the file "Today.qml":
-        """qml
+      Given the file "Today.ljos":
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Text {

@@ -306,7 +306,7 @@ pub(crate) fn compile_quiet_with_oracle<O: TypeOracle>(
                 // The project's root, which a module's key is from.
                 let root = path
                     .to_str()
-                    .and_then(|p| p.strip_suffix(&format!("{}.qml", r.key)))
+                    .and_then(|p| p.strip_suffix(&r.name()))
                     .map(PathBuf::from)
                     .unwrap_or_default();
                 for (module, d) in c.all_diagnostics() {
@@ -330,8 +330,10 @@ pub(crate) fn compile_quiet_with_oracle<O: TypeOracle>(
         match r.result {
             Ok(c) if !c.has_errors() => source.insert(r.key, c.file),
             // Compiled only as far as it could: not a file to run.
-            Ok(c) => source.insert_failure(r.key, c.failure_reason()),
-            Err(ds) => source.insert_failure(r.key, ljos_compiler::failure_reason(&ds)),
+            Ok(c) => source.insert_failure_as(r.key, r.dialect, c.failure_reason()),
+            Err(ds) => {
+                source.insert_failure_as(r.key, r.dialect, ljos_compiler::failure_reason(&ds));
+            }
         }
     }
     Ok(Compiled {

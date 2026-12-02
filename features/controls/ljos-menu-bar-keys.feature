@@ -21,7 +21,7 @@ Feature: The menu bar of Ljós's own style takes the keyboard
 
     Background:
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         import Ljos.Controls
@@ -109,7 +109,7 @@ Feature: The menu bar of Ljós's own style takes the keyboard
 
     Background:
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         import Ljos.Controls
@@ -176,7 +176,7 @@ Feature: The menu bar of Ljós's own style takes the keyboard
 
     Background:
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         import Ljos.Controls
@@ -241,7 +241,7 @@ Feature: The menu bar of Ljós's own style takes the keyboard
 
     Scenario: The item the pointer left stays highlighted while the bar has the keyboard
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Controls
         Item {
@@ -268,7 +268,7 @@ Feature: The menu bar of Ljós's own style takes the keyboard
 
     Scenario: The keys do not highlight an item of a bar of Ljos.Controls.Basic
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Controls.Basic
         Item {

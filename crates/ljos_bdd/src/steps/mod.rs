@@ -19,10 +19,21 @@ fn docstring(step: &Step) -> Result<String, String> {
     Ok(strip_label(text).to_owned())
 }
 
+/// Whether the doc string is labelled `"""ljos`: a file in Ljós's API.
+fn is_ljos(step: &Step) -> bool {
+    step.docstring
+        .as_deref()
+        .and_then(|text| text.split_once('\n'))
+        .is_some_and(|(first, _)| first.trim() == "ljos")
+}
+
 fn strip_label(text: &str) -> &str {
     match text.split_once('\n') {
         Some((first, rest))
-            if matches!(first.trim(), "qml" | "xml" | "js" | "ts" | "json" | "po") =>
+            if matches!(
+                first.trim(),
+                "qml" | "ljos" | "xml" | "js" | "ts" | "json" | "po"
+            ) =>
         {
             rest
         }

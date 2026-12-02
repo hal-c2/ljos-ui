@@ -19,8 +19,8 @@ Feature: Checking the scripts of a file written in Ljós's API
   Rule: A script of a file in Ljós's API is held to the subset
 
     Scenario: A script that keeps to the subset has nothing to report
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property real level: 0
@@ -35,8 +35,8 @@ Feature: Checking the scripts of a file written in Ljós's API
         """
 
     Scenario: A string written to a number is reported
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property real level: 0
@@ -46,14 +46,14 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:4:38: error: `level` is a real; this gives it a string [ts-assign-type]
+        Gauge.ljos:4:38: error: `level` is a real; this gives it a string [ts-assign-type]
         1 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
 
     Scenario: What the subset leaves out of JavaScript is reported
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property real level: 0
@@ -65,17 +65,17 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:4:32: error: `==` converts what it compares; write `===` [ts-loose-equality]
-        Gauge.qml:5:30: error: `var` is the function's, wherever it is written; write `let` or `const` [ts-no-var]
-        Gauge.qml:5:51: error: `if` needs a boolean, and `level` is a number: compare it [ts-condition-boolean]
-        Gauge.qml:6:34: error: `null` is not a value here: a value that may be missing is optional (`?`) [ts-no-null]
+        Gauge.ljos:4:32: error: `==` converts what it compares; write `===` [ts-loose-equality]
+        Gauge.ljos:5:30: error: `var` is the function's, wherever it is written; write `let` or `const` [ts-no-var]
+        Gauge.ljos:5:51: error: `if` needs a boolean, and `level` is a number: compare it [ts-condition-boolean]
+        Gauge.ljos:6:34: error: `null` is not a value here: a value that may be missing is optional (`?`) [ts-no-null]
         1 files, 4 errors, 0 warnings
         ljos: 4 errors
         """
 
     Scenario: A name a script declares is the script's, not the property it shadows
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property real level: 0
@@ -94,8 +94,8 @@ Feature: Checking the scripts of a file written in Ljós's API
         """
 
     Scenario: `!` takes a boolean, as a condition does
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property int clicks: 0
@@ -106,7 +106,7 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:4:34: error: `!` needs a boolean, and `clicks` is a number: compare it [ts-condition-boolean]
+        Gauge.ljos:4:34: error: `!` needs a boolean, and `clicks` is a number: compare it [ts-condition-boolean]
         1 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
@@ -114,8 +114,8 @@ Feature: Checking the scripts of a file written in Ljós's API
   Rule: The checker knows the type of every value a script makes
 
     Scenario: A local takes the type of what it starts as
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property real level: 0
@@ -126,15 +126,15 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:5:78: error: `count` is a number; this gives it a string [ts-assign-type]
-        Gauge.qml:5:92: error: `level` is a real; this gives it a string [ts-assign-type]
+        Gauge.ljos:5:78: error: `count` is a number; this gives it a string [ts-assign-type]
+        Gauge.ljos:5:92: error: `level` is a real; this gives it a string [ts-assign-type]
         1 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
 
     Scenario: A parameter hides the property of its name
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property string level: ""
@@ -148,8 +148,8 @@ Feature: Checking the scripts of a file written in Ljós's API
         """
 
     Scenario: A let hides the property of its name in its block only
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property real level: 0
@@ -159,14 +159,14 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:4:92: error: `level` is a real; this gives it a string [ts-assign-type]
+        Gauge.ljos:4:92: error: `level` is a real; this gives it a string [ts-assign-type]
         1 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
 
     Scenario: Members and calls have the types of what they read and give
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           id: root
@@ -180,16 +180,16 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:7:38: error: `name` is a string; this gives it a number [ts-assign-type]
-        Gauge.qml:7:81: error: `level` is a real; this gives it a string [ts-assign-type]
-        Gauge.qml:8:49: error: `width` is a real; this gives it a string [ts-assign-type]
+        Gauge.ljos:7:38: error: `name` is a string; this gives it a number [ts-assign-type]
+        Gauge.ljos:7:81: error: `level` is a real; this gives it a string [ts-assign-type]
+        Gauge.ljos:8:49: error: `width` is a real; this gives it a string [ts-assign-type]
         1 files, 3 errors, 0 warnings
         ljos: 3 errors
         """
 
     Scenario: A function of another component gives and takes the types it declares
-      Given the file "Helper.qml":
-        """qml
+      Given the file "Helper.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           function label(n: int): string { return `#${n}` }
@@ -197,8 +197,8 @@ Feature: Checking the scripts of a file written in Ljós's API
           function said() { }
         }
         """
-      And the file "Main.qml":
-        """qml
+      And the file "Main.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           Helper { id: helper }
@@ -210,15 +210,15 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Main.qml:6:37: error: `n` is a number; this gives it a string [ts-assign-type]
-        Main.qml:6:44: error: `+` needs numbers or a string, and this is an unknown value [ts-assign-type]
+        Main.ljos:6:37: error: `n` is a number; this gives it a string [ts-assign-type]
+        Main.ljos:6:44: error: `+` needs numbers or a string, and this is an unknown value [ts-assign-type]
         2 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
 
     Scenario: A component's root is of the component's own type
-      Given the file "Node.qml":
-        """qml
+      Given the file "Node.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           id: node
@@ -235,8 +235,8 @@ Feature: Checking the scripts of a file written in Ljós's API
           function wrong(child: Node) { child.up = inner }
         }
         """
-      And the file "Main.qml":
-        """qml
+      And the file "Main.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           Node { id: a }
@@ -247,14 +247,14 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Node.qml:14:52: error: `up` is a Node; this gives it an Item [ts-assign-type]
+        Node.ljos:14:52: error: `up` is a Node; this gives it an Item [ts-assign-type]
         2 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
 
     Scenario: An inline component's root is of its own type, written inside an object a property holds
-      Given the file "Holder.qml":
-        """qml
+      Given the file "Holder.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property Item held: Item {
@@ -282,15 +282,15 @@ Feature: Checking the scripts of a file written in Ljós's API
         """
 
     Scenario: A type parameter of another component's function is not the type it shares a name with
-      Given the file "Helper.qml":
-        """qml
+      Given the file "Helper.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           function first<Row>(rows: Row[]): Row { return rows[0] }
         }
         """
-      And the file "Main.qml":
-        """qml
+      And the file "Main.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           Helper { id: helper }
@@ -304,16 +304,16 @@ Feature: Checking the scripts of a file written in Ljós's API
         """
 
     Scenario: A typed rest parameter of another component's function takes only what it declares
-      Given the file "Helper.qml":
-        """qml
+      Given the file "Helper.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property real sum: 0
           function add(...values: real[]) { sum = values.reduce((a, b) => a + b, sum) }
         }
         """
-      And the file "Main.qml":
-        """qml
+      And the file "Main.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           Helper { id: helper }
@@ -323,21 +323,21 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Main.qml:4:41: error: `rest` is a number; this gives it a string [ts-assign-type]
+        Main.ljos:4:41: error: `rest` is a number; this gives it a string [ts-assign-type]
         2 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
 
     Scenario: An enum another component's function declares is that enum
-      Given the file "Helper.qml":
-        """qml
+      Given the file "Helper.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           function centre(): Text.HAlignment { return Text.AlignHCenter }
         }
         """
-      And the file "Main.qml":
-        """qml
+      And the file "Main.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           Helper { id: helper }
@@ -348,14 +348,14 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Main.qml:4:34: error: `wrong` is a string; this gives it a Text.HAlignment [ts-assign-type]
+        Main.ljos:4:34: error: `wrong` is a string; this gives it a Text.HAlignment [ts-assign-type]
         2 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
 
     Scenario: Arrays, arrows, templates and object literals are typed
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property real total: 0
@@ -373,8 +373,8 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:10:21: error: `total` is a real; this gives it a string [ts-assign-type]
-        Gauge.qml:11:21: error: `label` is a string; this gives it a number[] [ts-assign-type]
+        Gauge.ljos:10:21: error: `total` is a real; this gives it a string [ts-assign-type]
+        Gauge.ljos:11:21: error: `label` is a string; this gives it a number[] [ts-assign-type]
         1 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
@@ -382,8 +382,8 @@ Feature: Checking the scripts of a file written in Ljós's API
     # As TypeScript's lib types them: `Array.from` and `new Array<T>(n)` make a `T[]`, and `map`,
     # `filter`, `slice` and `concat` of a read-only array make an array of their own, which is not.
     Scenario: An array made from another is one a script may change
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property real total: 0
@@ -412,8 +412,8 @@ Feature: Checking the scripts of a file written in Ljós's API
       And TypeScript reports nothing
 
     Scenario: What `Array.from`, `new Array` and `forEach` are given is typed
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property string label: ""
@@ -429,18 +429,18 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:5:21: error: `label` is a string; this gives it a number[] [ts-assign-type]
-        Gauge.qml:6:21: error: `label` is a string; this gives it a string[] [ts-assign-type]
-        Gauge.qml:7:21: error: `label` is a string; this gives it a string[] [ts-assign-type]
-        Gauge.qml:8:21: error: `label` is a string; this gives it undefined [ts-assign-type]
-        Gauge.qml:9:49: error: `label` is a string; this gives it a number [ts-assign-type]
+        Gauge.ljos:5:21: error: `label` is a string; this gives it a number[] [ts-assign-type]
+        Gauge.ljos:6:21: error: `label` is a string; this gives it a string[] [ts-assign-type]
+        Gauge.ljos:7:21: error: `label` is a string; this gives it a string[] [ts-assign-type]
+        Gauge.ljos:8:21: error: `label` is a string; this gives it undefined [ts-assign-type]
+        Gauge.ljos:9:49: error: `label` is a string; this gives it a number [ts-assign-type]
         1 files, 5 errors, 0 warnings
         ljos: 5 errors
         """
 
     Scenario: An operator gives the type of what it makes, and takes only what it works on
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property real level: 0
@@ -452,15 +452,15 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:5:34: error: `label` is a string; this gives it a number or a string [ts-assign-type]
-        Gauge.qml:6:40: error: `*` needs numbers, and this is a string [ts-assign-type]
+        Gauge.ljos:5:34: error: `label` is a string; this gives it a number or a string [ts-assign-type]
+        Gauge.ljos:6:40: error: `*` needs numbers, and this is a string [ts-assign-type]
         1 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
 
     Scenario: A comparison with undefined and typeof narrow what a name is
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property real level: 0
@@ -472,15 +472,15 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:5:102: error: `level` is a real; this gives it a number or undefined [ts-assign-type]
-        Gauge.qml:6:86: error: `level` is a real; this gives it an unknown value [ts-assign-type]
+        Gauge.ljos:5:102: error: `level` is a real; this gives it a number or undefined [ts-assign-type]
+        Gauge.ljos:6:86: error: `level` is a real; this gives it an unknown value [ts-assign-type]
         1 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
 
     Scenario: Optional chaining gives undefined where the object may be missing
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property real level: 0
@@ -490,14 +490,14 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:4:78: error: `level` is a real; this gives it a number or undefined [ts-assign-type]
+        Gauge.ljos:4:78: error: `level` is a real; this gives it a number or undefined [ts-assign-type]
         1 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
 
     Scenario: A binding gives its property the type of its value
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property string label: "full"
@@ -509,10 +509,10 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:4:32: error: `level` is a real; this gives it a string [ts-assign-type]
-        Gauge.qml:5:18: error: `width` is a real; this gives it a string [ts-assign-type]
-        Gauge.qml:6:24: error: `text` is a string; this gives it a number [ts-assign-type]
-        Gauge.qml:6:83: error: `verticalAlignment` is a Text.VAlignment; this gives it `Text.Fit` [ts-assign-type]
+        Gauge.ljos:4:32: error: `level` is a real; this gives it a string [ts-assign-type]
+        Gauge.ljos:5:18: error: `width` is a real; this gives it a string [ts-assign-type]
+        Gauge.ljos:6:24: error: `text` is a string; this gives it a number [ts-assign-type]
+        Gauge.ljos:6:83: error: `verticalAlignment` is a Text.VAlignment; this gives it `Text.Fit` [ts-assign-type]
         1 files, 4 errors, 0 warnings
         ljos: 4 errors
         """
@@ -520,8 +520,8 @@ Feature: Checking the scripts of a file written in Ljós's API
   Rule: Nothing a script reads is without a type
 
     Scenario: A parameter, or a local, with nothing to type it is reported
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property real level: 0
@@ -532,16 +532,16 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:4:25: error: `by` has no type: write its type (`by: number`, say) [ts-no-any]
-        Gauge.qml:5:34: error: `total` has no type: write its type or give it a value [ts-no-any]
-        Gauge.qml:5:54: error: `[]` has no type: write the array's type where it goes (`const xs: number[] = []`) [ts-no-any]
+        Gauge.ljos:4:25: error: `by` has no type: write its type (`by: number`, say) [ts-no-any]
+        Gauge.ljos:5:34: error: `total` has no type: write its type or give it a value [ts-no-any]
+        Gauge.ljos:5:54: error: `[]` has no type: write the array's type where it goes (`const xs: number[] = []`) [ts-no-any]
         1 files, 3 errors, 0 warnings
         ljos: 3 errors
         """
 
     Scenario: A property of `var`, a signal parameter without a type and `any` are reported
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property var given
@@ -553,16 +553,16 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:3:20: error: `given` has no type: write `property unknown` or a type [ts-no-any]
-        Gauge.qml:5:24: error: `by` has no type: write its type (`by: real`, say) [ts-no-any]
-        Gauge.qml:6:32: error: `any` has no type: write `unknown` or a type [ts-no-any]
+        Gauge.ljos:3:20: error: `given` has no type: write `property unknown` or a type [ts-no-any]
+        Gauge.ljos:5:24: error: `by` has no type: write its type (`by: real`, say) [ts-no-any]
+        Gauge.ljos:6:32: error: `any` has no type: write `unknown` or a type [ts-no-any]
         1 files, 3 errors, 0 warnings
         ljos: 3 errors
         """
 
     Scenario: A name not in scope, and a member its value does not have, have no type
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property real level: 0
@@ -573,16 +573,16 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:5:37: error: `missing` has no type: it is not in scope [ts-no-any]
-        Gauge.qml:5:61: error: `size` has no type: a string has no member of that name [ts-no-any]
-        Gauge.qml:5:81: error: `size` has no type: `given` is unknown: narrow it first (`typeof given === "object" && given !== null && "size" in given`), or decode it with a type guard [ts-no-any]
+        Gauge.ljos:5:37: error: `missing` has no type: it is not in scope [ts-no-any]
+        Gauge.ljos:5:61: error: `size` has no type: a string has no member of that name [ts-no-any]
+        Gauge.ljos:5:81: error: `size` has no type: `given` is unknown: narrow it first (`typeof given === "object" && given !== null && "size" in given`), or decode it with a type guard [ts-no-any]
         1 files, 3 errors, 0 warnings
         ljos: 3 errors
         """
 
     Scenario: An attached object read off an item is of the type attached
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           Rectangle { id: card }
@@ -592,7 +592,7 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:4:88: error: `nope` has no type: a DragAttached has no member of that name [ts-no-any]
+        Gauge.ljos:4:88: error: `nope` has no type: a DragAttached has no member of that name [ts-no-any]
         1 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
@@ -600,8 +600,8 @@ Feature: Checking the scripts of a file written in Ljós's API
     # Qt's table says the role is a `QAccessible::Role`: an enum of the namespace
     # Accessible is extended with, whose keys are Accessible's own.
     Scenario: An attached property holds the keys of an enum its type is extended with
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         PointerArea {
           Accessible.role: Accessible.Button
@@ -618,8 +618,8 @@ Feature: Checking the scripts of a file written in Ljós's API
     # A singleton's name is the one object, and QML reads the keys of its enums through that name
     # too. Beside Qt's table `Easing` is such a singleton; without it `StandardPaths` is one.
     Scenario: A key of an enum a singleton declares is read through the singleton's name
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         import QtCore
         Item {
@@ -632,14 +632,14 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:7:52: error: `Nowhere` has no type: a StandardPaths has no member of that name [ts-no-any]
+        Gauge.ljos:7:52: error: `Nowhere` has no type: a StandardPaths has no member of that name [ts-no-any]
         1 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
 
     Scenario: A handler's parameters, and a callback's, take their types from where they go
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property real level: 0
@@ -657,8 +657,8 @@ Feature: Checking the scripts of a file written in Ljós's API
         """
 
     Scenario: A handler's parameter has its signal's type where it is used
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property string label: ""
@@ -669,7 +669,7 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:5:28: error: `label` is a string; this gives it a number [ts-assign-type]
+        Gauge.ljos:5:28: error: `label` is a string; this gives it a number [ts-assign-type]
         1 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
@@ -678,8 +678,8 @@ Feature: Checking the scripts of a file written in Ljós's API
     # a handler that wants the button declares it. A check of such a handler in a file that starts
     # with a word, as one that starts with `import` does, once never ended.
     Scenario: A handler of a signal whose argument has no name is checked
-      Given the file "Pad.qml" without its indentation:
-        """qml
+      Given the file "Pad.ljos" without its indentation:
+        """ljos
         import Ljos.Ui
         Item {
           property int taps: 0
@@ -697,8 +697,8 @@ Feature: Checking the scripts of a file written in Ljós's API
         """
 
     Scenario: An unnamed argument is in scope by no name, so an id may have the name
-      Given the file "Pad.qml" without its indentation:
-        """qml
+      Given the file "Pad.ljos" without its indentation:
+        """ljos
         import Ljos.Ui
         Item {
           id: button
@@ -713,8 +713,8 @@ Feature: Checking the scripts of a file written in Ljós's API
         """
 
     Scenario: A handler reaches an unnamed argument only by declaring it, and has its type
-      Given the file "Pad.qml" without its indentation:
-        """qml
+      Given the file "Pad.ljos" without its indentation:
+        """ljos
         import Ljos.Ui
         Item {
           property string s: ""
@@ -725,15 +725,15 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Pad.qml:4:49: error: `s` is a string; this gives it a number [ts-assign-type]
-        Pad.qml:5:29: error: `button` has no type: it is not in scope [ts-no-any]
+        Pad.ljos:4:49: error: `s` is a string; this gives it a number [ts-assign-type]
+        Pad.ljos:5:29: error: `button` has no type: it is not in scope [ts-no-any]
         1 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
 
     Scenario: What the test of `?:` reads has a type too
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Rectangle {
           // ljos-allow(color-scheme-ignored): the scenario is about the type of `?:`
@@ -744,14 +744,14 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:4:22: error: `hovered` has no type: a PointerArea has no member of that name [ts-no-any]
+        Gauge.ljos:4:22: error: `hovered` has no type: a PointerArea has no member of that name [ts-no-any]
         1 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
 
     Scenario: An object spread into another gives its members, and what follows wins
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property real level: 0
@@ -767,8 +767,8 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:8:21: error: `label` is a string; this gives it a number [ts-assign-type]
-        Gauge.qml:9:23: error: `...level` has no type: only an object of a `{ … }` type spreads [ts-no-any]
+        Gauge.ljos:8:21: error: `label` is a string; this gives it a number [ts-assign-type]
+        Gauge.ljos:9:23: error: `...level` has no type: only an object of a `{ … }` type spreads [ts-no-any]
         1 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
@@ -776,8 +776,8 @@ Feature: Checking the scripts of a file written in Ljós's API
   Rule: A script keeps to the rest of the subset's rules
 
     Scenario: `as` and `!` are reported
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property real level: 0
@@ -788,16 +788,16 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:5:73: error: `as` tells the checker a type it cannot see: narrow the value with `typeof` or a comparison [ts-no-cast]
-        Gauge.qml:5:97: error: `!` tells the checker a value is not undefined: compare it with `undefined` first [ts-no-cast]
-        Gauge.qml:5:108: error: `<number>` tells the checker a type it cannot see: narrow the value with `typeof` or a comparison [ts-no-cast]
+        Gauge.ljos:5:73: error: `as` tells the checker a type it cannot see: narrow the value with `typeof` or a comparison [ts-no-cast]
+        Gauge.ljos:5:97: error: `!` tells the checker a value is not undefined: compare it with `undefined` first [ts-no-cast]
+        Gauge.ljos:5:108: error: `<number>` tells the checker a type it cannot see: narrow the value with `typeof` or a comparison [ts-no-cast]
         1 files, 3 errors, 0 warnings
         ljos: 3 errors
         """
 
     Scenario: A narrowed value, and `as const`, need no cast
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property real level: 0
@@ -812,8 +812,8 @@ Feature: Checking the scripts of a file written in Ljós's API
         """
 
     Scenario: A switch on a union that leaves a case out is reported
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property string mode: "idle"
@@ -826,15 +826,15 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:5:13: error: this `switch` leaves out `"pause"` and `"skip"`: add a case for each, or a `default` [ts-switch-exhaustive]
-        Gauge.qml:6:13: error: this `switch` leaves out `false`: add a case for it, or a `default` [ts-switch-exhaustive]
+        Gauge.ljos:5:13: error: this `switch` leaves out `"pause"` and `"skip"`: add a case for each, or a `default` [ts-switch-exhaustive]
+        Gauge.ljos:6:13: error: this `switch` leaves out `false`: add a case for it, or a `default` [ts-switch-exhaustive]
         1 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
 
     Scenario: A switch that covers every case, or has a default, has nothing to report
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property string mode: "idle"
@@ -852,8 +852,8 @@ Feature: Checking the scripts of a file written in Ljós's API
         """
 
     Scenario: Cases that fall through share a body that sees the subject as any of their labels
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property string mode: "idle"
@@ -868,15 +868,15 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:8:68: error: `s` is `"doing"`; this gives it `"todo" | "doing"` [ts-assign-type]
-        Gauge.qml:8:106: error: `s` is `"todo"`; this gives it `"done"` [ts-assign-type]
+        Gauge.ljos:8:68: error: `s` is `"doing"`; this gives it `"todo" | "doing"` [ts-assign-type]
+        Gauge.ljos:8:106: error: `s` is `"todo"`; this gives it `"done"` [ts-assign-type]
         1 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
 
     Scenario: A case that falls through carries what its body made of the subject
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property string mode: "idle"
@@ -892,14 +892,14 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:9:87: error: `s` is `"doing" | "todo"`; this gives it `"doing" | "done"` [ts-assign-type]
+        Gauge.ljos:9:87: error: `s` is `"doing" | "todo"`; this gives it `"doing" | "done"` [ts-assign-type]
         1 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
 
     Scenario: A variable widens a written literal, and keeps a type it is given
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property string mode: "idle"
@@ -925,15 +925,15 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:11:23: error: `s` is `"todo" | "doing" | "done"`; this gives it `string` [ts-assign-type]
-        Gauge.qml:12:23: error: `s` is `"todo" | "doing" | "done"`; this gives it `string` [ts-assign-type]
+        Gauge.ljos:11:23: error: `s` is `"todo" | "doing" | "done"`; this gives it `string` [ts-assign-type]
+        Gauge.ljos:12:23: error: `s` is `"todo" | "doing" | "done"`; this gives it `string` [ts-assign-type]
         1 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
 
     Scenario: A write to a readonly member or array is reported
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property list<real> levels
@@ -943,17 +943,17 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:4:103: error: `id` is readonly: build a new object with the value it should have [ts-readonly]
-        Gauge.qml:4:130: error: `push` changes the array, and it is a readonly number[]: build a new one [ts-readonly]
-        Gauge.qml:4:139: error: `xs` is a readonly number[]: build a new array rather than change it [ts-readonly]
-        Gauge.qml:4:157: error: `push` changes the array, and it is a readonly number[]: build a new one [ts-readonly]
+        Gauge.ljos:4:103: error: `id` is readonly: build a new object with the value it should have [ts-readonly]
+        Gauge.ljos:4:130: error: `push` changes the array, and it is a readonly number[]: build a new one [ts-readonly]
+        Gauge.ljos:4:139: error: `xs` is a readonly number[]: build a new array rather than change it [ts-readonly]
+        Gauge.ljos:4:157: error: `push` changes the array, and it is a readonly number[]: build a new one [ts-readonly]
         1 files, 4 errors, 0 warnings
         ljos: 4 errors
         """
 
     Scenario: A mutable object or array, and a property of a list given a new one, may be written
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property list<real> levels
@@ -967,8 +967,8 @@ Feature: Checking the scripts of a file written in Ljós's API
         """
 
     Scenario: A record with a readonly member is not given where the member may be written
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           function rename(row: { readonly id: number; name: string }): void { const next: { id: number; name: string } = row; const seen: { readonly id: number } = row }
@@ -977,14 +977,14 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:3:122: error: `next` may have its `id` written; this gives it one whose `id` is readonly: build a new object, or make the place readonly [ts-readonly]
+        Gauge.ljos:3:122: error: `next` may have its `id` written; this gives it one whose `id` is readonly: build a new object, or make the place readonly [ts-readonly]
         1 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
 
     Scenario: An element read by index may be undefined
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property real level: 0
@@ -994,15 +994,15 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:4:65: error: `xs[0]` may be undefined, as an index may be past the end: check it first [ts-index-undefined]
-        Gauge.qml:4:90: error: `xs[1]` may be undefined, as an index may be past the end: check it first [ts-index-undefined]
+        Gauge.ljos:4:65: error: `xs[0]` may be undefined, as an index may be past the end: check it first [ts-index-undefined]
+        Gauge.ljos:4:90: error: `xs[1]` may be undefined, as an index may be past the end: check it first [ts-index-undefined]
         1 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
 
     Scenario: An element read by index and checked has nothing to report
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property real level: 0
@@ -1016,8 +1016,8 @@ Feature: Checking the scripts of a file written in Ljós's API
         """
 
     Scenario: A member of what may be undefined, and a call of it, are reported
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property real level: 0
@@ -1027,15 +1027,15 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:4:84: error: `xs[0]` may be undefined, as an index may be past the end: check it first [ts-index-undefined]
-        Gauge.qml:4:98: error: `done` may be undefined: compare it with `undefined` first [ts-assign-type]
+        Gauge.ljos:4:84: error: `xs[0]` may be undefined, as an index may be past the end: check it first [ts-index-undefined]
+        Gauge.ljos:4:98: error: `done` may be undefined: compare it with `undefined` first [ts-assign-type]
         1 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
 
     Scenario: What may be undefined, checked first, may be read and called
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property real level: 0
@@ -1049,8 +1049,8 @@ Feature: Checking the scripts of a file written in Ljós's API
         """
 
     Scenario: An optional member set to undefined is reported
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           function tag(given: string | undefined): void { const a: { name?: string } = { name: undefined }; let b: { name?: string } = {}; b.name = given }
@@ -1059,15 +1059,15 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:3:96: error: `name` is optional: leave it out rather than set it to undefined [ts-optional-exact]
-        Gauge.qml:3:149: error: `name` is optional: leave it out rather than set it to undefined [ts-optional-exact]
+        Gauge.ljos:3:96: error: `name` is optional: leave it out rather than set it to undefined [ts-optional-exact]
+        Gauge.ljos:3:149: error: `name` is optional: leave it out rather than set it to undefined [ts-optional-exact]
         1 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
 
     Scenario: An optional member left out, or one whose type says undefined, has nothing to report
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           function tag(given: string | undefined): void { let b: { name?: string } = {}; b = given === undefined ? {} : { name: given }; const c: { name?: string | undefined } = { name: given } }
@@ -1080,8 +1080,8 @@ Feature: Checking the scripts of a file written in Ljós's API
         """
 
     Scenario: A mutable array, or a method, given where variance refuses it is reported
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           function share(counts: number[]): void { const both: (number | string)[] = counts; const take: { f(x: number | string): void } = { f: (x: number): void => {} } }
@@ -1090,15 +1090,15 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:3:86: error: `both` is a (number | string)[]; this gives it a number[], and a mutable array holds only its own type: copy it, or make the place readonly [ts-variance]
-        Gauge.qml:3:145: error: `f` is `(x: number | string) => void`; this gives it `(x: number) => void`, and a function must take everything its place may be given [ts-variance]
+        Gauge.ljos:3:86: error: `both` is a (number | string)[]; this gives it a number[], and a mutable array holds only its own type: copy it, or make the place readonly [ts-variance]
+        Gauge.ljos:3:145: error: `f` is `(x: number | string) => void`; this gives it `(x: number) => void`, and a function must take everything its place may be given [ts-variance]
         1 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
 
     Scenario: A readonly array, and a method that takes more, are given where they go
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           function share(counts: number[]): void { const seen: readonly (number | string)[] = counts; const take: { f(x: number): void } = { f: (x: number | string): void => {} } }
@@ -1111,8 +1111,8 @@ Feature: Checking the scripts of a file written in Ljós's API
         """
 
     Scenario: Classes, `this` in a function, prototypes, `delete`, `for…in`, `eval` and `arguments` are reported
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           function odd(row: { id?: number }): void { delete row.id; for (const key in row) {} const f = function (): void { this.width = 1 } }
@@ -1124,20 +1124,20 @@ Feature: Checking the scripts of a file written in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:3:54: error: `delete` is not in Ljós's API: make the member optional, and build the object without it [ts-forbidden]
-        Gauge.qml:3:69: error: `for…in` is not in Ljós's API: write `for…of` over an array or a `Map` [ts-forbidden]
-        Gauge.qml:3:125: error: `this` is not in Ljós's API: in a `function` it is whatever calls it; name the object by its id [ts-forbidden]
-        Gauge.qml:4:38: error: `eval` is not in Ljós's API: write the code it would run [ts-forbidden]
-        Gauge.qml:4:56: error: `arguments` is not in Ljós's API: write a rest parameter (`...args: number[]`) [ts-forbidden]
-        Gauge.qml:5:36: error: `class` is not in Ljós's API: write a function, or a component [ts-forbidden]
-        Gauge.qml:5:65: error: `prototype` is not in Ljós's API: write a function that takes the object [ts-forbidden]
+        Gauge.ljos:3:54: error: `delete` is not in Ljós's API: make the member optional, and build the object without it [ts-forbidden]
+        Gauge.ljos:3:69: error: `for…in` is not in Ljós's API: write `for…of` over an array or a `Map` [ts-forbidden]
+        Gauge.ljos:3:125: error: `this` is not in Ljós's API: in a `function` it is whatever calls it; name the object by its id [ts-forbidden]
+        Gauge.ljos:4:38: error: `eval` is not in Ljós's API: write the code it would run [ts-forbidden]
+        Gauge.ljos:4:56: error: `arguments` is not in Ljós's API: write a rest parameter (`...args: number[]`) [ts-forbidden]
+        Gauge.ljos:5:36: error: `class` is not in Ljós's API: write a function, or a component [ts-forbidden]
+        Gauge.ljos:5:65: error: `prototype` is not in Ljós's API: write a function that takes the object [ts-forbidden]
         1 files, 7 errors, 0 warnings
         ljos: 7 errors
         """
 
     Scenario: `this` in QML's scope, and in an arrow there, is the scope object
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           function grow(by: number): void { this.width = this.width + by; const ys = [1, 2]; for (const y of ys) { by = y } const f = (): void => { this.height = by } }
@@ -1168,8 +1168,8 @@ Feature: Checking the scripts of a file written in Ljós's API
         """
 
     Scenario: A file whose scripts are still JavaScript is not held to it
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         pragma Scripts: JavaScript; import Ljos.Ui
         Item {
           property real level: 0
@@ -1200,6 +1200,7 @@ Feature: Checking the scripts of a file written in Ljós's API
         """
         lowered Gauge.qml (2 edits)
         scripts of Gauge.qml stay JavaScript: typed, ljos check finds 5
+        renamed Gauge.qml to Gauge.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         1 files, 0 errors, 0 warnings
         """

@@ -44,7 +44,7 @@ Feature: A Loader shows a component, named as a type
     @ljos-only
     Scenario: A Loader of Ljós's API shows the type its component names
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Item {
           id: root; objectName: "root"; width: 100; height: 60
@@ -61,7 +61,7 @@ Feature: A Loader shows a component, named as a type
     @ljos-only
     Scenario: A component property takes a type as its value
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -78,8 +78,8 @@ Feature: A Loader shows a component, named as a type
     # (features/tooling/check-typescript.feature): it is not a value of the script's.
     @ljos-only @headless
     Scenario: TypeScript reads a type given as a component as the checker does
-      Given the file "Main.qml":
-        """qml
+      Given the file "Main.ljos":
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -119,7 +119,7 @@ Feature: A Loader shows a component, named as a type
     @ljos-only
     Scenario: A Loader of Ljós's API has its component changed for another
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -187,7 +187,9 @@ Feature: A Loader shows a component, named as a type
       Then the command prints:
         """
         would lower ./Main.qml (5 edits)
+        would rename ./Main.qml to Main.ljos; files outside . were not looked in
         would lower ./Page.qml (2 edits)
+        would rename ./Page.qml to Page.ljos, and what names it in ./Main.qml; files outside . were not looked in
         2 files, 2 lowered, 0 kept
         """
       When the author runs "ljos render . --out kept.png --settle 0 --compat keep"
@@ -206,8 +208,8 @@ Feature: A Loader shows a component, named as a type
         }
         """
       When the author runs "ljos migrate --write ."
-      Then the file "Main.qml" is:
-        """qml
+      Then the file "Main.ljos" is:
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -234,6 +236,7 @@ Feature: A Loader shows a component, named as a type
         """
         kept ./Main.qml:4:12: a `Loader`'s `source` is made as it runs, so what it loads is not known
         would lower ./Page.qml (2 edits)
+        would rename ./Page.qml to Page.ljos; files outside . were not looked in
         2 files, 1 lowered, 1 kept
         """
 
@@ -251,6 +254,7 @@ Feature: A Loader shows a component, named as a type
         """
         kept ./Main.qml:3:12: a `Loader`'s `source` is "pages/Page.qml", which is not a file beside this one
         would lower ./Page.qml (2 edits)
+        would rename ./Page.qml to Page.ljos; files outside . were not looked in
         2 files, 1 lowered, 1 kept
         """
 

@@ -254,7 +254,7 @@ fn project_files(
     let files = keys
         .iter()
         .map(|key| {
-            let path = dir.join(format!("{key}.qml"));
+            let path = dir.join(key);
             names.insert(path.to_string_lossy().into_owned(), shown_name(label, key));
             path
         })
@@ -287,15 +287,17 @@ impl Checked {
                 }
             }
             self.files += 1;
-            keys.push(file.key.clone());
-            let name = shown_name(label, &file.key);
+            keys.push(file.name());
+            let name = shown_name(label, &file.name());
             let diagnostics = match &file.result {
                 Ok(compiled) => {
-                    self.coverage.add(&name, &compiled.file);
+                    // A row is the type, as it was before `.ljos`.
+                    self.coverage
+                        .add(&shown_name(label, &file.key), &compiled.file);
                     if self.ahead {
                         self.compiled_ahead(&name, &compiled.file);
                     }
-                    let source = std::fs::read_to_string(dir.join(format!("{}.qml", file.key)));
+                    let source = std::fs::read_to_string(dir.join(file.name()));
                     for (uri, stood_in) in stood_in(&compiled.file.imports) {
                         let Some(types) = stood_in else {
                             let (line, column) = source
@@ -303,7 +305,7 @@ impl Checked {
                                 .map_or((1, 1), |source| import_at(source, uri));
                             self.warnings += 1;
                             self.diagnostics.push(format!(
-                                "{name}.qml:{line}:{column}: warning: module \"{uri}\" is not \
+                                "{name}:{line}:{column}: warning: module \"{uri}\" is not \
                                  part of Ljós: its types stand in as empty Items, and what only \
                                  they have is left out [stand-in]"
                             ));
@@ -320,7 +322,7 @@ impl Checked {
                             };
                             self.warnings += 1;
                             self.diagnostics.push(format!(
-                                "{name}.qml:{line}:{column}: warning: `{}`{of} is not part of \
+                                "{name}:{line}:{column}: warning: `{}`{of} is not part of \
                                  Ljós: it stands in as an empty Item, and what only it has is \
                                  left out [stand-in]",
                                 ty.name
@@ -343,7 +345,7 @@ impl Checked {
                     self.warnings += 1;
                 }
                 self.diagnostics
-                    .push(format!("{name}.qml:{diagnostic} [{}]", diagnostic.code));
+                    .push(format!("{name}:{diagnostic} [{}]", diagnostic.code));
             }
         }
         // A module name two files have is said on both, imported or not;
@@ -418,7 +420,7 @@ impl Checked {
             if let ljos_aot::Outcome::Refused(why) = outcome {
                 let at = expr.span;
                 self.dynamic.push(format!(
-                    "{name}.qml:{}:{}: runs dynamically: {why}",
+                    "{name}:{}:{}: runs dynamically: {why}",
                     at.line, at.column
                 ));
             }

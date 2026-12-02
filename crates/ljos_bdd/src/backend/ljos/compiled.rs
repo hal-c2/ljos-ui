@@ -41,7 +41,7 @@ impl Live {
             .ok_or_else(|| failed("no files are given"))?;
         let mut missing = Vec::new();
         for name in names {
-            if qmldir_of(name).is_some() || !name.ends_with(".qml") {
+            if qmldir_of(name).is_some() || ljos_ir::files::split(name).is_none() {
                 continue;
             }
             let Some(file) = source.load(key_of(name)) else {

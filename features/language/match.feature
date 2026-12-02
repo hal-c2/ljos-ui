@@ -481,8 +481,8 @@ Feature: Choosing a value with match, and testing one with is
   Rule: A match in Ljós's API covers its subject, or has a default
 
     Scenario: A match that covers every case of a union, an enum or a tagged union has nothing to report
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           enum Access { Undetermined, Granted, Denied }
@@ -513,8 +513,8 @@ Feature: Choosing a value with match, and testing one with is
         """
 
     Scenario: A match that leaves a case out shows one
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           enum Access { Undetermined, Granted, Denied }
@@ -535,17 +535,17 @@ Feature: Choosing a value with match, and testing one with is
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:5:20: error: `match` does not cover every case of `kind`; for example, this case is not handled: `when "pause":` [ts-match-exhaustive]
-        Gauge.qml:8:20: error: `match` does not cover every case of `a`; for example, this case is not handled: `when Gauge.Access.Undetermined:` [ts-match-exhaustive]
-        Gauge.qml:11:20: error: `match` does not cover every case of `on`; for example, this case is not handled: `when true:` [ts-match-exhaustive]
-        Gauge.qml:14:20: error: `match` does not cover every case of `s`; for example, this case is not handled: `when { kind: "square" }:` [ts-match-exhaustive]
+        Gauge.ljos:5:20: error: `match` does not cover every case of `kind`; for example, this case is not handled: `when "pause":` [ts-match-exhaustive]
+        Gauge.ljos:8:20: error: `match` does not cover every case of `a`; for example, this case is not handled: `when Gauge.Access.Undetermined:` [ts-match-exhaustive]
+        Gauge.ljos:11:20: error: `match` does not cover every case of `on`; for example, this case is not handled: `when true:` [ts-match-exhaustive]
+        Gauge.ljos:14:20: error: `match` does not cover every case of `s`; for example, this case is not handled: `when { kind: "square" }:` [ts-match-exhaustive]
         1 files, 4 errors, 0 warnings
         ljos: 4 errors
         """
 
     Scenario: A match on a number or a string needs a default
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property real level: 0
@@ -558,15 +558,15 @@ Feature: Choosing a value with match, and testing one with is
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:5:42: error: `match` on `number` needs a `default:` [ts-match-exhaustive]
-        Gauge.qml:6:39: error: `match` on `string` needs a `default:` [ts-match-exhaustive]
+        Gauge.ljos:5:42: error: `match` on `number` needs a `default:` [ts-match-exhaustive]
+        Gauge.ljos:6:39: error: `match` on `string` needs a `default:` [ts-match-exhaustive]
         1 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
 
     Scenario: A custom matcher in Ljós's API types what its extractor binds
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           function name(v: unknown): string {
@@ -596,8 +596,8 @@ Feature: Choosing a value with match, and testing one with is
         """
 
     Scenario: A custom matcher that gives a Set is taken apart as an array of its items
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           function name(v: unknown, seen: Set<number>): string {
@@ -620,8 +620,8 @@ Feature: Choosing a value with match, and testing one with is
         """
 
     Scenario: A custom matcher that gives a tuple binds each item as the type at its place
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           function name(v: unknown): string {
@@ -644,8 +644,8 @@ Feature: Choosing a value with match, and testing one with is
         """
 
     Scenario: A custom matcher that gives a string has no list, though a string is iterable
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           function name(v: unknown): string {
@@ -664,7 +664,7 @@ Feature: Choosing a value with match, and testing one with is
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:10:20: error: `Word` gives a string where it matches, not a list to take apart: give an array or another iterable object [ts-assign-type]
+        Gauge.ljos:10:20: error: `Word` gives a string where it matches, not a list to take apart: give an array or another iterable object [ts-assign-type]
         1 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
@@ -690,8 +690,8 @@ Feature: Choosing a value with match, and testing one with is
         """
 
     Scenario: An extractor arm removes nothing, so a match of extractors alone needs a default
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           function area(s: { kind: "circle"; r: number } | { kind: "square"; side: number }): number {
@@ -710,14 +710,14 @@ Feature: Choosing a value with match, and testing one with is
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:9:20: error: `match` does not cover every case of `s`; for example, this case is not handled: `when { kind: "circle" }:` [ts-match-exhaustive]
+        Gauge.ljos:9:20: error: `match` does not cover every case of `s`; for example, this case is not handled: `when { kind: "circle" }:` [ts-match-exhaustive]
         1 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
 
     Scenario: A matcher that gives only true or false has no list, so it is no extractor
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           function isRow(v: unknown): v is number[] {
@@ -734,14 +734,14 @@ Feature: Choosing a value with match, and testing one with is
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:8:20: error: `isRow` gives `true` or `false`, not a list to take apart: name it without `(…)`, or give a list where it matches [ts-assign-type]
+        Gauge.ljos:8:20: error: `isRow` gives `true` or `false`, not a list to take apart: name it without `(…)`, or give a list where it matches [ts-assign-type]
         1 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
 
     Scenario: Symbol.customMatcher is named only as the key of a method in an object literal
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           function f(): number {
@@ -757,17 +757,17 @@ Feature: Choosing a value with match, and testing one with is
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:5:27: error: `Symbol.iterator` is not in Ljós's API: a script names only `Symbol.customMatcher`, `Symbol.dispose` and `Symbol.asyncDispose`, each as the key of a method in an object literal [ts-forbidden]
-        Gauge.qml:6:25: error: `Symbol.customMatcher` is not in Ljós's API: it is only the key of a method in an object literal, as in `{ [Symbol.customMatcher](subject: unknown, hint: string): boolean { … } }` [ts-forbidden]
-        Gauge.qml:7:23: error: `Symbol` is not in Ljós's API: a script names only `Symbol.customMatcher`, `Symbol.dispose` and `Symbol.asyncDispose`, each as the key of a method in an object literal [ts-forbidden]
-        Gauge.qml:8:13: error: `class` is not in Ljós's API: write a function, or a component [ts-forbidden]
+        Gauge.ljos:5:27: error: `Symbol.iterator` is not in Ljós's API: a script names only `Symbol.customMatcher`, `Symbol.dispose` and `Symbol.asyncDispose`, each as the key of a method in an object literal [ts-forbidden]
+        Gauge.ljos:6:25: error: `Symbol.customMatcher` is not in Ljós's API: it is only the key of a method in an object literal, as in `{ [Symbol.customMatcher](subject: unknown, hint: string): boolean { … } }` [ts-forbidden]
+        Gauge.ljos:7:23: error: `Symbol` is not in Ljós's API: a script names only `Symbol.customMatcher`, `Symbol.dispose` and `Symbol.asyncDispose`, each as the key of a method in an object literal [ts-forbidden]
+        Gauge.ljos:8:13: error: `class` is not in Ljós's API: write a function, or a component [ts-forbidden]
         1 files, 4 errors, 0 warnings
         ljos: 4 errors
         """
 
     Scenario: An arm narrows its subject, and is narrows what it tests
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property real total: 0
@@ -814,8 +814,8 @@ Feature: Choosing a value with match, and testing one with is
           return right + wrong
         }
         """
-      And the file "Gauge.qml":
-        """qml
+      And the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         import "pick.lts" as Pick
         Item {}
@@ -834,8 +834,8 @@ Feature: Choosing a value with match, and testing one with is
         """
 
     Scenario: The text the desugar writes is not held to the rules about how a person writes
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property real level: 0
@@ -856,8 +856,8 @@ Feature: Choosing a value with match, and testing one with is
         """
 
     Scenario: A name is binds may be read only where the is was true
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           function read(reply: { status: number; body: string }): string {
@@ -871,14 +871,14 @@ Feature: Choosing a value with match, and testing one with is
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:7:20: error: `body` is bound only where the `is` that binds it was true [ts-is-binding]
+        Gauge.ljos:7:20: error: `body` is bound only where the `is` that binds it was true [ts-is-binding]
         1 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
 
     Scenario: A name is binds is its block's, so the block may not declare it too
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           function first(x: number): number {
@@ -899,15 +899,15 @@ Feature: Choosing a value with match, and testing one with is
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:5:26: error: `y` is a name of this block already, and an `is` declares what it binds in the block around it: bind another name [ts-is-binding]
-        Gauge.qml:11:32: error: `body` is a parameter already, and an `is` declares what it binds in the block around it: bind another name [ts-is-binding]
+        Gauge.ljos:5:26: error: `y` is a name of this block already, and an `is` declares what it binds in the block around it: bind another name [ts-is-binding]
+        Gauge.ljos:11:32: error: `body` is a parameter already, and an `is` declares what it binds in the block around it: bind another name [ts-is-binding]
         1 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
 
     Scenario: What an is in a switch's clause binds is the block's around the switch, so a let beside the switch clashes
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           function pick(v: number, a: number): number {
@@ -922,14 +922,14 @@ Feature: Choosing a value with match, and testing one with is
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:6:36: error: `x` is a name of this block already, and an `is` declares what it binds in the block around it: bind another name [ts-is-binding]
+        Gauge.ljos:6:36: error: `x` is a name of this block already, and an `is` declares what it binds in the block around it: bind another name [ts-is-binding]
         1 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
 
     Scenario: A name a switch's clauses or a for head declare is not what an is in them may bind, as that would take the is's assignment
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           function pick(v: number, a: number): number {
@@ -955,15 +955,15 @@ Feature: Choosing a value with match, and testing one with is
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:6:36: error: `x` is a name of this `switch`'s clauses already, and an `is` in them declares what it binds before the `switch`: bind another name [ts-is-binding]
-        Gauge.qml:11:46: error: `y` is a name this `for` declares already, and an `is` in it declares what it binds before the `for`: bind another name [ts-is-binding]
+        Gauge.ljos:6:36: error: `x` is a name of this `switch`'s clauses already, and an `is` in them declares what it binds before the `switch`: bind another name [ts-is-binding]
+        Gauge.ljos:11:46: error: `y` is a name this `for` declares already, and an `is` in it declares what it binds before the `for`: bind another name [ts-is-binding]
         1 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
 
     Scenario: An is in a for head or a case test is in the scope between too
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           function count(a: number): number {
@@ -985,16 +985,16 @@ Feature: Choosing a value with match, and testing one with is
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:4:36: error: `x` is a name this `for` declares already, and an `is` in it declares what it binds before the `for`: bind another name [ts-is-binding]
-        Gauge.qml:8:40: error: `y` is a name this `for` declares already, and an `is` in it declares what it binds before the `for`: bind another name [ts-is-binding]
-        Gauge.qml:13:30: error: `x` is a name of this `switch`'s clauses already, and an `is` in them declares what it binds before the `switch`: bind another name [ts-is-binding]
+        Gauge.ljos:4:36: error: `x` is a name this `for` declares already, and an `is` in it declares what it binds before the `for`: bind another name [ts-is-binding]
+        Gauge.ljos:8:40: error: `y` is a name this `for` declares already, and an `is` in it declares what it binds before the `for`: bind another name [ts-is-binding]
+        Gauge.ljos:13:30: error: `x` is a name of this `switch`'s clauses already, and an `is` in them declares what it binds before the `switch`: bind another name [ts-is-binding]
         1 files, 3 errors, 0 warnings
         ljos: 3 errors
         """
 
     Scenario: A catch's parameter is not what an is in its block may bind, as the two would be one name
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           function caught(a: number): number {
@@ -1018,16 +1018,16 @@ Feature: Choosing a value with match, and testing one with is
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:4:55: error: `e` is a parameter already, and an `is` declares what it binds in the block around it: bind another name [ts-is-binding]
-        Gauge.qml:8:65: error: `message` is a parameter already, and an `is` declares what it binds in the block around it: bind another name [ts-is-binding]
-        Gauge.qml:12:52: error: `m` is a name this `catch` declares already, and an `is` in its parameter declares what it binds before the `try`: bind another name [ts-is-binding]
+        Gauge.ljos:4:55: error: `e` is a parameter already, and an `is` declares what it binds in the block around it: bind another name [ts-is-binding]
+        Gauge.ljos:8:65: error: `message` is a parameter already, and an `is` declares what it binds in the block around it: bind another name [ts-is-binding]
+        Gauge.ljos:12:52: error: `m` is a name this `catch` declares already, and an `is` in its parameter declares what it binds before the `try`: bind another name [ts-is-binding]
         1 files, 3 errors, 0 warnings
         ljos: 3 errors
         """
 
     Scenario: Nested switches that both declare the name say the is once, at the inner one
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           function inner(v: number, w: number, a: number): number {
@@ -1053,15 +1053,15 @@ Feature: Choosing a value with match, and testing one with is
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:7:51: error: `x` is a name of this `switch`'s clauses already, and an `is` in them declares what it binds before the `switch`: bind another name [ts-is-binding]
-        Gauge.qml:16:40: error: `x` is a name of this `switch`'s clauses already, and an `is` in them declares what it binds before the `switch`: bind another name [ts-is-binding]
+        Gauge.ljos:7:51: error: `x` is a name of this `switch`'s clauses already, and an `is` in them declares what it binds before the `switch`: bind another name [ts-is-binding]
+        Gauge.ljos:16:40: error: `x` is a name of this `switch`'s clauses already, and an `is` in them declares what it binds before the `switch`: bind another name [ts-is-binding]
         1 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
 
     Scenario: A name a match arm binds is not what an is in its guard or its value may bind
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           function guarded(v: number, a: number): number {
@@ -1078,15 +1078,15 @@ Feature: Choosing a value with match, and testing one with is
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:4:60: error: `n` is a name this `match` arm binds already, and an `is` in the arm declares what it binds before the `match`: bind another name [ts-is-binding]
-        Gauge.qml:7:54: error: `n` is a name this `match` arm binds already, and an `is` in the arm declares what it binds before the `match`: bind another name [ts-is-binding]
+        Gauge.ljos:4:60: error: `n` is a name this `match` arm binds already, and an `is` in the arm declares what it binds before the `match`: bind another name [ts-is-binding]
+        Gauge.ljos:7:54: error: `n` is a name this `match` arm binds already, and an `is` in the arm declares what it binds before the `match`: bind another name [ts-is-binding]
         1 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
 
     Scenario: A function's parameter is not what an is in its parameters, or in an arrow's body that is not a block, may bind
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           function defaulted(a: number): number {
@@ -1110,9 +1110,9 @@ Feature: Choosing a value with match, and testing one with is
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:4:60: error: `x` is a name this function's head declares already, and an `is` outside its block declares what it binds before the function: bind another name [ts-is-binding]
-        Gauge.qml:8:59: error: `x` is a name this function's head declares already, and an `is` outside its block declares what it binds before the function: bind another name [ts-is-binding]
-        Gauge.qml:12:56: error: `x` is a name this function's head declares already, and an `is` outside its block declares what it binds before the function: bind another name [ts-is-binding]
+        Gauge.ljos:4:60: error: `x` is a name this function's head declares already, and an `is` outside its block declares what it binds before the function: bind another name [ts-is-binding]
+        Gauge.ljos:8:59: error: `x` is a name this function's head declares already, and an `is` outside its block declares what it binds before the function: bind another name [ts-is-binding]
+        Gauge.ljos:12:56: error: `x` is a name this function's head declares already, and an `is` outside its block declares what it binds before the function: bind another name [ts-is-binding]
         1 files, 3 errors, 0 warnings
         ljos: 3 errors
         """
@@ -1132,8 +1132,8 @@ Feature: Choosing a value with match, and testing one with is
         if (a is let fresh) { }
         export function run(): number { return 0 }
         """
-      And the file "Gauge.qml":
-        """qml
+      And the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         import "pick.lts" as Pick
         Item {
@@ -1156,8 +1156,8 @@ Feature: Choosing a value with match, and testing one with is
   Rule: What the proposal leaves out is an error that says so
 
     Scenario: A name that is not in scope, an extractor of one and a relational pattern are errors
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property real level: 0
@@ -1170,17 +1170,17 @@ Feature: Choosing a value with match, and testing one with is
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:6:57: error: a relational pattern is not in the proposal: write a guard, as in `when let n and if (n < 10):` [syntax]
-        Gauge.qml:7:44: error: a regular expression with the `g` or `y` flag keeps its place between tests: leave the flag out [syntax]
-        Gauge.qml:4:57: error: `picked` is not defined; to bind the value, write `let picked` [ts-no-any]
-        Gauge.qml:5:57: error: `Some` is not defined; to bind the value, write `let Some` [ts-no-any]
+        Gauge.ljos:6:57: error: a relational pattern is not in the proposal: write a guard, as in `when let n and if (n < 10):` [syntax]
+        Gauge.ljos:7:44: error: a regular expression with the `g` or `y` flag keeps its place between tests: leave the flag out [syntax]
+        Gauge.ljos:4:57: error: `picked` is not defined; to bind the value, write `let picked` [ts-no-any]
+        Gauge.ljos:5:57: error: `Some` is not defined; to bind the value, write `let Some` [ts-no-any]
         1 files, 4 errors, 0 warnings
         ljos: 4 errors
         """
 
     Scenario: An extractor's list that is not closed is a syntax error
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property real level: 0
@@ -1190,14 +1190,14 @@ Feature: Choosing a value with match, and testing one with is
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:4:68: error: Expected `)` but found `:` [syntax]
+        Gauge.ljos:4:68: error: Expected `)` but found `:` [syntax]
         1 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
 
     Scenario: A new.target in a match that yields is an error, as the generator it is lowered to has its own
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           function* steps(): Generator<number, void, number> {
@@ -1208,14 +1208,14 @@ Feature: Choosing a value with match, and testing one with is
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:4:49: error: a `match` or `is` that yields is lowered to a generator, which has no `super` or `new.target` of the function around it: read it into a name before, as in `const base = super.size;` [syntax]
+        Gauge.ljos:4:49: error: a `match` or `is` that yields is lowered to a generator, which has no `super` or `new.target` of the function around it: read it into a name before, as in `const base = super.size;` [syntax]
         1 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
 
     Scenario: and and or mixed need parentheses
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property real level: 0
@@ -1225,7 +1225,7 @@ Feature: Choosing a value with match, and testing one with is
       When the files are checked
       Then the check reports:
         """
-        Gauge.qml:4:65: error: `and` and `or` mixed need parentheses, as in `(a and b) or c` [syntax]
+        Gauge.ljos:4:65: error: `and` and `or` mixed need parentheses, as in `(a and b) or c` [syntax]
         1 files, 1 errors, 0 warnings
         ljos: 1 errors
         """

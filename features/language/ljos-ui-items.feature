@@ -41,7 +41,7 @@ Feature: The items Ljós's API has as Qt Quick has them
     @ljos-only
     Scenario: A field takes text, its keys and a shortcut, and says its name
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Item {
           id: root
@@ -70,7 +70,7 @@ Feature: The items Ljós's API has as Qt Quick has them
     @ljos-only
     Scenario: A flickable of an image, an editor, metrics and a drop area
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Flickable {
           objectName: "list"
@@ -94,7 +94,7 @@ Feature: The items Ljós's API has as Qt Quick has them
     @ljos-only
     Scenario: A window of Ljós's API shows its colour
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Window {
           objectName: "window"
@@ -110,7 +110,7 @@ Feature: The items Ljós's API has as Qt Quick has them
     @ljos-only
     Scenario: A grid, a path view and a canvas
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Item {
           id: root
@@ -144,7 +144,7 @@ Feature: The items Ljós's API has as Qt Quick has them
     @ljos-only
     Scenario: Key navigation and transforms
       Given the QML:
-        """qml
+        """ljos
         pragma Scripts: JavaScript
         import Ljos.Ui
         Item {
@@ -174,7 +174,7 @@ Feature: The items Ljós's API has as Qt Quick has them
     @ljos-only
     Scenario: A focus scope, a shortcut on a standard key and the application's font
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         FocusScope {
           id: root
@@ -198,7 +198,7 @@ Feature: The items Ljós's API has as Qt Quick has them
     @ljos-only
     Scenario: A file in Ljós's API mirrors its children's anchors and reads that it does
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Item {
           objectName: "root"
@@ -215,7 +215,7 @@ Feature: The items Ljós's API has as Qt Quick has them
     @ljos-only
     Scenario: A FrameAnimation of Ljós's API counts the updates it runs on
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Item {
           id: root
@@ -232,7 +232,7 @@ Feature: The items Ljós's API has as Qt Quick has them
     @ljos-only
     Scenario: A shadow and an effect of Ljós's API are made
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Item {
           width: 200; height: 200
@@ -251,7 +251,7 @@ Feature: The items Ljós's API has as Qt Quick has them
     Scenario: The motion the user prefers is one of Ljos.Ui's MotionPreference
       Given the system setting "reduced motion" is true
       And the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -267,8 +267,8 @@ Feature: The items Ljós's API has as Qt Quick has them
 
     @ljos-only @headless
     Scenario: A file of them has nothing for the check to report
-      Given the file "Card.qml":
-        """qml
+      Given the file "Card.ljos":
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -306,8 +306,8 @@ Feature: The items Ljós's API has as Qt Quick has them
     # as well.
     @ljos-only @headless
     Scenario: A property or parameter typed as a preference takes its values from another file
-      Given the file "Painter.qml":
-        """qml
+      Given the file "Painter.ljos":
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -315,8 +315,8 @@ Feature: The items Ljós's API has as Qt Quick has them
           function paint(next: ColorScheme): void { scheme = next }
         }
         """
-      And the file "Swatch.qml":
-        """qml
+      And the file "Swatch.ljos":
+        """ljos
         import Ljos.Ui as Ui
         import Ljos.Core
         Ui.Item {
@@ -325,8 +325,8 @@ Feature: The items Ljós's API has as Qt Quick has them
           Component.onCompleted: paint(Ui.ColorScheme.Dark)
         }
         """
-      And the file "Card.qml":
-        """qml
+      And the file "Card.ljos":
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -348,8 +348,8 @@ Feature: The items Ljós's API has as Qt Quick has them
     # declares an enum of its own name stays the item.
     @ljos-only @headless
     Scenario: A parameter typed as an item that has an enum of its name is the item
-      Given the file "Card.qml":
-        """qml
+      Given the file "Card.ljos":
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         Item {
@@ -368,8 +368,8 @@ Feature: The items Ljós's API has as Qt Quick has them
     # checked as what it holds.
     @ljos-only @headless
     Scenario: What a file reads off the hints is checked
-      Given the file "Card.qml":
-        """qml
+      Given the file "Card.ljos":
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -381,9 +381,9 @@ Feature: The items Ljós's API has as Qt Quick has them
       When the files are checked
       Then the check reports:
         """
-        Card.qml:4:42: error: `calm` is a string; this gives it a MotionPreference [ts-assign-type]
-        Card.qml:5:53: error: `nothing` has no type: an object has no member of that name [ts-no-any]
-        Card.qml:6:54: error: `motionPreference` is readonly: build a new object with the value it should have [ts-readonly]
+        Card.ljos:4:42: error: `calm` is a string; this gives it a MotionPreference [ts-assign-type]
+        Card.ljos:5:53: error: `nothing` has no type: an object has no member of that name [ts-no-any]
+        Card.ljos:6:54: error: `motionPreference` is readonly: build a new object with the value it should have [ts-readonly]
         1 files, 3 errors, 0 warnings
         ljos: 3 errors
         """
@@ -396,7 +396,7 @@ Feature: The items Ljós's API has as Qt Quick has them
     @ljos-only
     Scenario: Twelve points are sixteen pixels on a screen of 96 to the inch
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Item {
           objectName: "root"
@@ -440,6 +440,7 @@ Feature: The items Ljós's API has as Qt Quick has them
       Then the command prints:
         """
         would lower ./Main.qml (3 edits)
+        would rename ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
       When the author runs "ljos render . --out kept.png --settle 0 --compat keep"
@@ -483,6 +484,7 @@ Feature: The items Ljós's API has as Qt Quick has them
         """
         would lower ./Main.qml (5 edits)
         scripts of ./Main.qml stay JavaScript: typed, ljos check finds 1
+        would rename ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
       When the author runs "ljos render . --out kept.png --settle 0 --compat keep"
@@ -508,10 +510,11 @@ Feature: The items Ljós's API has as Qt Quick has them
       Then the command prints:
         """
         lowered ./Main.qml (2 edits)
+        renamed ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
-      And the file "Main.qml" is:
-        """qml
+      And the file "Main.ljos" is:
+        """ljos
         import Ljos.Ui
         import Ljos.Controls.Basic
         FocusScope {
@@ -535,8 +538,8 @@ Feature: The items Ljós's API has as Qt Quick has them
         }
         """
       When the author runs "ljos migrate --write ."
-      Then the file "Main.qml" is:
-        """qml
+      Then the file "Main.ljos" is:
+        """ljos
         import Ljos.Ui
         Window {
           width: 160; height: 100

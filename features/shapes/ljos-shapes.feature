@@ -54,7 +54,7 @@ Feature: Shapes in Ljós's API
     @ljos-only
     Scenario: The same shapes, imported from Ljos.Ui
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Item {
           width: 200; height: 60
@@ -107,14 +107,15 @@ Feature: Shapes in Ljós's API
       Then the command prints:
         """
         would lower ./Main.qml (3 edits)
+        would rename ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
       When the author runs "ljos render . --out kept.png --settle 0 --compat keep"
       And the author runs "ljos render . --out lowered.png --settle 0 --compat lower"
       Then the pictures "kept.png" and "lowered.png" have the same pixels
       When the author runs "ljos migrate --write ."
-      Then the file "Main.qml" is:
-        """qml
+      Then the file "Main.ljos" is:
+        """ljos
         import Ljos.Ui
         Rectangle {
           width: 120; height: 60; fill: "white"
@@ -144,10 +145,11 @@ Feature: Shapes in Ljós's API
       Then the command prints:
         """
         lowered ./Main.qml (4 edits)
+        renamed ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
-      And the file "Main.qml" is:
-        """qml
+      And the file "Main.ljos" is:
+        """ljos
         import Ljos.Ui
         Item {
           Shape { ShapePath { PathSvg { path: "M 0 0 L 10 10" } } }
@@ -187,14 +189,15 @@ Feature: Shapes in Ljós's API
       Then the command prints:
         """
         would lower ./Main.qml (3 edits)
+        would rename ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
       When the author runs "ljos render . --out kept.png --settle 0 --compat keep"
       And the author runs "ljos render . --out lowered.png --settle 0 --compat lower"
       Then the pictures "kept.png" and "lowered.png" have the same pixels
       When the author runs "ljos migrate --write ."
-      Then the file "Main.qml" is:
-        """qml
+      Then the file "Main.ljos" is:
+        """ljos
         import Ljos.Ui
         Item {
           width: 120; height: 60

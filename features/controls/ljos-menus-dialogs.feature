@@ -58,7 +58,7 @@ Feature: Ljós's controls: menus, dialogs and item delegates
     @ljos-only
     Scenario: The same in Ljós's API
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Controls.Basic
         Item {
@@ -167,7 +167,7 @@ Feature: Ljós's controls: menus, dialogs and item delegates
     @ljos-only
     Scenario: The same in Ljós's API
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Controls.Basic
         Item {
@@ -252,10 +252,11 @@ Feature: Ljós's controls: menus, dialogs and item delegates
       Then the command prints:
         """
         lowered ./Main.qml (3 edits)
+        renamed ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
-      And the file "Main.qml" is:
-        """qml
+      And the file "Main.ljos" is:
+        """ljos
         import Ljos.Ui
         import Ljos.Controls.Basic
         Rectangle {
@@ -287,8 +288,8 @@ Feature: Ljós's controls: menus, dialogs and item delegates
 
     @ljos-only @headless
     Scenario: A file of menus and dialogs in Ljós's API has nothing to report
-      Given the file "List.qml":
-        """qml
+      Given the file "List.ljos":
+        """ljos
         import Ljos.Ui
         import Ljos.Controls.Basic
         Item {

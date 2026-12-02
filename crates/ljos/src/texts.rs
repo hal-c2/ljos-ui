@@ -142,7 +142,7 @@ fn named_by_key<O: TypeOracle>(source: &dyn ComponentSource, project: &Project<O
         .find(|key| source.contains(key))
         .is_some_and(|key| {
             let url = source.url(key);
-            url == format!("file:///{key}.qml")
+            url == format!("file:///{}", project.file_name(key))
                 && project
                     .path(key)
                     .is_some_and(|path| ljos_engine::file_url(path) != url)
@@ -319,10 +319,10 @@ fn add_beside(
         let Ok(text) = std::fs::read_to_string(&path) else {
             continue;
         };
-        if let Some(stem) = name.strip_suffix(".qml") {
+        if let Some((stem, dialect)) = ljos_ir::files::split(name) {
             let key = format!("{prefix}/{stem}");
             if project.source(&key).is_none() {
-                project.add(&key, text);
+                project.add_as(&key, dialect, text);
                 urls.insert(key, ljos_engine::file_url(&path));
             }
         } else if qml_front::project::is_script(name) {

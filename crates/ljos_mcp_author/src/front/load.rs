@@ -57,11 +57,11 @@ impl<'r> Loader<'r> {
     }
 
     /// The key a file has in the project: its path from the root without
-    /// `.qml`, with forward slashes.
+    /// `.qml` or `.ljos`, with forward slashes.
     pub fn key(&self, path: &Path) -> Option<String> {
         let relative = path.strip_prefix(self.root).ok()?;
         let text = relative.to_string_lossy().replace('\\', "/");
-        Some(text.strip_suffix(".qml").unwrap_or(&text).to_owned())
+        Some(ljos_ir::files::stem(&text).to_owned())
     }
 
     /// Records a file the caller already parsed.
@@ -112,7 +112,7 @@ impl<'r> Loader<'r> {
         self.keep(&key, &text);
     }
 
-    /// Every `.qml` file directly in `dir`: they are the types of its
+    /// Every `.qml` and `.ljos` file directly in `dir`: they are the types of its
     /// neighbours.
     pub fn add_dir(&mut self, dir: &Path) {
         if !self.dirs.insert(dir.to_owned()) {
@@ -125,7 +125,11 @@ impl<'r> Loader<'r> {
             .flatten()
             .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
             .map(|e| e.path())
-            .filter(|p| p.extension().is_some_and(|e| e == "qml"))
+            .filter(|p| {
+                p.extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(ljos_ir::files::is_component_extension)
+            })
             .collect();
         files.sort();
         for file in files {
@@ -183,12 +187,12 @@ impl<'r> Loader<'r> {
         let Some(dir_key) = self.key(dir) else { return };
         self.modules.insert(module.uri.clone());
         for ty in module.types {
-            let file_key = join(&dir_key, &ty.path);
-            let file_key = file_key.strip_suffix(".qml").unwrap_or(&file_key);
+            let file = join(&dir_key, &ty.path);
+            let file_key = ljos_ir::files::stem(&file);
             if file_key.starts_with("..") || file_key.starts_with('/') {
                 continue;
             }
-            self.add_file(&self.root.join(format!("{file_key}.qml")));
+            self.add_file(&self.root.join(&file));
             if self.project.has(file_key) {
                 self.project.add_type(&module.uri, &ty.name, file_key);
             }
