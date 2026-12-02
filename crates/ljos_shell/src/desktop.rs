@@ -1398,15 +1398,15 @@ impl<M: Send + 'static> Desktop<M> {
                 node.set_label(title);
             }
             let view = view_of_mut(&mut slot.view, app);
-            let updates = view.graft_updates(root, &mut slot.tree_told);
-            if updates.grafted.is_some() || slot.sent_root.as_ref() != Some(&updates.root) {
-                slot.sent_root = Some(updates.root.clone());
-                surface.accesskit.update_if_active(|| updates.root);
-                if let Some(grafted) = updates.grafted {
-                    surface.accesskit.update_if_active(|| grafted);
-                }
-            }
-            if updates.again {
+            let mut updates = view.graft_updates(root, &mut slot.tree_told);
+            let again = std::mem::take(&mut updates.again);
+            crate::a11y_send::send(
+                &mut surface.accesskit,
+                updates,
+                &mut slot.sent_root,
+                &mut slot.tree_told,
+            );
+            if again {
                 repaints.request(slot.key, Instant::now());
             }
         }
