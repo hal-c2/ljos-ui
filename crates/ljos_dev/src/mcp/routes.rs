@@ -33,12 +33,20 @@ pub struct NavigateArgs {
     pub to: String,
 }
 
+/// The names and values as an object. Two names masked alike are still
+/// two entries: the later is numbered, `<redacted>#2`, so none is lost.
 fn pairs(p: &[(String, String)]) -> Value {
-    Value::Object(
-        p.iter()
-            .map(|(k, v)| (k.clone(), Value::String(v.clone())))
-            .collect::<Map<_, _>>(),
-    )
+    let mut out = Map::new();
+    for (k, v) in p {
+        let mut key = k.clone();
+        let mut n = 1;
+        while out.contains_key(&key) {
+            n += 1;
+            key = format!("{k}#{n}");
+        }
+        out.insert(key, Value::String(v.clone()));
+    }
+    Value::Object(out)
 }
 
 /// The application's strings in every router: what a field's text may
@@ -80,7 +88,7 @@ impl RouteMasks {
     }
 
     /// `s` as it was masked, then masked with what the inspector knows now.
-    fn mask(&self, s: &mut String, secrets: &[String]) {
+    pub(crate) fn mask(&self, s: &mut String, secrets: &[String]) {
         if let Some(was) = self.told.get(s.as_str()) {
             s.clone_from(was);
         }
@@ -160,8 +168,14 @@ fn name(r: &ljos_quick::RouterInfo) -> &str {
     }
 }
 
-/// Sends a router to `to`: the location it is at then.
-pub(crate) fn navigate(engine: &Engine, a: &NavigateArgs) -> Result<(String, Value), SurfaceError> {
+/// Sends a router to `to`: the location it is at then, masked by `mask`
+/// as `app_routes` masks it. A guard may have built that location from
+/// what no field holds any more, which the act's own captures miss.
+pub(crate) fn navigate(
+    engine: &Engine,
+    a: &NavigateArgs,
+    mask: &dyn Fn(&mut String),
+) -> Result<(String, Value), SurfaceError> {
     // A target nothing takes is not found; one a router took and turned
     // down was well formed, so asking again in other words will not help.
     let (router, at) = ljos_quick::navigate_to(engine, &a.to).map_err(|why| match why {
@@ -173,14 +187,33 @@ pub(crate) fn navigate(engine: &Engine, a: &NavigateArgs) -> Result<(String, Val
             format!("`app_navigate`: the router refused `{}`: {why}", a.to),
         ),
     })?;
+    let mut at = at;
+    mask(&mut at);
     let loading = ljos_quick::router_info(engine, router).is_some_and(|i| i.loading);
     let summary = if loading {
-        format!(
-            "sent the router to `{}`; it waits for its loaders at {at}",
-            a.to
-        )
+        let mut to = a.to.clone();
+        mask(&mut to);
+        format!("sent the router to `{to}`; it waits for its loaders at {at}")
     } else {
         format!("sent the router to {at}")
     };
     Ok((summary, json!({ "location": at, "loading": loading })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_masked_alike_keep_every_entry() {
+        let masked = [
+            ("<redacted>".to_owned(), "1".to_owned()),
+            ("<redacted>".to_owned(), "2".to_owned()),
+            ("tab".to_owned(), "posts".to_owned()),
+        ];
+        assert_eq!(
+            pairs(&masked),
+            json!({ "<redacted>": "1", "<redacted>#2": "2", "tab": "posts" })
+        );
+    }
 }

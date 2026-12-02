@@ -9,7 +9,8 @@ Feature: Where a router is never tells an agent a secret
   An application may write what a field that hides its text holds into a
   location: a token in the search, say. `app_routes` masks it there as
   every other tool of the inspector does, in the location, the search,
-  the history Back goes through and the text summing them up.
+  the history Back goes through and the text summing them up, and
+  `app_navigate` masks where it sent the router the same way.
 
   Scenario: A secret written into a location is masked in what the agent reads
     Given the QML:
@@ -99,4 +100,71 @@ Feature: Where a router is never tells an agent a secret
       """
     And the agent calls the tool "app_routes"
     Then the answer's "/routers/0/history/0" is "/sign-in?token=<redacted>"
+    And the answer does not contain "swordfish"
+
+
+  Scenario: Two secret names in a search are both kept, masked
+    Given the QML:
+      """qml
+      import QtQuick
+      import Ljos
+      Item {
+        objectName: "root"; width: 300; height: 200
+        TextInput {
+          objectName: "a"; width: 120; height: 20
+          echoMode: TextInput.Password; text: "swordfish"
+        }
+        TextInput {
+          objectName: "b"; y: 20; width: 120; height: 20
+          echoMode: TextInput.Password; text: "marlin"
+        }
+        Router {
+          objectName: "router"; y: 40; width: 300; height: 160
+          initial: "/sign-in?swordfish=1&marlin=2"
+          Route { path: "/sign-in"; component: Item { objectName: "signIn" } }
+        }
+      }
+      """
+    And the inspector is connected
+    When the agent calls the tool "app_routes"
+    Then the answer's "/routers/0/search" has 2 entries
+    And the answer does not contain "swordfish"
+    And the answer does not contain "marlin"
+
+  Scenario: Where the agent sent the router is masked after the field lets the secret go
+    Given the file "guard.ts":
+      """ts
+      export function toSignIn(): string { return "/sign-in?token=swordfish" }
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import Ljos
+      import "guard.ts" as G
+      Item {
+        objectName: "root"; width: 300; height: 200
+        TextInput {
+          objectName: "pw"; width: 120; height: 20
+          echoMode: TextInput.Password; text: "swordfish"
+        }
+        Router {
+          objectName: "router"; y: 30; width: 300; height: 170
+          initial: "/"
+          Route { path: "/"; component: Item { objectName: "home" } }
+          Route { path: "/go"; beforeLoad: G.toSignIn; component: Item { objectName: "go" } }
+          Route { path: "/sign-in"; component: Item { objectName: "signIn" } }
+        }
+      }
+      """
+    And the inspector is connected with the capabilities "inspect, input, mutate"
+    And the agent has requested a snapshot
+    When the agent calls the tool "app_set_property" with:
+      """json
+      {"target": "#pw", "property": "text", "value": ""}
+      """
+    And the agent calls the tool "app_navigate" with:
+      """json
+      {"to": "/go"}
+      """
+    Then the answer's "/location" is "/sign-in?token=<redacted>"
     And the answer does not contain "swordfish"
