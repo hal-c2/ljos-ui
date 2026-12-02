@@ -484,6 +484,18 @@ impl dyn Backend + '_ {
     }
 }
 
+/// What became of a link the application was opened at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LinkOutcome {
+    /// The application took it.
+    Taken,
+    /// The application has no router yet: the first one decides, and
+    /// where it goes says what it decided.
+    Waiting,
+    /// It is the system's to open elsewhere.
+    LeftToSystem,
+}
+
 /// One step of the system's Back: a swipe (predictive back) as it goes,
 /// or a lone `Invoked` for a key or a button.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1200,9 +1212,8 @@ pub trait Platform: Backend {
         Err(BackendError::NotImplemented("links from outside"))
     }
 
-    /// Whether the application took the last link it was opened at; when
-    /// it did not, the link was the system's to open elsewhere.
-    fn link_taken(&mut self) -> Result<bool> {
+    /// What became of the last link the application was opened at.
+    fn link_taken(&mut self) -> Result<LinkOutcome> {
         Err(BackendError::NotImplemented("links from outside"))
     }
 

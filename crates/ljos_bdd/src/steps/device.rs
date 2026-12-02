@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use cucumber::{given, then, when};
 
-use crate::backend::{BackSwipe, BackendError};
+use crate::backend::{BackSwipe, BackendError, LinkOutcome};
 use crate::world::LjosWorld;
 
 use super::StepResult;
@@ -313,15 +313,22 @@ fn opened_at_link(w: &mut LjosWorld, url: String) -> StepResult {
     w.each(|b| b.platform()?.open_link(&url))
 }
 
-#[then(regex = r"^the application (took the link|left the link to the system)$")]
+#[then(
+    regex = r"^the application (took the link|left the link to the system|left the link waiting for a router)$"
+)]
 fn link_taken(w: &mut LjosWorld, what: String) -> StepResult {
-    let want = what == "took the link";
+    let want = match what.as_str() {
+        "took the link" => LinkOutcome::Taken,
+        "left the link to the system" => LinkOutcome::LeftToSystem,
+        _ => LinkOutcome::Waiting,
+    };
     w.each(|b| {
-        if b.platform()?.link_taken()? == want {
+        let got = b.platform()?.link_taken()?;
+        if got == want {
             Ok(())
         } else {
             Err(BackendError::Failed(format!(
-                "the application did not: {what}"
+                "the application did not: {what} (the link: {got:?})"
             )))
         }
     })

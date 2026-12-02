@@ -10,6 +10,7 @@ Feature: Links from outside wait for a router made later
   they came, and the first router made takes the ones that are its: it
   starts at the first and goes on through the rest, so Back goes back
   through them. One it does not take is no router's, and the log says so.
+  Until then a link is neither taken nor the system's: it waits.
 
   Background:
     Given the QML:
@@ -46,3 +47,9 @@ Feature: Links from outside wait for a router made later
     And the property "ready" of "root" is set to true
     Then the property "location" of "router" is "/"
     And the log has a warning matching "no router takes https://elsewhere.org/users/7"
+
+  Scenario: A link given before there is a router waits, taken by neither
+    When the application is opened at the link "demo://about"
+    Then the application left the link waiting for a router
+    When the property "ready" of "root" is set to true
+    Then the property "location" of "router" is "/about"

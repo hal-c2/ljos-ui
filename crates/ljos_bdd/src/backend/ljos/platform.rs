@@ -74,13 +74,19 @@ impl Platform for LjosBackend {
 
     fn open_link(&mut self, url: &str) -> Result<()> {
         let live = self.live()?;
-        let taken = ljos_quick::deliver_url(&live.engine, url) != ljos_quick::Delivery::NotTaken;
+        use crate::backend::LinkOutcome;
+        use ljos_quick::Delivery;
+        let taken = match ljos_quick::deliver_url(&live.engine, url) {
+            Delivery::Taken => LinkOutcome::Taken,
+            Delivery::Waiting => LinkOutcome::Waiting,
+            Delivery::NotTaken => LinkOutcome::LeftToSystem,
+        };
         live.settle()?;
         self.link_taken = Some(taken);
         Ok(())
     }
 
-    fn link_taken(&mut self) -> Result<bool> {
+    fn link_taken(&mut self) -> Result<crate::backend::LinkOutcome> {
         self.link_taken
             .ok_or_else(|| BackendError::Failed("the application was opened at no link".into()))
     }

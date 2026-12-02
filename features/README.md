@@ -694,6 +694,8 @@ type takes Back), so Ljós runs them anywhere; they take no phone.
 | `When the user starts the back swipe` / `When the user's back swipe has come <f> of the way` | a swipe from the edge, as the system previews it (`<f>` from 0 to 1) |
 | `When the user cancels the back swipe` / `When the user completes the back swipe` | the swipe let go short, or let go to go back |
 | `Then the application took Back` / `Then the application left Back to the system` | whether a handler took the last step, or none was there for it |
+| `When the application is opened at the link "<url>"` | the system opens the application at a link, as a desktop entry's scheme or an app link does |
+| `Then the application took the link` / `Then the application left the link to the system` / `Then the application left the link waiting for a router` | a router took the last link, none takes it, or the application has no router yet and the first one made decides |
 
 ### Planned (backlog scenarios may use them; not built yet)
 
