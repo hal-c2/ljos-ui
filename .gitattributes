@@ -1,0 +1,3 @@
+# Ljós's own dialect reads as QML, and an .lts module as TypeScript, until GitHub's Linguist knows them (editors/README.md).
+*.ljos linguist-language=QML
+*.lts linguist-language=TypeScript
