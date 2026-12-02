@@ -24,6 +24,7 @@ Feature: A `.ljos` file names nothing for Qt
           Object { id: holder; objectName: "holder" }
         }
         """
+      When "Main.ljos" is loaded
       Then the property "fields" of "root" is 2
       And the property "state.objectName" of "root" is "holder"
 
@@ -89,7 +90,7 @@ Feature: A `.ljos` file names nothing for Qt
       When the files are checked
       Then the check reports:
         """
-        Dock.ljos:2:22: error: `ToolBarArea` is not a name the file can see [unknown-name]
+        Dock.ljos:2:22: error: `ToolBarArea` is not a type of anything the file imports [unknown-type]
         1 files, 1 errors, 0 warnings
         ljos: 1 errors
         """

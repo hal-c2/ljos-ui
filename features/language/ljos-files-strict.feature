@@ -22,7 +22,8 @@ Feature: A `.ljos` file is strict, and starts from a prelude
           Timer { interval: 50; running: true; onTriggered: parent.ticks += 1 }
         }
         """
-      When 80 milliseconds pass
+      When "Main.ljos" is loaded
+      And 80 milliseconds pass
       Then the property "ticks" of "root" is 1
 
     Scenario: An unqualified import of a prelude module is a warning, and a qualified one is not
@@ -95,19 +96,27 @@ Feature: A `.ljos` file is strict, and starts from a prelude
         """
 
     Scenario: Two imports that give one name are an error
-      Given the file "Pick.ljos":
+      Given the file "Kit.ljos":
         """qml
-        import Ljos.Controls
-        import Ljos.Blocks
+        export component Badge: Rectangle { }
+        """
+      And the file "Shop.ljos":
+        """qml
+        export component Badge: Rectangle { }
+        """
+      And the file "Pick.ljos":
+        """qml
+        import { Badge } from "./Kit.ljos"
+        import { Badge } from "./Shop.ljos"
         Item {
-          Button { }
+          Badge { }
         }
         """
       When the files are checked
       Then the check reports:
         """
-        Pick.ljos:2:1: error: `Ljos.Blocks` and `Ljos.Controls` both give `Button`; import one of them under a name [import-clash]
-        1 files, 1 errors, 0 warnings
+        Pick.ljos:2:10: error: `./Kit.ljos` and `./Shop.ljos` both give `Badge`; import one of them under another name (`import { Badge as ShopBadge }`) [import-clash]
+        3 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
 
@@ -159,6 +168,7 @@ Feature: A `.ljos` file is strict, and starts from a prelude
           }
         }
         """
+      When "Main.ljos" is loaded
       Then the property "seen" of "root" is 12
 
     Scenario: Writing the default is a warning
@@ -224,5 +234,31 @@ Feature: A `.ljos` file is strict, and starts from a prelude
         Item {
           property Component made: card
           Component { id: card; Item { } }
+        }
+        """
+
+    Scenario: A delegate that reads its model's context gets required properties
+      Given the file "Names.qml":
+        """qml
+        import Ljos.Ui
+        Column {
+          Repeater {
+            model: ["a", "b"]
+            delegate: Text { text: `${index}: ${modelData}` }
+          }
+        }
+        """
+      When the author runs "ljos migrate --write ."
+      Then the file "Names.ljos" is:
+        """qml
+        Column {
+          Repeater {
+            model: ["a", "b"]
+            delegate: Text {
+              required property int index
+              required property string modelData
+              text: `${index}: ${modelData}`
+            }
+          }
         }
         """
