@@ -522,9 +522,6 @@ fn log_to_stderr(engine: &Engine) {
 /// no argument on a command line can hold, so only the bare flag is it.
 const ANY_DIR: &str = "\0";
 
-/// A directory `--allow-read=` or `--allow-write=` names. An empty one is
-/// refused: an empty `$DIR` in a script that starts the run would
-/// otherwise let it reach every file, as the bare flag does.
 /// A desktop entry's name that is also a session-bus name, as D-Bus
 /// activation needs: two or more elements of letters, digits, `_` and
 /// `-`, none starting with a digit.
@@ -547,6 +544,9 @@ fn desktop_entry_id(value: &str) -> Result<String, String> {
     }
 }
 
+/// A directory `--allow-read=` or `--allow-write=` names. An empty one is
+/// refused: an empty `$DIR` in a script that starts the run would
+/// otherwise let it reach every file, as the bare flag does.
 fn grant_dir(value: &str) -> Result<PathBuf, String> {
     match value {
         ANY_DIR => Ok(PathBuf::new()),
