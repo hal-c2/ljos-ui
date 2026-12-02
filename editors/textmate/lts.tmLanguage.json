@@ -1,0 +1,181 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Ljós TypeScript",
+  "scopeName": "source.lts",
+  "fileTypes": [
+    "lts"
+  ],
+  "patterns": [
+    {
+      "include": "#using-declaration"
+    },
+    {
+      "include": "#match-expression"
+    },
+    {
+      "include": "#when-arm"
+    },
+    {
+      "include": "#pipe"
+    },
+    {
+      "include": "#topic"
+    },
+    {
+      "include": "#is-operator"
+    },
+    {
+      "include": "source.ts"
+    }
+  ],
+  "repository": {
+    "match-expression": {
+      "match": "(?<![.\\w$])\\b(match)\\b(?=\\s*\\()",
+      "captures": {
+        "1": {
+          "name": "keyword.control.match.ljos"
+        }
+      }
+    },
+    "when-arm": {
+      "begin": "(?<![.\\w$])\\b(when)\\b(?=\\s)",
+      "beginCaptures": {
+        "1": {
+          "name": "keyword.control.when.ljos"
+        }
+      },
+      "end": ":",
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.separator.when.ljos"
+        }
+      },
+      "name": "meta.pattern.ljos",
+      "patterns": [
+        {
+          "include": "#pattern-inner"
+        }
+      ]
+    },
+    "pattern-inner": {
+      "patterns": [
+        {
+          "include": "source.ts#comment"
+        },
+        {
+          "include": "source.ts#string"
+        },
+        {
+          "include": "source.ts#numeric-literal"
+        },
+        {
+          "begin": "\\{",
+          "end": "\\}",
+          "name": "meta.pattern.object.ljos",
+          "patterns": [
+            {
+              "include": "#pattern-inner"
+            }
+          ]
+        },
+        {
+          "begin": "\\[",
+          "end": "\\]",
+          "name": "meta.pattern.array.ljos",
+          "patterns": [
+            {
+              "include": "#pattern-inner"
+            }
+          ]
+        },
+        {
+          "begin": "\\(",
+          "end": "\\)",
+          "name": "meta.pattern.group.ljos",
+          "patterns": [
+            {
+              "include": "#pattern-inner"
+            },
+            {
+              "include": "source.ts#expression"
+            }
+          ]
+        },
+        {
+          "match": "\\b(let|const)\\s+([A-Za-z_$][\\w$]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.ljos"
+            },
+            "2": {
+              "name": "variable.other.binding.ljos"
+            }
+          }
+        },
+        {
+          "match": "\\b(and|or|not)\\b",
+          "name": "keyword.operator.pattern.ljos"
+        },
+        {
+          "match": "\\bif\\b",
+          "name": "keyword.control.conditional.ljos"
+        },
+        {
+          "match": "/(?:[^/\\\\\\n\\[]|\\\\.|\\[(?:[^\\]\\\\\\n]|\\\\.)*\\])+/[a-z]*",
+          "name": "string.regexp.ljos"
+        },
+        {
+          "match": "\\.\\.\\.",
+          "name": "keyword.operator.spread.ljos"
+        },
+        {
+          "match": "\\b(true|false|null|undefined|NaN|Infinity)\\b",
+          "name": "constant.language.ljos"
+        },
+        {
+          "match": "\\b([A-Za-z_$][\\w$]*)(?=\\s*\\()",
+          "name": "entity.name.function.ljos"
+        },
+        {
+          "match": "[A-Za-z_$][\\w$]*",
+          "name": "variable.other.readwrite.ljos"
+        },
+        {
+          "match": ",",
+          "name": "punctuation.separator.comma.ljos"
+        }
+      ]
+    },
+    "default-arm": {
+      "match": "(?<![.\\w$])\\b(default)\\b(?=\\s*:)",
+      "captures": {
+        "1": {
+          "name": "keyword.control.default.ljos"
+        }
+      }
+    },
+    "is-operator": {
+      "match": "(?<![.\\w$])\\b(is)\\b(?=\\s)",
+      "name": "keyword.operator.is.ljos"
+    },
+    "using-declaration": {
+      "match": "(?<![.\\w$])\\b(?:(await)\\s+)?(using)\\b(?=\\s+[A-Za-z_$][\\w$]*\\s*[=:])",
+      "captures": {
+        "1": {
+          "name": "keyword.control.ljos"
+        },
+        "2": {
+          "name": "storage.type.using.ljos"
+        }
+      }
+    },
+    "pipe": {
+      "match": "\\|>",
+      "name": "keyword.operator.pipe.ljos"
+    },
+    "topic": {
+      "match": "(?<![\\w$)\\]%\\}])(?<![\\w$)\\]%\\}]\\s)%(?![=%])",
+      "name": "variable.language.topic.ljos"
+    }
+  }
+}

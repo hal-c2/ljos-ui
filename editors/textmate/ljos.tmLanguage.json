@@ -1,0 +1,488 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Ljós",
+  "scopeName": "source.ljos",
+  "fileTypes": [
+    "ljos"
+  ],
+  "patterns": [
+    {
+      "include": "#qml-structure"
+    },
+    {
+      "include": "#expression-basic"
+    }
+  ],
+  "repository": {
+    "match-expression": {
+      "match": "(?<![.\\w$])\\b(match)\\b(?=\\s*\\()",
+      "captures": {
+        "1": {
+          "name": "keyword.control.match.ljos"
+        }
+      }
+    },
+    "when-arm": {
+      "begin": "(?<![.\\w$])\\b(when)\\b(?=\\s)",
+      "beginCaptures": {
+        "1": {
+          "name": "keyword.control.when.ljos"
+        }
+      },
+      "end": ":",
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.separator.when.ljos"
+        }
+      },
+      "name": "meta.pattern.ljos",
+      "patterns": [
+        {
+          "include": "#pattern-inner"
+        }
+      ]
+    },
+    "pattern-inner": {
+      "patterns": [
+        {
+          "include": "#comments"
+        },
+        {
+          "include": "#strings"
+        },
+        {
+          "include": "#numbers"
+        },
+        {
+          "begin": "\\{",
+          "end": "\\}",
+          "name": "meta.pattern.object.ljos",
+          "patterns": [
+            {
+              "include": "#pattern-inner"
+            }
+          ]
+        },
+        {
+          "begin": "\\[",
+          "end": "\\]",
+          "name": "meta.pattern.array.ljos",
+          "patterns": [
+            {
+              "include": "#pattern-inner"
+            }
+          ]
+        },
+        {
+          "begin": "\\(",
+          "end": "\\)",
+          "name": "meta.pattern.group.ljos",
+          "patterns": [
+            {
+              "include": "#pattern-inner"
+            },
+            {
+              "include": "#expression-basic"
+            }
+          ]
+        },
+        {
+          "match": "\\b(let|const)\\s+([A-Za-z_$][\\w$]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.ljos"
+            },
+            "2": {
+              "name": "variable.other.binding.ljos"
+            }
+          }
+        },
+        {
+          "match": "\\b(and|or|not)\\b",
+          "name": "keyword.operator.pattern.ljos"
+        },
+        {
+          "match": "\\bif\\b",
+          "name": "keyword.control.conditional.ljos"
+        },
+        {
+          "match": "/(?:[^/\\\\\\n\\[]|\\\\.|\\[(?:[^\\]\\\\\\n]|\\\\.)*\\])+/[a-z]*",
+          "name": "string.regexp.ljos"
+        },
+        {
+          "match": "\\.\\.\\.",
+          "name": "keyword.operator.spread.ljos"
+        },
+        {
+          "match": "\\b(true|false|null|undefined|NaN|Infinity)\\b",
+          "name": "constant.language.ljos"
+        },
+        {
+          "match": "\\b([A-Za-z_$][\\w$]*)(?=\\s*\\()",
+          "name": "entity.name.function.ljos"
+        },
+        {
+          "match": "[A-Za-z_$][\\w$]*",
+          "name": "variable.other.readwrite.ljos"
+        },
+        {
+          "match": ",",
+          "name": "punctuation.separator.comma.ljos"
+        }
+      ]
+    },
+    "default-arm": {
+      "match": "(?<![.\\w$])\\b(default)\\b(?=\\s*:)",
+      "captures": {
+        "1": {
+          "name": "keyword.control.default.ljos"
+        }
+      }
+    },
+    "is-operator": {
+      "match": "(?<![.\\w$])\\b(is)\\b(?=\\s)",
+      "name": "keyword.operator.is.ljos"
+    },
+    "using-declaration": {
+      "match": "(?<![.\\w$])\\b(?:(await)\\s+)?(using)\\b(?=\\s+[A-Za-z_$][\\w$]*\\s*[=:])",
+      "captures": {
+        "1": {
+          "name": "keyword.control.ljos"
+        },
+        "2": {
+          "name": "storage.type.using.ljos"
+        }
+      }
+    },
+    "pipe": {
+      "match": "\\|>",
+      "name": "keyword.operator.pipe.ljos"
+    },
+    "topic": {
+      "match": "(?<![\\w$)\\]%\\}])(?<![\\w$)\\]%\\}]\\s)%(?![=%])",
+      "name": "variable.language.topic.ljos"
+    },
+    "comments": {
+      "patterns": [
+        {
+          "begin": "/\\*",
+          "end": "\\*/",
+          "name": "comment.block.ljos"
+        },
+        {
+          "match": "//.*$",
+          "name": "comment.line.double-slash.ljos"
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "begin": "\"",
+          "end": "\"|(?=$)",
+          "name": "string.quoted.double.ljos",
+          "patterns": [
+            {
+              "match": "\\\\.",
+              "name": "constant.character.escape.ljos"
+            }
+          ]
+        },
+        {
+          "begin": "'",
+          "end": "'|(?=$)",
+          "name": "string.quoted.single.ljos",
+          "patterns": [
+            {
+              "match": "\\\\.",
+              "name": "constant.character.escape.ljos"
+            }
+          ]
+        },
+        {
+          "begin": "`",
+          "end": "`",
+          "name": "string.template.ljos",
+          "patterns": [
+            {
+              "match": "\\\\.",
+              "name": "constant.character.escape.ljos"
+            },
+            {
+              "begin": "\\$\\{",
+              "end": "\\}",
+              "name": "meta.template.expression.ljos",
+              "beginCaptures": {
+                "0": {
+                  "name": "punctuation.definition.template-expression.begin.ljos"
+                }
+              },
+              "endCaptures": {
+                "0": {
+                  "name": "punctuation.definition.template-expression.end.ljos"
+                }
+              },
+              "patterns": [
+                {
+                  "include": "#expression-basic"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "match": "\\b0[xX][0-9a-fA-F_]+\\b|\\b0[bB][01_]+\\b",
+          "name": "constant.numeric.hex.ljos"
+        },
+        {
+          "match": "(?<![\\w$])(?:\\d[\\d_]*(?:\\.\\d[\\d_]*)?|\\.\\d[\\d_]*)(?:[eE][+-]?\\d+)?\\b",
+          "name": "constant.numeric.decimal.ljos"
+        }
+      ]
+    },
+    "qml-structure": {
+      "patterns": [
+        {
+          "match": "^\\s*(pragma)\\s+([A-Za-z_$][\\w$]*)(?:\\s*(:)\\s*(\\S+))?",
+          "captures": {
+            "1": {
+              "name": "keyword.control.pragma.ljos"
+            },
+            "2": {
+              "name": "entity.name.tag.pragma.ljos"
+            },
+            "3": {
+              "name": "punctuation.separator.ljos"
+            },
+            "4": {
+              "name": "constant.other.ljos"
+            }
+          }
+        },
+        {
+          "match": "^\\s*(import)\\s+(\"[^\"]*\"|[A-Za-z_][\\w.]*)(?:\\s+(\\d+(?:\\.\\d+)?))?(?:\\s+(as)\\s+([A-Za-z_$][\\w$]*))?",
+          "captures": {
+            "1": {
+              "name": "keyword.control.import.ljos"
+            },
+            "2": {
+              "name": "string.unquoted.module.ljos"
+            },
+            "3": {
+              "name": "constant.numeric.version.ljos"
+            },
+            "4": {
+              "name": "keyword.control.as.ljos"
+            },
+            "5": {
+              "name": "entity.name.namespace.ljos"
+            }
+          }
+        },
+        {
+          "match": "\\b(?:(default|readonly|required)\\s+)*(property)\\s+([^\\s:]+)\\s+([A-Za-z_$][\\w$]*)",
+          "captures": {
+            "1": {
+              "name": "storage.modifier.ljos"
+            },
+            "2": {
+              "name": "storage.type.property.ljos"
+            },
+            "3": {
+              "name": "entity.name.type.ljos"
+            },
+            "4": {
+              "name": "variable.other.property.ljos"
+            }
+          }
+        },
+        {
+          "match": "\\b(signal)\\s+([A-Za-z_$][\\w$]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.signal.ljos"
+            },
+            "2": {
+              "name": "entity.name.function.signal.ljos"
+            }
+          }
+        },
+        {
+          "match": "\\b(component)\\s+([A-Za-z_$][\\w$]*)\\s*(:)",
+          "captures": {
+            "1": {
+              "name": "storage.type.component.ljos"
+            },
+            "2": {
+              "name": "entity.name.type.component.ljos"
+            },
+            "3": {
+              "name": "punctuation.separator.ljos"
+            }
+          }
+        },
+        {
+          "match": "\\b(enum)\\s+([A-Za-z_$][\\w$]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.enum.ljos"
+            },
+            "2": {
+              "name": "entity.name.type.enum.ljos"
+            }
+          }
+        },
+        {
+          "match": "\\b(function)\\s*(\\*)?\\s*([A-Za-z_$][\\w$]*)?",
+          "captures": {
+            "1": {
+              "name": "storage.type.function.ljos"
+            },
+            "2": {
+              "name": "keyword.generator.asterisk.ljos"
+            },
+            "3": {
+              "name": "entity.name.function.ljos"
+            }
+          }
+        },
+        {
+          "match": "^\\s*(id)\\s*(:)\\s*([A-Za-z_$][\\w$]*)",
+          "captures": {
+            "1": {
+              "name": "keyword.other.id.ljos"
+            },
+            "2": {
+              "name": "punctuation.separator.ljos"
+            },
+            "3": {
+              "name": "entity.name.tag.id.ljos"
+            }
+          }
+        },
+        {
+          "match": "^\\s*(on[A-Z][\\w$]*)\\s*(:)",
+          "captures": {
+            "1": {
+              "name": "entity.name.function.handler.ljos"
+            },
+            "2": {
+              "name": "punctuation.separator.ljos"
+            }
+          }
+        },
+        {
+          "match": "^\\s*([A-Z][\\w$.]*)\\s+(on)\\s+([A-Za-z_][\\w.]*)\\s*(?=\\{)",
+          "captures": {
+            "1": {
+              "name": "entity.name.type.object.ljos"
+            },
+            "2": {
+              "name": "keyword.control.on.ljos"
+            },
+            "3": {
+              "name": "variable.other.property.ljos"
+            }
+          }
+        },
+        {
+          "match": "(?:^|(?<=[{;]))\\s*([A-Z][\\w$.]*)\\s*(?=\\{)",
+          "captures": {
+            "1": {
+              "name": "entity.name.type.object.ljos"
+            }
+          }
+        },
+        {
+          "match": "^\\s*([A-Za-z_][\\w$.]*)\\s*(:)(?!:)",
+          "captures": {
+            "1": {
+              "name": "variable.other.property.ljos"
+            },
+            "2": {
+              "name": "punctuation.separator.ljos"
+            }
+          }
+        }
+      ]
+    },
+    "expression-basic": {
+      "patterns": [
+        {
+          "include": "#comments"
+        },
+        {
+          "include": "#strings"
+        },
+        {
+          "include": "#numbers"
+        },
+        {
+          "include": "#pipe"
+        },
+        {
+          "include": "#topic"
+        },
+        {
+          "include": "#is-operator"
+        },
+        {
+          "include": "#match-expression"
+        },
+        {
+          "include": "#when-arm"
+        },
+        {
+          "include": "#default-arm"
+        },
+        {
+          "include": "#using-declaration"
+        },
+        {
+          "match": "\\b(true|false|null|undefined|NaN|Infinity)\\b",
+          "name": "constant.language.ljos"
+        },
+        {
+          "match": "\\b(this)\\b",
+          "name": "variable.language.this.ljos"
+        },
+        {
+          "match": "\\b(if|else|for|while|do|return|break|continue|switch|case|try|catch|finally|throw|await|yield|new|typeof|void|delete|in|of|instanceof|as|satisfies)\\b",
+          "name": "keyword.control.ljos"
+        },
+        {
+          "match": "\\b(const|let|var|async|keyof)\\b",
+          "name": "storage.type.ljos"
+        },
+        {
+          "match": "=>",
+          "name": "storage.type.function.arrow.ljos"
+        },
+        {
+          "match": "(?<=\\.)([A-Za-z_$][\\w$]*)(?=\\s*\\()",
+          "name": "entity.name.function.member.ljos"
+        },
+        {
+          "match": "(?<=\\.)[A-Za-z_$][\\w$]*",
+          "name": "variable.other.property.ljos"
+        },
+        {
+          "match": "\\b([A-Za-z_$][\\w$]*)(?=\\s*\\()",
+          "name": "entity.name.function.ljos"
+        },
+        {
+          "match": "\\b[A-Z][\\w$]*\\b",
+          "name": "entity.name.type.ljos"
+        },
+        {
+          "match": "\\?\\?=?|\\?\\.|\\.\\.\\.|[!=]==?|[<>]=?|&&=?|\\|\\|=?|\\*\\*=?|[-+*/%&|^]=?|<<=?|>>>?=?|[~!?]",
+          "name": "keyword.operator.ljos"
+        }
+      ]
+    }
+  }
+}
