@@ -92,8 +92,7 @@ Object {
         match (watch.page) {
             when "launcher": watch.choice = W.clamp(watch.choice + steps, 0, W.apps.length - 1);
             when "notifications": watch.choice = W.clamp(watch.choice + steps, 0, Math.max(0, watch.unread - 1));
-            when "timer" and if (watch.timerState === "set"):
-                watch.timerMinutes = W.clamp(watch.timerMinutes + steps, 1, 60);
+            when "timer" and if (watch.timerState === "set"): watch.timerMinutes = W.clamp(watch.timerMinutes + steps, 1, 60);
             // The crown turned up is louder.
             when "music": watch.volume = W.clamp(watch.volume - steps, 0, 10);
             default: undefined;
