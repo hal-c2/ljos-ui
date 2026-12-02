@@ -208,6 +208,35 @@ Feature: A file of Ljós's API ends in `.ljos`
       }
       """
 
+  Scenario: Migrating a file in Ljós's API that does not import `Ljos.Ui` makes the first such Qt import `Ljos.Ui`'s
+    Given the file "Halo.qml" without its indentation:
+      """qml
+      import QtQuick.Effects
+      import QtQuick.Shapes
+
+      MultiEffect {
+          property int level: 1
+          shadowEnabled: match (level) { when 0: false; default: true }
+      }
+      """
+    When the files are migrated and checked
+    Then the check reports:
+      """
+      lowered Halo.qml (2 edits)
+      renamed Halo.qml to Halo.ljos; files outside . were not looked in
+      1 files, 1 lowered, 0 kept
+      1 files, 0 errors, 0 warnings
+      """
+    And the migrated file "Halo.ljos" is:
+      """ljos
+      import Ljos.Ui
+
+      MultiEffect {
+          property int level: 1
+          shadowEnabled: match (level) { when 0: false; default: true }
+      }
+      """
+
   Scenario: Migrating keeps a file in Ljós's API that imports a Qt module `Ljos.Ui` names differently
     Given the file "Pad.qml" without its indentation:
       """qml
