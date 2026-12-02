@@ -571,8 +571,9 @@ What is built (`features/language/ts-modules.feature`):
   built: **a module's top level is not an effect a program may rely on.**
   A module none of whose exports any reached file reads may be left out
   of a build, and its top level not run. Reaching a module only to run it
-  has no syntax already: §4.25's `ljos-import-names` refuses
-  `import "./m.lts"`. Work a module must do runs from a function that a
+  will have no syntax: TC39 imports in `.ljos` files, planned in
+  DIALECT-2 (#916), refuse an import that names nothing
+  (`import "./m.lts"`). Work a module must do runs from a function that a
   file calls. A shaken build can then drop unread modules and exports
   with no annotation, which is the promise Rollup's `sideEffects: false`
   asks a package to make.
