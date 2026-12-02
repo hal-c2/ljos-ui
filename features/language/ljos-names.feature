@@ -16,7 +16,7 @@ Feature: A `.ljos` file names nothing for Qt
 
     Scenario: An Object declaration and Object.keys in one file
       Given the file "Main.ljos":
-        """qml
+        """ljos
         Item {
           objectName: "root"
           property Object state: holder
@@ -30,7 +30,7 @@ Feature: A `.ljos` file names nothing for Qt
 
     Scenario: The generated declarations call Ljós's Object LjosObject
       Given the file "Holder.ljos":
-        """qml
+        """ljos
         Item { property Object held }
         """
       When the author runs "ljos types --dts Holder.ljos"
@@ -56,7 +56,7 @@ Feature: A `.ljos` file names nothing for Qt
         """
       When the author runs "ljos migrate --write ."
       Then the file "Keys.ljos" is:
-        """qml
+        """ljos
         Item {
           property bool shift: false
           property bool active: App.state === App.State.Active
@@ -82,7 +82,7 @@ Feature: A `.ljos` file names nothing for Qt
 
     Scenario: A desktop toolbar's enum is not in a `.ljos` file's sight
       Given the file "Dock.ljos":
-        """qml
+        """ljos
         Item {
           property int area: ToolBarArea.LeftToolBarArea
         }

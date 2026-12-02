@@ -24,7 +24,7 @@ Feature: A `.ljos` file imports and exports with TC39's module syntax
         }
         """
       And the file "Main.ljos":
-        """qml
+        """ljos
         import { type Filter, none, count } from "./logic.lts"
         Item {
           objectName: "root"
@@ -41,7 +41,7 @@ Feature: A `.ljos` file imports and exports with TC39's module syntax
         export function twice(n: number): number { return n * 2 }
         """
       And the file "Main.ljos":
-        """qml
+        """ljos
         import * as Logic from "./logic.ts"
         Item {
           objectName: "root"
@@ -57,7 +57,7 @@ Feature: A `.ljos` file imports and exports with TC39's module syntax
         export const gap: number = 4
         """
       And the file "Main.ljos":
-        """qml
+        """ljos
         import "logic.ts" as Logic
         Item { property int gap: Logic.gap }
         """
@@ -75,7 +75,7 @@ Feature: A `.ljos` file imports and exports with TC39's module syntax
         export const gap: number = 4
         """
       And the file "Main.ljos":
-        """qml
+        """ljos
         import { gap } from "./logic.ts"
         Item { property int gap: 2 }
         """
@@ -93,7 +93,7 @@ Feature: A `.ljos` file imports and exports with TC39's module syntax
         export const ready: boolean = true
         """
       And the file "Main.ljos":
-        """qml
+        """ljos
         import "./setup.ts"
         Item { }
         """
@@ -109,7 +109,7 @@ Feature: A `.ljos` file imports and exports with TC39's module syntax
 
     Scenario: A file of components exports two, keeps one, and has no root
       Given the file "Kit.ljos":
-        """qml
+        """ljos
         /// A small round count.
         export component Badge: Rectangle {
           required property int count
@@ -123,7 +123,7 @@ Feature: A `.ljos` file imports and exports with TC39's module syntax
         component Spacer: Item { width: 4; height: 4 }
         """
       And the file "Main.ljos":
-        """qml
+        """ljos
         import { Badge, Chip } from "./Kit.ljos"
         Row {
           Badge { objectName: "badge"; count: 3 }
@@ -136,12 +136,12 @@ Feature: A `.ljos` file imports and exports with TC39's module syntax
 
     Scenario: A component the file does not export is no other file's
       Given the file "Kit.ljos":
-        """qml
+        """ljos
         export component Badge: Rectangle { }
         component Spacer: Item { }
         """
       And the file "Main.ljos":
-        """qml
+        """ljos
         Item {
           Kit.Spacer { }
         }
@@ -156,11 +156,11 @@ Feature: A `.ljos` file imports and exports with TC39's module syntax
 
     Scenario: A directory import names the files' components
       Given the file "parts/Gauge.ljos":
-        """qml
+        """ljos
         Item { width: 7 }
         """
       And the file "Main.ljos":
-        """qml
+        """ljos
         import { Gauge } from "./parts/"
         Item {
           Gauge { objectName: "gauge" }
@@ -173,17 +173,17 @@ Feature: A `.ljos` file imports and exports with TC39's module syntax
 
     Scenario: An export the importer still names keeps the old generation live
       Given the file "Kit.ljos":
-        """qml
+        """ljos
         export component Badge: Rectangle { width: 5 }
         """
       And the file "Main.ljos":
-        """qml
+        """ljos
         import { Badge } from "./Kit.ljos"
         Item { Badge { objectName: "badge" } }
         """
       When "Main.ljos" is loaded
       And the file "Kit.ljos" is changed to:
-        """qml
+        """ljos
         export component Pill: Rectangle { width: 5 }
         """
       Then the application's errors mention "Main.ljos:1:10: Kit.ljos does not export Badge"
@@ -213,7 +213,7 @@ Feature: A `.ljos` file imports and exports with TC39's module syntax
         """
       When the author runs "ljos migrate --write Main.qml"
       Then the file "Main.ljos" is:
-        """qml
+        """ljos
         import * as Logic from "./logic.ts"
         import { Gauge } from "./parts/"
         Item {
@@ -257,14 +257,14 @@ Feature: A `.ljos` file imports and exports with TC39's module syntax
         """
       When the author runs "ljos migrate --write ."
       Then the file "Kit.ljos" is:
-        """qml
+        """ljos
         Item {
           export component Badge: Rectangle { }
           component Spacer: Item { }
         }
         """
       And the file "Main.ljos" is:
-        """qml
+        """ljos
         import { Badge } from "./Kit.ljos"
         Item { Badge { } }
         """
