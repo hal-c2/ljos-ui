@@ -47,6 +47,10 @@ Feature: A route's parameters and search are made typed by its scripts
           }
         }
         Route {
+          path: "/plain"; validateSearch: R.listSearch
+          component: Item { objectName: "plain"; property int page: search.page }
+        }
+        Route {
           path: "/users/:id"; parseParams: R.userParams
           component: Item { objectName: "user"; required property int id; property int next: id + 1 }
         }
@@ -73,6 +77,12 @@ Feature: A route's parameters and search are made typed by its scripts
     When the method "goSecond" of "router" is called
     Then the property "location" of "router" is "/list?page=2&sort=date"
     And the property "page" of "list" is 2
+
+  Scenario: A page that finds the search in its context is given the new one
+    When the method "navigate" of "router" is called with "/plain?page=2"
+    And the property "objectName" of "plain" is set to "keptPlain"
+    And the method "navigate" of "router" is called with "/plain?page=5"
+    Then the property "page" of "keptPlain" is 5
 
   Scenario: Parsed parameters reach the page typed
     When the method "navigate" of "router" is called with "/users/41"
