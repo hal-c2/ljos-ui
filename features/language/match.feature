@@ -342,6 +342,58 @@ Feature: Choosing a value with match, and testing one with is
         """
       Then the property "count" of "root" is 21
 
+    Scenario: An arm whose statement starts on the line after its pattern runs it
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root; objectName: "root"
+          property string page: "timer"
+          property string state2: "set"
+          property int steps: 3
+          property int n: 0
+          property int handled: 0
+          function step() {
+            match (page) { when "timer" and if (root.state2 === "set"):
+                root.n = root.n + steps; default: root.n = -1; }
+            match (page) {
+              when let p and if (p === "timer"):
+                root.n = root.n + 1;
+              default:
+                root.n = -1;
+            }
+          }
+          Component.onCompleted: {
+            step()
+            match (state2) { when "set":
+                handled = 1; default:
+                handled = -1; }
+          }
+        }
+        """
+      Then the property "n" of "root" is 4
+      And the property "handled" of "root" is 1
+
+    Scenario: An arm's value, a default's and an is's pattern may start on the next line
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root; objectName: "root"
+          property string page: "timer"
+          readonly property string said: match (page) {
+            when "clock":
+              "clock";
+            default:
+              "other " + page;
+          }
+          readonly property bool timed: page.length is
+            5
+        }
+        """
+      Then the property "said" of "root" is "other timer"
+      And the property "timed" of "root" is true
+
     Scenario: A match that nothing matches throws a TypeError
       Given the QML:
         """qml
@@ -1209,6 +1261,30 @@ Feature: Choosing a value with match, and testing one with is
       Then the check reports:
         """
         Gauge.ljos:4:49: error: a `match` or `is` that yields is lowered to a generator, which has no `super` or `new.target` of the function around it: read it into a name before, as in `const base = super.size;` [syntax]
+        1 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
+    Scenario: A block after an arm's colon is an error, as an arm's value is an expression
+      Given the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          property int n: 0
+          function step(page: string): void {
+            match (page) {
+              when "timer": {
+                n = n + 1;
+              }
+              default: n = 0;
+            }
+          }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Gauge.ljos:6:29: error: an arm's value is an expression, not a block: write it after the colon, as in `when 1: n = n + 1;`, or call a function that holds the statements [syntax]
         1 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
