@@ -46,6 +46,107 @@ pub fn ljos_syntax(text: &str) -> bool {
     !lowered.uses.is_empty() || crate::compile::is_dialect(&lowered.parsed.document)
 }
 
+/// What `ljos migrate` makes of the Qt imports of `text`, a `.qml` file in
+/// Ljós's API, before it is a `.ljos` one: such a file imports no Qt module
+/// whose place Ljós's API takes (docs/DIALECT.md §4.23, `ljos-qt-import`).
+#[derive(Debug, PartialEq, Eq)]
+pub enum QtImports {
+    /// It imports none of them.
+    None,
+    /// Each one's types are a Ljós module's under the same names
+    /// (`QtQuick.Effects`' `MultiEffect` is `Ljos.Ui`'s), so its import is
+    /// taken out, or is that module's where the file did not import it.
+    Lowered { text: String, edits: usize },
+    /// The import at `at` (where its line starts) is of `uri`, whose types
+    /// Ljós's API names otherwise: what the file names of it is a person's
+    /// to rewrite, so the file stays `.qml`. `ljos` is the module that
+    /// takes its place.
+    Kept {
+        uri: String,
+        ljos: &'static str,
+        at: usize,
+    },
+}
+
+/// [`QtImports`] of `text`; [`QtImports::None`] where it does not parse,
+/// which its check says.
+pub fn qt_imports(text: &str) -> QtImports {
+    let allocator = Allocator::default();
+    let parsed = qml_syntax::parse(&allocator, text);
+    if !parsed.is_ok() {
+        return QtImports::None;
+    }
+    let imports = &parsed.document.imports;
+    let mut imported: Vec<String> = imports
+        .iter()
+        .filter(|import| import.alias.is_none())
+        .filter_map(|import| match &import.source {
+            QmlImportSource::Module(uri) => Some(uri.to_string()),
+            QmlImportSource::Path(_) => None,
+        })
+        .collect();
+    let mut changes = Vec::new();
+    for import in imports {
+        let QmlImportSource::Module(uri) = &import.source else {
+            continue;
+        };
+        let uri = uri.to_string();
+        let Some(ljos) = qml_compat::ljos_module_for(&uri) else {
+            continue;
+        };
+        let line_start = text[..import.span.start as usize]
+            .rfind('\n')
+            .map_or(0, |at| at + 1);
+        let ours = qml_compat::ljos_module_as_is(&uri).filter(|_| import.alias.is_none());
+        let Some(ours) = ours else {
+            return QtImports::Kept {
+                uri,
+                ljos,
+                at: line_start,
+            };
+        };
+        // The statement from its `import`, and a `;` after it.
+        let start = text[line_start..import.span.start as usize]
+            .rfind("import")
+            .map_or(import.span.start as usize, |at| line_start + at);
+        let mut end = import.span.end as usize;
+        if text[end..].starts_with(';') {
+            end += 1;
+        }
+        let line_end = text[end..].find('\n').map_or(text.len(), |at| end + at + 1);
+        let alone = text[line_start..start].trim().is_empty()
+            && text[end..line_end].trim().is_empty();
+        let replacement = if imported.iter().any(|m| m == ours) {
+            String::new()
+        } else {
+            imported.push(ours.to_owned());
+            format!("import {ours}")
+        };
+        // An import on a line of its own takes its line with it.
+        let range = if alone && replacement.is_empty() {
+            line_start..line_end
+        } else {
+            start..end
+        };
+        changes.push((range, replacement));
+    }
+    if changes.is_empty() {
+        return QtImports::None;
+    }
+    let mut lowered = String::with_capacity(text.len());
+    let mut at = 0;
+    for (range, replacement) in &changes {
+        lowered.push_str(&text[at..range.start]);
+        lowered.push_str(replacement);
+        at = range.end;
+    }
+    lowered.push_str(&text[at..]);
+    QtImports::Lowered {
+        edits: changes.len(),
+        text: lowered,
+    }
+}
+
 /// A `.ts` module's rename to `.lts`, with the files that import it, as
 /// `ljos migrate`, the authoring tools and the language server make it.
 #[derive(Debug)]

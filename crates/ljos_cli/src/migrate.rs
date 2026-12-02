@@ -10,7 +10,7 @@
 //!
 //! | To | What |
 //! |---|---|
-//! | stdout | `renamed <module> to <name>.lts, and the imports that name it in <files>; files outside <directory> were not looked in` (or `would rename`) first, for each `.ts` module that uses Ljós's `match` or `is` (`ts-lts-syntax`), or `kept <module>: it would be renamed to <name>.lts, but <name>.lts is in the way`; then, for a project with an `.lts` module, `wrote tsconfig.json`, `extended tsconfig.json with ./.ljos/tsconfig.base.json` or `added "." and ".ljos/types" to the rootDirs of tsconfig.json` (or `would write`, `would extend`, `would add`) where its `tsconfig.json` does not let stock TypeScript read them (`tsconfig-lts`); then, with `--catalogue`, `wrote <xx.po>` (or `would write`); then `lowered <file> (N edits)` (or `would lower`) for each file the pass lowers, then `wrote <module>` (or `would write`) for each module beside it the lowered file imports, and `scripts of <file> stay JavaScript: typed, ljos check finds N` where its scripts break the checker's rules, then `renamed <file> to <Name>.ljos, and what names it in <files>; files outside <directory> were not looked in` (or `would rename`, or `kept <file>: it would be renamed to <Name>.ljos, but <Name>.ljos is in the way`) for it and for each `.qml` file already in Ljós's API (docs/DIALECT.md §4.23), `kept <file>:<line>:<column>: <why>` for each it cannot lower whole, then `N files, M lowered, K kept` |
+//! | stdout | `renamed <module> to <name>.lts, and the imports that name it in <files>; files outside <directory> were not looked in` (or `would rename`) first, for each `.ts` module that uses Ljós's `match` or `is` (`ts-lts-syntax`), or `kept <module>: it would be renamed to <name>.lts, but <name>.lts is in the way`; then, for a project with an `.lts` module, `wrote tsconfig.json`, `extended tsconfig.json with ./.ljos/tsconfig.base.json` or `added "." and ".ljos/types" to the rootDirs of tsconfig.json` (or `would write`, `would extend`, `would add`) where its `tsconfig.json` does not let stock TypeScript read them (`tsconfig-lts`); then, with `--catalogue`, `wrote <xx.po>` (or `would write`); then `lowered <file> (N edits)` (or `would lower`) for each file the pass lowers, then `wrote <module>` (or `would write`) for each module beside it the lowered file imports, and `scripts of <file> stay JavaScript: typed, ljos check finds N` where its scripts break the checker's rules, then `renamed <file> to <Name>.ljos, and what names it in <files>; files outside <directory> were not looked in` (or `would rename`, or `kept <file>: it would be renamed to <Name>.ljos, but <Name>.ljos is in the way`) for it and for each `.qml` file already in Ljós's API (docs/DIALECT.md §4.23), after `lowered <file> (N edits)` where its import of a Qt module whose types a Ljós module has under their names was taken out, or `kept <file>:<line>:<column>: it imports `<module>` beside Ljós's API, …` where it imports one Ljós's API names otherwise, `kept <file>:<line>:<column>: <why>` for each it cannot lower whole, then `N files, M lowered, K kept` |
 //! | stderr | `<file>: <error>` for a file that could not be read or written, or a catalogue that could not be read (nothing is done then), or a module that would overwrite another file, or a description of the program's types that could not be read (one found beside the files is named with its directory) |
 //!
 //! A file's constant `ListModel`s are written as typed lists, with their
@@ -363,8 +363,36 @@ impl Migrate {
             };
             match outcome {
                 Outcome::Unchanged => {
-                    if ljos_compiler::rename::ljos_syntax(text) {
-                        rename(&mut failed);
+                    use ljos_compiler::rename::{QtImports, qt_imports};
+                    if !ljos_compiler::rename::ljos_syntax(text) {
+                        continue;
+                    }
+                    // A `.ljos` file imports no Qt module Ljós's API takes
+                    // the place of (`ljos-qt-import`), so the rename never
+                    // leaves an error behind.
+                    match qt_imports(text) {
+                        QtImports::None => rename(&mut failed),
+                        QtImports::Kept { uri, ljos, at } => {
+                            kept += 1;
+                            let (line, column) = line_column(text, at);
+                            outln!(
+                                "kept {}:{line}:{column}: it imports `{uri}` beside Ljós's API, which a `.ljos` file does not: `{ljos}` takes its place, under names of its own; write what it names in Ljós's API, then migrate it",
+                                file.display()
+                            );
+                        }
+                        QtImports::Lowered { text: done, edits } => {
+                            lowered += 1;
+                            if !self.write {
+                                outln!("would lower {} ({edits} edits)", file.display());
+                            } else if let Err(e) = replace(file, &done) {
+                                eprintln!("{}: {e}", file.display());
+                                failed = true;
+                                continue;
+                            } else {
+                                outln!("lowered {} ({edits} edits)", file.display());
+                            }
+                            rename(&mut failed);
+                        }
                     }
                 }
                 Outcome::Kept(why) => {

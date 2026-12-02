@@ -181,6 +181,52 @@ Feature: A file of Ljós's API ends in `.ljos`
       }
       """
 
+  Scenario: Migrating a file in Ljós's API drops the import of a Qt module whose types `Ljos.Ui` has as they are
+    Given the file "Glow.qml" without its indentation:
+      """qml
+      import Ljos.Ui
+      import QtQuick.Effects
+
+      Item {
+          MultiEffect { shadowEnabled: true }
+      }
+      """
+    When the files are migrated and checked
+    Then the check reports:
+      """
+      lowered Glow.qml (1 edits)
+      renamed Glow.qml to Glow.ljos; files outside . were not looked in
+      1 files, 1 lowered, 0 kept
+      1 files, 0 errors, 0 warnings
+      """
+    And the migrated file "Glow.ljos" is:
+      """ljos
+      import Ljos.Ui
+
+      Item {
+          MultiEffect { shadowEnabled: true }
+      }
+      """
+
+  Scenario: Migrating keeps a file in Ljós's API that imports a Qt module `Ljos.Ui` names differently
+    Given the file "Pad.qml" without its indentation:
+      """qml
+      import Ljos.Ui
+      import QtQuick
+
+      Item {
+          property real gap: 4
+      }
+      """
+    When the files are migrated and checked
+    Then the check reports:
+      """
+      kept Pad.qml:2:1: it imports `QtQuick` beside Ljós's API, which a `.ljos` file does not: `Ljos.Ui` takes its place, under names of its own; write what it names in Ljós's API, then migrate it
+      1 files, 0 lowered, 1 kept
+      Pad.qml:1:7: warning: `import Ljos.Ui` is Ljós's API, which Qt's tools cannot read in a `.qml` file; rename `Pad.qml` to `Pad.ljos` [qml-ljos-syntax]
+      1 files, 0 errors, 1 warnings
+      """
+
   Scenario: The language server offers the rename to `.ljos`
     Given the file "Pad.qml":
       """qml
