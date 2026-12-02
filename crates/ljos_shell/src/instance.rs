@@ -65,6 +65,14 @@ mod linux {
 
     const INTERFACE: &str = "org.freedesktop.Application";
 
+    /// How long the instance that owns the name has to answer `Open` or
+    /// `Activate`. zbus waits forever by default, and so may the bus: an
+    /// owner that is stopped, wedged or serves no such object would leave
+    /// this process, started by a click on a link, hanging with no
+    /// window. Its answer comes from zbus's own thread, not from a busy
+    /// UI loop, so a live instance answers well within this.
+    pub(crate) const HAND_OVER_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
     /// The object path of a desktop entry's name, as the specification
     /// gives it: `org.example.Notes` is `/org/example/Notes`, and a `-`,
     /// which a path may not have, is `_`.
@@ -117,6 +125,7 @@ mod linux {
         // The object is served before the name is asked for, so that an
         // `Open` that comes the moment the name is ours is answered.
         let bus = builder
+            .method_timeout(HAND_OVER_WAIT)
             .serve_at(path.clone(), Application { deliver })
             .and_then(connection::Builder::build)
             .map_err(Failed::NoBus)?;
@@ -135,8 +144,19 @@ mod linux {
             Ok(false) | Err(_) => Err(Failed::Unanswered(Unanswered {
                 id: id.to_owned(),
                 urls: urls.to_vec(),
-                why: first.to_string(),
+                why: why(&first),
             })),
+        }
+    }
+
+    /// What the owner's silence or refusal was, said so that a timeout
+    /// reads as one rather than as an I/O error.
+    fn why(e: &zbus::Error) -> String {
+        match e {
+            zbus::Error::InputOutput(io) if io.kind() == std::io::ErrorKind::TimedOut => {
+                format!("it did not answer within {} s", HAND_OVER_WAIT.as_secs())
+            }
+            e => e.to_string(),
         }
     }
 
@@ -234,7 +254,7 @@ mod tests {
     use std::time::Duration;
 
     use super::Claimed;
-    use super::linux::{Failed, claim_on};
+    use super::linux::{Failed, HAND_OVER_WAIT, claim_on};
     use zbus::blocking::connection;
 
     /// A bus of the test's own, so that names are claimed and links handed
@@ -322,17 +342,22 @@ mod tests {
         let mute = bus.builder().name(ID).and_then(connection::Builder::build);
         let mute = mute.expect("the name is free on a bus of the test's own");
         let urls = vec!["demo://users/3".to_owned()];
+        // The owner never answers, so only the hand-over's own bound
+        // ends the wait, and the error says it was that bound.
         match claim_on(bus.builder(), ID, &urls, nothing()) {
             Err(Failed::Unanswered(e)) => {
                 assert_eq!(e.urls, urls);
                 assert!(e.to_string().contains("demo://users/3"), "{e}");
+                let bound = format!("did not answer within {} s", HAND_OVER_WAIT.as_secs());
+                assert!(e.why.contains(&bound), "{e}");
             }
             Ok(Claimed::First(_)) => panic!("a second instance ran while one owns the name"),
             Ok(Claimed::HandedOver) => panic!("nothing served the links, yet they went"),
             Err(Failed::NoBus(e)) => panic!("the test's bus refused: {e}"),
         }
         // Once the owner lets the name go, it is this process's.
-        mute.release_name(ID).expect("the name was the mute owner's");
+        mute.release_name(ID)
+            .expect("the name was the mute owner's");
         let (deliver, _got) = links();
         let after = claim_on(bus.builder(), ID, &urls, deliver);
         assert!(matches!(after, Ok(Claimed::First(Some(_)))));
