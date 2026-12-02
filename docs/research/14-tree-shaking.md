@@ -3,8 +3,8 @@
 Research note, 2026-12-02. It measures; the plan at the end is the writer's,
 for the lead to take or leave. Nothing here is built. The plan starts after
 three pieces of work have merged: the `.ljos` extension (LJOS-EXT); TC39
-imports and exports in `.ljos` files (DIALECT-2, PR #916, DIALECT.md §4.23–4.27
-on its branch); and the Rust rename from QML names to Ljós ones. Crate names
+imports and exports in `.ljos` files (DIALECT-2, PR #916, not yet on main);
+and the Rust rename from QML names to Ljós ones. Crate names
 below are as of `fc79f7039`, before the rename. The rename changes the names
 and nothing in the plan.
 
@@ -275,8 +275,8 @@ Two script-level things matter more than the bytes:
   the module ran", so today every reached module's top level runs, whether
   or not any of its exports is used. That is start-up time and heap. To
   drop such a module, the dialect has to say that a module's top level has
-  no effect anyone can rely on. DIALECT-2 forbids `import "./m.lts"`
-  (`ljos-import-names`), which removes the only *syntax* for running a
+  no effect anyone can rely on. DIALECT-2 (#916, not yet merged) plans to
+  refuse an import that names nothing (`import "./m.lts"`), which removes the only *syntax* for running a
   module for effect. It does not yet say that an unreached module may be
   skipped. This note adds that rule as "designed, not built" (DIALECT.md
   §4.4, below the module rules).
@@ -555,7 +555,7 @@ profile, unless a step says otherwise.
 | S4 | **Styles and toolkit QML by reach.** The style pack becomes an input of the app's build, filtered by reach. Studio and Design packs are registered only when reached. | **1.0–1.1 MB** (1.8 %) | S2 |
 | S5 | **Dependencies behind reach.** `http` stops being on unconditionally in `ljos_quick` and `ljos`: a reached network source, or `XMLHttpRequest`, turns it on. The same goes for the validator's regex engines and Markdown. | **2.7 MB** (4.6 %) | S3 |
 | S6 | **Assets by reach.** The pack carries reached assets and `--keep` patterns. `pack-files.feature`'s default changes for shaken builds. | app-dependent (47 KB in the showroom example; often MBs of images in real apps) | S2 |
-| S7 | **Dead components and exports.** Unreached files, unexported unused inline components and unread module exports are left out of the pack. Unreached module top levels are skipped (DIALECT §4.4's designed rule). `--strip-docs` (DIALECT-2 §4.26) is on in shaken builds. AOT generates for reached components only. | ≈ 3 % of the app's QML and script bytes; start-up time for unread modules | S2, D2's `///` docs |
+| S7 | **Dead components and exports.** Unreached files, unexported unused inline components and unread module exports are left out of the pack. Unreached module top levels are skipped (DIALECT §4.4's designed rule). `--strip-docs` (planned in DIALECT-2, #916) is on in shaken builds. AOT generates for reached components only. | ≈ 3 % of the app's QML and script bytes; start-up time for unread modules | S2, D2's `///` docs |
 | S8 | **Catalogues and fonts.** `.ljl` written with reached strings only, for the locales the app ships. An opt-in subset of an app's icon font to the code points its literal texts use, with `dynamic-reach` on computed glyphs, as Flutter does. | small; an icon font is often 100s of KB | S2 |
 | S9 | **Shaken bundles and OTA.** The production bundle manifest (§12.2) records the kept set. An update whose reach needs more is refused at build time with the list, not at run time. | correctness, not bytes | S3, §12.2 bundles |
 | W1 | **ljos-web: named imports.** The compiler emits `import { T }` for the types a file uses, and the virtual module gives each type its own module. | tens of KB gz per page (the `Templates_absent` chunk, 23.6 KB gz, is the first to check) | DIALECT-2 in ljos-web |
