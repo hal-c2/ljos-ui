@@ -1,0 +1,103 @@
+# Sources:
+#   docs/ARCHITECTURE.md (§10.4: routes and links; §19.3: `ljos check`)
+#   docs/DIALECT.md (§5: the checker)
+#   https://tanstack.com/router/latest/docs/framework/react/guide/type-safety (ideas only)
+# A reported column counts the characters of the line as it is in the file, and a file given here is
+# written with the eight spaces it is indented by: the first visible column is 9.
+# Qt has no router: these are Ljós's own.
+
+@ljos-only @headless
+Feature: The checker holds links to the routes there are
+  `ljos check` reads every `Route` the checked files declare and knows the
+  locations they match. A `Link`'s `to` or a `navigate` call's location
+  written as a string that no route matches is an error, and so is a path
+  with parameters given other parameters than it names. Such a file does
+  not load. What is computed while the application runs is left to the
+  router, which shows its catch-all route or refuses the location.
+
+  Background:
+    Given the file "Routes.qml":
+      """qml
+      import QtQuick
+      import Ljos
+      Router {
+        id: router
+        Route { path: "/"; component: Item {} }
+        Route {
+          path: "/users"; component: Item { Outlet {} }
+          Route { path: ":id"; component: Item {} }
+        }
+      }
+      """
+
+  Scenario: Links to routes there are pass
+    Given the file "Main.qml":
+      """qml
+      import QtQuick
+      import Ljos
+      Item {
+        Link { to: "/users/7" }
+        Link { to: "/users/:id"; params: ({ id: 7 }) }
+        Link { to: "/users?page=2" }
+        function go(r: Router) { r.navigate("/users/:id", { params: { id: 1 } }) }
+      }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      2 files, 0 errors, 0 warnings
+      """
+
+  Scenario: A link to a route there is not is an error
+    Given the file "Main.qml":
+      """qml
+      import QtQuick
+      import Ljos
+      Item {
+        Link { to: "/user/7" }
+        function go(r: Router) { r.navigate("/setings") }
+      }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      Main.qml:4:20: error: No route matches "/user/7"; the routes are /, /users, /users/:id [unknown-route]
+      Main.qml:5:43: error: No route matches "/setings"; the routes are /, /users, /users/:id [unknown-route]
+      2 files, 2 errors, 0 warnings
+      ljos: 2 errors
+      """
+
+  Scenario: A path given other parameters than it names is an error
+    Given the file "Main.qml":
+      """qml
+      import QtQuick
+      import Ljos
+      Item {
+        Link { to: "/users/:id" }
+        Link { to: "/users/:id"; params: ({ name: "ada" }) }
+      }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      Main.qml:4:20: error: "/users/:id" needs the parameter id [route-params]
+      Main.qml:5:42: error: "/users/:id" needs the parameter id and has no parameter name [route-params]
+      2 files, 2 errors, 0 warnings
+      ljos: 2 errors
+      """
+
+  Scenario: A location computed while the application runs is not checked
+    Given the file "Main.qml":
+      """qml
+      import QtQuick
+      import Ljos
+      Item {
+        property string where: "/nowhere"
+        Link { to: where }
+      }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      2 files, 0 errors, 0 warnings
+      """

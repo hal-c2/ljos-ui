@@ -25,6 +25,7 @@ One directory per language or toolkit area, not per surface. Surfaces are tags.
 | `multimedia/` | `QtMultimedia`: `MediaPlayer` and its states, `AudioOutput`, `VideoOutput` and `Video`, `SoundEffect`, `MediaDevices`, `MediaMetaData`; the small files they play are in `multimedia/media` |
 | `shapes/` | `QtQuick.Shapes`: `Shape`, `ShapePath` (strokes, joins, caps, dashes, fill rules), the linear, radial and conical fill gradients, `Shape.FillContains`; `Path` and its elements, `PathSvg` data and its errors |
 | `text-input/` | `TextInput` and `TextEdit`: typing, keys, selection, the clipboard, undo, validators, echo modes, composing with an input method |
+| `navigation/` | the module `Ljos`'s router: `Router`, `Route`, `Outlet` and `Link`, typed params and search, loaders and guards, history and Back, links from outside, and what the checker holds of them |
 | `a11y/` | accessibility tree, names, roles, actions |
 | `offscreen/` | resource policy: delegates near the viewport, freezing, memory |
 | `hot-reload/`, `network/`, `mobile/` | dev loop, network, phones |
