@@ -254,11 +254,13 @@ fn location(
             // Made while the application runs: the router checks it then.
             Some(_) => return,
         };
-        let names: Vec<&str> = route.params().filter(|n| *n != ljos_route::SPLAT).collect();
+        // A `*`'s rest may be given as `splat` and may be left out, as
+        // `Pattern::fill` takes it.
+        let names: Vec<&str> = route.params().collect();
         let missing: Vec<&str> = names
             .iter()
             .copied()
-            .filter(|n| !given.iter().any(|g| g == n))
+            .filter(|n| *n != ljos_route::SPLAT && !given.iter().any(|g| g == n))
             .collect();
         let extra: Vec<&str> = given
             .iter()

@@ -86,6 +86,30 @@ Feature: The checker holds links to the routes there are
       ljos: 2 errors
       """
 
+  Scenario: The rest a `*` matches may be given as splat, or left out
+    Given the file "Files.qml":
+      """qml
+      import QtQuick
+      import Ljos
+      Router {
+        Route { path: "/files/:root/*"; component: Item {} }
+      }
+      """
+    And the file "Main.qml":
+      """qml
+      import QtQuick
+      import Ljos
+      Item {
+        Link { to: "/files/:root/*"; params: ({ root: "home", splat: "a/b.txt" }) }
+        Link { to: "/files/:root/*"; params: ({ root: "home" }) }
+      }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      3 files, 0 errors, 0 warnings
+      """
+
   Scenario: A location computed while the application runs is not checked
     Given the file "Main.qml":
       """qml
