@@ -1,0 +1,264 @@
+# Sources:
+#   docs/DIALECT.md (§4.4: TypeScript modules; §4.21: compiled away; §4.25: imports and exports; §5.1)
+#   https://tc39.es/ecma262/#sec-imports
+#   https://tc39.es/ecma262/#sec-exports
+#   https://doc.qt.io/qt-6/qtqml-syntax-imports.html
+# Qt has no TC39 import in a QML document and no exported component: there is nothing to compare with.
+
+@ljos-only @headless @backlog
+Feature: A `.ljos` file imports and exports with TC39's module syntax
+  Scripts, TypeScript types and other files' components come into a
+  `.ljos` file through `import … from`, and a file exports the components
+  it declares with `export component`. QML's object syntax and its module
+  imports (`import Ljos.Controls`) are unchanged.
+
+  Rule: Named imports bring a module's values and types
+
+    Scenario: A named import gives a value and a type, unqualified
+      Given the file "logic.lts":
+        """ts
+        export type Filter = "all" | "done"
+        export const none: Filter = "all"
+        export function count(f: Filter): number {
+          return match (f) { when "all": 3; when "done": 1; }
+        }
+        """
+      And the file "Main.ljos":
+        """qml
+        import { type Filter, none, count } from "./logic.lts"
+        Item {
+          objectName: "root"
+          property Filter working: none
+          property int shown: count(working)
+        }
+        """
+      Then the property "shown" of "root" is 3
+
+    Scenario: A namespace import keeps the qualified names
+      Given the file "logic.ts":
+        """ts
+        export function twice(n: number): number { return n * 2 }
+        """
+      And the file "Main.ljos":
+        """qml
+        import * as Logic from "./logic.ts"
+        Item {
+          objectName: "root"
+          property int four: Logic.twice(2)
+        }
+        """
+      Then the property "four" of "root" is 4
+
+    Scenario: QML's script import is an error in a `.ljos` file, whose fix writes TC39's
+      Given the file "logic.ts":
+        """ts
+        export const gap: number = 4
+        """
+      And the file "Main.ljos":
+        """qml
+        import "logic.ts" as Logic
+        Item { property int gap: Logic.gap }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Main.ljos:1:1: error: a `.ljos` file imports a script with TC39's form: `import * as Logic from "./logic.ts"` [ljos-qml-import]
+        2 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
+    Scenario: An imported name the file also declares is an error
+      Given the file "logic.ts":
+        """ts
+        export const gap: number = 4
+        """
+      And the file "Main.ljos":
+        """qml
+        import { gap } from "./logic.ts"
+        Item { property int gap: 2 }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Main.ljos:1:10: error: `gap` is imported, and is also a property of the file [import-shadow]
+        2 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
+    Scenario: A side-effect import is an error
+      Given the file "setup.ts":
+        """ts
+        export const ready: boolean = true
+        """
+      And the file "Main.ljos":
+        """qml
+        import "./setup.ts"
+        Item { }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Main.ljos:1:1: error: an import of a `.ljos` file names what it brings [ljos-import-names]
+        2 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
+  Rule: A file exports components, and another imports them by name
+
+    Scenario: A file of components exports two, keeps one, and has no root
+      Given the file "Widgets.ljos":
+        """qml
+        /// A small round count.
+        export component Badge: Rectangle {
+          required property int count
+          width: 10 * count
+        }
+        export component Chip: Row {
+          Badge { count: 1 }
+          Spacer { }
+        }
+        component Spacer: Item { width: 4 }
+        """
+      And the file "Main.ljos":
+        """qml
+        import { Badge, Chip } from "./Widgets.ljos"
+        Row {
+          Badge { objectName: "badge"; count: 3 }
+          Chip { objectName: "chip" }
+        }
+        """
+      Then the property "width" of "badge" is 30
+      And the property "width" of "chip" is 14
+
+    Scenario: A component the file does not export is no other file's
+      Given the file "Widgets.ljos":
+        """qml
+        export component Badge: Rectangle { }
+        component Spacer: Item { }
+        """
+      And the file "Main.ljos":
+        """qml
+        Item {
+          Widgets.Spacer { }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Main.ljos:2:3: error: `Widgets.Spacer` is not exported by `Widgets.ljos`, which exports `Badge` [unknown-type]
+        2 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
+    Scenario: A directory import names the files' components
+      Given the file "parts/Gauge.ljos":
+        """qml
+        Item { width: 7 }
+        """
+      And the file "Main.ljos":
+        """qml
+        import { Gauge } from "./parts/"
+        Item {
+          Gauge { objectName: "gauge" }
+        }
+        """
+      Then the property "width" of "gauge" is 7
+
+  Rule: Saving a file reloads the files that import it
+
+    Scenario: An export the importer still names keeps the old generation live
+      Given the file "Widgets.ljos":
+        """qml
+        export component Badge: Rectangle { width: 5 }
+        """
+      And the file "Main.ljos":
+        """qml
+        import { Badge } from "./Widgets.ljos"
+        Item { Badge { objectName: "badge" } }
+        """
+      When the file "Widgets.ljos" is changed to:
+        """qml
+        export component Pill: Rectangle { width: 5 }
+        """
+      Then the application's errors mention "Main.ljos:1:10: Widgets.ljos does not export Badge"
+      And the property "width" of "badge" is 5
+
+  Rule: Migrating to `.ljos` writes TC39's imports
+
+    Scenario: Migrate writes each script and path import in TC39's form
+      Given the file "logic.ts":
+        """ts
+        export function twice(n: number): number { return n * 2 }
+        """
+      And the file "parts/Gauge.qml":
+        """qml
+        import Ljos.Ui
+        Item { }
+        """
+      And the file "Main.qml":
+        """qml
+        import Ljos.Ui
+        import "logic.ts" as Logic
+        import "parts"
+        Item {
+          property int four: Logic.twice(2)
+          Gauge { }
+        }
+        """
+      When the author runs "ljos migrate --write Main.qml"
+      Then the file "Main.ljos" is:
+        """qml
+        import * as Logic from "./logic.ts"
+        import { Gauge } from "./parts/"
+        Item {
+          property int four: Logic.twice(2)
+          Gauge { }
+        }
+        """
+
+    Scenario: A classic script that keeps state keeps its file `.qml`
+      Given the file "count.js":
+        """js
+        var n = 0
+        function next() { n += 1; return n }
+        """
+      And the file "Main.qml":
+        """qml
+        import Ljos.Ui
+        import "count.js" as Count
+        Item { property int first: Count.next() }
+        """
+      When the author runs "ljos migrate --write Main.qml"
+      Then the command prints:
+        """
+        kept ./Main.qml:2:1: `count.js` keeps state of its own per importing object, which a module would share
+        1 files, 0 lowered, 1 kept
+        """
+
+    Scenario: An inline component another file names is exported
+      Given the file "Widgets.qml":
+        """qml
+        import Ljos.Ui
+        Item {
+          component Badge: Rectangle { }
+          component Spacer: Item { }
+        }
+        """
+      And the file "Main.qml":
+        """qml
+        import Ljos.Ui
+        Item { Widgets.Badge { } }
+        """
+      When the author runs "ljos migrate --write ."
+      Then the file "Widgets.ljos" is:
+        """qml
+        Item {
+          export component Badge: Rectangle { }
+          component Spacer: Item { }
+        }
+        """
+      And the file "Main.ljos" is:
+        """qml
+        import { Badge } from "./Widgets.ljos"
+        Item { Badge { } }
+        """
