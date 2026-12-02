@@ -10,6 +10,12 @@ pub struct History {
 }
 
 impl History {
+    /// The most locations it keeps: an application that only ever goes
+    /// forward (a feed that pushes each item it opens) would otherwise
+    /// grow it for as long as it runs. Back goes as far as a person goes
+    /// back in practice; the oldest go first, as a browser drops them.
+    pub const LIMIT: usize = 256;
+
     /// A history that starts at `location`.
     #[must_use]
     pub fn new(location: impl Into<String>) -> Self {
@@ -29,7 +35,11 @@ impl History {
     pub fn push(&mut self, location: impl Into<String>) {
         self.entries.truncate(self.at + 1);
         self.entries.push(location.into());
-        self.at += 1;
+        if self.entries.len() > Self::LIMIT {
+            self.entries.remove(0);
+        } else {
+            self.at += 1;
+        }
     }
 
     /// Puts `location` where the one it is at was.
@@ -71,6 +81,22 @@ impl History {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keeps_the_newest_locations_up_to_its_limit() {
+        let mut h = History::new("/0");
+        for i in 1..=History::LIMIT + 10 {
+            h.push(format!("/{i}"));
+        }
+        assert_eq!(h.entries().len(), History::LIMIT);
+        assert_eq!(h.index(), History::LIMIT - 1);
+        assert_eq!(h.current(), format!("/{}", History::LIMIT + 10));
+        assert_eq!(h.entries()[0], "/11");
+        assert_eq!(
+            h.previous(),
+            Some(format!("/{}", History::LIMIT + 9).as_str())
+        );
+    }
 
     #[test]
     fn back_goes_through_what_was_pushed() {

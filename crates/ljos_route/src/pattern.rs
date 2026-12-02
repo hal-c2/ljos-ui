@@ -41,6 +41,11 @@ pub enum FillError {
         missing: Vec<String>,
         unknown: Vec<String>,
     },
+    /// A `:name` given nothing: the path made would not match the pattern
+    /// it came from, as a `:name` matches only a segment with something in
+    /// it.
+    #[error("\"{pattern}\" needs something in the parameter {name}")]
+    Empty { pattern: String, name: String },
 }
 
 fn fill_message(pattern: &str, missing: &[String], unknown: &[String]) -> String {
@@ -227,6 +232,16 @@ impl Pattern {
             });
         }
         let value = |n: &str| given.iter().find(|(g, _)| *g == n).map_or("", |(_, v)| v);
+        if let Some(Segment::Param(name)) = self
+            .segments
+            .iter()
+            .find(|seg| matches!(seg, Segment::Param(n) if value(n).is_empty()))
+        {
+            return Err(FillError::Empty {
+                pattern: self.to_string(),
+                name: name.to_string(),
+            });
+        }
         let mut out = String::new();
         for seg in &self.segments {
             out.push('/');
@@ -361,5 +376,17 @@ mod tests {
                 .to_string(),
             "\"/\" has no parameters a, b"
         );
+    }
+
+    #[test]
+    fn an_empty_parameter_is_refused_as_it_would_not_route_back() {
+        let p = Pattern::parse("/users/:id").unwrap();
+        assert_eq!(
+            p.fill([("id", "")]).unwrap_err().to_string(),
+            "\"/users/:id\" needs something in the parameter id"
+        );
+        // A `*` matches an empty rest, so it may be filled with one.
+        let s = Pattern::parse("/files/*").unwrap();
+        assert_eq!(s.fill([("splat", "")]).unwrap(), "/files");
     }
 }
