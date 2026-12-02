@@ -4002,8 +4002,9 @@ Item {
   object's comment stands after the imports and pragmas; an exported
   component's stands before `export`.
 - **What it says.** CommonMark, after the `///` and one space are taken
-  off each line. The first paragraph is the summary, which a list or a
-  tooltip shows; the rest is the description. Three of JSDoc's tags are
+  off each line. The whole comment, its tags aside, is the description,
+  which a hover and a type's page show; its first paragraph is also the
+  summary, which a list or a tooltip shows. Three of JSDoc's tags are
   read, because TypeScript's tools read them in the generated declarations:
   `@param name text` for a signal's or a function's parameter,
   `@deprecated text`, and `@example` followed by a code block. Another
