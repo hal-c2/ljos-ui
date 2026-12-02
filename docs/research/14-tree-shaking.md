@@ -1,0 +1,638 @@
+# Tree shaking: what a Ljós application can leave out
+
+Research note, 2026-12-02. It measures; the plan at the end is the writer's,
+for the lead to take or leave. Nothing here is built. The plan starts after
+three pieces of work have merged: the `.ljos` extension (LJOS-EXT); TC39
+imports and exports in `.ljos` files (DIALECT-2, PR #916, DIALECT.md §4.23–4.27
+on its branch); and the Rust rename from QML names to Ljós ones. Crate names
+below are as of `fc79f7039`, before the rename. The rename changes the names
+and nothing in the plan.
+
+DIALECT-2 gives every `.ljos` file static imports, with five rules:
+
+- no default import or export;
+- no re-export;
+- no side-effect import (`ljos-import-names`);
+- private inline components unless written `export component`;
+- one place that resolves a specifier (`qml_front`).
+
+Those are the preconditions a bundler like Rollup has to infer and Ljós gets
+by rule. This note asks how much there is to shake at each level, and what
+stands in the way.
+
+## The answer in one table
+
+The first column is the level. The second, "Where the bytes are", is measured
+on the minimal application unless the row says otherwise. The minimal
+application is a window with a column, a text and a button, built for x86 by
+`mise run bundle`, release profile, stripped: **58.1 MB**.
+
+| Level | Where the bytes are | What shaking can take, measured or estimated | Worth it? |
+|---|---|---|---|
+| Whole toolkit vs one app (crate features) | The `ljos` CLI: 184 MB unstripped. The same app, built by `bundle`: 75.9 MB unstripped. | **Already done** by cargo features and opt-in modules: the compiler, the dev tools, 3D, codecs, PDF, ICU collation and media are absent from the app. What is missing is choosing the features *from the app's imports*. | Yes (automation) |
+| Native types inside a crate (`ljos_quick`, `ljos_controls`, `ljos_platform`) | 6.2 MB of code; `register()` names every type, so LTO keeps all of it | Up to **3.4 MB** of code the app never uses (attribution by module, an upper bound), plus their unwind tables and vtables | **Yes, the biggest** |
+| Dependencies a type pulls in | HTTP 1.4 MB (rustls, ring, ureq), validator regexes 1.1 MB, Markdown 0.13 MB, SVG and vector 2.9 MB | All of it when no reached type needs it; SVG and vector stay for most apps | Yes |
+| Toolkit QML: Controls styles | `style.bin`, 1.24 MB, all five styles, in every app | About **1.0–1.1 MB** for an app on one style | Yes |
+| Application components | Corpus: 12 of 493 files unreferenced, 62 KB (3 %) | 3 % of QML text; IR is smaller still | Small |
+| Application scripts | Corpus: 35 of 474 functions unreferenced, 5.6 KB of 158 KB | Under 4 % of function text | Small (but see startup) |
+| Assets | `pack-files.feature`: the pack carries *every* file of a kind QML loads, used or not | Depends on the app. The corpus's showroom example has 47 KB of unused Figma forms. | Yes, cheap |
+| Fonts | Liberation Sans Regular and Bold, 825 KB, always embedded | Not shakeable by reach: weight and family are chosen at run time | No (subsetting maybe) |
+| ICU data | 3.4 MB in the CLI (datetime, collation) | Already a feature (`collation`) and off in the app | Done |
+| i18n catalogues | `.ljl`, per locale, mmap'd | Strings of unreached files; locales the app does not ship | Small |
+| Web: compiled QML | `import * as QQ from "ljos-web/QtQuick"`; Templates_absent chunk 23.6 KB gz on the landing page | Named imports and per-type modules: tens of KB gz per page | Yes |
+| Web: in-page compiler wasm | 1.21 MB gz, of which types.txt is 110 KB gz | The type table for modules the page can import | Medium |
+
+Most of the bytes are in the toolkit, not in the app. An application author
+leaves a few percent unused. The toolkit carries every native type, every
+style and every dependency a type might want, because one `register` function
+names them all.
+
+## How to read the numbers
+
+- **Measured** numbers come from this machine, at `fc79f7039`, with the
+  commands in the appendix. Symbol sizes come from `nm -S` on an unstripped
+  binary. They are attributed to the first non-standard crate in the
+  symbol's path, so a `Vec<ljos_quick::X>` method counts under `ljos_quick`.
+  Unwind tables, C code and anonymous constants are their own buckets.
+- **Estimated** numbers are upper bounds from that attribution: the size of
+  modules whose types the app does not use. LTO may keep some of that code
+  because a used type calls it. The real figure comes from step S3 of the
+  plan.
+- **Cited** numbers come from `docs/BENCHMARKS.md`, from ljos-web's
+  `docs/LJOS_WEB.md`, or from the cross-toolkit comparison of 2026-11. Each
+  is named where used.
+
+## Machine and method
+
+- x86-64 Linux, Rust 1.98.1.
+- The release profile: thin LTO, `panic = "unwind"`.
+- The `small` profile adds fat LTO, `opt-level = "s"` and strip. That
+  profile is about 15 % smaller again (BENCHMARKS, "The binary's size").
+- **The CLI** is the `ljos` binary as `mise run build --release` makes it.
+- **The minimal application** is `examples/packed-app`, built by:
+
+  ```sh
+  mise run bundle hello --profile release
+  ```
+
+  Its `Main.qml` is an `ApplicationWindow` holding a `Column` with a `Text`
+  and a `Button`. It has no `--with` parts. `small` would be smaller, and the
+  ratios between levels hold.
+- The corpus census reads the 28 qtdoc examples that build an executable:
+  493 QML files, 2.06 MB.
+  - A component file is unreferenced when its name, as a whole word, appears
+    in no other file of its example (QML, JS, C++, Python, `qmldir`, `.qrc`).
+  - A function is unreferenced when its name appears once.
+
+  It is a heuristic and errs toward "referenced".
+
+## 1. Where the bytes are
+
+### The CLI against one application
+
+| | CLI (release, unstripped) | Minimal app (release, unstripped) |
+|---|---|---|
+| File | 183.9 MB | 75.9 MB (**58.1 MB stripped**, 22.4 MB gzip -9) |
+| `.text` | 101.5 MB | 39.2 MB |
+| `.rodata` | 14.6 MB | 7.9 MB |
+| `.eh_frame` | 10.0 MB | 4.4 MB |
+| `.gcc_except_table` | 3.8 MB | 1.7 MB |
+| `.rela.dyn` / `.data.rel.ro` | — | 2.3 MB / 1.7 MB |
+
+Attributed by family, in MB:
+
+| Family | CLI | App | Gone from the app because |
+|---|---|---|---|
+| Engine core (engine, quick, controls, reactive, ir, facade) | 20.1 | 11.5 | the CLI's facade and test types |
+| Compiler and parser (`ljos_compiler`, oxc, qml_compat) | 10.9 | 0 | rule 1: the parser is the app's choice |
+| D-Bus, accessibility, platform, egui | 10.0 | 7.9 | — (needed) |
+| Dev tooling (`ljos_bdd`, `ljos_dev`, rmcp) | 9.6 | 0 | features `dev`, `mcp` |
+| 3D and physics (naga, `ljos_3d`, rapier) | 8.3 | 2.3 | quick3d is off; naga stays for wgpu's shaders |
+| Codecs (filmcraft and others) | 6.8 | 0 | `media` is off |
+| Text and fonts | 5.2 | 3.5 | `monospace`, `woff` off |
+| Net, TLS, SQLite | 3.9 | 1.4 | localstorage off; **HTTP stays** |
+| Lottie, SVG, vector | 3.5 | 2.9 | lottie off; SVG and Shapes stay |
+| Images | 3.4 | 1.0 | — |
+| GPU (wgpu) | 2.8 | 2.1 | — |
+| PDF (hayro) | 2.1 | 0 | `pdf` off |
+| Script engine | 2.0 | 1.7 | — |
+| Other (unwind, C, constants, std) | 34.7 | 14.0 | — |
+
+Crate-level shaking already works and is large: the app is 41 % of the CLI.
+It is manual. The author picks `--with` parts and cargo features. A
+forgotten part shows at run time as a module "not installed". An unneeded
+part is never noticed. Section 2.1 is about what is left once the crate
+choice is right.
+
+### What the cross-toolkit table compares
+
+The comparison of 2026-11 lists Ljós's shipped size as **139 MB stripped**:
+the whole CLI, because "no runtime-only build exists yet". The others:
+
+| Toolkit | Shipped size |
+|---|---|
+| Qt Quick | 1.07 MB app + 39.0 MB of Qt libraries |
+| Flutter | 24.8 MB |
+| Slint | 22.6 MB |
+| egui | 22.4 MB |
+| Iced | 20.5 MB |
+| gpui | 44.7 MB |
+
+The runtime-only build exists, as `bundle`: 58.1 MB stripped in release, and
+37.7 MB stripped in `small` for aarch64. Recording it in that table is step
+S1. With the shaking below it could approach the Qt row on size, and the
+next section says what that buys in memory.
+
+## 2. Level by level
+
+### 2.1 Native types
+
+Registration is explicit (ARCHITECTURE §5.5): `module!` builds a
+`ModuleDef` of `fn() -> &'static MetaObject`, and `register_module` fills
+the registry at start. That was chosen over `inventory` and linker sections
+so static linking on iOS stays deterministic. The consequence for shaking:
+
+- `ljos_quick::register` always registers Ljos.Ui, Core and Layout, about
+  30 `module!` tables, the loader and `ljos_platform::register`.
+- `ljos_controls::register` always registers all controls,
+  `ljos_design_qml` and `ljos_studio`.
+- Every `MetaObject` is therefore reachable from `main`, and LTO and
+  `--gc-sections` can drop none of them.
+
+**Measured, in the minimal application:** `ljos_quick`, `ljos_controls` and
+`ljos_platform` hold 6.2 MB of code. Grouped by Rust module, the ones a
+window with a text and a button uses neither directly nor through a control:
+
+| Module | KB | Module | KB |
+|---|---|---|---|
+| `quick::views` (ListView, GridView, PathView, TableView) | 767 | `controls::dialog` | 119 |
+| `quick::text_input` (TextInput, TextEdit) | 545 | `quick::particles` | 118 |
+| `quick::layouts` | 178 | `platform::dialogs` | 110 |
+| `quick::shapes` | 164 | `controls::combobox` | 109 |
+| `quick::canvas` | 125 | `controls::menu` | 104 |
+| `quick::blocks` | 122 | `controls::slider` | 101 |
+| `controls::calendar` | 96 | `controls::stack_view` | 92 |
+| `controls::menu_bar` | 88 | `controls::spin_box` | 85 |
+| `controls::split_view` | 73 | `quick::effects` | 73 |
+| `quick::shader_effect` | 70 | `quick::sprites` | 58 |
+| `platform::settings` | 57 | `platform::sensors` | 55 |
+| `quick::drop_area` | 55 | | |
+
+That totals **about 3.4 MB of code**, 55 % of those three crates. On top of
+it come the unwind tables, about 11 % of code in this binary, and the
+relocated vtables and `MetaObject` tables in `.data.rel.ro`. The estimate
+for this app is **3.5–4 MB, 6–7 % of the stripped file**. An app that uses
+lists and text input keeps the two largest rows; such an app saves less.
+
+**Dependencies that follow a type** are the cheaper half:
+
+| Dependency | Size in the app | Reached through | Shaken when |
+|---|---|---|---|
+| ureq, rustls, ring (HTTP) | 1.4 MB | `ljos_platform/http`, which `ljos_quick` and `ljos` turn on unconditionally: `XMLHttpRequest`, an `Image` or `Loader` with an `http(s):` source | no reached file has a network source or an `XMLHttpRequest` |
+| regex-automata, fancy-regex | 1.1 MB | `RegularExpressionValidator` (`text_input/validator.rs`) | no `RegularExpressionValidator` is reached |
+| pulldown-cmark | 0.13 MB | `Text.MarkdownText` | no Markdown text format is reached |
+| platform dialogs and `dialogs.bin` | 0.12 MB | `FileDialog`, `ColorDialog`, … | no dialog is reached |
+
+Together these are **2.7 MB, 4.6 %**. The HTTP row is the clearest case.
+The feature already exists, but two crates turn it on unconditionally, so an
+app with no network URL ships a TLS stack.
+
+**Memory.** Most of this is disk and download, not resident memory: pages of
+code that never run are never faulted in. Two parts do cost memory in every
+process:
+
+- **Relocations.** The binary is position-independent. Its 1.7 MB
+  `.data.rel.ro` holds the vtables and `MetaObject` tables. The loader
+  writes these pages at start (2.3 MB of `.rela.dyn` entries), and each
+  written page becomes private dirty memory. Dropping half the types drops
+  roughly half of that: **about 0.5–0.8 MB of private memory per process**
+  (estimated).
+- **The registry.** It holds an entry per registered type: 2079 type
+  entries across 55 modules in `qt_types/src/ljos.txt`. A shaken app
+  registers tens of them.
+
+BENCHMARKS ("Startup and footprint against qml6") measures the binary's
+mapped PSS at 36.2–36.7 MiB, against 17.5–17.8 MiB for Qt's libraries. That
+gap is the memory figure shaking addresses most directly. It moves by the
+part of the dropped code that start-up touches, which a size report
+(step S1) will measure rather than guess.
+
+### 2.2 The toolkit's own QML: Controls styles
+
+`ljos_controls` compiles 199 `.qml` files to IR at build time and embeds
+them as `style.bin` (`style.rs`). Decoding is lazy, one `OnceCell` per file,
+so an unused style costs file size, not heap. The pack in the minimal app,
+1,242,587 B:
+
+| Part | Files | Bytes |
+|---|---|---|
+| QtQuick/Controls/Basic | 62 | 339,458 |
+| QtQuick/Controls/Fusion | 45 | 284,501 |
+| QtQuick/Controls/Material | 16 | 93,293 |
+| QtQuick/Controls/Universal | 13 | 57,285 |
+| Ljos/Controls (and its Basic) | 57 | ≈ 454,000 |
+
+Plus PDF's 76 KB, which is already dropped without `pdf`.
+
+An app chooses one style. The other three Qt styles (435 KB) are unreached
+by any rule. Within the chosen style, only the controls the app's files reach
+are needed. The minimal app's `Button` and `ApplicationWindow` reach a
+handful of files. A `.qml` app reaches none of `Ljos/Controls`, and a `.ljos`
+app none of `QtQuick/Controls`. **Estimate: 1.0–1.1 MB of the 1.24 MB for
+this app; 0.6–0.9 MB for a typical app that uses many controls.**
+
+`design.bin` and `studio.bin` (7 KB) are small. They are registered by
+`ljos_controls::register` regardless, and the same mechanism drops them.
+
+### 2.3 Application components
+
+The corpus census found **12 unreferenced component files out of 493 (62 KB,
+3 %)**. Most are Figma-exported `.ui.qml` forms in FX_Material_Showroom: the
+largest, `CheckboxImages.ui.qml`, is 47 KB. Inline components behave the
+same way. In `.ljos`, an inline component that is not `export`ed and not
+used in its own file is dead by rule. DIALECT-2 already makes it
+`unknown-type` from anywhere else.
+
+The win is small in bytes. It is worth having because it falls out of the
+reach graph (step S2) for free, and because the checker can say "this file is
+reached by nothing" as a lint (`unreached-file`). For an author, that is the
+useful part.
+
+### 2.4 Application scripts
+
+`.ts` and `.lts` modules on main already have static reach: "A file reaches
+a module through its imports, the modules they import, and the `.import`
+lines of the scripts it imports" (DIALECT §4.4; `script/module.rs`,
+`reachable()`). The census found **35 unreferenced functions out of 474,
+5.6 KB of 158 KB of function text**. JS travels as source in the IR (the
+pack carries no bytecode: `loader.rs`, `to_pack`). An unused export
+therefore costs its source bytes and, more expensively, its parse time at
+start.
+
+Two script-level things matter more than the bytes:
+
+- **Modules nobody reads still run.** A named import is "a copy taken when
+  the module ran", so today every reached module's top level runs, whether
+  or not any of its exports is used. That is start-up time and heap. To
+  drop such a module, the dialect has to say that a module's top level has
+  no effect anyone can rely on. DIALECT-2 forbids `import "./m.lts"`
+  (`ljos-import-names`), which removes the only *syntax* for running a
+  module for effect. It does not yet say that an unreached module may be
+  skipped. This note adds that rule as "designed, not built" (DIALECT.md
+  §4.4, below the module rules).
+- **AOT.** `ljos_aot` writes a Rust function per binding and handler it
+  accepts. Bindings and handlers of unreached components never get
+  generated once the reach graph is the input. A dead function in AOT
+  output is otherwise removed by rustc's own dead-code elimination, because
+  nothing names it.
+
+QuickJS bytecode is not packed today: `ahead.rs` compiles the prelude to
+bytecode on a thread at start. When it is packed (ARCHITECTURE §12.2,
+`qjs_bc_version`), unused exports are removed *before* compiling to
+bytecode, at the IR. Bytecode keeps every function a module declares.
+
+### 2.5 Assets, fonts, ICU and catalogues
+
+- **Assets.** `pack-files.feature` pins today's rule: "the pack carries
+  every file of the kinds QML loads", under the QML directories, plus CMake
+  `RESOURCES`. Reach for assets is the same as for files:
+  - a literal `source: "img/a.png"`, `FontLoader.source` or
+    `MediaPlayer.source` names the file;
+  - a computed one (`"img/" + name + ".png"`) is a `dynamic-reach` warning
+    whose fix is a keep pattern (`--keep 'img/*.png'`).
+
+  No corpus-wide asset measurement was made. It depends entirely on what
+  authors leave in their directories.
+- **Fonts.** Liberation Sans Regular (410,820 B) and Bold (414,568 B) are
+  always embedded (`ljos_text/src/fonts.rs`), and Mono (319,624 B) comes
+  with `monospace`. Which face is used is decided at run time by the font
+  matcher, so reach cannot decide it.
+
+  Dart's `--tree-shake-icons` works because an icon is a *constant*
+  code point. A Lucide path map like ljos-web's `Icon.qml` is the analogue,
+  and an icon font, an app's own FontLoader font, can be subset to the code
+  points its literal texts use. That is a later, opt-in step (S8). The
+  default faces stay whole.
+- **ICU data.** About 1.2 MB of collation data sits behind the `collation`
+  feature, already off in the bundle. Datetime formatting data stays.
+  Choosing locales is a size knob for later. It is not reach.
+- **Catalogues.** `.ljl` files are per locale and mmap'd. The IR lists each
+  file's strings (`CompiledFile.translations`), so a shaken build can write
+  catalogues with only the strings of reached files. The win is small and
+  proportional to dead files (3 %).
+
+### 2.6 The web (ljos-web)
+
+These figures come from ljos-web's `docs/LJOS_WEB.md` and its build output.
+
+- **Release profile.** The wasm profile is opt-level 2, `lto`,
+  `codegen-units = 1`, `panic = "abort"`, strip. The compiler wasm is built
+  at `z`.
+- **wasm-opt was measured and left out.** `-Oz` gained about 1 % gzip, but
+  the brotli output got larger.
+- **Vite and Rollup shake the JS today.** `package.json` lists the files
+  with side effects (`sideEffects`), and absent types are written
+  `/*@__PURE__*/ $absent`. LJOS_WEB.md says compiled QML is "not yet
+  tree-shaken per application beyond what Rollup does".
+- **Compiled QML imports whole namespaces.**
+
+  ```js
+  import * as QQ from "ljos-web/QtQuick"
+  ```
+
+  The virtual module emits `export *` and every `qmldir` type. Rollup can
+  shake member accesses on a namespace object only when every access is a
+  static property read. A chunk like `Templates_absent`, 23.6 KB gz on the
+  landing page, shows it is not managing that everywhere.
+
+  The fix is the one TC39 imports make natural: the compiler emits
+  `import { Rectangle, Text } from "ljos-web/QtQuick"` for the types the
+  file uses, and each type is its own module.
+- **The in-page compiler.** It is lazy: 4.26 MB raw, 1.21 MB gz. 615 KB of
+  it (110 KB gz) is `types.txt`, embedded verbatim: the type table of every
+  module. A page that edits only `Ljos.*` QML needs only those modules'
+  rows. Its `modules.js` maps 60 specifiers to whole modules. Per-type
+  entries there are the same fix as above.
+- **Budgets to hold.** The kernel wasm is 31.8 KB gz, already over its
+  30 KB budget. The QtQuick page is 149 KB gz against a 250 KB budget. The
+  site's first load is capped at 405 KB.
+
+### 2.7 Summary of wins on the minimal application
+
+| Step | Estimated drop, stripped | Of 58.1 MB |
+|---|---|---|
+| Native types not reached (S3) | 3.5–4 MB | 6–7 % |
+| Dependencies those types pulled in (S5) | 2.7 MB | 4.6 % |
+| Styles and toolkit QML not reached (S4) | 1.0–1.1 MB | 1.8 % |
+| App components, scripts, assets, catalogues (S6–S8) | app-dependent, ≈ 3 % of the app's own files | — |
+| **Together** | **≈ 7–8 MB** | **≈ 13 %** |
+
+To that add the `small` profile's fat LTO and `opt-level = "s"`, which work
+better once less is reachable. The private memory saved is 0.5–0.8 MB of
+relocated tables. On top of that comes whatever start-up code no longer
+runs, which S1 measures.
+
+## 3. What blocks it: dynamic reach
+
+Shaking is only sound if every way a running app can reach a type, a file or
+an asset is known at build time. These do not reach statically today:
+
+| Reach | Where | Static when | Otherwise |
+|---|---|---|---|
+| `Loader.source` / `setSource(url)` | `ljos_quick/src/loader.rs` | the string is a literal. Compat already lowers a literal `source: "Page.qml"` to `component: Page` (DIALECT §4.11); a `.ljos` file has no string form at all ("No file is named by a string in a Ljós file") | `dynamic-reach` warning; keep pattern |
+| `Qt.createComponent(url)` | `incubator/dynamic.rs` `script_component` | literal, lowered to `X.createObject` (§4.11) | the same, plus the **disk fallback** (`load_file_from_disk`), which in a shaken build must be off or keep-listed |
+| `Qt.createComponent(module, typeName)` | `module_component`, a registry lookup by string; works with no compiler | both strings literal | keep list. The type must stay registered. |
+| `Qt.createQmlObject` / `Component.createFromText` | needs `set_qml_text_compiler`; only dev and `user-qml` hosts install one | never | a shaken build has no text compiler. It is already a catchable error there, so no new blocker. |
+| A type name with no module | `Engine::native_meta`: `lookup_type(module)`, then `QtQml`, then `lookup_type_any`, which scans every module | the compiler resolved the name (`TypeRef::Native`) | `TypeRef::Unresolved` must become a build error in a shaken build, or keep the name |
+| MCP and Observer (`app_eval`, `app_set_property` with a binding, `app_alias`, `app_reload`) | `ljos_dev/src/mcp/` | never; an agent may type anything | `mcp` already refuses release builds. An app built with the inspector is malleable (section 4). |
+| Hot reload, `user-qml`, `UserQml::loads_from(dir)` | ARCHITECTURE §12.1, goal 1 | never; a user's file may name any type, file or asset | malleable profile (section 4) |
+| A `Loader` reading `source` back, `Qt.resolvedUrl`, `qrc:` paths, a computed image path | compat lowering keeps the string form | literal | keep pattern |
+| Signed OTA bundles (§12.2) | not built | — | the manifest records the kept set; an update needing more is refused (S9) |
+
+`Qt.include` has no implementation, and dynamic `import()` is not
+supported, so neither blocks anything.
+
+The corpus is mostly static. In 150 files there are 563 uses of
+`source: "…qml"`, and compat lowers the literal ones. There are 15 uses of
+`Qt.createComponent`, 19 of `createObject` and 9 of `createQmlObject`.
+
+## 4. Shaken and malleable
+
+ARCHITECTURE's goal 1 says a shipped application may carry the compiler, so
+its users and their agents can change it on the device. That and shaking
+pull opposite ways: a user's new file may name a type the build left out.
+So there are two profiles, and the build says which one it made.
+
+| | Malleable | Shaken |
+|---|---|---|
+| Who | an app built with `user-qml`, `dev-qml`, `dev` or `mcp`; any app whose users change it | an app that links no compiler (crate rule 1) |
+| Native types | every module of every crate the app's features turn on | the types and modules the reach graph names, plus the keep list |
+| Toolkit QML (styles) | all | the styles and files reached |
+| App files | all, and their sources (`with_sources`) | the reached ones |
+| Assets | every file of a loadable kind | the reached ones and the keep patterns |
+| Disk fallback for a missing file | on | off |
+| Text compiler | yes | none (already) |
+| What a change may use | anything the toolkit has | an OTA update may use only what the manifest lists |
+
+**How an app decides.** It needs no setting of its own. Linking
+`ljos_compiler` (the `user-qml` feature, or one built on it) makes the build
+malleable. Linking no parser makes it shaken. That choice already exists
+(crate rule 1), and shaking follows it. An app that is malleable in a
+narrower sense can be shaken at the module level and keep every type of each
+module it imports: `--shake modules` against the default `--shake types`.
+An example is an app that lets its users restyle screens without adding new
+kinds of control. `--shake none` turns shaking off.
+
+**What the checker says.** The reach analysis is the checker's work, so it
+speaks in the checker's words, at the line, in `ljos check` and in `ljos
+lsp`, whether or not the app is being shaken. It reports three kinds:
+
+- `dynamic-reach` (a warning) on a computed `Loader.source`, a computed
+  `Qt.createComponent` argument, or a computed asset path:
+
+  ```
+  Main.qml:12:17: warning: this Loader's source is computed; a shaken build cannot see which files it names. Name the component (`sourceComponent: Page`) or keep the files it may load (`--keep "pages/*.qml"`) [dynamic-reach]
+  ```
+
+  In a `.ljos` file only the asset form can occur. Components are values
+  there.
+- `unreached-file` (a hint), on a file of the project that nothing reaches
+  from the root.
+- `shaken-out`, a run-time error in a shaken build, catchable like any
+  creation error. It is raised when a dynamic reach the build could not see
+  asks for something it left out:
+
+  ```
+  Page.qml was left out of this build: nothing reached it. Keep it with --keep
+  ```
+
+  The error names the keep flag.
+
+A keep list is a bundle flag and not syntax. `.ljos` already names what it
+makes, so the only dynamic reaches left are compat `.qml` strings, asset
+paths and `createComponent(module, type)` strings. None of them needs a
+language form.
+
+## 5. Prior art
+
+All of this is from public documentation.
+
+- **Rollup, esbuild and Vite.** These are mark-and-sweep over ES module
+  graphs. Two pieces of syntax and one manifest field carry the soundness:
+  - `package.json` `"sideEffects": false` (or a list of files) says a
+    module's top level may be skipped when none of its exports is used.
+  - `/*#__PURE__*/` says a call may be dropped when its result is unused.
+
+  Both are *promises by the author*, because JavaScript gives no such
+  guarantee. Ljós can make the promise a rule of the dialect: modules are
+  free of side effects by default, which section 2.4's rule does. Ljós then
+  needs no annotation. ljos-web already uses both, as `sideEffects` and
+  `$absent` marked pure.
+- **TypeScript's `isolatedModules` and `verbatimModuleSyntax`.** They make
+  each file's imports decidable without type information: `import type` is
+  erased and everything else kept, as written. DIALECT-2 keeps
+  `import type`, so a type-only import is no edge in the run-time graph.
+- **Dart and Flutter.** AOT compilation is whole-program, so unreachable
+  classes and methods never reach the snapshot. Reflection (`dart:mirrors`)
+  is unavailable in Flutter for exactly this reason. That is the shaken
+  profile's trade.
+  - `flutter build --tree-shake-icons`, on by default in release, subsets
+    icon fonts to the code points of constant `IconData`. It *fails the
+    build* when an icon is constructed from a non-constant value, unless
+    the author passes `--no-tree-shake-icons`. That is the model for
+    `dynamic-reach`: a static check names the dynamic use and the opt-out.
+- **Rust LTO and the linker.** `-C lto`, `codegen-units=1` and the
+  linker's `--gc-sections` drop unreferenced functions and data. They cannot
+  drop what a reachable function table names. Here that is `register()`'s
+  `ModuleDef`s, which is why S3 generates the table and does not hope the
+  linker sees through it.
+  - wasm-bindgen and wasm-opt do the same for wasm (`--dce`). ljos-web
+    measured that `-Oz` was not worth it after LTO.
+- **Qt.** Static Qt builds run `qmlimportscanner` over an application's QML.
+  It finds the `import` statements and links only the QML plugins named
+  there. That is crate-level shaking driven by imports, which is Ljós's step
+  S3 at module granularity.
+  - `qmlcachegen` and `qmlsc` compile QML to bytecode or C++ ahead of time.
+    `qmltc` compiles a QML type to a C++ class.
+  - Type registration (`QML_ELEMENT`, `qmlRegisterType`) happens per type
+    at plugin load, so a dynamically linked app pays for every type of each
+    plugin it loads.
+  - `QT_FEATURE_*` configure options remove whole features from Qt's own
+    build, at the build of Qt, not of the app.
+
+  So Qt shakes at plugin granularity and leaves the rest to the dynamic
+  linker. Ljós links statically and can go to the type.
+
+## 6. Where it plugs in
+
+1. **The module graph, in `ljos_compiler`, after DIALECT-2.** Resolution
+   is `qml_front`'s, and the compiler lowers TC39 imports to QML's forms. So
+   the reach pass runs on the compiled project: `CompiledFile.imports`
+   (with `stands_in`), `TypeRef::Native` and `TypeRef::Component` in each
+   component, `scripts[].imports`, `invocable`, `translations`, and the
+   literal asset paths the compiler sees. The output is a `Reach`: modules,
+   types per module, files, inline components, script modules and exports,
+   assets, strings. It is serialised beside the pack as `reach.json`, so a
+   person, the bench and ljos-web can read it.
+
+   The prelude matters here. DIALECT-2 puts `Ljos.Ui`, `Ljos.Core` and
+   `Ljos.Layout` before every `.ljos` file's imports, so *module* reach must
+   look at the types used, not the import list. Otherwise every `.ljos` app
+   keeps all three modules whole.
+2. **`ljos::build` and `mise run bundle`.** `build.rs` already compiles the
+   directory into `qml.pack`. With the reach it also writes:
+   - `modules.rs`, the register calls for the reached modules and types,
+     replacing packed-app's hand-written `#[cfg(feature)]` list;
+   - the cargo features the reach needs. `bundle` reads them before it
+     builds, which replaces `--with`. The flag stays as a way to add more.
+3. **The registry.** Each crate offers per-module register functions and a
+   per-type `ModuleDef` builder beside today's `register(&Engine)`. That
+   function stays for the CLI and malleable builds.
+4. **`ljos_controls`' style pack.** One pack per style, or one pack with a
+   reach filter applied by the app's build. The second needs `build.rs` to
+   rewrite `style.bin`, so step S4 makes the pack a build input of the app,
+   and no longer an `include_bytes!` of the crate.
+5. **`ljos_aot` and `ljos_facade_aot`.** They take the reach as input and
+   generate nothing for unreached components.
+6. **The bench.** `mise run bench` gains a size section: the minimal app and
+   two corpus apps, built `small`, stripped, with the by-crate table. It
+   also gains a CI budget, as ljos-web has for pages.
+7. **ljos-web's build.** Its compiler emits named imports. Its virtual
+   module emits a module per type. `types.txt` is cut to the modules the
+   page may import.
+
+## 7. Plan
+
+The steps are PR-sized and start after LJOS-EXT, DIALECT-2 and the rename
+have merged. Sizes are on the minimal application, stripped, release
+profile, unless a step says otherwise.
+
+| # | Step | Expected win | Depends on |
+|---|---|---|---|
+| S1 | **Size report and budget.** `bundle --report` prints the stripped size, sections and the by-crate table (this note's script, made a tool), and writes `size.json`. `bench` gains a size section for the minimal app and two corpus apps at `small`. The cross-toolkit table gets the bundled app in place of the CLI. A CI budget on the minimal app fails on +2 %. | 0 bytes. Ljós's row in the comparison goes from 139 MB to ≈ 30–38 MB (`small`) on day one | — |
+| S2 | **The reach graph and the checker's warnings.** A `Reach` pass in `ljos_compiler` over the compiled project, as section 6.1 lists. `dynamic-reach` and `unreached-file` in `ljos check` and `ljos lsp`. `reach.json` beside the pack. No build uses it yet. | 0 bytes. Authors see their dynamic reaches and dead files. | DIALECT-2 |
+| S3 | **Generated registration.** Per-module and per-type register functions in the toolkit crates. `ljos::build` writes `modules.rs` from the reach and `bundle` derives its features. A build-time error for `TypeRef::Unresolved` in a shaken build. `shaken-out` at run time. The disk fallback is off when shaken. | **3.5–4 MB** (6–7 %); 0.5–0.8 MB of private memory per process from relocated tables | S2 |
+| S4 | **Styles and toolkit QML by reach.** The style pack becomes an input of the app's build, filtered by reach. Studio and Design packs are registered only when reached. | **1.0–1.1 MB** (1.8 %) | S2 |
+| S5 | **Dependencies behind reach.** `http` stops being on unconditionally in `ljos_quick` and `ljos`: a reached network source, or `XMLHttpRequest`, turns it on. The same goes for the validator's regex engines and Markdown. | **2.7 MB** (4.6 %) | S3 |
+| S6 | **Assets by reach.** The pack carries reached assets and `--keep` patterns. `pack-files.feature`'s default changes for shaken builds. | app-dependent (47 KB in the showroom example; often MBs of images in real apps) | S2 |
+| S7 | **Dead components and exports.** Unreached files, unexported unused inline components and unread module exports are left out of the pack. Unreached module top levels are skipped (DIALECT §4.4's designed rule). `--strip-docs` (DIALECT-2 §4.26) is on in shaken builds. AOT generates for reached components only. | ≈ 3 % of the app's QML and script bytes; start-up time for unread modules | S2, D2's `///` docs |
+| S8 | **Catalogues and fonts.** `.ljl` written with reached strings only, for the locales the app ships. An opt-in subset of an app's icon font to the code points its literal texts use, with `dynamic-reach` on computed glyphs, as Flutter does. | small; an icon font is often 100s of KB | S2 |
+| S9 | **Shaken bundles and OTA.** The production bundle manifest (§12.2) records the kept set. An update whose reach needs more is refused at build time with the list, not at run time. | correctness, not bytes | S3, §12.2 bundles |
+| W1 | **ljos-web: named imports.** The compiler emits `import { T }` for the types a file uses, and the virtual module gives each type its own module. | tens of KB gz per page (the `Templates_absent` chunk, 23.6 KB gz, is the first to check) | DIALECT-2 in ljos-web |
+| W2 | **ljos-web: a trimmed type table.** `types.txt` for the modules a page may import; `modules.js` per type. | up to 110 KB gz from the compiler wasm | W1 |
+
+The order puts measurement first (S1). The reach graph comes next (S2): it
+is useful to authors before any build depends on it. After that come the
+large native win (S3) and the two cheap ones (S4, S5). S3–S5 together are
+about **7–8 MB, 13 % of the minimal app**. A `small` build that now ends
+near 37 MB on aarch64 would end near 32 MB, and later steps take it below 30
+when combined with `small`.
+
+## 8. Decisions
+
+- **DECISION: shaking follows crate rule 1.** No compiler linked means
+  shaken. A linked compiler means malleable. There is no third setting
+  beyond `--shake modules|types|none` on `bundle`.
+- **DECISION: the keep list is a bundle flag, not syntax.** `.ljos` already
+  names what it makes (DIALECT §4.11). The remaining dynamic reaches are in
+  compat `.qml` files, asset paths and module-and-type strings, which a
+  `--keep` pattern covers.
+- **DECISION: registration stays explicit (§5.5).** S3 generates the
+  `register` calls and does not move to linker sections. Linker sections
+  would undo iOS determinism, and the linker cannot see through a table
+  that names everything anyway.
+- **DECISION: the dialect gets one rule now, as designed and not built.**
+  It goes in DIALECT.md §4.4: a module whose exports nothing reads may be
+  left out, and its top level not run. DIALECT-2's "no side-effect import"
+  removes the syntax. This rule removes the expectation. No ARCHITECTURE
+  change: §5.5 and §12 already allow everything here.
+- **DECISION: no `@ljos` annotation in the manner of `/*#__PURE__*/`.**
+  Native constructors are pure by construction (a `MetaObject` table). App
+  modules are covered by the rule above.
+- **DECISION: start-up memory is measured, not promised.** The binary's
+  PSS gap to Qt (36 vs 18 MiB) is the target. S1 measures how much of it
+  untouched code accounts for before any step claims a memory win beyond
+  the relocated tables.
+- **DECISION: this branch pushes and opens a PR, against the lead's rule
+  of not pushing to ljos-ui.** The task asked for a branch and a PR against
+  main. Only docs and backlog scenarios change.
+
+## Appendix: how the numbers were made
+
+Throwaway scripts live outside the repository:
+
+- `by_crate.py` attributes `nm -C -S --size-sort --defined-only` symbols to
+  the first non-standard crate in their path.
+- `pack_by_dir.py` sums an IR pack (`u32 count`, then per file `u32` key
+  length, key, `u32` length, IR) by key directory.
+- `corpus_dead.py` runs the census of section 2.3.
+
+```sh
+# the minimal application
+mise run bundle hello --profile release --out hello-release
+strip -o hello-stripped hello-release
+size -A hello-release
+nm -C --size-sort -S --defined-only hello-release | awk '$3 ~ /[tTrRdD]/' > syms.txt
+python3 by_crate.py syms.txt fam      # by family
+python3 by_crate.py syms.txt crate 40 # by crate
+# the style pack
+python3 pack_by_dir.py target/release/build/ljos_controls-*/out/style.bin 3
+```
+
+`hello/Main.qml`:
+
+```qml
+import QtQuick
+import QtQuick.Controls
+
+ApplicationWindow {
+    width: 320; height: 200; visible: true
+    property int count: 0
+    Column {
+        anchors.centerIn: parent
+        spacing: 8
+        Text { text: "Clicked " + count + " times" }
+        Button { text: "Click"; onClicked: count++ }
+    }
+}
+```

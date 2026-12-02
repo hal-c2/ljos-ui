@@ -695,6 +695,9 @@ type takes Back), so Ljós runs them anywhere; they take no phone.
 
 `When the agent clicks the reference of the "role" named "name"` · `When the object "o" is destroyed` ·
 `Then the signal "s" of "o" has fired once`.
+`When the project is packed shaken` · `When the project is packed shaken keeping "pattern"` ·
+`Then the shaken pack carries the style "s"` · `Then the shaken pack carries no style besides "s"`
+(`tooling/tree-shaking.feature`, docs/research/14-tree-shaking.md).
 
 ## Adding a backend operation
 

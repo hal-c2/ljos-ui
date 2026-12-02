@@ -567,6 +567,15 @@ What is built (`features/language/ts-modules.feature`):
   imports. A file that reaches a module with an error does not run:
   whatever makes an object of it, a hot reload among them, is told the
   module's first error after the module's path (`filter.ts:2:14: …`).
+- Designed 2026-12-02 ([note 14](research/14-tree-shaking.md)), not
+  built: **a module's top level is not an effect a program may rely on.**
+  A module none of whose exports any reached file reads may be left out
+  of a build, and its top level not run. Reaching a module only to run it
+  has no syntax already: §4.25's `ljos-import-names` refuses
+  `import "./m.lts"`. Work a module must do runs from a function that a
+  file calls. A shaken build can then drop unread modules and exports
+  with no annotation, which is the promise Rollup's `sideEffects: false`
+  asks a package to make.
 - `Logic.x` is typed by what the module exports. A name it does not
   export is `unknown-member`, and a type it does not export is
   `unknown-type`. Both name the module and say what it does export.
