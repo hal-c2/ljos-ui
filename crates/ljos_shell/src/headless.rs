@@ -119,6 +119,9 @@ pub(crate) fn run<M: Send + 'static>(
     };
     #[cfg_attr(not(feature = "mcp"), allow(unused_mut))]
     let mut app = ShellApp::hosted(&ctx, &config, Arc::new(SystemClock::new()), setup, hosting)?;
+    for url in &config.open_urls {
+        crate::open_url(app.engine(), url);
+    }
     #[cfg(feature = "mcp")]
     {
         app.record_startup(ljos_dev::mcp::StartupStep::Built, began.elapsed());

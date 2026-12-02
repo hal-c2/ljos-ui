@@ -127,6 +127,9 @@ pub(crate) enum ShellEvent {
     /// A step of a drag from another application, which the shell follows
     /// itself where winit does not (`drags`).
     Drag(drags::DragStep),
+    /// A link another process of the application handed over
+    /// (`instance.rs`).
+    OpenUrl(String),
 }
 
 impl std::fmt::Debug for ShellEvent {
@@ -136,6 +139,7 @@ impl std::fmt::Debug for ShellEvent {
             ShellEvent::Repaint { slot, .. } => write!(f, "Repaint({slot})"),
             ShellEvent::AccessKit(_) => f.write_str("AccessKit"),
             ShellEvent::Drag(_) => f.write_str("Drag"),
+            ShellEvent::OpenUrl(url) => write!(f, "OpenUrl({url})"),
         }
     }
 }
@@ -2402,7 +2406,15 @@ impl<M: Send + 'static> HostApp<WinitHost<ShellEvent>> for Desktop<M> {
                 #[cfg(feature = "mcp")]
                 self.note_wake(|w| w.posted += 1);
             }
-            Event::OpenUrl(_) | Event::SaveState => {}
+            Event::OpenUrl(url) | Event::User(ShellEvent::OpenUrl(url)) => {
+                // A link the system opened the application at goes to the
+                // router that takes it; the rest are another application's.
+                crate::open_url(self.app.engine(), &url);
+                if !self.exiting {
+                    self.schedule(host, Instant::now(), true);
+                }
+            }
+            Event::SaveState => {}
         }
     }
 }
@@ -2456,6 +2468,25 @@ pub(crate) fn run<M: Send + 'static>(
         ),
         true,
     )?;
+    let proxy: Proxy = Arc::new(Mutex::new(host.proxy()));
+    // Before the drivers start: a process that hands its links over to
+    // the application's instance has nothing more to do.
+    let _instance = match &config.single_instance {
+        Some(id) => {
+            let deliver: crate::instance::Deliver = {
+                let proxy = Arc::clone(&proxy);
+                Box::new(move |url| {
+                    // An error is a loop that has ended.
+                    let _ = crate::lock(&proxy).send_event(ShellEvent::OpenUrl(url));
+                })
+            };
+            match crate::instance::claim(id, &config.open_urls, deliver) {
+                crate::instance::Claimed::HandedOver => return Ok(()),
+                crate::instance::Claimed::First(served) => served,
+            }
+        }
+        None => None,
+    };
     // The drivers start while the application is built.
     // A window that can be seen through is not chosen for the
     // processor: its pixels have no alpha.
@@ -2467,7 +2498,6 @@ pub(crate) fn run<M: Send + 'static>(
     );
     let starting = Starting::start(host.display_handle(), chosen);
     use_fonts(&config, desktop_font);
-    let proxy: Proxy = Arc::new(Mutex::new(host.proxy()));
     let ctx = new_context(0, &proxy);
     let display = if host.is_wayland() {
         crate::platform::Display::Wayland
@@ -2509,6 +2539,9 @@ pub(crate) fn run<M: Send + 'static>(
             );
             #[cfg(feature = "mcp")]
             app.record_startup(ljos_dev::mcp::StartupStep::Built, began.elapsed());
+            for url in &config.open_urls {
+                crate::open_url(app.engine(), url);
+            }
             let mut desktop = Desktop::new(app, config, ctx, proxy, needs_sync, failure, starting);
             // The engine has these already; the first settle reads them again
             // only for which display each window lands on.
