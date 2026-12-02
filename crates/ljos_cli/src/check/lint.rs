@@ -41,7 +41,7 @@ pub struct Linted {
 }
 
 /// Lints the files of the project in `dir`. `keys` are its files as the
-/// compiler names them (the path below `dir` without `.qml`), and `label`
+/// compiler names them, with their extensions (the path below `dir`), and `label`
 /// what their names are put under in a report.
 pub fn project(
     dir: &Path,
@@ -66,7 +66,7 @@ pub fn project(
         }
         let guide = d.guide.map(|g| format!(" ({g})")).unwrap_or_default();
         linted.lines.push(format!(
-            "{name}.qml:{}:{}: {}: {}{guide} [{}]",
+            "{name}:{}:{}: {}: {}{guide} [{}]",
             d.line,
             d.column,
             if error { "error" } else { "warning" },

@@ -29,7 +29,7 @@ Feature: fetch of a file: URL reads and writes the application's files
         {"activity": "Read a book"}
         """
       And the QML:
-        """qml
+        """ljos
         import Ljos.Ui; import Ljos.Core
         Item {
           id: root; objectName: "root"
@@ -53,7 +53,7 @@ Feature: fetch of a file: URL reads and writes the application's files
     Scenario: A file that is not there is a response that is not ok
       Given the application may read files under "docs"
       And the QML:
-        """qml
+        """ljos
         import Ljos.Ui; import Ljos.Core
         Item {
           id: root; objectName: "root"
@@ -72,7 +72,7 @@ Feature: fetch of a file: URL reads and writes the application's files
         inside
         """
       And the QML:
-        """qml
+        """ljos
         import Ljos.Ui; import Ljos.Core
         Item {
           id: root; objectName: "root"
@@ -94,7 +94,7 @@ Feature: fetch of a file: URL reads and writes the application's files
         bytes
         """
       And the QML:
-        """qml
+        """ljos
         import Ljos.Ui; import Ljos.Core
         Item {
           id: root; objectName: "root"
@@ -118,7 +118,7 @@ Feature: fetch of a file: URL reads and writes the application's files
     Scenario: The application reads its own files without being let
       Given the data file "words.txt" holds "hi there"
       And the QML:
-        """qml
+        """ljos
         import Ljos.Ui; import Ljos.Core
         Item {
           id: root; objectName: "root"
@@ -138,7 +138,7 @@ Feature: fetch of a file: URL reads and writes the application's files
         secret
         """
       And the QML:
-        """qml
+        """ljos
         import Ljos.Ui; import Ljos.Core
         Item {
           id: root; objectName: "root"
@@ -165,7 +165,7 @@ Feature: fetch of a file: URL reads and writes the application's files
         inside
         """
       And the QML:
-        """qml
+        """ljos
         import Ljos.Ui; import Ljos.Core
         Item {
           id: root; objectName: "root"
@@ -186,7 +186,7 @@ Feature: fetch of a file: URL reads and writes the application's files
         old words
         """
       And the QML:
-        """qml
+        """ljos
         import Ljos.Ui; import Ljos.Core
         Item {
           id: root; objectName: "root"
@@ -208,7 +208,7 @@ Feature: fetch of a file: URL reads and writes the application's files
     Scenario: Being let read a directory does not let a script write there
       Given the application may read files under "docs"
       And the QML:
-        """qml
+        """ljos
         import Ljos.Ui; import Ljos.Core
         Item {
           id: root; objectName: "root"
@@ -224,7 +224,7 @@ Feature: fetch of a file: URL reads and writes the application's files
     Scenario: A file is written only into a directory that is there
       Given the application may write files under "docs"
       And the QML:
-        """qml
+        """ljos
         import Ljos.Ui; import Ljos.Core
         Item {
           id: root; objectName: "root"
@@ -244,7 +244,7 @@ Feature: fetch of a file: URL reads and writes the application's files
         old words
         """
       And the QML:
-        """qml
+        """ljos
         import Ljos.Ui; import Ljos.Core
         Item {
           id: root; objectName: "root"
@@ -260,7 +260,7 @@ Feature: fetch of a file: URL reads and writes the application's files
     Scenario: DELETE of a file that is not there is Not Found
       Given the application may write files under "docs"
       And the QML:
-        """qml
+        """ljos
         import Ljos.Ui; import Ljos.Core
         Item {
           id: root; objectName: "root"
@@ -275,7 +275,7 @@ Feature: fetch of a file: URL reads and writes the application's files
     Scenario: A method that is not one of a file's rejects
       Given the application may write files under "docs"
       And the QML:
-        """qml
+        """ljos
         import Ljos.Ui; import Ljos.Core
         Item {
           id: root; objectName: "root"
@@ -297,7 +297,7 @@ Feature: fetch of a file: URL reads and writes the application's files
         Read a book
         """
       And the QML:
-        """qml
+        """ljos
         import Ljos.Core
         import Ljos.Ui
         Item {
@@ -330,8 +330,8 @@ Feature: fetch of a file: URL reads and writes the application's files
           http.send()
         }
         """
-      And the file "Main.qml" without its indentation:
-        """qml
+      And the file "Main.ljos" without its indentation:
+        """ljos
         import Ljos.Ui
         import "read.js" as Read
         Item {}
@@ -339,7 +339,7 @@ Feature: fetch of a file: URL reads and writes the application's files
       When the files are checked
       Then the check reports:
         """
-        Main.qml:2:8: warning: `read.js` is JavaScript, which ljos check does not hold to Ljós's API: write it as `read.ts`, which it holds as it holds this file [js-script]
+        Main.ljos:2:8: warning: `read.js` is JavaScript, which ljos check does not hold to Ljós's API: write it as `read.ts`, which it holds as it holds this file [js-script]
         read.js:2:20: error: `XMLHttpRequest` is not in Ljós's API: use `fetch` [ts-forbidden]
         2 files, 1 errors, 1 warnings
         ljos: 1 errors
@@ -355,8 +355,8 @@ Feature: fetch of a file: URL reads and writes the application's files
         .import "read.js" as Read
         function load() { return Read.open() }
         """
-      And the file "Main.qml" without its indentation:
-        """qml
+      And the file "Main.ljos" without its indentation:
+        """ljos
         import Ljos.Ui
         import "mail.js" as Mail
         Item {}
@@ -364,7 +364,7 @@ Feature: fetch of a file: URL reads and writes the application's files
       When the files are checked
       Then the check reports:
         """
-        Main.qml:2:8: warning: `mail.js` is JavaScript, which ljos check does not hold to Ljós's API: write it as `mail.ts`, which it holds as it holds this file [js-script]
+        Main.ljos:2:8: warning: `mail.js` is JavaScript, which ljos check does not hold to Ljós's API: write it as `mail.ts`, which it holds as it holds this file [js-script]
         read.js:1:30: error: `XMLHttpRequest` is not in Ljós's API: use `fetch` [ts-forbidden]
         2 files, 1 errors, 1 warnings
         ljos: 1 errors
@@ -380,8 +380,8 @@ Feature: fetch of a file: URL reads and writes the application's files
         import { make } from "./helper.mjs"
         export function run() { return make() }
         """
-      And the file "Main.qml" without its indentation:
-        """qml
+      And the file "Main.ljos" without its indentation:
+        """ljos
         import Ljos.Ui
         import "entry.mjs" as Entry
         Item {}
@@ -389,7 +389,7 @@ Feature: fetch of a file: URL reads and writes the application's files
       When the files are checked
       Then the check reports:
         """
-        Main.qml:2:8: warning: `entry.mjs` is JavaScript, which ljos check does not hold to Ljós's API: write it as `entry.ts`, which it holds as it holds this file [js-script]
+        Main.ljos:2:8: warning: `entry.mjs` is JavaScript, which ljos check does not hold to Ljós's API: write it as `entry.ts`, which it holds as it holds this file [js-script]
         helper.mjs:1:37: error: `XMLHttpRequest` is not in Ljós's API: use `fetch` [ts-forbidden]
         2 files, 1 errors, 1 warnings
         ljos: 1 errors
@@ -405,8 +405,8 @@ Feature: fetch of a file: URL reads and writes the application's files
         .import "lés.js" as Les
         function open() { return new XMLHttpRequest() }
         """
-      And the file "Main.qml" without its indentation:
-        """qml
+      And the file "Main.ljos" without its indentation:
+        """ljos
         import Ljos.Ui
         import "mail.js" as Mail
         Item {}
@@ -414,7 +414,7 @@ Feature: fetch of a file: URL reads and writes the application's files
       When the files are checked
       Then the check reports:
         """
-        Main.qml:2:8: warning: `mail.js` is JavaScript, which ljos check does not hold to Ljós's API: write it as `mail.ts`, which it holds as it holds this file [js-script]
+        Main.ljos:2:8: warning: `mail.js` is JavaScript, which ljos check does not hold to Ljós's API: write it as `mail.ts`, which it holds as it holds this file [js-script]
         mail.js:2:30: error: `XMLHttpRequest` is not in Ljós's API: use `fetch` [ts-forbidden]
         2 files, 1 errors, 1 warnings
         ljos: 1 errors
@@ -461,10 +461,11 @@ Feature: fetch of a file: URL reads and writes the application's files
       Then the command prints:
         """
         lowered ./Main.qml (8 edits)
+        renamed ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
-      And the file "Main.qml" is:
-        """qml
+      And the file "Main.ljos" is:
+        """ljos
         import Ljos.Ui
         Item {
             property string got: ""

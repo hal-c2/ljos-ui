@@ -63,7 +63,9 @@ impl Qmldir {
         // `qml/+Material/SideBar.qml` is what a file selector puts in the
         // place of `qml/SideBar.qml` at run time; the type is the plain file.
         let is_selected = file.split('/').any(|part| part.starts_with('+'));
-        if !is_type || is_selected || !file.ends_with(".qml") {
+        // A `.ljos` file is a type as a `.qml` one is (docs/DIALECT.md §4.23).
+        let is_file = file.ends_with(".qml") || file.ends_with(".ljos");
+        if !is_type || is_selected || !is_file {
             return;
         }
         if self

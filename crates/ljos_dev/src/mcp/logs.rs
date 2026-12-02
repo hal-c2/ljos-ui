@@ -51,11 +51,14 @@ fn level_of(l: LogLevel) -> Level {
     }
 }
 
-/// `Main.qml:12:3: message` or `file:///a/Main.qml:12: message`: the file
-/// and the line a warning of the engine starts with.
+/// `Main.qml:12:3: message`, `Main.ljos:12:3: message` or
+/// `file:///a/Main.qml:12: message`: the file and the line a warning of
+/// the engine starts with.
 fn leading_place(message: &str) -> Option<(String, u32)> {
     let head = message.split_whitespace().next()?;
-    let at = head.find(".qml:")? + ".qml".len();
+    let at = [".qml:", ".ljos:"]
+        .iter()
+        .find_map(|ext| Some(head.find(ext)? + ext.len() - 1))?;
     let (file, rest) = head.split_at(at);
     let line: String = rest[1..].chars().take_while(char::is_ascii_digit).collect();
     Some((file.to_string(), line.parse().ok()?))

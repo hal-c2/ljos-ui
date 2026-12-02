@@ -79,7 +79,7 @@ fn a_file_that_is_not_qml_is_refused_before_a_window_opens() {
         let out = ljos(&args);
         assert!(!out.status.success());
         let err = String::from_utf8_lossy(&out.stderr);
-        assert!(err.contains("is not a QML file"), "{err}");
+        assert!(err.contains("is not a `.qml` or `.ljos` file"), "{err}");
     }
 }
 

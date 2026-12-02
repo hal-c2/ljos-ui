@@ -171,9 +171,13 @@ pub(crate) fn handler(project: &Arc<Project>) -> ToolHandler {
             .with_details(json!({ "required": Cap::Fs, "granted": ctx.caps })));
         }
         let path = project.confine(&args.path)?;
-        if path.extension().is_none_or(|e| e != "qml") {
+        if !path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(ljos_ir::files::is_component_extension)
+        {
             return Err(SurfaceError::invalid_argument(format!(
-                "`{}` is not a `.qml` file",
+                "`{}` is not a `.qml` or `.ljos` file",
                 args.path
             )));
         }

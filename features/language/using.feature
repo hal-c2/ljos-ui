@@ -247,8 +247,8 @@ Feature: Disposing of a resource when its block ends, with using
         """
 
     Scenario: What using, a for of with using or a stack's use is given needs a dispose method, and adopt a value
-      Given the file "Pool.qml":
-        """qml
+      Given the file "Pool.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           function work(): void {
@@ -265,19 +265,19 @@ Feature: Disposing of a resource when its block ends, with using
       When the files are checked
       Then the check reports:
         """
-        Pool.qml:4:23: error: `using` disposes of what it is given, and this is a number with no `[Symbol.dispose]()` method: give an object with one, or `undefined` [ts-assign-type]
-        Pool.qml:5:27: error: `using` disposes of what it is given, and this is an object with no `[Symbol.dispose]()` method: give an object with one, or `undefined` [ts-assign-type]
-        Pool.qml:6:27: error: `using` disposes of what it is given at once, and this is an object disposed of asynchronously: write `await using`, or give it a `[Symbol.dispose]()` method [ts-assign-type]
-        Pool.qml:8:23: error: `use` disposes of what it is given, and this is an object with no `[Symbol.dispose]()` method: give an object with one, or `undefined` [ts-assign-type]
-        Pool.qml:9:32: error: `for (using …)` disposes of what it is given, and this is a number with no `[Symbol.dispose]()` method: give an object with one, or `undefined` [ts-assign-type]
-        Pool.qml:10:13: error: this call needs 2 arguments, and is given 0 [ts-assign-type]
+        Pool.ljos:4:23: error: `using` disposes of what it is given, and this is a number with no `[Symbol.dispose]()` method: give an object with one, or `undefined` [ts-assign-type]
+        Pool.ljos:5:27: error: `using` disposes of what it is given, and this is an object with no `[Symbol.dispose]()` method: give an object with one, or `undefined` [ts-assign-type]
+        Pool.ljos:6:27: error: `using` disposes of what it is given at once, and this is an object disposed of asynchronously: write `await using`, or give it a `[Symbol.dispose]()` method [ts-assign-type]
+        Pool.ljos:8:23: error: `use` disposes of what it is given, and this is an object with no `[Symbol.dispose]()` method: give an object with one, or `undefined` [ts-assign-type]
+        Pool.ljos:9:32: error: `for (using …)` disposes of what it is given, and this is a number with no `[Symbol.dispose]()` method: give an object with one, or `undefined` [ts-assign-type]
+        Pool.ljos:10:13: error: this call needs 2 arguments, and is given 0 [ts-assign-type]
         1 files, 6 errors, 0 warnings
         ljos: 6 errors
         """
 
     Scenario: Symbol.dispose is the key of a method in an object literal and nothing else
-      Given the file "Pool.qml":
-        """qml
+      Given the file "Pool.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           function work(): void {
@@ -291,15 +291,15 @@ Feature: Disposing of a resource when its block ends, with using
       When the files are checked
       Then the check reports:
         """
-        Pool.qml:5:25: error: `Symbol.dispose` is not in Ljós's API: it is only the key of a method in an object literal, as in `{ [Symbol.dispose](): void { … } }` [ts-forbidden]
-        Pool.qml:6:15: error: `Symbol.dispose` is not in Ljós's API: it is only the key of a method in an object literal, as in `{ [Symbol.dispose](): void { … } }` [ts-forbidden]
+        Pool.ljos:5:25: error: `Symbol.dispose` is not in Ljós's API: it is only the key of a method in an object literal, as in `{ [Symbol.dispose](): void { … } }` [ts-forbidden]
+        Pool.ljos:6:15: error: `Symbol.dispose` is not in Ljós's API: it is only the key of a method in an object literal, as in `{ [Symbol.dispose](): void { … } }` [ts-forbidden]
         1 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
 
     Scenario: Nothing assigns to a constant or to what a using declaration names
-      Given the file "Pool.qml":
-        """qml
+      Given the file "Pool.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           function work(): number {
@@ -319,18 +319,18 @@ Feature: Disposing of a resource when its block ends, with using
       When the files are checked
       Then the check reports:
         """
-        Pool.qml:7:13: error: `size` is a constant, and keeps the value it is declared with: declare it with `let` to assign it [ts-readonly]
-        Pool.qml:8:13: error: `held` is declared with `using`, which disposes of the value it is given when its block ends: it is not assigned; declare another name [ts-readonly]
-        Pool.qml:9:13: error: `size` is a constant, and keeps the value it is declared with: declare it with `let` to assign it [ts-readonly]
-        Pool.qml:10:17: error: `size` is a constant, and keeps the value it is declared with: declare it with `let` to assign it [ts-readonly]
-        Pool.qml:11:19: error: `size` is a constant, and keeps the value it is declared with: declare it with `let` to assign it [ts-readonly]
+        Pool.ljos:7:13: error: `size` is a constant, and keeps the value it is declared with: declare it with `let` to assign it [ts-readonly]
+        Pool.ljos:8:13: error: `held` is declared with `using`, which disposes of the value it is given when its block ends: it is not assigned; declare another name [ts-readonly]
+        Pool.ljos:9:13: error: `size` is a constant, and keeps the value it is declared with: declare it with `let` to assign it [ts-readonly]
+        Pool.ljos:10:17: error: `size` is a constant, and keeps the value it is declared with: declare it with `let` to assign it [ts-readonly]
+        Pool.ljos:11:19: error: `size` is a constant, and keeps the value it is declared with: declare it with `let` to assign it [ts-readonly]
         1 files, 5 errors, 0 warnings
         ljos: 5 errors
         """
 
     Scenario: After a destructuring default, a name it assigns is what it was or what the default gave
-      Given the file "Pool.qml":
-        """qml
+      Given the file "Pool.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           function work(): string {
@@ -350,8 +350,8 @@ Feature: Disposing of a resource when its block ends, with using
       When the files are checked
       Then the check reports:
         """
-        Pool.qml:13:38: error: `other` may be undefined: compare it with `undefined` first [ts-assign-type]
-        Pool.qml:13:56: error: `either` may be undefined: compare it with `undefined` first [ts-assign-type]
+        Pool.ljos:13:38: error: `other` may be undefined: compare it with `undefined` first [ts-assign-type]
+        Pool.ljos:13:56: error: `either` may be undefined: compare it with `undefined` first [ts-assign-type]
         1 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
@@ -382,8 +382,8 @@ Feature: Disposing of a resource when its block ends, with using
         """
 
     Scenario: A using declaration with no value is a syntax error
-      Given the file "Pool.qml":
-        """qml
+      Given the file "Pool.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           function work(): void {
@@ -394,8 +394,8 @@ Feature: Disposing of a resource when its block ends, with using
       When the files are checked
       Then the check reports:
         """
-        Pool.qml:4:19: error: Using declarations must have an initializer. [syntax]
-        Pool.qml:3:11: error: the script does not parse as JavaScript: Using declarations must have an initializer. [script-syntax]
+        Pool.ljos:4:19: error: Using declarations must have an initializer. [syntax]
+        Pool.ljos:3:11: error: the script does not parse as JavaScript: Using declarations must have an initializer. [script-syntax]
         1 files, 2 errors, 0 warnings
         ljos: 2 errors
         """

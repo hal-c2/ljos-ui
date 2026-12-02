@@ -93,13 +93,15 @@ fn application_windows(w: &mut LjosWorld, names: String) -> StepResult {
     })
 }
 
-#[when(regex = r#"^the file "([^"]+\.qml)" is opened in a window of its own$"#)]
+#[when(regex = r#"^the file "([^"]+\.(?:qml|ljos))" is opened in a window of its own$"#)]
 fn file_opened_in_window(w: &mut LjosWorld, name: String) -> StepResult {
     let files = w.staged()?;
     w.each(|b| b.application()?.open_window(&files, &name))
 }
 
-#[when(regex = r#"^the application puts an object of "([^"]+\.qml)" in the window of "([^"]+)"$"#)]
+#[when(
+    regex = r#"^the application puts an object of "([^"]+\.(?:qml|ljos))" in the window of "([^"]+)"$"#
+)]
 fn put_in_window(w: &mut LjosWorld, name: String, old: String) -> StepResult {
     w.each(|b| {
         b.application()?
@@ -109,7 +111,7 @@ fn put_in_window(w: &mut LjosWorld, name: String, old: String) -> StepResult {
 }
 
 #[then(
-    regex = r#"^the application cannot put an object of "([^"]+\.qml)" in the window of "([^"]+)"$"#
+    regex = r#"^the application cannot put an object of "([^"]+\.(?:qml|ljos))" in the window of "([^"]+)"$"#
 )]
 fn cannot_put_in_window(w: &mut LjosWorld, name: String, old: String) -> StepResult {
     // Only the window refusing it counts: an object that could not be
@@ -205,7 +207,7 @@ fn removed_from_disk(w: &mut LjosWorld, name: String) -> StepResult {
 }
 
 #[when(
-    regex = r#"^the file "([^"]+\.qml)" is opened in a window of its own, given a Document titled "([^"]*)"$"#
+    regex = r#"^the file "([^"]+\.(?:qml|ljos))" is opened in a window of its own, given a Document titled "([^"]*)"$"#
 )]
 fn file_opened_in_window_given(w: &mut LjosWorld, name: String, title: String) -> StepResult {
     w.each(|b| b.application()?.open_window_given(&name, &title))

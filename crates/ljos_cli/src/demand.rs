@@ -87,9 +87,10 @@ impl<O: TypeOracle> OnDemand<O> {
             ahead: RefCell::new(HashMap::new()),
             say,
         };
-        source
-            .reach(entry)
-            .map_err(|first| anyhow::anyhow!("{entry}.qml:{first}"))?;
+        source.reach(entry).map_err(|first| {
+            let name = source.project.borrow().file_name(entry);
+            anyhow::anyhow!("{name}:{first}")
+        })?;
         Ok(source)
     }
 
@@ -107,7 +108,8 @@ impl<O: TypeOracle> OnDemand<O> {
         match result {
             Ok(c) if !c.has_errors() => {
                 for d in &c.diagnostics {
-                    (self.say)(&format!("{key}.qml: {d}"));
+                    let name = self.project.borrow().file_name(key);
+                    (self.say)(&format!("{name}: {d}"));
                 }
                 done.insert(key, c.file);
                 Ok(())
@@ -115,7 +117,7 @@ impl<O: TypeOracle> OnDemand<O> {
             Ok(c) => {
                 // The loader's words for whatever makes an object of it:
                 // its own error, or else a module's, after the module's path.
-                done.insert_failure(key, c.failure_reason());
+                done.insert_failure_as(key, c.file.dialect, c.failure_reason());
                 Err(c
                     .diagnostics
                     .iter()
@@ -123,7 +125,8 @@ impl<O: TypeOracle> OnDemand<O> {
                     .map_or_else(|| c.failure_reason(), ToString::to_string))
             }
             Err(diagnostics) => {
-                done.insert_failure(key, failure_reason(&diagnostics));
+                let dialect = self.project.borrow().dialect(key);
+                done.insert_failure_as(key, dialect, failure_reason(&diagnostics));
                 Err(diagnostics
                     .iter()
                     .find(|d| d.severity == Severity::Error)
@@ -237,18 +240,19 @@ impl<O: TypeOracle> ComponentSource for OnDemand<O> {
     fn url(&self, key: &str) -> String {
         let mounted = self.mounts.iter().find_map(|(prefix, base)| {
             let rest = key.strip_prefix(prefix.as_str())?.strip_prefix('/')?;
-            Some(format!("{base}/{rest}.qml"))
+            let dialect = self.project.borrow().dialect(key);
+            Some(format!("{base}/{}", dialect.file_name(rest)))
         });
-        mounted.unwrap_or_else(|| self.done.borrow().url(key))
+        mounted.unwrap_or_else(|| {
+            let dialect = self.project.borrow().dialect(key);
+            self.done.borrow().url_of(key, dialect)
+        })
     }
 
     fn key(&self, url: &str) -> String {
         let mounted = self.mounts.iter().find_map(|(prefix, base)| {
             let rest = url.strip_prefix(base.as_str())?.strip_prefix('/')?;
-            Some(format!(
-                "{prefix}/{}",
-                rest.strip_suffix(".qml").unwrap_or(rest)
-            ))
+            Some(format!("{prefix}/{}", ljos_ir::files::stem(rest)))
         });
         mounted.unwrap_or_else(|| self.done.borrow().key(url))
     }

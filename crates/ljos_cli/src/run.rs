@@ -355,11 +355,12 @@ fn entry(file: &Path) -> anyhow::Result<(PathBuf, String)> {
     let key = path
         .file_name()
         .and_then(|n| n.to_str())
-        .and_then(|n| n.strip_suffix(".qml"))
+        .and_then(ljos_ir::files::split)
+        .map(|(stem, _)| stem)
         .filter(|_| path.is_file());
     match (path.parent(), key) {
         (Some(dir), Some(key)) => Ok((dir.to_owned(), key.to_owned())),
-        _ => bail!("{} is not a QML file", file.display()),
+        _ => bail!("{} is not a `.qml` or `.ljos` file", file.display()),
     }
 }
 
@@ -693,10 +694,14 @@ impl Run {
             Some(project) => entry_in(&self.file, project)?,
             None => entry(&self.file)?,
         };
+        // The entry's file under its own extension (docs/DIALECT.md §4.23).
+        let entry_file = ljos_ir::files::Dialect::of(&self.file.to_string_lossy())
+            .unwrap_or_default()
+            .file_name(&key);
         if self.mcp.is_some() {
             crate::script_cost::register(&dir);
         }
-        let config = ShellConfig::new(format!("{key}.qml"));
+        let config = ShellConfig::new(entry_file.clone());
         let config = match self.size {
             Some((w, h)) => config.with_size(w, h),
             None => config.root_sized(),
@@ -754,7 +759,7 @@ impl Run {
             (None, named) => read_types(types_file(named.as_deref(), &dir))?,
         };
         if self.watch {
-            let main = dir.join(format!("{key}.qml"));
+            let main = dir.join(&entry_file);
             let project = self.project.is_some().then(|| dir.clone());
             let resources = dir.clone();
             launch(headless, config, move |setup| {
@@ -807,7 +812,7 @@ impl Run {
             // A theme that cannot be read stops the run as a file that does
             // not compile does; without --watch there is no overlay to say
             // so in.
-            let theme = read_theme(theme.as_deref(), &dir.join(format!("{key}.qml")), &dir)?;
+            let theme = read_theme(theme.as_deref(), &dir.join(&entry_file), &dir)?;
             let stop = Arc::new(AtomicBool::new(false));
             let compiling = {
                 let (dir, key, example) = (dir.clone(), key.clone(), example.clone());
@@ -864,7 +869,7 @@ impl Run {
                 ljos_controls::set_application_arguments(engine, arguments);
                 crate::render::stage(engine, &source.resources());
                 crate::render::mount(engine, &source.resource_dirs());
-                let main = dir.join(format!("{key}.qml"));
+                let main = dir.join(&entry_file);
                 crate::render::load_catalogues(
                     engine,
                     main.parent().unwrap_or(&dir),

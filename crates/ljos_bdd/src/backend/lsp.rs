@@ -106,6 +106,7 @@ pub fn run(files: &[QmlFile], session: &Session) -> Result<TestReport> {
     };
     let language = |file: &str| match file.rsplit('.').next() {
         Some("qml") => "qml",
+        Some("ljos") => "ljos",
         _ => "typescript",
     };
     send(request(

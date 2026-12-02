@@ -106,10 +106,11 @@ Feature: States in Ljós's API
       Then the command prints:
         """
         lowered ./Main.qml (8 edits)
+        renamed ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
-      And the file "Main.qml" is:
-        """qml
+      And the file "Main.ljos" is:
+        """ljos
         import Ljos.Ui
         Item {
           id: root
@@ -147,10 +148,11 @@ Feature: States in Ljós's API
       Then the command prints:
         """
         lowered ./Main.qml (1 edits)
+        renamed ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
-      And the file "Main.qml" is:
-        """qml
+      And the file "Main.ljos" is:
+        """ljos
         import Ljos.Ui
         Item {
           id: root
@@ -213,10 +215,11 @@ Feature: States in Ljós's API
       Then the command prints:
         """
         lowered ./Main.qml (6 edits)
+        renamed ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
-      And the file "Main.qml" is:
-        """qml
+      And the file "Main.ljos" is:
+        """ljos
         import Ljos.Ui
         Item {
           Rectangle {
@@ -256,8 +259,8 @@ Feature: States in Ljós's API
 
     @ljos-only @headless
     Scenario: A state the file declares, or none, is set and compared with nothing to report
-      Given the file "Button.qml":
-        """qml
+      Given the file "Button.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           id: button
@@ -279,8 +282,8 @@ Feature: States in Ljós's API
 
     @ljos-only @headless
     Scenario: A state the file does not declare is reported where it is set, compared or extended
-      Given the file "Button.qml":
-        """qml
+      Given the file "Button.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           id: button
@@ -296,10 +299,10 @@ Feature: States in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Button.qml:4:18: error: `state` is `"" | "normal" | "pressed"`; this gives it `"norml"` [ts-assign-type]
-        Button.qml:5:31: error: `===` compares `"" | "normal" | "pressed"` with `"presed"`, which it never is [ts-assign-type]
-        Button.qml:6:45: error: `state` is `"" | "normal" | "pressed"`; this gives it `"presed"` [ts-assign-type]
-        Button.qml:9:46: error: `extend` names `"norml"`, and the states are `"" | "normal" | "pressed"` [ts-assign-type]
+        Button.ljos:4:18: error: `state` is `"" | "normal" | "pressed"`; this gives it `"norml"` [ts-assign-type]
+        Button.ljos:5:31: error: `===` compares `"" | "normal" | "pressed"` with `"presed"`, which it never is [ts-assign-type]
+        Button.ljos:6:45: error: `state` is `"" | "normal" | "pressed"`; this gives it `"presed"` [ts-assign-type]
+        Button.ljos:9:46: error: `extend` names `"norml"`, and the states are `"" | "normal" | "pressed"` [ts-assign-type]
         1 files, 4 errors, 0 warnings
         ljos: 4 errors
         """
@@ -308,8 +311,8 @@ Feature: States in Ljós's API
     # them: a string a script holds names a state only as it runs, so it is let in, as `===` lets it.
     @ljos-only @headless
     Scenario: A string a script holds goes into `state`, and a name written out it lacks does not
-      Given the file "Button.qml":
-        """qml
+      Given the file "Button.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           id: button
@@ -324,7 +327,7 @@ Feature: States in Ljós's API
       When the files are checked
       Then the check reports:
         """
-        Button.qml:8:37: error: `state` is `"" | "on"`; this gives it `"on" | "of"` [ts-assign-type]
+        Button.ljos:8:37: error: `state` is `"" | "on"`; this gives it `"on" | "of"` [ts-assign-type]
         1 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
@@ -333,8 +336,8 @@ Feature: States in Ljós's API
     # declared in its own file: `state` is then any string.
     @ljos-only @headless
     Scenario: A state named by an expression leaves `state` a string
-      Given the file "Button.qml":
-        """qml
+      Given the file "Button.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           id: button

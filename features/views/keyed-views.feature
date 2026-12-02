@@ -20,7 +20,7 @@ Feature: Keyed views
 
     Background:
       Given the QML:
-        """qml
+        """ljos
         pragma Scripts: JavaScript
         import Ljos.Ui; import Ljos.Core
         Item {
@@ -82,7 +82,7 @@ Feature: Keyed views
 
     Scenario: A Repeater without a key makes its items again
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui; import Ljos.Core
         Item {
           id: root; objectName: "root"
@@ -101,7 +101,7 @@ Feature: Keyed views
 
     Background:
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Item {
           id: root; objectName: "root"
@@ -146,7 +146,7 @@ Feature: Keyed views
 
     Background:
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Models
         ListView {
@@ -210,10 +210,11 @@ Feature: Keyed views
       Then the command prints:
         """
         lowered ./Main.qml (4 edits)
+        renamed ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
-      And the file "Main.qml" is:
-        """qml
+      And the file "Main.ljos" is:
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         import Ljos.Models
@@ -244,10 +245,11 @@ Feature: Keyed views
       Then the command prints:
         """
         lowered ./Main.qml (3 edits)
+        renamed ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
-      And the file "Main.qml" is:
-        """qml
+      And the file "Main.ljos" is:
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         import Ljos.Models
@@ -276,10 +278,11 @@ Feature: Keyed views
         """
         lowered ./Main.qml (1 edits)
         scripts of ./Main.qml stay JavaScript: typed, ljos check finds 1
+        renamed ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
-      And the file "Main.qml" is:
-        """qml
+      And the file "Main.ljos" is:
+        """ljos
         pragma Scripts: JavaScript
         import Ljos.Ui
         import Ljos.Core

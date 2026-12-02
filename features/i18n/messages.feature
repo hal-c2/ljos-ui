@@ -50,7 +50,7 @@ Feature: Messages: translated text written as a tagged template
 
     Scenario: A message follows the UI language
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -66,7 +66,7 @@ Feature: Messages: translated text written as a tagged template
 
     Scenario: A message a block ends with is what the block gives
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -79,7 +79,7 @@ Feature: Messages: translated text written as a tagged template
 
     Scenario: A more specific language finds the catalogue of a less specific one
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -92,7 +92,7 @@ Feature: Messages: translated text written as a tagged template
 
     Scenario: A message the catalogue does not have is shown as written, with its values
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -106,7 +106,7 @@ Feature: Messages: translated text written as a tagged template
 
     Scenario: A translation that names a value the message does not have is not used
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -123,7 +123,7 @@ Feature: Messages: translated text written as a tagged template
 
     Scenario Outline: Text written in the message is shown as written
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -144,7 +144,7 @@ Feature: Messages: translated text written as a tagged template
 
     Scenario: A value written as a comma expression is its last part
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -157,7 +157,7 @@ Feature: Messages: translated text written as a tagged template
 
     Scenario: A value is shown where the translation puts it, and again when it changes
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -175,7 +175,7 @@ Feature: Messages: translated text written as a tagged template
 
     Scenario Outline: A count picks the language's plural form
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -196,7 +196,7 @@ Feature: Messages: translated text written as a tagged template
 
     Scenario: A count between braces in a form is still the count
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -209,7 +209,7 @@ Feature: Messages: translated text written as a tagged template
 
     Scenario Outline: A number form is chosen before the language's forms
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -228,7 +228,7 @@ Feature: Messages: translated text written as a tagged template
 
     Scenario Outline: An ordinal picks the language's ordinal form
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -250,7 +250,7 @@ Feature: Messages: translated text written as a tagged template
 
     Scenario: A choice picks a form by its value, and other when none matches
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -266,7 +266,7 @@ Feature: Messages: translated text written as a tagged template
 
     Scenario: A count inside a sentence is one message
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -282,7 +282,7 @@ Feature: Messages: translated text written as a tagged template
 
     Scenario: The same text in another context is another message
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -297,7 +297,7 @@ Feature: Messages: translated text written as a tagged template
 
     Scenario: A message with an id is found by its id and shows its message until then
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -313,7 +313,7 @@ Feature: Messages: translated text written as a tagged template
 
     Scenario: Assigning App.language translates what is on screen again
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -336,7 +336,7 @@ Feature: Messages: translated text written as a tagged template
         }
         """
       And the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import "greet.ts" as Greet
         Item {
@@ -355,7 +355,7 @@ Feature: Messages: translated text written as a tagged template
           [msg`Open`, msg({ id: "nav.home", message: "Home" })]
         """
       And the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         import "menu.ts" as Menu
@@ -379,7 +379,7 @@ Feature: Messages: translated text written as a tagged template
         import { t } from "@ljos/core"
         """
       And the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import "greet.ts" as Greet
         Item {
@@ -405,7 +405,7 @@ Feature: Messages: translated text written as a tagged template
         }
         """
       And the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import "shout.ts" as Shout
         Item {
@@ -430,7 +430,7 @@ Feature: Messages: translated text written as a tagged template
         }
         """
       And the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import "role.ts" as Role
         Item {
@@ -449,7 +449,7 @@ Feature: Messages: translated text written as a tagged template
         export const greeting: MessageDescriptor = msg`Hello ${__proto__}`
         """
       And the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         import "proto.ts" as Proto
@@ -462,7 +462,7 @@ Feature: Messages: translated text written as a tagged template
 
     Scenario: A choice the document binds itself is a value the message shows
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -476,7 +476,7 @@ Feature: Messages: translated text written as a tagged template
 
     Scenario: A count in a message given to the document's own t is still a form
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -489,7 +489,7 @@ Feature: Messages: translated text written as a tagged template
 
     Scenario: A count in a delegate is a form of its message, though the model could have a role of its name
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -509,7 +509,7 @@ Feature: Messages: translated text written as a tagged template
 
     Scenario: A message made where t is given it is lowered on its own
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -526,7 +526,7 @@ Feature: Messages: translated text written as a tagged template
 
     Scenario: A message written in a delegate is a message, though the model has a role named t
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -545,7 +545,7 @@ Feature: Messages: translated text written as a tagged template
 
     Scenario: A delegate that reads a name of a macro reads the model's role of that name
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -562,7 +562,7 @@ Feature: Messages: translated text written as a tagged template
 
     Scenario: A delegate whose model has no role of the name reads Ljos.Core's macro
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -584,7 +584,7 @@ Feature: Messages: translated text written as a tagged template
 
     Scenario: A delegate that assigns to a name of a macro writes the model's role of that name
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -603,7 +603,7 @@ Feature: Messages: translated text written as a tagged template
 
     Scenario: A delegate that may assign to a name of a macro its model has no role of reads Ljos.Core's macro
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {

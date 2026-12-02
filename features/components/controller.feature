@@ -21,7 +21,7 @@ Feature: Controllers: behaviour an item is given by declaring it
 
     Scenario: A Controller's host is its item, and it is attached once the item is complete
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Core
         import Ljos.Ui
         Item {
@@ -49,7 +49,7 @@ Feature: Controllers: behaviour an item is given by declaring it
 
     Scenario: A Controller in a Controller shares its host
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Core
         import Ljos.Ui
         Item {
@@ -76,7 +76,7 @@ Feature: Controllers: behaviour an item is given by declaring it
         }
         """
       And the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Item {
           id: root; objectName: "root"
@@ -120,7 +120,7 @@ Feature: Controllers: behaviour an item is given by declaring it
 
     Scenario: A Controller is detached when its host is unloaded
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Core
         import Ljos.Ui
         Item {
@@ -163,7 +163,7 @@ Feature: Controllers: behaviour an item is given by declaring it
 
     Scenario: updated runs once after attached and once after a turn that changed the host
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Core
         import Ljos.Ui
         Item {
@@ -190,7 +190,7 @@ Feature: Controllers: behaviour an item is given by declaring it
 
     Scenario: A Tap's host is its item, and it is attached to it
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Item {
           id: root; objectName: "root"
@@ -206,7 +206,7 @@ Feature: Controllers: behaviour an item is given by declaring it
 
     Scenario: A Tap in a Controller acts on the Controller's host
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Core
         import Ljos.Ui
         Item {
@@ -311,7 +311,7 @@ Feature: Controllers: behaviour an item is given by declaring it
 
     Scenario: A Controller from a module is used as its import names it
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import "breakpoint.ts" as Size
         Item {
@@ -328,7 +328,7 @@ Feature: Controllers: behaviour an item is given by declaring it
 
     Scenario: What attached returns runs when the Controller is detached
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import "breakpoint.ts" as Size
         Item {
@@ -346,8 +346,8 @@ Feature: Controllers: behaviour an item is given by declaring it
       Then the log has a warning matching "^stopped watching page$"
 
     Scenario: The checker types a Controller from a module
-      Given the file "Pick.qml":
-        """qml
+      Given the file "Pick.ljos":
+        """ljos
         import Ljos.Ui
         import "breakpoint.ts" as Size
         Item {
@@ -362,8 +362,8 @@ Feature: Controllers: behaviour an item is given by declaring it
         """
 
     Scenario: The checker reports a Controller from a module given what it does not hold
-      Given the file "Pick.qml":
-        """qml
+      Given the file "Pick.ljos":
+        """ljos
         import Ljos.Ui
         import "breakpoint.ts" as Size
         Item {
@@ -374,8 +374,8 @@ Feature: Controllers: behaviour an item is given by declaring it
       When the files are checked
       Then the check reports:
         """
-        Pick.qml:4:46: error: Invalid property assignment: number expected [invalid-assignment]
-        Pick.qml:5:35: error: `narrow` is a string; this gives it a boolean [ts-assign-type]
+        Pick.ljos:4:46: error: Invalid property assignment: number expected [invalid-assignment]
+        Pick.ljos:5:35: error: `narrow` is a string; this gives it a boolean [ts-assign-type]
         2 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
@@ -391,8 +391,8 @@ Feature: Controllers: behaviour an item is given by declaring it
           started(host) {},
         })
         """
-      And the file "Pick.qml":
-        """qml
+      And the file "Pick.ljos":
+        """ljos
         import Ljos.Ui
         import "bad.ts" as Bad
         Item {
@@ -420,8 +420,8 @@ Feature: Controllers: behaviour an item is given by declaring it
           properties: { ...extra, width: 600 },
         })
         """
-      And the file "Pick.qml":
-        """qml
+      And the file "Pick.ljos":
+        """ljos
         import Ljos.Ui
         import "made.ts" as Made
         Item {
@@ -441,8 +441,8 @@ Feature: Controllers: behaviour an item is given by declaring it
   Rule: A Controller needs an item to act on
 
     Scenario: The checker reports a Controller declared outside an item
-      Given the file "Pick.qml":
-        """qml
+      Given the file "Pick.ljos":
+        """ljos
         import Ljos.Core
         import Ljos.Ui
         Item {
@@ -455,7 +455,7 @@ Feature: Controllers: behaviour an item is given by declaring it
       When the files are checked
       Then the check reports:
         """
-        Pick.qml:5:40: error: a `Controller` acts on the item it is declared in, and an `Object` is not an item: declare it in one [controller-host]
+        Pick.ljos:5:40: error: a `Controller` acts on the item it is declared in, and an `Object` is not an item: declare it in one [controller-host]
         1 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
@@ -463,8 +463,8 @@ Feature: Controllers: behaviour an item is given by declaring it
     # Ljós's own table describes a `Window` as a `Rectangle`; Qt's as no item, whose children
     # go into its content item, where qml6 hosts a handler declared in it.
     Scenario: The checker takes a gesture in a Window, with or without Qt's type table
-      Given the file "Pick.qml":
-        """qml
+      Given the file "Pick.ljos":
+        """ljos
         import Ljos.Ui
         Window {
           width: 200
@@ -479,8 +479,8 @@ Feature: Controllers: behaviour an item is given by declaring it
         """
 
     Scenario: The checker takes a gesture in an ApplicationWindow, which hosts it in its content
-      Given the file "Pick.qml":
-        """qml
+      Given the file "Pick.ljos":
+        """ljos
         import Ljos.Ui
         import Ljos.Controls
         ApplicationWindow {
@@ -494,8 +494,8 @@ Feature: Controllers: behaviour an item is given by declaring it
         """
 
     Scenario: The checker takes a Controller and a gesture in a popup, which hosts them in its content
-      Given the file "Pick.qml":
-        """qml
+      Given the file "Pick.ljos":
+        """ljos
         import Ljos.Core
         import Ljos.Ui
         import Ljos.Controls

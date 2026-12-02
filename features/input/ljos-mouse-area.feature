@@ -57,7 +57,7 @@ Feature: A MouseArea that fills its parent is gestures on it
     @ljos-only
     Scenario: A Tap let go inside taps wherever the pointer went in between
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Item {
           id: root; objectName: "root"
@@ -217,10 +217,11 @@ Feature: A MouseArea that fills its parent is gestures on it
       Then the command prints:
         """
         lowered ./Main.qml (7 edits)
+        renamed ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
-      And the file "Main.qml" is:
-        """qml
+      And the file "Main.ljos" is:
+        """ljos
         import Ljos.Ui
         Rectangle {
           width: 100; height: 60

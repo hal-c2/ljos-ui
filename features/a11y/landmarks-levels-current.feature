@@ -17,7 +17,7 @@ Feature: Landmarks, levels and the current item
 
   Scenario Outline: An item with the role <role> is a <told as> landmark
     Given the QML:
-      """qml
+      """ljos
       import Ljos.Ui
       Item {
         width: 200; height: 100
@@ -40,7 +40,7 @@ Feature: Landmarks, levels and the current item
 
   Scenario: A heading says its level
     Given the QML:
-      """qml
+      """ljos
       import Ljos.Ui
       Item {
         width: 200; height: 100
@@ -55,7 +55,7 @@ Feature: Landmarks, levels and the current item
 
   Scenario: An item that says no level has none
     Given the QML:
-      """qml
+      """ljos
       import Ljos.Ui
       Item {
         width: 200; height: 100
@@ -66,7 +66,7 @@ Feature: Landmarks, levels and the current item
 
   Scenario: The link of the page that is shown is the current one
     Given the QML:
-      """qml
+      """ljos
       import Ljos.Ui
       Item {
         width: 200; height: 100
@@ -86,7 +86,7 @@ Feature: Landmarks, levels and the current item
 
   Scenario: An item that stops being the current one says so
     Given the QML:
-      """qml
+      """ljos
       import Ljos.Ui
       Item {
         width: 200; height: 100

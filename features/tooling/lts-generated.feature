@@ -128,8 +128,8 @@ Feature: The generated directory lets stock TypeScript read `.lts` modules
       """
 
   Scenario: The declarations of modules that are all gone are removed
-    Given the file "Line.qml":
-      """qml
+    Given the file "Line.ljos":
+      """ljos
       import Ljos.Ui
       Item {}
       """
@@ -323,8 +323,8 @@ Feature: The generated directory lets stock TypeScript read `.lts` modules
         return name.length
       }
       """
-    And the file "Line.qml" without its indentation:
-      """qml
+    And the file "Line.ljos" without its indentation:
+      """ljos
       import Ljos.Ui
       import "width.lts" as W
       Item {
@@ -342,8 +342,8 @@ Feature: The generated directory lets stock TypeScript read `.lts` modules
       """
 
   Scenario: TypeScript reads a `match` in a QML file where it is written
-    Given the file "Line.qml" without its indentation:
-      """qml
+    Given the file "Line.ljos" without its indentation:
+      """ljos
       import Ljos.Ui
       Item {
         property bool thick: false
@@ -359,7 +359,7 @@ Feature: The generated directory lets stock TypeScript read `.lts` modules
     When the files are checked with TypeScript
     Then TypeScript reports the lines:
       """
-      Line.qml:5:11: error: Type 'number' is not assignable to type 'string'. [TS2322]
+      Line.ljos:5:11: error: Type 'number' is not assignable to type 'string'. [TS2322]
       """
 
   Scenario: TypeScript reads an `.lts` module a `.ts` module imports through its declaration
@@ -377,8 +377,8 @@ Feature: The generated directory lets stock TypeScript read `.lts` modules
       import { width } from "./width.lts"
       export const wide: number = width(true)
       """
-    And the file "Line.qml":
-      """qml
+    And the file "Line.ljos":
+      """ljos
       import Ljos.Ui
       import "line.ts" as L
       Item {
@@ -413,8 +413,8 @@ Feature: The generated directory lets stock TypeScript read `.lts` modules
         };
       }
       """
-    And the file "Line.qml":
-      """qml
+    And the file "Line.ljos":
+      """ljos
       import Ljos.Ui
       import "shape.lts" as Shape
       Item {
@@ -452,8 +452,8 @@ Feature: The generated directory lets stock TypeScript read `.lts` modules
         return stack.disposed ? 0 : 1;
       }
       """
-    And the file "Line.qml":
-      """qml
+    And the file "Line.ljos":
+      """ljos
       import Ljos.Ui
       import "pool.lts" as Pool
       Item {

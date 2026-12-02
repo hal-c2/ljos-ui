@@ -59,7 +59,7 @@ fn run_dump(dir: &Path, file: &Path) -> anyhow::Result<()> {
     let project = Project::load(dir, QtTypeOracle)?;
     let relative = file.strip_prefix(dir).unwrap_or(file);
     let key = relative.to_string_lossy().replace('\\', "/");
-    let key = key.strip_suffix(".qml").unwrap_or(&key);
+    let key = ljos_ir::files::stem(&key);
     match compile_file(&project, key) {
         Ok(compiled) => {
             print!("{}", dump(&compiled.file));
@@ -81,7 +81,7 @@ fn run_aot(dir: &Path, file: &Path) -> anyhow::Result<()> {
     let project = Project::load(dir, QtTypeOracle)?;
     let relative = file.strip_prefix(dir).unwrap_or(file);
     let key = relative.to_string_lossy().replace('\\', "/");
-    let key = key.strip_suffix(".qml").unwrap_or(&key);
+    let key = ljos_ir::files::stem(&key);
     let compiled = compile_file(&project, key)
         .map_err(|_| anyhow::anyhow!("{} did not compile", file.display()))?;
     let generated = ljos_compiler::aot::generate(&compiled.file, &QtTypeOracle, "::ljos::aot");

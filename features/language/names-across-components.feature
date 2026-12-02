@@ -451,7 +451,7 @@ Feature: Names of the component around
     @ljos-only
     Scenario: Under ComponentBehavior Bound a name of Ljos.Core is Ljos.Core's where no id of the name is
       Given the QML:
-        """qml
+        """ljos
         pragma ComponentBehavior: Bound
         import Ljos.Ui
         import Ljos.Core
@@ -586,8 +586,8 @@ Feature: Names of the component around
 
     @ljos-only
     Scenario: Under ComponentBehavior Bound a PropertyChanges reads Ljos.Core's name where no id of the name is around
-      Given the file "Panel.qml":
-        """qml
+      Given the file "Panel.ljos":
+        """ljos
         pragma ComponentBehavior: Bound
         import Ljos.Ui
         import Ljos.Core
@@ -608,7 +608,7 @@ Feature: Names of the component around
         }
         """
       And the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Item {
           Panel { }

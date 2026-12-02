@@ -180,11 +180,7 @@ impl Render {
             .dir
             .canonicalize()
             .with_context(|| format!("{}", self.dir.display()))?;
-        let key = self
-            .entry
-            .strip_suffix(".qml")
-            .unwrap_or(&self.entry)
-            .to_owned();
+        let key = ljos_ir::files::stem(&self.entry).to_owned();
 
         // The Engine first: with `--example`, the backends are registered
         // before the project is compiled, so that the compiler knows the
@@ -556,11 +552,10 @@ fn load_project<O: TypeOracle<Type = EngineType>>(
                         .first()
                         .map_or_else(|| "does not compile".to_owned(), ToString::to_string),
                 };
-                out.source.insert_failure(r.key.clone(), why);
-                out.compile_errors
-                    .insert(format!("{}.qml", r.key), first.clone());
+                out.source.insert_failure_as(r.key.clone(), r.dialect, why);
+                out.compile_errors.insert(r.name(), first.clone());
                 if r.key == entry {
-                    out.entry_error = Some(format!("{}.qml:{first}", r.key));
+                    out.entry_error = Some(format!("{}:{first}", r.name()));
                 }
                 continue;
             }

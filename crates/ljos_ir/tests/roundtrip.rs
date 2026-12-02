@@ -353,6 +353,7 @@ fn sample() -> CompiledFile {
     CompiledFile {
         version: IR_VERSION,
         file: "app/Main".into(),
+        dialect: ljos_ir::Dialect::Ljos,
         source_hash: *blake3::hash(b"Rectangle {}").as_bytes(),
         imports: vec![Import {
             source: ImportSource::Module("QtQuick".into()),

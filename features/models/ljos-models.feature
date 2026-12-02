@@ -69,7 +69,7 @@ Feature: The views of Ljós's API and the models of Ljos.Models
     @ljos-only
     Scenario: In Ljós's API, modelData of a model of several roles is its row without required properties too
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Models
         ListView {
@@ -93,7 +93,7 @@ Feature: The views of Ljós's API and the models of Ljos.Models
     @ljos-only
     Scenario: In Ljós's API, a role written through modelData is written to the model
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         import Ljos.Models
@@ -155,7 +155,7 @@ Feature: The views of Ljós's API and the models of Ljos.Models
     @ljos-only
     Scenario: The same in Ljós's API
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         import Ljos.Models
@@ -217,14 +217,15 @@ Feature: The views of Ljós's API and the models of Ljos.Models
       Then the command prints:
         """
         would lower ./Main.qml (7 edits)
+        would rename ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
       When the author runs "ljos render . --out kept.png --settle 0 --compat keep"
       And the author runs "ljos render . --out lowered.png --settle 0 --compat lower"
       Then the pictures "kept.png" and "lowered.png" have the same pixels
       When the author runs "ljos migrate --write ."
-      Then the file "Main.qml" is:
-        """qml
+      Then the file "Main.ljos" is:
+        """ljos
         import Ljos.Ui
         import Ljos.Models
         Rectangle {
@@ -260,10 +261,11 @@ Feature: The views of Ljós's API and the models of Ljos.Models
       Then the command prints:
         """
         lowered ./Main.qml (4 edits)
+        renamed ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
-      And the file "Main.qml" is:
-        """qml
+      And the file "Main.ljos" is:
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         import Ljos.Models
@@ -307,10 +309,11 @@ Feature: The views of Ljós's API and the models of Ljos.Models
       Then the command prints:
         """
         lowered ./Main.qml (2 edits)
+        renamed ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
-      And the file "Main.qml" is:
-        """qml
+      And the file "Main.ljos" is:
+        """ljos
         import Ljos.Ui
         import Ljos.Models
         Item {
@@ -346,10 +349,11 @@ Feature: The views of Ljós's API and the models of Ljos.Models
       Then the command prints:
         """
         lowered ./Main.qml (4 edits)
+        renamed ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
-      And the file "Main.qml" is:
-        """qml
+      And the file "Main.ljos" is:
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         import Ljos.Models
@@ -381,10 +385,11 @@ Feature: The views of Ljós's API and the models of Ljos.Models
         """
         lowered ./Main.qml (3 edits)
         scripts of ./Main.qml stay JavaScript: typed, ljos check finds 2
+        renamed ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
-      And the file "Main.qml" is:
-        """qml
+      And the file "Main.ljos" is:
+        """ljos
         pragma Scripts: JavaScript
         import Ljos.Ui
         Item {

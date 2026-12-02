@@ -106,7 +106,7 @@ Feature: A font given whole replaces every member
   @ljos-only
   Scenario Outline: A member written beside a whole font stands on the font it is given
     Given the QML:
-      """qml
+      """ljos
       import Ljos.Ui
       Item {
         id: root

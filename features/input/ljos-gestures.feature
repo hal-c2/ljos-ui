@@ -41,7 +41,7 @@ Feature: Ljós's gestures: Tap and Hover
     @ljos-only
     Scenario: A Tap that takes the right button
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Item {
           id: root; objectName: "root"
@@ -91,7 +91,7 @@ Feature: Ljós's gestures: Tap and Hover
     @ljos-only
     Scenario: A Tap declared in a Window takes the taps on the window
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Window {
           id: root; objectName: "root"
@@ -109,7 +109,7 @@ Feature: Ljós's gestures: Tap and Hover
     @ljos-only
     Scenario: A Tap's devices and its enums are the handler's
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Item {
           id: root; objectName: "root"
@@ -153,7 +153,7 @@ Feature: Ljós's gestures: Tap and Hover
     @ljos-only
     Scenario: A Hover colours its parent while the pointer is over it
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Rectangle {
           objectName: "card"
@@ -217,10 +217,11 @@ Feature: Ljós's gestures: Tap and Hover
       Then the command prints:
         """
         lowered ./Main.qml (8 edits)
+        renamed ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
-      And the file "Main.qml" is:
-        """qml
+      And the file "Main.ljos" is:
+        """ljos
         import Ljos.Ui
         Rectangle {
           width: 100; height: 60
@@ -246,10 +247,11 @@ Feature: Ljós's gestures: Tap and Hover
       Then the command prints:
         """
         lowered ./Main.qml (4 edits)
+        renamed ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
-      And the file "Main.qml" is:
-        """qml
+      And the file "Main.ljos" is:
+        """ljos
         import Ljos.Ui
         Item {
           Drag { takeOver: true }
@@ -325,7 +327,7 @@ Feature: Ljós's gestures: Tap and Hover
     @ljos-only
     Scenario: A Drag that takes over takes the drag from one inside it
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Item {
           id: root; objectName: "root"

@@ -18,8 +18,8 @@ Feature: The arrow keys move the keyboard through a group of controls
 
     @headless
     Scenario: The group checks with no type written for what the keys give
-      Given the file "Choices.qml":
-        """qml
+      Given the file "Choices.ljos":
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         import Ljos.Controls
@@ -44,8 +44,8 @@ Feature: The arrow keys move the keyboard through a group of controls
 
     @headless
     Scenario: What nextItemInFocusChain gives is QtQuick's Item, whatever the file calls Item
-      Given the file "Shadow.qml":
-        """qml
+      Given the file "Shadow.ljos":
+        """ljos
         import Ljos.Core
         import Ljos.Ui
         import Ljos.Layout
@@ -68,7 +68,7 @@ Feature: The arrow keys move the keyboard through a group of controls
 
     Background:
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         import Ljos.Controls

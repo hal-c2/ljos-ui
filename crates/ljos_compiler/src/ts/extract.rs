@@ -179,7 +179,11 @@ pub fn extract(
     let back = Back::new(written, lowered.text, lowered.map);
     let source = lowered.text;
     let mut parsed = lowered.parsed;
-    if parsed.panicked || !is_dialect(&parsed.document) {
+    let ljos = project.dialect(key) == ljos_ir::Dialect::Ljos;
+    if parsed.panicked
+        || !(is_dialect(&parsed.document)
+            || ljos && !crate::compile::scripts_are_javascript(&parsed.document))
+    {
         return None;
     }
     let types = Types::new(&project.front, &project.oracle, key);

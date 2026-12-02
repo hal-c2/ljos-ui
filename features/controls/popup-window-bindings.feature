@@ -79,8 +79,8 @@ Feature: A popup's place follows the window it is in
 
     @ljos-only @headless @api-QtQuick.Controls.Popup.parent @api-QtQuick.Controls.Overlay.overlay
     Scenario: The parent of a popup and the overlay are read as items
-      Given the file "Main.qml":
-        """qml
+      Given the file "Main.ljos":
+        """ljos
         import Ljos.Ui
         import Ljos.Controls as C
         Item {
@@ -103,8 +103,8 @@ Feature: A popup's place follows the window it is in
 
     @ljos-only @headless @api-QtQuick.PropertyAnimation.easing
     Scenario: A curve of Motion is an easing's bezier curve
-      Given the file "Main.qml":
-        """qml
+      Given the file "Main.ljos":
+        """ljos
         import Ljos.Ui
         import Ljos.Design
         Rectangle {

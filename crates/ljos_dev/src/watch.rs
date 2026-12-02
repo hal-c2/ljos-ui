@@ -912,11 +912,14 @@ where
         .collect()
 }
 
-/// Whether `path` is where a project's entry file can be: used by hosts
-/// to say early that a path is wrong.
+/// Whether `path` is where a project's entry file can be, a `.qml` or a
+/// `.ljos` file: used by hosts to say early that a path is wrong.
 #[must_use]
 pub fn is_qml_file(path: &Path) -> bool {
-    path.extension().is_some_and(|e| e == "qml") && path.is_file()
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(ljos_ir::files::is_component_extension)
+        && path.is_file()
 }
 
 #[cfg(test)]

@@ -196,7 +196,9 @@ impl UserQml {
 /// Whether `name` is a file a user may change an application with; its
 /// `theme.json` only while that is a theme of Ljós (`theme`).
 fn is_user_file(name: &str, theme: bool) -> bool {
-    name.ends_with(".qml") || qml_front::project::is_script(name) || (theme && name == THEME_FILE)
+    ljos_ir::files::split(name).is_some()
+        || qml_front::project::is_script(name)
+        || (theme && name == THEME_FILE)
 }
 
 /// The name in the user's directory (`/`-separated, as a file's path is
@@ -419,7 +421,10 @@ where
             Reloader::layered_base(dir.clone(), sources.clone(), oracle)
         };
         for (key, file) in seeds {
-            if let Some(text) = sources.files.get(&format!("{key}.qml")) {
+            let text = [ljos_ir::Dialect::Ljos, ljos_ir::Dialect::Qml]
+                .into_iter()
+                .find_map(|d| sources.files.get(&d.file_name(&key)));
+            if let Some(text) = text {
                 reloader.seed(&key, text, file);
             }
         }
@@ -598,8 +603,8 @@ fn beside(loads: &[PathBuf], url: &str, key: &str, shared: &Shared) -> Vec<(Stri
         .flatten()
         .filter_map(|entry| {
             let name = entry.file_name().into_string().ok()?;
-            let at = match name.strip_suffix(".qml") {
-                Some(stem) => format!("{dir}/{stem}"),
+            let at = match ljos_ir::files::split(&name) {
+                Some((stem, _)) => format!("{dir}/{stem}"),
                 None if qml_front::project::is_script(&name) => format!("{dir}/{name}"),
                 None => return None,
             };

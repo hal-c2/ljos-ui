@@ -24,7 +24,7 @@ Feature: Ljós's own style: a month, its days' names and its weeks' numbers
     Background:
       Given the system clock reads "2024-02-14T12:00:00Z"
       And the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         import Ljos.Layout
@@ -61,7 +61,7 @@ Feature: Ljós's own style: a month, its days' names and its weeks' numbers
 
     Scenario: The month, its days' names and its weeks' numbers are spaced as Basic spaces them
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         import Ljos.Controls.Basic

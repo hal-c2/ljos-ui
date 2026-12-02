@@ -57,7 +57,7 @@ Feature: Ljós's file and folder dialogs, in Ljos.Controls and Ljos.Controls.Bas
 
     Scenario: The same in Ljós's API
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Controls
         Item {
@@ -131,10 +131,11 @@ Feature: Ljós's file and folder dialogs, in Ljos.Controls and Ljos.Controls.Bas
       Then the command prints:
         """
         lowered ./Main.qml (2 edits)
+        renamed ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
-      And the file "Main.qml" is:
-        """qml
+      And the file "Main.ljos" is:
+        """ljos
         import Ljos.Ui
         import Ljos.Controls.Basic
         Item {
@@ -162,10 +163,11 @@ Feature: Ljós's file and folder dialogs, in Ljos.Controls and Ljos.Controls.Bas
       Then the command prints:
         """
         lowered ./Main.qml (3 edits)
+        renamed ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
-      And the file "Main.qml" is:
-        """qml
+      And the file "Main.ljos" is:
+        """ljos
         import Ljos.Ui
         import Ljos.Controls.Basic
         Button {
@@ -220,10 +222,11 @@ Feature: Ljós's file and folder dialogs, in Ljos.Controls and Ljos.Controls.Bas
       Then the command prints:
         """
         lowered ./Main.qml (3 edits)
+        renamed ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
-      And the file "Main.qml" is:
-        """qml
+      And the file "Main.ljos" is:
+        """ljos
         import Ljos.Ui
         import Ljos.Controls.Basic
         Item { FileDialog { } }
@@ -279,10 +282,11 @@ Feature: Ljós's file and folder dialogs, in Ljos.Controls and Ljos.Controls.Bas
         """
         lowered ./Main.qml (2 edits)
         scripts of ./Main.qml stay JavaScript: typed, ljos check finds 1
+        renamed ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
-      And the file "Main.qml" is:
-        """qml
+      And the file "Main.ljos" is:
+        """ljos
         pragma Scripts: JavaScript
         import Ljos.Ui
         import Ljos.Controls.Basic
@@ -347,10 +351,11 @@ Feature: Ljós's file and folder dialogs, in Ljos.Controls and Ljos.Controls.Bas
         """
         lowered ./Main.qml (2 edits)
         scripts of ./Main.qml stay JavaScript: typed, ljos check finds 1
+        renamed ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
-      And the file "Main.qml" is:
-        """qml
+      And the file "Main.ljos" is:
+        """ljos
         pragma Scripts: JavaScript
         import Ljos.Ui
         import Ljos.Controls.Basic

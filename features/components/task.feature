@@ -27,7 +27,7 @@ Feature: Task: async work run from its arguments, and where it got to
 
     Scenario: A Task runs with its arguments and is done with what its run gives
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Core
         import Ljos.Ui
         Item {
@@ -50,7 +50,7 @@ Feature: Task: async work run from its arguments, and where it got to
 
     Scenario: A Task waiting on a reply is pending, with no value yet
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Core
         import Ljos.Ui
         Item {
@@ -67,7 +67,7 @@ Feature: Task: async work run from its arguments, and where it got to
 
     Scenario: A Task that is not told to run is initial
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Core
         import Ljos.Ui
         Item {
@@ -96,7 +96,7 @@ Feature: Task: async work run from its arguments, and where it got to
 
     Scenario: A run that changes its own args as it starts is aborted, and the run it began is the Task's
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Core
         import Ljos.Ui
         Item {
@@ -126,7 +126,7 @@ Feature: Task: async work run from its arguments, and where it got to
 
     Scenario: A run aborted before it is called is never called
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Core
         import Ljos.Ui
         Item {
@@ -158,7 +158,7 @@ Feature: Task: async work run from its arguments, and where it got to
         Something else
         """
       And the QML:
-        """qml
+        """ljos
         import Ljos.Core
         import Ljos.Ui
         Item {
@@ -209,7 +209,7 @@ Feature: Task: async work run from its arguments, and where it got to
 
     Scenario: A pending and a failed Task keep the value the last run gave
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Core
         import Ljos.Ui
         Item {
@@ -246,7 +246,7 @@ Feature: Task: async work run from its arguments, and where it got to
 
     Scenario: Each part changes once a step, and a binding of two of them once
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Core
         import Ljos.Ui
         Item {
@@ -290,7 +290,7 @@ Feature: Task: async work run from its arguments, and where it got to
 
     Scenario: With autoRun false, a Task runs only when started, with start's arguments or args'
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Core
         import Ljos.Ui
         Item {
@@ -316,7 +316,7 @@ Feature: Task: async work run from its arguments, and where it got to
 
     Scenario: abort() fails the run in progress with its signal's reason, at once
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Core
         import Ljos.Ui
         Item {
@@ -347,7 +347,7 @@ Feature: Task: async work run from its arguments, and where it got to
 
     Scenario: done and failed say what a run gave, and a run that throws has failed
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Core
         import Ljos.Ui
         Item {
@@ -381,7 +381,7 @@ Feature: Task: async work run from its arguments, and where it got to
 
     Scenario: A Task's run is aborted when the item it is declared in is unloaded
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Core
         import Ljos.Ui
         Item {
@@ -405,7 +405,7 @@ Feature: Task: async work run from its arguments, and where it got to
 
     Scenario: A delegate taken out of a view aborts its Task's run
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Core
         import Ljos.Models
         import Ljos.Ui
@@ -439,8 +439,8 @@ Feature: Task: async work run from its arguments, and where it got to
   Rule: The checker types a Task from its run
 
     Scenario: A Task's state taken apart with switch gives a value that is never undefined where it is done
-      Given the file "Weather.qml":
-        """qml
+      Given the file "Weather.ljos":
+        """ljos
         import Ljos.Core
         import Ljos.Ui
         Item {
@@ -474,8 +474,8 @@ Feature: Task: async work run from its arguments, and where it got to
         """
 
     Scenario: The checker holds args, start and what is read to run's types
-      Given the file "Weather.qml":
-        """qml
+      Given the file "Weather.ljos":
+        """ljos
         import Ljos.Core
         import Ljos.Ui
         Item {
@@ -499,19 +499,19 @@ Feature: Task: async work run from its arguments, and where it got to
       When the files are checked
       Then the check reports:
         """
-        Weather.qml:8:20: error: `name` is a string; this gives it a number [ts-assign-type]
-        Weather.qml:13:19: error: `run` takes 1 argument before its signal, and `args` gives it 2 [ts-assign-type]
-        Weather.qml:16:33: error: `last` is a string; this gives it a string or undefined [ts-assign-type]
-        Weather.qml:17:32: error: `length` is an int; this gives it a string or a number [ts-assign-type]
-        Weather.qml:18:44: error: `name` is a string; this gives it a number [ts-assign-type]
+        Weather.ljos:8:20: error: `name` is a string; this gives it a number [ts-assign-type]
+        Weather.ljos:13:19: error: `run` takes 1 argument before its signal, and `args` gives it 2 [ts-assign-type]
+        Weather.ljos:16:33: error: `last` is a string; this gives it a string or undefined [ts-assign-type]
+        Weather.ljos:17:32: error: `length` is an int; this gives it a string or a number [ts-assign-type]
+        Weather.ljos:18:44: error: `name` is a string; this gives it a number [ts-assign-type]
         1 files, 5 errors, 0 warnings
         ljos: 5 errors
         """
 
     @headless
     Scenario: start is given none of run's arguments, or all of them, optional ones too
-      Given the file "Weather.qml":
-        """qml
+      Given the file "Weather.ljos":
+        """ljos
         import Ljos.Core
         import Ljos.Ui
         Item {
@@ -535,16 +535,16 @@ Feature: Task: async work run from its arguments, and where it got to
       When the files are checked
       Then the check reports:
         """
-        Weather.qml:16:43: error: `start` is given none of `run`'s 2 arguments before its signal, or all of them, and is given 1 [ts-assign-type]
-        Weather.qml:17:42: error: `start` is given none of `run`'s 2 arguments before its signal, or all of them, and is given 1 [ts-assign-type]
+        Weather.ljos:16:43: error: `start` is given none of `run`'s 2 arguments before its signal, or all of them, and is given 1 [ts-assign-type]
+        Weather.ljos:17:42: error: `start` is given none of `run`'s 2 arguments before its signal, or all of them, and is given 1 [ts-assign-type]
         1 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
 
     @headless
     Scenario: TypeScript gives start none of run's arguments, or all of them
-      Given the file "Weather.qml":
-        """qml
+      Given the file "Weather.ljos":
+        """ljos
         import Ljos.Core
         import Ljos.Ui
         Item {
@@ -568,19 +568,19 @@ Feature: Task: async work run from its arguments, and where it got to
       When the files are checked with TypeScript
       Then the check reports the lines:
         """
-        Weather.qml:16:43: error: `start` is given none of `run`'s 2 arguments before its signal, or all of them, and is given 1 [ts-assign-type]
-        Weather.qml:17:42: error: `start` is given none of `run`'s 2 arguments before its signal, or all of them, and is given 1 [ts-assign-type]
+        Weather.ljos:16:43: error: `start` is given none of `run`'s 2 arguments before its signal, or all of them, and is given 1 [ts-assign-type]
+        Weather.ljos:17:42: error: `start` is given none of `run`'s 2 arguments before its signal, or all of them, and is given 1 [ts-assign-type]
         """
       And TypeScript reports the lines:
         """
-        Weather.qml:16:43: error: Argument of type '["Oslo"]' is not assignable to parameter of type '[] | [city: string, unit: string]'. [TS2345]
-        Weather.qml:17:42: error: Argument of type '["Oslo"]' is not assignable to parameter of type '[] | [city: string, unit: string]'. [TS2345]
+        Weather.ljos:16:43: error: Argument of type '["Oslo"]' is not assignable to parameter of type '[] | [city: string, unit: string]'. [TS2345]
+        Weather.ljos:17:42: error: Argument of type '["Oslo"]' is not assignable to parameter of type '[] | [city: string, unit: string]'. [TS2345]
         """
 
     @headless
     Scenario: TypeScript reads a Task as the checker does
-      Given the file "Weather.qml":
-        """qml
+      Given the file "Weather.ljos":
+        """ljos
         import Ljos.Core
         import Ljos.Ui
         Item {
@@ -607,9 +607,9 @@ Feature: Task: async work run from its arguments, and where it got to
       When the files are checked with TypeScript
       Then the check reports the lines:
         """
-        Weather.qml:21:33: error: `last` is a string; this gives it a string or undefined [ts-assign-type]
+        Weather.ljos:21:33: error: `last` is a string; this gives it a string or undefined [ts-assign-type]
         """
       And TypeScript reports the lines:
         """
-        Weather.qml:21:33: error: Type 'string | undefined' is not assignable to type 'string'. [TS2322]
+        Weather.ljos:21:33: error: Type 'string | undefined' is not assignable to type 'string'. [TS2322]
         """

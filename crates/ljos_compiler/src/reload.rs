@@ -65,9 +65,9 @@ impl CompileFault {
         }
     }
 
-    fn of(key: &str, d: &Diagnostic) -> Self {
+    fn of(file: &str, d: &Diagnostic) -> Self {
         Self {
-            file: format!("{key}.qml"),
+            file: file.to_owned(),
             line: d.span.line,
             column: d.span.column,
             message: d.message.clone(),
@@ -358,7 +358,9 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
     /// `qmldir` that declares a module only the user has. Its other files
     /// (a theme) are not compiled.
     fn users_file(name: &str) -> bool {
-        name.ends_with(".qml") || is_script(name) || name.rsplit('/').next() == Some("qmldir")
+        ljos_ir::files::is_component_file(name)
+            || is_script(name)
+            || name.rsplit('/').next() == Some("qmldir")
     }
 
     /// Reads the user's directory again over the application's files.
@@ -382,7 +384,7 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
                 let key = if is_script(name) {
                     Some(name.as_str())
                 } else {
-                    name.strip_suffix(".qml")
+                    ljos_ir::files::split(name).map(|(key, _)| key)
                 };
                 if let Some(text) = key.and_then(|key| self.sources.get(key)) {
                     texts.insert(name.clone(), text.clone());
@@ -907,9 +909,19 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
     }
 
     /// The key of a path under the session's root: its path from there
-    /// without `.qml`, or with its suffix for a JavaScript file. None for
-    /// a path that is neither of the project.
+    /// without `.qml` or `.ljos`, or with its suffix for a JavaScript file.
+    /// None for a path that is neither of the project.
     pub fn key_of(&self, path: &Path) -> Option<String> {
+        self.key_at(path)
+    }
+
+    /// Which extension the file `key` has: `.ljos` for one read from a
+    /// `.ljos` file (docs/DIALECT.md §4.23), else `.qml`.
+    pub fn dialect(&self, key: &str) -> ljos_ir::Dialect {
+        self.project.dialect(key)
+    }
+
+    fn key_at(&self, path: &Path) -> Option<String> {
         // A directory an alias does not name now is none of the project's.
         let text = match self.mounts.iter().find(|m| path.starts_with(&m.dir)) {
             Some(_) => self.active_mounts().find_map(|m| m.key_of(path))?,
@@ -928,7 +940,7 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
         if is_script(&text) {
             return Some(text);
         }
-        text.strip_suffix(".qml").map(str::to_owned)
+        ljos_ir::files::split(&text).map(|(key, _)| key.to_owned())
     }
 
     /// The file the text of `key` is read from: under the first root
@@ -937,18 +949,31 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
     /// is what a key has once the one before it is gone. None for a
     /// session over files in memory.
     pub fn path_of(&self, key: &str) -> Option<PathBuf> {
-        let name = if is_script(key) {
-            key.to_owned()
-        } else {
-            format!("{key}.qml")
-        };
-        if let Some(path) = self.mounts.iter().find_map(|m| m.path_of(&name)) {
+        if is_script(key) {
+            return self.path_named(key);
+        }
+        // The file the session has, else a `.ljos` one on disk, which a
+        // run reads in the place of a `.qml` one of its name.
+        let ljos = ljos_ir::Dialect::Ljos.file_name(key);
+        let qml = ljos_ir::Dialect::Qml.file_name(key);
+        if self.sources.contains_key(key) {
+            return self.path_named(&self.project.file_name(key));
+        }
+        match self.path_named(&ljos) {
+            Some(path) if path.is_file() => Some(path),
+            _ => self.path_named(&qml),
+        }
+    }
+
+    /// [`path_of`](Self::path_of) a file named with its extension.
+    fn path_named(&self, name: &str) -> Option<PathBuf> {
+        if let Some(path) = self.mounts.iter().find_map(|m| m.path_of(name)) {
             return Some(path);
         }
         if let Some(layer) = &self.layer {
-            return Some(layer.dir.path_of(&name));
+            return Some(layer.dir.path_of(name));
         }
-        let mut paths = self.roots.iter().map(|root| root.join(&name));
+        let mut paths = self.roots.iter().map(|root| root.join(name));
         let first = paths.next()?;
         if self.roots.len() == 1 || first.exists() {
             return Some(first);
@@ -1002,7 +1027,16 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
             }
         }
         self.note_source(key);
-        self.project.add(key, source.as_str());
+        // A file new to the session takes the extension it has on disk.
+        if !self.sources.contains_key(key)
+            && self
+                .path_of(key)
+                .is_some_and(|path| path.extension().is_some_and(|x| x == ljos_ir::files::LJOS))
+        {
+            self.project.add_ljos(key, source.as_str());
+        } else {
+            self.project.add(key, source.as_str());
+        }
         self.sources.insert(key.to_owned(), source);
         self.dirty.insert(key.to_owned());
         // It may import what nothing did before, and a file may have been
@@ -1088,12 +1122,19 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
     pub fn remove_file(&mut self, key: &str) {
         if let Some(layer) = &self.layer {
             // The user's file is gone: the application's own is back.
-            let name = if is_script(key) {
-                key.to_owned()
+            let names = if is_script(key) {
+                vec![key.to_owned()]
             } else {
-                format!("{key}.qml")
+                vec![
+                    ljos_ir::Dialect::Ljos.file_name(key),
+                    ljos_ir::Dialect::Qml.file_name(key),
+                ]
             };
-            if let Some(text) = layer.base.files.get(&name).cloned() {
+            if let Some(text) = names
+                .iter()
+                .find_map(|name| layer.base.files.get(name))
+                .cloned()
+            {
                 self.set_file(key, text);
                 return;
             }
@@ -1138,10 +1179,10 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
         let mut project = Project::new(self.oracle.clone());
         project.set_controls_style(self.project.front().controls_style().cloned());
         for (key, source) in self.project.variants() {
-            project.add(key, source);
+            project.add_as(key, self.project.dialect(key), source);
         }
         for (key, source) in &self.sources {
-            project.add(key, source.as_str());
+            project.add_as(key, self.project.dialect(key), source.as_str());
         }
         for (path, text) in self.project.scripts() {
             project.add_script(path, text);
@@ -1404,7 +1445,9 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
                 continue;
             };
             let lint = reload_lint::lint(file, &|other| self.compiled.get(other).map(Arc::as_ref));
-            let lint = lint.iter().map(|d| CompileFault::of(key, d));
+            let lint = lint
+                .iter()
+                .map(|d| CompileFault::of(&self.project.file_name(key), d));
             self.warnings.entry(key.clone()).or_default().extend(lint);
         }
         self.dirty.clear();
@@ -1422,11 +1465,11 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
             Err(diagnostics) => {
                 let mut errors: Vec<CompileFault> = diagnostics
                     .iter()
-                    .map(|d| CompileFault::of(key, d))
+                    .map(|d| CompileFault::of(&self.project.file_name(key), d))
                     .collect();
                 if errors.is_empty() {
                     errors.push(CompileFault {
-                        file: format!("{key}.qml"),
+                        file: self.project.file_name(key),
                         line: 0,
                         column: 0,
                         message: "the file does not compile".to_owned(),
@@ -1440,7 +1483,7 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
                 let (errors, warnings): (Vec<_>, Vec<_>) = c
                     .all_diagnostics()
                     .map(|(module, d)| match module {
-                        None => CompileFault::of(key, d),
+                        None => CompileFault::of(&self.project.file_name(key), d),
                         Some(module) => CompileFault::in_module(module, d),
                     })
                     .zip(c.all_diagnostics().map(|(_, d)| d.severity))

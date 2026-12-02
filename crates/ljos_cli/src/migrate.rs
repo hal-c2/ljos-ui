@@ -10,7 +10,7 @@
 //!
 //! | To | What |
 //! |---|---|
-//! | stdout | `renamed <module> to <name>.lts, and the imports that name it in <files>; files outside <directory> were not looked in` (or `would rename`) first, for each `.ts` module that uses Ljós's `match` or `is` (`ts-lts-syntax`), or `kept <module>: it would be renamed to <name>.lts, but <name>.lts is in the way`; then, for a project with an `.lts` module, `wrote tsconfig.json`, `extended tsconfig.json with ./.ljos/tsconfig.base.json` or `added "." and ".ljos/types" to the rootDirs of tsconfig.json` (or `would write`, `would extend`, `would add`) where its `tsconfig.json` does not let stock TypeScript read them (`tsconfig-lts`); then, with `--catalogue`, `wrote <xx.po>` (or `would write`); then `lowered <file> (N edits)` (or `would lower`) for each file the pass lowers, then `wrote <module>` (or `would write`) for each module beside it the lowered file imports, and `scripts of <file> stay JavaScript: typed, ljos check finds N` where its scripts break the checker's rules, `kept <file>:<line>:<column>: <why>` for each it cannot lower whole, then `N files, M lowered, K kept` |
+//! | stdout | `renamed <module> to <name>.lts, and the imports that name it in <files>; files outside <directory> were not looked in` (or `would rename`) first, for each `.ts` module that uses Ljós's `match` or `is` (`ts-lts-syntax`), or `kept <module>: it would be renamed to <name>.lts, but <name>.lts is in the way`; then, for a project with an `.lts` module, `wrote tsconfig.json`, `extended tsconfig.json with ./.ljos/tsconfig.base.json` or `added "." and ".ljos/types" to the rootDirs of tsconfig.json` (or `would write`, `would extend`, `would add`) where its `tsconfig.json` does not let stock TypeScript read them (`tsconfig-lts`); then, with `--catalogue`, `wrote <xx.po>` (or `would write`); then `lowered <file> (N edits)` (or `would lower`) for each file the pass lowers, then `wrote <module>` (or `would write`) for each module beside it the lowered file imports, and `scripts of <file> stay JavaScript: typed, ljos check finds N` where its scripts break the checker's rules, then `renamed <file> to <Name>.ljos, and what names it in <files>; files outside <directory> were not looked in` (or `would rename`, or `kept <file>: it would be renamed to <Name>.ljos, but <Name>.ljos is in the way`) for it and for each `.qml` file already in Ljós's API (docs/DIALECT.md §4.23), `kept <file>:<line>:<column>: <why>` for each it cannot lower whole, then `N files, M lowered, K kept` |
 //! | stderr | `<file>: <error>` for a file that could not be read or written, or a catalogue that could not be read (nothing is done then), or a module that would overwrite another file, or a description of the program's types that could not be read (one found beside the files is named with its directory) |
 //!
 //! A file's constant `ListModel`s are written as typed lists, with their
@@ -130,11 +130,14 @@ impl Migrate {
             if path.is_dir() {
                 let at = at_of(root_of(&absolute(path)), &mut roots);
                 let mut below = Vec::new();
-                if let Err(e) = files_below(path, is_qml, &mut below) {
+                if let Err(e) = files_below(path, is_qt_file, &mut below) {
                     eprintln!("{}: {e}", path.display());
                     failed = true;
                 }
                 files.extend(below.into_iter().map(|file| (file, at)));
+            } else if is_qml(path) && !is_qt_file(path) {
+                // A `.ljos` file is migrated already.
+                continue;
             } else {
                 let file = absolute(path);
                 let dir = file.parent().unwrap_or(&file).to_owned();
@@ -206,7 +209,7 @@ impl Migrate {
         // import a directory by its path are, unless a root already holds
         // it. Only a file whose imports name a named file's directory is
         // read, all with the one project of that directory.
-        if let Some(here) = here
+        if let Some(here) = here.clone()
             && !roots.iter().any(|root| here.starts_with(root))
         {
             let mut below = Vec::new();
@@ -295,7 +298,14 @@ impl Migrate {
             let used: Vec<(PathBuf, usize)> = lowering
                 .uses()
                 .filter_map(|(user, used)| {
-                    Some((PathBuf::from(format!("{used}.qml")), around.root_of(user)?))
+                    // Of the two a type may be read from, the one there.
+                    let ljos = PathBuf::from(format!("{used}.ljos"));
+                    let file = if ljos.exists() {
+                        ljos
+                    } else {
+                        PathBuf::from(format!("{used}.qml"))
+                    };
+                    Some((file, around.root_of(user)?))
                 })
                 .filter(|(file, _)| lowering.written(&file_key(file)).is_none())
                 .collect();
@@ -342,8 +352,21 @@ impl Migrate {
             else {
                 continue;
             };
+            // A file in Ljós's API is a `.ljos` one (docs/DIALECT.md §4.23):
+            // one lowered whole is renamed once written, and so is one
+            // written in it already.
+            let rename = |failed: &mut bool| {
+                let at = around.root_of(&key).unwrap_or_default();
+                if rename_ljos(&roots[at], here.as_deref(), file, self.write).is_none() {
+                    *failed = true;
+                }
+            };
             match outcome {
-                Outcome::Unchanged => {}
+                Outcome::Unchanged => {
+                    if ljos_compiler::rename::ljos_syntax(text) {
+                        rename(&mut failed);
+                    }
+                }
                 Outcome::Kept(why) => {
                     kept += 1;
                     let (line, column) = line_column(text, why.at);
@@ -420,12 +443,14 @@ impl Migrate {
                             outln!("wrote {}", path.display());
                         }
                         javascript();
+                        rename(&mut failed);
                     } else {
                         outln!("would lower {} ({edits} edits)", file.display());
                         for (path, _) in &modules {
                             outln!("would write {}", path.display());
                         }
                         javascript();
+                        rename(&mut failed);
                     }
                 }
             }
@@ -645,6 +670,12 @@ fn line_column(text: &str, at: usize) -> (usize, usize) {
 }
 
 /// A `.ts` module, not a declaration.
+/// A file of Qt's QML: a `.qml` one. A `.ljos` file is Ljós's already
+/// (docs/DIALECT.md §4.23).
+fn is_qt_file(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e == "qml")
+}
+
 fn is_ts_module(path: &Path) -> bool {
     let name = path.to_string_lossy();
     name.ends_with(".ts") && !name.ends_with(".d.ts") && !catalogue::is_linguist(path)
@@ -689,6 +720,47 @@ fn rename_lts(root: &Path, here: Option<&Path>, module: &Path, write: bool) -> O
             return None;
         }
     };
+    said_rename(&plan, module, base, write, "the imports that name it")
+}
+
+/// `ljos migrate`'s rename of `file`, a `.qml` file in Ljós's API, to
+/// `.ljos`, with what names it by its file name looked for below `root`
+/// (or the directory the command runs in, where that holds it), and said
+/// as [`rename_lts`] says its own. `None` where it failed.
+fn rename_ljos(root: &Path, here: Option<&Path>, file: &Path, write: bool) -> Option<bool> {
+    use ljos_compiler::rename::{LjosPlan, plan_ljos};
+    let base = here.filter(|here| root.starts_with(here)).unwrap_or(root);
+    let plan = match plan_ljos(base, file) {
+        Ok(LjosPlan::Rename(plan)) => plan,
+        Ok(LjosPlan::NotQml | LjosPlan::Outside) => return Some(false),
+        Ok(LjosPlan::InTheWay { to }) => {
+            outln!(
+                "kept {}: it would be renamed to {to}, but {to} is in the way",
+                file.display()
+            );
+            return Some(false);
+        }
+        Err(e) => {
+            eprintln!(
+                "{e}; {} is not renamed, as what cannot be read may name it",
+                file.display()
+            );
+            return None;
+        }
+    };
+    said_rename(&plan, file, base, write, "what names it")
+}
+
+/// Applies `plan`, the rename of `module` with what names it below `base`,
+/// when `write`, and says it: `renamed <file> to <name>, and <what> in
+/// <files>; files outside <base> were not looked in`.
+fn said_rename(
+    plan: &ljos_compiler::rename::LtsRename,
+    module: &Path,
+    base: &Path,
+    write: bool,
+    what: &str,
+) -> Option<bool> {
     if write && let Err(failed) = plan.apply() {
         for (path, e) in failed {
             eprintln!("{}: {e}", path.display());
@@ -717,7 +789,7 @@ fn rename_lts(root: &Path, here: Option<&Path>, module: &Path, write: bool) -> O
     let importers = if shown.is_empty() {
         String::new()
     } else {
-        format!(", and the imports that name it in {}", shown.join(", "))
+        format!(", and {what} in {}", shown.join(", "))
     };
     outln!(
         "{verb} {} to {}{importers}; files outside {looked} were not looked in",

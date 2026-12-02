@@ -149,6 +149,17 @@ pub(crate) struct Row {
     pub names_types: bool,
 }
 
+/// The module of Ljós's that takes the place of the Qt module `uri`, when
+/// the pass lowers it: what a `.ljos` file imports in its place
+/// (docs/DIALECT.md §4.23, `ljos-qt-import`). None for a module Ljós's API
+/// has nothing of yet (`QtQuick3D`), which a `.ljos` file imports as is.
+#[must_use]
+pub fn ljos_module_for(uri: &str) -> Option<&'static str> {
+    ROWS.iter()
+        .find(|row| row.uri == uri)
+        .map(|row| row.lowers_to.uri())
+}
+
 /// Whether `uri` is a Ljós module the pass writes for one of Qt's.
 pub(crate) fn written(uri: &str) -> bool {
     ROWS.iter().any(|row| row.lowers_to.uri() == uri)

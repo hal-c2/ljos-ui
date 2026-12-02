@@ -30,7 +30,7 @@ Feature: Ljós's own style: dialogs, text areas, rows, choices and the buttons o
 
     Background:
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         import Ljos.Controls
@@ -82,7 +82,7 @@ Feature: Ljós's own style: dialogs, text areas, rows, choices and the buttons o
 
     Background:
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         import Ljos.Controls
@@ -120,7 +120,7 @@ Feature: Ljós's own style: dialogs, text areas, rows, choices and the buttons o
 
     Background:
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         import Ljos.Controls
@@ -151,7 +151,7 @@ Feature: Ljós's own style: dialogs, text areas, rows, choices and the buttons o
 
     Background:
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         import Ljos.Layout
@@ -182,7 +182,7 @@ Feature: Ljós's own style: dialogs, text areas, rows, choices and the buttons o
 
     Background:
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         import Ljos.Layout
@@ -225,7 +225,7 @@ Feature: Ljós's own style: dialogs, text areas, rows, choices and the buttons o
 
     Background:
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         import Ljos.Controls
@@ -300,7 +300,7 @@ Feature: Ljós's own style: dialogs, text areas, rows, choices and the buttons o
     Scenario Outline: A form of them in <scheme> has nothing to report
       Given the system setting "color scheme" is "<scheme>"
       And the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         import Ljos.Controls

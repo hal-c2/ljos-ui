@@ -65,7 +65,7 @@ Feature: A ListModel of constants is a typed list
         }
         """
       And the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import "Main.rows.ts" as Rows
         Item {
@@ -125,6 +125,7 @@ Feature: A ListModel of constants is a typed list
         """
         would lower ./Main.qml (16 edits)
         would write ./Main.rows.ts
+        would rename ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
       When the author runs "ljos render . --out kept.png --settle 0 --compat keep"
@@ -135,10 +136,11 @@ Feature: A ListModel of constants is a typed list
         """
         lowered ./Main.qml (16 edits)
         wrote ./Main.rows.ts
+        renamed ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
-      And the file "Main.qml" is:
-        """qml
+      And the file "Main.ljos" is:
+        """ljos
         import Ljos.Ui
         import "Main.rows.ts" as Rows
         Rectangle {
@@ -196,10 +198,11 @@ Feature: A ListModel of constants is a typed list
       Then the command prints:
         """
         lowered ./Main.qml (7 edits)
+        renamed ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
-      And the file "Main.qml" is:
-        """qml
+      And the file "Main.ljos" is:
+        """ljos
         import Ljos.Ui
         import "Main.rows.ts" as Rows
         Item {
@@ -297,12 +300,14 @@ Feature: A ListModel of constants is a typed list
       Then the command prints:
         """
         lowered ./Clock.qml (2 edits)
+        renamed ./Clock.qml to Clock.ljos; files outside . were not looked in
         lowered ./Main.qml (8 edits)
         wrote ./Main.rows.ts
+        renamed ./Main.qml to Main.ljos; files outside . were not looked in
         2 files, 2 lowered, 0 kept
         """
-      And the file "Main.qml" is:
-        """qml
+      And the file "Main.ljos" is:
+        """ljos
         import Ljos.Ui
         import "Main.rows.ts" as Rows
         Item {
@@ -348,10 +353,11 @@ Feature: A ListModel of constants is a typed list
         """
         lowered ./Main.qml (6 edits)
         wrote ./Main.rows.ts
+        renamed ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
-      And the file "Main.qml" is:
-        """qml
+      And the file "Main.ljos" is:
+        """ljos
         import Ljos.Ui
         import "Main.rows.ts" as Rows
         Item {
@@ -395,10 +401,11 @@ Feature: A ListModel of constants is a typed list
       Then the command prints:
         """
         lowered ./Main.qml (4 edits)
+        renamed ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
-      And the file "Main.qml" is:
-        """qml
+      And the file "Main.ljos" is:
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         import Ljos.Models

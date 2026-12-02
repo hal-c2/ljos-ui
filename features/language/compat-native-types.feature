@@ -68,10 +68,11 @@ Feature: Lowering a file that imports the program's own types
       Then the command prints:
         """
         lowered ./Main.qml (2 edits)
+        renamed ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
-      And the file "Main.qml" is:
-        """qml
+      And the file "Main.ljos" is:
+        """ljos
         import Ljos.Ui
         import Studio.Kit 1.0
 
@@ -97,10 +98,11 @@ Feature: Lowering a file that imports the program's own types
       Then the command prints:
         """
         lowered ./Main.qml (2 edits)
+        renamed ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
-      And the file "Main.qml" is:
-        """qml
+      And the file "Main.ljos" is:
+        """ljos
         import Ljos.Ui
         import Studio.Kit
 
@@ -127,6 +129,7 @@ Feature: Lowering a file that imports the program's own types
       Then the command prints:
         """
         would lower plain/Main.qml (1 edits)
+        would rename plain/Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
 
@@ -154,7 +157,9 @@ Feature: Lowering a file that imports the program's own types
       Then the command prints:
         """
         would lower Main.qml (1 edits)
+        would rename Main.qml to Main.ljos; files outside . were not looked in
         would lower plain/Main.qml (1 edits)
+        would rename plain/Main.qml to Main.ljos; files outside . were not looked in
         2 files, 2 lowered, 0 kept
         """
 
@@ -287,11 +292,13 @@ Feature: Lowering a file that imports the program's own types
       Then the command prints:
         """
         lowered own/After.qml (3 edits)
+        renamed own/After.qml to After.ljos; files outside . were not looked in
         lowered own/Before.qml (2 edits)
+        renamed own/Before.qml to Before.ljos; files outside . were not looked in
         2 files, 2 lowered, 0 kept
         """
-      And the file "own/After.qml" is:
-        """qml
+      And the file "own/After.ljos" is:
+        """ljos
         import Ljos.Ui
         import Studio.Print
 
@@ -300,8 +307,8 @@ Feature: Lowering a file that imports the program's own types
             Text { text: fill }
         }
         """
-      And the file "own/Before.qml" is:
-        """qml
+      And the file "own/Before.ljos" is:
+        """ljos
         import Studio.Print
         import Ljos.Ui
 

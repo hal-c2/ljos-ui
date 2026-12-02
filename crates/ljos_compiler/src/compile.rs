@@ -62,6 +62,69 @@ pub fn compile_file<O: TypeOracle>(
     compiled
 }
 
+/// What the file's extension says of what it is written in
+/// (docs/DIALECT.md §4.23): a `.ljos` file imports no Qt module Ljós's API
+/// takes the place of, and a `.qml` file is one Qt's tools can read.
+/// `lowered` places a span of the lowered text, `written` one of the file.
+fn extension_findings(
+    dialect: Dialect,
+    key: &str,
+    document: &QmlDocument<'_>,
+    uses: &[Span],
+    lowered: impl Fn(Span) -> SourceSpan,
+    written: impl Fn(Span) -> SourceSpan,
+) -> Vec<Diagnostic> {
+    let name = key.rsplit('/').next().unwrap_or(key);
+    let mut found = Vec::new();
+    match dialect {
+        Dialect::Ljos => {
+            for import in &document.imports {
+                let QmlImportSource::Module(uri) = &import.source else {
+                    continue;
+                };
+                let uri = uri.to_string();
+                if qml_compat::ljos_module_for(&uri).is_some() {
+                    found.push(Diagnostic::error(
+                        Code::LjosQtImport,
+                        format!(
+                            "a `.ljos` file is written in Ljós's API, which takes the place of \
+                             `{uri}`; import `Ljos.Ui`, or name the file `{name}.qml`"
+                        ),
+                        lowered(import.span),
+                    ));
+                }
+            }
+        }
+        Dialect::Qml => {
+            let rename = format!("rename `{name}.qml` to `{name}.ljos`");
+            if let Some(import) = document.imports.iter().find(|import| {
+                matches!(&import.source, QmlImportSource::Module(uri)
+                    if uri.to_string() == check::MODULE)
+            }) {
+                found.push(Diagnostic::warning(
+                    Code::QmlLjosSyntax,
+                    format!(
+                        "`import Ljos.Ui` is Ljós's API, which Qt's tools cannot read in a \
+                         `.qml` file; {rename}"
+                    ),
+                    lowered(import.span),
+                ));
+            } else if let Some(&keyword) = uses.first() {
+                let at = written(keyword);
+                found.push(Diagnostic::warning(
+                    Code::QmlLjosSyntax,
+                    format!(
+                        "this is Ljós syntax, which Qt's tools cannot read in a `.qml` file; \
+                         {rename}"
+                    ),
+                    at,
+                ));
+            }
+        }
+    }
+    found
+}
+
 fn compile_alone<O: TypeOracle>(
     project: &Project<O>,
     key: &str,
@@ -80,7 +143,7 @@ fn compile_alone<O: TypeOracle>(
         text,
         mut parsed,
         map,
-        ..
+        uses,
     } = qml_syntax::parse_lowered(&allocator, source);
     let lines = Lines::lowered(source, map);
     // The parser's own findings are at the file's offsets already.
@@ -100,7 +163,20 @@ fn compile_alone<O: TypeOracle>(
         return Err(diagnostics);
     }
     let types = Types::new(&project.front, &project.oracle, key);
-    let ljos_ui = check::is_dialect(&parsed.document);
+    // The extension says the mode (docs/DIALECT.md §4.23); until a `.qml`
+    // file's `Ljos.Ui` import is an error, the import says it too.
+    let ljos_ui =
+        project.dialect(key) == ljos_ir::Dialect::Ljos || check::is_dialect(&parsed.document);
+    if project.lowering(key).is_none() {
+        diagnostics.extend(extension_findings(
+            project.dialect(key),
+            key,
+            &parsed.document,
+            &uses,
+            |span| lines.span(source, span),
+            |span| lines.at(source, span),
+        ));
+    }
     let mut errors = Vec::new();
     let mut tree = Tree::analyze(&parsed.document, types, &mut errors);
     if ljos_ui && !tree.named_templates.is_empty() {
@@ -2645,6 +2721,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
         let mut file = CompiledFile {
             version: IR_VERSION,
             file: self.key.to_string(),
+            dialect: self.project.dialect(self.key),
             source_hash: *blake3::hash(self.original.as_bytes()).as_bytes(),
             imports: document
                 .imports

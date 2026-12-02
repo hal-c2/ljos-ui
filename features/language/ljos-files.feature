@@ -2,7 +2,7 @@
 #   docs/DIALECT.md (§4.23: `.ljos` and `.qml` files; §5.1: qml-ljos-syntax, ljos-qt-import, file-clash)
 # `.ljos` files are Ljós's own: Qt reads none, so there is nothing to compare with.
 
-@ljos-only @headless @backlog
+@ljos-only @headless
 Feature: A file of Ljós's API ends in `.ljos`
   The extension, not what a file imports, says which API a file is
   written in: a `.ljos` file is Ljós's API, a `.qml` file is Qt's QML.

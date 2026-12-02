@@ -14,8 +14,8 @@ Feature: An application finds the catalogues beside it
   them as it does among catalogues installed any other way.
 
   Background:
-    Given the file "Main.qml":
-      """qml
+    Given the file "Main.ljos":
+      """ljos
       import Ljos.Ui
       import Ljos.Core
       Item {
@@ -63,8 +63,8 @@ Feature: An application finds the catalogues beside it
     And the command's output mentions "shown: Opna"
 
   Scenario: An i18n that is not a directory is said, and the application still runs
-    Given the file "app/Main.qml":
-      """qml
+    Given the file "app/Main.ljos":
+      """ljos
       import Ljos.Ui
       import Ljos.Core
       Item { Component.onCompleted: console.warn("shown: " + t`Open`) }

@@ -44,7 +44,7 @@ Feature: A Text in Ljós's API
     @ljos-only
     Scenario: The same size, as `size`
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui; import Ljos.Core
         Item {
           objectName: "root"
@@ -84,7 +84,7 @@ Feature: A Text in Ljós's API
     @ljos-only
     Scenario: The same font, given its weight
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Item {
           objectName: "root"
@@ -128,7 +128,7 @@ Feature: A Text in Ljós's API
     @ljos-only
     Scenario: The same alignment, as `align`
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui; import Ljos.Core
         Item {
           id: root
@@ -174,7 +174,7 @@ Feature: A Text in Ljós's API
     @ljos-only
     Scenario: The same line, broken by `wrap`
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Item {
           objectName: "root"
@@ -212,7 +212,7 @@ Feature: A Text in Ljós's API
     @ljos-only
     Scenario: The same markup, read by `format`
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Item {
           objectName: "root"
@@ -245,7 +245,7 @@ Feature: A Text in Ljós's API
     @ljos-only
     Scenario: The same Text in Ljós's API is elided
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Item {
           objectName: "root"
@@ -285,7 +285,7 @@ Feature: A Text in Ljós's API
     @ljos-only
     Scenario: The same state, in Ljós's names
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui; import Ljos.Core
         Item {
           id: root
@@ -334,6 +334,7 @@ Feature: A Text in Ljós's API
       Then the command prints:
         """
         would lower ./Main.qml (15 edits)
+        would rename ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
       When the author runs "ljos render . --out kept.png --settle 0 --compat keep"
@@ -363,8 +364,8 @@ Feature: A Text in Ljós's API
         }
         """
       When the author runs "ljos migrate --write ."
-      Then the file "Main.qml" is:
-        """qml
+      Then the file "Main.ljos" is:
+        """ljos
         import Ljos.Ui
         Rectangle {
           width: 200; height: 80; fill: "white"
@@ -397,8 +398,8 @@ Feature: A Text in Ljós's API
         }
         """
       When the author runs "ljos migrate --write ."
-      Then the file "Main.qml" is:
-        """qml
+      Then the file "Main.ljos" is:
+        """ljos
         import Ljos.Ui
         Rectangle {
           width: 200; height: 80; fill: "white"
@@ -435,8 +436,8 @@ Feature: A Text in Ljós's API
         }
         """
       When the author runs "ljos migrate --write ."
-      Then the file "Main.qml" is:
-        """qml
+      Then the file "Main.ljos" is:
+        """ljos
         import Ljos.Ui
         import Ljos.Controls.Basic
         Item {
@@ -459,8 +460,8 @@ Feature: A Text in Ljós's API
         }
         """
       When the author runs "ljos migrate --write ."
-      Then the file "Main.qml" is:
-        """qml
+      Then the file "Main.ljos" is:
+        """ljos
         import Ljos.Ui
         Item {
           Text { id: label; text: "State" }

@@ -47,7 +47,7 @@ impl PackSources {
     #[must_use]
     pub fn carries(name: &str) -> bool {
         let base = name.rsplit('/').next().unwrap_or(name);
-        name.ends_with(".qml")
+        ljos_ir::files::is_component_file(name)
             || qml_front::project::is_script(name)
             || crate::script::module::is_declarations(name)
             || base == "qmldir"

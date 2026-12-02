@@ -177,8 +177,11 @@ Feature: Qt's QML lowered to Ljós's API
       Then the command prints:
         """
         would lower app/Gauges/Dial.qml (3 edits)
+        would rename app/Gauges/Dial.qml to Dial.ljos, and what names it in app/Gauges/qmldir; files outside . were not looked in
         would lower app/Gauges/Tones.qml (2 edits)
+        would rename app/Gauges/Tones.qml to Tones.ljos, and what names it in app/Gauges/qmldir; files outside . were not looked in
         would lower app/Main.qml (4 edits)
+        would rename app/Main.qml to Main.ljos; files outside . were not looked in
         3 files, 3 lowered, 0 kept
         """
       When the author runs "ljos render app --out kept.png --settle 0 --compat keep"
@@ -212,10 +215,11 @@ Feature: Qt's QML lowered to Ljós's API
       Then the command prints:
         """
         lowered app/Main.qml (1 edits)
+        renamed app/Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
-      And the file "app/Main.qml" is:
-        """qml
+      And the file "app/Main.ljos" is:
+        """ljos
         import Ljos.Ui
         import Gauges
         Rectangle { width: 200; height: 100; Dial { color: "#c03030" } }
@@ -250,8 +254,8 @@ Feature: Qt's QML lowered to Ljós's API
         import QtQuick
         Rectangle { width: 60; height: 60; color: "#203040" }
         """
-      And the file "app/Main.qml":
-        """qml
+      And the file "app/Main.ljos":
+        """ljos
         import Ljos.Ui
         import Gauges
         Rectangle { width: 200; height: 100; Dial { width: 80 } }
@@ -261,10 +265,11 @@ Feature: Qt's QML lowered to Ljós's API
       Then the command prints:
         """
         lowered app/Gauges/Dial.qml (2 edits)
+        renamed app/Gauges/Dial.qml to Dial.ljos, and what names it in app/Gauges/qmldir; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
-      And the file "app/Gauges/Dial.qml" is:
-        """qml
+      And the file "app/Gauges/Dial.ljos" is:
+        """ljos
         import Ljos.Ui
         Rectangle { width: 60; height: 60; fill: "#203040" }
         """
@@ -313,6 +318,7 @@ Feature: Qt's QML lowered to Ljós's API
         kept app/Gauges/Dial.qml:4:31: it makes objects from QML text through an object other than `Qt`, which the pass cannot follow
         kept app/Gauges/Needle.qml:1:1: it is used by `Dial.qml`, which is kept: it makes objects from QML text through an object other than `Qt`, which the pass cannot follow
         would lower app/Main.qml (3 edits)
+        would rename app/Main.qml to Main.ljos; files outside . were not looked in
         3 files, 1 lowered, 2 kept
         """
       When the author runs "ljos render app --out kept.png --settle 0 --compat keep"
@@ -395,8 +401,8 @@ Feature: Qt's QML lowered to Ljós's API
       And the author runs "ljos render twice --out lowered.png --settle 0 --compat lower"
       Then the pictures "kept.png" and "lowered.png" have the same pixels
       When the author runs "ljos migrate --write twice"
-      Then the file "twice/Main.qml" is:
-        """qml
+      Then the file "twice/Main.ljos" is:
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         Rectangle {
@@ -437,10 +443,11 @@ Feature: Qt's QML lowered to Ljós's API
         """
         lowered named/Main.qml (6 edits)
         scripts of named/Main.qml stay JavaScript: typed, ljos check finds 1
+        renamed named/Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
-      And the file "named/Main.qml" is:
-        """qml
+      And the file "named/Main.ljos" is:
+        """ljos
         pragma Scripts: JavaScript
         import Ljos.Ui
         Rectangle {
@@ -496,10 +503,11 @@ Feature: Qt's QML lowered to Ljós's API
       Then the command prints:
         """
         lowered app/Main.qml (6 edits)
+        renamed app/Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
-      And the file "app/Main.qml" is:
-        """qml
+      And the file "app/Main.ljos" is:
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
 
@@ -518,7 +526,7 @@ Feature: Qt's QML lowered to Ljós's API
       When the author runs "ljos migrate --write app"
       Then the command prints:
         """
-        1 files, 0 lowered, 0 kept
+        0 files, 0 lowered, 0 kept
         """
 
     @ljos-only @headless
@@ -538,10 +546,11 @@ Feature: Qt's QML lowered to Ljós's API
         """
         lowered app/Main.qml (3 edits)
         scripts of app/Main.qml stay JavaScript: typed, ljos check finds 2
+        renamed app/Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
-      And the file "app/Main.qml" is:
-        """qml
+      And the file "app/Main.ljos" is:
+        """ljos
         pragma Scripts: JavaScript
         import Ljos.Ui
         Rectangle {
@@ -560,8 +569,8 @@ Feature: Qt's QML lowered to Ljós's API
     # its Qt imports and what they name lowered, and the import of Ljós's module kept as it is.
     @ljos-only @headless
     Scenario: A file in Ljós's API is left as it is
-      Given the file "app/Main.qml":
-        """qml
+      Given the file "app/Main.ljos":
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         Rectangle { fill: "red"; Column { } }
@@ -569,7 +578,7 @@ Feature: Qt's QML lowered to Ljós's API
       When the author runs "ljos migrate --write app"
       Then the command prints:
         """
-        1 files, 0 lowered, 0 kept
+        0 files, 0 lowered, 0 kept
         """
 
     @ljos-only @headless
@@ -584,10 +593,11 @@ Feature: Qt's QML lowered to Ljós's API
       Then the command prints:
         """
         lowered app/Main.qml (2 edits)
+        renamed app/Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
-      And the file "app/Main.qml" is:
-        """qml
+      And the file "app/Main.ljos" is:
+        """ljos
         import Ljos.Ui
         import Ljos.Design
         Rectangle { fill: Colors.canvas }
@@ -620,10 +630,11 @@ Feature: Qt's QML lowered to Ljós's API
       Then the command prints:
         """
         lowered shell/Main.qml (4 edits)
+        renamed shell/Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
-      And the file "shell/Main.qml" is:
-        """qml
+      And the file "shell/Main.ljos" is:
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         import Ljos.Blocks

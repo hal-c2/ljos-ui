@@ -24,7 +24,7 @@ Feature: `.lts` modules hold the new syntax, and `.ts` modules stay TypeScript
       }
       """
     And the QML:
-      """qml
+      """ljos
       import Ljos.Ui
       import "size.lts" as Size
       Item {
@@ -45,8 +45,8 @@ Feature: `.lts` modules hold the new syntax, and `.ts` modules stay TypeScript
         }
       }
       """
-    And the file "Pad.qml":
-      """qml
+    And the file "Pad.ljos":
+      """ljos
       import Ljos.Ui
       import "size.ts" as Size
       Item {
@@ -77,8 +77,8 @@ Feature: `.lts` modules hold the new syntax, and `.ts` modules stay TypeScript
       """
       Size 1.0 size.ts
       """
-    And the file "Pad.qml" without its indentation:
-      """qml
+    And the file "Pad.ljos" without its indentation:
+      """ljos
       import Ljos.Ui
       import "size.ts" as Size
       Item {
@@ -88,9 +88,9 @@ Feature: `.lts` modules hold the new syntax, and `.ts` modules stay TypeScript
     When the files are migrated and checked
     Then the check reports:
       """
-      renamed size.ts to size.lts, and the imports that name it in Pad.qml, line.ts, qmldir; files outside . were not looked in
+      renamed size.ts to size.lts, and the imports that name it in Pad.ljos, line.ts, qmldir; files outside . were not looked in
       wrote tsconfig.json
-      1 files, 0 lowered, 0 kept
+      0 files, 0 lowered, 0 kept
       2 files, 0 errors, 0 warnings
       """
     And the migrated file "line.ts" is:
@@ -102,8 +102,8 @@ Feature: `.lts` modules hold the new syntax, and `.ts` modules stay TypeScript
       """
       Size 1.0 size.lts
       """
-    And the migrated file "Pad.qml" is:
-      """qml
+    And the migrated file "Pad.ljos" is:
+      """ljos
       import Ljos.Ui
       import "size.lts" as Size
       Item {
@@ -137,7 +137,7 @@ Feature: `.lts` modules hold the new syntax, and `.ts` modules stay TypeScript
       }
       """
     And the QML:
-      """qml
+      """ljos
       import Ljos.Ui
       import "line.ts" as Line
       Item {
@@ -163,8 +163,8 @@ Feature: `.lts` modules hold the new syntax, and `.ts` modules stay TypeScript
       import { type Width } from "./width.lts"
       export const wide: Width = 2
       """
-    And the file "Line.qml":
-      """qml
+    And the file "Line.ljos":
+      """ljos
       import Ljos.Ui
       import "line.ts" as Line
       Item {
@@ -200,8 +200,8 @@ Feature: `.lts` modules hold the new syntax, and `.ts` modules stay TypeScript
       import { type Width } from "./width.lts"
       export const wide: Width = 2
       """
-    And the file "Line.qml":
-      """qml
+    And the file "Line.ljos":
+      """ljos
       import Ljos.Ui
       import "line.ts" as Line
       Item {
@@ -224,8 +224,8 @@ Feature: `.lts` modules hold the new syntax, and `.ts` modules stay TypeScript
       """ts
       export const gap: number = 12
       """
-    And the file "Pad.qml":
-      """qml
+    And the file "Pad.ljos":
+      """ljos
       import Ljos.Ui
       import "size.lts" as Size
       Item {
@@ -257,8 +257,8 @@ Feature: `.lts` modules hold the new syntax, and `.ts` modules stay TypeScript
         }
       }
       """
-    And the file "Line.qml":
-      """qml
+    And the file "Line.ljos":
+      """ljos
       import Ljos.Ui
       import "width.lts" as W
       Item {
@@ -321,8 +321,8 @@ Feature: `.lts` modules hold the new syntax, and `.ts` modules stay TypeScript
         }
       }
       """
-    And the file "Line.qml":
-      """qml
+    And the file "Line.ljos":
+      """ljos
       import Ljos.Ui
       import "width.lts" as W
       Item {
@@ -352,8 +352,8 @@ Feature: `.lts` modules hold the new syntax, and `.ts` modules stay TypeScript
         }
       }
       """
-    And the file "Line.qml":
-      """qml
+    And the file "Line.ljos":
+      """ljos
       import Ljos.Ui
       import "width.lts" as W
       Item {
@@ -378,8 +378,8 @@ Feature: `.lts` modules hold the new syntax, and `.ts` modules stay TypeScript
         }
       }
       """
-    And the file "Line.qml":
-      """qml
+    And the file "Line.ljos":
+      """ljos
       import Ljos.Ui
       import "width.lts" as W
       Item {
@@ -390,7 +390,7 @@ Feature: `.lts` modules hold the new syntax, and `.ts` modules stay TypeScript
     Then the check reports:
       """
       wrote tsconfig.json
-      1 files, 0 lowered, 0 kept
+      0 files, 0 lowered, 0 kept
       2 files, 0 errors, 0 warnings
       """
     And the file "tsconfig.json" is:
@@ -411,8 +411,8 @@ Feature: `.lts` modules hold the new syntax, and `.ts` modules stay TypeScript
         }
       }
       """
-    And the file "Line.qml":
-      """qml
+    And the file "Line.ljos":
+      """ljos
       import Ljos.Ui
       import "width.lts" as W
       Item {
@@ -443,8 +443,8 @@ Feature: `.lts` modules hold the new syntax, and `.ts` modules stay TypeScript
         }
       }
       """
-    And the file "Line.qml":
-      """qml
+    And the file "Line.ljos":
+      """ljos
       import Ljos.Ui
       import "width.lts" as W
       Item {
@@ -462,7 +462,7 @@ Feature: `.lts` modules hold the new syntax, and `.ts` modules stay TypeScript
     Then the check reports:
       """
       extended tsconfig.json with ./.ljos/tsconfig.base.json
-      1 files, 0 lowered, 0 kept
+      0 files, 0 lowered, 0 kept
       2 files, 0 errors, 0 warnings
       """
     And the file "tsconfig.json" is:
@@ -485,8 +485,8 @@ Feature: `.lts` modules hold the new syntax, and `.ts` modules stay TypeScript
         }
       }
       """
-    And the file "Line.qml":
-      """qml
+    And the file "Line.ljos":
+      """ljos
       import Ljos.Ui
       import "width.lts" as W
       Item {
@@ -503,7 +503,7 @@ Feature: `.lts` modules hold the new syntax, and `.ts` modules stay TypeScript
     Then the check reports:
       """
       extended tsconfig.json with ./.ljos/tsconfig.base.json
-      1 files, 0 lowered, 0 kept
+      0 files, 0 lowered, 0 kept
       2 files, 0 errors, 0 warnings
       """
     And the file "tsconfig.json" is:
@@ -524,8 +524,8 @@ Feature: `.lts` modules hold the new syntax, and `.ts` modules stay TypeScript
         }
       }
       """
-    And the file "Line.qml":
-      """qml
+    And the file "Line.ljos":
+      """ljos
       import Ljos.Ui
       import "width.lts" as W
       Item {
@@ -543,7 +543,7 @@ Feature: `.lts` modules hold the new syntax, and `.ts` modules stay TypeScript
     Then the check reports:
       """
       added "." and ".ljos/types" to the rootDirs of tsconfig.json
-      1 files, 0 lowered, 0 kept
+      0 files, 0 lowered, 0 kept
       2 files, 0 errors, 0 warnings
       """
     And the file "tsconfig.json" is:
@@ -568,8 +568,8 @@ Feature: `.lts` modules hold the new syntax, and `.ts` modules stay TypeScript
         "compilerOptions": { "strict": true }
       }
       """
-    And the file "Line.qml":
-      """qml
+    And the file "Line.ljos":
+      """ljos
       import Ljos.Ui
       import "width.ts" as W
       Item {

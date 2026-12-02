@@ -17,16 +17,16 @@ Feature: An editor reads Ljós through `ljos lsp`
   written again. Between messages the server waits; it looks at nothing.
 
   Scenario: An opened QML file is told what the check finds in it
-    Given the file "Pad.qml":
-      """qml
+    Given the file "Pad.ljos":
+      """ljos
       import Ljos.Ui
       Item {
           property real gap: 4
           function grow() { gap = "8" }
       }
       """
-    When the language server opens "Pad.qml"
-    Then the language server publishes for "Pad.qml":
+    When the language server opens "Pad.ljos"
+    Then the language server publishes for "Pad.ljos":
       """
       4:29: error: `gap` is a real; this gives it a string [ts-assign-type]
       """
@@ -138,15 +138,15 @@ Feature: An editor reads Ljós through `ljos lsp`
         }
       }
       """
-    And the file "Pad.qml":
-      """qml
+    And the file "Pad.ljos":
+      """ljos
       import Ljos.Ui
       import "size.ts" as Size
       Item {
           property real gap: Size.margin(true)
       }
       """
-    And the editor has "Pad.qml" open, changed to:
+    And the editor has "Pad.ljos" open, changed to:
       """qml
       import Ljos.Ui
       import "size.ts" as Size
@@ -156,7 +156,7 @@ Feature: An editor reads Ljós through `ljos lsp`
       }
       """
     When the language server is asked for the actions on "size.ts"
-    Then the action "Rename size.ts to size.lts" leaves "Pad.qml" in the editor as:
+    Then the action "Rename size.ts to size.lts" leaves "Pad.ljos" in the editor as:
       """qml
       import Ljos.Ui
       import "size.lts" as Size

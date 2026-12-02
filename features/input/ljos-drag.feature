@@ -47,7 +47,7 @@ Feature: Ljós's gestures: Drag, Pointer, Wheel and DragSource
     @ljos-only
     Scenario: A Drag held to one axis moves its parent along it
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Item {
           width: 300; height: 200
@@ -91,7 +91,7 @@ Feature: Ljós's gestures: Drag, Pointer, Wheel and DragSource
     @ljos-only
     Scenario: A Pointer tells where the press is
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Item {
           id: root; objectName: "root"
@@ -140,8 +140,8 @@ Feature: Ljós's gestures: Drag, Pointer, Wheel and DragSource
 
     @ljos-only
     Scenario: A Wheel adds the degrees turned to a property
-      Given the file "tst_wheel.qml":
-        """qml
+      Given the file "tst_wheel.ljos":
+        """ljos
         import Ljos.Ui
         import QtTest
         Item {
@@ -199,7 +199,7 @@ Feature: Ljós's gestures: Drag, Pointer, Wheel and DragSource
     @ljos-only
     Scenario: An item whose DragSource is made active over a DropArea enters it
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Item {
           id: root; objectName: "root"
@@ -300,10 +300,11 @@ Feature: Ljós's gestures: Drag, Pointer, Wheel and DragSource
       Then the command prints:
         """
         lowered ./Main.qml (14 edits)
+        renamed ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
-      And the file "Main.qml" is:
-        """qml
+      And the file "Main.ljos" is:
+        """ljos
         import Ljos.Ui
         Rectangle {
           id: box

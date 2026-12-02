@@ -65,6 +65,9 @@ pub enum TsError {
 pub struct Finding {
     /// The file's key in the project.
     pub key: String,
+    /// The extension of a QML file's name (`.qml`, `.ljos`); empty for a
+    /// TypeScript module, whose key is its name.
+    pub suffix: &'static str,
     pub line: u32,
     pub column: u32,
     /// `TS2322`.
@@ -74,14 +77,7 @@ pub struct Finding {
 
 impl std::fmt::Display for Finding {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        // A TypeScript module's key is its file's name; a QML file's is not.
-        let suffix = if crate::script::module::is_module(&self.key)
-            || crate::script::module::is_declarations(&self.key)
-        {
-            ""
-        } else {
-            ".qml"
-        };
+        let suffix = self.suffix;
         write!(
             f,
             "{}{suffix}:{}:{}: error: {} [{}]",
@@ -269,6 +265,7 @@ pub fn check_project(
                     });
                 findings.push(Finding {
                     key: key.to_owned(),
+                    suffix: "",
                     line,
                     column,
                     code: said.code,
@@ -295,6 +292,10 @@ pub fn check_project(
             let (line, column) = extracted.position(said.line, said.column).unwrap_or((1, 1));
             findings.push(Finding {
                 key: key.clone(),
+                suffix: match project.dialect(key) {
+                    ljos_ir::Dialect::Ljos => ".ljos",
+                    ljos_ir::Dialect::Qml => ".qml",
+                },
                 line,
                 column,
                 code: said.code,

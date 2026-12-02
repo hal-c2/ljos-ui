@@ -16,7 +16,7 @@ Feature: A scenario loads the files of a directory beside it
 
   Scenario: The files of a directory are loaded under its name
     Given the files of the directory "directory-files/parts"
-    And the file "Main.qml":
+    And the file "Main.ljos":
       """
       import Ljos.Ui
       import "parts"
@@ -27,5 +27,5 @@ Feature: A scenario loads the files of a directory beside it
           Greeting { objectName: "greeting" }
       }
       """
-    When "Main.qml" is loaded
+    When "Main.ljos" is loaded
     Then the property "text" of "greeting" is "Hello from a part"

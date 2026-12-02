@@ -8,12 +8,19 @@ use crate::backend::BackendError;
 use crate::fixture;
 use crate::world::{LjosWorld, MAIN_FILE};
 
-use super::{StepResult, docstring};
+use super::{StepResult, docstring, is_ljos};
 
+/// A doc string labelled `"""ljos` is the scenario's file in Ljós's API,
+/// `Scenario.ljos` (docs/DIALECT.md §4.23); any other is `Scenario.qml`.
 #[given("the QML:")]
 fn the_qml(w: &mut LjosWorld, step: &Step) -> StepResult {
-    w.stage(MAIN_FILE, &docstring(step)?);
-    w.load(MAIN_FILE)
+    let main = if is_ljos(step) {
+        crate::world::MAIN_LJOS_FILE
+    } else {
+        MAIN_FILE
+    };
+    w.stage(main, &docstring(step)?);
+    w.load(main)
 }
 
 #[given(regex = r#"^the file "([^"]+)":$"#)]
@@ -147,7 +154,10 @@ fn stage_tree(w: &mut LjosWorld, root: &std::path::Path, under: &str, skip: &[&s
             w.each(|b| b.environment()?.translation(&name, &po))?;
             continue;
         }
-        let is_source = name.ends_with(".qml") || name.ends_with(".ts") || name.ends_with("qmldir");
+        let is_source = name.ends_with(".qml")
+            || name.ends_with(".ljos")
+            || name.ends_with(".ts")
+            || name.ends_with("qmldir");
         if is_source {
             let text = String::from_utf8(bytes).map_err(|e| format!("{name}: {e}"))?;
             w.stage(&name, &text);

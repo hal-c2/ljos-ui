@@ -1825,16 +1825,17 @@ impl Engine {
             if let (Some(c), Some(l), Some(url)) = (column, line, url)
                 && let (Ok(column), Ok(line)) = (c.parse::<u32>(), l.parse::<u32>())
             {
+                let dialect = ljos_ir::Dialect::of(url).unwrap_or_default();
                 return ReloadFault {
-                    file: format!("{}.qml", self.url_key(url)),
+                    file: dialect.file_name(&self.url_key(url)),
                     line,
                     column,
                     message,
                 };
             }
-            if head.ends_with(".qml") {
+            if let Some(dialect) = ljos_ir::Dialect::of(head) {
                 return ReloadFault {
-                    file: format!("{}.qml", self.url_key(head)),
+                    file: dialect.file_name(&self.url_key(head)),
                     line: 0,
                     column: 0,
                     message,

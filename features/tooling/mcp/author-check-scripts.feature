@@ -67,8 +67,8 @@ Feature: The authoring tools read `.ts` and `.lts` modules as `ljos check` does
         """ts
         export const gap = [1].length
         """
-      And the file "Line.qml":
-        """qml
+      And the file "Line.ljos":
+        """ljos
         import Ljos.Ui
         Item {}
         """
@@ -105,8 +105,8 @@ Feature: The authoring tools read `.ts` and `.lts` modules as `ljos check` does
           }
         }
         """
-      And the file "Pad.qml":
-        """qml
+      And the file "Pad.ljos":
+        """ljos
         import Ljos.Ui
         import "size.ts" as Size
         Item {
@@ -119,10 +119,10 @@ Feature: The authoring tools read `.ts` and `.lts` modules as `ljos check` does
         """
       Then the answer's "/to" is "size.lts"
       And the answer's "/importers" has 1 entries
-      And the answer's "/importers/0" is "Pad.qml"
+      And the answer's "/importers/0" is "Pad.ljos"
       And the answer's "/written" is true
-      And the file "Pad.qml" is:
-        """qml
+      And the file "Pad.ljos" is:
+        """ljos
         import Ljos.Ui
         import "size.lts" as Size
         Item {

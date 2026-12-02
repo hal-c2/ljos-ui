@@ -57,6 +57,7 @@ fn a_dry_run_says_what_it_would_do_and_writes_nothing() {
         out,
         "would lower app/Swatch.qml (2 edits)\n\
          scripts of app/Swatch.qml stay JavaScript: typed, ljos check finds 4\n\
+         would rename app/Swatch.qml to Swatch.ljos; files outside . were not looked in\n\
          1 files, 1 lowered, 0 kept\n"
     );
     assert_eq!(read(dir.path(), "app/Swatch.qml"), SWATCH);
@@ -72,9 +73,10 @@ fn a_migrated_file_compiles_as_the_file_did() {
         out,
         "lowered app/Swatch.qml (2 edits)\n\
          scripts of app/Swatch.qml stay JavaScript: typed, ljos check finds 4\n\
+         renamed app/Swatch.qml to Swatch.ljos; files outside . were not looked in\n\
          1 files, 1 lowered, 0 kept\n"
     );
-    let written = read(dir.path(), "app/Swatch.qml");
+    let written = read(dir.path(), "app/Swatch.ljos");
     // The pragma takes a line of its own.
     assert_eq!(written.lines().count(), SWATCH.lines().count() + 1);
     assert!(
@@ -87,7 +89,7 @@ fn a_migrated_file_compiles_as_the_file_did() {
     // Taking the pragma out is how the file is typed: the checker then says
     // what to change.
     let typed = written.replace("pragma Scripts: JavaScript\n", "");
-    write(dir.path(), "app/Swatch.qml", &typed);
+    write(dir.path(), "app/Swatch.ljos", &typed);
     let (status, _, err) = ljos(dir.path(), &["check", "app"]);
     assert_ne!(status, 0);
     assert!(err.contains("[ts-loose-equality]"), "{err}");
@@ -107,9 +109,9 @@ fn a_file_whose_scripts_keep_the_rules_is_written_typed() {
     assert_eq!(status, 0, "{err}");
     assert_eq!(
         out,
-        "lowered app/Swatch.qml (2 edits)\n1 files, 1 lowered, 0 kept\n"
+        "lowered app/Swatch.qml (2 edits)\nrenamed app/Swatch.qml to Swatch.ljos; files outside . were not looked in\n1 files, 1 lowered, 0 kept\n"
     );
-    let written = read(dir.path(), "app/Swatch.qml");
+    let written = read(dir.path(), "app/Swatch.ljos");
     assert!(
         written.starts_with("import Ljos.Ui\nRectangle {\n"),
         "{written}"
@@ -119,16 +121,17 @@ fn a_file_whose_scripts_keep_the_rules_is_written_typed() {
 }
 
 /// A file in Ljós's API is nothing to migrate, and a migrated file is one:
-/// running the command again changes nothing.
+/// running the command again changes nothing. A `.ljos` file is not one
+/// `migrate` reads: what it migrates is Qt's QML, in `.qml` files.
 #[test]
 fn a_file_in_ljos_api_is_left_as_it_is() {
     let dir = tempfile::tempdir().unwrap();
     let ljos_api = "import Ljos.Ui\nimport Ljos.Layout\nRectangle { fill: \"red\"; Column { } }\n";
-    write(dir.path(), "app/Main.qml", ljos_api);
+    write(dir.path(), "app/Main.ljos", ljos_api);
     let (status, out, err) = ljos(dir.path(), &["migrate", "--write", "app"]);
     assert_eq!(status, 0, "{err}");
-    assert_eq!(out, "1 files, 0 lowered, 0 kept\n");
-    assert_eq!(read(dir.path(), "app/Main.qml"), ljos_api);
+    assert_eq!(out, "0 files, 0 lowered, 0 kept\n");
+    assert_eq!(read(dir.path(), "app/Main.ljos"), ljos_api);
 }
 
 /// A module of Ljós's own beside Qt's is in Ljós's API already: its import
@@ -145,10 +148,10 @@ fn a_ljos_module_beside_qt_s_stays_and_the_rest_is_lowered() {
     assert_eq!(status, 0, "{err}");
     assert_eq!(
         out,
-        "lowered app/Main.qml (2 edits)\n1 files, 1 lowered, 0 kept\n"
+        "lowered app/Main.qml (2 edits)\nrenamed app/Main.qml to Main.ljos; files outside . were not looked in\n1 files, 1 lowered, 0 kept\n"
     );
     assert_eq!(
-        read(dir.path(), "app/Main.qml"),
+        read(dir.path(), "app/Main.ljos"),
         "import Ljos.Ui\nimport Ljos.Design\nRectangle { fill: Colors.canvas }\n"
     );
     let (status, out, err) = ljos(dir.path(), &["check", "app"]);
@@ -189,7 +192,7 @@ fn a_name_a_slot_has_not_is_left_for_check_to_name() {
     );
     let (status, _, err) = ljos(dir.path(), &["migrate", "--write", "app"]);
     assert_eq!(status, 0, "{err}");
-    assert!(read(dir.path(), "app/Main.qml").contains("Slot { name: \"x\"; bogus: 1 }"));
+    assert!(read(dir.path(), "app/Main.ljos").contains("Slot { name: \"x\"; bogus: 1 }"));
     let (_, out, err) = ljos(dir.path(), &["check", "app"]);
     assert!(
         format!("{out}{err}")
@@ -213,10 +216,10 @@ fn a_shell_of_blocks_beside_qt_s_is_lowered() {
     assert_eq!(status, 0, "{err}");
     assert_eq!(
         out,
-        "lowered app/Main.qml (1 edits)\n1 files, 1 lowered, 0 kept\n"
+        "lowered app/Main.qml (1 edits)\nrenamed app/Main.qml to Main.ljos; files outside . were not looked in\n1 files, 1 lowered, 0 kept\n"
     );
     assert_eq!(
-        read(dir.path(), "app/Main.qml"),
+        read(dir.path(), "app/Main.ljos"),
         "import Ljos.Ui\nimport Ljos.Layout\nimport Ljos.Blocks\nColumn { Slot { name: \"x\" } }\n"
     );
     let (status, out, err) = ljos(dir.path(), &["check", "app"]);
@@ -267,9 +270,9 @@ fn a_bare_file_name_is_of_the_project_it_is_run_in() {
     assert!(out.ends_with("2 files, 2 lowered, 0 kept\n"), "{out}");
     // `Button`'s root is a Rectangle: its `color` is the API's `fill`.
     assert!(
-        read(dir.path(), "Main.qml").contains("Button { fill: \"blue\" }"),
+        read(dir.path(), "Main.ljos").contains("Button { fill: \"blue\" }"),
         "{}",
-        read(dir.path(), "Main.qml")
+        read(dir.path(), "Main.ljos")
     );
 }
 
@@ -308,7 +311,7 @@ fn a_file_it_cannot_read_or_write_is_status_2_and_the_rest_are_still_done() {
     assert!(err.contains("missing.qml: "), "{err}");
     assert!(err.contains("locked/Lone.qml: "), "{err}");
     assert!(out.contains("lowered app/Swatch.qml (2 edits)"), "{out}");
-    assert!(read(dir.path(), "app/Swatch.qml").contains("import Ljos.Ui"));
+    assert!(read(dir.path(), "app/Swatch.ljos").contains("import Ljos.Ui"));
 }
 
 // `import QtQuick.Controls` is the style the program starts with.
@@ -340,7 +343,7 @@ fn without_a_style_the_controls_are_those_of_the_environment() {
     assert_eq!(status, 0, "{err}");
     assert_eq!(
         out,
-        "would lower app/Main.qml (2 edits)\n1 files, 1 lowered, 0 kept\n"
+        "would lower app/Main.qml (2 edits)\nwould rename app/Main.qml to Main.ljos; files outside . were not looked in\n1 files, 1 lowered, 0 kept\n"
     );
 
     let (status, out, err) = migrate_in_style(dir.path(), "Fusion");
@@ -651,14 +654,16 @@ fn a_file_put_back_beside_its_rows_module_is_lowered_again() {
     let (status, first, err) = ljos(dir.path(), &["migrate", "--write", "app"]);
     assert_eq!(status, 0, "{first}{err}");
     assert!(first.contains("wrote app/Main.rows.ts"), "{first}");
-    let main = read(dir.path(), "app/Main.qml");
+    let main = read(dir.path(), "app/Main.ljos");
     let rows = read(dir.path(), "app/Main.rows.ts");
 
+    // Put back as it was: the lowered file goes, the rows module stays.
+    std::fs::remove_file(dir.path().join("app/Main.ljos")).unwrap();
     write(dir.path(), "app/Main.qml", TABLE);
     let (status, again, err) = ljos(dir.path(), &["migrate", "--write", "app"]);
     assert_eq!(status, 0, "{again}{err}");
     assert_eq!(again, first.replace("wrote app/Main.rows.ts\n", ""));
-    assert_eq!(read(dir.path(), "app/Main.qml"), main);
+    assert_eq!(read(dir.path(), "app/Main.ljos"), main);
     assert_eq!(read(dir.path(), "app/Main.rows.ts"), rows);
 }
 
@@ -674,8 +679,8 @@ const MAIN_PAD: &str =
 fn project(dir: &Path) {
     write(dir, "lib/size.ts", SIZE);
     write(dir, "lib/line.ts", LINE);
-    write(dir, "lib/Pad.qml", PAD);
-    write(dir, "Main.qml", MAIN_PAD);
+    write(dir, "lib/Pad.ljos", PAD);
+    write(dir, "Main.ljos", MAIN_PAD);
 }
 
 /// A directory named: its module is renamed, and so is the import of a
@@ -688,7 +693,7 @@ fn a_module_renamed_in_a_directory_is_renamed_in_the_files_beside_it_too() {
     assert_eq!(status, 0, "{out}{err}");
     assert!(
         out.starts_with(
-            "renamed lib/size.ts to size.lts, and the imports that name it in Main.qml, lib/Pad.qml, lib/line.ts; files outside . were not looked in\n"
+            "renamed lib/size.ts to size.lts, and the imports that name it in Main.ljos, lib/Pad.ljos, lib/line.ts; files outside . were not looked in\n"
         ),
         "{out}"
     );
@@ -699,11 +704,11 @@ fn a_module_renamed_in_a_directory_is_renamed_in_the_files_beside_it_too() {
         LINE.replace("size.ts", "size.lts")
     );
     assert_eq!(
-        read(dir.path(), "lib/Pad.qml"),
+        read(dir.path(), "lib/Pad.ljos"),
         PAD.replace("size.ts", "size.lts")
     );
     assert_eq!(
-        read(dir.path(), "Main.qml"),
+        read(dir.path(), "Main.ljos"),
         MAIN_PAD.replace("size.ts", "size.lts")
     );
 }
@@ -726,11 +731,11 @@ fn a_module_of_another_directory_says_where_its_importers_were_looked_for() {
     let lib = lib.display();
     assert!(
         out.starts_with(&format!(
-            "renamed {lib}/size.ts to size.lts, and the imports that name it in {lib}/Pad.qml, {lib}/line.ts; files outside {lib} were not looked in\n"
+            "renamed {lib}/size.ts to size.lts, and the imports that name it in {lib}/Pad.ljos, {lib}/line.ts; files outside {lib} were not looked in\n"
         )),
         "{out}"
     );
-    assert_eq!(read(dir.path(), "app/Main.qml"), MAIN_PAD);
+    assert_eq!(read(dir.path(), "app/Main.ljos"), MAIN_PAD);
 }
 
 /// A file below that cannot be read may import the module: the module is
@@ -741,14 +746,14 @@ fn a_file_it_cannot_read_leaves_the_module_as_it_was() {
     project(dir.path());
     let mut pad = PAD.as_bytes().to_vec();
     pad.extend([0xff, 0xfe, b'\n']);
-    std::fs::write(dir.path().join("lib/Pad.qml"), &pad).unwrap();
+    std::fs::write(dir.path().join("lib/Pad.ljos"), &pad).unwrap();
     let (code, out, err) = ljos(dir.path(), &["migrate", "--write", "lib"]);
     assert_eq!(code, 2, "{out}{err}");
-    assert!(err.contains("lib/Pad.qml: "), "{err}");
+    assert!(err.contains("lib/Pad.ljos: "), "{err}");
     assert!(!out.contains("renamed"), "{out}");
     assert_eq!(read(dir.path(), "lib/size.ts"), SIZE);
     assert!(!dir.path().join("lib/size.lts").exists());
-    assert_eq!(std::fs::read(dir.path().join("lib/Pad.qml")).unwrap(), pad);
+    assert_eq!(std::fs::read(dir.path().join("lib/Pad.ljos")).unwrap(), pad);
 }
 
 /// An importer whose write fails part way, as on a full disk: it and the
@@ -783,7 +788,7 @@ fn an_importer_it_cannot_write_leaves_every_file_as_it_was() {
     assert!(!out.contains("renamed"), "{out}");
     assert_eq!(read(dir.path(), "lib/size.ts"), SIZE);
     assert!(!dir.path().join("lib/size.lts").exists());
-    assert_eq!(read(dir.path(), "Main.qml"), MAIN_PAD);
-    assert_eq!(read(dir.path(), "lib/Pad.qml"), PAD);
+    assert_eq!(read(dir.path(), "Main.ljos"), MAIN_PAD);
+    assert_eq!(read(dir.path(), "lib/Pad.ljos"), PAD);
     assert_eq!(read(dir.path(), "lib/line.ts"), line);
 }

@@ -48,7 +48,7 @@ Feature: GridLayout lowers to Grid, and StackLayout to Pages
     @ljos-only
     Scenario Outline: The same children in a Ljós Grid, as the pass writes it
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         Grid { columnSpacing: 5; rowSpacing: 5;
@@ -100,7 +100,7 @@ Feature: GridLayout lowers to Grid, and StackLayout to Pages
     @ljos-only
     Scenario Outline: Two children of a Ljós Grid fill a row between them
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         Grid { columnSpacing: 5; rowSpacing: 5;
@@ -154,7 +154,7 @@ Feature: GridLayout lowers to Grid, and StackLayout to Pages
     @ljos-only
     Scenario Outline: The same children in a top-to-bottom Ljós Grid, as the pass writes it
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         Grid { columnSpacing: 5; rowSpacing: 5;
@@ -238,7 +238,7 @@ Feature: GridLayout lowers to Grid, and StackLayout to Pages
     @ljos-only
     Scenario Outline: Pages shows the child at its current index, at its size
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         Pages {
@@ -287,6 +287,7 @@ Feature: GridLayout lowers to Grid, and StackLayout to Pages
       Then the command prints:
         """
         would lower ./Main.qml (14 edits)
+        would rename ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
       When the author runs "ljos render . --out kept.png --settle 0 --compat keep"
@@ -308,8 +309,8 @@ Feature: GridLayout lowers to Grid, and StackLayout to Pages
         }
         """
       When the author runs "ljos migrate . --write"
-      Then the file "Main.qml" is:
-        """qml
+      Then the file "Main.ljos" is:
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         Item {
@@ -336,8 +337,8 @@ Feature: GridLayout lowers to Grid, and StackLayout to Pages
         }
         """
       When the author runs "ljos migrate . --write"
-      Then the file "Main.qml" is:
-        """qml
+      Then the file "Main.ljos" is:
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         Pages {

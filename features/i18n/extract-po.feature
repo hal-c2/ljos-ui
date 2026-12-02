@@ -13,8 +13,8 @@ Feature: ljos i18n extract writes the messages to a PO catalogue
   that left the sources as obsolete, so nothing a translator did is lost.
 
   Background:
-    Given the file "Main.qml":
-      """qml
+    Given the file "Main.ljos":
+      """ljos
       import Ljos.Ui
       import Ljos.Core
       Item {
@@ -36,20 +36,20 @@ Feature: ljos i18n extract writes the messages to a PO catalogue
       "Language: is\n"
       "X-Generator: ljos i18n extract\n"
 
-      #: Main.qml:5
+      #: Main.ljos:5
       msgid "Hello {name}"
       msgstr ""
 
       #. The File menu
-      #: Main.qml:6
+      #: Main.ljos:6
       msgctxt "menu"
       msgid "Open"
       msgstr ""
       """
 
   Scenario: An id and a count are written the way a translator reads them
-    Given the file "Main.qml":
-      """qml
+    Given the file "Main.ljos":
+      """ljos
       import Ljos.Ui
       import Ljos.Core
       Item {
@@ -71,11 +71,11 @@ Feature: ljos i18n extract writes the messages to a PO catalogue
 
       #. js-lingui-explicit-id
       #. Default: Home
-      #: Main.qml:6
+      #: Main.ljos:6
       msgid "nav.home"
       msgstr ""
 
-      #: Main.qml:5
+      #: Main.ljos:5
       msgid "{count, plural, one {# file} other {# files}}"
       msgstr ""
       """
@@ -108,12 +108,12 @@ Feature: ljos i18n extract writes the messages to a PO catalogue
       "Language: is\n"
       "X-Generator: ljos i18n extract\n"
 
-      #: Main.qml:5
+      #: Main.ljos:5
       msgid "Hello {name}"
       msgstr "Halló {name}"
 
       #. The File menu
-      #: Main.qml:6
+      #: Main.ljos:6
       msgctxt "menu"
       msgid "Open"
       msgstr ""
@@ -124,8 +124,8 @@ Feature: ljos i18n extract writes the messages to a PO catalogue
 
   Scenario: The check fails when the catalogue is behind the sources
     Given the author has run "ljos i18n extract . -o is.po --language is"
-    And the file "Main.qml":
-      """qml
+    And the file "Main.ljos":
+      """ljos
       import Ljos.Ui
       import Ljos.Core
       Item {
@@ -155,12 +155,12 @@ Feature: ljos i18n extract writes the messages to a PO catalogue
       "Content-Transfer-Encoding: 8bit\n"
       "X-Generator: ljos i18n extract\n"
 
-      #: Main.qml:5
+      #: Main.ljos:5
       msgid "Hello {name}"
       msgstr ""
 
       #. The File menu
-      #: Main.qml:6
+      #: Main.ljos:6
       msgctxt "menu"
       msgid "Open"
       msgstr ""
@@ -198,7 +198,7 @@ Feature: ljos i18n extract writes the messages to a PO catalogue
       "Language: is\n"
       "X-Generator: ljos i18n extract\n"
 
-      #: Main.qml:5
+      #: Main.ljos:5
       msgid "Hello {name}"
       msgstr ""
 
@@ -207,7 +207,7 @@ Feature: ljos i18n extract writes the messages to a PO catalogue
       msgstr ""
 
       #. The File menu
-      #: Main.qml:6
+      #: Main.ljos:6
       msgctxt "menu"
       msgid "Open"
       msgstr ""
@@ -241,12 +241,12 @@ Feature: ljos i18n extract writes the messages to a PO catalogue
       "Language: is\n"
       "X-Generator: ljos i18n extract\n"
 
-      #: Main.qml:5
+      #: Main.ljos:5
       msgid "Hello {name}"
       msgstr ""
 
       #. The File menu
-      #: Main.qml:6
+      #: Main.ljos:6
       msgctxt "menu"
       msgid "Open"
       msgstr ""
@@ -257,8 +257,8 @@ Feature: ljos i18n extract writes the messages to a PO catalogue
       """
 
   Scenario: A t the script declares itself is its own, and no message is extracted from it
-    Given the file "Local.qml":
-      """qml
+    Given the file "Local.ljos":
+      """ljos
       import Ljos.Ui
       import Ljos.Core
       Item {
@@ -287,16 +287,16 @@ Feature: ljos i18n extract writes the messages to a PO catalogue
       "Language: is\n"
       "X-Generator: ljos i18n extract\n"
 
-      #: Main.qml:5
+      #: Main.ljos:5
       msgid "Hello {name}"
       msgstr ""
 
-      #: Local.qml:11
+      #: Local.ljos:11
       msgid "Kept"
       msgstr ""
 
       #. The File menu
-      #: Main.qml:6
+      #: Main.ljos:6
       msgctxt "menu"
       msgid "Open"
       msgstr ""

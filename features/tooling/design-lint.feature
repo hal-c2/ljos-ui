@@ -362,8 +362,8 @@ Feature: The design rules a file's source can show
   Rule: Ljós's own API is held to the rules Qt's spelling is
 
     Scenario: A surface whose fill is written out ignores the colour scheme
-      Given the file "Main.qml":
-        """qml
+      Given the file "Main.ljos":
+        """ljos
         import Ljos.Ui
 
         Rectangle {
@@ -373,12 +373,12 @@ Feature: The design rules a file's source can show
         }
         """
       When the author runs "ljos check ."
-      Then the command's output mentions "Main.qml:6:5: warning:"
+      Then the command's output mentions "Main.ljos:6:5: warning:"
       And the command's output mentions "[color-scheme-ignored]"
 
     Scenario: A surface whose fill follows the palette is not told it ignores the scheme
-      Given the file "Main.qml":
-        """qml
+      Given the file "Main.ljos":
+        """ljos
         import Ljos.Ui
 
         Rectangle {
@@ -391,8 +391,8 @@ Feature: The design rules a file's source can show
       Then the command's output does not mention "color-scheme-ignored"
 
     Scenario: A fill written out is a colour literal like Qt's color, a hint for the author
-      Given the file "Main.qml":
-        """qml
+      Given the file "Main.ljos":
+        """ljos
         import Ljos.Ui
 
         Item {
@@ -407,14 +407,14 @@ Feature: The design rules a file's source can show
         """
       When the agent calls the tool "qml_lint" with:
         """json
-        {"paths": ["Main.qml"]}
+        {"paths": ["Main.ljos"]}
         """
       Then the answer's text contains "color-literal"
       And the answer's text contains "#3366cc"
 
     Scenario: Ljós's own text on Ljós's own rectangle is held to the contrast rule
-      Given the file "Main.qml":
-        """qml
+      Given the file "Main.ljos":
+        """ljos
         import Ljos.Ui
 
         Rectangle {
@@ -432,8 +432,8 @@ Feature: The design rules a file's source can show
       Then the command's output mentions "[color-text-contrast]"
 
     Scenario: Large Ljós text, sized by font.size, needs only the contrast large text does
-      Given the file "Main.qml":
-        """qml
+      Given the file "Main.ljos":
+        """ljos
         import Ljos.Ui
 
         Rectangle {
@@ -452,8 +452,8 @@ Feature: The design rules a file's source can show
       Then the command's output does not mention "color-text-contrast"
 
     Scenario: A Ljós rectangle rounder than the Ljós rectangle it sits in
-      Given the file "Main.qml":
-        """qml
+      Given the file "Main.ljos":
+        """ljos
         import Ljos.Ui
 
         Rectangle {
@@ -470,14 +470,14 @@ Feature: The design rules a file's source can show
         """
       When the agent calls the tool "qml_lint" with:
         """json
-        {"paths": ["Main.qml"]}
+        {"paths": ["Main.ljos"]}
         """
       Then the answer's "/diagnostics/0/code" is "layout-nested-radius"
       And the answer's "/diagnostics/0/line" is 10
 
     Scenario: Ljós's own text that shows a binding in a bounded box and neither wraps nor elides
-      Given the file "Main.qml":
-        """qml
+      Given the file "Main.ljos":
+        """ljos
         import Ljos.Ui
 
         Item {
@@ -494,8 +494,8 @@ Feature: The design rules a file's source can show
       Then the command's output mentions "[text-unbounded-dynamic]"
 
     Scenario: Ljós's own text that wraps is not told it runs out of its box
-      Given the file "Main.qml":
-        """qml
+      Given the file "Main.ljos":
+        """ljos
         import Ljos.Ui
 
         Item {

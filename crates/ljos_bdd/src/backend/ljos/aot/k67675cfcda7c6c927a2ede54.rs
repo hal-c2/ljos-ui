@@ -1,16 +1,16 @@
 use ljos_engine::aot as rt;
 
 pub static FILE: rt::File = rt::File {
-    name: "Scenario",
+    name: "Combo",
     content: [
-        152, 223, 55, 221, 153, 13, 205, 61, 90, 146, 230, 132, 151, 45, 163, 82, 41, 229, 199,
-        209, 27, 173, 56, 92, 58, 174, 122, 3, 52, 100, 131, 188,
+        103, 103, 92, 252, 218, 124, 108, 146, 122, 46, 222, 84, 32, 210, 22, 168, 188, 157, 239,
+        240, 4, 89, 25, 206, 139, 223, 13, 123, 108, 141, 15, 253,
     ],
     context: "",
     texts: &[],
     props: &[rt::PropSite {
-        name: "shown",
-        kind: rt::Kind::Bool,
+        name: "width",
+        kind: rt::Kind::Number,
         write: false,
     }],
     signals: &[],
@@ -18,9 +18,9 @@ pub static FILE: rt::File = rt::File {
     exprs: &[Some(e0)],
 };
 
-// Scenario:8:21
+// Combo:6:54
 fn e0(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let o0 = f.object(0, 0)?;
     let p0 = f.prop(o0, 0)?;
-    return Ok(rt::Value::Bool(f.bool(o0, p0)?));
+    return Ok(rt::Value::Real(rt::js::max(f.num(o0, p0)?, 160.0_f64)));
 }

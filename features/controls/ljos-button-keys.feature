@@ -17,7 +17,7 @@ Feature: Return and Enter press the buttons of Ljós's own style
 
   Scenario Outline: <key> presses a <control>, lets it go and clicks it
     Given the QML:
-      """qml
+      """ljos
       import Ljos.Ui
       import Ljos.Controls
       Item {
@@ -48,7 +48,7 @@ Feature: Return and Enter press the buttons of Ljós's own style
 
   Scenario Outline: Return does not press a <control>, and goes on to the items it is in
     Given the QML:
-      """qml
+      """ljos
       import Ljos.Ui
       import <module>
       Item {
@@ -72,7 +72,7 @@ Feature: Return and Enter press the buttons of Ljós's own style
 
   Scenario: A button of an application's own presses on Return when it says so
     Given the QML:
-      """qml
+      """ljos
       import Ljos.Ui
       import Ljos.Controls
       Item {
@@ -92,7 +92,7 @@ Feature: Return and Enter press the buttons of Ljós's own style
 
   Scenario: A key that went down on the button is the one whose release clicks it
     Given the QML:
-      """qml
+      """ljos
       import Ljos.Ui
       import Ljos.Controls
       Item {
@@ -107,7 +107,7 @@ Feature: Return and Enter press the buttons of Ljós's own style
 
   Scenario: A press that Return began ends on Return though the button no longer presses on it
     Given the QML:
-      """qml
+      """ljos
       import Ljos.Ui
       import Ljos.Controls
       Item {

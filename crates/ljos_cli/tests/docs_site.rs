@@ -794,7 +794,15 @@ fn verify(
             ));
             return problems;
         };
-        let read = |name: &str| fs::read_to_string(moved.join(name)).unwrap_or_default();
+        // A lowered `.qml` file is renamed to `.ljos` (docs/DIALECT.md §4.23).
+        let read = |name: &str| {
+            fs::read_to_string(moved.join(name))
+                .or_else(|_| {
+                    let stem = name.strip_suffix(".qml").unwrap_or(name);
+                    fs::read_to_string(moved.join(format!("{stem}.ljos")))
+                })
+                .unwrap_or_default()
+        };
         let lowered: Vec<_> = after.iter().map(|(name, _)| read(name)).collect();
         let _ = ljos(&moved, &["fmt", "."]);
         let formatted: Vec<_> = after.iter().map(|(name, _)| read(name)).collect();

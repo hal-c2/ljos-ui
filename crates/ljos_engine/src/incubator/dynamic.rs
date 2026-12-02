@@ -266,6 +266,7 @@ impl Engine {
         let ir = ljos_ir::CompiledFile {
             version: ljos_ir::IR_VERSION,
             file: key.clone(),
+            dialect: ljos_ir::Dialect::Qml,
             source_hash: [0; 32],
             imports: vec![ljos_ir::Import {
                 source: ljos_ir::ImportSource::Module(uri.to_owned()),

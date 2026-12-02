@@ -57,7 +57,7 @@ Feature: Ljos.Core: what Qt's QML has from the Qt global
     @ljos-only
     Scenario: The same file in Ljós's API has them from Ljos.Core
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -88,8 +88,8 @@ Feature: Ljos.Core: what Qt's QML has from the Qt global
 
     @ljos-only @headless
     Scenario: A file in Ljós's API that does not import Ljos.Core has no later
-      Given the file "Tick.qml":
-        """qml
+      Given the file "Tick.ljos":
+        """ljos
         import Ljos.Ui
         Item {
           property int calls: 0
@@ -99,7 +99,7 @@ Feature: Ljos.Core: what Qt's QML has from the Qt global
       When the files are checked
       Then the check reports:
         """
-        Tick.qml:4:29: error: `later` has no type: it is not in scope [ts-no-any]
+        Tick.ljos:4:29: error: `later` has no type: it is not in scope [ts-no-any]
         1 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
@@ -107,7 +107,7 @@ Feature: Ljos.Core: what Qt's QML has from the Qt global
     @ljos-only
     Scenario: url of an empty address is the empty url in Ljós's API
       Given the QML:
-        """qml
+        """ljos
         pragma Scripts: JavaScript
         import Ljos.Ui
         import Ljos.Core
@@ -123,7 +123,7 @@ Feature: Ljos.Core: what Qt's QML has from the Qt global
     @ljos-only
     Scenario: A property of the same name is the property, not Ljos.Core's
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -141,7 +141,7 @@ Feature: Ljos.Core: what Qt's QML has from the Qt global
     @ljos-only
     Scenario: The makers of Ljos.Core under a name are there though a property has the bare name
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         import Ljos.Core as LjosCore
@@ -165,8 +165,8 @@ Feature: Ljos.Core: what Qt's QML has from the Qt global
 
     @ljos-only @headless
     Scenario: What Ljos.Core under a name makes checks clean
-      Given the file "Tile.qml":
-        """qml
+      Given the file "Tile.ljos":
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         import Ljos.Core as LjosCore
@@ -240,10 +240,11 @@ Feature: Ljos.Core: what Qt's QML has from the Qt global
         """
         lowered ./Badge.qml (10 edits)
         scripts of ./Badge.qml stay JavaScript: typed, ljos check finds 1
+        renamed ./Badge.qml to Badge.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
-      And the file "Badge.qml" is:
-        """qml
+      And the file "Badge.ljos" is:
+        """ljos
         pragma Scripts: JavaScript
         import Ljos.Ui
         import Ljos.Core
@@ -274,10 +275,11 @@ Feature: Ljos.Core: what Qt's QML has from the Qt global
       Then the command prints:
         """
         lowered ./Frame.qml (3 edits)
+        renamed ./Frame.qml to Frame.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
-      And the file "Frame.qml" is:
-        """qml
+      And the file "Frame.ljos" is:
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         import Ljos.Core as LjosCore
@@ -320,8 +322,8 @@ Feature: Ljos.Core: what Qt's QML has from the Qt global
         """
       When the author runs "ljos migrate --write ."
       Then the command's output mentions "lowered ./Dots.qml"
-      And the file "Dots.qml" is:
-        """qml
+      And the file "Dots.ljos" is:
+        """ljos
         import Ljos.Ui
         import Ljos.Core as LjosCore
         List {
@@ -436,8 +438,8 @@ Feature: Ljos.Core: what Qt's QML has from the Qt global
         """
       When the author runs "ljos migrate --write ."
       Then the command's output mentions "lowered ./Main.qml"
-      And the file "Main.qml" is:
-        """qml
+      And the file "Main.ljos" is:
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         import Site
@@ -485,7 +487,7 @@ Feature: Ljos.Core: what Qt's QML has from the Qt global
     @ljos-only
     Scenario: rgba(…) and url(…) in a Repeater's delegate are Ljos.Core's
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         import Ljos.Layout
@@ -508,7 +510,7 @@ Feature: Ljos.Core: what Qt's QML has from the Qt global
     @ljos-only
     Scenario: url(…) in a delegate with no required property is the file's
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         Item {
@@ -524,7 +526,7 @@ Feature: Ljos.Core: what Qt's QML has from the Qt global
     @ljos-only
     Scenario: A role of the model's named url is the role
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         import Ljos.Models

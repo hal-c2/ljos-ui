@@ -72,7 +72,7 @@ Feature: Ljós's controls: check boxes, switches, combo boxes, spin boxes and sl
     @ljos-only
     Scenario: The same in Ljós's API
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Controls.Basic
         Item {
@@ -191,10 +191,11 @@ Feature: Ljós's controls: check boxes, switches, combo boxes, spin boxes and sl
       Then the command prints:
         """
         lowered ./Main.qml (3 edits)
+        renamed ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
-      And the file "Main.qml" is:
-        """qml
+      And the file "Main.ljos" is:
+        """ljos
         import Ljos.Ui
         import Ljos.Controls.Basic
         Rectangle {
@@ -238,6 +239,7 @@ Feature: Ljós's controls: check boxes, switches, combo boxes, spin boxes and sl
       Then the command prints:
         """
         would lower ./Main.qml (3 edits)
+        would rename ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
 
@@ -255,8 +257,8 @@ Feature: Ljós's controls: check boxes, switches, combo boxes, spin boxes and sl
 
     @ljos-only @headless
     Scenario: A form of inputs in Ljós's API has nothing to report
-      Given the file "Form.qml":
-        """qml
+      Given the file "Form.ljos":
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         import Ljos.Controls.Basic
