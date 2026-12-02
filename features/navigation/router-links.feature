@@ -33,9 +33,16 @@ Feature: Links, the system's Back and links from outside reach the router
             objectName: "home"
             Link { objectName: "toUser"; to: "/users/:id"; params: ({ id: 5 }); width: 50; height: 20; Accessible.name: "User 5" }
             Link { objectName: "toHome"; to: "/"; y: 20; width: 50; height: 20 }
+            Link { objectName: "unset"; y: 40; width: 50; height: 20 }
           }
         }
-        Route { path: "/about"; component: Item { objectName: "about" } }
+        Route {
+          path: "/about"
+          component: Item {
+            objectName: "about"
+            Link { objectName: "nowhere"; width: 50; height: 20; Accessible.name: "Nowhere" }
+          }
+        }
         Route { path: "/users/:id"; component: Item { objectName: "user"; required property string id } }
       }
       """
@@ -47,6 +54,13 @@ Feature: Links, the system's Back and links from outside reach the router
   Scenario: A link knows whether the router is where it goes
     Then the property "active" of "toHome" is true
     And the property "active" of "toUser" is false
+    And the property "active" of "unset" is false
+
+  Scenario: A link that goes nowhere stays where it is
+    When the method "navigate" of "router" is called with "/about"
+    And the user clicks the "link" "Nowhere"
+    Then the property "location" of "router" is "/about"
+    And the log has a warning matching "Link: no `to`"
 
   Scenario: Back goes to the location before
     When the method "navigate" of "router" is called with "/about"

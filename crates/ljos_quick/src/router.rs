@@ -31,7 +31,8 @@
 //! `Back` of its own, made as it completes, so a page's or a popup's own
 //! `Back`, made later, comes first. A link the system opens the
 //! application at goes to the first router whose `scheme` or `hosts`
-//! take it ([`deliver_url`]).
+//! take it ([`deliver_url`]); links that come before there is a router
+//! wait, in order, for the first one.
 //!
 //! Pinned by `features/navigation/router*.feature`.
 
@@ -41,8 +42,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use ljos_a11y::Role;
 use ljos_engine::{
-    Cx, Engine, EngineError, JsError, LogLevel, MetaRef, ObjectFlags, ObjectId, PropertyFlags,
-    QmlList, QmlObject, QmlType, QtObject, Value, WriteKind, qml_impl,
+    Cx, Engine, EngineError, JsError, LogLevel, MetaRef, ObjectFlags, ObjectId, PropIndex,
+    PropertyFlags, Provenance, QmlList, QmlObject, QmlType, QtObject, Value, WriteKind, qml_impl,
 };
 use ljos_route::{History, Location, Pattern, RouteId, Table};
 use rustc_hash::FxHashMap;
@@ -185,12 +186,23 @@ impl Router {
             states.entry(me).or_default();
         }
         make_back(e, me)?;
-        let first = routers
-            .pending_url
-            .borrow_mut()
-            .take_if(|url| link_location(e, me, url).is_some())
-            .and_then(|url| link_location(e, me, &url));
-        let start = match first {
+        // The links that waited for a router are the first one's to take
+        // or turn down: it starts at the first it takes and goes on
+        // through the rest, so Back goes back through them.
+        let waited = std::mem::take(&mut *routers.pending_urls.borrow_mut());
+        let mut taken = Vec::with_capacity(waited.len());
+        for url in waited {
+            match link_location(e, me, &url) {
+                Some(l) => taken.push(l),
+                None => e.log(
+                    LogLevel::Warning,
+                    "ljos.router",
+                    format!("no router takes {url}"),
+                ),
+            }
+        }
+        let mut taken = taken.into_iter();
+        let start = match taken.next() {
             Some(l) => l,
             None => {
                 let initial = e.untrack(|| e.get(me, Router::INITIAL))?;
@@ -202,6 +214,9 @@ impl Router {
             }
         };
         go(e, me, &start, How::Push);
+        for l in taken {
+            go(e, me, &l, How::Push);
+        }
         Ok(())
     }
 }
@@ -389,8 +404,13 @@ struct Routers {
     /// as links are delivered.
     all: RefCell<Vec<(u64, ObjectId)>>,
     states: RefCell<FxHashMap<ObjectId, State>>,
-    /// A link the application was opened at before it had a router.
-    pending_url: RefCell<Option<String>>,
+    /// Links the application was opened at before it had a router, in
+    /// the order they came.
+    pending_urls: RefCell<Vec<String>>,
+    /// The implicit sizes of outlets that follow their pages: the router
+    /// bound them, so a new page may bind them again. One an author gave
+    /// is not here and stays as given.
+    sized: RefCell<Vec<(ObjectId, PropIndex)>>,
     driver: RefCell<Option<Value>>,
     /// The number of the last navigation, of any router.
     next: Cell<i32>,
@@ -666,6 +686,9 @@ fn go_from(e: &Engine, me: ObjectId, location: &str, how: How, redirects: u8, fi
     let pattern = table.pattern(leaf).to_string();
 
     let route_fn = |r: ObjectId, p| e.untrack(|| e.read(r, p));
+    // A route's script may navigate: the navigation it starts is newer and
+    // wins, and this one stops where it is, storing and refusing nothing.
+    let newer = || routers.next.get() != number;
     // The parameters, as each route's script makes them.
     let mut params: Vec<(String, Value)> = m
         .params
@@ -678,7 +701,11 @@ fn go_from(e: &Engine, me: ObjectId, location: &str, how: How, redirects: u8, fi
             continue;
         }
         let raw = strings(&m.params);
-        match e.try_call_js(&f, &[raw]) {
+        let called = e.try_call_js(&f, &[raw]);
+        if newer() {
+            return;
+        }
+        match called {
             Ok(made) => {
                 for (k, v) in entries(e, &made) {
                     match params.iter_mut().find(|(n, _)| *n == k) {
@@ -698,7 +725,11 @@ fn go_from(e: &Engine, me: ObjectId, location: &str, how: How, redirects: u8, fi
         if !callable(e, &f) {
             continue;
         }
-        match e.try_call_js(&f, std::slice::from_ref(&raw_search)) {
+        let called = e.try_call_js(&f, std::slice::from_ref(&raw_search));
+        if newer() {
+            return;
+        }
+        match called {
             Ok(v) => made.push(v),
             Err(err) => return refuse(e, me, &thrown(e, &err)),
         }
@@ -728,7 +759,11 @@ fn go_from(e: &Engine, me: ObjectId, location: &str, how: How, redirects: u8, fi
         if !callable(e, &f) {
             continue;
         }
-        match e.try_call_js(&f, std::slice::from_ref(&ctx)) {
+        let called = e.try_call_js(&f, std::slice::from_ref(&ctx));
+        if newer() {
+            return;
+        }
+        match called {
             Ok(Value::String(to)) if !to.is_empty() => {
                 if redirects >= MAX_REDIRECTS {
                     return refuse(e, me, &format!("too many redirects from {first}"));
@@ -748,7 +783,11 @@ fn go_from(e: &Engine, me: ObjectId, location: &str, how: How, redirects: u8, fi
             data.push(Value::Undefined);
             continue;
         }
-        match e.try_call_js(&f, std::slice::from_ref(&ctx)) {
+        let called = e.try_call_js(&f, std::slice::from_ref(&ctx));
+        if newer() {
+            return;
+        }
+        match called {
             Ok(v) => {
                 waits |= thenable(e, &v);
                 data.push(v);
@@ -777,7 +816,11 @@ fn go_from(e: &Engine, me: ObjectId, location: &str, how: How, redirects: u8, fi
     if let Some(s) = routers.states.borrow_mut().get_mut(&me) {
         s.pending = Some((number, prepared));
     }
-    set(e, me, Router::LOADING.index, Value::Bool(true));
+    // What waits says nothing of a navigation refused before it.
+    e.batch(|| {
+        set(e, me, Router::LOADING.index, Value::Bool(true));
+        set(e, me, Router::ERROR.index, Value::from(""));
+    });
     if let Err(err) = e.try_call_js(&driver, &[Value::Int(number), all]) {
         refuse(e, me, &thrown(e, &err));
     }
@@ -818,11 +861,27 @@ fn refuse(e: &Engine, me: ObjectId, why: &str) {
     if let Some(s) = routers.states.borrow_mut().get_mut(&me) {
         s.pending = None;
     }
+    fail(e, me, why);
+}
+
+/// Says why a navigation failed, leaving what waits alone: a navigation
+/// started while it was being shown is newer, and still settles.
+fn fail(e: &Engine, me: ObjectId, why: &str) {
     e.log(LogLevel::Warning, "ljos.router", format!("Router: {why}"));
+    let loading = waiting(e, me);
     e.batch(|| {
-        set(e, me, Router::LOADING.index, Value::Bool(false));
+        set(e, me, Router::LOADING.index, Value::Bool(loading));
         set(e, me, Router::ERROR.index, Value::from(why));
     });
+}
+
+/// Whether the router waits for a navigation's loaders.
+fn waiting(e: &Engine, me: ObjectId) -> bool {
+    Routers::of(e)
+        .states
+        .borrow()
+        .get(&me)
+        .is_some_and(|s| s.pending.is_some())
 }
 
 /// Shows a location that is ready, or refuses it when its pages cannot be
@@ -879,7 +938,7 @@ fn commit(e: &Engine, me: ObjectId, p: Prepared) {
                 let _ = render(e, me);
             }
         }
-        return refuse(e, me, &why);
+        return fail(e, me, &why);
     }
     let _ = e.emit_by_name(me, "navigated", &[]);
     e.request_wake();
@@ -892,6 +951,7 @@ fn publish(e: &Engine, me: ObjectId, p: Option<&Prepared>, can_go_back: bool) {
     let (location, path, pattern) = p.map_or(("", "", ""), |p| {
         (p.location.as_str(), p.path.as_str(), p.pattern.as_str())
     });
+    let loading = waiting(e, me);
     e.batch(|| {
         set(e, me, Router::LOCATION.index, Value::from(location));
         set(e, me, Router::PATH.index, Value::from(path));
@@ -908,7 +968,7 @@ fn publish(e: &Engine, me: ObjectId, p: Option<&Prepared>, can_go_back: bool) {
             Router::SEARCH.index,
             p.map_or_else(none, |p| p.search.clone()),
         );
-        set(e, me, Router::LOADING.index, Value::Bool(false));
+        set(e, me, Router::LOADING.index, Value::Bool(loading));
         set(e, me, Router::ERROR.index, Value::from(""));
         set(e, me, Router::CAN_GO_BACK.index, Value::Bool(can_go_back));
     });
@@ -1063,6 +1123,78 @@ fn render_once(e: &Engine, me: ObjectId) -> Result<(), String> {
     else {
         return Ok(());
     };
+    let mut staged = None;
+    let shown = render_chain(e, me, &p, &mut staged);
+    match (shown, staged) {
+        (Ok(()), Some(old)) => {
+            destroy_pages(e, old.shown.into_iter().map(|x| x.page).collect());
+            Ok(())
+        }
+        (Err(why), Some(old)) => {
+            unstage(e, me, old);
+            Err(why)
+        }
+        (shown, None) => shown,
+    }
+}
+
+/// The pages a render takes down, kept until the pages that replace them
+/// are made: a page that cannot be made leaves these as they were, with
+/// what was typed into them.
+struct Staged {
+    depth: usize,
+    shown: Vec<Shown>,
+    outlets: Vec<Option<ObjectId>>,
+}
+
+/// Takes the pages at `depth` and below out of what is shown, keeping
+/// them; the first time only, as deeper pages are this render's own.
+fn stage(e: &Engine, me: ObjectId, depth: usize, staged: &mut Option<Staged>) {
+    if staged.is_some() {
+        drop_from(e, me, depth);
+        return;
+    }
+    let routers = Routers::of(e);
+    let mut states = routers.states.borrow_mut();
+    let Some(s) = states.get_mut(&me) else {
+        return;
+    };
+    let shown = s.shown.split_off(depth.min(s.shown.len()));
+    let outlets = s.outlets.split_off((depth + 1).min(s.outlets.len()));
+    *staged = Some(Staged {
+        depth,
+        shown,
+        outlets,
+    });
+}
+
+/// Takes away what a render that failed made and shows the pages it
+/// took down again.
+fn unstage(e: &Engine, me: ObjectId, old: Staged) {
+    drop_from(e, me, old.depth);
+    let routers = Routers::of(e);
+    let first = old.shown.first().map(|x| (x.page, x.outlet));
+    if let Some(s) = routers.states.borrow_mut().get_mut(&me) {
+        s.shown.truncate(old.depth);
+        s.shown.extend(old.shown);
+        s.outlets.truncate(old.depth + 1);
+        s.outlets.extend(old.outlets);
+    }
+    // The outlet followed the page that was made: it follows this one again.
+    if let Some((page, outlet)) = first
+        && e.is_alive(page)
+    {
+        fill(e, page, outlet, old.depth == 0);
+    }
+}
+
+fn render_chain(
+    e: &Engine,
+    me: ObjectId,
+    p: &Prepared,
+    staged: &mut Option<Staged>,
+) -> Result<(), String> {
+    let routers = Routers::of(e);
     for depth in 0..p.chain.len() {
         let route = p.chain[depth];
         let outlet = if depth == 0 {
@@ -1080,7 +1212,7 @@ fn render_once(e: &Engine, me: ObjectId) -> Result<(), String> {
             drop_from(e, me, depth);
             return Ok(());
         };
-        let given = values(&p, depth);
+        let given = values(p, depth);
         let kept = {
             let states = routers.states.borrow();
             states.get(&me).and_then(|s| {
@@ -1102,20 +1234,8 @@ fn render_once(e: &Engine, me: ObjectId) -> Result<(), String> {
                 });
                 own && rewrite_context(e, page, &old, &given)
             } else {
-                e.batch(|| {
-                    for (name, v) in &given {
-                        if !required.contains(name) {
-                            continue;
-                        }
-                        let changed = old
-                            .iter()
-                            .find(|(k, _)| k == name)
-                            .is_none_or(|(_, o)| !same(o, v));
-                        if changed && let Some(idx) = e.find_property(page, name) {
-                            let _ = e.write_internal(page, idx, v.clone(), WriteKind::Imperative);
-                        }
-                    }
-                });
+                e.batch(|| rewrite_required(e, page, &required, &old, &given))
+                    .map_err(|why| format!("the page of {} could not be given {why}", p.pattern))?;
                 true
             };
             if keep {
@@ -1130,9 +1250,9 @@ fn render_once(e: &Engine, me: ObjectId) -> Result<(), String> {
                 continue;
             }
         }
-        drop_from(e, me, depth);
+        stage(e, me, depth, staged);
         let Some(component) = component(e, route) else {
-            return Err(no_component(&p, depth));
+            return Err(no_component(p, depth));
         };
         let refs: Vec<(&str, Value)> = given.iter().map(|(k, v)| (k.as_str(), v.clone())).collect();
         let made = e.create_in_context(component, Some(outlet), &refs, |e, root| {
@@ -1167,6 +1287,40 @@ fn render_once(e: &Engine, me: ObjectId) -> Result<(), String> {
         }
     }
     drop_from(e, me, p.chain.len());
+    Ok(())
+}
+
+/// Writes the required properties of a kept page that changed. One that
+/// turns its new value down puts back those written before it, so the
+/// page reads all it had, and says which (`name: why`).
+fn rewrite_required(
+    e: &Engine,
+    page: ObjectId,
+    required: &[String],
+    old: &[(String, Value)],
+    given: &[(String, Value)],
+) -> Result<(), String> {
+    let mut written: Vec<(PropIndex, Value)> = Vec::new();
+    for (name, v) in given {
+        if !required.contains(name) {
+            continue;
+        }
+        let changed = old
+            .iter()
+            .find(|(k, _)| k == name)
+            .is_none_or(|(_, o)| !same(o, v));
+        let Some(idx) = e.find_property(page, name).filter(|_| changed) else {
+            continue;
+        };
+        let before = e.read(page, idx);
+        if let Err(err) = e.write_internal(page, idx, v.clone(), WriteKind::Imperative) {
+            for (idx, v) in written.into_iter().rev() {
+                let _ = e.write_internal(page, idx, v, WriteKind::Imperative);
+            }
+            return Err(format!("{name}: {err}"));
+        }
+        written.push((idx, before));
+    }
     Ok(())
 }
 
@@ -1226,10 +1380,29 @@ fn fill(e: &Engine, page: ObjectId, outlet: ObjectId, in_router: bool) {
                 e.read(page, implicit)
             }
         });
-        if !in_router {
+        if !in_router && follows(e, outlet, implicit) {
             let _ = e.bind(outlet, implicit, move |e| e.read(page, implicit));
         }
     }
+}
+
+/// Whether an outlet's implicit size is the router's to bind to its page:
+/// one an author gave stays as given.
+fn follows(e: &Engine, outlet: ObjectId, implicit: PropIndex) -> bool {
+    let routers = Routers::of(e);
+    let mut sized = routers.sized.borrow_mut();
+    sized.retain(|(o, _)| e.is_alive(*o));
+    if sized.contains(&(outlet, implicit)) {
+        return true;
+    }
+    let free = matches!(
+        e.provenance(outlet, implicit),
+        Some(Provenance::Default | Provenance::Animated | Provenance::Host) | None
+    );
+    if free {
+        sized.push((outlet, implicit));
+    }
+    free
 }
 
 /// Takes away the pages at `depth` and below.
@@ -1248,6 +1421,11 @@ fn drop_from(e: &Engine, me: ObjectId, depth: usize) {
             .map(|x| x.page)
             .collect()
     };
+    destroy_pages(e, gone);
+}
+
+/// Destroys pages, the deepest first.
+fn destroy_pages(e: &Engine, gone: Vec<ObjectId>) {
     for page in gone.into_iter().rev() {
         if e.is_alive(page) {
             if is_item(e, page) {
@@ -1329,6 +1507,9 @@ fn make_back(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
 /// Where a `Link` goes.
 fn link_target(e: &Engine, link: ObjectId) -> Result<String, String> {
     let to = e.get(link, Link::TO).unwrap_or_default();
+    if to.is_empty() {
+        return Err("Link: no `to`".into());
+    }
     let params = e.read(link, Link::PARAMS.index);
     let search = e.read(link, Link::SEARCH.index);
     let mut options = Vec::new();
@@ -1343,6 +1524,14 @@ fn link_target(e: &Engine, link: ObjectId) -> Result<String, String> {
 
 /// A `Link` was clicked.
 fn follow(e: &Engine, link: ObjectId) {
+    // A link with no `to` goes nowhere, not to `/`.
+    if e.untrack(|| e.get(link, Link::TO))
+        .unwrap_or_default()
+        .is_empty()
+    {
+        e.log(LogLevel::Warning, "ljos.router", "Link: no `to`");
+        return;
+    }
     let Some(router) = router_of(e, link) else {
         e.log(
             LogLevel::Warning,
@@ -1382,24 +1571,43 @@ pub fn routers(engine: &Engine) -> Vec<ObjectId> {
     r.all.borrow().iter().map(|(_, o)| *o).collect()
 }
 
+/// What became of a link [`deliver_url`] was given.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Delivery {
+    /// A router took it and went there.
+    Taken,
+    /// The application has no router yet: the link waits for the first
+    /// one, which takes it or says, in the log, that no router does.
+    Waiting,
+    /// No router takes it: it is the system's to open elsewhere.
+    NotTaken,
+}
+
 /// Hands a link the system opened the application at to the first router
-/// that takes it: its `scheme`, or https on one of its `hosts`. Whether one
-/// did: when none does the link is the system's to open elsewhere. Before
-/// the application has a router, the link is kept for the first one, which
-/// starts there if it takes it.
-pub fn deliver_url(engine: &Engine, url: &str) -> bool {
+/// that takes it: its `scheme`, or https on one of its `hosts`. Before the
+/// application has a router, the link waits, behind any that came before
+/// it, for the first one, which starts at the first it takes.
+pub fn deliver_url(engine: &Engine, url: &str) -> Delivery {
     let all = routers(engine);
     if all.is_empty() {
-        *Routers::of(engine).pending_url.borrow_mut() = Some(url.to_owned());
-        return true;
+        engine.log(
+            LogLevel::Info,
+            "ljos.router",
+            format!("Router: {url} waits for a router: the application has none yet"),
+        );
+        Routers::of(engine)
+            .pending_urls
+            .borrow_mut()
+            .push(url.to_owned());
+        return Delivery::Waiting;
     }
     for r in all {
         if let Some(location) = link_location(engine, r, url) {
             go(engine, r, &location, How::Push);
-            return true;
+            return Delivery::Taken;
         }
     }
-    false
+    Delivery::NotTaken
 }
 
 /// Why [`navigate_to`] sent no router: a caller that retries tells a
