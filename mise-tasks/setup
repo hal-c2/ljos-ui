@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="First run after a clone, safe to repeat: mise.toml's tools (Rust 1.98.1 with its components and wasm target, cargo-nextest), the submodules, Qt's type table when Qt is here, CEF only with --webengine. Ends with what it did, what it skipped, notes (a Qt that is not the one CI pins) and what is missing, and fails only when something is missing (Rust that is not mise.toml's, a submodule a Cargo.toml uses). --check installs nothing"
+#MISE description="First run after a clone, safe to repeat: mise.toml's tools (Rust 1.98.1 with its components and wasm target, cargo-nextest, the tree-sitter CLI), the submodules, Qt's type table when Qt is here, CEF only with --webengine. Ends with what it did, what it skipped, notes (a Qt that is not the one CI pins) and what is missing, and fails only when something is missing (Rust that is not mise.toml's, a submodule a Cargo.toml uses). --check installs nothing"
 #MISE dir="{{config_root}}"
 #USAGE flag "--check" help="Install, fetch and build nothing: say what is there, what each task would lack, and whether this machine's Qt is the one CI pins; fail only when something is missing (another Qt is a note). Ask it as `mise run --skip-tools setup --check`, or mise first installs mise.toml's missing tools"
 #USAGE flag "--webengine" help="Also build ljos with QtWebEngine (mise run webengine:build), which fetches CEF (about 1.5 GB unpacked) into $CEF_PATH"
@@ -71,7 +71,7 @@ rust_report() {
 
 mise_rust=true
 if [ "$check" = true ]; then
-  for tool in rust github:nextest-rs/nextest; do
+  for tool in rust github:nextest-rs/nextest aqua:tree-sitter/tree-sitter; do
     if at="$(mise where "$tool" 2>/dev/null)" && [ -d "$at" ]; then
       did "found mise's $tool ($at)"
     else
@@ -82,7 +82,7 @@ if [ "$check" = true ]; then
 else
   echo "setup: mise install (the tools mise.toml pins)" >&2
   mise install --yes
-  did "mise's tools (mise.toml): Rust $(rust_pin version), cargo-nextest"
+  did "mise's tools (mise.toml): Rust $(rust_pin version), cargo-nextest, tree-sitter"
 fi
 # Without mise's Rust, asking rustc its version may go through mise's shim,
 # which installs it: --check says it is missing and asks nothing more.

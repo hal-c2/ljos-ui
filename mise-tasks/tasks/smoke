@@ -58,7 +58,7 @@ features:lint|run||
 features:ljos|dry||the whole ledger on Ljós; CI's features job runs it
 features:parity|dry||needs Qt 6 (qml6); CI's scheduled qt-types job has it
 features:run|run|tooling/fmt.feature|
-editors:check|dry||needs the tree-sitter CLI and a C compiler, which CI's tasks-smoke job does not have
+editors:check|run||
 fmt|run|--check|
 fuzz:qt|dry||needs Qt 6 (qml6); CI's scheduled gallery job runs it against the pinned Qt
 gallery|dry||renders the whole qtdoc corpus against qml6's pictures; CI's scheduled gallery job runs it
