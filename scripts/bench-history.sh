@@ -92,7 +92,7 @@ def app(id, path, extra=None):
 
 apps = [app(n, os.path.join(root, "bench", f"{n}.qml")) for n in names.split()]
 json.dump({"apps": apps}, open(os.path.join(out, "apps.json"), "w"), indent=1)
-inbox = app("inbox", os.path.join(root, "bench", "inbox", "Main.qml"),
+inbox = app("inbox", os.path.join(root, "bench", "inbox", "Main.ljos"),
             {"session": json.load(open(os.path.join(root, "bench", "inbox", "session.json")))})
 json.dump({"apps": [inbox]}, open(os.path.join(out, "inbox.json"), "w"), indent=1)
 print(",".join([*commands, "ljos"]))
@@ -167,7 +167,7 @@ reload_dir = os.path.join(out, "reload")
 # (name, what is copied, the file run, its size, the file saved, the label in it)
 apps = [
     ("feed", [("feed.qml", None), ("feed", None)], "feed.qml", "1024x720", "feed/Feed.qml", 'text: "Reply"'),
-    ("inbox", [("inbox", ["data"])], "inbox/Main.qml", "1280x800", "inbox/TopBar.qml", "t`Inbox`"),
+    ("inbox", [("inbox", ["data"])], "inbox/Main.ljos", "1280x800", "inbox/TopBar.ljos", "t`Inbox`"),
 ]
 timed = re.compile(r"reloaded in ([\d.]+) ms \(compile ([\d.]+) ms, apply ([\d.]+) ms\)[^;\n]*(?:; shown ([\d.]+) ms after the save)?")
 keys = ("reload_ms", "compile_ms", "apply_ms", "shown_ms")

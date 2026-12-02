@@ -33,7 +33,7 @@ Feature: The inbox bench application
         {"id": 12, "key": "INB-12", "title": "Typo in settings 8", "author": "Chen Wei", "assignee": "", "avatar": "avatars/00.png", "status": "open", "priority": 3, "tags": ["text"], "starred": false, "comments": 12, "created": "2026-11-01T09:00:00Z", "updated": "2026-11-19T12:00:00Z", "body": "Steps.\n\nExpected and actual."}
       ]
       """
-    When "Main.qml" is loaded
+    When "Main.ljos" is loaded
     And the window is 1280 by 800 pixels
     And 1 second passes
 

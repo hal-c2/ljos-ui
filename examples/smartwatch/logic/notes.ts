@@ -1,5 +1,5 @@
 // What the watch was told while it was on a wrist. The words of each are
-// the watch's to say, translated (`Watch.qml`, `noteTitle`, `noteBody`).
+// the watch's to say, translated (`Watch.ljos`, `noteTitle`, `noteBody`).
 import type { Mark } from "./glyphs.ts"
 
 export type Kind = "message" | "calendar" | "coach" | "battery"

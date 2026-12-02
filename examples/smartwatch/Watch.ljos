@@ -237,7 +237,7 @@ Object {
     property W.Countdown timerState: "set"
     property real timerEnds: 0
     property real timerLeft: 0
-    // The one wake a countdown needs: its end. Main.qml's "ring" timer
+    // The one wake a countdown needs: its end. Main.ljos's "ring" timer
     // follows these two.
     readonly property bool counting: watch.timerState === "running"
     readonly property real timerDue: watch.timerState === "running" ? watch.timerEnds : 0
