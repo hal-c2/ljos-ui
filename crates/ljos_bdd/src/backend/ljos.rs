@@ -182,6 +182,8 @@ pub struct LjosBackend {
     outside_actions: ljos_platform::DragActions,
     /// Whether the application took the last step of the system's Back.
     back_taken: Option<bool>,
+    /// Whether the application took the last link it was opened at.
+    link_taken: Option<bool>,
     /// The wall clock the scenario pinned, in milliseconds since the UNIX
     /// epoch; given before anything was loaded.
     wall_clock: Option<f64>,

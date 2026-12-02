@@ -72,6 +72,19 @@ impl Platform for LjosBackend {
             .ok_or_else(|| BackendError::Failed("the system's Back was not pressed".into()))
     }
 
+    fn open_link(&mut self, url: &str) -> Result<()> {
+        let live = self.live()?;
+        let taken = ljos_quick::deliver_url(&live.engine, url);
+        live.settle()?;
+        self.link_taken = Some(taken);
+        Ok(())
+    }
+
+    fn link_taken(&mut self) -> Result<bool> {
+        self.link_taken
+            .ok_or_else(|| BackendError::Failed("the application was opened at no link".into()))
+    }
+
     fn system_dialogs_stay(&mut self) -> Result<()> {
         self.platform.dialogs_stay();
         Ok(())

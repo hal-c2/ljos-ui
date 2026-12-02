@@ -308,6 +308,25 @@ fn swipe_completes(w: &mut LjosWorld) -> StepResult {
     w.each(|b| b.platform()?.system_back(BackSwipe::Invoked, 1.0))
 }
 
+#[when(regex = r#"^the application is opened at the link "([^"]*)"$"#)]
+fn opened_at_link(w: &mut LjosWorld, url: String) -> StepResult {
+    w.each(|b| b.platform()?.open_link(&url))
+}
+
+#[then(regex = r"^the application (took the link|left the link to the system)$")]
+fn link_taken(w: &mut LjosWorld, what: String) -> StepResult {
+    let want = what == "took the link";
+    w.each(|b| {
+        if b.platform()?.link_taken()? == want {
+            Ok(())
+        } else {
+            Err(BackendError::Failed(format!(
+                "the application did not: {what}"
+            )))
+        }
+    })
+}
+
 #[then(regex = r"^the application (took Back|left Back to the system)$")]
 fn back_taken(w: &mut LjosWorld, what: String) -> StepResult {
     let want = what == "took Back";
