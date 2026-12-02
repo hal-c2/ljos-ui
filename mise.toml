@@ -15,6 +15,8 @@ activate_aggressive = true
 rust = { version = "1.98.1", components = "rustfmt,clippy", targets = "wasm32-unknown-unknown" }
 # Runs CI's Rust tests: each in a process of its own, so one that hangs is named (.config/nextest.toml).
 "github:nextest-rs/nextest" = "cargo-nextest-0.9.151"
+# Generates and tests editors/tree-sitter-ljos (mise run editors:check): the version that wrote its src/, which the check compares byte for byte.
+"aqua:tree-sitter/tree-sitter" = "0.26.9"
 
 [env]
 CARGO_TERM_COLOR = "always"

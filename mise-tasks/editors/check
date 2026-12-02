@@ -5,7 +5,7 @@ set -euo pipefail
 # shellcheck source-path=SCRIPTDIR source=../_lib/env.sh
 . "$(dirname "$0")/../_lib/env.sh"
 cd "$ljos_root"
-need tree-sitter "install the tree-sitter CLI (Arch: pacman -S tree-sitter-cli; macOS: brew install tree-sitter-cli; or cargo install tree-sitter-cli)"
+need tree-sitter "mise run setup installs the version mise.toml pins"
 need node "install Node.js (Arch: pacman -S nodejs; Debian, Ubuntu: apt install nodejs; macOS: brew install node)"
 
 grammar="$ljos_root/editors/tree-sitter-ljos"

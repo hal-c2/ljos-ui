@@ -5,3 +5,5 @@
 editors/tree-sitter-ljos/src/parser.c linguist-generated
 editors/tree-sitter-ljos/src/grammar.json linguist-generated
 editors/tree-sitter-ljos/src/node-types.json linguist-generated
+# tree-sitter's runtime headers, which generate writes beside the parser.
+editors/tree-sitter-ljos/src/tree_sitter/*.h linguist-generated
