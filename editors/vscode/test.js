@@ -2,8 +2,10 @@
 // `vscode-languageclient`, and a real process for the server: a restart
 // whose server does not answer `shutdown` ends it and starts the next one; a
 // stop waits while the client restarts a crashed server; a server that
-// cannot be ended stays owned and is not doubled. Run by `mise run
-// editors:check`; needs no npm install.
+// cannot be ended stays owned and is not doubled, even when the client
+// already calls itself Stopped or never got it running; a client stuck
+// starting does not hang deactivation. Run by `mise run editors:check`;
+// needs no npm install.
 'use strict';
 
 const assert = require('assert');
@@ -22,6 +24,9 @@ fs.writeFileSync(server, '#!/bin/sh\ntrap "" TERM\nexec sleep 600\n', { mode: 0o
 const clients = [];
 const errors = [];
 const commands = {};
+// How the next client's start goes: 'runs', 'fails', or 'fails unkillable'
+// (its process ignores every signal).
+let nextStart = 'runs';
 
 class LanguageClient {
   constructor(_id, _name, serverOptions) {
@@ -49,12 +54,23 @@ class LanguageClient {
       typeof o === 'function'
         ? await o()
         : require('child_process').spawn(o.command, o.args, { stdio: 'pipe' });
+    if (nextStart !== 'runs') {
+      if (nextStart === 'fails unkillable') this.child.kill = () => true;
+      this.setState(State.Stopped);
+      throw new Error('the server did not initialize');
+    }
     this.setState(State.Running);
   }
   async stop() {
     this.stops += 1;
     if (this.state === State.Starting) throw new Error('the client is starting');
-    if (this.shutdown === 'times out') throw new Error('Stopping the server timed out');
+    // vscode-languageclient: a stopped client's stop resolves, and a timed-out
+    // one leaves the client Stopped with its process as it was.
+    if (this.state === State.Stopped) return;
+    if (this.shutdown === 'times out') {
+      this.setState(State.Stopped);
+      throw new Error('Stopping the server timed out');
+    }
     this.child.kill('SIGKILL');
     this.setState(State.Stopped);
   }
@@ -83,6 +99,7 @@ Module._load = function (request, ...rest) {
   return load.call(this, request, ...rest);
 };
 const extension = require('./extension.js');
+extension.timing.shutdownMs = 200;
 
 const exited = (child) => child.exitCode !== null || child.signalCode !== null;
 const gone = (child) =>
@@ -118,16 +135,46 @@ const tick = () => new Promise((r) => setImmediate(r));
   // A server that cannot be ended stays owned, and no second one starts.
   const third = clients[2];
   third.shutdown = 'times out';
-  const kill = third.child.kill.bind(third.child);
   third.child.kill = () => true;
   await assert.rejects(commands['ljos.restartServer']());
   assert.strictEqual(clients.length, 3, 'no server starts beside the one still running');
   assert.strictEqual(errors.length, 1, 'the failed stop is told');
-  third.child.kill = kill;
-  third.shutdown = 'answers';
+  // The client now calls itself Stopped and its stop resolves; the process
+  // still runs, so it is still owned.
+  await assert.rejects(commands['ljos.restartServer']());
+  assert.strictEqual(clients.length, 3, 'a stop that resolved does not hand the server over');
+  assert.ok(!exited(third.child));
+  assert.strictEqual(errors.length, 2);
+  delete third.child.kill;
   await extension.deactivate();
-  assert.strictEqual(third.stops, 2, 'deactivation still reaches the server');
+  assert.strictEqual(third.stops, 3, 'deactivation still reaches the server');
   await gone(third.child);
+
+  // A client stuck starting does not hang deactivation, and its process ends.
+  await extension.activate({ subscriptions: [] });
+  const fourth = clients[3];
+  fourth.setState(State.Starting);
+  const before = Date.now();
+  await extension.deactivate();
+  assert.ok(Date.now() - before < 1000, 'deactivation is bounded');
+  await gone(fourth.child);
+
+  // A start that failed with a process that cannot be ended keeps it owned.
+  nextStart = 'fails unkillable';
+  await commands['ljos.restartServer']();
+  const fifth = clients[4];
+  assert.match(errors.at(-1), /did not stop/);
+  assert.ok(!exited(fifth.child));
+  nextStart = 'runs';
+  await assert.rejects(commands['ljos.restartServer']());
+  assert.strictEqual(clients.length, 5, 'no server starts beside the one that failed to start');
+  delete fifth.child.kill;
+  await commands['ljos.restartServer']();
+  await gone(fifth.child);
+  assert.strictEqual(clients.length, 6);
+  assert.strictEqual(clients[5].state, State.Running);
+  await extension.deactivate();
+  await gone(clients[5].child);
 
   console.log('vscode: ok');
 })().catch((e) => {
