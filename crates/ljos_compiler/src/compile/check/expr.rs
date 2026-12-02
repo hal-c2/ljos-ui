@@ -2410,7 +2410,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                             guard: None,
                         })
                     };
-                    let resolve = one(&mut self.arena, param("value", value, false));
+                    // A `void` argument may be left out, as TypeScript allows:
+                    // `resolve()` settles a `Promise<void>`.
+                    let omittable = matches!(value, Ty::VOID | Ty::UNDEFINED);
+                    let resolve = one(&mut self.arena, param("value", value, omittable));
                     let reject = one(&mut self.arena, param("reason", Ty::UNKNOWN, true));
                     let executor = self.arena.function(Sig {
                         params: Box::new([
