@@ -252,6 +252,58 @@ Feature: Where a router is never tells an agent a secret
     And the refusal mentions "start again from /sign-in?token=<redacted>"
     And the answer does not contain "swordfish"
 
+  Scenario: A refusal quoting a location Back goes through stays masked after a later secret is learned
+    Forty long fields fill the inspector's book, so it forgets the first
+    secret. The router keeps why it refused; a field then holds another
+    secret the refusal says, and both stay masked in it.
+    Given the file "guard.ts":
+      """ts
+      export function refuse(): void { throw new Error("start again from /sign-in?token=swordfish, ask marlin") }
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import Ljos
+      import "guard.ts" as G
+      Item {
+        objectName: "root"; width: 300; height: 200
+        property bool long: false
+        TextInput {
+          objectName: "pw"; width: 120; height: 20; echoMode: TextInput.Password
+          text: parent.long ? "" : "swordfish"
+        }
+        Repeater {
+          model: parent.long ? 40 : 0
+          TextInput { echoMode: TextInput.Password; visible: false; text: index + "x".repeat(30000) }
+        }
+        TextInput { objectName: "pin"; y: 20; width: 120; height: 20; echoMode: TextInput.Password }
+        Router {
+          objectName: "router"; y: 40; width: 300; height: 160
+          initial: "/sign-in?token=swordfish"
+          Route { path: "/sign-in"; component: Item { objectName: "signIn" } }
+          Route { path: "/go"; beforeLoad: G.refuse; component: Item { objectName: "go" } }
+        }
+      }
+      """
+    And the inspector is connected with the capabilities "inspect, input, mutate"
+    And the agent has requested a snapshot
+    When the agent calls the tool "app_set_property" with:
+      """json
+      {"target": "#root", "property": "long", "value": true}
+      """
+    And the agent calls the tool "app_navigate" with:
+      """json
+      {"to": "/go"}
+      """
+    And the agent calls the tool "app_set_property" with:
+      """json
+      {"target": "#pin", "property": "text", "value": "marlin"}
+      """
+    And the agent calls the tool "app_routes"
+    Then the answer's text contains "start again from /sign-in?token=<redacted>, ask <redacted>"
+    And the answer does not contain "swordfish"
+    And the answer does not contain "marlin"
+
   Scenario: A secret a field held only between the steps of a batch is masked in where the router went
     A step of a batch fills the field, the next sends the router where it
     writes the secret, and a last one clears the field: the field held it
