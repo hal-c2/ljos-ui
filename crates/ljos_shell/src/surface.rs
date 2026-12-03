@@ -245,6 +245,23 @@ impl Painter {
         }
     }
 
+    /// Whether the painter draws a backdrop material's paint callback
+    /// (`LjosView::set_draws_backdrop_materials`): it copies what it has
+    /// drawn so far, blurs it and runs the glass pass (ARCHITECTURE.md
+    /// §7.1.1). Where it does not, a backdrop is its opaque colour. The
+    /// processor's window draws them with R (`glass_cpu`) and needs no
+    /// callback.
+    pub(crate) fn draws_backdrop_materials(&self) -> bool {
+        match self {
+            // DECISION: off until `ljos_egui::backdrop_wgpu` lands.
+            Painter::Wgpu(_) => false,
+            Painter::Cpu(_) => false,
+            // DECISION: off until `gl_backdrop` lands.
+            #[cfg(gl_painter)]
+            Painter::Gl(_) => false,
+        }
+    }
+
     /// Notes the 3D views the whole frame `shapes` shows, before it is cut
     /// to where it changed: the pictures of the others are let go of.
     pub(crate) fn views_shown(&mut self, shapes: &[egui::epaint::ClippedShape]) {
