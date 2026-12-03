@@ -38,6 +38,7 @@ T.CheckBox {
             markColor: M3.on(control.Material.accent)
             disabledMarkColor: control.Material.background
             ink: M3.onSurface(control.Material.theme === Material.Dark)
+            active: control.enabled
             hovered: control.hovered
             focused: control.visualFocus
             pressed: control.pressed

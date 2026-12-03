@@ -35,6 +35,7 @@ T.RadioButton {
             offColor: control.Material.secondaryTextColor
             disabledColor: control.Material.hintTextColor
             ink: M3.onSurface(control.Material.theme === Material.Dark)
+            active: control.enabled
             hovered: control.hovered
             focused: control.visualFocus
             pressed: control.pressed

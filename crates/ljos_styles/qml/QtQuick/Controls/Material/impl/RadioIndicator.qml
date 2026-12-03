@@ -21,13 +21,17 @@ Rectangle {
     property color disabledColor: "#60000000"
     // The state layer's ink while unchecked (onSurface).
     property color ink: "#000000"
+    // Whether the control is enabled, given by the control: the part sits
+    // in a Component the control creates, so its own `enabled` does not
+    // follow the control's.
+    property bool active: true
     property bool hovered: false
     property bool focused: false
     property bool pressed: false
     property real pressX: width / 2
     property real pressY: height / 2
 
-    readonly property color line: !enabled ? disabledColor : checked ? accent : offColor
+    readonly property color line: !active ? disabledColor : checked ? accent : offColor
 
     implicitWidth: 20
     implicitHeight: 20
@@ -66,7 +70,7 @@ Rectangle {
         width: 40
         height: 40
         radius: 20
-        visible: part.enabled
+        visible: part.active
         ink: part.checked ? part.accent : part.ink
         hovered: part.hovered
         focused: part.focused
@@ -80,7 +84,7 @@ Rectangle {
         width: 40
         height: 40
         clipRadius: 20
-        visible: part.enabled
+        visible: part.active
         ink: part.checked ? part.accent : part.ink
         pressed: part.pressed
         pressX: part.pressX - x
