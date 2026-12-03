@@ -98,10 +98,11 @@ QtObject {
     readonly property real tintAlpha: 0.35
     readonly property real prominentAlpha: 0.8
 
-    // DECISION: elements in one group closer than 8 points flow into one
-    // glass: the HIG's gap between related controls, so a run of toolbar
-    // buttons joins and a wider fixed space keeps two runs apart.
-    readonly property real groupSpacing: 8
+    // DECISION: elements in one group closer than 12 points flow into one
+    // glass. A group joins what is nearer than its spacing, and the HIG
+    // puts related controls 8 points apart, so a run of toolbar buttons
+    // at that gap joins while a fixed space (wider) keeps two runs apart.
+    readonly property real groupSpacing: 12
 
     // The system's settings, for the compat files, which do not import
     // Ljos.Design (its Materials singleton says the same to the dialect).

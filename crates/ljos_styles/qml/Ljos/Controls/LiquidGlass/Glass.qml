@@ -92,10 +92,12 @@ Item {
     // Reduce Motion halves the lensing and drops the colour fringes.
     readonly property real lensingAmount: tier.lensing * (reducedMotion ? 0.5 : 1) * presence
     readonly property real dispersionAmount: highContrast || reducedMotion ? 0 : tier.dispersion
-    readonly property real rimAmount: highContrast ? 0 : tier.rim
+    // The rim and the border fade with the rest, so a glass that has
+    // materialized out draws nothing until it is hidden.
+    readonly property real rimAmount: highContrast ? 0 : tier.rim * presence
     readonly property real borderWidthAmount: highContrast || borders ? 1 : 0
-    readonly property color borderColorAmount: dark ? Qt.rgba(1, 1, 1, LiquidGlass.borderAlpha)
-                                                    : Qt.rgba(0, 0, 0, LiquidGlass.borderAlpha)
+    readonly property color borderColorAmount: dark ? Qt.rgba(1, 1, 1, LiquidGlass.borderAlpha * presence)
+                                                    : Qt.rgba(0, 0, 0, LiquidGlass.borderAlpha * presence)
     readonly property color shadowColorAmount: Qt.rgba(0, 0, 0, tier.shadowAlpha * presence
                                                        * (contentIsDark ? LiquidGlass.darkShadow : 1))
     // DECISION: under Reduce Transparency BackdropEffect draws this
