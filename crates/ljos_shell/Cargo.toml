@@ -131,6 +131,9 @@ windows-core = { workspace = true }
 egui_glow.workspace = true
 glow.workspace = true
 glutin.workspace = true
+# Backdrop materials on the GL painter (src/gl_backdrop.rs): ljos_render's
+# WGSL translated to GLSL once per painter, so both painters run one source.
+naga = { workspace = true, features = ["wgsl-in", "glsl-out"] }
 # Drags from other applications on Wayland (src/wayland_drag.rs), on the
 # connection winit opened: libwayland's, as winit's is.
 wayland-client = { workspace = true, features = ["system"] }
