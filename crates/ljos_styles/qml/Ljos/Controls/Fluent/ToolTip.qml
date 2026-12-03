@@ -38,6 +38,7 @@ T.ToolTip {
 
     background: Component {
         PopupBackground {
+            acrylic: true
             theme: FluentTheme.tokens
             radius: FluentTheme.controlCornerRadius
             color: FluentTheme.flyoutFill

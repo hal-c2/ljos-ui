@@ -3,9 +3,10 @@
 // (learn.microsoft.com/windows/apps/design/controls/dialogs-and-flyouts,
 // …/design/style/rounded-corner, …/design/layout/depth-shadow,
 // fluent2.design/elevation): the 8 px overlay radius, the flyout's fill
-// (Acrylic in app, as the solid colour it settles on, since Ljós blurs
-// nothing behind a popup), a 1 px SurfaceStrokeColorFlyout edge and a
-// soft shadow below it, the deeper the higher it is lifted.
+// (in app Acrylic, an AcrylicBackground, when `acrylic` is on; the solid
+// colour it settles on otherwise and under reduced transparency), a 1 px
+// SurfaceStrokeColorFlyout edge and a soft shadow below it, the deeper
+// the higher it is lifted.
 import QtQuick
 import QtQuick.Effects
 
@@ -21,8 +22,15 @@ Item {
     // Fluent's shadow depths (fluent2.design/elevation): 8 for a tooltip,
     // 16 for a flyout, a menu or a list, 64 for a dialog.
     property int depth: 16
+    // Whether the fill is Acrylic over what lies beneath. A dialog is
+    // solid (dialogs-and-flyouts: it sits on a smoke layer), so it leaves
+    // this off.
+    property bool acrylic: false
 
+    // A BackdropEffect draws its own shadow outside its shape; a shadow
+    // under it would show through the blur as a dark patch.
     RectangularShadow {
+        visible: !surface.acrylic
         x: frame.x
         y: frame.y
         width: frame.width
@@ -33,12 +41,23 @@ Item {
         color: surface.theme.shadow
     }
 
+    AcrylicBackground {
+        visible: surface.acrylic
+        width: parent.width
+        height: parent.height
+        radius: surface.radius
+        theme: surface.theme
+        fallbackColor: surface.color
+        shadowBlur: surface.depth
+        shadowOffsetY: surface.depth / 2
+    }
+
     Rectangle {
         id: frame
         width: parent.width
         height: parent.height
         radius: surface.radius
-        color: surface.color
+        color: surface.acrylic ? "transparent" : surface.color
         border.width: 1
         border.color: surface.theme.surfaceStrokeFlyout
     }
