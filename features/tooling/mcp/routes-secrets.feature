@@ -11,7 +11,7 @@ Feature: Where a router is never tells an agent a secret
   every other tool of the inspector does, in the location, the search,
   the history Back goes through and the text summing them up, and
   `app_navigate` masks where it sent the router, and why the router
-  refused to go, the same way.
+  refused to go, the same way, in a batch too.
 
   Scenario: A secret written into a location is masked in what the agent reads
     Given the QML:
@@ -250,4 +250,85 @@ Feature: Where a router is never tells an agent a secret
       """
     Then the agent is refused with "not_actionable"
     And the refusal mentions "start again from /sign-in?token=<redacted>"
+    And the answer does not contain "swordfish"
+
+  Scenario: A secret a field held only between the steps of a batch is masked in where the router went
+    A step of a batch fills the field, the next sends the router where it
+    writes the secret, and a last one clears the field: the field held it
+    neither before the batch nor after it.
+    Given the file "guard.ts":
+      """ts
+      export function toSignIn(): string { return "/sign-in?token=swordfish" }
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import Ljos
+      import "guard.ts" as G
+      Item {
+        objectName: "root"; width: 300; height: 200
+        TextInput {
+          objectName: "pw"; width: 120; height: 20
+          echoMode: TextInput.Password
+        }
+        Router {
+          objectName: "router"; y: 30; width: 300; height: 170
+          initial: "/"
+          Route { path: "/"; component: Item { objectName: "home" } }
+          Route { path: "/go"; beforeLoad: G.toSignIn; component: Item { objectName: "go" } }
+          Route { path: "/sign-in"; component: Item { objectName: "signIn" } }
+        }
+      }
+      """
+    And the inspector is connected with the capabilities "inspect, input, mutate"
+    And the agent has requested a snapshot
+    When the agent calls the tool "app_batch" with:
+      """json
+      {"steps": [
+        {"tool": "app_set_property", "args": {"target": "#pw", "property": "text", "value": "swordfish"}},
+        {"tool": "app_navigate", "args": {"to": "/go"}},
+        {"tool": "app_set_property", "args": {"target": "#pw", "property": "text", "value": ""}}
+      ]}
+      """
+    Then the answer's "/completed" is 3
+    And the answer's "/steps/1/result/location" is "/sign-in?token=<redacted>"
+    And the answer does not contain "swordfish"
+
+  Scenario: A secret a field held only during a batch stays masked in the router's history
+    Given the file "guard.ts":
+      """ts
+      export function toSignIn(): string { return "/sign-in?token=swordfish" }
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import Ljos
+      import "guard.ts" as G
+      Item {
+        objectName: "root"; width: 300; height: 200
+        TextInput {
+          objectName: "pw"; width: 120; height: 20
+          echoMode: TextInput.Password
+        }
+        Router {
+          objectName: "router"; y: 30; width: 300; height: 170
+          initial: "/"
+          Route { path: "/"; component: Item { objectName: "home" } }
+          Route { path: "/go"; beforeLoad: G.toSignIn; component: Item { objectName: "go" } }
+          Route { path: "/sign-in"; component: Item { objectName: "signIn" } }
+        }
+      }
+      """
+    And the inspector is connected with the capabilities "inspect, input, mutate"
+    And the agent has requested a snapshot
+    When the agent calls the tool "app_batch" with:
+      """json
+      {"steps": [
+        {"tool": "app_set_property", "args": {"target": "#pw", "property": "text", "value": "swordfish"}},
+        {"tool": "app_navigate", "args": {"to": "/go"}},
+        {"tool": "app_set_property", "args": {"target": "#pw", "property": "text", "value": ""}}
+      ]}
+      """
+    And the agent calls the tool "app_routes"
+    Then the answer's "/routers/0/location" is "/sign-in?token=<redacted>"
     And the answer does not contain "swordfish"
