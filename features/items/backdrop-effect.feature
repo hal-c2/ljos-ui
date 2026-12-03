@@ -325,3 +325,27 @@ Feature: BackdropEffect
       And 2000 milliseconds pass
       Then the window's thread woke at most 0 times since the wakes were counted
       And no thread but the window's woke since they were counted
+
+  Rule: A frame that changes only part of the window
+
+    # The GL painter keeps each effect's blurred picture while what lies
+    # beneath is the same (crates/ljos_shell/src/gl_backdrop.rs), and
+    # draws only where the frame changed.
+    Scenario: Something changing away from it leaves its picture as it was
+      Given the QML:
+        """qml
+        import Ljos.Ui
+        Rectangle {
+          width: 200; height: 200; color: "#000000"
+          Rectangle {
+            objectName: "corner"
+            width: 20; height: 20; color: "#ff0000"
+          }
+          BackdropEffect { x: 100; y: 100; width: 60; height: 60; blur: 10 }
+        }
+        """
+      When 100 milliseconds pass
+      And the property "color" of "corner" is set to "#00ff00"
+      And 100 milliseconds pass
+      Then the pixel at 10, 10 of the window is "#00ff00"
+      And the pixel at 130, 130 of the window is within 2 of "#000000"
