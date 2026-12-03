@@ -258,21 +258,39 @@ impl Painter {
             // on every target this painter serves (desktop and iOS).
             Painter::Wgpu(_) => true,
             Painter::Cpu(_) => false,
-            // DECISION: off until `gl_backdrop` lands.
+            // DECISION: on wherever GL runs the passes (GL 3.3, GLES 3.0),
+            // software GL included: llvmpipe pays for the copy and the
+            // blur only when what lies beneath changes.
             #[cfg(gl_painter)]
-            Painter::Gl(_) => false,
+            Painter::Gl(painter) => painter.draws_backdrop_materials(),
         }
     }
 
-    /// Notes the 3D views the whole frame `shapes` shows, before it is cut
-    /// to where it changed: the pictures of the others are let go of.
+    /// Notes the 3D views and backdrops the whole frame `shapes` shows,
+    /// before it is cut to where it changed: the pictures of the others
+    /// are let go of.
     pub(crate) fn views_shown(&mut self, shapes: &[egui::epaint::ClippedShape]) {
         match self {
-            #[cfg(all(gl_painter, feature = "quick3d"))]
-            Painter::Gl(painter) => painter.views_shown(shapes),
+            #[cfg(gl_painter)]
+            Painter::Gl(painter) => {
+                painter.backdrops_shown(shapes);
+                #[cfg(feature = "quick3d")]
+                painter.views_shown(shapes);
+            }
             // egui-wgpu's frames are drawn whole (`scene3d::paint_views`).
             _ => {
                 let _ = shapes;
+            }
+        }
+    }
+
+    /// Gives back the backdrop materials' pictures under memory pressure.
+    pub(crate) fn trim_backdrops(&self, level: ljos_runtime::MemoryPressure) {
+        match self {
+            #[cfg(gl_painter)]
+            Painter::Gl(painter) => painter.trim_backdrops(level),
+            _ => {
+                let _ = level;
             }
         }
     }
@@ -311,6 +329,7 @@ impl Painter {
                 let mut shapes =
                     crate::gl::fill_rects(shapes, pixels_per_point, painter.software());
                 crate::gl_shader::programs(painter.programs(), &mut shapes);
+                crate::gl_backdrop::backdrops(painter.backdrops(), &mut shapes);
                 shapes
             }
         }

@@ -1166,6 +1166,8 @@ impl<M: Send + 'static> Desktop<M> {
             return false;
         };
         if let Some(painter) = slot.painter.as_mut() {
+            // While the window's surface can still be made current.
+            painter.trim_backdrops(MemoryPressure::Critical);
             painter.forget_window();
         }
         let id = surface.id;
@@ -1190,6 +1192,9 @@ impl<M: Send + 'static> Desktop<M> {
     fn trim(&mut self) {
         for i in 0..self.slots.len() {
             let level = crate::pressure::pressure_for(self.slots[i].surface.is_some());
+            if let Some(painter) = &self.slots[i].painter {
+                painter.trim_backdrops(level);
+            }
             let view = view_of_mut(&mut self.slots[i].view, &mut self.app);
             view.trim(level);
         }
