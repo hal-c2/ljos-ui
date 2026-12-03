@@ -226,6 +226,7 @@ are quoted side by side below:
 | `Ljos.Layout` | `Box`, `Row`, `Column`, `Grid`, `Flow`, `Pages`; `Layout.*` | `QtQuick.Layouts`, positioners |
 | `Ljos.Controls` | the controls in Ljós's own style, drawn with the roles of its `Theme`; `FileDialog`, `FolderDialog` (§4.16) | `QtQuick.Controls` in a file written or ported by hand (§4.16) |
 | `Ljos.Controls.Basic` | the same controls as Qt's Basic style draws them; `FileDialog`, `FolderDialog` (§4.16) | `QtQuick.Controls`, `QtQuick.Controls.Basic`, `QtQuick.Dialogs` |
+| `Ljos.Controls.iOS`, `.macOS`, `.Material`, `.Windows`, `.Fluent` | the same controls in a platform's design system, with its `<Name>Theme`; opt-in, `styles-*` features (§4.16) | `QtQuick.Controls.iOS`, `.macOS`, `.Material`, `.Windows`, `.FluentWinUI3` in a file ported by hand |
 | `Ljos.Models` | `ListModel`, `ListElement`, `Instantiator`, `XmlModel`, `FolderModel`, `TreeModel`; keyed views | `QtQml.Models`, `XmlListModel`, `FolderListModel` |
 | `Ljos.Core` | `Timer`, `Component`, `Connections`, `Binding`, `Clock`, `Instant`, `Locale`, `App`, `Random`, value types (§4.3) | `QtQml`, the `Qt` namespace |
 | `Ljos.Design` | `Theme` roles: colour, space, type, radius, motion (§4.12) | `palette`, `Material.*`, hand-rolled `Style` singletons |
@@ -2128,6 +2129,28 @@ Not yet: an `ItemDelegate`'s `implicitHeight` is 40 in Ljós and 42 in
 Qt. Qt's is its line of text (18) plus 24 of padding; Ljós's line is
 shorter, so the background's 40 is the larger. It is the same in a lowered
 file and in the file as written, so lowering does not change it.
+
+The native looks are modules of their own, each the same API drawn in a
+platform's design system: `Ljos.Controls.iOS`, `Ljos.Controls.macOS`,
+`Ljos.Controls.Material`, `Ljos.Controls.Windows` and
+`Ljos.Controls.Fluent`. Each has every name `Ljos.Controls` has, so a
+file moves between them by its import alone, as between `Ljos.Controls`
+and `Ljos.Controls.Basic`; a control a style has no file of yet is
+`Ljos.Controls`' own. The style's roles and sizes are a typed singleton
+beside the controls, `IOSTheme`, `MacOSTheme`, `MaterialTheme`,
+`WindowsTheme` and `FluentTheme` (`MaterialTheme.accent` where Qt has
+the attached `Material.accent`), and `Theme` is there too, the same
+`Ljos.Controls` one, so a file that reads it keeps working when its
+import moves. Each is opt-in: the `ljos` crate's `styles-ios`,
+`styles-macos`, `styles-material`, `styles-windows` and
+`styles-fluentwinui3` features bring them (`styles` brings all), and a
+program built without one says, where it imports the module, that it is
+not installed and which feature brings it. The shell has its platform's
+own on for its target. The same features bring Qt's API in each look,
+`QtQuick.Controls.<Style>`, for a file written for Qt. This is written
+and not yet built: the modules, their registration and the features are
+in `crates/ljos_styles`, and the styles' files are being written
+(docs/research/native-styles.md).
 
 ### 4.17 Ergonomics: what this part adds
 
