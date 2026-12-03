@@ -142,12 +142,25 @@ fn every_style_file_can_be_created() {
                 match engine.create_from_url(&key, None, Vec::new()) {
                     Ok(root) if engine.is_alive(root) => {}
                     Ok(_) => failed.push(format!("{key}: not alive")),
+                    // A delegate's required properties are given by the view
+                    // that creates it; made alone, it has none to take.
+                    Err(error) if only_required_properties(&error.to_string()) => {}
                     Err(error) => failed.push(format!("{key}: {error}")),
                 }
             }
         }
     }
     assert!(failed.is_empty(), "\n{}", failed.join("\n"));
+}
+
+fn only_required_properties(error: &str) -> bool {
+    let mut lines = error
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .peekable();
+    lines.peek().is_some()
+        && lines.all(|l| l.contains("Required property") && l.contains("was not initialized"))
 }
 
 #[test]
