@@ -19,51 +19,51 @@ use crate::ids::{ObjectId, PropIndex};
 use crate::log::LogLevel;
 use crate::types::TypeTag;
 use crate::value::Value;
-use crate::{NodeId, QmlObject, qml_impl};
+use crate::{LjosObject, NodeId, ljos_impl};
 
 type Place = (ObjectId, PropIndex);
 
 /// `Synchronizer`.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Qt.labs.synchronizer", name = "Synchronizer", extends = QtObject)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Qt.labs.synchronizer", name = "Synchronizer", extends = QtObject)]
 pub struct Synchronizer {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub source_object: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub source_property: Atom,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub target_object: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub target_property: Atom,
     /// The property it is declared `on`.
-    #[qml(skip)]
+    #[ljos(skip)]
     on: Option<Place>,
     /// The properties it keeps in step, as of the last time they were
     /// named.
-    #[qml(skip)]
+    #[ljos(skip)]
     places: Vec<Place>,
-    #[qml(skip)]
+    #[ljos(skip)]
     watchers: Vec<NodeId>,
     /// A change is being passed on; what changes meanwhile is only heard.
-    #[qml(skip)]
+    #[ljos(skip)]
     syncing: bool,
-    #[qml(skip)]
+    #[ljos(skip)]
     heard: Vec<Place>,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Synchronizer {
-    #[qml(signal, name = "valueBounced")]
+    #[ljos(signal, name = "valueBounced")]
     fn value_bounced(object: Option<ObjectId>, property: Atom);
 
-    #[qml(signal, name = "valueIgnored")]
+    #[ljos(signal, name = "valueIgnored")]
     fn value_ignored(object: Option<ObjectId>, property: Atom);
 
     /// The source gives its value to the others once, at completion. A
     /// pair named again later changes what is kept in step from then on.
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (engine, me) = (cx.engine, cx.this);
         for p in [

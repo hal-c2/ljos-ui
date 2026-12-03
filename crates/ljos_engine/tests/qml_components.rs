@@ -3,7 +3,7 @@
 
 mod support;
 
-use ljos_engine::{EngineError, ObjectFlags, QmlObject, QtObject, Value};
+use ljos_engine::{EngineError, LjosObject, ObjectFlags, QtObject, Value};
 use ljos_runtime::{Lane, ProcId};
 use support::engine;
 
@@ -712,10 +712,10 @@ fn the_engine_knows_the_modules_the_application_uses() {
 
 /// A native type that cannot be made: its constructor panics, as native
 /// work that ran out of memory or met a bug would.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick", name = "Text", extends = QtObject)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick", name = "Text", extends = QtObject)]
 struct Dud {
-    #[qml(base)]
+    #[ljos(base)]
     base: QtObject,
 }
 

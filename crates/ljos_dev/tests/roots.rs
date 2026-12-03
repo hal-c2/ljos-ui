@@ -14,10 +14,10 @@ use std::{
 
 use ljos_dev::{DevSession, Host, Report};
 use ljos_engine::{Engine, ObjectId};
+use ljos_front::QtTypeOracle;
 use ljos_quick::QuickScene;
 use ljos_render::kurbo;
 use ljos_runtime::{Clock as _, SystemClock};
-use qml_front::QtTypeOracle;
 
 const PATIENCE: Duration = Duration::from_secs(30);
 

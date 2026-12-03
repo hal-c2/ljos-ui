@@ -47,7 +47,7 @@ impl QmlTypes {
 
 impl Engine {
     /// Adds compiled files that module types are made of
-    /// ([`Engine::register_qml_type`]). A library keeps its keys apart from
+    /// ([`Engine::register_file_type`]). A library keeps its keys apart from
     /// an application's by a prefix (`QtQuick/Controls/Basic/Button`).
     pub fn add_component_library(&self, source: impl ComponentSource + 'static) {
         self.inner
@@ -64,7 +64,7 @@ impl Engine {
     /// when the type is first looked up; the modules the file imports have
     /// to be registered by then. A file that does not load then is warned
     /// about and its type taken away.
-    pub fn register_qml_type(
+    pub fn register_file_type(
         &self,
         uri: &str,
         version: Version,
@@ -148,7 +148,7 @@ impl Engine {
     }
 
     /// The key of the library file the type `meta` is written in, for a
-    /// type registered with [`Engine::register_qml_type`].
+    /// type registered with [`Engine::register_file_type`].
     pub fn library_key_of(&self, meta: &MetaRef) -> Option<Atom> {
         let l = self.inner.loader.borrow();
         l.qml_types.keys.get(&meta_address(meta)).cloned()

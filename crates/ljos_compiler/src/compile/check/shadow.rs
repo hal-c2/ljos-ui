@@ -10,9 +10,7 @@
 //! A block or a function written by hand declares what an `is` in it binds
 //! itself, so the walk goes into one only where the desugar wrote it.
 
-use oxc_ast_visit::{Visit, walk};
-use oxc_syntax::scope::ScopeFlags;
-use qml_syntax::{
+use ljos_syntax::{
     Span,
     js::{
         ArrowFunctionBody, ArrowFunctionExpression, AssignmentOperator, AssignmentTarget,
@@ -22,6 +20,8 @@ use qml_syntax::{
         VariableDeclaration, VariableDeclarationKind,
     },
 };
+use oxc_ast_visit::{Visit, walk};
+use oxc_syntax::scope::ScopeFlags;
 
 /// Which scope between it is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

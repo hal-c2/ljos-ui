@@ -19,19 +19,19 @@ use ljos::prelude::*;
 pub use cell_grid::{CellGrid, Cells, Screenful, hover_colour, read_cell_grid, selection_colour};
 
 /// A native type with a property, a signal and an invokable method.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Example", name = "Counter")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Example", name = "Counter")]
 pub struct Counter {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub count: i32,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Counter {
-    #[qml(signal)]
+    #[ljos(signal)]
     fn bumped();
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn increment(cx: &Cx) -> Result<(), EngineError> {
         let n = cx.get(Counter::COUNT)?;
         cx.set(Counter::COUNT, n + 1)?;
@@ -41,17 +41,17 @@ impl Counter {
 
 /// A native singleton: one object per engine, made when a script first
 /// names it.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Example", name = "Greeter")]
-#[qml_singleton]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Example", name = "Greeter")]
+#[ljos_singleton]
 pub struct Greeter {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub greeting: Atom,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Greeter {
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn greet(&self, name: Atom) -> Atom {
         Atom::from(format!("{} {name}", self.greeting))
     }
@@ -59,13 +59,13 @@ impl Greeter {
 
 /// A visual native item that paints itself: a bar as long as its value.
 /// Up and Down, and the wheel, move the value.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Example", name = "Gauge", extends = Item)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Example", name = "Gauge", extends = Item)]
 pub struct Gauge {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
     /// How full, 0 to 1.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub value: f64,
 }
 

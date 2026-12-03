@@ -34,7 +34,7 @@ use ljos_engine::{
     Engine, EnumInfo, MetaObject, MetaRef, PropertyAccess, PropertyFlags, PropertyInfo, TypeTag,
     VALUE_TYPES, Value, qt_namespace,
 };
-use qml_front::{QtTypeOracle, TypeOracle};
+use ljos_front::{QtTypeOracle, TypeOracle};
 
 /// Set to `write` to write the table instead of comparing it.
 const WRITE: &str = "LJOS_OWN_TYPES";
@@ -582,7 +582,7 @@ impl<'a, 'c> Module<'a, 'c> {
             if methods.insert(method.name.as_str()) {
                 let _ = write!(out, "\t\tmethod {}", method.name);
                 // What the checker can type a call by: a primitive, or an
-                // object type the method names (`#[qml(object = ..)]`);
+                // object type the method names (`#[ljos(object = ..)]`);
                 // anything else is `unknown` to it, as a method of Qt's
                 // table is.
                 if matches!(

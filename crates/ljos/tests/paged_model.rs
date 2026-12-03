@@ -77,11 +77,11 @@ impl ItemModel for Paged {
     }
 }
 
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Example", name = "Lines")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Example", name = "Lines")]
 pub struct Lines {}
 
-#[qml_impl]
+#[ljos_impl]
 impl Lines {}
 
 const MAIN: &str = r#"

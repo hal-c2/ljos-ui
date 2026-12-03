@@ -30,12 +30,12 @@ use ast::*;
 use recovery::Sync;
 
 /// Return value of [`Parser::parse_qml`](crate::Parser::parse_qml).
-pub struct QmlParserReturn<'a> {
+pub struct LjosParserReturn<'a> {
     /// Every import, pragma and member that parsed; units that did not are
     /// left out and have a diagnostic (see `recovery.rs`). Only when
     /// [`panicked`](Self::panicked) is set is the root object missing, and then
     /// it is empty with a type name of `""`.
-    pub document: QmlDocument<'a>,
+    pub document: LjosDocument<'a>,
     pub comments: ArenaVec<'a, Comment>,
     pub diagnostics: Diagnostics,
     /// The parser hit a syntax error it could not recover from (the root
@@ -47,7 +47,7 @@ pub struct QmlParserReturn<'a> {
 }
 
 impl<'a, C: ParserConfig> ParserImpl<'a, C> {
-    pub(crate) fn parse_qml(mut self) -> QmlParserReturn<'a> {
+    pub(crate) fn parse_qml(mut self) -> LjosParserReturn<'a> {
         let document = self.parse_qml_document();
 
         let mut panicked = false;
@@ -74,10 +74,10 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
 
         let sugar = std::mem::take(&mut self.sugar.edits);
 
-        QmlParserReturn { document, comments, diagnostics, panicked, sugar }
+        LjosParserReturn { document, comments, diagnostics, panicked, sugar }
     }
 
-    fn parse_qml_document(&mut self) -> QmlDocument<'a> {
+    fn parse_qml_document(&mut self) -> LjosDocument<'a> {
         self.lexer.qml = true;
         self.sugar.start(self.source_text);
         self.token = self.lexer.first_token();
@@ -108,10 +108,10 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
         // With nothing parsed there is no token before `start`; keep the span
         // well-formed rather than ending before it begins.
         let span = Span::new(start, self.prev_token_end.max(start));
-        QmlDocument { span, pragmas, imports, root }
+        LjosDocument { span, pragmas, imports, root }
     }
 
-    fn parse_qml_pragma(&mut self) -> QmlPragma<'a> {
+    fn parse_qml_pragma(&mut self) -> LjosPragma<'a> {
         let start = self.cur_start();
         self.bump_any();
         let name = self.parse_identifier_name().name.as_str();
@@ -121,16 +121,16 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
             None
         };
         self.bump(Kind::Semicolon);
-        QmlPragma { span: self.end_span(start), name, value }
+        LjosPragma { span: self.end_span(start), name, value }
     }
 
-    fn parse_qml_import(&mut self) -> QmlImport<'a> {
+    fn parse_qml_import(&mut self) -> LjosImport<'a> {
         let start = self.cur_start();
         self.bump_any();
         let source = if self.at(Kind::Str) {
-            QmlImportSource::Path(self.parse_literal_string().value.as_str())
+            LjosImportSource::Path(self.parse_literal_string().value.as_str())
         } else {
-            QmlImportSource::Module(self.parse_qml_import_name())
+            LjosImportSource::Module(self.parse_qml_import_name())
         };
         // A version is only a version when it is on the import's own line;
         // otherwise a number would be the start of something else entirely.
@@ -148,13 +148,13 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
             None
         };
         self.bump(Kind::Semicolon);
-        QmlImport { span: self.end_span(start), source, version, alias }
+        LjosImport { span: self.end_span(start), source, version, alias }
     }
 
     /// A module URI. Unlike other names it must not run onto the next line:
     /// `import QtQuick.` followed by `Item {` would otherwise swallow the root
     /// object's type, and recovery would have no root to resume at.
-    fn parse_qml_import_name(&mut self) -> QmlQualifiedName<'a> {
+    fn parse_qml_import_name(&mut self) -> LjosQualifiedName<'a> {
         let start = self.cur_start();
         let mut parts = ArenaVec::new_in(&self.ast);
         parts.push(self.parse_qml_name().name.as_str());
@@ -162,7 +162,7 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
             self.qml_expect_same_line("A module name continues on the import's own line");
             parts.push(self.parse_qml_name().name.as_str());
         }
-        QmlQualifiedName { span: self.end_span(start), parts }
+        LjosQualifiedName { span: self.end_span(start), parts }
     }
 
     fn qml_expect_same_line(&mut self, message: &'static str) {
@@ -172,14 +172,14 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
         }
     }
 
-    fn parse_qml_qualified_name(&mut self) -> QmlQualifiedName<'a> {
+    fn parse_qml_qualified_name(&mut self) -> LjosQualifiedName<'a> {
         let start = self.cur_start();
         let mut parts = ArenaVec::new_in(&self.ast);
         parts.push(self.parse_qml_name().name.as_str());
         while self.fatal_error.is_none() && self.eat(Kind::Dot) {
             parts.push(self.parse_qml_name().name.as_str());
         }
-        QmlQualifiedName { span: self.end_span(start), parts }
+        LjosQualifiedName { span: self.end_span(start), parts }
     }
 
     /// QML's keywords are contextual: `property`, `signal`, `on`, `default` and
@@ -188,7 +188,7 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
         self.parse_identifier_name()
     }
 
-    fn parse_qml_object(&mut self) -> QmlObject<'a> {
+    fn parse_qml_object(&mut self) -> LjosObject<'a> {
         let start = self.cur_start();
         let type_name = self.parse_qml_qualified_name();
         self.parse_qml_object_rest(start, type_name, false)
@@ -197,9 +197,9 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
     fn parse_qml_object_rest(
         &mut self,
         start: u32,
-        type_name: QmlQualifiedName<'a>,
+        type_name: LjosQualifiedName<'a>,
         is_root: bool,
-    ) -> QmlObject<'a> {
+    ) -> LjosObject<'a> {
         let on = if self.qml_at_word("on") {
             self.bump_any();
             Some(self.parse_qml_qualified_name())
@@ -234,10 +234,10 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
             );
             self.error(error);
         }
-        QmlObject { span: self.end_span(start), type_name, on, members }
+        LjosObject { span: self.end_span(start), type_name, on, members }
     }
 
-    fn parse_qml_member(&mut self) -> Option<QmlMember<'a>> {
+    fn parse_qml_member(&mut self) -> Option<LjosMember<'a>> {
         let start = self.cur_start();
         match self.cur_kind() {
             Kind::Semicolon => {
@@ -251,10 +251,10 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
             Kind::Function => {
                 let function =
                     self.parse_function_impl(start, /* async */ false, FunctionKind::Declaration);
-                return Some(QmlMember::Function(function));
+                return Some(LjosMember::Function(function));
             }
             Kind::Enum if self.qml_next_is_name() => {
-                return Some(QmlMember::Enum(self.parse_qml_enum()));
+                return Some(LjosMember::Enum(self.parse_qml_enum()));
             }
             Kind::At => {
                 let span = self.cur_token().span();
@@ -268,29 +268,29 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
         // `property: 1` and `signal.x: 1` are ordinary bindings.
         if self.qml_next_is_name() {
             if self.qml_at_word("signal") {
-                return Some(QmlMember::Signal(self.parse_qml_signal()));
+                return Some(LjosMember::Signal(self.parse_qml_signal()));
             }
             if self.qml_at_word("component") {
-                return Some(QmlMember::InlineComponent(self.parse_qml_inline_component()));
+                return Some(LjosMember::InlineComponent(self.parse_qml_inline_component()));
             }
             if self.qml_at_word("property")
                 || self.qml_at_word("required")
                 || self.qml_at_word("final")
                 || matches!(self.cur_kind(), Kind::Default | Kind::Readonly)
             {
-                return Some(QmlMember::Property(self.parse_qml_property()));
+                return Some(LjosMember::Property(self.parse_qml_property()));
             }
         }
 
         let name = self.parse_qml_qualified_name();
         if self.eat(Kind::Colon) {
             let value = self.parse_qml_binding_value(true);
-            return Some(QmlMember::Binding(QmlBinding { span: self.end_span(start), name, value }));
+            return Some(LjosMember::Binding(LjosBinding { span: self.end_span(start), name, value }));
         }
-        Some(QmlMember::Object(self.parse_qml_object_rest(start, name, false)))
+        Some(LjosMember::Object(self.parse_qml_object_rest(start, name, false)))
     }
 
-    fn parse_qml_property(&mut self) -> QmlPropertyDeclaration<'a> {
+    fn parse_qml_property(&mut self) -> LjosPropertyDeclaration<'a> {
         let start = self.cur_start();
         let (mut is_default, mut is_required, mut is_readonly, mut is_final) =
             (false, false, false, false);
@@ -334,7 +334,7 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
         let value =
             if self.eat(Kind::Colon) { Some(self.parse_qml_binding_value(objects)) } else { None };
         self.bump(Kind::Semicolon);
-        QmlPropertyDeclaration {
+        LjosPropertyDeclaration {
             span: self.end_span(start),
             is_default,
             is_required,
@@ -346,18 +346,18 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
         }
     }
 
-    fn parse_qml_type_name(&mut self) -> QmlTypeName<'a> {
+    fn parse_qml_type_name(&mut self) -> LjosTypeName<'a> {
         let start = self.cur_start();
         let name = self.parse_qml_qualified_name();
         if name.as_simple() == Some("list") && self.eat(Kind::LAngle) {
             let element = self.parse_qml_qualified_name();
             self.expect(Kind::RAngle);
-            return QmlTypeName { span: self.end_span(start), name: element, is_list: true };
+            return LjosTypeName { span: self.end_span(start), name: element, is_list: true };
         }
-        QmlTypeName { span: self.end_span(start), name, is_list: false }
+        LjosTypeName { span: self.end_span(start), name, is_list: false }
     }
 
-    fn parse_qml_signal(&mut self) -> QmlSignalDeclaration<'a> {
+    fn parse_qml_signal(&mut self) -> LjosSignalDeclaration<'a> {
         let start = self.cur_start();
         self.bump_any();
         let name = self.parse_qml_name();
@@ -372,11 +372,11 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
             self.expect(Kind::RParen);
         }
         self.bump(Kind::Semicolon);
-        QmlSignalDeclaration { span: self.end_span(start), name, params }
+        LjosSignalDeclaration { span: self.end_span(start), name, params }
     }
 
     /// `name: type` (current style), `type name` (legacy style) or a bare name.
-    fn parse_qml_signal_parameter(&mut self) -> QmlSignalParameter<'a> {
+    fn parse_qml_signal_parameter(&mut self) -> LjosSignalParameter<'a> {
         let typed_after = self.lookahead(|p| {
             p.bump_any();
             p.at(Kind::Colon)
@@ -384,20 +384,20 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
         if typed_after {
             let name = self.parse_qml_name();
             self.bump_any();
-            return QmlSignalParameter { name, type_name: Some(self.parse_qml_type_name()) };
+            return LjosSignalParameter { name, type_name: Some(self.parse_qml_type_name()) };
         }
         let bare = self.lookahead(|p| {
             p.bump_any();
             matches!(p.cur_kind(), Kind::Comma | Kind::RParen)
         });
         if bare {
-            return QmlSignalParameter { name: self.parse_qml_name(), type_name: None };
+            return LjosSignalParameter { name: self.parse_qml_name(), type_name: None };
         }
         let type_name = self.parse_qml_type_name();
-        QmlSignalParameter { name: self.parse_qml_name(), type_name: Some(type_name) }
+        LjosSignalParameter { name: self.parse_qml_name(), type_name: Some(type_name) }
     }
 
-    fn parse_qml_enum(&mut self) -> QmlEnumDeclaration<'a> {
+    fn parse_qml_enum(&mut self) -> LjosEnumDeclaration<'a> {
         let start = self.cur_start();
         self.bump_any();
         let name = self.parse_qml_name();
@@ -425,26 +425,26 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
                 next
             };
             next = value + 1;
-            members.push(QmlEnumMember { name, value });
+            members.push(LjosEnumMember { name, value });
             if !self.eat(Kind::Comma) {
                 break;
             }
         }
         self.expect_closing(Kind::RCurly, opening_span);
-        QmlEnumDeclaration { span: self.end_span(start), name, members }
+        LjosEnumDeclaration { span: self.end_span(start), name, members }
     }
 
-    fn parse_qml_inline_component(&mut self) -> QmlInlineComponent<'a> {
+    fn parse_qml_inline_component(&mut self) -> LjosInlineComponent<'a> {
         let start = self.cur_start();
         self.bump_any();
         let name = self.parse_qml_name();
         self.expect(Kind::Colon);
         let object = self.parse_qml_object();
-        QmlInlineComponent { span: self.end_span(start), name, object }
+        LjosInlineComponent { span: self.end_span(start), name, object }
     }
 
     /// `objects`: whether `[` may start a list of objects.
-    fn parse_qml_binding_value(&mut self, objects: bool) -> QmlBindingValue<'a> {
+    fn parse_qml_binding_value(&mut self, objects: bool) -> LjosBindingValue<'a> {
         match self.cur_kind() {
             Kind::LCurly => self.parse_qml_braced_value(),
             Kind::If | Kind::Switch | Kind::Try | Kind::With => {
@@ -453,7 +453,7 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
                     p.parse_statement_list_item(StatementContext::StatementList)
                 });
                 self.sugar.binding = outer;
-                QmlBindingValue::Statement(statement)
+                LjosBindingValue::Statement(statement)
             }
             Kind::LBrack if objects && self.qml_at_object_list() => {
                 self.bump_any();
@@ -467,17 +467,17 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
                 // No `;` after it: a property declaration takes one, a
                 // binding does not (`delegate: Item {};` does not load).
                 self.expect(Kind::RBrack);
-                QmlBindingValue::Objects(objects)
+                LjosBindingValue::Objects(objects)
             }
             _ if self.qml_at_object() => {
                 let object = self.parse_qml_object();
-                QmlBindingValue::Object(object)
+                LjosBindingValue::Object(object)
             }
             _ => self.parse_qml_expression_value(),
         }
     }
 
-    fn parse_qml_expression_value(&mut self) -> QmlBindingValue<'a> {
+    fn parse_qml_expression_value(&mut self) -> LjosBindingValue<'a> {
         let expression = self.parse_expr();
         // A function with a block body ends at its brace, as a block does, so
         // a member may follow it on the same line: `onX: (e) => { } width: 3`.
@@ -496,7 +496,7 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
         } else {
             self.asi();
         }
-        QmlBindingValue::Expression(expression)
+        LjosBindingValue::Expression(expression)
     }
 
     /// `name: { ... }` is a script block, valued as the last statement it
@@ -505,7 +505,7 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
     /// apart by those first tokens alone (Qt 6.11.2, by running qml6):
     /// `{}` is an empty block, `{ k: 1 }` a block with a label, and
     /// `{ k: 1, j: 2 }` no script at all.
-    fn parse_qml_braced_value(&mut self) -> QmlBindingValue<'a> {
+    fn parse_qml_braced_value(&mut self) -> LjosBindingValue<'a> {
         let keyed = self.lookahead(|p| {
             p.bump_any();
             let literal = p.at(Kind::Str) || p.cur_kind().is_number();
@@ -513,7 +513,7 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
             literal && p.at(Kind::Colon)
         });
         if !keyed {
-            return QmlBindingValue::Statement(
+            return LjosBindingValue::Statement(
                 self.context_add(Context::Return, |p| p.parse_block_statement()),
             );
         }
@@ -533,7 +533,7 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
         }
         self.expect(Kind::RCurly);
         self.asi();
-        QmlBindingValue::Expression(Expression::ObjectExpression(ObjectExpression::boxed(
+        LjosBindingValue::Expression(Expression::ObjectExpression(ObjectExpression::boxed(
             self.end_span(start),
             properties,
             self,

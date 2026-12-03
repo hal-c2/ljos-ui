@@ -7,14 +7,14 @@
 use std::path::{Path, PathBuf};
 
 use ljos_design::fixture::{self, Expected};
-use ljos_mcp_author::{DECLARATIVE, FrontEnd, QmlFrontEnd};
+use ljos_mcp_author::{DECLARATIVE, FrontEnd, LjosFrontEnd};
 
 fn dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/declarative")
 }
 
 fn findings(file: &Path) -> Vec<Expected> {
-    let front = QmlFrontEnd::new(file.parent().expect("a fixture is in a rule's directory"));
+    let front = LjosFrontEnd::new(file.parent().expect("a fixture is in a rule's directory"));
     let mut out: Vec<Expected> = front
         .lint(&[file.to_path_buf()])
         .expect("the analysis itself does not fail")

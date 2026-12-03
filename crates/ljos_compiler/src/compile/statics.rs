@@ -2,7 +2,7 @@
 //! homes for what was `Qt`'s (docs/DIALECT.md §4.3.1). The checker types
 //! them, and a script reads them off the type, not off what it attaches.
 
-use qml_front::{TypeOracle, types::Kind};
+use ljos_front::{TypeOracle, types::Kind};
 
 /// Each type by module and name, with the members it has of its own.
 const STATICS: &[(&str, &str, &[&str])] = &[

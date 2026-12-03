@@ -15,23 +15,23 @@ use ljos_physics::{Part, Pose, Shape};
 use ljos_quick3d::{Geometry, Node, mesh_source};
 
 /// `CollisionShape`: what all the shapes have.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick3D.Physics", name = "CollisionShape", extends = Node, uncreatable)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick3D.Physics", name = "CollisionShape", extends = Node, uncreatable)]
 pub struct CollisionShape {
-    #[qml(base)]
+    #[ljos(base)]
     pub node: Node,
     /// Kept: nothing of a world is drawn.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub enable_debug_draw: bool,
 }
 
 /// `BoxShape`.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick3D.Physics", name = "BoxShape", extends = CollisionShape)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick3D.Physics", name = "BoxShape", extends = CollisionShape)]
 pub struct BoxShape {
-    #[qml(base)]
+    #[ljos(base)]
     pub shape: CollisionShape,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub extents: Vector3d,
 }
 
@@ -51,12 +51,12 @@ impl Default for BoxShape {
 }
 
 /// `SphereShape`.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick3D.Physics", name = "SphereShape", extends = CollisionShape)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick3D.Physics", name = "SphereShape", extends = CollisionShape)]
 pub struct SphereShape {
-    #[qml(base)]
+    #[ljos(base)]
     pub shape: CollisionShape,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub diameter: f64,
 }
 
@@ -70,15 +70,15 @@ impl Default for SphereShape {
 }
 
 /// `CapsuleShape`: a cylinder with half a sphere at each end, along X.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick3D.Physics", name = "CapsuleShape", extends = CollisionShape)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick3D.Physics", name = "CapsuleShape", extends = CollisionShape)]
 pub struct CapsuleShape {
-    #[qml(base)]
+    #[ljos(base)]
     pub shape: CollisionShape,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub diameter: f64,
     /// Of the cylinder, without the ends.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub height: f64,
 }
 
@@ -93,68 +93,68 @@ impl Default for CapsuleShape {
 }
 
 /// `PlaneShape`: what is behind the node's XY plane is solid.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick3D.Physics", name = "PlaneShape", extends = CollisionShape)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick3D.Physics", name = "PlaneShape", extends = CollisionShape)]
 pub struct PlaneShape {
-    #[qml(base)]
+    #[ljos(base)]
     pub shape: CollisionShape,
 }
 
 /// `MeshShape`: a shape from a `.mesh` file or a `Geometry`.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick3D.Physics", name = "MeshShape", extends = CollisionShape, uncreatable)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick3D.Physics", name = "MeshShape", extends = CollisionShape, uncreatable)]
 pub struct MeshShape {
-    #[qml(base)]
+    #[ljos(base)]
     pub shape: CollisionShape,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub source: Url,
     /// Wins over `source`.
-    #[qml(notify, object = "Geometry")]
+    #[ljos(notify, object = "Geometry")]
     pub geometry: Option<ObjectId>,
     /// How many times a file has arrived: what the body's effect tracks.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub revision: i32,
-    #[qml(skip)]
+    #[ljos(skip)]
     file: Option<Arc<MeshFile>>,
     /// The source a read has answered for, with or without a mesh.
-    #[qml(skip)]
+    #[ljos(skip)]
     answered: String,
 }
 
 /// `ConvexMeshShape`: the hull of the corners of a mesh.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick3D.Physics", name = "ConvexMeshShape", extends = MeshShape)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick3D.Physics", name = "ConvexMeshShape", extends = MeshShape)]
 pub struct ConvexMeshShape {
-    #[qml(base)]
+    #[ljos(base)]
     pub mesh: MeshShape,
 }
 
 /// `TriangleMeshShape`: the triangles of a mesh themselves, which only a
 /// static or kinematic body can be made of.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick3D.Physics", name = "TriangleMeshShape", extends = MeshShape)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick3D.Physics", name = "TriangleMeshShape", extends = MeshShape)]
 pub struct TriangleMeshShape {
-    #[qml(base)]
+    #[ljos(base)]
     pub mesh: MeshShape,
 }
 
 /// `HeightFieldShape`: ground whose height is the brightness of a picture.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick3D.Physics", name = "HeightFieldShape", extends = CollisionShape)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick3D.Physics", name = "HeightFieldShape", extends = CollisionShape)]
 pub struct HeightFieldShape {
-    #[qml(base)]
+    #[ljos(base)]
     pub shape: CollisionShape,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub source: Url,
     /// Unset, the longer side is 100, the other as the picture is, and it
     /// is 100 high.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub extents: Vector3d,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub revision: i32,
-    #[qml(skip)]
+    #[ljos(skip)]
     field: Option<Rc<Field>>,
-    #[qml(skip)]
+    #[ljos(skip)]
     answered: String,
 }
 
@@ -178,10 +178,10 @@ struct Field {
     heights: Vec<f32>,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl MeshShape {
     /// Reads the file its `source` names, and again whenever that changes.
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let me = cx.this;
         cx.engine.effect_in(me, move |e| {
@@ -226,9 +226,9 @@ fn read_mesh(e: &Engine, me: ObjectId, url: String) {
     });
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl HeightFieldShape {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let me = cx.this;
         cx.engine.effect_in(me, move |e| {

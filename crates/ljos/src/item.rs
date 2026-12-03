@@ -3,7 +3,7 @@
 //! syntax-highlighting editor. This module is the supported surface for
 //! one, as a `QQuickPaintedItem` subclass needs only the Qt Quick module.
 //!
-//! The type extends [`Item`] (`extends = Item` with a `#[qml(base)]`
+//! The type extends [`Item`] (`extends = Item` with a `#[ljos(base)]`
 //! field) and is registered as any native type is. A type that is a
 //! `QQuickPaintedItem` in Qt extends [`PaintedItem`] instead and has what
 //! Qt's painted item has: what it paints is drawn `contentsScale` times
@@ -73,13 +73,13 @@
 //! use ljos::item::{self, DisplayListBuilder, ItemPaint, Rgba, TextEngine, kurbo};
 //! use ljos::prelude::*;
 //!
-//! #[derive(Debug, Default, QmlObject)]
-//! #[qml(module = "Example", name = "Gauge", extends = Item)]
+//! #[derive(Debug, Default, LjosObject)]
+//! #[ljos(module = "Example", name = "Gauge", extends = Item)]
 //! pub struct Gauge {
-//!     #[qml(base)]
+//!     #[ljos(base)]
 //!     pub item: Item,
 //!     /// How full, 0 to 1.
-//!     #[qml(notify)]
+//!     #[ljos(notify)]
 //!     pub value: f64,
 //! }
 //!
@@ -107,7 +107,7 @@
 
 use std::rc::Rc;
 
-use ljos_engine::{Engine, MetaRef, ObjectId, Prop, QmlType, QmlValue};
+use ljos_engine::{Engine, LjosType, LjosValue, MetaRef, ObjectId, Prop};
 
 pub use ljos_engine::Font;
 /// For a module crate that holds properties of other objects as a state does.
@@ -175,7 +175,7 @@ pub use ljos_text::{
 /// the item repaints when the property changes. An object that is gone,
 /// or not of the handle's type, reads as `T::default()`, which is what an
 /// item that is being destroyed has left to paint.
-pub fn prop<T: QmlValue + Default>(engine: &Engine, obj: ObjectId, p: Prop<T>) -> T {
+pub fn prop<T: LjosValue + Default>(engine: &Engine, obj: ObjectId, p: Prop<T>) -> T {
     engine.get(obj, p).unwrap_or_default()
 }
 
@@ -221,7 +221,7 @@ pub fn scene_rect(engine: &Engine, item: ObjectId) -> kurbo::Rect {
 
 /// Makes the scene paint items of type `T`, and of the types derived
 /// from it, with what `read` returns. A later registration wins.
-pub fn register_paint_item<T: QmlType>(engine: &Engine, read: ReadPaint) {
+pub fn register_paint_item<T: LjosType>(engine: &Engine, read: ReadPaint) {
     ljos_quick::register_paint_item(engine, MetaRef::Static(T::static_meta()), read);
 }
 
@@ -287,14 +287,14 @@ pub fn texture_now(engine: &Engine, url: &str) -> Option<Result<ImageHandle, Ima
 /// from it, through `hooks` while one has the active focus. Each hook
 /// says whether the item took the key; one it did not take goes on to
 /// the item's parent, as in Qt.
-pub fn register_key_item<T: QmlType>(engine: &Engine, hooks: KeyItem) {
+pub fn register_key_item<T: LjosType>(engine: &Engine, hooks: KeyItem) {
     ljos_quick::keys::register_key_item(engine, MetaRef::Static(T::static_meta()), hooks);
 }
 
 /// Makes the scene offer wheel events to items of type `T`, and of the
 /// types derived from it, in their own coordinates. One the item does
 /// not use goes on to the items beneath.
-pub fn register_wheel_item<T: QmlType>(engine: &Engine, hooks: WheelItem) {
+pub fn register_wheel_item<T: LjosType>(engine: &Engine, hooks: WheelItem) {
     ljos_quick::flickable::register_wheel_item(engine, MetaRef::Static(T::static_meta()), hooks);
 }
 
@@ -303,7 +303,7 @@ pub fn register_wheel_item<T: QmlType>(engine: &Engine, hooks: WheelItem) {
 /// press the item takes brings it the moves and the release (or cancel)
 /// that follow, wherever the pointer goes; one it does not take goes on to
 /// the items beneath. A later registration wins.
-pub fn register_pointer_item<T: QmlType>(engine: &Engine, hooks: PointerItem) {
+pub fn register_pointer_item<T: LjosType>(engine: &Engine, hooks: PointerItem) {
     ljos_quick::register_pointer_item(engine, MetaRef::Static(T::static_meta()), hooks);
 }
 
@@ -313,7 +313,7 @@ pub fn register_pointer_item<T: QmlType>(engine: &Engine, hooks: PointerItem) {
 /// above it takes goes to that item's tree as a press on the window goes
 /// to what is under it, and the moves and the release that follow are
 /// mapped the same way while the press is held. Hover is not passed on.
-pub fn register_pointer_portal<T: QmlType>(engine: &Engine, find: PointerPortal) {
+pub fn register_pointer_portal<T: LjosType>(engine: &Engine, find: PointerPortal) {
     ljos_quick::register_pointer_portal(engine, MetaRef::Static(T::static_meta()), find);
 }
 
@@ -321,7 +321,7 @@ pub fn register_pointer_portal<T: QmlType>(engine: &Engine, find: PointerPortal)
 /// from it) where the pointer is each time it moves over it with no press
 /// the item holds. `T` must also be registered with
 /// [`register_pointer_item`]: only such items are hovered.
-pub fn register_hover_move<T: QmlType>(engine: &Engine, moved: HoverMove) {
+pub fn register_hover_move<T: LjosType>(engine: &Engine, moved: HoverMove) {
     ljos_quick::register_hover_move(engine, MetaRef::Static(T::static_meta()), moved);
 }
 
@@ -330,7 +330,7 @@ pub fn register_hover_move<T: QmlType>(engine: &Engine, moved: HoverMove) {
 /// asks `client` for the text around the cursor and the cursor's
 /// rectangle, and hands it what it composes and commits. One client
 /// serves every item of the type. A later registration wins.
-pub fn register_text_input_client<T: QmlType>(engine: &Engine, client: Rc<dyn TextInputClient>) {
+pub fn register_text_input_client<T: LjosType>(engine: &Engine, client: Rc<dyn TextInputClient>) {
     ljos_quick::keys::register_text_input_client(engine, MetaRef::Static(T::static_meta()), client);
 }
 

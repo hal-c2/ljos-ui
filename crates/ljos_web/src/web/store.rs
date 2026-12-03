@@ -13,8 +13,8 @@ use wasm_bindgen::JsValue;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 use super::item::ItemPaint;
-use super::list::{ListHooks, QmlList};
-use super::value::QmlValue;
+use super::list::{ListHooks, LjosList};
+use super::value::LjosValue;
 
 #[wasm_bindgen]
 extern "C" {
@@ -140,16 +140,16 @@ impl From<EngineError> for JsValue {
 }
 
 /// A derived type. `web_read` is a telling's value by the property's number.
-pub trait QmlType: Any {
+pub trait LjosType: Any {
     const NAME: &'static str;
     fn web_read(&self, _index: u32) -> JsValue {
         JsValue::UNDEFINED
     }
-    /// The list field of a `#[qml(list)]` property, by its number.
-    fn web_list(&self, _index: u32) -> Option<&QmlList> {
+    /// The list field of a `#[ljos(list)]` property, by its number.
+    fn web_list(&self, _index: u32) -> Option<&LjosList> {
         None
     }
-    fn web_list_mut(&mut self, _index: u32) -> Option<&mut QmlList> {
+    fn web_list_mut(&mut self, _index: u32) -> Option<&mut LjosList> {
         None
     }
     /// The hooks of a list property, `None` when the number is no list's.
@@ -184,7 +184,7 @@ pub enum SingletonScope {
     Window,
 }
 
-pub trait QmlSingleton: QmlType {
+pub trait LjosSingleton: LjosType {
     const SCOPE: SingletonScope;
 }
 
@@ -256,7 +256,7 @@ impl<T> Prop<T> {
 
 type ReadOf = fn(&Rc<dyn Any>, u32) -> JsValue;
 
-type ListRead = fn(&Rc<dyn Any>, u32) -> Result<Option<QmlList>, EngineError>;
+type ListRead = fn(&Rc<dyn Any>, u32) -> Result<Option<LjosList>, EngineError>;
 type ListEdit = fn(
     &Rc<dyn Any>,
     u32,
@@ -335,14 +335,17 @@ pub(super) fn type_of(id: ObjectId) -> Option<TypeId> {
     at(id, |slot| slot.ty)
 }
 
-fn reader<T: QmlType>(data: &Rc<dyn Any>, index: u32) -> JsValue {
+fn reader<T: LjosType>(data: &Rc<dyn Any>, index: u32) -> JsValue {
     match data.downcast_ref::<RefCell<T>>().map(RefCell::try_borrow) {
         Some(Ok(this)) => this.web_read(index),
         _ => JsValue::UNDEFINED,
     }
 }
 
-fn list_reader<T: QmlType>(data: &Rc<dyn Any>, index: u32) -> Result<Option<QmlList>, EngineError> {
+fn list_reader<T: LjosType>(
+    data: &Rc<dyn Any>,
+    index: u32,
+) -> Result<Option<LjosList>, EngineError> {
     let Some(cell) = data.downcast_ref::<RefCell<T>>() else {
         return Ok(None);
     };
@@ -352,7 +355,7 @@ fn list_reader<T: QmlType>(data: &Rc<dyn Any>, index: u32) -> Result<Option<QmlL
     Ok(this.web_list(index).cloned())
 }
 
-fn list_editor<T: QmlType>(
+fn list_editor<T: LjosType>(
     data: &Rc<dyn Any>,
     index: u32,
     edit: &mut dyn FnMut(&mut Vec<ObjectId>) -> bool,
@@ -384,7 +387,7 @@ fn lists_of(id: ObjectId) -> Result<(Rc<dyn Any>, ListsOf), EngineError> {
 }
 
 /// A list property as it is. Inside a paint item's `read` it is tracked.
-pub(super) fn read_list(id: ObjectId, prop: PropIndex) -> Result<QmlList, EngineError> {
+pub(super) fn read_list(id: ObjectId, prop: PropIndex) -> Result<LjosList, EngineError> {
     let (data, lists) = lists_of(id)?;
     if let Some(name) = (lists.name)(prop.0) {
         track(id, name);
@@ -453,7 +456,7 @@ pub trait NoDefault<T> {
 
 impl<T> NoDefault<T> for DefaultOf<T> {}
 
-pub fn make<T: QmlType>(default: Option<fn() -> T>) -> Result<ObjectId, EngineError> {
+pub fn make<T: LjosType>(default: Option<fn() -> T>) -> Result<ObjectId, EngineError> {
     let made = FACTORIES.with_borrow(|f| f.get(&TypeId::of::<T>()).cloned());
     let data: Rc<dyn Any> = match (made, default) {
         (Some(make), _) => make(),
@@ -463,7 +466,7 @@ pub fn make<T: QmlType>(default: Option<fn() -> T>) -> Result<ObjectId, EngineEr
     Ok(insert_data::<T>(data))
 }
 
-fn insert_data<T: QmlType>(data: Rc<dyn Any>) -> ObjectId {
+fn insert_data<T: LjosType>(data: Rc<dyn Any>) -> ObjectId {
     insert(Slot {
         data: Some(data),
         ty: TypeId::of::<T>(),
@@ -683,11 +686,11 @@ impl<'e> Cx<'e> {
         self.engine.with_mut(self.this, f)
     }
 
-    pub fn get<T: QmlValue>(&self, p: Prop<T>) -> Result<T, EngineError> {
+    pub fn get<T: LjosValue>(&self, p: Prop<T>) -> Result<T, EngineError> {
         self.engine.get(self.this, p)
     }
 
-    pub fn set<T: QmlValue>(&self, p: Prop<T>, v: T) -> Result<(), EngineError> {
+    pub fn set<T: LjosValue>(&self, p: Prop<T>, v: T) -> Result<(), EngineError> {
         self.engine.set(self.this, p, v)
     }
 
@@ -729,7 +732,7 @@ impl Engine {
 
     /// An own property reads the struct, which holds it. Inside a paint
     /// item's `read`, or for a base's, it reads the face.
-    pub fn get<T: QmlValue>(&self, obj: ObjectId, p: Prop<T>) -> Result<T, EngineError> {
+    pub fn get<T: LjosValue>(&self, obj: ObjectId, p: Prop<T>) -> Result<T, EngineError> {
         let face = (TRACKING.with(Cell::get) || p.get.is_none())
             .then(|| face_of(obj))
             .flatten();
@@ -744,7 +747,7 @@ impl Engine {
         }
     }
 
-    pub fn set<T: QmlValue>(&self, obj: ObjectId, p: Prop<T>, v: T) -> Result<(), EngineError> {
+    pub fn set<T: LjosValue>(&self, obj: ObjectId, p: Prop<T>, v: T) -> Result<(), EngineError> {
         let _call = Call::enter();
         if let Some(set) = p.set {
             return set(&Cx::new(self, obj), v);
@@ -799,10 +802,10 @@ impl Engine {
 
     pub fn register_module(&self, _def: ModuleDef) {}
 
-    pub fn register_singleton<T: QmlSingleton + Default>(&self, _uri: &str, _version: Version) {}
+    pub fn register_singleton<T: LjosSingleton + Default>(&self, _uri: &str, _version: Version) {}
 
     /// A singleton made by a closure: the generated constructor asks here.
-    pub fn register_singleton_with<T: QmlSingleton>(
+    pub fn register_singleton_with<T: LjosSingleton>(
         &self,
         _uri: &str,
         _version: Version,
@@ -814,7 +817,7 @@ impl Engine {
 
     /// An uncreatable type's object, made in Rust and handed to QML: its face
     /// is made as it is first read.
-    pub fn hand_off<T: QmlType>(&self, value: T) -> ObjectId {
+    pub fn hand_off<T: LjosType>(&self, value: T) -> ObjectId {
         insert_data::<T>(Rc::new(RefCell::new(value)))
     }
 }
@@ -843,7 +846,7 @@ pub fn enums_to_js(enums: Vec<(&'static str, Vec<(&'static str, i64)>)>) -> JsVa
     out.into()
 }
 
-/// Natively `#[qml(write = path)]` is either of two signatures, and the
+/// Natively `#[ljos(write = path)]` is either of two signatures, and the
 /// method's picks which; so here.
 pub trait WriteFn<S, T, M> {
     fn call(&self, cx: &Cx<'_>, value: T) -> Result<Option<T>, EngineError>;

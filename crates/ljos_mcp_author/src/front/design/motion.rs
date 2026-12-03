@@ -1,14 +1,14 @@
 //! Motion: curves, durations, what is animated and how (`docs/design/motion.md`).
 
 use ljos_design::limits::motion as limits;
-use oxc_ast_visit::{Visit, walk};
-use qml_syntax::{
-    ast::{QmlBindingValue, QmlObject},
+use ljos_syntax::{
+    ast::{LjosBindingValue, LjosObject},
     js::{
         AssignmentExpression, AssignmentTarget, BinaryOperator, Expression, SimpleAssignmentTarget,
         UnaryOperator, UpdateExpression,
     },
 };
+use oxc_ast_visit::{Visit, walk};
 
 use super::{Found, Frame, bound, children, class, number};
 
@@ -240,7 +240,7 @@ fn animated(found: &Found<'_, '_, '_, '_>, frame: &Frame<'_, '_>) -> Option<Vec<
 
 /// A transition to one state, written out, that makes something visible or
 /// opaque.
-fn shows_state(transition: &QmlObject<'_>, owner: &QmlObject<'_>) -> bool {
+fn shows_state(transition: &LjosObject<'_>, owner: &LjosObject<'_>) -> bool {
     let Some(to) = bound(transition, &["to"]).and_then(|b| b.string()) else {
         return false;
     };
@@ -250,9 +250,9 @@ fn shows_state(transition: &QmlObject<'_>, owner: &QmlObject<'_>) -> bool {
     let Some(states) = bound(owner, &["states"]) else {
         return false;
     };
-    let list: Vec<&QmlObject<'_>> = match states.value {
-        QmlBindingValue::Object(o) => vec![o],
-        QmlBindingValue::Objects(os) => os.iter().collect(),
+    let list: Vec<&LjosObject<'_>> = match states.value {
+        LjosBindingValue::Object(o) => vec![o],
+        LjosBindingValue::Objects(os) => os.iter().collect(),
         _ => return false,
     };
     list.into_iter()
@@ -268,7 +268,7 @@ fn shows_state(transition: &QmlObject<'_>, owner: &QmlObject<'_>) -> bool {
         })
 }
 
-fn easing<'o, 'a>(object: &'o QmlObject<'a>) -> Option<(u32, Option<&'o str>)> {
+fn easing<'o, 'a>(object: &'o LjosObject<'a>) -> Option<(u32, Option<&'o str>)> {
     let b = bound(object, &["easing", "type"])?;
     Some((
         b.at,
@@ -445,7 +445,7 @@ fn disclosure(chain: &[Frame<'_, '_>], animation: &Animation<'_>, properties: &[
 /// Whether `animation` animates `item` alone: it names no `target` or
 /// `targets`, so it animates what its `Behavior` is on, or it names `item`
 /// by its id and nothing else.
-fn animates_only(animation: &QmlObject<'_>, item: &QmlObject<'_>) -> bool {
+fn animates_only(animation: &LjosObject<'_>, item: &LjosObject<'_>) -> bool {
     let name = |e: &Expression<'_>| match e.without_parentheses() {
         Expression::Identifier(i) => Some(i.name.to_string()),
         _ => None,
@@ -478,7 +478,7 @@ fn animates_only(animation: &QmlObject<'_>, item: &QmlObject<'_>) -> bool {
 /// Whether the binding of `property` on `object` reads one of `names`.
 fn reads(
     found: &Found<'_, '_, '_, '_>,
-    object: &QmlObject<'_>,
+    object: &LjosObject<'_>,
     property: &str,
     names: &[&str],
 ) -> bool {
@@ -585,7 +585,7 @@ fn popup_owner(
 /// How long a transition or an animation takes, if the source says.
 fn length(
     found: &Found<'_, '_, '_, '_>,
-    object: &QmlObject<'_>,
+    object: &LjosObject<'_>,
     index: Option<usize>,
 ) -> Option<f64> {
     let frame = Frame {
@@ -623,7 +623,7 @@ fn exit_slower<'a>(found: &mut Found<'_, '_, '_, 'a>, frame: &Frame<'_, 'a>) {
     let transition = |name: &str| {
         let b = bound(frame.object, &[name])?;
         match b.value {
-            QmlBindingValue::Object(o) => Some((b.at, o)),
+            LjosBindingValue::Object(o) => Some((b.at, o)),
             _ => None,
         }
     };
@@ -756,8 +756,8 @@ fn timer_driven<'a>(found: &mut Found<'_, '_, '_, 'a>, frame: &Frame<'_, 'a>) {
     };
     let mut assigned = Assigned::default();
     match handler.value {
-        QmlBindingValue::Expression(e) => assigned.visit_expression(e),
-        QmlBindingValue::Statement(s) => assigned.visit_statement(s),
+        LjosBindingValue::Expression(e) => assigned.visit_expression(e),
+        LjosBindingValue::Statement(s) => assigned.visit_statement(s),
         _ => {}
     }
     if let Some(moved) = assigned.names.iter().find(|n| MOVES.contains(n)) {
@@ -793,7 +793,7 @@ const MOVING_TYPES: &[&str] = &[
 
 const COLOR_NAMES: &[&str] = &["color", "visible", "source"];
 
-fn frame_of<'o, 'a>(found: &Found<'_, '_, '_, 'a>, object: &'o QmlObject<'a>) -> Frame<'o, 'a> {
+fn frame_of<'o, 'a>(found: &Found<'_, '_, '_, 'a>, object: &'o LjosObject<'a>) -> Frame<'o, 'a> {
     Frame {
         object,
         index: found.cx.tree.index_of(object),
@@ -801,7 +801,7 @@ fn frame_of<'o, 'a>(found: &Found<'_, '_, '_, 'a>, object: &'o QmlObject<'a>) ->
     }
 }
 
-fn subtree<'o, 'a>(object: &'o QmlObject<'a>, out: &mut Vec<&'o QmlObject<'a>>) {
+fn subtree<'o, 'a>(object: &'o LjosObject<'a>, out: &mut Vec<&'o LjosObject<'a>>) {
     out.push(object);
     for (child, _) in children(object) {
         subtree(child, out);
@@ -809,7 +809,7 @@ fn subtree<'o, 'a>(object: &'o QmlObject<'a>, out: &mut Vec<&'o QmlObject<'a>>) 
 }
 
 /// `loops: Animation.Infinite`, or the `-1` it is.
-fn is_infinite(object: &QmlObject<'_>) -> bool {
+fn is_infinite(object: &LjosObject<'_>) -> bool {
     bound(object, &["loops"]).is_some_and(|b| {
         b.enumeration() == Some(("Animation", "Infinite")) || b.number() == Some(-1.0)
     })
@@ -848,7 +848,7 @@ struct Parts {
     color_animation: bool,
 }
 
-fn describe_parts<'a>(found: &Found<'_, '_, '_, 'a>, parts: &[&QmlObject<'a>]) -> Parts {
+fn describe_parts<'a>(found: &Found<'_, '_, '_, 'a>, parts: &[&LjosObject<'a>]) -> Parts {
     let mut out = Parts {
         properties: Vec::new(),
         moves_by_type: false,
@@ -945,7 +945,7 @@ fn endless<'a>(found: &mut Found<'_, '_, '_, 'a>, chain: &[Frame<'_, 'a>]) {
 
 /// Whether the endless animation of `parts` has a pass shorter than
 /// `FLASH_MIN_PASS_MS`, written out, and changes by enough to be a flash.
-fn flashes<'a>(found: &Found<'_, '_, '_, 'a>, parts: &[&QmlObject<'a>], what: &Parts) -> bool {
+fn flashes<'a>(found: &Found<'_, '_, '_, 'a>, parts: &[&LjosObject<'a>], what: &Parts) -> bool {
     let root = parts[0];
     let Some(pass) = length(found, root, found.cx.tree.index_of(root)) else {
         return false;
@@ -1029,11 +1029,11 @@ fn timer_endless<'a>(found: &mut Found<'_, '_, '_, 'a>, chain: &[Frame<'_, 'a>])
     let mut toggled = Toggles::default();
     let mut assigned = Assigned::default();
     match handler.value {
-        QmlBindingValue::Expression(e) => {
+        LjosBindingValue::Expression(e) => {
             toggled.visit_expression(e);
             assigned.visit_expression(e);
         }
-        QmlBindingValue::Statement(s) => {
+        LjosBindingValue::Statement(s) => {
             toggled.visit_statement(s);
             assigned.visit_statement(s);
         }
@@ -1084,7 +1084,7 @@ fn origin<'a>(found: &mut Found<'_, '_, '_, 'a>, frame: &Frame<'_, 'a>) {
     let Some(enter) = bound(frame.object, &["enter"]) else {
         return;
     };
-    let QmlBindingValue::Object(transition) = enter.value else {
+    let LjosBindingValue::Object(transition) = enter.value else {
         return;
     };
     if bound(frame.object, &["transformOrigin"])

@@ -21,7 +21,9 @@ use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use ljos_engine::{Atom, Cx, Engine, EngineError, ObjectId, QmlObject, QtObject, Value, qml_impl};
+use ljos_engine::{
+    Atom, Cx, Engine, EngineError, LjosObject, ObjectId, QtObject, Value, ljos_impl,
+};
 use ljos_platform::{Permission, PermissionStatus, Platform, Post};
 
 use crate::frame_input::{VideoFrame, VideoFrameInput};
@@ -289,8 +291,8 @@ fn device_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 /// Qt's is a value type; here it is an uncreatable object, one per camera
 /// the engine has seen, so `camera.cameraDevice ===
 /// devices.defaultVideoInput` holds as it does in Qt.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtMultimedia",
     name = "CameraDevice",
     extends = QtObject,
@@ -298,21 +300,21 @@ fn device_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
     uncreatable
 )]
 pub struct CameraDevice {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(readonly, constant)]
+    #[ljos(readonly, constant)]
     pub id: Atom,
-    #[qml(readonly, constant)]
+    #[ljos(readonly, constant)]
     pub description: Atom,
-    #[qml(readonly, constant)]
+    #[ljos(readonly, constant)]
     pub is_default: bool,
-    #[qml(readonly, constant, enumeration = "Position")]
+    #[ljos(readonly, constant, enumeration = "Position")]
     pub position: i32,
-    #[qml(skip)]
+    #[ljos(skip)]
     info: Option<CameraInfo>,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl CameraDevice {}
 
 /// The devices this engine has handed out, by camera id, with what the
@@ -381,25 +383,25 @@ mod error {
 }
 
 /// `Camera` (QtMultimedia).
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtMultimedia",
     name = "Camera",
     extends = QtObject,
     enums = camera_enums
 )]
 pub struct Camera {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify, write = Self::want_active)]
+    #[ljos(notify, write = Self::want_active)]
     pub active: bool,
-    #[qml(notify, object = "CameraDevice")]
+    #[ljos(notify, object = "CameraDevice")]
     pub camera_device: Option<ObjectId>,
-    #[qml(readonly, enumeration = "Error")]
+    #[ljos(readonly, enumeration = "Error")]
     pub error: i32,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub error_string: Atom,
-    #[qml(skip)]
+    #[ljos(skip)]
     run: Run,
 }
 
@@ -418,29 +420,29 @@ impl std::fmt::Debug for Run {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Camera {
-    #[qml(signal, name = "errorChanged")]
+    #[ljos(signal, name = "errorChanged")]
     fn error_changed();
-    #[qml(signal, name = "errorOccurred")]
+    #[ljos(signal, name = "errorOccurred")]
     fn error_occurred(error: i32, error_string: Atom);
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn start(cx: &Cx) -> Result<(), EngineError> {
         cx.set(Camera::ACTIVE, true)
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn stop(cx: &Cx) -> Result<(), EngineError> {
         cx.set(Camera::ACTIVE, false)
     }
 
-    #[qml(invokable, name = "setActive")]
+    #[ljos(invokable, name = "setActive")]
     fn set_active_js(cx: &Cx, on: bool) -> Result<(), EngineError> {
         cx.set(Camera::ACTIVE, on)
     }
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         if cx.get(Camera::CAMERA_DEVICE)?.is_none() {
@@ -601,14 +603,14 @@ fn clear_error(e: &Engine, me: ObjectId) {
 
 /// `CaptureSession` (QtMultimedia): joins a camera to the output that
 /// shows what it captures.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtMultimedia", name = "CaptureSession", extends = QtObject)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtMultimedia", name = "CaptureSession", extends = QtObject)]
 pub struct CaptureSession {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify, object = "Camera")]
+    #[ljos(notify, object = "Camera")]
     pub camera: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub video_output: Option<ObjectId>,
 }
 
@@ -642,9 +644,9 @@ fn sessions_destroyed(e: &Engine, gone: &[ObjectId]) {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl CaptureSession {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         let sessions = e.extension::<Sessions>();

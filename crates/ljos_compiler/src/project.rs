@@ -8,7 +8,7 @@ use std::{
     sync::Arc,
 };
 
-use qml_front::{
+use ljos_front::{
     TypeOracle,
     discover::{self, Module},
     project::{self, ControlsStyle, is_script, join},

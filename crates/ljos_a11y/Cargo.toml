@@ -21,7 +21,7 @@ ljos_quick = { path = "../ljos_quick" }
 ljos_render = { path = "../ljos_render", default-features = false }
 ljos_runtime = { path = "../ljos_runtime" }
 ljos_test = { path = "../ljos_test" }
-qml_front = { path = "../qml_front" }
+ljos_front = { path = "../ljos_front" }
 
 [lints]
 workspace = true

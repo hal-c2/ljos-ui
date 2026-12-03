@@ -65,45 +65,45 @@ fn custom_material_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 }
 
 /// `CustomMaterial`: a model drawn with the author's snippets.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick3D",
     name = "CustomMaterial",
     extends = Material,
     enums = custom_material_enums
 )]
 pub struct CustomMaterial {
-    #[qml(base)]
+    #[ljos(base)]
     pub material: Material,
-    #[qml(notify, enumeration = "ShadingMode")]
+    #[ljos(notify, enumeration = "ShadingMode")]
     pub shading_mode: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub vertex_shader: Url,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub fragment_shader: Url,
-    #[qml(notify, enumeration = "BlendMode")]
+    #[ljos(notify, enumeration = "BlendMode")]
     pub source_blend: i32,
-    #[qml(notify, enumeration = "BlendMode")]
+    #[ljos(notify, enumeration = "BlendMode")]
     pub destination_blend: i32,
-    #[qml(notify, enumeration = "BlendMode")]
+    #[ljos(notify, enumeration = "BlendMode")]
     pub source_alpha_blend: i32,
-    #[qml(notify, enumeration = "BlendMode")]
+    #[ljos(notify, enumeration = "BlendMode")]
     pub destination_alpha_blend: i32,
     /// Kept: a view draws again when a value it read changes, and a
     /// snippet's time comes from a property an animation drives.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub always_dirty: bool,
     /// Kept: lines are not drawn.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub line_width: f64,
     /// A snippet's text, for a material that writes it from its properties;
     /// when there is any, it is the snippet in place of `vertexShader`'s file.
-    #[qml(notify, rename = "__vertexShaderCode")]
+    #[ljos(notify, rename = "__vertexShaderCode")]
     pub vertex_shader_code: String,
     /// As `__vertexShaderCode`, in place of `fragmentShader`'s file.
-    #[qml(notify, rename = "__fragmentShaderCode")]
+    #[ljos(notify, rename = "__fragmentShaderCode")]
     pub fragment_shader_code: String,
-    #[qml(skip)]
+    #[ljos(skip)]
     program: Cache,
 }
 
@@ -128,15 +128,15 @@ impl Default for CustomMaterial {
 }
 
 /// `TextureInput`: a texture a snippet samples by the property's name.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick3D", name = "TextureInput", extends = Object3D)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick3D", name = "TextureInput", extends = Object3D)]
 pub struct TextureInput {
-    #[qml(base)]
+    #[ljos(base)]
     pub object3d: Object3D,
-    #[qml(notify, object = "Texture")]
+    #[ljos(notify, object = "Texture")]
     pub texture: Option<ObjectId>,
     /// Off, the sampler reads opaque black.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub enabled: bool,
 }
 
@@ -151,30 +151,30 @@ impl Default for TextureInput {
 }
 
 /// `Effect`: passes run over the picture once the scene is drawn.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick3D", name = "Effect", extends = Object3D)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick3D", name = "Effect", extends = Object3D)]
 pub struct Effect {
-    #[qml(base)]
+    #[ljos(base)]
     pub object3d: Object3D,
-    #[qml(notify, list)]
-    pub passes: QmlList,
+    #[ljos(notify, list)]
+    pub passes: LjosList,
 }
 
 /// `Pass`: one run of a fragment snippet over the whole output.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick3D", name = "Pass", extends = Object3D)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick3D", name = "Pass", extends = Object3D)]
 pub struct Pass {
-    #[qml(base)]
+    #[ljos(base)]
     pub object3d: Object3D,
     /// `BufferInput`s and `SetUniformValue`s.
-    #[qml(notify, list)]
-    pub commands: QmlList,
+    #[ljos(notify, list)]
+    pub commands: LjosList,
     /// Where it writes; without one, the effect's output.
-    #[qml(notify, object = "Buffer")]
+    #[ljos(notify, object = "Buffer")]
     pub output: Option<ObjectId>,
-    #[qml(notify, list)]
-    pub shaders: QmlList,
-    #[qml(skip)]
+    #[ljos(notify, list)]
+    pub shaders: LjosList,
+    #[ljos(skip)]
     program: Cache,
 }
 
@@ -194,14 +194,14 @@ fn shader_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 }
 
 /// `Shader`: a pass's snippet for one stage.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick3D", name = "Shader", extends = Object3D, enums = shader_enums)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick3D", name = "Shader", extends = Object3D, enums = shader_enums)]
 pub struct Shader {
-    #[qml(base)]
+    #[ljos(base)]
     pub object3d: Object3D,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub shader: Url,
-    #[qml(notify, enumeration = "Stage")]
+    #[ljos(notify, enumeration = "Stage")]
     pub stage: i32,
 }
 
@@ -240,25 +240,25 @@ fn buffer_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 }
 
 /// `Buffer`: a picture an effect's passes write and read.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick3D", name = "Buffer", extends = Object3D, enums = buffer_enums)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick3D", name = "Buffer", extends = Object3D, enums = buffer_enums)]
 pub struct Buffer {
-    #[qml(base)]
+    #[ljos(base)]
     pub object3d: Object3D,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub name: String,
     /// RGBA32F is kept as RGBA16F, and R16 and R32F as R16F: the
     /// formats every target can draw into and filter.
-    #[qml(notify, enumeration = "TextureFormat")]
+    #[ljos(notify, enumeration = "TextureFormat")]
     pub format: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub size_multiplier: f64,
-    #[qml(notify, enumeration = "TextureFilterOperation")]
+    #[ljos(notify, enumeration = "TextureFilterOperation")]
     pub texture_filter_operation: i32,
-    #[qml(notify, enumeration = "TextureCoordOperation")]
+    #[ljos(notify, enumeration = "TextureCoordOperation")]
     pub texture_coord_operation: i32,
     /// Kept: a buffer starts each frame empty.
-    #[qml(notify, enumeration = "AllocateBufferFlagValues")]
+    #[ljos(notify, enumeration = "AllocateBufferFlagValues")]
     pub buffer_flags: i32,
 }
 
@@ -277,34 +277,34 @@ impl Default for Buffer {
 }
 
 /// `Command`: what a pass does besides running its snippets.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick3D", name = "Command", extends = Object3D, uncreatable)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick3D", name = "Command", extends = Object3D, uncreatable)]
 pub struct Command {
-    #[qml(base)]
+    #[ljos(base)]
     pub object3d: Object3D,
 }
 
 /// `BufferInput`: a buffer a pass reads, as INPUT or by `sampler`.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick3D", name = "BufferInput", extends = Command)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick3D", name = "BufferInput", extends = Command)]
 pub struct BufferInput {
-    #[qml(base)]
+    #[ljos(base)]
     pub command: Command,
-    #[qml(notify, object = "Buffer")]
+    #[ljos(notify, object = "Buffer")]
     pub buffer: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub sampler: String,
 }
 
 /// `SetUniformValue`: a uniform's value for its pass alone.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick3D", name = "SetUniformValue", extends = Command)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick3D", name = "SetUniformValue", extends = Command)]
 pub struct SetUniformValue {
-    #[qml(base)]
+    #[ljos(base)]
     pub command: Command,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub target: String,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub value: Value,
 }
 
@@ -564,7 +564,7 @@ fn made_of(
 /// The program `key` names, made with `make` from the snippets' text the
 /// first time; a failure is warned of once an engine, naming the file,
 /// and remembered.
-fn program<T: QmlType>(
+fn program<T: LjosType>(
     e: &Engine,
     obj: ObjectId,
     who: &'static str,

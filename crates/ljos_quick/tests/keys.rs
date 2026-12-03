@@ -9,7 +9,7 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use common::*;
-use ljos_engine::{Engine, MetaRef, ObjectId, QmlType, Value};
+use ljos_engine::{Engine, LjosType, MetaRef, ObjectId, Value};
 use ljos_quick::keys::{
     KeyItem, Surrounding, TextInputClient, key, register_key_item, register_text_input_client,
 };

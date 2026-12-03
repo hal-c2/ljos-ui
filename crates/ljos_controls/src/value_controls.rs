@@ -3,7 +3,7 @@
 //! that check, choose or switch.
 
 use ljos_a11y::Role;
-use ljos_engine::{Engine, MetaRef, ObjectId, QmlType, Version};
+use ljos_engine::{Engine, LjosType, MetaRef, ObjectId, Version};
 
 use crate::action_group::ActionGroup;
 use crate::bars::{BusyIndicator, ProgressBar, ToolSeparator};

@@ -8,9 +8,9 @@
 
 use std::ops::Range;
 
+use ljos_edit::Change;
+use ljos_syntax::ast::{LjosBindingValue, LjosMember, LjosObject};
 use oxc_ast::ast::{ArrayExpressionElement, Expression};
-use qml_edit::Change;
-use qml_syntax::ast::{QmlBindingValue, QmlMember, QmlObject};
 
 use crate::rules::{File, Rule};
 use crate::{Animated, Kept, Rename, Ty, is_renamed_member};
@@ -45,7 +45,7 @@ impl Rule for AnimationRule {
 
     fn object(
         &self,
-        object: &QmlObject<'_>,
+        object: &LjosObject<'_>,
         _on: Ty,
         _a_root: bool,
         file: &dyn File,
@@ -105,16 +105,16 @@ impl Rule for AnimationRule {
 }
 
 /// Each name `property` and `properties` hold, where it is in the source.
-fn names(object: &QmlObject<'_>, source: &str) -> Result<Vec<(Range<usize>, String)>, Kept> {
+fn names(object: &LjosObject<'_>, source: &str) -> Result<Vec<(Range<usize>, String)>, Kept> {
     let mut out = Vec::new();
     for member in &object.members {
-        let QmlMember::Binding(binding) = member else {
+        let LjosMember::Binding(binding) = member else {
             continue;
         };
         let Some(which @ ("property" | "properties")) = binding.name.as_simple() else {
             continue;
         };
-        let QmlBindingValue::Expression(Expression::StringLiteral(text)) = &binding.value else {
+        let LjosBindingValue::Expression(Expression::StringLiteral(text)) = &binding.value else {
             return Err(Kept {
                 cause: Animated::Made {
                     binding: which.to_owned(),
@@ -141,14 +141,14 @@ fn names(object: &QmlObject<'_>, source: &str) -> Result<Vec<(Range<usize>, Stri
 
 /// What the animation's `target` and `targets` say it moves; `None` when
 /// it has neither.
-fn targets(object: &QmlObject<'_>, file: &dyn File) -> Option<Vec<Ty>> {
+fn targets(object: &LjosObject<'_>, file: &dyn File) -> Option<Vec<Ty>> {
     let of = |id: &str| file.id(id).unwrap_or(Ty::Unknown);
     let mut found: Option<Vec<Ty>> = None;
     for member in &object.members {
-        let QmlMember::Binding(binding) = member else {
+        let LjosMember::Binding(binding) = member else {
             continue;
         };
-        let QmlBindingValue::Expression(value) = &binding.value else {
+        let LjosBindingValue::Expression(value) = &binding.value else {
             continue;
         };
         let these = match (binding.name.as_simple(), value) {

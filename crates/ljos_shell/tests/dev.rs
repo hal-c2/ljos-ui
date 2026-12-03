@@ -255,10 +255,10 @@ fn a_window_that_is_not_watched_has_no_reloads() {
 }
 
 /// A type the program registers, which no table of Qt's types has.
-#[derive(Debug, Default, ljos::prelude::QmlObject)]
-#[qml(module = "Example", name = "Stepper")]
+#[derive(Debug, Default, ljos::prelude::LjosObject)]
+#[ljos(module = "Example", name = "Stepper")]
 pub struct Stepper {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub step: i32,
 }
 

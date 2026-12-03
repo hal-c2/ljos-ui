@@ -33,7 +33,7 @@ fn hosted() -> (Engine, Rc<Cell<u32>>) {
 
 fn load(e: &Engine, source: &str) -> ObjectId {
     use ljos_compiler::{Project, compile_file};
-    let mut project = Project::new(qml_front::QtTypeOracle);
+    let mut project = Project::new(ljos_front::QtTypeOracle);
     project.add("Main", source);
     let c = compile_file(&project, "Main").unwrap_or_else(|d| panic!("{d:?}"));
     assert!(!c.has_errors(), "{:?}", c.diagnostics);
@@ -618,7 +618,7 @@ fn what_is_in_a_window_nothing_shows_is_not_hidden_itself() {
     let driver = e.create_native(ljos_quick::Item::default(), None).unwrap();
     e.complete(driver).unwrap();
     use ljos_compiler::{Project, compile_file};
-    let mut project = Project::new(qml_front::QtTypeOracle);
+    let mut project = Project::new(ljos_front::QtTypeOracle);
     project.add(
         "Main",
         r#"

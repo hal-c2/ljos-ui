@@ -1,11 +1,11 @@
 //! Content: two controls for one setting (`docs/design/content.md`).
 
-use oxc_ast_visit::{Visit, walk};
-use qml_syntax::{
+use ljos_syntax::{
     GetSpan,
-    ast::{QmlBindingValue, QmlObject},
+    ast::{LjosBindingValue, LjosObject},
     js::{AssignmentExpression, Expression, SimpleAssignmentTarget},
 };
+use oxc_ast_visit::{Visit, walk};
 
 use super::{Found, Frame, bindings, bound, children, class};
 
@@ -132,13 +132,13 @@ fn vague_action<'a>(found: &mut Found<'_, '_, '_, 'a>, frame: &Frame<'_, 'a>) {
     );
 }
 
-pub(super) fn file<'a>(found: &mut Found<'_, '_, '_, 'a>, root: &QmlObject<'a>) {
+pub(super) fn file<'a>(found: &mut Found<'_, '_, '_, 'a>, root: &LjosObject<'a>) {
     let mut seen: Vec<(String, String)> = Vec::new();
     visit(found, root, false, &mut seen);
     let mut all = Vec::new();
     collect(root, &mut all);
     for member in &root.members {
-        if let qml_syntax::ast::QmlMember::InlineComponent(inline) = member {
+        if let ljos_syntax::ast::LjosMember::InlineComponent(inline) = member {
             collect(&inline.object, &mut all);
         }
     }
@@ -147,14 +147,14 @@ pub(super) fn file<'a>(found: &mut Found<'_, '_, '_, 'a>, root: &QmlObject<'a>) 
     }
 }
 
-fn collect<'o, 'a>(object: &'o QmlObject<'a>, out: &mut Vec<&'o QmlObject<'a>>) {
+fn collect<'o, 'a>(object: &'o LjosObject<'a>, out: &mut Vec<&'o LjosObject<'a>>) {
     out.push(object);
     for (child, _) in children(object) {
         collect(child, out);
     }
 }
 
-fn frame_of<'o, 'a>(found: &Found<'_, '_, '_, 'a>, object: &'o QmlObject<'a>) -> Frame<'o, 'a> {
+fn frame_of<'o, 'a>(found: &Found<'_, '_, '_, 'a>, object: &'o LjosObject<'a>) -> Frame<'o, 'a> {
     Frame {
         object,
         index: found.cx.tree.index_of(object),
@@ -178,8 +178,8 @@ fn opened(text: &str) -> Vec<&str> {
 
 fn menu_ellipsis<'a>(
     found: &mut Found<'_, '_, '_, 'a>,
-    object: &QmlObject<'a>,
-    all: &[&QmlObject<'a>],
+    object: &LjosObject<'a>,
+    all: &[&LjosObject<'a>],
 ) {
     let frame = frame_of(found, object);
     if !(found.is(&frame, class::MENU_ITEM) || found.is(&frame, class::ACTION)) {
@@ -205,8 +205,8 @@ fn menu_ellipsis<'a>(
             continue;
         }
         match b.value {
-            QmlBindingValue::Expression(e) => handlers.push(found.text(e.span()).to_owned()),
-            QmlBindingValue::Statement(s) => handlers.push(found.text(s.span()).to_owned()),
+            LjosBindingValue::Expression(e) => handlers.push(found.text(e.span()).to_owned()),
+            LjosBindingValue::Statement(s) => handlers.push(found.text(s.span()).to_owned()),
             _ => {}
         }
     }
@@ -260,7 +260,7 @@ fn menu_ellipsis<'a>(
 
 fn visit<'a>(
     found: &mut Found<'_, '_, '_, 'a>,
-    object: &QmlObject<'a>,
+    object: &LjosObject<'a>,
     delegate: bool,
     seen: &mut Vec<(String, String)>,
 ) {
@@ -280,8 +280,8 @@ fn visit<'a>(
                 continue;
             }
             match b.value {
-                QmlBindingValue::Expression(e) => edits.visit_expression(e),
-                QmlBindingValue::Statement(s) => edits.visit_statement(s),
+                LjosBindingValue::Expression(e) => edits.visit_expression(e),
+                LjosBindingValue::Statement(s) => edits.visit_statement(s),
                 _ => {}
             }
         }

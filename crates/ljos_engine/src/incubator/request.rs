@@ -482,7 +482,7 @@ mod tests {
 
     fn engine() -> Engine {
         let project = {
-            let mut p = ljos_compiler::Project::new(qml_front::QtTypeOracle);
+            let mut p = ljos_compiler::Project::new(ljos_front::QtTypeOracle);
             p.add(
                 "Main",
                 "import QtQml\nQtObject { property QtObject kid: QtObject {} }\n",

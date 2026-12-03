@@ -22,8 +22,8 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use ljos_engine::{
-    Atom, Color, Cx, Engine, EngineError, LogLevel, MetaRef, NodeId, ObjectId, PropIndex,
-    QmlObject, QmlType, QtObject, Timer, Url, Value, qml_impl,
+    Atom, Color, Cx, Engine, EngineError, LjosObject, LjosType, LogLevel, MetaRef, NodeId,
+    ObjectId, PropIndex, QtObject, Timer, Url, Value, ljos_impl,
 };
 use ljos_render::{DisplayListBuilder, DrawOp, ImageHandle, Rgba, kurbo};
 use rustc_hash::FxHashMap;
@@ -44,19 +44,19 @@ const WARM_STEPS_MAX: usize = 4000;
 // ------------------------------------------------------------ types
 
 /// `ParticleSystem`.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick.Particles", name = "ParticleSystem", extends = Item)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick.Particles", name = "ParticleSystem", extends = Item)]
 pub struct ParticleSystem {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub running: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub paused: bool,
     /// Whether no particle is alive.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub empty: bool,
-    #[qml(skip)]
+    #[ljos(skip)]
     run: Rc<RefCell<SystemRun>>,
 }
 
@@ -72,12 +72,12 @@ impl Default for ParticleSystem {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl ParticleSystem {
-    #[qml(signal, name = "systemInitialized")]
+    #[ljos(signal, name = "systemInitialized")]
     fn system_initialized();
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, sys) = (cx.engine, cx.this);
         e.effect_in(sys, move |e| {
@@ -90,62 +90,62 @@ impl ParticleSystem {
         Ok(())
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn start(cx: &Cx) {
         let _ = cx.engine.set(cx.this, Self::RUNNING, true);
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn stop(cx: &Cx) {
         let _ = cx.engine.set(cx.this, Self::RUNNING, false);
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn restart(cx: &Cx) {
         reset(cx.engine, cx.this);
         let _ = cx.engine.set(cx.this, Self::RUNNING, true);
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn pause(cx: &Cx) {
         let _ = cx.engine.set(cx.this, Self::PAUSED, true);
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn resume(cx: &Cx) {
         let _ = cx.engine.set(cx.this, Self::PAUSED, false);
     }
 
     /// Every particle dies at once.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn reset(cx: &Cx) {
         reset(cx.engine, cx.this);
     }
 }
 
 /// The base of the shapes an `Emitter` emits from.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick.Particles",
     name = "ParticleExtruder",
     extends = QtObject,
     uncreatable
 )]
 pub struct ParticleExtruder {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl ParticleExtruder {}
 
 /// `EllipseShape`.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick.Particles", name = "EllipseShape", extends = ParticleExtruder)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick.Particles", name = "EllipseShape", extends = ParticleExtruder)]
 pub struct EllipseShape {
-    #[qml(base)]
+    #[ljos(base)]
     pub extruder: ParticleExtruder,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub fill: bool,
 }
 
@@ -158,99 +158,99 @@ impl Default for EllipseShape {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl EllipseShape {}
 
 /// `MaskShape`.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick.Particles", name = "MaskShape", extends = ParticleExtruder)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick.Particles", name = "MaskShape", extends = ParticleExtruder)]
 pub struct MaskShape {
-    #[qml(base)]
+    #[ljos(base)]
     pub extruder: ParticleExtruder,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub source: Url,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl MaskShape {}
 
 /// The base of the vectors an `Emitter` takes its velocity and
 /// acceleration from.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick.Particles",
     name = "NullVector",
     extends = QtObject,
     uncreatable
 )]
 pub struct Direction {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Direction {}
 
 /// `PointDirection`.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick.Particles", name = "PointDirection", extends = Direction)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick.Particles", name = "PointDirection", extends = Direction)]
 pub struct PointDirection {
-    #[qml(base)]
+    #[ljos(base)]
     pub direction: Direction,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub x: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub y: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub x_variation: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub y_variation: f64,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl PointDirection {}
 
 /// `AngleDirection`. The angle is in degrees, clockwise from the right on
 /// the screen.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick.Particles", name = "AngleDirection", extends = Direction)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick.Particles", name = "AngleDirection", extends = Direction)]
 pub struct AngleDirection {
-    #[qml(base)]
+    #[ljos(base)]
     pub direction: Direction,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub angle: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub magnitude: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub angle_variation: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub magnitude_variation: f64,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl AngleDirection {}
 
 /// `TargetDirection`.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick.Particles", name = "TargetDirection", extends = Direction)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick.Particles", name = "TargetDirection", extends = Direction)]
 pub struct TargetDirection {
-    #[qml(base)]
+    #[ljos(base)]
     pub direction: Direction,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub target_x: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub target_y: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub target_variation: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub proportional_magnitude: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub magnitude: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub magnitude_variation: f64,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl TargetDirection {}
 
 fn emitter_enums() -> EnumTable {
@@ -258,45 +258,45 @@ fn emitter_enums() -> EnumTable {
 }
 
 /// `Emitter`.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick.Particles",
     name = "Emitter",
     extends = Item,
     enums = emitter_enums
 )]
 pub struct Emitter {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
-    #[qml(notify, object = "ParticleSystem")]
+    #[ljos(notify, object = "ParticleSystem")]
     pub system: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub group: String,
-    #[qml(notify, object = "ParticleExtruder")]
+    #[ljos(notify, object = "ParticleExtruder")]
     pub shape: Option<ObjectId>,
     /// Milliseconds the system is run ahead of its start, so that it opens
     /// already full.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub start_time: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub emit_rate: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub life_span: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub life_span_variation: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub maximum_emitted: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub size: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub end_size: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub size_variation: f64,
-    #[qml(notify, object = "NullVector")]
+    #[ljos(notify, object = "NullVector")]
     pub velocity: Option<ObjectId>,
-    #[qml(notify, object = "NullVector")]
+    #[ljos(notify, object = "NullVector")]
     pub acceleration: Option<ObjectId>,
-    #[qml(skip)]
+    #[ljos(skip)]
     run: Rc<RefCell<EmitterRun>>,
 }
 
@@ -335,9 +335,9 @@ struct EmitterRun {
     told: Option<(Option<ObjectId>, bool)>,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Emitter {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, em) = (cx.engine, cx.this);
         registry(e).emitters.borrow_mut().push(em);
@@ -373,7 +373,7 @@ impl Emitter {
 
     /// Emits `count` particles now, from the shape or, when a point is
     /// given, from that point of the emitter.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn burst(cx: &Cx, count: i32, x: Value, y: Value) {
         let at = match (x.as_number(), y.as_number()) {
             (Some(x), Some(y)) => Some((x, y)),
@@ -390,7 +390,7 @@ impl Emitter {
     }
 
     /// Emits for `duration` milliseconds whether or not it is enabled.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn pulse(cx: &Cx, duration: i32) {
         if duration > 0
             && let Some(run) = emitter_run(cx.engine, cx.this)
@@ -406,24 +406,24 @@ impl Emitter {
 }
 
 /// The base of what draws particles.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick.Particles",
     name = "ParticlePainter",
     extends = Item,
     uncreatable
 )]
 pub struct ParticlePainter {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
-    #[qml(notify, object = "ParticleSystem")]
+    #[ljos(notify, object = "ParticleSystem")]
     pub system: Option<ObjectId>,
     /// The groups it draws; none draws the particles of the group `""`.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub groups: Vec<Value>,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl ParticlePainter {}
 
 fn image_particle_enums() -> EnumTable {
@@ -431,27 +431,27 @@ fn image_particle_enums() -> EnumTable {
 }
 
 /// `ImageParticle`.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick.Particles",
     name = "ImageParticle",
     extends = ParticlePainter,
     enums = image_particle_enums
 )]
 pub struct ImageParticle {
-    #[qml(base)]
+    #[ljos(base)]
     pub painter: ParticlePainter,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub source: Url,
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub color: Color,
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub color_variation: f64,
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub alpha: f64,
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub alpha_variation: f64,
-    #[qml(notify, enumeration = "EntryEffect")]
+    #[ljos(notify, enumeration = "EntryEffect")]
     pub entry_effect: i32,
 }
 
@@ -469,9 +469,9 @@ impl Default for ImageParticle {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl ImageParticle {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, pa) = (cx.engine, cx.this);
         let reg = registry(e);
@@ -515,36 +515,36 @@ impl ImageParticle {
 }
 
 /// The base of what changes particles as they live.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick.Particles",
     name = "ParticleAffector",
     extends = Item,
     uncreatable
 )]
 pub struct ParticleAffector {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
-    #[qml(notify, object = "ParticleSystem")]
+    #[ljos(notify, object = "ParticleSystem")]
     pub system: Option<ObjectId>,
     /// The groups it affects; none affects every group.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub groups: Vec<Value>,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl ParticleAffector {}
 
 /// `Age`: particles it reaches have at most `lifeLeft` milliseconds to
 /// live. `advancePosition` is accepted and does not move the particle.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick.Particles", name = "Age", extends = ParticleAffector)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick.Particles", name = "Age", extends = ParticleAffector)]
 pub struct Age {
-    #[qml(base)]
+    #[ljos(base)]
     pub affector: ParticleAffector,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub life_left: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub advance_position: bool,
 }
 
@@ -558,9 +558,9 @@ impl Default for Age {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Age {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         registry(cx.engine).affectors.borrow_mut().push(cx.this);
         Ok(())
@@ -575,23 +575,23 @@ fn wander_enums() -> EnumTable {
 }
 
 /// `Wander`.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick.Particles",
     name = "Wander",
     extends = ParticleAffector,
     enums = wander_enums
 )]
 pub struct Wander {
-    #[qml(base)]
+    #[ljos(base)]
     pub affector: ParticleAffector,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub pace: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub x_variance: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub y_variance: f64,
-    #[qml(notify, enumeration = "AffectableParameters")]
+    #[ljos(notify, enumeration = "AffectableParameters")]
     pub affected_parameter: i32,
 }
 
@@ -607,9 +607,9 @@ impl Default for Wander {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Wander {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         registry(cx.engine).affectors.borrow_mut().push(cx.this);
         Ok(())

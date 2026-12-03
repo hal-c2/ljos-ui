@@ -4,7 +4,7 @@
 mod support;
 
 use ljos_engine::{
-    MetaBuilder, MetaRef, PropertyFlags, QmlType, QtObject, TypeTag, Value, fault_kind,
+    LjosType, MetaBuilder, MetaRef, PropertyFlags, QtObject, TypeTag, Value, fault_kind,
 };
 use support::{Harness, engine};
 

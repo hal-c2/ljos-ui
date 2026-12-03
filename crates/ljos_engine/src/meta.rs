@@ -2,7 +2,7 @@
 //!
 //! A `MetaObject` describes one QML type: its properties, signals and
 //! methods, its base, default property and attached type. Native types get
-//! a `'static` one from `#[derive(QmlObject)]`; types declared in QML get
+//! a `'static` one from `#[derive(LjosObject)]`; types declared in QML get
 //! one behind an `Arc`, because hot reload replaces them (§5.5). Both are
 //! held as a [`MetaRef`].
 //!
@@ -31,7 +31,7 @@ use crate::atom::Atom;
 use crate::cx::Cx;
 use crate::error::EngineError;
 use crate::ids::{MethodIndex, PropIndex, SignalIndex};
-use crate::object::QmlObject;
+use crate::object::LjosObject;
 use crate::types::{ConvertError, TypeTag};
 use crate::value::Value;
 
@@ -107,7 +107,7 @@ bitflags::bitflags! {
         const ALIAS = 1 << 7;
         /// No type deriving from the declaring one may declare a member of
         /// its name: QML's `final`, which a QML file writes `final
-        /// property` and a native type marks `#[qml(sealed)]`. Unlike
+        /// property` and a native type marks `#[ljos(sealed)]`. Unlike
         /// [`FINAL`](Self::FINAL), which every Rust property has, it is
         /// what the front end refuses an override of.
         const SEALED = 1 << 8;
@@ -115,9 +115,9 @@ bitflags::bitflags! {
 }
 
 /// Reads a native field. The argument is the struct that declares it.
-pub type Getter = fn(&dyn QmlObject) -> Value;
+pub type Getter = fn(&dyn LjosObject) -> Value;
 /// Writes a native field. The argument is the struct that declares it.
-pub type Setter = fn(&mut dyn QmlObject, &Value) -> Result<(), ConvertError>;
+pub type Setter = fn(&mut dyn LjosObject, &Value) -> Result<(), ConvertError>;
 /// Decides what a write to a native field stores, before it is stored or
 /// heard: `Some` is the value to store (the one written, or a corrected
 /// one), `None` refuses the write. It sees every write, one of the value
@@ -126,7 +126,7 @@ pub type Setter = fn(&mut dyn QmlObject, &Value) -> Result<(), ConvertError>;
 #[derive(Clone, Copy, Debug)]
 pub enum WriteFilter {
     /// Gets the struct that declares the field (`fn(&self, T)`).
-    Native(fn(&dyn QmlObject, &Value) -> Result<Option<Value>, ConvertError>),
+    Native(fn(&dyn LjosObject, &Value) -> Result<Option<Value>, ConvertError>),
     /// Gets the engine and the object (`fn(cx: &Cx, T)`), and runs with
     /// nothing borrowed, so it may read and write the object's other
     /// properties, as a WRITE function in Qt may. What it writes goes
@@ -151,9 +151,9 @@ pub type GivenHook = fn(&Cx<'_>, PropIndex);
 /// with nothing borrowed and its reads are not tracked.
 pub type ChangeHook = fn(&Cx<'_>, PropIndex);
 /// Gets the group struct (`Border`) from the struct that holds it.
-pub type GroupGet = fn(&dyn QmlObject) -> &dyn QmlObject;
+pub type GroupGet = fn(&dyn LjosObject) -> &dyn LjosObject;
 /// Mutable [`GroupGet`].
-pub type GroupGetMut = fn(&mut dyn QmlObject) -> &mut dyn QmlObject;
+pub type GroupGetMut = fn(&mut dyn LjosObject) -> &mut dyn LjosObject;
 /// A native method: arguments in, result out. JS calls it through the same
 /// pointer.
 pub type MethodThunk = fn(&Cx<'_>, &[Value]) -> Result<Value, EngineError>;
@@ -173,7 +173,7 @@ pub type ListInsert =
 pub type ListRemove = fn(&Cx<'_>, crate::ids::ObjectId) -> Result<(), EngineError>;
 /// Gets a native list field from the struct that declares it, to change it
 /// where it is: an append then costs the same however long the list is.
-pub type ListField = fn(&mut dyn QmlObject) -> &mut crate::list::QmlList;
+pub type ListField = fn(&mut dyn LjosObject) -> &mut crate::list::LjosList;
 
 /// What a property holds while nothing has given it a value: `engine`, the
 /// object and the property in, the value out. It runs as part of a binding,
@@ -389,7 +389,7 @@ pub enum Declared {
     Object,
 }
 
-/// What declares a type a functional block (`#[qml(block)]`): a palette's
+/// What declares a type a functional block (`#[ljos(block)]`): a palette's
 /// grouping and one line of what it does. Its contract is the type's own
 /// members, so nothing else is kept here.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -426,7 +426,7 @@ pub struct MetaObject {
     /// The type `Name.` attaches to other objects (`Keys`, `Layout`).
     pub attached: Option<fn() -> MetaRef>,
     /// Makes the native part of a new object. Inherited by QML types.
-    pub create: Option<fn() -> Box<dyn QmlObject>>,
+    pub create: Option<fn() -> Box<dyn LjosObject>>,
     /// This type's own completion hook; the engine runs the chain base
     /// first.
     pub on_complete: Option<CompleteThunk>,
@@ -898,14 +898,14 @@ impl<T> fmt::Debug for Prop<T> {
     }
 }
 
-/// A signal as `#[qml_impl]` declares it.
+/// A signal as `#[ljos_impl]` declares it.
 #[derive(Clone, Debug)]
 pub struct SignalDecl {
     pub name: &'static str,
     pub params: Vec<(&'static str, TypeTag)>,
 }
 
-/// A method as `#[qml_impl]` declares it.
+/// A method as `#[ljos_impl]` declares it.
 #[derive(Clone, Debug)]
 pub struct MethodDecl {
     pub name: &'static str,
@@ -914,7 +914,7 @@ pub struct MethodDecl {
     pub thunk: MethodThunk,
 }
 
-/// What `#[qml_impl]` contributes to a type's description.
+/// What `#[ljos_impl]` contributes to a type's description.
 #[derive(Clone, Debug, Default)]
 pub struct ImplInfo {
     pub signals: Vec<SignalDecl>,
@@ -922,14 +922,14 @@ pub struct ImplInfo {
     pub on_complete: Option<CompleteThunk>,
 }
 
-/// Implemented by `#[qml_impl]`.
-pub trait QmlImplInfo {
+/// Implemented by `#[ljos_impl]`.
+pub trait LjosImplInfo {
     fn impl_info() -> ImplInfo;
 }
 
-/// Lets the derive pick up `#[qml_impl]` output without knowing whether the
+/// Lets the derive pick up `#[ljos_impl]` output without knowing whether the
 /// type has an impl block: method resolution prefers [`ImplViaTrait`] (no
-/// autoref) when the type implements [`QmlImplInfo`] and falls back to
+/// autoref) when the type implements [`LjosImplInfo`] and falls back to
 /// [`ImplFallback`] otherwise.
 #[derive(Debug)]
 pub struct Probe<T>(PhantomData<T>);
@@ -947,17 +947,17 @@ impl<T> Default for Probe<T> {
 }
 
 pub trait ImplViaTrait {
-    fn qml_impl_info(&self) -> ImplInfo;
+    fn ljos_impl_info(&self) -> ImplInfo;
 }
 
-impl<T: QmlImplInfo> ImplViaTrait for Probe<T> {
-    fn qml_impl_info(&self) -> ImplInfo {
+impl<T: LjosImplInfo> ImplViaTrait for Probe<T> {
+    fn ljos_impl_info(&self) -> ImplInfo {
         T::impl_info()
     }
 }
 
 pub trait ImplFallback {
-    fn qml_impl_info(&self) -> ImplInfo {
+    fn ljos_impl_info(&self) -> ImplInfo {
         ImplInfo::default()
     }
 }
@@ -1015,7 +1015,7 @@ impl MetaBuilder {
     }
 
     /// The Rust struct behind the type.
-    pub fn native<T: QmlObject>(mut self) -> Self {
+    pub fn native<T: LjosObject>(mut self) -> Self {
         self.meta.native = Some(TypeId::of::<T>());
         self
     }
@@ -1416,7 +1416,7 @@ impl MetaBuilder {
         self
     }
 
-    /// Adds several enums (what `#[qml(enums = f)]` passes).
+    /// Adds several enums (what `#[ljos(enums = f)]` passes).
     #[inline(never)]
     pub fn enumerations(mut self, enums: Vec<(&'static str, Vec<(&'static str, i64)>)>) -> Self {
         for (name, keys) in enums {
@@ -1438,7 +1438,7 @@ impl MetaBuilder {
     }
 
     #[inline(never)]
-    pub fn creatable(mut self, f: fn() -> Box<dyn QmlObject>) -> Self {
+    pub fn creatable(mut self, f: fn() -> Box<dyn LjosObject>) -> Self {
         self.meta.create = Some(f);
         self
     }
@@ -1616,7 +1616,7 @@ impl MetaBuilder {
         self
     }
 
-    /// Adds what `#[qml_impl]` declared.
+    /// Adds what `#[ljos_impl]` declared.
     #[inline(never)]
     pub fn impl_info(mut self, info: ImplInfo) -> Self {
         let named = |params: Vec<(&'static str, TypeTag)>| {

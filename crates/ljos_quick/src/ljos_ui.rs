@@ -15,7 +15,7 @@
 use std::sync::OnceLock;
 
 use ljos_engine::{
-    Engine, MetaBuilder, MetaObject, MetaRef, PropertyFlags, QmlObject, QmlType, TypeTag, Value,
+    Engine, LjosObject, LjosType, MetaBuilder, MetaObject, MetaRef, PropertyFlags, TypeTag, Value,
     Version,
 };
 
@@ -184,7 +184,7 @@ mod take_over {
 
 /// The grab permissions of the handler `o`, which a `TapHandler` keeps
 /// itself and every other handler that has them as a `PointerHandler`.
-fn grab_permissions(o: &dyn QmlObject) -> Option<&i32> {
+fn grab_permissions(o: &dyn LjosObject) -> Option<&i32> {
     match ljos_engine::downcast_chain::<TapHandler>(o) {
         Some(tap) => Some(&tap.grab_permissions),
         None => {
@@ -193,7 +193,7 @@ fn grab_permissions(o: &dyn QmlObject) -> Option<&i32> {
     }
 }
 
-fn grab_permissions_mut(o: &mut dyn QmlObject) -> Option<&mut i32> {
+fn grab_permissions_mut(o: &mut dyn LjosObject) -> Option<&mut i32> {
     if ljos_engine::downcast_chain::<TapHandler>(o).is_some() {
         return ljos_engine::downcast_chain_mut::<TapHandler>(o).map(|t| &mut t.grab_permissions);
     }

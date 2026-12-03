@@ -15,7 +15,7 @@
 
 use std::cell::Cell;
 
-use ljos_engine::{Cx, Engine, EngineError, ObjectId, QmlObject, QmlType, Value, qml_impl};
+use ljos_engine::{Cx, Engine, EngineError, LjosObject, LjosType, ObjectId, Value, ljos_impl};
 use ljos_render::kurbo::Point;
 
 use crate::enums::EnumTable;
@@ -37,8 +37,8 @@ fn flipable_enums() -> EnumTable {
     )]
 }
 
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "Flipable",
     extends = Item,
@@ -46,23 +46,23 @@ fn flipable_enums() -> EnumTable {
     enums = flipable_enums
 )]
 pub struct Flipable {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
-    #[qml(notify, change = sides_changed)]
+    #[ljos(notify, change = sides_changed)]
     pub front: Option<ObjectId>,
-    #[qml(notify, change = sides_changed)]
+    #[ljos(notify, change = sides_changed)]
     pub back: Option<ObjectId>,
     /// One of [`side`].
-    #[qml(notify, readonly, enumeration = "Side", change = sides_changed)]
+    #[ljos(notify, readonly, enumeration = "Side", change = sides_changed)]
     pub side: i32,
     /// The side the mirror of the back was last worked out for.
-    #[qml(skip)]
+    #[ljos(skip)]
     seen: Cell<i32>,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Flipable {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         e.effect_in(me, move |e| {
@@ -79,7 +79,7 @@ impl Flipable {
     }
 
     /// `retransformBack()`: works the mirror of the back out again.
-    #[qml(invokable, name = "retransformBack")]
+    #[ljos(invokable, name = "retransformBack")]
     fn retransform_back(cx: &Cx) {
         let (e, me) = (cx.engine, cx.this);
         let back = e.untrack(|| e.read(me, Flipable::BACK.index).as_object());

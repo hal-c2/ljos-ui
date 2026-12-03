@@ -5,7 +5,8 @@ use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 
 use ljos_engine::{
-    Atom, Cx, Engine, EngineError, ObjectId, QmlObject, Rect, Url, Value, qml_impl, qml_singleton,
+    Atom, Cx, Engine, EngineError, LjosObject, ObjectId, Rect, Url, Value, ljos_impl,
+    ljos_singleton,
 };
 
 /// The user agent a profile says it is, unless it is given another:
@@ -37,20 +38,20 @@ pub const DOCUMENT_READY: i32 = 1;
 pub const DOCUMENT_CREATION: i32 = 2;
 
 /// A script that runs in every page a view loads (`WebEngineScript`).
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtWebEngine", name = "WebEngineScript", enums = script_enums)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtWebEngine", name = "WebEngineScript", enums = script_enums)]
 pub struct WebEngineScript {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub name: String,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub source_url: Url,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub source_code: String,
-    #[qml(notify, enumeration = "InjectionPoint")]
+    #[ljos(notify, enumeration = "InjectionPoint")]
     pub injection_point: i32,
-    #[qml(notify, enumeration = "ScriptWorldId")]
+    #[ljos(notify, enumeration = "ScriptWorldId")]
     pub world_id: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub runs_on_sub_frames: bool,
 }
 
@@ -122,20 +123,20 @@ impl Script {
 
 /// The scripts of a view (`WebEngineScriptCollection`): its
 /// `userScripts`.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtWebEngine",
     name = "WebEngineScriptCollection",
     uncreatable
 )]
 pub struct WebEngineScriptCollection {
     /// Read and written as a list of scripts; kept as [`Script`]s.
-    #[qml(notify, write = Self::take_collection)]
+    #[ljos(notify, write = Self::take_collection)]
     pub collection: Value,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) scripts: RefCell<Vec<Script>>,
     /// The view whose scripts these are, told of every change.
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) view: Option<ObjectId>,
 }
 
@@ -197,9 +198,9 @@ fn list_value(scripts: &[Script]) -> Value {
     Value::List(Arc::new(scripts.iter().map(Script::to_value).collect()))
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl WebEngineScriptCollection {
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn insert(cx: &Cx, script: Value) {
         if let Some(s) = Script::of(cx.engine, &script) {
             Self::change(cx.engine, cx.this, |all| all.push(s));
@@ -209,7 +210,7 @@ impl WebEngineScriptCollection {
         }
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn remove(cx: &Cx, script: Value) -> bool {
         let Some(s) = Script::of(cx.engine, &script) else {
             return false;
@@ -224,7 +225,7 @@ impl WebEngineScriptCollection {
         found
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn contains(cx: &Cx, script: Value) -> bool {
         Script::of(cx.engine, &script).is_some_and(|s| {
             cx.engine
@@ -233,7 +234,7 @@ impl WebEngineScriptCollection {
         })
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn find(cx: &Cx, name: Value) -> Value {
         let name = name.to_js_string().to_string();
         let found: Vec<Script> = cx
@@ -250,65 +251,65 @@ impl WebEngineScriptCollection {
         list_value(&found)
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn clear(cx: &Cx) {
         Self::change(cx.engine, cx.this, Vec::clear);
     }
 }
 
 /// What a view lets its pages do (`WebEngineSettings`), its `settings`.
-#[derive(Clone, Debug, PartialEq, QmlObject)]
-#[qml(module = "QtWebEngine", name = "WebEngineSettings", uncreatable)]
+#[derive(Clone, Debug, PartialEq, LjosObject)]
+#[ljos(module = "QtWebEngine", name = "WebEngineSettings", uncreatable)]
 pub struct WebEngineSettings {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub javascript_enabled: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub javascript_can_open_windows: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub javascript_can_access_clipboard: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub javascript_can_paste: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub auto_load_images: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub local_storage_enabled: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub local_content_can_access_remote_urls: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub local_content_can_access_file_urls: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub error_page_enabled: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub focus_on_navigation_enabled: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub plugins_enabled: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub webgl_enabled: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub accelerated_2d_canvas_enabled: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub scroll_animator_enabled: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub show_scroll_bars: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub playback_requires_user_gesture: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub spatial_navigation_enabled: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub hyperlink_auditing_enabled: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub fullscreen_support_enabled: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub screen_capture_enabled: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub allow_running_insecure_content: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub dns_prefetch_enabled: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub pdf_viewer_enabled: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub print_element_backgrounds: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub default_text_encoding: String,
 }
 
@@ -382,50 +383,50 @@ pub mod permissions_policy {
 }
 
 /// Where a view's pages keep what they keep (`WebEngineProfile`).
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtWebEngine", name = "WebEngineProfile", enums = profile_enums)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtWebEngine", name = "WebEngineProfile", enums = profile_enums)]
 pub struct WebEngineProfile {
-    #[qml(notify, change = Self::policy_follows)]
+    #[ljos(notify, change = Self::policy_follows)]
     pub storage_name: String,
-    #[qml(notify, change = Self::policy_follows)]
+    #[ljos(notify, change = Self::policy_follows)]
     pub off_the_record: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub persistent_storage_path: String,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub cache_path: String,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub http_user_agent: String,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub http_accept_language: String,
-    #[qml(notify, enumeration = "HttpCacheType")]
+    #[ljos(notify, enumeration = "HttpCacheType")]
     pub http_cache_type: i32,
-    #[qml(notify, enumeration = "PersistentCookiesPolicy")]
+    #[ljos(notify, enumeration = "PersistentCookiesPolicy")]
     pub persistent_cookies_policy: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub http_cache_maximum_size: i32,
     /// The policy as the profile keeps it: off the record, at most
     /// StoreInMemory (Qt reads back no more, qml6 6.12).
-    #[qml(
+    #[ljos(
         notify,
         enumeration = "PersistentPermissionsPolicy",
         write = Self::take_policy
     )]
     pub persistent_permissions_policy: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub download_path: String,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub spell_check_enabled: bool,
     /// The policy the profile was given, which it keeps again once it is
     /// on disk.
-    #[qml(skip)]
+    #[ljos(skip)]
     asked_policy: Cell<i32>,
     /// The policy is being made to follow the profile going on or off the
     /// record: that write passes the setter too, and is not one asked for.
-    #[qml(skip)]
+    #[ljos(skip)]
     following: Cell<bool>,
     /// When it was made among the profiles of this thread: the first one
     /// on disk is where the web engine keeps them all.
-    #[qml(skip)]
+    #[ljos(skip)]
     made: u64,
 }
 
@@ -553,23 +554,23 @@ impl WebEngineProfile {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl WebEngineProfile {
-    #[qml(invokable, name = "clearHttpCache")]
+    #[ljos(invokable, name = "clearHttpCache")]
     fn clear_http_cache(cx: &Cx) {
         crate::backend::clear_http_cache(cx.engine, Self::spec(cx.engine, cx.this));
     }
 
-    #[qml(signal, name = "clearHttpCacheCompleted")]
+    #[ljos(signal, name = "clearHttpCacheCompleted")]
     fn clear_http_cache_completed();
 }
 
 /// The `WebEngine` singleton: the default profile and a maker of scripts.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtWebEngine", name = "WebEngine", uncreatable)]
-#[qml_singleton]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtWebEngine", name = "WebEngine", uncreatable)]
+#[ljos_singleton]
 pub struct WebEngine {
-    #[qml(readonly, constant, object = "WebEngineProfile")]
+    #[ljos(readonly, constant, object = "WebEngineProfile")]
     pub default_profile: Option<ObjectId>,
 }
 
@@ -590,10 +591,10 @@ impl WebEngine {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl WebEngine {
     /// A new script to give a view.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn script(cx: &Cx) -> Result<Value, EngineError> {
         let s = cx
             .engine
@@ -630,27 +631,27 @@ fn loading_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 }
 
 /// How a load went, as `loadingChanged` says (`WebEngineLoadingInfo`).
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtWebEngine",
     name = "WebEngineLoadingInfo",
     uncreatable,
     enums = loading_enums
 )]
 pub struct WebEngineLoadingInfo {
-    #[qml(readonly, constant)]
+    #[ljos(readonly, constant)]
     pub url: Url,
-    #[qml(readonly, constant)]
+    #[ljos(readonly, constant)]
     pub is_error_page: bool,
-    #[qml(readonly, constant, enumeration = "LoadStatus")]
+    #[ljos(readonly, constant, enumeration = "LoadStatus")]
     pub status: i32,
-    #[qml(readonly, constant)]
+    #[ljos(readonly, constant)]
     pub error_string: String,
-    #[qml(readonly, constant, enumeration = "ErrorDomain")]
+    #[ljos(readonly, constant, enumeration = "ErrorDomain")]
     pub error_domain: i32,
-    #[qml(readonly, constant)]
+    #[ljos(readonly, constant)]
     pub error_code: i32,
-    #[qml(readonly, constant)]
+    #[ljos(readonly, constant)]
     pub http_status_code: i32,
 }
 
@@ -668,37 +669,37 @@ fn window_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 
 /// A page asking for a new window (`WebEngineNewWindowRequest`): it opens
 /// in the view given to [`openIn`](Self::open_in), or not at all.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtWebEngine",
     name = "WebEngineNewWindowRequest",
     uncreatable,
     enums = window_enums
 )]
 pub struct WebEngineNewWindowRequest {
-    #[qml(readonly, constant, enumeration = "DestinationType")]
+    #[ljos(readonly, constant, enumeration = "DestinationType")]
     pub destination: i32,
-    #[qml(readonly, constant)]
+    #[ljos(readonly, constant)]
     pub requested_url: Url,
-    #[qml(readonly, constant)]
+    #[ljos(readonly, constant)]
     pub requested_geometry: Rect,
-    #[qml(readonly, constant)]
+    #[ljos(readonly, constant)]
     pub user_initiated: bool,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) handled: bool,
     /// The page waits for where its new window opens: the view named is
     /// given the window itself, not just its address.
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) waiting: bool,
     /// The view `openIn` named while the page waited.
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) opened_in: Option<ObjectId>,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl WebEngineNewWindowRequest {
     /// Opens the new window's page in `view`.
-    #[qml(invokable, name = "openIn")]
+    #[ljos(invokable, name = "openIn")]
     fn open_in(cx: &Cx, view: Value) -> Result<(), EngineError> {
         let Value::Object(view) = view else {
             return Ok(());
@@ -741,37 +742,37 @@ fn navigation_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 
 /// A page about to go somewhere (`WebEngineNavigationRequest`): it goes
 /// unless the handler of `navigationRequested` rejects it there and then.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtWebEngine",
     name = "WebEngineNavigationRequest",
     uncreatable,
     enums = navigation_enums
 )]
 pub struct WebEngineNavigationRequest {
-    #[qml(readonly, constant)]
+    #[ljos(readonly, constant)]
     pub url: Url,
-    #[qml(readonly, constant)]
+    #[ljos(readonly, constant)]
     pub is_main_frame: bool,
-    #[qml(readonly, constant)]
+    #[ljos(readonly, constant)]
     pub has_form_data: bool,
-    #[qml(readonly, constant, enumeration = "NavigationType")]
+    #[ljos(readonly, constant, enumeration = "NavigationType")]
     pub navigation_type: i32,
-    #[qml(notify, readonly, enumeration = "NavigationRequestAction")]
+    #[ljos(notify, readonly, enumeration = "NavigationRequestAction")]
     pub action: i32,
 }
 
 /// What [`WebEngineNavigationRequest::action`] is once rejected.
 pub(crate) const IGNORE_REQUEST: i32 = 255;
 
-#[qml_impl]
+#[ljos_impl]
 impl WebEngineNavigationRequest {
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn accept(cx: &Cx) -> Result<(), EngineError> {
         cx.engine.set_internal(cx.this, Self::ACTION, 0)
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn reject(cx: &Cx) -> Result<(), EngineError> {
         cx.engine
             .set_internal(cx.this, Self::ACTION, IGNORE_REQUEST)
@@ -814,44 +815,44 @@ pub(crate) mod permission_state {
 /// What a page asks to be allowed (`WebEnginePermission`): answered with
 /// [`grant`](Self::grant) or [`deny`](Self::deny), then or later. The page
 /// waits until it is.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtWebEngine",
     name = "WebEnginePermission",
     uncreatable,
     enums = permission_enums
 )]
 pub struct WebEnginePermission {
-    #[qml(readonly, constant)]
+    #[ljos(readonly, constant)]
     pub origin: Url,
-    #[qml(readonly, constant, enumeration = "PermissionType")]
+    #[ljos(readonly, constant, enumeration = "PermissionType")]
     pub permission_type: i32,
-    #[qml(notify, readonly, enumeration = "State")]
+    #[ljos(notify, readonly, enumeration = "State")]
     pub state: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub is_valid: bool,
     /// The view the page is in, which hands the answer on.
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) view: Option<ObjectId>,
     /// What the browser knows the question by.
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) id: u64,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl WebEnginePermission {
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn grant(cx: &Cx) {
         crate::view::answer_permission(cx.engine, cx.this, true);
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn deny(cx: &Cx) {
         crate::view::answer_permission(cx.engine, cx.this, false);
     }
 
     /// Forgets the answer kept for the page's origin: it is asked again.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn reset(cx: &Cx) {
         crate::view::reset_permission(cx.engine, cx.this);
     }
@@ -861,43 +862,43 @@ impl WebEnginePermission {
 /// (`WebEngineDesktopMediaRequest`): [`selectScreen`](Self::select_screen)
 /// or [`selectWindow`](Self::select_window) chooses one of the models'
 /// rows, [`cancel`](Self::cancel) refuses.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtWebEngine",
     name = "WebEngineDesktopMediaRequest",
     uncreatable
 )]
 pub struct WebEngineDesktopMediaRequest {
-    #[qml(readonly, constant, object = "ListModel")]
+    #[ljos(readonly, constant, object = "ListModel")]
     pub screens_model: Option<ObjectId>,
-    #[qml(readonly, constant, object = "ListModel")]
+    #[ljos(readonly, constant, object = "ListModel")]
     pub windows_model: Option<ObjectId>,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) view: Option<ObjectId>,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) id: u64,
     /// Whether the page also asked for the screen's sound.
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) audio: bool,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) answered: bool,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl WebEngineDesktopMediaRequest {
-    #[qml(invokable, name = "selectScreen")]
+    #[ljos(invokable, name = "selectScreen")]
     fn select_screen(cx: &Cx, index: Value) {
         let _ = index;
         crate::view::choose_desktop_media(cx.engine, cx.this, Some(crate::view::Shown::Screen));
     }
 
-    #[qml(invokable, name = "selectWindow")]
+    #[ljos(invokable, name = "selectWindow")]
     fn select_window(cx: &Cx, index: Value) {
         let _ = index;
         crate::view::choose_desktop_media(cx.engine, cx.this, Some(crate::view::Shown::Window));
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn cancel(cx: &Cx) {
         crate::view::choose_desktop_media(cx.engine, cx.this, None);
     }

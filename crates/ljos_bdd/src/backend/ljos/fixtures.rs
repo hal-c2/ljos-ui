@@ -4,48 +4,48 @@
 
 use ljos::prelude::*;
 use ljos_engine::{
-    Engine, EngineError, LogLevel, ObjectId, QmlObject, ScopedEvent, Version, qml_singleton,
+    Engine, EngineError, LjosObject, LogLevel, ObjectId, ScopedEvent, Version, ljos_singleton,
 };
 use ljos_quick3d::{ComponentType, Geometry, PrimitiveType, Semantic};
 
 /// One for each window (`features/language/singletons-per-window.feature`).
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Fixtures", name = "Document")]
-#[qml_singleton(scope = "window")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Fixtures", name = "Document")]
+#[ljos_singleton(scope = "window")]
 pub(super) struct Document {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub title: String,
 }
 
 /// One for the engine.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Fixtures", name = "Session")]
-#[qml_singleton]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Fixtures", name = "Session")]
+#[ljos_singleton]
 pub(super) struct Session {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub title: String,
 }
 
 /// Setters that do more than store their value, as a WRITE function in Qt
 /// may (`features/language/property-setter-writes-others.feature`).
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Fixtures", name = "Browser", extends = QtObject)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Fixtures", name = "Browser", extends = QtObject)]
 pub(super) struct Browser {
-    #[qml(base)]
+    #[ljos(base)]
     object: QtObject,
     /// Clears `error` on every write and counts it in `visits`.
-    #[qml(notify, write = Self::keep_root)]
+    #[ljos(notify, write = Self::keep_root)]
     root_path: String,
-    #[qml(notify)]
+    #[ljos(notify)]
     error: String,
     /// Kept at 3 or below by a setter of its own.
-    #[qml(notify, write = Self::keep_visits)]
+    #[ljos(notify, write = Self::keep_visits)]
     visits: i32,
     /// Clears `error` on every write.
-    #[qml(notify, write = Self::keep_zoom)]
+    #[ljos(notify, write = Self::keep_zoom)]
     zoom: f64,
     /// Tries to write itself, and logs what it is told.
-    #[qml(notify, write = Self::keep_depth)]
+    #[ljos(notify, write = Self::keep_depth)]
     depth: i32,
 }
 
@@ -76,16 +76,16 @@ impl Browser {
 
 /// A type with `var` properties and no base, one of them with a setter of
 /// its own (`features/components/loader-initial-property-child-bindings.feature`).
-#[derive(Debug, QmlObject)]
-#[qml(module = "Fixtures", name = "Holder")]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "Fixtures", name = "Holder")]
 pub(super) struct Holder {
     /// Counts its writes in `writes`, a moment after each, as a setter
     /// that hands its work to the event loop does.
-    #[qml(notify, write = Self::keep_held)]
+    #[ljos(notify, write = Self::keep_held)]
     held: Value,
-    #[qml(notify)]
+    #[ljos(notify)]
     writes: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     view: Value,
 }
 
@@ -113,14 +113,14 @@ impl Holder {
 /// A geometry an application provides (`features/quick3d/custom-geometry.feature`):
 /// a flat disc of `corners` corners and `radius`, around its origin and
 /// facing +Z, as a triangle fan with no indices and no normals.
-#[derive(Debug, QmlObject)]
-#[qml(module = "Fixtures", name = "Fan", extends = Geometry)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "Fixtures", name = "Fan", extends = Geometry)]
 pub(super) struct Fan {
-    #[qml(base)]
+    #[ljos(base)]
     geometry: Geometry,
-    #[qml(notify, change = Self::rebuild)]
+    #[ljos(notify, change = Self::rebuild)]
     corners: i32,
-    #[qml(notify, change = Self::rebuild)]
+    #[ljos(notify, change = Self::rebuild)]
     radius: f64,
 }
 
@@ -167,16 +167,16 @@ impl Fan {
 /// corner in the top left quadrant of a picture, the second spreads the
 /// whole picture over it, its top at the square's top. A geometry's v runs
 /// up the picture.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Fixtures", name = "TwoUvSquare", extends = Geometry)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Fixtures", name = "TwoUvSquare", extends = Geometry)]
 pub(super) struct TwoUvSquare {
-    #[qml(base)]
+    #[ljos(base)]
     geometry: Geometry,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl TwoUvSquare {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];
         let data: Vec<f32> = corners
@@ -214,16 +214,16 @@ impl TwoUvSquare {
 /// A strip 20 units wide and 100 tall, from its origin up and facing +Z,
 /// for a skin of two joints (`features/quick3d/skinning.feature`): its
 /// bottom and middle follow the first joint, its top the second.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Fixtures", name = "Strip", extends = Geometry)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Fixtures", name = "Strip", extends = Geometry)]
 pub(super) struct Strip {
-    #[qml(base)]
+    #[ljos(base)]
     geometry: Geometry,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Strip {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let mut data = Vec::new();
         for (y, joint) in [(0.0f32, 0u32), (50.0, 0), (100.0, 1)] {

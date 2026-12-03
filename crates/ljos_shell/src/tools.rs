@@ -310,7 +310,7 @@ impl<M> ShellApp<M> {
 
     /// Before a pass over another window: its scene is timed while a
     /// client records.
-    pub(crate) fn time_window(&mut self, view: &mut ljos_egui::QmlView) {
+    pub(crate) fn time_window(&mut self, view: &mut ljos_egui::LjosView) {
         if let Some(inspector) = self.tools.inspector() {
             let engine = std::rc::Rc::clone(view.engine());
             inspector.time_window(&engine, view.scene_mut());
@@ -321,7 +321,7 @@ impl<M> ShellApp<M> {
     pub(crate) fn record_window_frames(
         &mut self,
         window: Option<ljos_engine::ObjectId>,
-        view: &mut ljos_egui::QmlView,
+        view: &mut ljos_egui::LjosView,
     ) {
         if let Some(inspector) = self.tools.inspector_mut() {
             inspector.record_window_frames(window, view.scene_mut());
@@ -465,7 +465,7 @@ mod inspector {
     use ljos_dev::mcp::{
         self, Cap, CapSet, HttpConfig, HttpServer, Inspector, InspectorConfig, Listen,
     };
-    use ljos_egui::QmlView;
+    use ljos_egui::LjosView;
     use ljos_engine::LogEntry;
     use ljos_runtime::FrameReport;
 
@@ -553,7 +553,7 @@ mod inspector {
     }
 
     impl Served {
-        pub(crate) fn pump(&mut self, view: &mut QmlView) {
+        pub(crate) fn pump(&mut self, view: &mut LjosView) {
             let engine = Rc::clone(view.engine());
             // Clients are told of a reload the watcher applied before this
             // step; it compares two numbers.
@@ -601,7 +601,7 @@ mod inspector {
         }
 
         /// Answers the agent that waits for a reload, with how it went.
-        pub(crate) fn finish_reload(&mut self, view: &QmlView) {
+        pub(crate) fn finish_reload(&mut self, view: &LjosView) {
             self.inspector.finish_reload(view.engine(), view.scene());
         }
 
@@ -634,7 +634,7 @@ mod inspector {
     /// How many windows the user sees. The inspector looks at the primary
     /// one only; it says how many there are so that an agent does not take
     /// what it sees for all of the application.
-    pub(super) fn window_count(view: &QmlView) -> usize {
+    pub(super) fn window_count(view: &LjosView) -> usize {
         let engine = view.engine();
         let sys = ljos_controls::WindowSystem::of(engine);
         if !sys.is_hosted() {

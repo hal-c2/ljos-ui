@@ -1,4 +1,4 @@
-//! Assembling the `qml_front` project a check needs: the files asked for, the
+//! Assembling the `ljos_front` project a check needs: the files asked for, the
 //! files next to them and in the directories they import, and the modules the
 //! project's own `qmldir` and `CMakeLists.txt` files describe.
 //!
@@ -14,7 +14,7 @@ use std::{
 };
 
 use ljos_design::{limits, theme};
-use qml_front::{
+use ljos_front::{
     discover::{self, Module},
     project::{Project, Summary, join},
 };

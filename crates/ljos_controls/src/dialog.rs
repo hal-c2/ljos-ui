@@ -15,8 +15,9 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use ljos_engine::{
-    Atom, ConnectionId, Cx, Engine, EngineError, MetaRef, ObjectFlags, ObjectId, OverrideContent,
-    OverrideId, PropIndex, QmlList, QmlObject, QmlType, RestoreMode, Value, WriteKind, qml_impl,
+    Atom, ConnectionId, Cx, Engine, EngineError, LjosList, LjosObject, LjosType, MetaRef,
+    ObjectFlags, ObjectId, OverrideContent, OverrideId, PropIndex, RestoreMode, Value, WriteKind,
+    ljos_impl,
 };
 use ljos_quick::{Item, follows_implicit_size, set_parent_item};
 
@@ -246,8 +247,8 @@ pub(crate) struct BoxState {
 }
 
 /// `DialogButtonBox`.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick.Templates",
     name = "DialogButtonBox",
     extends = Control,
@@ -256,35 +257,35 @@ pub(crate) struct BoxState {
     attached = DialogButtonBoxAttached
 )]
 pub struct DialogButtonBox {
-    #[qml(base)]
+    #[ljos(base)]
     pub control: Control,
-    #[qml(notify, list, append = box_append)]
-    pub content_data: QmlList,
-    #[qml(notify, list)]
-    pub content_children: QmlList,
+    #[ljos(notify, list, append = box_append)]
+    pub content_data: LjosList,
+    #[ljos(notify, list)]
+    pub content_children: LjosList,
     /// How many buttons the box has.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub count: i32,
     /// `Qt.Alignment` flags: where the buttons are in a box that is
     /// larger than they need. 0 lets them share the whole width.
-    #[qml(notify, flags = "Qt.Alignment")]
+    #[ljos(notify, flags = "Qt.Alignment")]
     pub alignment: i32,
-    #[qml(notify, enumeration = "ButtonLayout")]
+    #[ljos(notify, enumeration = "ButtonLayout")]
     pub button_layout: i32,
     /// What a standard button is made from.
-    #[qml(notify, object = "Component")]
+    #[ljos(notify, object = "Component")]
     pub delegate: Option<ObjectId>,
     /// Whether the box is the header or the footer of what it is in, for
     /// a style that draws the two differently.
-    #[qml(notify, enumeration = "Position")]
+    #[ljos(notify, enumeration = "Position")]
     pub position: i32,
-    #[qml(notify, flags = "StandardButton")]
+    #[ljos(notify, flags = "StandardButton")]
     pub standard_buttons: i32,
-    #[qml(notify, reset = BUTTONS_ASKED)]
+    #[ljos(notify, reset = BUTTONS_ASKED)]
     pub content_width: f64,
-    #[qml(notify, reset = BUTTONS_ASKED)]
+    #[ljos(notify, reset = BUTTONS_ASKED)]
     pub content_height: f64,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) state: Rc<BoxState>,
 }
 
@@ -303,8 +304,8 @@ impl Default for DialogButtonBox {
     fn default() -> Self {
         Self {
             control: Control::default(),
-            content_data: QmlList::default(),
-            content_children: QmlList::default(),
+            content_data: LjosList::default(),
+            content_children: LjosList::default(),
             count: 0,
             alignment: 0,
             button_layout: platform_layout(),
@@ -319,13 +320,13 @@ impl Default for DialogButtonBox {
 }
 
 /// What `DialogButtonBox.buttonRole: …` attaches to a button.
-#[derive(Debug, QmlObject)]
-#[qml(name = "DialogButtonBoxAttached", enums = box_enums)]
+#[derive(Debug, LjosObject)]
+#[ljos(name = "DialogButtonBoxAttached", enums = box_enums)]
 pub struct DialogButtonBoxAttached {
     /// The box the button is in.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub button_box: Option<ObjectId>,
-    #[qml(notify, enumeration = "ButtonRole")]
+    #[ljos(notify, enumeration = "ButtonRole")]
     pub button_role: i32,
 }
 
@@ -359,27 +360,27 @@ fn box_append(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
     Ok(())
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl DialogButtonBox {
     /// A button of the box was clicked.
-    #[qml(signal)]
+    #[ljos(signal)]
     fn clicked(button: Option<ObjectId>);
     /// A button that accepts (`AcceptRole`, `YesRole`) was clicked.
-    #[qml(signal)]
+    #[ljos(signal)]
     fn accepted();
-    #[qml(signal)]
+    #[ljos(signal)]
     fn rejected();
-    #[qml(signal)]
+    #[ljos(signal)]
     fn applied();
-    #[qml(signal)]
+    #[ljos(signal)]
     fn discarded();
-    #[qml(signal, name = "helpRequested")]
+    #[ljos(signal, name = "helpRequested")]
     fn help_requested();
-    #[qml(signal)]
+    #[ljos(signal)]
     fn reset();
 
     /// The button at `index` of the row.
-    #[qml(invokable, name = "itemAt")]
+    #[ljos(invokable, name = "itemAt")]
     fn item_at(cx: &Cx, index: Value) -> Value {
         usize::try_from(index.to_number() as i64)
             .ok()
@@ -387,21 +388,21 @@ impl DialogButtonBox {
             .map_or(Value::Null, Value::Object)
     }
 
-    #[qml(invokable, name = "addItem")]
+    #[ljos(invokable, name = "addItem")]
     fn add_item(cx: &Cx, item: Option<ObjectId>) -> Result<(), EngineError> {
         insert(cx.engine, cx.this, item, None)
     }
 
     /// The role of the button decides where in the row it goes; `index`
     /// is its place among the buttons of the same role.
-    #[qml(invokable, name = "insertItem")]
+    #[ljos(invokable, name = "insertItem")]
     fn insert_item(cx: &Cx, index: Value, item: Option<ObjectId>) -> Result<(), EngineError> {
         let at = usize::try_from(index.to_number() as i64).ok();
         insert(cx.engine, cx.this, item, at)
     }
 
     /// Takes a button out of the box and destroys it.
-    #[qml(invokable, name = "removeItem")]
+    #[ljos(invokable, name = "removeItem")]
     fn remove_item(cx: &Cx, item: Value) -> Result<(), EngineError> {
         let e = cx.engine;
         // Qt 6 is given the item; Qt 5 was given its index.
@@ -422,7 +423,7 @@ impl DialogButtonBox {
     }
 
     /// Takes the button at `index` out of the box and returns it.
-    #[qml(invokable, name = "takeItem")]
+    #[ljos(invokable, name = "takeItem")]
     fn take_item(cx: &Cx, index: Value) -> Result<Value, EngineError> {
         let e = cx.engine;
         let button = usize::try_from(index.to_number() as i64)
@@ -438,13 +439,13 @@ impl DialogButtonBox {
     }
 
     /// The button the box made for a standard button flag.
-    #[qml(invokable, name = "standardButton")]
+    #[ljos(invokable, name = "standardButton")]
     fn standard_button(cx: &Cx, button: Value) -> Value {
         standard_button(cx.engine, cx.this, button.to_number() as i32)
             .map_or(Value::Null, Value::Object)
     }
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         init_box(cx.engine, cx.this)
     }
@@ -981,37 +982,37 @@ pub(crate) fn button_box_rect(engine: &Engine, obj: ObjectId) -> Option<[f64; 4]
 // ---------------------------------------------------------------- Dialog
 
 /// `Dialog`.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick.Templates",
     name = "Dialog",
     extends = Popup,
     enums = dialog_enums
 )]
 pub struct Dialog {
-    #[qml(base)]
+    #[ljos(base)]
     pub popup: Popup,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub title: Atom,
-    #[qml(notify, holds = "Item")]
+    #[ljos(notify, holds = "Item")]
     pub header: Option<ObjectId>,
-    #[qml(notify, holds = "Item")]
+    #[ljos(notify, holds = "Item")]
     pub footer: Option<ObjectId>,
-    #[qml(notify, flags = "StandardButton")]
+    #[ljos(notify, flags = "StandardButton")]
     pub standard_buttons: i32,
     /// `Dialog.Accepted`, `Dialog.Rejected` or what `done()` was given.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub result: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub implicit_header_width: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub implicit_header_height: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub implicit_footer_width: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub implicit_footer_height: f64,
     /// What the dialog listens to on its footer.
-    #[qml(skip)]
+    #[ljos(skip)]
     wiring: Rc<RefCell<Vec<ConnectionId>>>,
 }
 
@@ -1038,39 +1039,39 @@ impl Default for Dialog {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Dialog {
-    #[qml(signal)]
+    #[ljos(signal)]
     fn accepted();
-    #[qml(signal)]
+    #[ljos(signal)]
     fn rejected();
     /// A button with `ApplyRole` was clicked.
-    #[qml(signal)]
+    #[ljos(signal)]
     fn applied();
-    #[qml(signal)]
+    #[ljos(signal)]
     fn discarded();
-    #[qml(signal, name = "helpRequested")]
+    #[ljos(signal, name = "helpRequested")]
     fn help_requested();
-    #[qml(signal)]
+    #[ljos(signal)]
     fn reset();
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn accept(cx: &Cx) -> Result<(), EngineError> {
         done(cx.engine, cx.this, 1)
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn reject(cx: &Cx) -> Result<(), EngineError> {
         reject(cx.engine, cx.this)
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn done(cx: &Cx, result: Value) -> Result<(), EngineError> {
         done(cx.engine, cx.this, result.to_number() as i32)
     }
 
     /// The button the footer made for a standard button flag.
-    #[qml(invokable, name = "standardButton")]
+    #[ljos(invokable, name = "standardButton")]
     fn standard_button(cx: &Cx, button: Value) -> Value {
         let e = cx.engine;
         e.untrack(|| object(e, cx.this, Dialog::FOOTER.index))
@@ -1079,7 +1080,7 @@ impl Dialog {
             .map_or(Value::Null, Value::Object)
     }
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         init_dialog(cx.engine, cx.this)
     }

@@ -10,7 +10,7 @@ use std::sync::Arc;
 use ljos_compiler::confine::UserDir;
 use ljos_compiler::sources::PackSources;
 use ljos_compiler::{FileSet, ReloadSession};
-use qml_front::QtTypeOracle;
+use ljos_front::QtTypeOracle;
 
 const MAIN: &str = "import QtQuick\nItem { Card { objectName: \"card\" } }\n";
 const CARD: &str = "import QtQuick\nRectangle { width: 10 }\n";

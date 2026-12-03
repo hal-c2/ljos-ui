@@ -11,9 +11,9 @@ oxc_parser = { package = "ljos_oxc_parser", version = "0.144.0", path = "vendor/
 
 Crates write `oxc_parser.workspace = true` and `use oxc_parser::…` as before. Because the fork is reached by path and not by a `[patch.crates-io]`, a crate outside this repository that depends on Ljós (by path or by git) gets it with no line of its own: cargo applies `[patch]` only in the workspace being built, so a patch here would never reach it. No crate Ljós builds depends on the published `oxc_parser`; if one ever did, the two would be separate crates, and the `oxc_*` pins below must still match the fork's.
 
-`crates/qml_syntax` is its public face: callers write `qml_syntax::parse` and `qml_syntax::ast::QmlDocument`, so a rebase of the fork only touches that crate.
+`crates/ljos_syntax` is its public face: callers write `ljos_syntax::parse` and `ljos_syntax::ast::LjosDocument`, so a rebase of the fork only touches that crate.
 
-This is the only copy of the fork. qml-solid will depend on `qml_syntax` from this repository by git `rev` and not keep its own copy (ARCHITECTURE.md §4, decision D7).
+This is the only copy of the fork. qml-solid will depend on `ljos_syntax` from this repository by git `rev` and not keep its own copy (ARCHITECTURE.md §4, decision D7).
 
 ## Why a fork
 
@@ -25,25 +25,25 @@ QML mode is a recursive-descent parser for QML's declarative shell (imports, pra
 
 | File | Change |
 |---|---|
-| `src/lib.rs` | `pub mod qml;`, and `Parser::parse_qml(self) -> qml::QmlParserReturn<'a>`, which builds a `ParserImpl` the way `Parser::parse` does and calls its `parse_qml`. `Parser::parse_qml_script(self) -> ParserReturn<'a>` parses a script taken out of a QML document: plain JavaScript with the lexer's `qml` flag set, so a string may go on over the end of a line there too (`ljos_compiler` reads every binding and handler that way). |
+| `src/lib.rs` | `pub mod qml;`, and `Parser::parse_qml(self) -> qml::LjosParserReturn<'a>`, which builds a `ParserImpl` the way `Parser::parse` does and calls its `parse_qml`. `Parser::parse_qml_script(self) -> ParserReturn<'a>` parses a script taken out of a QML document: plain JavaScript with the lexer's `qml` flag set, so a string may go on over the end of a line there too (`ljos_compiler` reads every binding and handler that way). |
 | `src/lib.rs` (`match` and `is`) | `Parser::parse_with_sugar(self) -> (ParserReturn<'a>, Vec<qml::sugar::Edit>)` parses a script or module with Ljós's `match` and `is` read (docs/DIALECT.md §4.18) and gives the edits that write them away; `ParserImpl::parse` is `parse_keeping_sugar` without the edits. `ParserImpl` has a `sugar: qml::sugar::Sugar` field, off unless one of those two (or QML mode) turns it on, so a plain parse reads neither. |
 | `src/cursor.rs` | A checkpoint keeps how many sugar edits there were, and how many uses of a pipe's topic `%`, and a rewind drops those recorded since, as it drops errors. |
 | `src/js/expression.rs` | Two hooks: `match (` at the start of a primary expression (`parse_sugar_match`), and `is` after an operand at the precedence of `<` (`parse_sugar_is`). Both test `sugar.on` first, so a plain parse is unchanged. |
 | `src/js/statement.rs` | `parse_statement_list_item` remembers where the item starts, where an `is` that binds declares its names. The old body is `parse_statement_list_item_unsugared`. |
-| `src/qml/sugar.rs` (new) | `match` and `is` read as text edits rather than nodes (oxc's tree has none, and a fork of `oxc_ast` would be a second fork to keep), `lower(source, edits) -> (String, SpanMap)`, and the `SpanMap` from the lowered text back to the source. The patterns TC39's proposal has that Ljós leaves out (extractors, custom matchers, relational patterns, `var`/`null` bindings, a regex's `g` and `y` flags) are errors here. `qml_syntax::desugar` is the entry point the rest of Ljós uses. |
+| `src/qml/sugar.rs` (new) | `match` and `is` read as text edits rather than nodes (oxc's tree has none, and a fork of `oxc_ast` would be a second fork to keep), `lower(source, edits) -> (String, SpanMap)`, and the `SpanMap` from the lowered text back to the source. The patterns TC39's proposal has that Ljós leaves out (extractors, custom matchers, relational patterns, `var`/`null` bindings, a regex's `g` and `y` flags) are errors here. `ljos_syntax::desugar` is the entry point the rest of Ljós uses. |
 | `src/qml/sugar/pipe.rs` (new), `src/js/expression.rs` (the pipe) | The pipe `head \|> body` with the topic `%` (TC39's Hack pipe, DIALECT.md §4.17.1), read as text edits as `match` is. Two more hooks in `expression.rs`, both behind `sugar.on`: `%` where a primary expression starts is the topic (`parse_sugar_topic`), and `\|>` ends a binary expression and is read at the precedence of `=>` and assignment, after the head (`parse_sugar_pipe`). `%` after an operand is still the remainder. The proposal's early errors (a body that does not use `%`, `%` outside a body, an arrow, conditional, assignment or `yield` body not in parentheses) are errors here; `\|>>`, `\|?>` and `+>` are not read. The names the lowering declares (the topics, a `match`'s `$s`) start with one `$` more than any name the source writes (`Sugar::start`, `Sugar::name`), so a body never reads one in place of the file's own. |
 | `src/diagnostics.rs` | One constructor, `qml(message: &'static str, span: Span)`, for QML-mode errors. |
 | `src/lexer/mod.rs` | A `pub(crate) qml: bool` field on `Lexer`, initialised to `false`. QML mode sets it. |
 | `src/lexer/string.rs` | When `qml` is set, a string literal may contain line breaks: three match arms keyed on `$lexer.qml` and a cold-path method `read_string_literal_over_lines`. The break is one line feed in the value whatever the file ends its lines with, as Qt's engine has it. Plain JavaScript lexing is unchanged. |
-| `src/qml/ast.rs` (new, 172 lines) | The QML tree: `QmlDocument`, `QmlPragma`, `QmlImport`/`QmlImportSource`, `QmlQualifiedName`, `QmlObject`, `QmlMember`, `QmlBinding`/`QmlBindingValue`, `QmlPropertyDeclaration`, `QmlTypeName`, `QmlSignalDeclaration`/`QmlSignalParameter`, `QmlInlineComponent`, `QmlEnumDeclaration`/`QmlEnumMember`. All nodes are arena-allocated, and leaves are ordinary Oxc `Expression`, `Statement` and `Function` nodes. |
-| `src/qml/mod.rs` (new, 530 lines) | QML mode turns sugar on, and its return has the edits (`QmlParserReturn::sugar`). The parser: `parse_qml_document` reads pragmas and imports, then exactly one root object. Contextual keywords (`property`, `signal`, `required`, `readonly`, `default`, `component`, `enum`) are found by lookahead. `{ ... }` after a binding is an object literal or a block, decided by checkpoint and rewind. Calls `qml_recover` for every import, pragma and object member. A binding whose value is a function with a block body ends at its brace, so a member may follow on the same line (`onX: (e) => { } width: 3`). |
+| `src/qml/ast.rs` (new, 172 lines) | The QML tree: `LjosDocument`, `LjosPragma`, `LjosImport`/`LjosImportSource`, `LjosQualifiedName`, `LjosObject`, `LjosMember`, `LjosBinding`/`LjosBindingValue`, `LjosPropertyDeclaration`, `LjosTypeName`, `LjosSignalDeclaration`/`LjosSignalParameter`, `LjosInlineComponent`, `LjosEnumDeclaration`/`LjosEnumMember`. All nodes are arena-allocated, and leaves are ordinary Oxc `Expression`, `Statement` and `Function` nodes. |
+| `src/qml/mod.rs` (new, 530 lines) | QML mode turns sugar on, and its return has the edits (`LjosParserReturn::sugar`). The parser: `parse_qml_document` reads pragmas and imports, then exactly one root object. Contextual keywords (`property`, `signal`, `required`, `readonly`, `default`, `component`, `enum`) are found by lookahead. `{ ... }` after a binding is an object literal or a block, decided by checkpoint and rewind. Calls `qml_recover` for every import, pragma and object member. A binding whose value is a function with a block body ends at its brace, so a member may follow on the same line (`onX: (e) => { } width: 3`). |
 | `src/qml/recovery.rs` (new, 212 lines) | Member-level error recovery, see below. |
 
 `Cargo.toml` is the published one except for four lines, marked at its top: the package name (`ljos_oxc_parser`), the `description` (which says it is a fork), `publish = false`, and `LICENSE` in `include`. `LICENSE` is oxc's own MIT licence, taken unchanged from the `crates_v0.144.0` tag of the oxc repository (the published crate does not carry it); keep it with the fork and update it on a rebase. `rustfmt.toml` (ours) turns formatting off: as a path dependency the fork is reached by the workspace's `cargo fmt --all`, and it keeps upstream's formatting so it diffs cleanly against the release.
 
 ### Error recovery
 
-Oxc reports almost every syntax error as *fatal*: `set_fatal_error` stores it, moves the lexer to the end of the file and the parser unwinds on dummy nodes. QML mode keeps that machinery and contains it. `ParserImpl::qml_recover` (`src/qml/recovery.rs`) runs one unit (an object member, an import, a pragma) under a checkpoint. If the unit ends with `fatal_error` set, it takes the error and files it as an ordinary diagnostic, rewinds to the unit's start, skips to a synchronisation point and returns `None`; the caller carries on with the next unit. A failed unit is omitted from the tree (no error node), so `qml_front` and the IR need no changes. Why rewind and re-scan: the skip then does not depend on how far the JavaScript parser got.
+Oxc reports almost every syntax error as *fatal*: `set_fatal_error` stores it, moves the lexer to the end of the file and the parser unwinds on dummy nodes. QML mode keeps that machinery and contains it. `ParserImpl::qml_recover` (`src/qml/recovery.rs`) runs one unit (an object member, an import, a pragma) under a checkpoint. If the unit ends with `fatal_error` set, it takes the error and files it as an ordinary diagnostic, rewinds to the unit's start, skips to a synchronisation point and returns `None`; the caller carries on with the next unit. A failed unit is omitted from the tree (no error node), so `ljos_front` and the IR need no changes. Why rewind and re-scan: the skip then does not depend on how far the JavaScript parser got.
 
 - **Member skip.** From the member's first token (always consumed, so progress is guaranteed), tracks `(`, `[`, `{` and template `${` on a stack; a closer pops to its matching opener (`onClicked: { foo( }` ends at the `}`). Stops after a `;` or before a `}` at depth zero, before a new-line token that starts a member (`name:`, `Type {`, `a.b`, `function`, `enum`, or a declaration word and a name), and, when brackets are still open, before such a token that is indented no deeper than the broken member.
 - **Header skip** (import, pragma): to the end of the line or the next `;`.
@@ -51,7 +51,7 @@ Oxc reports almost every syntax error as *fatal*: `set_fatal_error` stores it, m
 - **Root** without `{` keeps its members (non-fatal error); a second root object is a non-fatal error. `panicked` is now only set when the root has no type name.
 - **Import names** must not continue on the next line (`parse_qml_import_name`), or a half-typed `import Foo.` would swallow the root object's type.
 - **Diagnostics** are sorted by position and de-duplicated in `parse_qml`, because re-lexing a skipped region reports a lexer error a second time.
-- **Rebase notes.** Recovery depends on `checkpoint_with_error_recovery`, `rewind`, `fatal_error`, `errors`, `lexer.errors`, `state.{cover_initialized_name,trailing_commas,not_parenthesized_arrow}` (cleaned of the failed attempt's keys), `re_lex_template_substitution_tail` and `Token::is_on_new_line`. If a rebase renames one, `src/qml/recovery.rs` is the only file to fix. Tests: `crates/qml_syntax/tests/recovery.rs` and `fuzz.rs`.
+- **Rebase notes.** Recovery depends on `checkpoint_with_error_recovery`, `rewind`, `fatal_error`, `errors`, `lexer.errors`, `state.{cover_initialized_name,trailing_commas,not_parenthesized_arrow}` (cleaned of the failed attempt's keys), `re_lex_template_substitution_tail` and `Token::is_on_new_line`. If a rebase renames one, `src/qml/recovery.rs` is the only file to fix. Tests: `crates/ljos_syntax/tests/recovery.rs` and `fuzz.rs`.
 
 ### Known limitations (not fixed yet)
 
@@ -59,7 +59,7 @@ Oxc reports almost every syntax error as *fatal*: `set_fatal_error` stores it, m
 - **Annotations** (`@Foo`) are a fatal "not supported yet" error.
 - **Diagnostics** are message plus span: no codes, no severity, one label.
 
-These belong in the fork itself, under `src/qml/`, with tests in `crates/qml_syntax/tests/`.
+These belong in the fork itself, under `src/qml/`, with tests in `crates/ljos_syntax/tests/`.
 
 ## Rebase policy
 
@@ -77,7 +77,7 @@ From 06 §3.4:
 3. Re-apply the four-file patch (save `mise run oxc:diff` output from before step 2) and copy `src/qml/` back.
 4. Update the `oxc_*` pins in the root `[workspace.dependencies]`, the fork's `version` there included, to the same release; they have to match exactly.
 5. Fix `src/qml/mod.rs` where it touches parser internals.
-6. `cargo test -p qml_syntax -p qml_front` and `mise run parse` (495/495 on `corpus/qtdoc/examples`) must stay green.
+6. `cargo test -p ljos_syntax -p ljos_front` and `mise run parse` (495/495 on `corpus/qtdoc/examples`) must stay green.
 7. Update the version in this file.
 
 ### Last drift check

@@ -11,15 +11,15 @@
 
 use std::cell::Cell;
 
-use ljos_engine::{Engine, QmlObject};
+use ljos_engine::{Engine, LjosObject};
 
 use super::sequence::{KeyChord, KeySequence, Platform};
 use crate::enums::EnumTable;
 use crate::input::Modifiers;
 
 /// `StandardKey` (QtQuick): only its enum is used, `StandardKey.Copy`.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "StandardKey",
     uncreatable,

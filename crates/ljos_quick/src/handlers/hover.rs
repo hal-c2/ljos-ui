@@ -5,7 +5,7 @@
 
 use std::cell::Cell;
 
-use ljos_engine::{Cx, Engine, EngineError, ObjectId, QmlObject, Value, qml_impl};
+use ljos_engine::{Cx, Engine, EngineError, LjosObject, ObjectId, Value, ljos_impl};
 use ljos_render::kurbo;
 
 use super::{PointValues, PointerHandler, flag, handler_item, num, put, put_point, reaches};
@@ -13,19 +13,19 @@ use crate::input::{HandlerPoint, PointerEvent};
 use crate::tree::resources;
 
 /// `HoverHandler` (QtQuick).
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick", name = "HoverHandler", extends = PointerHandler)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick", name = "HoverHandler", extends = PointerHandler)]
 pub struct HoverHandler {
-    #[qml(base)]
+    #[ljos(base)]
     pub handler: PointerHandler,
     /// The pointer over the item; empty, `id` -1, when it is not over it.
-    #[qml(group)]
+    #[ljos(group)]
     pub point: HandlerPoint,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub hovered: bool,
     /// The handlers of the items beneath are not hovered while this one
     /// is.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub blocking: bool,
 }
 
@@ -44,12 +44,12 @@ impl Default for HoverHandler {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl HoverHandler {
-    #[qml(signal, name = "pointChanged")]
+    #[ljos(signal, name = "pointChanged")]
     fn point_changed();
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let count = cx.engine.extension::<Count>();
         count.0.set(count.0.get() + 1);

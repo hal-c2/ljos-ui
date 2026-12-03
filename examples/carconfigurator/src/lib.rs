@@ -53,26 +53,26 @@ fn enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 /// `ShapeAffector3D`. `targetVelocity` is kept without effect: a particle's
 /// place is worked out from its start, so nothing it is told now can change
 /// what it had been moving at.
-#[derive(Debug, QmlObject)]
-#[qml(module = "Quick3DAssets.Snow", name = "ShapeAffector3D", extends = Affector3D, enums = enums)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "Quick3DAssets.Snow", name = "ShapeAffector3D", extends = Affector3D, enums = enums)]
 pub struct ShapeAffector3D {
-    #[qml(base)]
+    #[ljos(base)]
     pub affector: Affector3D,
-    #[qml(notify, change = changed)]
+    #[ljos(notify, change = changed)]
     pub shape_type: i32,
-    #[qml(notify, change = changed)]
+    #[ljos(notify, change = changed)]
     pub inverted: bool,
-    #[qml(notify, change = changed)]
+    #[ljos(notify, change = changed)]
     pub target_position: Vector3d,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub target_velocity: Vector3d,
-    #[qml(notify, change = changed)]
+    #[ljos(notify, change = changed)]
     pub target_rotation: Vector3d,
-    #[qml(notify, change = changed)]
+    #[ljos(notify, change = changed)]
     pub target_scale: Vector3d,
-    #[qml(notify, change = changed)]
+    #[ljos(notify, change = changed)]
     pub target_color: Color,
-    #[qml(notify, change = changed)]
+    #[ljos(notify, change = changed)]
     pub affect_flags: i32,
 }
 
@@ -96,9 +96,9 @@ impl Default for ShapeAffector3D {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl ShapeAffector3D {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         install(cx.engine, cx.this);
         Ok(())

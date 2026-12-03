@@ -8,7 +8,7 @@
 //! another way too, as Escape closes a popup.
 
 use ljos_a11y::{NodeKey, Role};
-use ljos_engine::{Engine, MetaObject, ObjectId, QmlType};
+use ljos_engine::{Engine, LjosType, MetaObject, ObjectId};
 use ljos_quick::{MouseArea, TapHandler, tap_handler_target};
 
 use crate::Bounds;

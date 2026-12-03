@@ -281,49 +281,49 @@ pub fn service(engine: &Engine) -> Rc<dyn PositionService> {
 
 /// `Position` (doc.qt.io/qt-6/qml-qtpositioning-position.html): what a
 /// source last knew. Until a fix it knows nothing.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtPositioning", name = "Position", extends = QtObject)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtPositioning", name = "Position", extends = QtObject)]
 pub struct Position {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub coordinate: GeoCoordinate,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub latitude_valid: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub longitude_valid: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub altitude_valid: bool,
     /// A `Date`, invalid until a fix.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub timestamp: Value,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub speed: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub speed_valid: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub direction: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub direction_valid: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub vertical_speed: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub vertical_speed_valid: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub horizontal_accuracy: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub horizontal_accuracy_valid: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub vertical_accuracy: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub vertical_accuracy_valid: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub magnetic_variation: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub magnetic_variation_valid: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub direction_accuracy: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub direction_accuracy_valid: bool,
 }
 
@@ -354,7 +354,7 @@ impl Default for Position {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Position {}
 
 /// What a started source holds of the service; dropping it stops the
@@ -382,8 +382,8 @@ impl std::fmt::Debug for Link {
 }
 
 /// `PositionSource` (doc.qt.io/qt-6/qml-qtpositioning-positionsource.html).
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtPositioning",
     name = "PositionSource",
     extends = QtObject,
@@ -391,31 +391,31 @@ impl std::fmt::Debug for Link {
     default = "parameters"
 )]
 pub struct PositionSource {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
     /// Kept for a backend; no service reads them.
-    #[qml(list)]
-    pub parameters: QmlList,
-    #[qml(notify)]
+    #[ljos(list)]
+    pub parameters: LjosList,
+    #[ljos(notify)]
     pub active: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub name: Atom,
     /// Made once complete. Its `positionChanged` is sent on each fix
     /// only, not when it is made.
-    #[qml(readonly, object = "Position")]
+    #[ljos(readonly, object = "Position")]
     pub position: Option<ObjectId>,
-    #[qml(notify, flags = "PositioningMethods")]
+    #[ljos(notify, flags = "PositioningMethods")]
     pub preferred_positioning_methods: i32,
-    #[qml(notify, readonly, flags = "PositioningMethods")]
+    #[ljos(notify, readonly, flags = "PositioningMethods")]
     pub supported_positioning_methods: i32,
-    #[qml(notify, readonly, enumeration = "SourceError")]
+    #[ljos(notify, readonly, enumeration = "SourceError")]
     pub source_error: i32,
     /// Kept; a service gives fixes as it has them.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub update_interval: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub valid: bool,
-    #[qml(skip)]
+    #[ljos(skip)]
     link: Option<Link>,
 }
 
@@ -431,24 +431,24 @@ impl Default for PositionSource {
             source_error: source_error::NONE,
             update_interval: 0,
             valid: false,
-            parameters: QmlList::default(),
+            parameters: LjosList::default(),
             link: None,
         }
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl PositionSource {
-    #[qml(signal)]
+    #[ljos(signal)]
     fn position_changed();
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn start(cx: &Cx) -> Result<(), EngineError> {
         start(cx.engine, cx.this, false);
         Ok(())
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn stop(cx: &Cx) -> Result<(), EngineError> {
         stop(cx.engine, cx.this);
         Ok(())
@@ -456,26 +456,26 @@ impl PositionSource {
 
     /// One fix; a running source goes on as it is. The timeout is not
     /// kept: a service gives the fix it has.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn update(cx: &Cx, _timeout: Value) -> Result<(), EngineError> {
         start(cx.engine, cx.this, true);
         Ok(())
     }
 
     /// No service has properties of its own to read.
-    #[qml(invokable, name = "backendProperty")]
+    #[ljos(invokable, name = "backendProperty")]
     fn backend_property(_cx: &Cx, _name: Value) -> Value {
         Value::Undefined
     }
 
-    #[qml(invokable, name = "setBackendProperty")]
+    #[ljos(invokable, name = "setBackendProperty")]
     fn set_backend_property(_cx: &Cx, _name: Value, _value: Value) -> bool {
         false
     }
 
     /// Finds the service and makes the position once complete, and starts
     /// if `active` was declared; `active` written later starts and stops.
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         let position = e.create_native(Position::default(), Some(me))?;

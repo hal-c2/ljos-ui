@@ -1,6 +1,6 @@
 [package]
 name = "ljos_egui"
-description = "QmlView: an egui widget that hosts a Ljós QuickScene"
+description = "LjosView: an egui widget that hosts a Ljós QuickScene"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -34,7 +34,7 @@ accesskit_consumer = "0.39.1"
 png.workspace = true
 # tests/scripts.rs compiles a QML string; the crate never links the parser.
 ljos_compiler = { path = "../ljos_compiler" }
-qml_front = { path = "../qml_front" }
+ljos_front = { path = "../ljos_front" }
 # examples/feed_egui.rs: the bench's feed written with egui alone, on
 # egui's GL painter as the shell paints, with egui's own fonts.
 eframe = { workspace = true, features = ["glow", "default_fonts"] }

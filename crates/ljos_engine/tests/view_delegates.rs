@@ -1,5 +1,5 @@
 //! What a virtualised view stands on in the engine: a model written in
-//! Rust with the full row-signal set (`QmlListModel`), and delegates made
+//! Rust with the full row-signal set (`LjosListModel`), and delegates made
 //! only for the rows a view asks for (`ViewDelegates`). `features/views/`
 //! holds the behaviour checked against Qt; these tests cover what a
 //! scenario cannot see.
@@ -10,8 +10,8 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use ljos_engine::{
-    Atom, DelegateRows, DelegateSource, Engine, ItemModel, Made, ModelChange, ModelSignals,
-    ObjectId, ObjectRows, QmlListModel, QtObject, Urgency, Value, ViewDelegates, ViewHost,
+    Atom, DelegateRows, DelegateSource, Engine, ItemModel, LjosListModel, Made, ModelChange,
+    ModelSignals, ObjectId, ObjectRows, QtObject, Urgency, Value, ViewDelegates, ViewHost,
 };
 use support::{Harness, engine};
 
@@ -49,7 +49,7 @@ impl Labels {
     }
 }
 
-impl QmlListModel for Labels {
+impl LjosListModel for Labels {
     fn row_count(&self) -> usize {
         self.rows.borrow().len()
     }

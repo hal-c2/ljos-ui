@@ -35,142 +35,142 @@ fn extended_environment_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)>
 /// look-up table, sharpening, FXAA and dithering, each on by its own
 /// property. The scene is drawn in high dynamic range and
 /// finished by passes over it whatever is on.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick3D.Helpers",
     name = "ExtendedSceneEnvironment",
     extends = SceneEnvironment,
     enums = extended_environment_enums
 )]
 pub struct ExtendedSceneEnvironment {
-    #[qml(base)]
+    #[ljos(base)]
     pub environment: SceneEnvironment,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub exposure: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub white_point: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub sharpness_amount: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub fxaa_enabled: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub dithering_enabled: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub color_adjustments_enabled: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub adjustment_brightness: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub adjustment_contrast: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub adjustment_saturation: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub depth_of_field_enabled: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub depth_of_field_focus_distance: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub depth_of_field_focus_range: f64,
     /// The blur's radius in pixels, at the most out of focus.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub depth_of_field_blur_amount: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub glow_enabled: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub glow_quality_high: bool,
     /// Kept: each level is scaled up with a linear filter.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub glow_use_bicubic_upscale: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub glow_strength: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub glow_intensity: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub glow_bloom: f64,
-    #[qml(notify, rename = "glowHDRMaximumValue")]
+    #[ljos(notify, rename = "glowHDRMaximumValue")]
     pub glow_hdr_maximum_value: f64,
-    #[qml(notify, rename = "glowHDRMinimumValue")]
+    #[ljos(notify, rename = "glowHDRMinimumValue")]
     pub glow_hdr_minimum_value: f64,
-    #[qml(notify, rename = "glowHDRScale")]
+    #[ljos(notify, rename = "glowHDRScale")]
     pub glow_hdr_scale: f64,
     /// `GlowLevel` flags.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub glow_level: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub glow_blend_mode: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub vignette_enabled: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub vignette_strength: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub vignette_color: Color,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub vignette_radius: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub lut_enabled: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub lut_size: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub lut_filter_alpha: f64,
-    #[qml(notify, object = "Texture")]
+    #[ljos(notify, object = "Texture")]
     pub lut_texture: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub lens_flare_enabled: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub lens_flare_bloom_scale: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub lens_flare_bloom_bias: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub lens_flare_ghost_dispersal: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub lens_flare_ghost_count: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub lens_flare_halo_width: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub lens_flare_stretch_to_aspect: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub lens_flare_distortion: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub lens_flare_blur_amount: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub lens_flare_apply_dirt_texture: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub lens_flare_apply_starburst_texture: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub lens_flare_camera_direction: Vector3d,
-    #[qml(notify, object = "Texture")]
+    #[ljos(notify, object = "Texture")]
     pub lens_flare_lens_color_texture: Option<ObjectId>,
-    #[qml(notify, object = "Texture")]
+    #[ljos(notify, object = "Texture")]
     pub lens_flare_lens_dirt_texture: Option<ObjectId>,
-    #[qml(notify, object = "Texture")]
+    #[ljos(notify, object = "Texture")]
     pub lens_flare_lens_starburst_texture: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub ssr_enabled: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub ssr_max_steps: i32,
     /// In scene units.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub ssr_thickness: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub ssgi_enabled: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub ssgi_buffer_size_factor: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub ssgi_hit_thickness: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub ssgi_indirect_light_boost: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub ssgi_indirect_light_enabled: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub ssgi_sample_count: i32,
     /// A fraction of the view's height.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub ssgi_sample_radius: f64,
     /// Feeds the light gathered the frame before back in, so light
     /// bounces more than once over frames.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub ssgi_simulated_bounce_enabled: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub ssgi_simulated_bounce_factor: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub ssgi_slice_count: i32,
 }
 

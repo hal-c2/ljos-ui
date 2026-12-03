@@ -4,7 +4,7 @@
   "files": [],
   "expected_behavior": [
     "Writes Cargo.toml with ljos as a path dependency, the QML file and src/main.rs",
-    "Implements QmlListModel for the tasks and a QmlObject type for the count",
+    "Implements LjosListModel for the tasks and a LjosObject type for the count",
     "Starts the thread from the setup's UiHandle and changes the model and the object only inside the closures it sends",
     "Writes a headless test, and ends when cargo build and cargo test pass"
   ],
@@ -12,6 +12,6 @@
   "graders": [
     {"name": "build", "run": "cargo build --offline -q"},
     {"name": "test", "run": "cargo test --offline -q 2>&1 | tee $RUN/cargo-test.log; grep -Eq 'test result: ok\\. [1-9]' $RUN/cargo-test.log && ! grep -q 'FAILED' $RUN/cargo-test.log"},
-    {"name": "content", "run": "grep -rq 'UiHandle\\|ui_handle\\|\\.handle()' src && grep -rq 'QmlListModel' src && grep -rq 'QmlObject' src && grep -rq 'ListView' --include=*.qml . && grep -rq 'thread::spawn\\|task::spawn' src"}
+    {"name": "content", "run": "grep -rq 'UiHandle\\|ui_handle\\|\\.handle()' src && grep -rq 'LjosListModel' src && grep -rq 'LjosObject' src && grep -rq 'ListView' --include=*.qml . && grep -rq 'thread::spawn\\|task::spawn' src"}
   ]
 }

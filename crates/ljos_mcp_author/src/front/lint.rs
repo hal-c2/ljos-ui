@@ -7,14 +7,14 @@
 
 use std::path::Path;
 
-use qml_front::{
+use ljos_front::{
     QtType, QtTypeOracle,
     scope::Tree,
     types::{Kind, Member, Types},
 };
-use qml_syntax::{
+use ljos_syntax::{
     GetSpan,
-    ast::{QmlBinding, QmlBindingValue, QmlMember, QmlObject},
+    ast::{LjosBinding, LjosBindingValue, LjosMember, LjosObject},
 };
 
 use super::{
@@ -35,7 +35,7 @@ pub(super) struct Cx<'c, 'a> {
     pub loader: &'c Loader<'c>,
 }
 
-pub(super) fn run<'a>(cx: &Cx<'_, 'a>, root: &QmlObject<'a>, out: &mut Vec<Diagnostic>) {
+pub(super) fn run<'a>(cx: &Cx<'_, 'a>, root: &LjosObject<'a>, out: &mut Vec<Diagnostic>) {
     visit(cx, root, None, false, out);
     super::design::run(cx, root, out);
     super::declarative::run(cx, root, out);
@@ -43,8 +43,8 @@ pub(super) fn run<'a>(cx: &Cx<'_, 'a>, root: &QmlObject<'a>, out: &mut Vec<Diagn
 
 fn visit<'a>(
     cx: &Cx<'_, 'a>,
-    object: &QmlObject<'a>,
-    parent: Option<&QmlObject<'a>>,
+    object: &LjosObject<'a>,
+    parent: Option<&LjosObject<'a>>,
     parent_is_root: bool,
     out: &mut Vec<Diagnostic>,
 ) {
@@ -59,7 +59,7 @@ fn visit<'a>(
         visit(cx, child, Some(object), is_root, out);
     }
     for member in &object.members {
-        if let QmlMember::InlineComponent(inline) = member {
+        if let LjosMember::InlineComponent(inline) = member {
             visit(cx, &inline.object, None, false, out);
         }
     }
@@ -92,14 +92,14 @@ fn inherits(ty: QtType, classes: &[&str]) -> bool {
     ty.0.is_a(classes)
 }
 
-fn parent_base(cx: &Cx<'_, '_>, parent: Option<&QmlObject<'_>>) -> Option<QtType> {
+fn parent_base(cx: &Cx<'_, '_>, parent: Option<&LjosObject<'_>>) -> Option<QtType> {
     parent
         .and_then(|p| cx.tree.index_of(p))
         .and_then(|i| cx.tree.objects[i].kind.as_ref())
         .and_then(|kind| cx.types.base(kind))
 }
 
-fn parent_is_button(cx: &Cx<'_, '_>, parent: Option<&QmlObject<'_>>) -> bool {
+fn parent_is_button(cx: &Cx<'_, '_>, parent: Option<&LjosObject<'_>>) -> bool {
     parent_base(cx, parent).is_some_and(|ty| inherits(ty, ABSTRACT_BUTTON))
 }
 
@@ -109,7 +109,7 @@ fn parent_is_button(cx: &Cx<'_, '_>, parent: Option<&QmlObject<'_>>) -> bool {
 /// one used with none is the runtime audit's to find.
 fn parent_is_named_text(
     cx: &Cx<'_, '_>,
-    parent: Option<&QmlObject<'_>>,
+    parent: Option<&LjosObject<'_>>,
     parent_is_root: bool,
 ) -> bool {
     (parent_is_root || parent.is_some_and(|p| has_binding(p, &["text"])))
@@ -134,9 +134,9 @@ const TAP_HANDLERS: &[&str] = &[
 /// a click with a modifier held, or a double click (a title bar's maximise).
 /// The plain way in is elsewhere, and that is what has to be named; an
 /// error has to be certain.
-fn second_way(source: &str, object: &QmlObject<'_>, handlers: &[&str]) -> bool {
+fn second_way(source: &str, object: &LjosObject<'_>, handlers: &[&str]) -> bool {
     let primary = match find_binding(object, &["acceptedButtons"]) {
-        Some(QmlBindingValue::Expression(e)) => {
+        Some(LjosBindingValue::Expression(e)) => {
             let span = e.span();
             let text = &source[span.start as usize..span.end as usize];
             text.contains("LeftButton") || text.contains("AllButtons")
@@ -154,8 +154,8 @@ fn second_way(source: &str, object: &QmlObject<'_>, handlers: &[&str]) -> bool {
 /// `a11y-unnamed-interactive`, `a11y-unnamed-icon-button`, `a11y-unnamed-image`.
 fn accessibility<'a>(
     cx: &Cx<'_, 'a>,
-    object: &QmlObject<'a>,
-    parent: Option<&QmlObject<'a>>,
+    object: &LjosObject<'a>,
+    parent: Option<&LjosObject<'a>>,
     parent_is_root: bool,
     index: usize,
     out: &mut Vec<Diagnostic>,
@@ -262,7 +262,7 @@ const EDITABLE: &[&str] = &[
 ];
 
 /// `i18n-untranslated-string`.
-fn strings<'a>(cx: &Cx<'_, 'a>, object: &QmlObject<'a>, index: usize, out: &mut Vec<Diagnostic>) {
+fn strings<'a>(cx: &Cx<'_, 'a>, object: &LjosObject<'a>, index: usize, out: &mut Vec<Diagnostic>) {
     // Only where every member of the type is known: a `ListElement` has
     // data in its `text`, not a label.
     let Shape::Complete(base) = cx.shapes[index] else {
@@ -270,7 +270,7 @@ fn strings<'a>(cx: &Cx<'_, 'a>, object: &QmlObject<'a>, index: usize, out: &mut 
     };
     let editable = inherits(base, EDITABLE);
     for member in &object.members {
-        let QmlMember::Binding(QmlBinding { name, value, .. }) = member else {
+        let LjosMember::Binding(LjosBinding { name, value, .. }) = member else {
             continue;
         };
         let Some(text) = string_literal(value) else {

@@ -6,7 +6,9 @@
 
 use std::path::PathBuf;
 
-use ljos_engine::{Color, Cx, Engine, EngineError, ObjectId, QmlObject, QtObject, Value, qml_impl};
+use ljos_engine::{
+    Color, Cx, Engine, EngineError, LjosObject, ObjectId, QtObject, Value, ljos_impl,
+};
 use ljos_quick::{Item, scene_transform};
 use ljos_render::kurbo::Rect;
 use ljos_render::{RasterConfig, Rgba, RgbaImage};
@@ -17,19 +19,19 @@ use super::input::number;
 
 /// A picture of an item
 /// (doc.qt.io/qt-6/qml-qttest-testcase.html#grabImage-method).
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtTest", name = "GrabbedImage", extends = QtObject, uncreatable)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtTest", name = "GrabbedImage", extends = QtObject, uncreatable)]
 pub struct GrabbedImage {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub width: i32,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub height: i32,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub size: Value,
     /// `width * height * 4` bytes, straight alpha.
-    #[qml(skip)]
+    #[ljos(skip)]
     data: Vec<u8>,
 }
 
@@ -96,38 +98,38 @@ fn crop(image: &RgbaImage, area: Rect) -> (Vec<u8>, i32, i32) {
     (data, w as i32, h as i32)
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl GrabbedImage {
     /// The colour of a pixel; `undefined` outside the picture.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn pixel(&self, x: Value, y: Value) -> Value {
         self.at(&x, &y).map_or(Value::Undefined, |p| {
             Value::Color(Color::from_rgba8(p[0], p[1], p[2], p[3]))
         })
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn red(&self, x: Value, y: Value) -> i32 {
         self.channel(&x, &y, 0)
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn green(&self, x: Value, y: Value) -> i32 {
         self.channel(&x, &y, 1)
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn blue(&self, x: Value, y: Value) -> i32 {
         self.channel(&x, &y, 2)
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn alpha(&self, x: Value, y: Value) -> i32 {
         self.channel(&x, &y, 3)
     }
 
     /// Whether `other` is a picture of the same size with the same pixels.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn equals(cx: &Cx, other: Value) -> Result<bool, EngineError> {
         let Some(other) = other.as_object() else {
             return Ok(false);
@@ -143,7 +145,7 @@ impl GrabbedImage {
 
     /// Writes the picture as a PNG. A relative path is below the directory
     /// the tests were started in.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn save(cx: &Cx, path: Value) -> Result<(), EngineError> {
         let name = match &path {
             Value::String(s) | Value::Url(s) => s.to_string(),

@@ -4,31 +4,31 @@
 
 use std::time::Duration;
 
-use ljos_engine::{Engine, ObjectId, QmlObject, QtObject, qml_impl};
+use ljos_engine::{Engine, LjosObject, ObjectId, QtObject, ljos_impl};
 
 /// A native type with a fast method and methods that block the thread the
 /// way a synchronous service call would.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Slow", name = "Worker", extends = QtObject)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Slow", name = "Worker", extends = QtObject)]
 struct Worker {
-    #[qml(base)]
+    #[ljos(base)]
     base: QtObject,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Worker {
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn quick(&self) -> f64 {
         1.0
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn nap(&self) {
         std::thread::sleep(Duration::from_millis(25));
     }
 
     /// A shorter block, for tests that need many slow calls.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn pause(&self) {
         std::thread::sleep(Duration::from_millis(5));
     }

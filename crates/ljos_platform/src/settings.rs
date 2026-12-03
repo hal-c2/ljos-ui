@@ -20,8 +20,8 @@ use std::rc::Rc;
 use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
 
 use ljos_engine::{
-    Atom, Color, Cx, Engine, EngineError, LogLevel, ObjectId, PropIndex, QmlObject, QmlType,
-    QtObject, Timer, TypeTag, Url, Value, WriteKind, number_to_string, qml_impl, string_to_number,
+    Atom, Color, Cx, Engine, EngineError, LjosObject, LjosType, LogLevel, ObjectId, PropIndex,
+    QtObject, Timer, TypeTag, Url, Value, WriteKind, ljos_impl, number_to_string, string_to_number,
 };
 
 use crate::paths::url_path;
@@ -34,22 +34,22 @@ const WRITE_DELAY_MS: i32 = 500;
 const GENERAL: &str = "General";
 
 /// `Settings` (QtCore).
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtCore", name = "Settings", extends = QtObject)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtCore", name = "Settings", extends = QtObject)]
 pub struct Settings {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub category: Atom,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub location: Url,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Settings {
     /// The value stored under `key`, or `default` (undefined when not
     /// given) when nothing is.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn value(cx: &Cx, key: Value, default: Value) -> Value {
         let Some(bound) = bound(cx.engine, cx.this) else {
             return default;
@@ -61,7 +61,7 @@ impl Settings {
             .map_or(default, |stored| stored.value(cx.engine))
     }
 
-    #[qml(invokable, name = "setValue")]
+    #[ljos(invokable, name = "setValue")]
     fn set_value(cx: &Cx, key: Value, value: Value) {
         if let Some(bound) = bound(cx.engine, cx.this) {
             let key = key.to_js_string().to_string();
@@ -71,7 +71,7 @@ impl Settings {
     }
 
     /// Writes what changed now, rather than half a second from now.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn sync(cx: &Cx) {
         if let Some(bound) = bound(cx.engine, cx.this) {
             write_now(cx.engine, &bound.file);
@@ -79,7 +79,7 @@ impl Settings {
         }
     }
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         bind(cx.engine, cx.this)
     }

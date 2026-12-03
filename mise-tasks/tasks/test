@@ -287,7 +287,7 @@ cargo: $(cat "$rust/cargo.log")" ;;
   esac
 fi
 cp "$rust/targets.all" "$rust/targets"
-if out="$(with_check_wasm)" && grep -q 'check -p qml_syntax --target wasm32-unknown-unknown' "$rust/cargo.log"; then
+if out="$(with_check_wasm)" && grep -q 'check -p ljos_syntax --target wasm32-unknown-unknown' "$rust/cargo.log"; then
   ok "check:wasm with the wasm target builds for it"
 else
   bad "check:wasm with the wasm target did not build for it" "$out

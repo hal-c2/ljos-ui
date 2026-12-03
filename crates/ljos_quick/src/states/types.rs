@@ -5,41 +5,41 @@
 //! state does is in [`super::group`].
 
 use ljos_engine::{
-    Atom, Cx, Engine, EngineError, ForeignMember, ObjectId, PropIndex, QmlList, QmlObject,
-    QtObject, Reset, Value, qml_impl,
+    Atom, Cx, Engine, EngineError, ForeignMember, LjosList, LjosObject, ObjectId, PropIndex,
+    QtObject, Reset, Value, ljos_impl,
 };
 
 use super::group;
 
 /// `State` (QtQuick): a name and the changes that make the state.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "State",
     extends = QtObject,
     default = "changes"
 )]
 pub struct State {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub name: Atom,
     /// While true the item is in this state, if no state before it in the
     /// list has a true `when` as well.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub when: bool,
     /// The state whose changes this one starts from.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub extend: Atom,
-    #[qml(list)]
-    pub changes: QmlList,
+    #[ljos(list)]
+    pub changes: LjosList,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl State {
     /// A state is complete before the item it is a state of: the item's
     /// states start from the first of them that is.
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         if let Some(owner) = cx
             .engine
@@ -91,22 +91,22 @@ fn holder(engine: &Engine, declarer: ObjectId, state: ObjectId) -> Option<Object
 
 /// `StateGroup` (QtQuick): states for what is not an item, or a second
 /// set of them for one that is.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick", name = "StateGroup", extends = QtObject)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick", name = "StateGroup", extends = QtObject)]
 pub struct StateGroup {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub state: Atom,
-    #[qml(notify, list)]
-    pub states: QmlList,
-    #[qml(notify, list)]
-    pub transitions: QmlList,
+    #[ljos(notify, list)]
+    pub states: LjosList,
+    #[ljos(notify, list)]
+    pub transitions: LjosList,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl StateGroup {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         group::attach(cx.engine, cx.this);
         Ok(())
@@ -119,22 +119,22 @@ impl StateGroup {
 /// What it is given are not properties of its own. The engine hands them
 /// over as written ([`ljos_engine::Engine::register_foreign_members`]):
 /// `width: 10` is of `target`, `box.width: 10` of the object with that id.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick", name = "PropertyChanges", extends = QtObject)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick", name = "PropertyChanges", extends = QtObject)]
 pub struct PropertyChanges {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub target: Option<ObjectId>,
     /// An expression is worked out once, when the state is entered,
     /// instead of being followed while the state lasts.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub explicit: bool,
     /// False: leaving the state leaves the properties as they are.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub restore_entry_values: bool,
     /// In the order written.
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) members: Vec<ForeignMember>,
 }
 
@@ -152,17 +152,17 @@ impl Default for PropertyChanges {
 
 /// `AnchorChanges` (QtQuick): other anchors for an item while the state
 /// lasts.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick", name = "AnchorChanges", extends = QtObject)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick", name = "AnchorChanges", extends = QtObject)]
 pub struct AnchorChanges {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub target: Option<ObjectId>,
-    #[qml(group)]
+    #[ljos(group)]
     pub anchors: AnchorChangesAnchors,
     /// The lines that were taken back ([`LINE_RESET`]).
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) taken: Vec<PropIndex>,
 }
 
@@ -195,64 +195,64 @@ const LINE_RESET: Reset = Reset::Custom {
 /// The `anchors` group of [`AnchorChanges`]. A line that was given
 /// anything, `undefined` included, is one the state changes: `undefined`
 /// takes the anchor off.
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "AnchorChangesAnchors", uncreatable)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "AnchorChangesAnchors", uncreatable)]
 pub struct AnchorChangesAnchors {
-    #[qml(notify, reset = LINE_RESET)]
+    #[ljos(notify, reset = LINE_RESET)]
     pub left: Value,
-    #[qml(notify, reset = LINE_RESET)]
+    #[ljos(notify, reset = LINE_RESET)]
     pub right: Value,
-    #[qml(notify, reset = LINE_RESET)]
+    #[ljos(notify, reset = LINE_RESET)]
     pub top: Value,
-    #[qml(notify, reset = LINE_RESET)]
+    #[ljos(notify, reset = LINE_RESET)]
     pub bottom: Value,
-    #[qml(notify, reset = LINE_RESET)]
+    #[ljos(notify, reset = LINE_RESET)]
     pub horizontal_center: Value,
-    #[qml(notify, reset = LINE_RESET)]
+    #[ljos(notify, reset = LINE_RESET)]
     pub vertical_center: Value,
-    #[qml(notify, reset = LINE_RESET)]
+    #[ljos(notify, reset = LINE_RESET)]
     pub baseline: Value,
 }
 
 /// `ParentChange` (QtQuick): another parent for an item while the state
 /// lasts. The item stays where it is on screen unless the change says
 /// where it goes.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick", name = "ParentChange", extends = QtObject)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick", name = "ParentChange", extends = QtObject)]
 pub struct ParentChange {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub target: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub parent: Option<ObjectId>,
     /// `undefined`, as the five below: not given.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub x: Value,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub y: Value,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub width: Value,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub height: Value,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub scale: Value,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub rotation: Value,
 }
 
 /// `StateChangeScript` (QtQuick): a statement that runs when the state is
 /// entered, at its place among the changes.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick", name = "StateChangeScript", extends = QtObject)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick", name = "StateChangeScript", extends = QtObject)]
 pub struct StateChangeScript {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
     /// What a `ScriptAction` of a transition names to run the script in
     /// its own time instead.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub name: Atom,
     /// Kept by the engine as a statement; the field holds nothing.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub script: Value,
 }

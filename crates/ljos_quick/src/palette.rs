@@ -28,8 +28,8 @@
 use std::cell::Cell;
 
 use ljos_engine::{
-    Color, Cx, Engine, EngineError, MetaObject, ObjectFlags, ObjectId, PropIndex, QmlObject, Reset,
-    ResetApply, ResetValue, Value,
+    Color, Cx, Engine, EngineError, LjosObject, MetaObject, ObjectFlags, ObjectId, PropIndex,
+    Reset, ResetApply, ResetValue, Value,
 };
 
 /// `palette.button = undefined`: as the controls say ([`set_role_reset`]),
@@ -142,109 +142,109 @@ fn role_from_above(engine: &Engine, obj: ObjectId, prop: PropIndex) -> Value {
 
 /// One of a palette's colour groups: `palette.active`, `.inactive` and
 /// `.disabled`, the same roles again.
-#[derive(Clone, Debug, QmlObject)]
-#[qml(name = "ColorGroup", uncreatable)]
+#[derive(Clone, Debug, LjosObject)]
+#[ljos(name = "ColorGroup", uncreatable)]
 pub struct ColorGroup {
-    #[qml(notify, reset = ROLE_RESET, write = group_written)]
+    #[ljos(notify, reset = ROLE_RESET, write = group_written)]
     pub accent: Color,
-    #[qml(notify, reset = ROLE_RESET, write = group_written)]
+    #[ljos(notify, reset = ROLE_RESET, write = group_written)]
     pub alternate_base: Color,
-    #[qml(notify, reset = ROLE_RESET, write = group_written)]
+    #[ljos(notify, reset = ROLE_RESET, write = group_written)]
     pub base: Color,
-    #[qml(notify, reset = ROLE_RESET, write = group_written)]
+    #[ljos(notify, reset = ROLE_RESET, write = group_written)]
     pub bright_text: Color,
-    #[qml(notify, reset = ROLE_RESET, write = group_written)]
+    #[ljos(notify, reset = ROLE_RESET, write = group_written)]
     pub button: Color,
-    #[qml(notify, reset = ROLE_RESET, write = group_written)]
+    #[ljos(notify, reset = ROLE_RESET, write = group_written)]
     pub button_text: Color,
-    #[qml(notify, reset = ROLE_RESET, write = group_written)]
+    #[ljos(notify, reset = ROLE_RESET, write = group_written)]
     pub dark: Color,
-    #[qml(notify, reset = ROLE_RESET, write = group_written)]
+    #[ljos(notify, reset = ROLE_RESET, write = group_written)]
     pub highlight: Color,
-    #[qml(notify, reset = ROLE_RESET, write = group_written)]
+    #[ljos(notify, reset = ROLE_RESET, write = group_written)]
     pub highlighted_text: Color,
-    #[qml(notify, reset = ROLE_RESET, write = group_written)]
+    #[ljos(notify, reset = ROLE_RESET, write = group_written)]
     pub light: Color,
-    #[qml(notify, reset = ROLE_RESET, write = group_written)]
+    #[ljos(notify, reset = ROLE_RESET, write = group_written)]
     pub link: Color,
-    #[qml(notify, reset = ROLE_RESET, write = group_written)]
+    #[ljos(notify, reset = ROLE_RESET, write = group_written)]
     pub link_visited: Color,
-    #[qml(notify, reset = ROLE_RESET, write = group_written)]
+    #[ljos(notify, reset = ROLE_RESET, write = group_written)]
     pub mid: Color,
-    #[qml(notify, reset = ROLE_RESET, write = group_written)]
+    #[ljos(notify, reset = ROLE_RESET, write = group_written)]
     pub midlight: Color,
-    #[qml(notify, reset = ROLE_RESET, write = group_written)]
+    #[ljos(notify, reset = ROLE_RESET, write = group_written)]
     pub placeholder_text: Color,
-    #[qml(notify, reset = ROLE_RESET, write = group_written)]
+    #[ljos(notify, reset = ROLE_RESET, write = group_written)]
     pub shadow: Color,
-    #[qml(notify, reset = ROLE_RESET, write = group_written)]
+    #[ljos(notify, reset = ROLE_RESET, write = group_written)]
     pub text: Color,
-    #[qml(notify, reset = ROLE_RESET, write = group_written)]
+    #[ljos(notify, reset = ROLE_RESET, write = group_written)]
     pub tool_tip_base: Color,
-    #[qml(notify, reset = ROLE_RESET, write = group_written)]
+    #[ljos(notify, reset = ROLE_RESET, write = group_written)]
     pub tool_tip_text: Color,
-    #[qml(notify, reset = ROLE_RESET, write = group_written)]
+    #[ljos(notify, reset = ROLE_RESET, write = group_written)]
     pub window: Color,
-    #[qml(notify, reset = ROLE_RESET, write = group_written)]
+    #[ljos(notify, reset = ROLE_RESET, write = group_written)]
     pub window_text: Color,
 }
 
 /// The `palette` group.
-#[derive(Clone, Debug, QmlObject)]
-#[qml(name = "Palette")]
+#[derive(Clone, Debug, LjosObject)]
+#[ljos(name = "Palette")]
 pub struct Palette {
-    #[qml(notify, reset = ROLE_RESET, write = role_written)]
+    #[ljos(notify, reset = ROLE_RESET, write = role_written)]
     pub accent: Color,
-    #[qml(notify, reset = ROLE_RESET, write = role_written)]
+    #[ljos(notify, reset = ROLE_RESET, write = role_written)]
     pub alternate_base: Color,
-    #[qml(notify, reset = ROLE_RESET, write = role_written)]
+    #[ljos(notify, reset = ROLE_RESET, write = role_written)]
     pub base: Color,
-    #[qml(notify, reset = ROLE_RESET, write = role_written)]
+    #[ljos(notify, reset = ROLE_RESET, write = role_written)]
     pub bright_text: Color,
-    #[qml(notify, reset = ROLE_RESET, write = role_written)]
+    #[ljos(notify, reset = ROLE_RESET, write = role_written)]
     pub button: Color,
-    #[qml(notify, reset = ROLE_RESET, write = role_written)]
+    #[ljos(notify, reset = ROLE_RESET, write = role_written)]
     pub button_text: Color,
-    #[qml(notify, reset = ROLE_RESET, write = role_written)]
+    #[ljos(notify, reset = ROLE_RESET, write = role_written)]
     pub dark: Color,
-    #[qml(notify, reset = ROLE_RESET, write = role_written)]
+    #[ljos(notify, reset = ROLE_RESET, write = role_written)]
     pub highlight: Color,
-    #[qml(notify, reset = ROLE_RESET, write = role_written)]
+    #[ljos(notify, reset = ROLE_RESET, write = role_written)]
     pub highlighted_text: Color,
-    #[qml(notify, reset = ROLE_RESET, write = role_written)]
+    #[ljos(notify, reset = ROLE_RESET, write = role_written)]
     pub light: Color,
-    #[qml(notify, reset = ROLE_RESET, write = role_written)]
+    #[ljos(notify, reset = ROLE_RESET, write = role_written)]
     pub link: Color,
-    #[qml(notify, reset = ROLE_RESET, write = role_written)]
+    #[ljos(notify, reset = ROLE_RESET, write = role_written)]
     pub link_visited: Color,
-    #[qml(notify, reset = ROLE_RESET, write = role_written)]
+    #[ljos(notify, reset = ROLE_RESET, write = role_written)]
     pub mid: Color,
-    #[qml(notify, reset = ROLE_RESET, write = role_written)]
+    #[ljos(notify, reset = ROLE_RESET, write = role_written)]
     pub midlight: Color,
-    #[qml(notify, reset = ROLE_RESET, write = role_written)]
+    #[ljos(notify, reset = ROLE_RESET, write = role_written)]
     pub placeholder_text: Color,
-    #[qml(notify, reset = ROLE_RESET, write = role_written)]
+    #[ljos(notify, reset = ROLE_RESET, write = role_written)]
     pub shadow: Color,
-    #[qml(notify, reset = ROLE_RESET, write = role_written)]
+    #[ljos(notify, reset = ROLE_RESET, write = role_written)]
     pub text: Color,
-    #[qml(notify, reset = ROLE_RESET, write = role_written)]
+    #[ljos(notify, reset = ROLE_RESET, write = role_written)]
     pub tool_tip_base: Color,
-    #[qml(notify, reset = ROLE_RESET, write = role_written)]
+    #[ljos(notify, reset = ROLE_RESET, write = role_written)]
     pub tool_tip_text: Color,
-    #[qml(notify, reset = ROLE_RESET, write = role_written)]
+    #[ljos(notify, reset = ROLE_RESET, write = role_written)]
     pub window: Color,
-    #[qml(notify, reset = ROLE_RESET, write = role_written)]
+    #[ljos(notify, reset = ROLE_RESET, write = role_written)]
     pub window_text: Color,
     /// The colours of a control in an active window; what `palette.button`
     /// reads there unless it is not enabled. Made when first written: most
     /// palettes never are, and read Basic's colours until then.
-    #[qml(group, lazy = active_group, reset)]
+    #[ljos(group, lazy = active_group, reset)]
     pub active: Option<Box<ColorGroup>>,
     /// In a window that is not active.
-    #[qml(group, lazy = active_group, reset)]
+    #[ljos(group, lazy = active_group, reset)]
     pub inactive: Option<Box<ColorGroup>>,
     /// Of a control that is not enabled.
-    #[qml(group, lazy = disabled_group, reset)]
+    #[ljos(group, lazy = disabled_group, reset)]
     pub disabled: Option<Box<ColorGroup>>,
 }
 
@@ -501,7 +501,7 @@ pub fn group_props(meta: &MetaObject) -> [[PropIndex; ROLE_COUNT]; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ljos_engine::QmlType;
+    use ljos_engine::LjosType;
 
     #[test]
     fn the_role_table_names_the_fields_in_order() {

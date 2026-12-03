@@ -2,7 +2,7 @@
 //! them: what `ljos check --port` weighs against what Ljós has.
 //!
 //! The walk is the checker's (`check.rs`): the same loader, the same
-//! `qml_front` tree, the same reading of groups, handlers and attached
+//! `ljos_front` tree, the same reading of groups, handlers and attached
 //! properties. What differs is what it keeps. A name that resolves to a type
 //! of a module Qt or Ljós provides is a *use* of `Module.Type` (the module
 //! being the one the file imported it from) or of `Module.Type.member`. A
@@ -22,19 +22,19 @@
 
 use std::{collections::HashSet, path::Path};
 
-use oxc_ast_visit::{Visit, walk};
-use oxc_syntax::scope::ScopeFlags;
-use qml_front::{
+use ljos_front::{
     QtType, QtTypeOracle, TypeOracle,
     project::{Project, Source, summarize},
     scope::{Tree, handled, is_group},
     types::{Kind, Lookup, Types},
 };
-use qml_syntax::{
+use ljos_syntax::{
     Allocator, GetSpan,
-    ast::{QmlBindingValue, QmlMember, QmlObject},
+    ast::{LjosBindingValue, LjosMember, LjosObject},
     js::{CallExpression, Expression, StaticMemberExpression},
 };
+use oxc_ast_visit::{Visit, walk};
+use oxc_syntax::scope::ScopeFlags;
 
 use super::{
     check::{Shape, shape},
@@ -125,7 +125,7 @@ pub(super) fn collect(root: &Path) -> Usage {
             continue;
         };
         let allocator = Allocator::default();
-        let parsed = qml_syntax::parse(&allocator, &text);
+        let parsed = ljos_syntax::parse(&allocator, &text);
         if parsed.is_ok() {
             loader.insert(&key, Some(summarize(&parsed.document)));
             parsed_ok.push((key, shown, text));
@@ -148,7 +148,7 @@ pub(super) fn collect(root: &Path) -> Usage {
 
 fn file(loader: &Loader<'_>, key: &str, shown: &str, source: &str, out: &mut Vec<ApiUse>) {
     let allocator = Allocator::default();
-    let mut parsed = qml_syntax::parse(&allocator, source);
+    let mut parsed = ljos_syntax::parse(&allocator, source);
     if !parsed.is_ok() {
         return;
     }
@@ -284,7 +284,7 @@ impl<'a> Visit<'a> for Accesses<'a> {
 }
 
 impl<'a> Walk<'_, 'a> {
-    fn base_of(&self, object: &qml_front::scope::Object<'a, QtType>) -> Option<Base> {
+    fn base_of(&self, object: &ljos_front::scope::Object<'a, QtType>) -> Option<Base> {
         let kind = object.kind.as_ref()?;
         // Complete: every member of the chain is known, and the body is the
         // type's own to read (`Connections` and `ListElement` are not).
@@ -401,7 +401,7 @@ impl<'a> Walk<'_, 'a> {
         );
     }
 
-    fn child(&mut self, object: &QmlObject<'a>) {
+    fn child(&mut self, object: &LjosObject<'a>) {
         if let Some(index) = self.tree.index_of(object) {
             self.members(object, index, &[]);
         }
@@ -409,44 +409,44 @@ impl<'a> Walk<'_, 'a> {
 
     /// `group` is the names that lead from the owner to `object` when it is a
     /// group (`font { }`).
-    fn members(&mut self, object: &QmlObject<'a>, owner: usize, group: &[&'a str]) {
+    fn members(&mut self, object: &LjosObject<'a>, owner: usize, group: &[&'a str]) {
         for member in &object.members {
             match member {
-                QmlMember::Object(child) if is_group(child) => {
+                LjosMember::Object(child) if is_group(child) => {
                     let mut path = group.to_vec();
                     path.extend(child.type_name.parts.iter().copied());
                     self.members(child, owner, &path);
                 }
-                QmlMember::Object(child) => self.child(child),
-                QmlMember::Binding(binding) => {
+                LjosMember::Object(child) => self.child(child),
+                LjosMember::Binding(binding) => {
                     let mut path = group.to_vec();
                     path.extend(binding.name.parts.iter().copied());
                     self.binding(owner, &path);
                     self.value(&binding.value, owner);
                 }
-                QmlMember::Property(declaration) => {
+                LjosMember::Property(declaration) => {
                     if let Some(value) = &declaration.value {
                         self.value(value, owner);
                     }
                 }
-                QmlMember::Function(function) => {
+                LjosMember::Function(function) => {
                     let mut accesses = Accesses::default();
                     accesses.visit_function(function, ScopeFlags::Function);
                     self.script(owner, &accesses);
                 }
-                QmlMember::InlineComponent(inline) => self.child(&inline.object),
-                QmlMember::Signal(_) | QmlMember::Enum(_) => {}
+                LjosMember::InlineComponent(inline) => self.child(&inline.object),
+                LjosMember::Signal(_) | LjosMember::Enum(_) => {}
             }
         }
     }
 
-    fn value(&mut self, value: &QmlBindingValue<'a>, owner: usize) {
+    fn value(&mut self, value: &LjosBindingValue<'a>, owner: usize) {
         let mut accesses = Accesses::default();
         match value {
-            QmlBindingValue::Expression(e) => accesses.visit_expression(e),
-            QmlBindingValue::Statement(s) => accesses.visit_statement(s),
-            QmlBindingValue::Object(o) => return self.child(o),
-            QmlBindingValue::Objects(os) => {
+            LjosBindingValue::Expression(e) => accesses.visit_expression(e),
+            LjosBindingValue::Statement(s) => accesses.visit_statement(s),
+            LjosBindingValue::Object(o) => return self.child(o),
+            LjosBindingValue::Objects(os) => {
                 for o in os {
                     self.child(o);
                 }

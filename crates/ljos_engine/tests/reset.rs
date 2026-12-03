@@ -4,7 +4,7 @@
 //! `features/bindings/property-reset.feature`.
 
 use ljos_engine::{
-    Atom, Engine, EngineError, ObjectId, PropIndex, Provenance, QmlObject, QmlType, Reset, Value,
+    Atom, Engine, EngineError, LjosObject, LjosType, ObjectId, PropIndex, Provenance, Reset, Value,
     WriteKind,
 };
 
@@ -28,38 +28,38 @@ fn edge_margin(e: &Engine, obj: ObjectId, _own: PropIndex) -> Value {
     e.read(obj, Shelf::MARGINS.index)
 }
 
-#[derive(Debug, QmlObject)]
-#[qml(name = "ShelfEdge", uncreatable)]
+#[derive(Debug, LjosObject)]
+#[ljos(name = "ShelfEdge", uncreatable)]
 pub struct Edge {
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub style: i32,
-    #[qml(notify, reset = Reset::Follow(edge_margin))]
+    #[ljos(notify, reset = Reset::Follow(edge_margin))]
     pub inset: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub plain: f64,
 }
 
-#[derive(Debug, QmlObject)]
-#[qml(module = "Test", name = "Shelf")]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "Test", name = "Shelf")]
 pub struct Shelf {
     /// Three by default, which no other number says.
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub depth: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub margins: f64,
-    #[qml(notify, reset = Reset::Follow(margins))]
+    #[ljos(notify, reset = Reset::Follow(margins))]
     pub left_margin: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub natural: f64,
-    #[qml(notify, reset = Reset::Custom { apply: loosen, value: natural })]
+    #[ljos(notify, reset = Reset::Custom { apply: loosen, value: natural })]
     pub width: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub resets: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub plain: f64,
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub label: String,
-    #[qml(group)]
+    #[ljos(group)]
     pub edge: Edge,
 }
 
@@ -94,19 +94,19 @@ fn by_place(e: &Engine, obj: ObjectId, _tag: PropIndex) -> Value {
 
 /// A shelf on wheels. It works out the `plain` a shelf only stores, and
 /// goes by its place until it is given a tag.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "Test",
     name = "Cart",
     extends = Shelf,
     reset_inherited(plain = Reset::Follow(natural))
 )]
 pub struct Cart {
-    #[qml(base)]
+    #[ljos(base)]
     pub shelf: Shelf,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub place: f64,
-    #[qml(notify, reset = Reset::Absent { absent: unnamed, value: by_place })]
+    #[ljos(notify, reset = Reset::Absent { absent: unnamed, value: by_place })]
     pub tag: String,
 }
 

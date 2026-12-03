@@ -10,13 +10,13 @@ use js_sys::Function;
 use wasm_bindgen::JsValue;
 use wasm_bindgen::prelude::wasm_bindgen;
 
-use super::list::QmlList;
+use super::list::LjosList;
 use super::paint::{Ctx, replay};
 use super::store::{
-    self, ENGINE, Engine, ObjectId, Prop, QmlType, by_ref_face, paint_of, set_paint, tracking,
+    self, ENGINE, Engine, LjosType, ObjectId, Prop, by_ref_face, paint_of, set_paint, tracking,
     type_of,
 };
-use super::value::QmlValue;
+use super::value::LjosValue;
 
 pub use super::event::{
     KeyEvent, KeyKind, Modifiers, MouseButtons, PointerEvent, PointerId, PointerKind,
@@ -71,11 +71,11 @@ impl Item {
     pub const ROTATION: Prop<f64> = Prop::slot("rotation", 0);
     pub const SCALE: Prop<f64> = Prop::slot("scale", 0);
     /// The objects declared inside that are not items, in the order made.
-    pub const RESOURCES: Prop<QmlList> = Prop::slot("resources", 0);
+    pub const RESOURCES: Prop<LjosList> = Prop::slot("resources", 0);
     /// The visual children, in stacking order.
-    pub const CHILDREN: Prop<QmlList> = Prop::slot("children", 0);
+    pub const CHILDREN: Prop<LjosList> = Prop::slot("children", 0);
     /// `resources` then `children`: the default list.
-    pub const DATA: Prop<QmlList> = Prop::slot("data", 0);
+    pub const DATA: Prop<LjosList> = Prop::slot("data", 0);
 }
 
 /// What an item shows, read from its properties.
@@ -137,7 +137,7 @@ fn hooks(id: ObjectId) -> Hooks {
         .unwrap_or_default()
 }
 
-fn with_hooks<T: QmlType>(f: impl FnOnce(&mut Hooks)) {
+fn with_hooks<T: LjosType>(f: impl FnOnce(&mut Hooks)) {
     HOOKS.with_borrow_mut(|h| f(h.entry(TypeId::of::<T>()).or_default()));
 }
 
@@ -157,25 +157,25 @@ fn draw(paint: &Rc<dyn ItemPaint>, ctx: &Ctx, width: f64, height: f64) {
     replay(ctx, out.finish().ops());
 }
 
-pub fn register_paint_item<T: QmlType>(_engine: &Engine, read: ReadPaint) {
+pub fn register_paint_item<T: LjosType>(_engine: &Engine, read: ReadPaint) {
     PAINTER.with(|p| p.set(Some(draw)));
     with_hooks::<T>(|h| h.read = Some(read));
 }
 
-pub fn register_pointer_item<T: QmlType>(_engine: &Engine, hooks: PointerItem) {
+pub fn register_pointer_item<T: LjosType>(_engine: &Engine, hooks: PointerItem) {
     with_hooks::<T>(|h| h.pointer = Some(hooks));
 }
 
-pub fn register_wheel_item<T: QmlType>(_engine: &Engine, hooks: WheelItem) {
+pub fn register_wheel_item<T: LjosType>(_engine: &Engine, hooks: WheelItem) {
     with_hooks::<T>(|h| h.wheel = Some(hooks));
 }
 
-pub fn register_key_item<T: QmlType>(_engine: &Engine, hooks: KeyItem) {
+pub fn register_key_item<T: LjosType>(_engine: &Engine, hooks: KeyItem) {
     with_hooks::<T>(|h| h.key = Some(hooks));
 }
 
 /// As natively: a property, or its default if it cannot be read.
-pub fn prop<T: QmlValue + Default>(engine: &Engine, obj: ObjectId, p: Prop<T>) -> T {
+pub fn prop<T: LjosValue + Default>(engine: &Engine, obj: ObjectId, p: Prop<T>) -> T {
     engine.get(obj, p).unwrap_or_default()
 }
 

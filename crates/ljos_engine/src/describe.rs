@@ -229,7 +229,7 @@ impl Engine {
     }
 
     /// The library file behind the type `name` of `module`
-    /// ([`Engine::register_qml_type`]), when that type is written in QML.
+    /// ([`Engine::register_file_type`]), when that type is written in QML.
     pub fn qml_type_file(&self, module: &str, name: &str) -> Option<String> {
         self.qml_type_key(module, name)
     }
@@ -288,7 +288,7 @@ mod tests {
 
     #[test]
     fn a_connections_and_a_list_element_take_more_than_their_members() {
-        use crate::QmlType;
+        use crate::LjosType;
         let engine = Engine::new();
         assert!(engine.has_open_body(crate::Connections::static_meta()));
         assert!(engine.has_open_body(crate::ListElement::static_meta()));

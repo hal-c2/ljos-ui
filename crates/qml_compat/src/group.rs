@@ -11,13 +11,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use ljos_syntax::{
+    Allocator,
+    ast::{LjosBindingValue, LjosImportSource, LjosMember, LjosObject},
+};
 use oxc_ast::ast::{Expression, StaticMemberExpression, StringLiteral};
 use oxc_ast_visit::{Visit, walk};
 use oxc_syntax::scope::ScopeFlags;
-use qml_syntax::{
-    Allocator,
-    ast::{QmlBindingValue, QmlImportSource, QmlMember, QmlObject},
-};
 
 use crate::rules::font::SCREEN;
 use crate::{Cause, Kept, Outcome};
@@ -131,11 +131,11 @@ fn type_names<'s>(parts: &[&'s str], aliases: &Aliases<'_>) -> Option<&'s str> {
 /// not parse names nothing: it is kept anyway.
 pub fn references(source: &str) -> References {
     let allocator = Allocator::default();
-    references_in(&qml_syntax::parse(&allocator, source))
+    references_in(&ljos_syntax::parse(&allocator, source))
 }
 
 /// [`references`] of a file parsed already.
-pub(crate) fn references_in(parsed: &qml_syntax::Parsed<'_>) -> References {
+pub(crate) fn references_in(parsed: &ljos_syntax::Parsed<'_>) -> References {
     let mut found = References::default();
     if parsed.panicked {
         return found;
@@ -148,11 +148,11 @@ pub(crate) fn references_in(parsed: &qml_syntax::Parsed<'_>) -> References {
         .collect();
     for import in &parsed.document.imports {
         match &import.source {
-            QmlImportSource::Path(path) if !is_script(path) => {
+            LjosImportSource::Path(path) if !is_script(path) => {
                 found.dirs.push((*path).to_string());
             }
-            QmlImportSource::Module(name) => found.modules.push(name.to_string()),
-            QmlImportSource::Path(_) => {}
+            LjosImportSource::Module(name) => found.modules.push(name.to_string()),
+            LjosImportSource::Path(_) => {}
         }
     }
     let root = &parsed.document.root;
@@ -161,7 +161,7 @@ pub(crate) fn references_in(parsed: &qml_syntax::Parsed<'_>) -> References {
         .members
         .iter()
         .filter_map(|member| match member {
-            QmlMember::Property(property) => Some(property.name.name.to_string()),
+            LjosMember::Property(property) => Some(property.name.name.to_string()),
             _ => None,
         })
         .collect();
@@ -202,28 +202,28 @@ pub(crate) fn references_in(parsed: &qml_syntax::Parsed<'_>) -> References {
 /// Each `id` of a component of the file (the file's own, or an inline
 /// one's) and its object's type as written. An inline component is a scope
 /// of its own: its ids are not the file's, nor the file's its.
-fn ids<'s>(object: &QmlObject<'s>, named: &mut BTreeMap<&'s str, String>, aliases: &Aliases<'_>) {
+fn ids<'s>(object: &LjosObject<'s>, named: &mut BTreeMap<&'s str, String>, aliases: &Aliases<'_>) {
     let ty = written(&object.type_name.parts, aliases);
     for member in &object.members {
         match member {
-            QmlMember::Binding(binding) if binding.name.as_simple() == Some("id") => {
-                if let (Some(ty), QmlBindingValue::Expression(Expression::Identifier(id))) =
+            LjosMember::Binding(binding) if binding.name.as_simple() == Some("id") => {
+                if let (Some(ty), LjosBindingValue::Expression(Expression::Identifier(id))) =
                     (&ty, &binding.value)
                 {
                     named.insert(id.name.as_str(), ty.clone());
                 }
             }
-            QmlMember::Binding(binding) => each_object(&binding.value, |o| ids(o, named, aliases)),
-            QmlMember::Property(property) => {
+            LjosMember::Binding(binding) => each_object(&binding.value, |o| ids(o, named, aliases)),
+            LjosMember::Property(property) => {
                 if let Some(v) = &property.value {
                     each_object(v, |o| ids(o, named, aliases));
                 }
             }
-            QmlMember::Object(child) => ids(child, named, aliases),
-            QmlMember::InlineComponent(_)
-            | QmlMember::Function(_)
-            | QmlMember::Signal(_)
-            | QmlMember::Enum(_) => {}
+            LjosMember::Object(child) => ids(child, named, aliases),
+            LjosMember::InlineComponent(_)
+            | LjosMember::Function(_)
+            | LjosMember::Signal(_)
+            | LjosMember::Enum(_) => {}
         }
     }
 }
@@ -246,13 +246,13 @@ impl Inline<'_> {
 /// Each inline component of the file, wherever it is declared: one is
 /// named in the whole file, in the other inline components too.
 fn inline_components<'s>(
-    object: &QmlObject<'s>,
+    object: &LjosObject<'s>,
     found: &mut BTreeMap<&'s str, Inline<'s>>,
     aliases: &Aliases<'_>,
 ) {
     for member in &object.members {
         match member {
-            QmlMember::InlineComponent(component) => {
+            LjosMember::InlineComponent(component) => {
                 let root = &component.object;
                 if let Some(base) = written(&root.type_name.parts, aliases) {
                     let declares = root
@@ -261,10 +261,10 @@ fn inline_components<'s>(
                         .filter_map(|member| match member {
                             // `required color` declares nothing: it asks for
                             // the base's `color`.
-                            QmlMember::Property(property) if property.type_name.is_some() => {
+                            LjosMember::Property(property) if property.type_name.is_some() => {
                                 Some(property.name.name.as_str())
                             }
-                            QmlMember::Signal(signal) => Some(signal.name.name.as_str()),
+                            LjosMember::Signal(signal) => Some(signal.name.name.as_str()),
                             _ => None,
                         })
                         .collect();
@@ -272,25 +272,25 @@ fn inline_components<'s>(
                 }
                 inline_components(root, found, aliases);
             }
-            QmlMember::Object(child) => inline_components(child, found, aliases),
-            QmlMember::Binding(binding) => {
+            LjosMember::Object(child) => inline_components(child, found, aliases),
+            LjosMember::Binding(binding) => {
                 each_object(&binding.value, |o| inline_components(o, found, aliases))
             }
-            QmlMember::Property(property) => {
+            LjosMember::Property(property) => {
                 if let Some(v) = &property.value {
                     each_object(v, |o| inline_components(o, found, aliases));
                 }
             }
-            QmlMember::Function(_) | QmlMember::Signal(_) | QmlMember::Enum(_) => {}
+            LjosMember::Function(_) | LjosMember::Signal(_) | LjosMember::Enum(_) => {}
         }
     }
 }
 
-fn each_object<'s>(value: &QmlBindingValue<'s>, mut f: impl FnMut(&QmlObject<'s>)) {
+fn each_object<'s>(value: &LjosBindingValue<'s>, mut f: impl FnMut(&LjosObject<'s>)) {
     match value {
-        QmlBindingValue::Object(o) => f(o),
-        QmlBindingValue::Objects(objects) => objects.iter().for_each(f),
-        QmlBindingValue::Expression(_) | QmlBindingValue::Statement(_) => {}
+        LjosBindingValue::Object(o) => f(o),
+        LjosBindingValue::Objects(objects) => objects.iter().for_each(f),
+        LjosBindingValue::Expression(_) | LjosBindingValue::Statement(_) => {}
     }
 }
 
@@ -330,8 +330,8 @@ impl<'f, 's> Walk<'f, 's> {
     }
 
     /// The type of the object `target` names by its id.
-    fn target(&self, value: &QmlBindingValue<'_>) -> Option<&'f str> {
-        let QmlBindingValue::Expression(expression) = value else {
+    fn target(&self, value: &LjosBindingValue<'_>) -> Option<&'f str> {
+        let LjosBindingValue::Expression(expression) = value else {
             return None;
         };
         let mut expression = expression;
@@ -347,7 +347,7 @@ impl<'f, 's> Walk<'f, 's> {
 
     /// What `object` names, in the object of type `parent` when it is one's
     /// child.
-    fn object(&mut self, object: &QmlObject<'_>, parent: Option<&str>) {
+    fn object(&mut self, object: &LjosObject<'_>, parent: Option<&str>) {
         let parts = &object.type_name.parts;
         let written = written(parts, self.aliases);
         let ty = written.as_deref();
@@ -357,7 +357,7 @@ impl<'f, 's> Walk<'f, 's> {
         self.sets_on_target(object, parent);
         for member in &object.members {
             match member {
-                QmlMember::Object(child) => {
+                LjosMember::Object(child) => {
                     // `Behavior on color { }` and `font { bold: true }` bind
                     // that name on the object as a binding does.
                     let grouped = child
@@ -371,7 +371,7 @@ impl<'f, 's> Walk<'f, 's> {
                     }
                     self.object(child, ty);
                 }
-                QmlMember::Binding(binding) => {
+                LjosMember::Binding(binding) => {
                     if let (Some(ty), Some(name)) = (ty, binding.name.parts.first()) {
                         self.bind(ty, name);
                     }
@@ -381,7 +381,7 @@ impl<'f, 's> Walk<'f, 's> {
                     }
                     self.value(&binding.value, ty);
                 }
-                QmlMember::Property(property) => {
+                LjosMember::Property(property) => {
                     if let Some(type_name) = &property.type_name {
                         // `property Button b`, `property list<Button> bs`,
                         // `property Kit.Dial d`.
@@ -395,10 +395,10 @@ impl<'f, 's> Walk<'f, 's> {
                         self.value(v, ty);
                     }
                 }
-                QmlMember::Function(function) => {
+                LjosMember::Function(function) => {
                     Strings(self.found).visit_function(function, ScopeFlags::Function);
                 }
-                QmlMember::InlineComponent(component) => {
+                LjosMember::InlineComponent(component) => {
                     let mut named = BTreeMap::new();
                     ids(&component.object, &mut named, self.aliases);
                     Walk {
@@ -409,7 +409,7 @@ impl<'f, 's> Walk<'f, 's> {
                     }
                     .object(&component.object, None);
                 }
-                QmlMember::Signal(_) | QmlMember::Enum(_) => {}
+                LjosMember::Signal(_) | LjosMember::Enum(_) => {}
             }
         }
     }
@@ -420,14 +420,14 @@ impl<'f, 's> Walk<'f, 's> {
     /// (`dial { color: "red" }`), and the handlers a `Connections` has for
     /// its `target`, else for its `parent`: bound on that object's type as
     /// a binding on it is.
-    fn sets_on_target(&mut self, object: &QmlObject<'_>, parent: Option<&str>) {
+    fn sets_on_target(&mut self, object: &LjosObject<'_>, parent: Option<&str>) {
         let kind = object.type_name.parts.last().copied();
         if !matches!(kind, Some("PropertyChanges" | "Binding" | "Connections")) {
             return;
         }
         let bindings = || {
             object.members.iter().filter_map(|member| match member {
-                QmlMember::Binding(binding) => Some(binding),
+                LjosMember::Binding(binding) => Some(binding),
                 _ => None,
             })
         };
@@ -439,10 +439,10 @@ impl<'f, 's> Walk<'f, 's> {
             };
             for member in &object.members {
                 let name = match member {
-                    QmlMember::Function(function) => {
+                    LjosMember::Function(function) => {
                         function.id.as_ref().map(|id| id.name.as_str())
                     }
-                    QmlMember::Binding(binding) => binding.name.as_simple(),
+                    LjosMember::Binding(binding) => binding.name.as_simple(),
                     _ => None,
                 };
                 if let Some(name) = name.filter(|name| is_handler(name)) {
@@ -455,7 +455,7 @@ impl<'f, 's> Walk<'f, 's> {
             let property = bindings()
                 .find(|b| b.name.as_simple() == Some("property"))
                 .and_then(|b| match &b.value {
-                    QmlBindingValue::Expression(Expression::StringLiteral(s)) => {
+                    LjosBindingValue::Expression(Expression::StringLiteral(s)) => {
                         Some(s.value.as_str())
                     }
                     _ => None,
@@ -483,12 +483,12 @@ impl<'f, 's> Walk<'f, 's> {
             }
         }
         for member in &object.members {
-            if let QmlMember::Object(group) = member
+            if let LjosMember::Object(group) = member
                 && let [id] = group.type_name.parts.as_slice()
                 && let Some(ty) = self.of(id)
             {
                 for inner in &group.members {
-                    if let QmlMember::Binding(binding) = inner
+                    if let LjosMember::Binding(binding) = inner
                         && let Some(name) = binding.name.parts.first()
                     {
                         self.bind(ty, name);
@@ -501,14 +501,16 @@ impl<'f, 's> Walk<'f, 's> {
     /// What a value names. An object it holds is a child of the object of
     /// type `parent` (its QObject parent, which a `Connections` with no
     /// `target` connects to), as one declared among its members is.
-    fn value(&mut self, value: &QmlBindingValue<'_>, parent: Option<&str>) {
+    fn value(&mut self, value: &LjosBindingValue<'_>, parent: Option<&str>) {
         match value {
-            QmlBindingValue::Expression(expression) => {
+            LjosBindingValue::Expression(expression) => {
                 Strings(self.found).visit_expression(expression);
             }
-            QmlBindingValue::Statement(statement) => Strings(self.found).visit_statement(statement),
-            QmlBindingValue::Object(o) => self.object(o, parent),
-            QmlBindingValue::Objects(objects) => {
+            LjosBindingValue::Statement(statement) => {
+                Strings(self.found).visit_statement(statement)
+            }
+            LjosBindingValue::Object(o) => self.object(o, parent),
+            LjosBindingValue::Objects(objects) => {
                 objects.iter().for_each(|o| self.object(o, parent))
             }
         }
@@ -964,7 +966,7 @@ impl Uses {
 }
 
 /// `import "lib.js"`, `import "filter.ts"`: a script, not a directory of
-/// types (as `qml_front::project::is_script`, which this crate does not
+/// types (as `ljos_front::project::is_script`, which this crate does not
 /// link, says).
 pub(crate) fn is_script(path: &str) -> bool {
     path.ends_with(".js")

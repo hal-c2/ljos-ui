@@ -20,8 +20,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ljos_engine::{
-    Atom, Cx, Engine, EngineError, LogLevel, ObjectId, Prop, QmlObject, QmlValue, QtObject, Url,
-    Value, qml_impl,
+    Atom, Cx, Engine, EngineError, LjosObject, LjosValue, LogLevel, ObjectId, Prop, QtObject, Url,
+    Value, ljos_impl,
 };
 use ljos_runtime::{Time, TimerId};
 
@@ -92,72 +92,72 @@ pub(crate) mod status {
 const POSITION_INTERVAL: Duration = Duration::from_millis(50);
 
 /// `MediaPlayer` (QtMultimedia).
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtMultimedia",
     name = "MediaPlayer",
     extends = QtObject,
     enums = player_enums
 )]
 pub struct MediaPlayer {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub source: Url,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub auto_play: bool,
     /// Milliseconds.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub duration: f64,
     /// Milliseconds. Writing it seeks.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub position: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub buffer_progress: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub has_audio: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub has_video: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub seekable: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub playing: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub playback_rate: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub loops: i32,
-    #[qml(notify, readonly, enumeration = "PlaybackState")]
+    #[ljos(notify, readonly, enumeration = "PlaybackState")]
     pub playback_state: i32,
-    #[qml(notify, readonly, enumeration = "MediaStatus")]
+    #[ljos(notify, readonly, enumeration = "MediaStatus")]
     pub media_status: i32,
-    #[qml(readonly, object = "MediaMetaData")]
+    #[ljos(readonly, object = "MediaMetaData")]
     pub meta_data: Option<ObjectId>,
-    #[qml(readonly, enumeration = "Error")]
+    #[ljos(readonly, enumeration = "Error")]
     pub error: i32,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub error_string: Atom,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub video_output: Option<ObjectId>,
-    #[qml(notify, object = "AudioOutput")]
+    #[ljos(notify, object = "AudioOutput")]
     pub audio_output: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub audio_buffer_output: Option<ObjectId>,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub audio_tracks: Vec<Value>,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub video_tracks: Vec<Value>,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub subtitle_tracks: Vec<Value>,
     pub active_audio_track: i32,
     pub active_video_track: i32,
     pub active_subtitle_track: i32,
     /// Speed changes the pitch: the sound is played at another rate, not
     /// stretched.
-    #[qml(readonly, constant, enumeration = "PitchCompensationAvailability")]
+    #[ljos(readonly, constant, enumeration = "PitchCompensationAvailability")]
     pub pitch_compensation_availability: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub pitch_compensation: bool,
-    #[qml(skip)]
+    #[ljos(skip)]
     run: Run,
 }
 
@@ -242,58 +242,58 @@ struct Media {
     decoder: Option<crate::decoder::Decoder>,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl MediaPlayer {
-    #[qml(signal, name = "tracksChanged")]
+    #[ljos(signal, name = "tracksChanged")]
     fn tracks_changed();
-    #[qml(signal, name = "activeTracksChanged")]
+    #[ljos(signal, name = "activeTracksChanged")]
     fn active_tracks_changed();
-    #[qml(signal, name = "metaDataChanged")]
+    #[ljos(signal, name = "metaDataChanged")]
     fn meta_data_changed();
-    #[qml(signal, name = "errorChanged")]
+    #[ljos(signal, name = "errorChanged")]
     fn error_changed();
-    #[qml(signal, name = "errorOccurred")]
+    #[ljos(signal, name = "errorOccurred")]
     fn error_occurred(error: i32, error_string: Atom);
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn play(cx: &Cx) -> Result<(), EngineError> {
         play(cx.engine, cx.this);
         Ok(())
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn pause(cx: &Cx) -> Result<(), EngineError> {
         pause(cx.engine, cx.this);
         Ok(())
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn stop(cx: &Cx) -> Result<(), EngineError> {
         stop(cx.engine, cx.this);
         Ok(())
     }
 
-    #[qml(invokable, name = "setPosition")]
+    #[ljos(invokable, name = "setPosition")]
     fn set_position_js(cx: &Cx, position: f64) -> Result<(), EngineError> {
         cx.set(MediaPlayer::POSITION, position)
     }
 
-    #[qml(invokable, name = "setPlaybackRate")]
+    #[ljos(invokable, name = "setPlaybackRate")]
     fn set_playback_rate_js(cx: &Cx, rate: f64) -> Result<(), EngineError> {
         cx.set(MediaPlayer::PLAYBACK_RATE, rate)
     }
 
-    #[qml(invokable, name = "setSource")]
+    #[ljos(invokable, name = "setSource")]
     fn set_source_js(cx: &Cx, source: Url) -> Result<(), EngineError> {
         cx.set(MediaPlayer::SOURCE, source)
     }
 
-    #[qml(invokable, name = "setPitchCompensation")]
+    #[ljos(invokable, name = "setPitchCompensation")]
     fn set_pitch_compensation_js(cx: &Cx, on: bool) -> Result<(), EngineError> {
         cx.set(MediaPlayer::PITCH_COMPENSATION, on)
     }
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let me = cx.this;
         let e = cx.engine;
@@ -355,11 +355,11 @@ fn run<R>(e: &Engine, me: ObjectId, f: impl FnOnce(&mut Run) -> R) -> Option<R> 
 }
 
 /// Writes a property as the player, read-only or not.
-fn put<T: QmlValue>(e: &Engine, me: ObjectId, p: Prop<T>, v: T) {
+fn put<T: LjosValue>(e: &Engine, me: ObjectId, p: Prop<T>, v: T) {
     let _ = e.set_internal(me, p, v);
 }
 
-fn get<T: QmlValue + Default>(e: &Engine, me: ObjectId, p: Prop<T>) -> T {
+fn get<T: LjosValue + Default>(e: &Engine, me: ObjectId, p: Prop<T>) -> T {
     e.untrack(|| e.get(me, p)).unwrap_or_default()
 }
 

@@ -17,9 +17,9 @@ if cargo tree -p ljos_mcp_core --no-default-features --features inspect -e norma
 fi
 cargo check -p ljos_mcp_core --no-default-features --target wasm32-unknown-unknown
 cargo check -p ljos_mcp_core --no-default-features --features inspect --target wasm32-unknown-unknown
-# The desugar of `match` and `is` (qml_syntax::desugar) is the one ljos-web
+# The desugar of `match` and `is` (ljos_syntax::desugar) is the one ljos-web
 # runs on what a person writes in the browser, so it stays pure Rust.
-cargo check -p qml_syntax --target wasm32-unknown-unknown
+cargo check -p ljos_syntax --target wasm32-unknown-unknown
 # Route matching, locations and history are what the web's history sync
 # shares with the native router, so they stay pure Rust too.
 cargo check -p ljos_route --target wasm32-unknown-unknown

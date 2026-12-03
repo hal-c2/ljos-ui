@@ -1,7 +1,7 @@
 //! `TextInput`: one line of text the user edits (doc.qt.io,
 //! `qml-qtquick-textinput.html`).
 
-use ljos_engine::{Atom, Cx, Engine, EngineError, ObjectId, QmlObject, Value, qml_impl};
+use ljos_engine::{Atom, Cx, Engine, EngineError, LjosObject, ObjectId, Value, ljos_impl};
 
 use super::base::{SharedState, TextEditor, check, publish, state_of};
 use super::echo_mode;
@@ -14,42 +14,42 @@ use crate::item::write_computed;
 pub(super) const MAXIMUM_LENGTH: i32 = 32767;
 
 /// `TextInput` (QtQuick).
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "TextInput",
     extends = TextEditor,
     enums = super::input_enums
 )]
 pub struct TextInput {
-    #[qml(base)]
+    #[ljos(base)]
     pub editor: TextEditor,
     /// What is shown: the text, its mask, or nothing, with what an input
     /// method is composing.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub display_text: Atom,
-    #[qml(notify, enumeration = "EchoMode")]
+    #[ljos(notify, enumeration = "EchoMode")]
     pub echo_mode: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub password_character: Atom,
     /// Kept; a typed character is masked at once.
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub password_mask_delay: i32,
     /// In UTF-16 units. A longer text is cut. With a mask it is the mask's
     /// length, and a write is not taken.
-    #[qml(notify, write = max_written)]
+    #[ljos(notify, write = max_written)]
     pub maximum_length: i32,
     /// An `IntValidator`, `DoubleValidator` or
     /// `RegularExpressionValidator`.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub validator: Option<ObjectId>,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub acceptable_input: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub auto_scroll: bool,
     /// What each place of the field may hold ([`super::mask`]). It reads
     /// back as the mask, a `;` and its blank.
-    #[qml(notify, write = Self::normalize_mask)]
+    #[ljos(notify, write = Self::normalize_mask)]
     pub input_mask: Atom,
 }
 
@@ -85,18 +85,18 @@ fn max_units(v: &Value) -> usize {
     usize::try_from(v.to_number() as i64).unwrap_or(usize::MAX)
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl TextInput {
     /// Return or Enter was pressed and the text is acceptable.
-    #[qml(signal)]
+    #[ljos(signal)]
     fn accepted();
 
     /// The user changed the text; not emitted when a program assigns it.
-    #[qml(signal, name = "textEdited")]
+    #[ljos(signal, name = "textEdited")]
     fn text_edited();
 
     /// `remove(start, end)`: positions in either order, cut to the text.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn remove(cx: &Cx, start: i32, end: i32) {
         ops::program_remove(cx.engine, cx.this, start, end);
     }
@@ -104,7 +104,7 @@ impl TextInput {
     /// `ensureVisible(position)`: moves the text so that the position is
     /// inside the field. With `autoScroll` the cursor stays in view too,
     /// and wins where both do not fit.
-    #[qml(invokable, name = "ensureVisible")]
+    #[ljos(invokable, name = "ensureVisible")]
     fn ensure_visible(cx: &Cx, position: i32) {
         let Some(st) = ops::ready(cx.engine, cx.this) else {
             return;

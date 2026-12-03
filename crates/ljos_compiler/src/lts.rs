@@ -63,7 +63,7 @@ pub fn untyped_exports(source: &str) -> Vec<(Span, String)> {
 /// The isolated-declarations emit of `source` desugared, or what stops it,
 /// at `source`'s spans.
 fn emit(source: &str) -> Result<String, Vec<(Span, String)>> {
-    let desugared = qml_syntax::desugar(source);
+    let desugared = ljos_syntax::desugar(source);
     if !desugared.diagnostics.is_empty() {
         return Err(Vec::new());
     }

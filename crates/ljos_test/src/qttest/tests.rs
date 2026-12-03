@@ -5,7 +5,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use ljos_engine::{Engine, MapSource, QmlType as _};
+use ljos_engine::{Engine, LjosType as _, MapSource};
 
 use super::*;
 

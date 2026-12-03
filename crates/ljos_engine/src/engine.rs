@@ -43,12 +43,12 @@ use crate::meta::{
     CompleteThunk, Declared, MetaObject, MetaRef, Prop, PropertyAccess, PropertyFlags, WriteFilter,
 };
 use crate::object::{
-    AliasTarget, FieldReads, Location, ObjectFlags, ObjectHeader, QmlObject, QmlType,
+    AliasTarget, FieldReads, LjosObject, LjosType, Location, ObjectFlags, ObjectHeader,
     downcast_chain, downcast_chain_mut, find_native, find_native_mut,
 };
 use crate::registry::{ModuleDef, Registry, TypeDump, Version};
 use crate::signal::Signals;
-use crate::types::{ConvertError, QmlValue, TypeTag};
+use crate::types::{ConvertError, LjosValue, TypeTag};
 use crate::value::Value;
 
 /// Called when an object's visual parent changes: (object, new parent).
@@ -633,7 +633,7 @@ impl Engine {
     /// hooks have run with the fields it was given, so
     /// `Timer { running: true, ..Default::default() }` runs from here on,
     /// as a running `Timer` does once its component is complete.
-    pub fn create_native<T: QmlType>(
+    pub fn create_native<T: LjosType>(
         &self,
         native: T,
         owner: Option<ObjectId>,
@@ -647,7 +647,7 @@ impl Engine {
     /// `on_complete` hooks may look: it calls [`Engine::complete`] when it
     /// is done. Until then a `Timer` does not run and a `Connections`
     /// does not connect.
-    pub fn create_native_incomplete<T: QmlType>(
+    pub fn create_native_incomplete<T: LjosType>(
         &self,
         native: T,
         owner: Option<ObjectId>,
@@ -673,7 +673,7 @@ impl Engine {
     pub(crate) fn create_with(
         &self,
         meta: MetaRef,
-        native: Box<dyn QmlObject>,
+        native: Box<dyn LjosObject>,
         owner: Option<ObjectId>,
     ) -> Result<ObjectId, EngineError> {
         if !meta.inherits(native.meta()) {
@@ -1377,7 +1377,7 @@ impl Engine {
 
     /// Whether `obj` is alive and has a `T` part. Unlike a [`with`](Self::with)
     /// that fails, it builds no error: a question asked of every delegate.
-    pub fn is<T: QmlType>(&self, obj: ObjectId) -> bool {
+    pub fn is<T: LjosType>(&self, obj: ObjectId) -> bool {
         self.inner
             .store
             .borrow()
@@ -1388,7 +1388,7 @@ impl Engine {
 
     /// Borrows the `T` part of `obj`. `f` must not call back into the
     /// engine (the store is borrowed while it runs).
-    pub fn with<T: QmlType, R>(
+    pub fn with<T: LjosType, R>(
         &self,
         obj: ObjectId,
         f: impl FnOnce(&T) -> R,
@@ -1405,7 +1405,7 @@ impl Engine {
 
     /// Mutably borrows the `T` part of `obj`. Changes are not seen by
     /// observers until [`Engine::notify`]; prefer [`Engine::set_internal`].
-    pub fn with_mut<T: QmlType, R>(
+    pub fn with_mut<T: LjosType, R>(
         &self,
         obj: ObjectId,
         f: impl FnOnce(&mut T) -> R,
@@ -2453,7 +2453,7 @@ impl Engine {
     }
 
     /// Reads a native property through its typed handle.
-    pub fn get<T: QmlValue>(&self, obj: ObjectId, p: Prop<T>) -> Result<T, EngineError> {
+    pub fn get<T: LjosValue>(&self, obj: ObjectId, p: Prop<T>) -> Result<T, EngineError> {
         self.check_owner(obj, (p.owner)())?;
         Ok(T::from_value(&self.try_read(obj, p.index)?)?)
     }
@@ -2461,7 +2461,7 @@ impl Engine {
     /// [`Engine::get`] for a caller that has no use for why there is no
     /// value: no error is built, so asking every type's handle in turn
     /// costs only the type check of each.
-    pub fn get_if<T: QmlValue>(&self, obj: ObjectId, p: Prop<T>) -> Option<T> {
+    pub fn get_if<T: LjosValue>(&self, obj: ObjectId, p: Prop<T>) -> Option<T> {
         if !self.inherits(obj, (p.owner)()) {
             return None;
         }
@@ -2469,13 +2469,13 @@ impl Engine {
     }
 
     /// Writes a native property through its typed handle, as QML would.
-    pub fn set<T: QmlValue>(&self, obj: ObjectId, p: Prop<T>, v: T) -> Result<(), EngineError> {
+    pub fn set<T: LjosValue>(&self, obj: ObjectId, p: Prop<T>, v: T) -> Result<(), EngineError> {
         self.check_owner(obj, (p.owner)())?;
         self.write(obj, p.index, v.to_value(), WriteKind::Imperative)
     }
 
     /// [`Engine::set`] from native code: read-only properties are writable.
-    pub fn set_internal<T: QmlValue>(
+    pub fn set_internal<T: LjosValue>(
         &self,
         obj: ObjectId,
         p: Prop<T>,
@@ -3750,7 +3750,7 @@ impl Engine {
     /// [`Engine::on_attached_created`] for attached objects of type `T`, or
     /// one derived from it, only: an item may have many attached objects,
     /// and the listeners for the other types are not called for it.
-    pub fn on_attached_created_of<T: QmlType>(
+    pub fn on_attached_created_of<T: LjosType>(
         &self,
         f: impl Fn(&Engine, ObjectId, ObjectId) -> bool + 'static,
     ) {
@@ -4171,7 +4171,7 @@ pub(crate) fn coerce_for(
 }
 
 pub(crate) fn read_access(
-    native: &dyn QmlObject,
+    native: &dyn LjosObject,
     dynamic: &[Value],
     access: &PropertyAccess,
 ) -> Value {
@@ -4256,7 +4256,7 @@ fn is_nan(v: &Value) -> bool {
 }
 
 fn filter_access(
-    native: &dyn QmlObject,
+    native: &dyn LjosObject,
     access: &PropertyAccess,
     v: Value,
 ) -> Result<Filtered, ConvertError> {
@@ -4297,7 +4297,7 @@ pub(crate) fn filter_in(
 }
 
 fn write_access(
-    native: &mut dyn QmlObject,
+    native: &mut dyn LjosObject,
     dynamic: &mut [Value],
     access: &PropertyAccess,
     v: &Value,

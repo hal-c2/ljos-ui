@@ -9,7 +9,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use ljos_engine::{Cx, Engine, EngineError, ObjectId, QmlObject, QtObject, Value, qml_impl};
+use ljos_engine::{Cx, Engine, EngineError, LjosObject, ObjectId, QtObject, Value, ljos_impl};
 
 use super::key;
 use super::sequence::{KeyChord, KeySequence};
@@ -47,31 +47,31 @@ pub fn queue_shortcut_at(engine: &Engine, shortcut: ObjectId, ticket: u64) {
 }
 
 /// `Shortcut` (QtQuick).
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick", name = "Shortcut", extends = QtObject)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick", name = "Shortcut", extends = QtObject)]
 pub struct Shortcut {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
     /// A string (`"Ctrl+S"`) or a `StandardKey`; undefined when unset.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub sequence: Value,
     /// A list of the same; each `StandardKey` stands for all its
     /// sequences.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub sequences: Value,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub enabled: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub auto_repeat: bool,
     /// [`shortcut_context`].
-    #[qml(notify, enumeration = "Qt.ShortcutContext")]
+    #[ljos(notify, enumeration = "Qt.ShortcutContext")]
     pub context: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub native_text: String,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub portable_text: String,
     /// Its place among the Shortcuts that share a sequence ([`SERIAL`]).
-    #[qml(skip)]
+    #[ljos(skip)]
     queued: Cell<u64>,
 }
 
@@ -91,14 +91,14 @@ impl Default for Shortcut {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Shortcut {
-    #[qml(signal)]
+    #[ljos(signal)]
     fn activated();
-    #[qml(signal, name = "activatedAmbiguously")]
+    #[ljos(signal, name = "activatedAmbiguously")]
     fn activated_ambiguously();
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, this) = (cx.engine, cx.this);
         e.extension::<Shortcuts>().all.borrow_mut().push(this);

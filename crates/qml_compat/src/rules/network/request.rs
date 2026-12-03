@@ -26,6 +26,7 @@
 
 use std::ops::Range;
 
+use ljos_edit::Change;
 use oxc_ast::ast::{
     Argument, ArrowFunctionBody, ArrowFunctionExpression, AssignmentOperator, AssignmentTarget,
     BinaryOperator, BlockStatement, CallExpression, Expression, Function, FunctionBody,
@@ -35,7 +36,6 @@ use oxc_ast::ast::{
 use oxc_ast_visit::{Visit, walk};
 use oxc_span::{GetSpan, Span};
 use oxc_syntax::scope::ScopeFlags;
-use qml_edit::Change;
 
 use crate::bindings::{Bindings, Node};
 use crate::cause::Xhr;

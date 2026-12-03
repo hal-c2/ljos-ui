@@ -1,39 +1,39 @@
 //! The `event` parameter of the `Keys` signals (`KeyEvent` in Qt,
 //! doc.qt.io/qt-6/qml-qtquick-keyevent.html).
 
-use ljos_engine::{Cx, Engine, ObjectId, QmlObject, QtObject, SignalIndex, Value, qml_impl};
+use ljos_engine::{Cx, Engine, LjosObject, ObjectId, QtObject, SignalIndex, Value, ljos_impl};
 
 use super::standard;
 use crate::input::{KeyEvent, Modifiers};
 
 /// `KeyEvent` (QtQuick): one key press or release, as a handler sees it.
 /// Made for the length of one signal.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick", name = "KeyEvent", extends = QtObject, uncreatable)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick", name = "KeyEvent", extends = QtObject, uncreatable)]
 pub struct KeyEventObject {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub key: i32,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub text: String,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub modifiers: i32,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub is_auto_repeat: bool,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub count: i32,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub native_scan_code: i32,
     /// Set by a handler to keep the event from going further.
     pub accepted: bool,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl KeyEventObject {
     /// `matches(StandardKey.Copy)`: whether the key is that standard key
     /// on this platform.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn matches(cx: &Cx, key: Value) -> bool {
         let Some(standard) = key.as_number() else {
             return false;

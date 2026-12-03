@@ -24,7 +24,7 @@ pub(crate) mod types;
 
 use std::cell::Cell;
 
-use ljos_engine::{Engine, PropIndex, QmlType};
+use ljos_engine::{Engine, LjosType, PropIndex};
 
 use crate::item::is_a;
 
@@ -53,7 +53,7 @@ struct Registered(Cell<bool>);
 /// Makes `T`, a type outside this crate, a holder of states as an item is:
 /// `state`, `states` and `transitions` are its members of those names. Its
 /// objects call [`attach_stateless`] when complete.
-pub fn register_state_owner<T: QmlType + 'static>(
+pub fn register_state_owner<T: LjosType + 'static>(
     engine: &Engine,
     state: PropIndex,
     states: PropIndex,

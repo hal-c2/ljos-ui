@@ -1,7 +1,7 @@
 //! `BorderImage`: a picture cut into nine parts, whose corners keep their
 //! size while the edges and the middle stretch or repeat.
 
-use ljos_engine::{Engine, ObjectId, QmlObject};
+use ljos_engine::{Engine, LjosObject, ObjectId};
 use ljos_render::{Insets, TileMode};
 
 use super::{ImageBase, Shape, keys, tile_mode};
@@ -23,38 +23,38 @@ fn border_image_enums() -> EnumTable {
 ///
 /// Its implicit size is the picture's. `.sci` description files are not
 /// read: the borders come from the `border` group.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "BorderImage",
     extends = ImageBase,
     enums = border_image_enums
 )]
 pub struct BorderImage {
-    #[qml(base)]
+    #[ljos(base)]
     pub base: ImageBase,
-    #[qml(group)]
+    #[ljos(group)]
     pub border: BorderImageBorder,
     /// [`tile_mode`]: how the top, middle and bottom parts fill sideways.
-    #[qml(notify, enumeration = "TileMode")]
+    #[ljos(notify, enumeration = "TileMode")]
     pub horizontal_tile_mode: i32,
     /// [`tile_mode`]: how the left, middle and right parts fill downwards.
-    #[qml(notify, enumeration = "TileMode")]
+    #[ljos(notify, enumeration = "TileMode")]
     pub vertical_tile_mode: i32,
 }
 
 /// The `border` group of [`BorderImage`]: how many pixels of the picture
 /// each edge keeps.
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "BorderImageBorder", uncreatable)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "BorderImageBorder", uncreatable)]
 pub struct BorderImageBorder {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub left: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub top: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub right: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub bottom: i32,
 }
 

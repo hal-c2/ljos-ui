@@ -21,7 +21,7 @@ use ljos_drive::{
 };
 use ljos_engine::{
     Engine, EngineError, ObjectId, OverrideContent, PropIndex, RestoreMode, TypeTag,
-    Value as QmlValue,
+    Value as LjosValue,
 };
 use ljos_mcp_core::{ErrorCode, RefTable, SurfaceError, ToolReply, delta};
 use ljos_quick::{MouseButtons, QuickScene};
@@ -150,8 +150,8 @@ fn engine_error(what: &str, e: EngineError) -> SurfaceError {
 /// number. The engine takes a key without its type, as a QML string
 /// assignment does, so the type in front is dropped here, and a number
 /// written as text is the number.
-fn enum_input(engine: &Engine, obj: ObjectId, prop: PropIndex, v: QmlValue) -> QmlValue {
-    let QmlValue::String(text) = &v else {
+fn enum_input(engine: &Engine, obj: ObjectId, prop: PropIndex, v: LjosValue) -> LjosValue {
+    let LjosValue::String(text) = &v else {
         return v;
     };
     let is_enum = engine.meta_of(obj).is_some_and(|m| {
@@ -162,7 +162,7 @@ fn enum_input(engine: &Engine, obj: ObjectId, prop: PropIndex, v: QmlValue) -> Q
         return v;
     }
     if let Ok(n) = text.trim().parse::<i32>() {
-        return QmlValue::Int(n);
+        return LjosValue::Int(n);
     }
     let keys: Vec<&str> = text
         .split('|')
@@ -171,21 +171,21 @@ fn enum_input(engine: &Engine, obj: ObjectId, prop: PropIndex, v: QmlValue) -> Q
             part.rsplit_once('.').map_or(part, |(_, key)| key)
         })
         .collect();
-    QmlValue::string(keys.join("|").as_str())
+    LjosValue::string(keys.join("|").as_str())
 }
 
 /// A JSON value as the engine holds one: a whole number that fits is an
 /// `int`, an array a list, and an object made by JS so that it is one.
-fn to_qml(engine: &Engine, v: &Value) -> Result<QmlValue, SurfaceError> {
+fn to_qml(engine: &Engine, v: &Value) -> Result<LjosValue, SurfaceError> {
     Ok(match v {
-        Value::Null => QmlValue::Null,
-        Value::Bool(b) => QmlValue::Bool(*b),
+        Value::Null => LjosValue::Null,
+        Value::Bool(b) => LjosValue::Bool(*b),
         Value::Number(n) => match n.as_i64().and_then(|i| i32::try_from(i).ok()) {
-            Some(i) => QmlValue::Int(i),
-            None => QmlValue::Real(n.as_f64().unwrap_or(f64::NAN)),
+            Some(i) => LjosValue::Int(i),
+            None => LjosValue::Real(n.as_f64().unwrap_or(f64::NAN)),
         },
-        Value::String(s) => QmlValue::string(s.as_str()),
-        Value::Array(items) => QmlValue::list(
+        Value::String(s) => LjosValue::string(s.as_str()),
+        Value::Array(items) => LjosValue::list(
             items
                 .iter()
                 .map(|i| to_qml(engine, i))
@@ -199,24 +199,24 @@ fn to_qml(engine: &Engine, v: &Value) -> Result<QmlValue, SurfaceError> {
 
 /// An engine value as JSON: what a script's `JSON.stringify` would show for
 /// the plain kinds, and the text JS gives for the rest.
-pub(crate) fn to_json(engine: &Engine, v: &QmlValue, depth: u8) -> Value {
+pub(crate) fn to_json(engine: &Engine, v: &LjosValue, depth: u8) -> Value {
     match v {
-        QmlValue::Undefined | QmlValue::Null => Value::Null,
-        QmlValue::Bool(b) => json!(b),
-        QmlValue::Int(i) => json!(i),
-        QmlValue::Real(r) => number(engine, *r),
-        QmlValue::String(s) | QmlValue::Url(s) => json!(s.to_string()),
-        QmlValue::Color(c) => json!(c.to_string()),
-        QmlValue::Enum(e) => json!(e.value),
-        QmlValue::Point(p) => json!({ "x": number(engine, p.x), "y": number(engine, p.y) }),
-        QmlValue::Size(s) => {
+        LjosValue::Undefined | LjosValue::Null => Value::Null,
+        LjosValue::Bool(b) => json!(b),
+        LjosValue::Int(i) => json!(i),
+        LjosValue::Real(r) => number(engine, *r),
+        LjosValue::String(s) | LjosValue::Url(s) => json!(s.to_string()),
+        LjosValue::Color(c) => json!(c.to_string()),
+        LjosValue::Enum(e) => json!(e.value),
+        LjosValue::Point(p) => json!({ "x": number(engine, p.x), "y": number(engine, p.y) }),
+        LjosValue::Size(s) => {
             json!({ "width": number(engine, s.width), "height": number(engine, s.height) })
         }
-        QmlValue::Rect(r) => json!({
+        LjosValue::Rect(r) => json!({
             "x": number(engine, r.x), "y": number(engine, r.y),
             "width": number(engine, r.width), "height": number(engine, r.height)
         }),
-        QmlValue::List(items) if depth < 4 => Value::Array(
+        LjosValue::List(items) if depth < 4 => Value::Array(
             items
                 .iter()
                 .take(100)
@@ -716,7 +716,7 @@ impl Hands<'_> {
                 .map_err(|e| SurfaceError::invalid_argument(format!("`binding` {e}")))?;
         }
         let value = match &a.binding {
-            Some(_) => QmlValue::Undefined,
+            Some(_) => LjosValue::Undefined,
             None => enum_input(
                 engine,
                 obj,
@@ -780,7 +780,7 @@ impl Hands<'_> {
         // What is typed into a field that hides it is not said back.
         let hidden = TYPED.contains(&a.property.as_str())
             && capture::is_secret(engine, obj, self.redact_all);
-        let show = |v: &QmlValue| {
+        let show = |v: &LjosValue| {
             if hidden {
                 json!(REDACTED)
             } else {
@@ -847,7 +847,7 @@ impl Hands<'_> {
         let now = engine.read_by_name(obj, &a.property);
         let hidden = TYPED.contains(&a.property.as_str())
             && capture::is_secret(engine, obj, self.redact_all);
-        let show = |v: &QmlValue| {
+        let show = |v: &LjosValue| {
             if hidden {
                 json!(REDACTED)
             } else {
@@ -872,7 +872,7 @@ impl Hands<'_> {
         }
         let obj = self.object(&a.target, "app_invoke")?;
         let engine = self.engine;
-        let args: Vec<QmlValue> = a
+        let args: Vec<LjosValue> = a
             .args
             .iter()
             .map(|v| to_qml(engine, v))

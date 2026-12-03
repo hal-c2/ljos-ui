@@ -12,8 +12,8 @@ use egui::accesskit::{
 use egui::{Event, IMEPurpose, ImeEvent, Key, Modifiers, OutputCommand, Rect, Vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
-use ljos_egui::QmlView;
-use ljos_engine::{Engine, MetaRef, ObjectId, QmlType, Value};
+use ljos_egui::LjosView;
+use ljos_engine::{Engine, LjosType, MetaRef, ObjectId, Value};
 use ljos_quick::{Accessible, Item, TextEdit, TextInput};
 use ljos_runtime::VirtualClock;
 
@@ -77,7 +77,7 @@ fn scene() -> Scene {
 }
 
 struct State {
-    view: QmlView,
+    view: LjosView,
     rect: Rect,
     /// The key, text and input method events left in egui's input after
     /// the view, over all passes.
@@ -85,7 +85,7 @@ struct State {
 }
 
 fn harness(s: &Scene) -> Harness<'static, State> {
-    let view = QmlView::new(Rc::clone(&s.engine), s.root)
+    let view = LjosView::new(Rc::clone(&s.engine), s.root)
         .unwrap()
         .with_clock(Arc::clone(&s.clock) as Arc<dyn ljos_runtime::Clock>);
     let mut h = Harness::builder()
@@ -590,7 +590,7 @@ fn repaints_for_second_line(second: &str) -> (u64, bool) {
     use ljos_compiler::{Project, compile_file};
     let e = Rc::new(Engine::new());
     ljos_quick::register(&e);
-    let mut project = Project::new(qml_front::QtTypeOracle);
+    let mut project = Project::new(ljos_front::QtTypeOracle);
     project.add("Main", TWO_LINES);
     let c = compile_file(&project, "Main").unwrap_or_else(|d| panic!("{d:?}"));
     assert!(!c.has_errors(), "{:?}", c.diagnostics);
@@ -598,12 +598,12 @@ fn repaints_for_second_line(second: &str) -> (u64, bool) {
     files.insert("Main", c.file);
     e.set_component_source(files);
     let root = e.create_from_url("Main", None, Vec::new()).unwrap();
-    let view = QmlView::new(Rc::clone(&e), root).unwrap();
+    let view = LjosView::new(Rc::clone(&e), root).unwrap();
     // Building the harness runs passes until egui asks for no more.
     let mut h = Harness::builder()
         .with_size(Vec2::new(500.0, 200.0))
         .build_ui_state(
-            |ui, view: &mut QmlView| {
+            |ui, view: &mut LjosView| {
                 ljos_render::b0::set_max_texture_side(ui.ctx(), 256);
                 view.show(ui);
             },

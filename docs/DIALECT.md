@@ -152,7 +152,7 @@ and what it holds.
  Qt QML file ─┐
               │  qml_compat (text → text, line-preserving, grouped)
               ▼                                  ▲ reads qt_types (the Qt table)
- Ljós file ──► qml_syntax ─► qml_front ─► ljos_compiler ─► ljos_ir ─► ljos_engine
+ Ljós file ──► ljos_syntax ─► ljos_front ─► ljos_compiler ─► ljos_ir ─► ljos_engine
               (oxc fork)    (names,      (checker for          (Ljós API only)
                              types)       Ljós files; tiers)
 ```
@@ -3245,7 +3245,7 @@ and coding models, which read only TypeScript. The amendment keeps what
 that objection protects, by compiling the syntax away before any of them
 read it:
 
-- **One desugar, in the front end.** `qml_syntax::desugar(text)` takes a
+- **One desugar, in the front end.** `ljos_syntax::desugar(text)` takes a
   script's text and gives plain TypeScript text, line for line (a line of
   the input is the same line of the output), with a span map back to the
   input. It is pure Rust with no engine, so it builds to wasm, and CI's
@@ -3257,7 +3257,7 @@ read it:
   `ts-forbidden`, `ts-no-var`, and `ts-no-cast`, since the one cast the
   desugar writes is `$nomatch`'s `as never`, §4.18) do not apply to the
   text the desugar writes, rules about types do.
-- **The source keeps the syntax.** The formatter, `qml_edit` and Studio
+- **The source keeps the syntax.** The formatter, `ljos_edit` and Studio
   read and write the text as written, and must round-trip it (S5, S6).
 - **The parser.** `vendor/oxc_parser` reads `|>`, `%`, `match`, `when` and
   `is` when it reads a QML file, a QML script (`parse_qml`,
@@ -3395,14 +3395,14 @@ read it:
   and for that text's version, so an editor that has moved on refuses
   it rather than lose what it has. It does nothing between messages. Lints, members and
   `--tsc` stay `ljos check`'s, so a keystroke never waits on TypeScript.
-- **What ljos-web calls.** ljos-web reads QML with `qml_syntax::parse`,
+- **What ljos-web calls.** ljos-web reads QML with `ljos_syntax::parse`,
   which keeps the syntax as written, so it reads `match`, `is` and `|>`
   as the editor wrote them. To run them it calls what the compiler
-  calls, from `qml_syntax`, which builds to wasm:
-  - `qml_syntax::parse_lowered(allocator, source)` for a QML file: the
+  calls, from `ljos_syntax`, which builds to wasm:
+  - `ljos_syntax::parse_lowered(allocator, source)` for a QML file: the
     tree of the desugared text, which is `source` itself when nothing
     in it needs the desugar, and the `SpanMap` back to `source`;
-  - `qml_syntax::desugar(text)` for an `.lts` module, or a `.ts` one,
+  - `ljos_syntax::desugar(text)` for an `.lts` module, or a `.ts` one,
     before it is run or given to TypeScript: plain TypeScript, line for
     line, with its `SpanMap` and the syntax errors at the input's spans;
   - `SpanMap::start(offset)` to show a finding or a stack frame of the
@@ -3907,15 +3907,15 @@ written in `qmldir`.
 
 **Resolution lives in one place.** The rule that takes a file, a
 specifier and a project to the file or directory meant, and lists what a
-file exports, is `qml_front`'s, beside its rule for a directory import,
+file exports, is `ljos_front`'s, beside its rule for a directory import,
 so the compiler, the checker, `ljos lsp`, the MCP tools, `ljos types` and
-ljos-web resolve the same way. `qml_front` builds to wasm (`check:wasm`).
+ljos-web resolve the same way. `ljos_front` builds to wasm (`check:wasm`).
 
 **The desugar and the front end (§4.21).** An import declaration is not
 desugared: TC39's syntax is what TypeScript reads, so it passes to `--tsc`
-and to an `.lts` declaration as written. `qml_syntax` parses it into the
+and to an `.lts` declaration as written. `ljos_syntax` parses it into the
 file's import list beside QML's imports (`Import::Names`, `Import::Star`
-with the specifier and each name's span), `qml_front` binds the names, and
+with the specifier and each name's span), `ljos_front` binds the names, and
 the compiler lowers each to what QML's forms compile to: a module import
 to the module's script import with a hidden qualifier, a component to its
 type. So the IR and the engine gain nothing, and an import costs what QML's
@@ -3936,8 +3936,8 @@ identity across a reload (`ObjectKey`'s component is the file and the
 component's name), so moving it into another file is a remake of its
 objects, as moving any component is.
 
-**ljos-web.** It parses with `qml_syntax::parse`, which keeps the import
-declarations as written, and resolves them with `qml_front`'s rule; an
+**ljos-web.** It parses with `ljos_syntax::parse`, which keeps the import
+declarations as written, and resolves them with `ljos_front`'s rule; an
 exported component is an inline component to it, which it already renders.
 A specifier names a file of the project it was given, so a page fetches
 nothing an import does not name.
@@ -4040,7 +4040,7 @@ Item {
   warning whose fix rewrites it as `///` lines, and `/// <reference …>`
   is `ts-forbidden`.
 - **Native types.** A native type's Rust doc comment (`///` on the type
-  and on each member its `#[qml]` attribute, `#[ljos]` after the rename,
+  and on each member its `#[ljos]` attribute, `#[ljos]` after the rename,
   declares) is its description, in the same CommonMark with the same
   tags. The macro passes it to the type's description, so a native and a
   `.ljos` component are described from source the same way.
@@ -4103,8 +4103,8 @@ meaning; a richer tag set would be a documentation language of Ljós's own.
 
 ### 4.27 Names a `.ljos` file still has from Qt
 
-Designed 2026-12-02 (M8). The Rust rename after §4.23 (`QmlObject` →
-`Object`, `#[qml]` → `#[ljos]`) renames Ljós's own code; this renames
+Designed 2026-12-02 (M8). The Rust rename after §4.23 (`LjosObject` →
+`Object`, `#[ljos]` → `#[ljos]`) renames Ljós's own code; this renames
 what a `.ljos` file says. Each name below was weighed by one rule: a name
 goes when it says Qt, when it says something the type is not, or when it
 is a widget's that no Ljós type takes. A known word that says what the
@@ -4452,7 +4452,7 @@ renames it or may be one. `function remove(i)` on an `Item` is the
 `Item`'s own and is lowered as it is.
 
 `locals` tells the pass what the project is around the file, as the
-project's loader finds it (`qml_front`'s modules and import path):
+project's loader finds it (`ljos_front`'s modules and import path):
 
 - the root type of a file beside it, so `Button { color: "blue" }` on a
   `Button.qml` whose root is a `Rectangle` is lowered as a `Rectangle`
@@ -4649,7 +4649,7 @@ changed.
 ## 7. Tiers and the web
 
 - **Tier 0 (names).** Unchanged. The checker adds types to the names
-  `qml_front` resolves.
+  `ljos_front` resolves.
 - **Tier 1 (typed opcodes).** Typed declarations let the VM specialise
   opcodes: a `real` read needs no coercion and a `bool` condition needs no
   truthiness. The subset forbids what tier 1 cannot be exact about, so
@@ -4663,7 +4663,7 @@ changed.
   with the same pass, checks Ljós files with the same checker, and erases
   types to JS for the DOM. It needs no change to its renderer. It needs the
   pass as a library, `qml_compat` (pure Rust, no engine), so it builds to
-  wasm, and the desugar of `match` and `|>` (`qml_syntax`, §4.21) on the
+  wasm, and the desugar of `match` and `|>` (`ljos_syntax`, §4.21) on the
   same terms. Its `fetch` is the browser's, of which Ljós's declarations
   are a subset; `Task` and `Controller` are its runtime's (§4.19).
 
@@ -4744,7 +4744,7 @@ kept qml/Main.qml:12:5: `Column` is not in Ljos.Ui yet
   nothing is migrated, and the error names the description with its
   directory.
 - The edits are text replacements at known spans, which keeps every line
-  and comment. M3 moves them onto `qml_edit`'s lossless CST edits (ADR
+  and comment. M3 moves them onto `ljos_edit`'s lossless CST edits (ADR
   0003 part 4), so Studio and migrate share one edit engine, and an edit
   that adds a line (a new import) is possible.
 - **To `.ljos`** (M8, §4.24 to §4.27): the prelude's imports go, each
@@ -4757,7 +4757,7 @@ kept qml/Main.qml:12:5: `Column` is not in Ljos.Ui yet
 
 ## 9. How Studio, MCP and ljos-web consume it
 
-- **Studio** edits through `qml_edit`. It shows the API's names and the
+- **Studio** edits through `ljos_edit`. It shows the API's names and the
   checker's diagnostics. A block contract (ADR 0003) declares its
   properties with Ljós types, so a property sheet knows that `fill` is a
   colour without guessing.
@@ -4987,12 +4987,12 @@ PR: a lane puts its corpus counts in its PR body.
 |---|---|---|
 | **M1** Ui and Layout | `ljos run --compat`; `Ljos.Layout` (Row/Column/Grid/Flow and `QtQuick.Layouts`); `Ljos.Ui` items the corpus keeps for (`Image`, `Behavior` and animations, `ListView`, `Flickable`, `Repeater`, `Loader`, `Window`, `Screen`); the gestures, for the `*Handler`s (§4.7); a load-time budget gate. Built: `Tap`, `Hover`, `Drag`, `Pointer` and `Wheel` (`TapHandler`, `HoverHandler`, `DragHandler`, `PointHandler`, `WheelHandler`), by member; `DragSource` (the attached `Drag`); a filling `MouseArea` that clicks as a `Tap` and `Hover`. `takeOver`, on the gestures that have grab permissions. Remaining: `Pinch`, `LongPress`, a MouseArea's `drag.*` and `hoverEnabled` | the features pair for each rename; compat sweep identical; ≥ 25 % of corpus example files lowered |
 | **M2** Core | `Ljos.Core` (`Timer`, `Component`, `Connections`, value-type constructors, `App`, `later`), with `Qt.*` lowered to it and `Ljos.Ui`'s `QtQml` import dropped | sweep identical; no lowered file reaches the `Qt` object |
-| **M3** Tools | migrate on `qml_edit`; MCP `migrate`, `explain`; Studio shows the API; enum cleanup (`Qt.Align*`) | migrate round-trip on the corpus re-lowers to itself; Studio edits a Ljós file losslessly |
+| **M3** Tools | migrate on `ljos_edit`; MCP `migrate`, `explain`; Studio shows the API; enum cleanup (`Qt.Align*`) | migrate round-trip on the corpus re-lowers to itself; Studio edits a Ljós file losslessly |
 | **M4** Types | TS modules imported by QML; `property T` of TS types; generated `.d.ts`; decoders; every rule of §5.1; tier-1 typed opcodes | a Ljós file passes `tsc --noEmit` with the generated `.d.ts` iff the checker accepts its scripts' types; tier-1 coverage of the features' Ljós files 100 % |
 | **M5** Natives renamed | natives take the API's names; faces removed; `QtQuick` becomes a table only the pass reads; `createQmlObject` text lowered at the call | no Qt name in `ljos_engine`/`ljos_quick` outside the table; budget test equal or better |
 | **M6** Controls | `Ljos.Controls` and styles | Controls corpus lowered; qml6 parity on its features |
 | **M7** Ergonomics | S1 no `Qt` (§4.3.1); S2 `fetch` (§4.19); S3 `Controller` (§4.20); S4 `Task` (§4.19); S5 `match`, `is` (§4.18) and `.lts` modules (§4.21); S6 `\|>` (§4.17.1); S7 the desugar in `ljos check --tsc`, MCP and `ljos lsp` (§4.21). One PR each, merged in that order | no lowered or Ljós file reaches `Qt`; a pending `fetch` leaves the engine idle; the gestures and `Task` are Controllers; `tsc` accepts every desugared Ljós file the checker accepts; the desugar builds to wasm; every new API has a site page that passes `ljos check` |
-| **M8** Dialect 2 | On §4.23's `.ljos` files (LJOS-EXT, on main since 2026-12-02), one PR each, in this order: D2-1 `///` doc comments read by `qml_syntax`, kept in `qt_types`' format, `ljos.txt` and the IR's docs section, shown by `ljos lsp` hover, the MCP tools and the `.d.ts` (§4.26); D2-2 the names of §4.27 (`Ljos.Ui`'s and `Ljos.Core`'s faces, `LjosObject` in the `.d.ts`, migrate); D2-3 strict `.ljos` (typed properties, Bound by default) with migrate's typing (§4.24); D2-4 the prelude, its order and its rules (§4.24); D2-5 TC39 imports in `qml_syntax` and `qml_front`'s resolution, `--tsc` and ljos-web (§4.25); D2-6 `export component` and files of components, `qmldir`, and reload's import edges (§4.25); D2-7 migrate's imports and exports, and Studio's writer (§4.24, §4.25) | each step's `@backlog` scenarios (`features/language/ljos-*.feature`, `features/tooling/doc-comments.feature`) pass and lose the tag; `migrate --write` of the corpus's lowered files to `.ljos` re-checks clean; a `.ljos` file with the prelude compiles to the IR its `.qml` twin did |
+| **M8** Dialect 2 | On §4.23's `.ljos` files (LJOS-EXT, on main since 2026-12-02), one PR each, in this order: D2-1 `///` doc comments read by `ljos_syntax`, kept in `qt_types`' format, `ljos.txt` and the IR's docs section, shown by `ljos lsp` hover, the MCP tools and the `.d.ts` (§4.26); D2-2 the names of §4.27 (`Ljos.Ui`'s and `Ljos.Core`'s faces, `LjosObject` in the `.d.ts`, migrate); D2-3 strict `.ljos` (typed properties, Bound by default) with migrate's typing (§4.24); D2-4 the prelude, its order and its rules (§4.24); D2-5 TC39 imports in `ljos_syntax` and `ljos_front`'s resolution, `--tsc` and ljos-web (§4.25); D2-6 `export component` and files of components, `qmldir`, and reload's import edges (§4.25); D2-7 migrate's imports and exports, and Studio's writer (§4.24, §4.25) | each step's `@backlog` scenarios (`features/language/ljos-*.feature`, `features/tooling/doc-comments.feature`) pass and lose the tag; `migrate --write` of the corpus's lowered files to `.ljos` re-checks clean; a `.ljos` file with the prelude compiles to the IR its `.qml` twin did |
 
 ## 14. Answers to note 11's open questions
 
@@ -5083,7 +5083,7 @@ bindings and states without a rule.
   name is free, and `Qt.darker`/`lighter`/`alpha`/`tint` and `Qt.binding`
   stay Qt's in a lowered file.
 - DECISION: the edits are text replacements at spans that keep every line,
-  and they move onto `qml_edit` in M3.
+  and they move onto `ljos_edit` in M3.
 - DECISION (§4.6): one arrangement, the Box, with one size rule per axis:
   `Layout.preferred*`, else an explicit size, else the implicit size.
   Anchors on a Box child are a check error.
@@ -5164,7 +5164,7 @@ bindings and states without a rule.
   name, and there is no default export or re-export. QML's module
   imports keep their form. Q5's "TS types are qualified" holds for a
   `.qml` file; a `.ljos` file may name a type it imports by name.
-- DECISION (§4.25): resolving a specifier is `qml_front`'s, so every
+- DECISION (§4.25): resolving a specifier is `ljos_front`'s, so every
   tool and ljos-web share it; the import declaration is parsed, not
   desugared, and lowers to what QML's script and type imports compile
   to, so the IR and the engine gain nothing.
@@ -5180,7 +5180,7 @@ bindings and states without a rule.
   `Loader`, `Repeater` and `Component.onCompleted` stay.
 - DECISION (M8): dialect 2 is built on LJOS-EXT (§4.23) and before the Rust
   rename, except its native half: D2-1's Rust doc comments are read by
-  the `#[qml]` macro, which the rename renames to `#[ljos]` with no
+  the `#[ljos]` macro, which the rename renames to `#[ljos]` with no
   change to what it reads. A step that touches a native's name (D2-2)
   waits for the rename if the rename is in flight, so a face is renamed
   once.

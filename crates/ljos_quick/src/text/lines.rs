@@ -20,7 +20,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use ljos_engine::{Engine, ObjectId, QmlObject, QtObject, SignalIndex, Value};
+use ljos_engine::{Engine, LjosObject, ObjectId, QtObject, SignalIndex, Value};
 use ljos_render::kurbo;
 use ljos_text::{LayoutParams, LineHeight, TextLayout, WrapMode};
 
@@ -28,23 +28,23 @@ use super::{TextInputs, text_engine};
 
 /// The `line` a `lineLaidOut` handler is given (Qt's `TextLine`, which no
 /// file names).
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "TextLine", extends = QtObject, uncreatable)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "TextLine", extends = QtObject, uncreatable)]
 pub struct TextLine {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
     /// Which line it is, from 0.
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub number: i32,
     pub x: f64,
     pub y: f64,
     pub width: f64,
     pub height: f64,
     /// How wide the line's text is.
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub implicit_width: f64,
     /// Nothing of the text comes after it.
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub is_last: bool,
 }
 

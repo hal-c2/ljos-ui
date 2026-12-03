@@ -6,8 +6,8 @@ mod support;
 use std::time::Duration;
 
 use ljos_compiler::{Project, compile_file};
-use ljos_engine::{Engine, MapSource, QmlObject, Value, Version, qml_impl, qml_singleton};
-use qml_front::QtTypeOracle;
+use ljos_engine::{Engine, LjosObject, MapSource, Value, Version, ljos_impl, ljos_singleton};
+use ljos_front::QtTypeOracle;
 use support::engine;
 
 const THEME: &str = r#"pragma Singleton
@@ -245,27 +245,27 @@ fn it_is_made_again_when_its_file_is_another() {
     assert!(h.engine.is_alive(second));
 }
 
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Example", name = "Settings")]
-#[qml_singleton]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Example", name = "Settings")]
+#[ljos_singleton]
 pub struct Settings {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub volume: i32,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Settings {
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn louder(&mut self, by: i32) -> i32 {
         self.volume + by
     }
 }
 
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Example", name = "Other")]
-#[qml_singleton(scope = "engine")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Example", name = "Other")]
+#[ljos_singleton(scope = "engine")]
 pub struct Other {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub n: i32,
 }
 
@@ -424,11 +424,11 @@ fn a_name_asked_for_before_any_registration_is_its_own_once_registered() {
     );
 }
 
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Example.Again", name = "Settings")]
-#[qml_singleton]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Example.Again", name = "Settings")]
+#[ljos_singleton]
 pub struct AgainSettings {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub level: i32,
 }
 
@@ -461,19 +461,19 @@ Item {
     assert_eq!(h.num(root, "volume"), 3.0);
 }
 
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Example", name = "Store", uncreatable)]
-#[qml_singleton]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Example", name = "Store", uncreatable)]
+#[ljos_singleton]
 pub struct Store {
-    #[qml(constant, readonly)]
+    #[ljos(constant, readonly)]
     pub n: i32,
 }
 
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Example", name = "Plain")]
-#[qml_singleton]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Example", name = "Plain")]
+#[ljos_singleton]
 pub struct Plain {
-    #[qml(constant, readonly)]
+    #[ljos(constant, readonly)]
     pub n: i32,
 }
 
@@ -499,11 +499,11 @@ Item {
     assert_eq!(h.num(root, "n"), 1.0);
 }
 
-#[derive(Debug, QmlObject)]
-#[qml(module = "Example", name = "Wired", uncreatable)]
-#[qml_singleton]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "Example", name = "Wired", uncreatable)]
+#[ljos_singleton]
 pub struct Wired {
-    #[qml(constant, readonly)]
+    #[ljos(constant, readonly)]
     pub limit: i32,
 }
 

@@ -26,8 +26,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use ljos_engine::{
-    Atom, Cx, Engine, EngineError, LogLevel, ObjectId, PropIndex, QmlObject, QtObject, Value,
-    qml_impl,
+    Atom, Cx, Engine, EngineError, LjosObject, LogLevel, ObjectId, PropIndex, QtObject, Value,
+    ljos_impl,
 };
 use ljos_runtime::Time;
 
@@ -349,36 +349,36 @@ impl std::fmt::Debug for Link {
 
 /// `Sensor` (doc.qt.io/qt-6/qml-qtsensors-sensor.html), the base of every
 /// sensor type.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtSensors", name = "Sensor", extends = QtObject, uncreatable)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtSensors", name = "Sensor", extends = QtObject, uncreatable)]
 pub struct Sensor {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub active: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub always_on: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub busy: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub connected_to_backend: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub data_rate: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub description: Atom,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub error: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub identifier: Atom,
     /// Notified on every reading shown: its change signal is Qt's
     /// `readingChanged`.
-    #[qml(notify, readonly, object = "SensorReading")]
+    #[ljos(notify, readonly, object = "SensorReading")]
     pub reading: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub skip_duplicates: bool,
-    #[qml(notify, readonly, rename = "type")]
+    #[ljos(notify, readonly, rename = "type")]
     pub ty: Atom,
-    #[qml(skip)]
+    #[ljos(skip)]
     link: Option<Link>,
 }
 
@@ -402,17 +402,17 @@ impl Default for Sensor {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Sensor {
-    #[qml(signal)]
+    #[ljos(signal)]
     fn sensor_error(error: i32);
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn start(cx: &Cx) -> Result<Value, EngineError> {
         Ok(Value::from(start(cx.engine, cx.this)))
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn stop(cx: &Cx) -> Result<(), EngineError> {
         stop(cx.engine, cx.this);
         Ok(())
@@ -420,7 +420,7 @@ impl Sensor {
 
     /// Connects to a backend once complete, and starts if `active` was
     /// declared; `active` written later starts and stops it.
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         if let Some(kind) = kind_of(e, me) {
@@ -442,13 +442,13 @@ impl Sensor {
 }
 
 /// `SensorReading`, the base of every reading.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtSensors", name = "SensorReading", extends = QtObject, uncreatable)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtSensors", name = "SensorReading", extends = QtObject, uncreatable)]
 pub struct SensorReading {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
     /// Microseconds, as [`Measurement::timestamp`].
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub timestamp: f64,
 }
 
@@ -460,172 +460,172 @@ fn acceleration_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 }
 
 /// `Accelerometer` (doc.qt.io/qt-6/qml-qtsensors-accelerometer.html).
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtSensors",
     name = "Accelerometer",
     extends = Sensor,
     enums = acceleration_enums
 )]
 pub struct Accelerometer {
-    #[qml(base)]
+    #[ljos(base)]
     pub sensor: Sensor,
-    #[qml(notify, enumeration = "AccelerationMode")]
+    #[ljos(notify, enumeration = "AccelerationMode")]
     pub acceleration_mode: i32,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Accelerometer {}
 
 /// `AccelerometerReading`.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtSensors",
     name = "AccelerometerReading",
     extends = SensorReading,
     uncreatable
 )]
 pub struct AccelerometerReading {
-    #[qml(base)]
+    #[ljos(base)]
     pub reading: SensorReading,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub x: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub y: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub z: f64,
 }
 
 /// `Gyroscope` (doc.qt.io/qt-6/qml-qtsensors-gyroscope.html).
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtSensors", name = "Gyroscope", extends = Sensor)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtSensors", name = "Gyroscope", extends = Sensor)]
 pub struct Gyroscope {
-    #[qml(base)]
+    #[ljos(base)]
     pub sensor: Sensor,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Gyroscope {}
 
 /// `GyroscopeReading`.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtSensors",
     name = "GyroscopeReading",
     extends = SensorReading,
     uncreatable
 )]
 pub struct GyroscopeReading {
-    #[qml(base)]
+    #[ljos(base)]
     pub reading: SensorReading,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub x: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub y: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub z: f64,
 }
 
 /// `Magnetometer` (doc.qt.io/qt-6/qml-qtsensors-magnetometer.html).
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtSensors", name = "Magnetometer", extends = Sensor)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtSensors", name = "Magnetometer", extends = Sensor)]
 pub struct Magnetometer {
-    #[qml(base)]
+    #[ljos(base)]
     pub sensor: Sensor,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub return_geomagnetic: bool,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Magnetometer {}
 
 /// `MagnetometerReading`.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtSensors",
     name = "MagnetometerReading",
     extends = SensorReading,
     uncreatable
 )]
 pub struct MagnetometerReading {
-    #[qml(base)]
+    #[ljos(base)]
     pub reading: SensorReading,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub x: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub y: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub z: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub calibration_level: f64,
 }
 
 /// `Compass` (doc.qt.io/qt-6/qml-qtsensors-compass.html).
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtSensors", name = "Compass", extends = Sensor)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtSensors", name = "Compass", extends = Sensor)]
 pub struct Compass {
-    #[qml(base)]
+    #[ljos(base)]
     pub sensor: Sensor,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Compass {}
 
 /// `CompassReading`.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtSensors",
     name = "CompassReading",
     extends = SensorReading,
     uncreatable
 )]
 pub struct CompassReading {
-    #[qml(base)]
+    #[ljos(base)]
     pub reading: SensorReading,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub azimuth: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub calibration_level: f64,
 }
 
 /// `PressureSensor` (doc.qt.io/qt-6/qml-qtsensors-pressuresensor.html).
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtSensors", name = "PressureSensor", extends = Sensor)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtSensors", name = "PressureSensor", extends = Sensor)]
 pub struct PressureSensor {
-    #[qml(base)]
+    #[ljos(base)]
     pub sensor: Sensor,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl PressureSensor {}
 
 /// `PressureReading`.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtSensors",
     name = "PressureReading",
     extends = SensorReading,
     uncreatable
 )]
 pub struct PressureReading {
-    #[qml(base)]
+    #[ljos(base)]
     pub reading: SensorReading,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub pressure: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub temperature: f64,
 }
 
 /// `AmbientLightSensor`
 /// (doc.qt.io/qt-6/qml-qtsensors-ambientlightsensor.html).
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtSensors", name = "AmbientLightSensor", extends = Sensor)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtSensors", name = "AmbientLightSensor", extends = Sensor)]
 pub struct AmbientLightSensor {
-    #[qml(base)]
+    #[ljos(base)]
     pub sensor: Sensor,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl AmbientLightSensor {}
 
 fn light_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
@@ -643,8 +643,8 @@ fn light_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 }
 
 /// `AmbientLightReading`.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtSensors",
     name = "AmbientLightReading",
     extends = SensorReading,
@@ -652,22 +652,22 @@ fn light_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
     uncreatable
 )]
 pub struct AmbientLightReading {
-    #[qml(base)]
+    #[ljos(base)]
     pub reading: SensorReading,
-    #[qml(notify, readonly, enumeration = "LightLevel")]
+    #[ljos(notify, readonly, enumeration = "LightLevel")]
     pub light_level: i32,
 }
 
 /// `OrientationSensor`
 /// (doc.qt.io/qt-6/qml-qtsensors-orientationsensor.html).
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtSensors", name = "OrientationSensor", extends = Sensor)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtSensors", name = "OrientationSensor", extends = Sensor)]
 pub struct OrientationSensor {
-    #[qml(base)]
+    #[ljos(base)]
     pub sensor: Sensor,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl OrientationSensor {}
 
 fn orientation_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
@@ -686,8 +686,8 @@ fn orientation_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 }
 
 /// `OrientationReading`.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtSensors",
     name = "OrientationReading",
     extends = SensorReading,
@@ -695,9 +695,9 @@ fn orientation_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
     uncreatable
 )]
 pub struct OrientationReading {
-    #[qml(base)]
+    #[ljos(base)]
     pub reading: SensorReading,
-    #[qml(notify, readonly, enumeration = "Orientation")]
+    #[ljos(notify, readonly, enumeration = "Orientation")]
     pub orientation: i32,
 }
 

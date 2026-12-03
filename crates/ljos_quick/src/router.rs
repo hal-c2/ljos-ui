@@ -42,8 +42,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use ljos_a11y::Role;
 use ljos_engine::{
-    Cx, Engine, EngineError, JsError, LogLevel, MetaRef, ObjectFlags, ObjectId, PropIndex,
-    PropertyFlags, Provenance, QmlList, QmlObject, QmlType, QtObject, Value, WriteKind, qml_impl,
+    Cx, Engine, EngineError, JsError, LjosList, LjosObject, LjosType, LogLevel, MetaRef,
+    ObjectFlags, ObjectId, PropIndex, PropertyFlags, Provenance, QtObject, Value, WriteKind,
+    ljos_impl,
 };
 use ljos_route::{History, Location, Pattern, RouteId, Table};
 use rustc_hash::FxHashMap;
@@ -58,55 +59,55 @@ use crate::tree;
 const MAX_REDIRECTS: u8 = 8;
 
 /// `Router` (Ljos).
-#[derive(Debug, QmlObject)]
-#[qml(module = "Ljos", name = "Router", extends = Item, default = "routes")]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "Ljos", name = "Router", extends = Item, default = "routes")]
 pub struct Router {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
     /// The routes at the top of the tree. What else is declared in the
     /// router is its own, as in any item.
-    #[qml(list, append = router_append, holds = "Route")]
-    pub routes: QmlList,
+    #[ljos(list, append = router_append, holds = "Route")]
+    pub routes: LjosList,
     /// Where the router starts, unless the application was opened at a
     /// link it takes.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub initial: String,
     /// The URL scheme whose links are the router's: `demo` takes
     /// `demo://users/42`.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub scheme: String,
     /// The hosts whose https links are the router's.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub hosts: Vec<String>,
     /// Where it is: the path, its search and hash.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub location: String,
     /// The location's path.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub path: String,
     /// The path of the route it shows, from the root: `/users/:id`.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub pattern: String,
     /// The parameters of the path, as the routes' `parseParams` made them.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub params: Value,
     /// The search, as the routes' `validateSearch` made it.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub search: Value,
     /// A navigation waits for its loaders; the router shows where it was.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub loading: bool,
     /// Why the last navigation was refused; empty when it was not.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub error: String,
     /// Whether there is a location to go back to.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub can_go_back: bool,
     /// How far a back swipe has come, from 0 to 1; 0 when there is none.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub back_progress: f64,
     /// When it was made: links from outside try routers in this order.
-    #[qml(skip)]
+    #[ljos(skip)]
     made: u64,
 }
 
@@ -119,7 +120,7 @@ impl Default for Router {
     fn default() -> Self {
         Self {
             item: Item::default(),
-            routes: QmlList::default(),
+            routes: LjosList::default(),
             initial: "/".into(),
             scheme: String::new(),
             hosts: Vec::new(),
@@ -137,17 +138,17 @@ impl Default for Router {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Router {
     /// The router showed a new location.
-    #[qml(signal)]
+    #[ljos(signal)]
     fn navigated();
 
     /// Goes to `to`: a location (`/users/7?tab=posts`), or a route's path
     /// filled from `options.params` (`/users/:id`). `options.search`
     /// gives the search as an object, `options.replace` puts the location
     /// where the one it is at was instead of after it.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn navigate(cx: &Cx, to: Value, options: Value) {
         let (e, me) = (cx.engine, cx.this);
         let to = text(e, &to);
@@ -162,12 +163,12 @@ impl Router {
     }
 
     /// Goes back one location; false at the first.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn back(cx: &Cx) -> bool {
         go_back(cx.engine, cx.this)
     }
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         let made = e.with(me, |r: &Router| r.made)?;
@@ -222,53 +223,53 @@ impl Router {
 }
 
 /// `Route` (Ljos).
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Ljos", name = "Route", extends = QtObject, default = "routes")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Ljos", name = "Route", extends = QtObject, default = "routes")]
 pub struct Route {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
     /// Its part of the path, below its parent's: `/users`, `:id`, `*`, or
     /// empty for what its parent shows alone.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub path: String,
     /// What is shown for it.
-    #[qml(notify, object = "Component")]
+    #[ljos(notify, object = "Component")]
     pub component: Option<ObjectId>,
     /// `(ctx: { params, search, location }) => data | Promise<data>`: the
     /// page's `loaderData`, before it shows.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub load: Value,
     /// `(ctx: { params, search, location }) => string | undefined`: a
     /// location to go to instead.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub before_load: Value,
     /// `(raw: Record<string, string>) => params`: the parameters as the
     /// page wants them; throws to refuse them.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub parse_params: Value,
     /// `(raw: Record<string, string>) => search`: the search as the page
     /// wants it; throws to refuse it.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub validate_search: Value,
     /// The routes below it: it is their layout.
-    #[qml(list, holds = "Route")]
-    pub routes: QmlList,
+    #[ljos(list, holds = "Route")]
+    pub routes: LjosList,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Route {}
 
 /// `Outlet` (Ljos): where a layout's page shows the route below it.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Ljos", name = "Outlet", extends = Item)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Ljos", name = "Outlet", extends = Item)]
 pub struct Outlet {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Outlet {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         let Some((router, depth)) = page_of(e, me) else {
@@ -299,26 +300,26 @@ impl Outlet {
 }
 
 /// `Link` (Ljos): an area that goes to a location when clicked.
-#[derive(Debug, QmlObject)]
-#[qml(module = "Ljos", name = "Link", extends = MouseArea)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "Ljos", name = "Link", extends = MouseArea)]
 pub struct Link {
-    #[qml(base)]
+    #[ljos(base)]
     pub area: MouseArea,
     /// A location, or a route's path filled from `params`.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub to: String,
     /// The parameters `to` is filled from.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub params: Value,
     /// The search, as an object.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub search: Value,
     /// Whether the location replaces the one the router is at.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub replace: bool,
     /// Whether the router is at the path the link goes to, with the
     /// search the link gives.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub active: bool,
 }
 
@@ -341,9 +342,9 @@ impl Default for Link {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Link {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         e.connect_by_name(me, "clicked", move |e, _| follow(e, me))?;
@@ -380,15 +381,15 @@ impl Link {
 /// What the router's scripts need from the native side: the end of a
 /// loader's promise. One per engine, made with the first loader that
 /// gives a promise.
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "RouterHelper", uncreatable)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "RouterHelper", uncreatable)]
 pub struct RouterHelper {}
 
-#[qml_impl]
+#[ljos_impl]
 impl RouterHelper {
     /// The loaders of navigation `number` gave `outcome`: their data, in
     /// order, when `ok`, else what one rejected with.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn settle(cx: &Cx, number: i32, ok: bool, outcome: Value) {
         settle(cx.engine, number, ok, &outcome);
     }

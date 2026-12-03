@@ -48,7 +48,7 @@ META = {
         package("ljos_cli", deps=["ljos_quick", ("ljos_bdd", "dev")]),
         package("ljos_mcp_author", deps=["ljos_quick"]),
         package("ljos_mcp_core"),
-        package("qml_fmt", doctest=False),
+        package("ljos_fmt", doctest=False),
     ],
 }
 
@@ -86,7 +86,7 @@ class Plans(unittest.TestCase):
     def test_engine_tests_its_dependents_and_every_feature(self):
         out = run("crates/ljos_engine/src/model.rs")
         self.assertFalse(out["full"])
-        self.assertEqual(tested(out), set(cc.Workspace.from_metadata(META).dirs) - {"ljos_mcp_core", "qml_fmt"})
+        self.assertEqual(tested(out), set(cc.Workspace.from_metadata(META).dirs) - {"ljos_mcp_core", "ljos_fmt"})
         self.assertEqual(feature_files(out), set(FEATURES))
         self.assertTrue(out["acceptance"])
         self.assertIn("-p ljos_engine", out["clippy_args"])
@@ -140,8 +140,8 @@ class Plans(unittest.TestCase):
         self.assertFalse(out["acceptance"])
 
     def test_a_leaf_crate_tests_itself(self):
-        out = run("crates/qml_fmt/src/lib.rs")
-        self.assertEqual(tested(out), {"qml_fmt"})
+        out = run("crates/ljos_fmt/src/lib.rs")
+        self.assertEqual(tested(out), {"ljos_fmt"})
         self.assertEqual(out["features"], [])
         self.assertEqual(out["tests"][0]["doc"], "")
 
@@ -267,14 +267,14 @@ class Plans(unittest.TestCase):
                 "crates/ljos_quick/src/model.rs": (
                     'fn a() {}\n#[cfg(all(test, feature = "decode"))]\nmod tests { const C: &[u8] = include_bytes!("../../../docs/media/clip.h264"); }'
                 ),
-                "crates/qml_fmt/src/tests.rs": (
+                "crates/ljos_fmt/src/tests.rs": (
                     'const D: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../ljos_quick/demo/Main.qml"));'
                 ),
                 "crates/ljos_engine/src/lib.rs": 'fn f() { Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus/x"); }',
                 "crates/ljos_quick/src/render.rs": (
                     'fn r() { std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../features/q/m.mesh")); }'
                 ),
-                "crates/qml_fmt/src/lib.rs": (
+                "crates/ljos_fmt/src/lib.rs": (
                     'const F: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/fmt.md"));'
                 ),
             }.items():
@@ -286,10 +286,10 @@ class Plans(unittest.TestCase):
                 "docs/design/brief.md": {("ljos_mcp_author", "src")},
                 "ledger/x.toml": {("ljos_engine", "tests")},
                 "docs/media/clip.h264": {("ljos_quick", "tests")},
-                "crates/ljos_quick/demo/Main.qml": {("qml_fmt", "tests")},
+                "crates/ljos_quick/demo/Main.qml": {("ljos_fmt", "tests")},
                 "corpus/x": {("ljos_engine", "tests")},
                 "features/q/m.mesh": {("ljos_quick", "tests")},
-                "docs/fmt.md": {("qml_fmt", "src")},
+                "docs/fmt.md": {("ljos_fmt", "src")},
             })
             out, _ = cc.plan("pr", ["docs/media/clip.h264"], ws, FEATURES)
             self.assertEqual(tested(out), {"ljos_quick"})

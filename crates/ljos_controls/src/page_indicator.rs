@@ -14,8 +14,8 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use ljos_engine::{
-    Cx, Engine, EngineError, MetaRef, ObjectId, PropertyFlags, QmlObject, QmlType, Value,
-    WriteKind, qml_impl,
+    Cx, Engine, EngineError, LjosObject, LjosType, MetaRef, ObjectId, PropertyFlags, Value,
+    WriteKind, ljos_impl,
 };
 use ljos_quick::{
     Item, PointerEvent, PointerItem, flickable, register_pointer_item, set_parent_item,
@@ -27,12 +27,12 @@ use crate::util::{check, flag, num, object};
 
 /// What a dot's delegate finds in its context: its `index` and whether it
 /// is `pressed`. Not a QML type of its own.
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "PageIndicatorDot", uncreatable)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "PageIndicatorDot", uncreatable)]
 pub struct PageIndicatorDot {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub index: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub pressed: bool,
 }
 
@@ -48,26 +48,26 @@ pub(crate) struct Dots {
 }
 
 /// `PageIndicator`.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick.Templates", name = "PageIndicator", extends = Control)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick.Templates", name = "PageIndicator", extends = Control)]
 pub struct PageIndicator {
-    #[qml(base)]
+    #[ljos(base)]
     pub control: Control,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub count: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub current_index: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub interactive: bool,
-    #[qml(notify, object = "Component")]
+    #[ljos(notify, object = "Component")]
     pub delegate: Option<ObjectId>,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) dots: Rc<Dots>,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl PageIndicator {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, obj) = (cx.engine, cx.this);
         rebuild(e, obj);

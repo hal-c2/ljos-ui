@@ -16,10 +16,10 @@ mod focus;
 mod layout;
 mod motion;
 
-use qml_front::{QtType, types::Kind};
-use qml_syntax::{
+use ljos_front::{QtType, types::Kind};
+use ljos_syntax::{
     GetSpan,
-    ast::{QmlBinding, QmlBindingValue, QmlMember, QmlObject},
+    ast::{LjosBinding, LjosBindingValue, LjosMember, LjosObject},
     js::{Expression, UnaryOperator},
 };
 
@@ -28,19 +28,19 @@ use crate::{Diagnostic, lints};
 
 /// An object with what it sits in.
 pub(super) struct Frame<'n, 'a> {
-    pub object: &'n QmlObject<'a>,
+    pub object: &'n LjosObject<'a>,
     pub index: Option<usize>,
     /// The property it is the value of (`enter`, `background`, `delegate`),
     /// or `None` for one in its parent's default property.
     pub via: Option<String>,
 }
 
-pub(super) fn run<'a>(cx: &Cx<'_, 'a>, root: &QmlObject<'a>, out: &mut Vec<Diagnostic>) {
+pub(super) fn run<'a>(cx: &Cx<'_, 'a>, root: &LjosObject<'a>, out: &mut Vec<Diagnostic>) {
     let mut found = Found { cx, out };
     let mut chain = Vec::new();
     walk(&mut found, root, None, &mut chain);
     for member in &root.members {
-        if let QmlMember::InlineComponent(inline) = member {
+        if let LjosMember::InlineComponent(inline) = member {
             walk(&mut found, &inline.object, None, &mut Vec::new());
         }
     }
@@ -49,7 +49,7 @@ pub(super) fn run<'a>(cx: &Cx<'_, 'a>, root: &QmlObject<'a>, out: &mut Vec<Diagn
 
 fn walk<'n, 'a>(
     found: &mut Found<'_, '_, '_, 'a>,
-    object: &'n QmlObject<'a>,
+    object: &'n LjosObject<'a>,
     via: Option<String>,
     chain: &mut Vec<Frame<'n, 'a>>,
 ) {
@@ -75,7 +75,7 @@ fn object_rules<'a>(found: &mut Found<'_, '_, '_, 'a>, chain: &[Frame<'_, 'a>]) 
 }
 
 /// The rules about a file as a whole.
-fn file_rules<'a>(found: &mut Found<'_, '_, '_, 'a>, root: &QmlObject<'a>) {
+fn file_rules<'a>(found: &mut Found<'_, '_, '_, 'a>, root: &LjosObject<'a>) {
     color::file(found, root);
     layout::file(found, root);
     content::file(found, root);
@@ -127,7 +127,7 @@ impl<'a> Found<'_, '_, '_, 'a> {
     }
 
     /// The source text of a span.
-    pub fn text(&self, span: qml_syntax::Span) -> &str {
+    pub fn text(&self, span: ljos_syntax::Span) -> &str {
         self.cx
             .source
             .get(span.start as usize..span.end as usize)
@@ -213,30 +213,30 @@ pub(super) mod class {
 
 /// Every object written in `object` with the property it is the value of.
 pub(super) fn children<'o, 'a>(
-    object: &'o QmlObject<'a>,
-) -> Vec<(&'o QmlObject<'a>, Option<String>)> {
+    object: &'o LjosObject<'a>,
+) -> Vec<(&'o LjosObject<'a>, Option<String>)> {
     let mut out = Vec::new();
     push_children(object, "", &mut out);
     out
 }
 
 fn push_children<'o, 'a>(
-    object: &'o QmlObject<'a>,
+    object: &'o LjosObject<'a>,
     group: &str,
-    out: &mut Vec<(&'o QmlObject<'a>, Option<String>)>,
+    out: &mut Vec<(&'o LjosObject<'a>, Option<String>)>,
 ) {
     for member in &object.members {
         match member {
-            QmlMember::Object(child) if qml_front::scope::is_group(child) => {
+            LjosMember::Object(child) if ljos_front::scope::is_group(child) => {
                 let name = format!("{group}{}.", child.type_name.parts.join("."));
                 push_children(child, &name, out);
             }
-            QmlMember::Object(child) => out.push((child, None)),
-            QmlMember::Binding(QmlBinding { name, value, .. }) => {
+            LjosMember::Object(child) => out.push((child, None)),
+            LjosMember::Binding(LjosBinding { name, value, .. }) => {
                 let name = format!("{group}{}", name.parts.join("."));
                 push_value(value, &name, out);
             }
-            QmlMember::Property(p) => {
+            LjosMember::Property(p) => {
                 if let Some(value) = &p.value {
                     push_value(value, p.name.name.as_str(), out);
                 }
@@ -247,13 +247,13 @@ fn push_children<'o, 'a>(
 }
 
 fn push_value<'o, 'a>(
-    value: &'o QmlBindingValue<'a>,
+    value: &'o LjosBindingValue<'a>,
     name: &str,
-    out: &mut Vec<(&'o QmlObject<'a>, Option<String>)>,
+    out: &mut Vec<(&'o LjosObject<'a>, Option<String>)>,
 ) {
     match value {
-        QmlBindingValue::Object(o) => out.push((o, Some(name.to_owned()))),
-        QmlBindingValue::Objects(os) => out.extend(os.iter().map(|o| (o, Some(name.to_owned())))),
+        LjosBindingValue::Object(o) => out.push((o, Some(name.to_owned()))),
+        LjosBindingValue::Objects(os) => out.extend(os.iter().map(|o| (o, Some(name.to_owned())))),
         _ => {}
     }
 }
@@ -261,14 +261,14 @@ fn push_value<'o, 'a>(
 /// A binding as written: its value and where its name starts.
 #[derive(Clone, Copy)]
 pub(super) struct Bound<'o, 'a> {
-    pub value: &'o QmlBindingValue<'a>,
+    pub value: &'o LjosBindingValue<'a>,
     pub at: u32,
 }
 
 impl<'o, 'a> Bound<'o, 'a> {
     pub fn expression(&self) -> Option<&'o Expression<'a>> {
         match self.value {
-            QmlBindingValue::Expression(e) => Some(e),
+            LjosBindingValue::Expression(e) => Some(e),
             _ => None,
         }
     }
@@ -323,7 +323,7 @@ impl<'o, 'a> Bound<'o, 'a> {
     }
 
     /// The span of the value, for its text.
-    pub fn span(&self) -> Option<qml_syntax::Span> {
+    pub fn span(&self) -> Option<ljos_syntax::Span> {
         self.expression().map(GetSpan::span)
     }
 }
@@ -341,10 +341,10 @@ pub(super) fn number(e: &Expression<'_>) -> Option<f64> {
 
 /// The binding `path` on `object`, among its bindings and in group notation
 /// (`easing { type: … }`, `anchors { fill: parent }`) alike.
-pub(super) fn bound<'o, 'a>(object: &'o QmlObject<'a>, path: &[&str]) -> Option<Bound<'o, 'a>> {
+pub(super) fn bound<'o, 'a>(object: &'o LjosObject<'a>, path: &[&str]) -> Option<Bound<'o, 'a>> {
     for member in &object.members {
         match member {
-            QmlMember::Binding(QmlBinding { name, value, .. })
+            LjosMember::Binding(LjosBinding { name, value, .. })
                 if name.parts.iter().copied().eq(path.iter().copied()) =>
             {
                 return Some(Bound {
@@ -352,7 +352,7 @@ pub(super) fn bound<'o, 'a>(object: &'o QmlObject<'a>, path: &[&str]) -> Option<
                     at: name.span.start,
                 });
             }
-            QmlMember::Object(child) if child.on.is_none() => {
+            LjosMember::Object(child) if child.on.is_none() => {
                 let parts = &child.type_name.parts;
                 if parts.len() < path.len()
                     && parts
@@ -372,27 +372,29 @@ pub(super) fn bound<'o, 'a>(object: &'o QmlObject<'a>, path: &[&str]) -> Option<
 
 /// Every binding of `object` with its dotted name (`anchors.fill`,
 /// `easing.type`), group notation flattened.
-pub(super) fn bindings<'o, 'a>(object: &'o QmlObject<'a>) -> Vec<(String, Bound<'o, 'a>)> {
+pub(super) fn bindings<'o, 'a>(object: &'o LjosObject<'a>) -> Vec<(String, Bound<'o, 'a>)> {
     let mut out = Vec::new();
     push_bindings(object, "", &mut out);
     out
 }
 
 fn push_bindings<'o, 'a>(
-    object: &'o QmlObject<'a>,
+    object: &'o LjosObject<'a>,
     group: &str,
     out: &mut Vec<(String, Bound<'o, 'a>)>,
 ) {
     for member in &object.members {
         match member {
-            QmlMember::Binding(QmlBinding { name, value, .. }) => out.push((
+            LjosMember::Binding(LjosBinding { name, value, .. }) => out.push((
                 format!("{group}{}", name.parts.join(".")),
                 Bound {
                     value,
                     at: name.span.start,
                 },
             )),
-            QmlMember::Object(child) if child.on.is_none() && qml_front::scope::is_group(child) => {
+            LjosMember::Object(child)
+                if child.on.is_none() && ljos_front::scope::is_group(child) =>
+            {
                 let name = format!("{group}{}.", child.type_name.parts.join("."));
                 push_bindings(child, &name, out);
             }

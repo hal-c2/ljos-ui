@@ -10,7 +10,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use ljos_engine::{
-    Cx, Engine, EngineError, ObjectId, QmlObject, Value, Vector2d, WriteKind, qml_impl,
+    Cx, Engine, EngineError, LjosObject, ObjectId, Value, Vector2d, WriteKind, ljos_impl,
 };
 use ljos_render::kurbo;
 use ljos_runtime::Time;
@@ -48,20 +48,20 @@ fn drag_handler_enums() -> EnumTable {
 
 /// The `xAxis` and `yAxis` groups of a `DragHandler` (`DragAxis` in Qt):
 /// whether the handler drags along the axis, and how far.
-#[derive(Debug, QmlObject)]
-#[qml(name = "DragAxis", uncreatable)]
+#[derive(Debug, LjosObject)]
+#[ljos(name = "DragAxis", uncreatable)]
 pub struct DragAxis {
     /// The least the target's coordinate (or, without a target,
     /// `persistentTranslation`) may become.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub minimum: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub maximum: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub enabled: bool,
     /// How far the active drag went along the axis. Deviation: Qt's
     /// `activeValueChanged` carries the change; this one carries nothing.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub active_value: f64,
 }
 
@@ -96,43 +96,43 @@ pub(crate) struct DragState {
 const VELOCITY_GAIN: f64 = 0.7;
 
 /// `DragHandler` (QtQuick).
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "DragHandler",
     extends = PointerHandler,
     enums = drag_handler_enums
 )]
 pub struct DragHandler {
-    #[qml(base)]
+    #[ljos(base)]
     pub handler: PointerHandler,
     /// Stored: Ljós drags with one pointer.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub minimum_point_count: i32,
     /// Stored: Ljós drags with one pointer.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub maximum_point_count: i32,
     /// The pointer dragging, while one presses the handler.
-    #[qml(group)]
+    #[ljos(group)]
     pub centroid: HandlerPoint,
-    #[qml(group)]
+    #[ljos(group)]
     pub x_axis: DragAxis,
-    #[qml(group)]
+    #[ljos(group)]
     pub y_axis: DragAxis,
     /// How far the active drag went. Says so with `translationChanged`.
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub translation: Vector2d,
     /// The same as `translation` (Qt 6.2's name for it). Says so with
     /// `activeTranslationChanged`.
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub active_translation: Vector2d,
     /// All the drags together, limited by the axes when there is no
     /// target.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub persistent_translation: Vector2d,
-    #[qml(notify, enumeration = "SnapMode")]
+    #[ljos(notify, enumeration = "SnapMode")]
     pub snap_mode: i32,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) state: Rc<DragState>,
 }
 
@@ -154,17 +154,17 @@ impl Default for DragHandler {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl DragHandler {
-    #[qml(signal, name = "centroidChanged")]
+    #[ljos(signal, name = "centroidChanged")]
     fn centroid_changed();
     /// `delta` is what the translation changed by.
-    #[qml(signal, name = "translationChanged")]
+    #[ljos(signal, name = "translationChanged")]
     fn translation_changed(delta: Vector2d);
-    #[qml(signal, name = "activeTranslationChanged")]
+    #[ljos(signal, name = "activeTranslationChanged")]
     fn active_translation_changed();
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         super::completed(cx)
     }

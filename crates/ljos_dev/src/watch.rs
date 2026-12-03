@@ -21,12 +21,12 @@ use std::{
 
 use ljos_compiler::CompileFault;
 use ljos_design::theme::Theme;
+use ljos_front::TypeOracle;
 use ljos_ir::ReloadPatch;
 use notify::{
     EventKind, RecursiveMode, Watcher as _,
     event::{AccessKind, AccessMode, CreateKind, ModifyKind, RemoveKind},
 };
-use qml_front::TypeOracle;
 
 use crate::{
     debounce::{Debounce, FINISHED_QUIET, QUIET},
@@ -971,7 +971,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().canonicalize().unwrap();
         std::fs::write(dir.join("Main.qml"), "import QtQuick\nItem {}\n").unwrap();
-        let mut reloader = Reloader::open(&dir, qml_front::QtTypeOracle).unwrap();
+        let mut reloader = Reloader::open(&dir, ljos_front::QtTypeOracle).unwrap();
         reloader.start();
         let (inside_tx, inside) = mpsc::channel();
         let (go, go_rx) = mpsc::channel::<()>();

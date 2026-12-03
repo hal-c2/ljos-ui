@@ -19,8 +19,8 @@ use std::rc::{Rc, Weak};
 use ljos_a11y::accesskit::{Role as AkRole, Toggled};
 use ljos_a11y::{Bounds, Handled, NodeData, NodeKey, Politeness, Range, Role, RoleFlags, Tree};
 use ljos_engine::{
-    Atom, Cx, Engine, EngineError, LogLevel, MetaRef, NodeId as GraphNode, ObjectId, PropIndex,
-    QmlObject, QmlType, QtObject, Value, qml_impl,
+    Atom, Cx, Engine, EngineError, LjosObject, LjosType, LogLevel, MetaRef, NodeId as GraphNode,
+    ObjectId, PropIndex, QtObject, Value, ljos_impl,
 };
 
 use crate::by_type::ByType;
@@ -38,8 +38,8 @@ use crate::text::Text;
 
 /// `Accessible` (QtQuick): only ever used attached, as `Accessible.name`,
 /// and for its role keys, as `Accessible.Button`.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "Accessible",
     attached = AccessibleAttached,
@@ -49,133 +49,133 @@ use crate::text::Text;
 pub struct Accessible {}
 
 /// What `Accessible.` attaches to an item.
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "AccessibleAttached", enums = accessible_enums)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "AccessibleAttached", enums = accessible_enums)]
 pub struct AccessibleAttached {
     /// A `QAccessible::Role` number ([`ljos_a11y::Role`]).
-    #[qml(notify, enumeration = "Role", write = role_written)]
+    #[ljos(notify, enumeration = "Role", write = role_written)]
     pub role: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub name: Atom,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub description: Atom,
     /// Until it is given a value this follows the role, as Qt does: true
     /// once the item has had the role of a button, a check box or another
     /// of the roles a user moves the focus to.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub focusable: bool,
     /// What the author assigned and nothing more: Qt tells an assistive
     /// technology about an item's active focus without this ever reading
     /// true. Set, it marks an item that draws its own focus (a cell of a
     /// hand-made grid) as the one a screen reader should read.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub focused: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub ignored: bool,
     /// Not a Qt property and not writable from QML (the compiler knows
     /// Qt's `Accessible` only): a control that shows something modal says
     /// so here, and the node tells the assistive technology that what is
     /// outside it cannot be reached.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub modal: bool,
     /// What a test (or a script of an assistive technology) finds the
     /// item by; without it the `objectName` is that.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub id: Atom,
     /// Until it is given a value this follows the role, as `focusable`
     /// does: true once the item has had the role of a check box, a radio
     /// button or a switch.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub checkable: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub checked: bool,
     /// A tristate check box that is neither checked nor unchecked.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub check_state_mixed: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub default_button: bool,
     /// Follows the role until it is given a value: true once the item has
     /// been editable text.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub editable: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub multi_line: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub password_edit: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub pressed: bool,
     /// Follows the role until it is given a value: true once the item has
     /// been static text.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub read_only: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub search_edit: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub selectable: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub selectable_text: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub selected: bool,
     /// Documented for Qt 6.12: the item shows or hides something (the
     /// list of a combo box, the children of a tree row).
-    #[qml(notify)]
+    #[ljos(notify)]
     pub expandable: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub expanded: bool,
     /// The item whose text names this one. Naming it here names this
     /// item as that item's `labelFor`, unless it says otherwise itself.
-    #[qml(notify, write = labelled_by_written)]
+    #[ljos(notify, write = labelled_by_written)]
     pub labelled_by: Option<ObjectId>,
     /// The item this one is the label of; the other way of saying
     /// `labelledBy`.
-    #[qml(notify, write = label_for_written)]
+    #[ljos(notify, write = label_for_written)]
     pub label_for: Option<ObjectId>,
     /// Not Qt's: how deep the item is, 1 being the top: the level of a
     /// heading, of a row of a tree, of a list inside a list. 0 says
     /// nothing.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub level: i32,
     /// Not Qt's: the item is the current one of a set (WAI-ARIA's
     /// `aria-current`): the page a link of a navigation goes to, the step
     /// a wizard is at. A link is told it is the current page, anything
     /// else that it is the current one.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub current: bool,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl AccessibleAttached {
     // What an assistive technology asks of the item. A handler does it:
     // the request is the item's once anything is connected (see
     // [`QuickScene::accessible_press`], [`QuickScene::accessible_action`]).
-    #[qml(signal)]
+    #[ljos(signal)]
     fn press_action();
-    #[qml(signal)]
+    #[ljos(signal)]
     fn toggle_action();
-    #[qml(signal)]
+    #[ljos(signal)]
     fn increase_action();
-    #[qml(signal)]
+    #[ljos(signal)]
     fn decrease_action();
-    #[qml(signal)]
+    #[ljos(signal)]
     fn scroll_up_action();
-    #[qml(signal)]
+    #[ljos(signal)]
     fn scroll_down_action();
-    #[qml(signal)]
+    #[ljos(signal)]
     fn scroll_left_action();
-    #[qml(signal)]
+    #[ljos(signal)]
     fn scroll_right_action();
-    #[qml(signal)]
+    #[ljos(signal)]
     fn previous_page_action();
-    #[qml(signal)]
+    #[ljos(signal)]
     fn next_page_action();
     /// Documented for Qt 6.12.
-    #[qml(signal)]
+    #[ljos(signal)]
     fn show_on_screen_action();
 
     /// `Accessible.announce(message, politeness)`: an assistive technology
     /// that listens says the message without moving. One that does not
     /// listen hears nothing later either: an announcement is about now.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn announce(cx: &Cx, message: Value, politeness: Value) {
         let text = message.to_js_string().to_string();
         if text.is_empty() {
@@ -194,14 +194,14 @@ impl AccessibleAttached {
 
     /// `Accessible.stripHtml(html)`: the text a screen reader should say
     /// for rich text.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn strip_html(html: Value) -> Atom {
         Atom::from(strip_html(html.to_js_string().as_str()).as_str())
     }
 
     /// `Accessible.setIgnored(ignored)`: the documented other way of
     /// writing `Accessible.ignored`.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn set_ignored(cx: &Cx, ignored: Value) {
         let r = cx.engine.write(
             cx.this,

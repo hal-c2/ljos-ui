@@ -351,8 +351,8 @@ ljos_mcp_author.opt-level = "s"
 rmcp.opt-level = "s"
 schemars.opt-level = "s"
 ljos_bench.opt-level = "s"
-qml_fmt.opt-level = "s"
-qml_edit.opt-level = "s"
+ljos_fmt.opt-level = "s"
+ljos_edit.opt-level = "s"
 ljos_test.opt-level = "s"
 
 # What is handed out: one LLVM module, so code that is generic over the

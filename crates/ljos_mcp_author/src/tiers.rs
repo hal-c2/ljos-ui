@@ -13,9 +13,9 @@
 use std::{collections::HashSet, sync::Arc};
 
 use ljos_compiler::tier1::{self, Outcome};
+use ljos_front::QtTypeOracle;
 use ljos_ir::{BindingKind, CompiledFile, ExprId, Literal, Members, ObjectDef, TypeRef};
 use ljos_mcp_core::{CallCtx, ErrorCode, SurfaceError, ToolHandler, typed};
-use qml_front::QtTypeOracle;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -754,8 +754,8 @@ fn load(project: &Project, file: &str) -> Result<Loaded, SurfaceError> {
     {
         // The compiler keeps what it can of a file with syntax errors, and
         // the tiers of half a file would mislead.
-        let allocator = qml_syntax::Allocator::default();
-        let parsed = qml_syntax::parse(&allocator, &source);
+        let allocator = ljos_syntax::Allocator::default();
+        let parsed = ljos_syntax::parse(&allocator, &source);
         if !parsed.is_ok() {
             let details: Vec<String> = parsed
                 .diagnostics
@@ -1044,7 +1044,7 @@ pub fn cheaper_forms(
         // rewrite are they run, and then once.
         let lints = declarative.get_or_insert_with(|| {
             let path = project.root().join(file);
-            crate::FrontEnd::lint(&crate::QmlFrontEnd::new(project.root()), &[path])
+            crate::FrontEnd::lint(&crate::LjosFrontEnd::new(project.root()), &[path])
                 .unwrap_or_default()
                 .into_iter()
                 .filter(|d| d.code.starts_with("decl-"))

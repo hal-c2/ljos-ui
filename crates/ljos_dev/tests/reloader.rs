@@ -3,7 +3,7 @@
 use std::fs;
 
 use ljos_dev::{Build, Reloader, Touch, classify, reloader::project_dirs};
-use qml_front::QtTypeOracle;
+use ljos_front::QtTypeOracle;
 
 const MAIN: &str = "import QtQuick\nItem {\n  width: 10\n}\n";
 

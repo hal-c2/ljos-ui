@@ -22,7 +22,7 @@
 
 use std::path::Path;
 
-use ljos_mcp_author::{QmlFrontEnd, Severity, lint};
+use ljos_mcp_author::{LjosFrontEnd, Severity, lint};
 
 /// Whether `ljos check` reports the rule with this code (hints are
 /// `qml_lint`'s alone). The table is the
@@ -51,7 +51,7 @@ pub fn project(
 ) -> anyhow::Result<Linted> {
     let (files, names) = super::project_files(dir, label, keys);
     // The compiler's findings are `ljos check`'s own already.
-    let found = QmlFrontEnd::new(dir).front_findings(&files, true);
+    let found = LjosFrontEnd::new(dir).front_findings(&files, true);
     let mut linted = Linted::default();
     for d in found {
         if !reported(&d.code) {

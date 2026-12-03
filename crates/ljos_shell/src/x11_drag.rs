@@ -1,6 +1,6 @@
 //! Drags on X11. winit answers XDND itself, but asks the source for
 //! files only and keeps the drag's position to itself, so a dropped link
-//! or text never arrives and a dropped file lands where `QmlView` guesses.
+//! or text never arrives and a dropped file lands where `LjosView` guesses.
 //! The shell puts an `XdndProxy` on each of its windows naming an unseen
 //! window of its own: sources that follow the protocol then talk XDND to
 //! the shell, which places the drag by each `XdndPosition` and reads every

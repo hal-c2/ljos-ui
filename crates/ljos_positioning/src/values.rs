@@ -5,7 +5,7 @@
 //! type of a native object) and a [`CustomType`] (what QML and scripts
 //! see). The members are listed in the order qml6 lists their keys.
 
-use ljos::ljos_engine::{ConvertError, CustomMember, CustomType, CustomValue, QmlValue, TypeTag};
+use ljos::ljos_engine::{ConvertError, CustomMember, CustomType, CustomValue, LjosValue, TypeTag};
 use ljos::prelude::*;
 
 use crate::geo::{self, GeoCoordinate};
@@ -46,7 +46,7 @@ pub trait GeoValue: Sized + Default {
 
 macro_rules! qml_value {
     ($t:ty) => {
-        impl QmlValue for $t {
+        impl LjosValue for $t {
             fn type_tag() -> TypeTag {
                 TypeTag::Custom(Atom::intern(<$t as GeoValue>::ty().name()))
             }

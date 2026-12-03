@@ -1,4 +1,4 @@
-//! The wheel and the touchpad through `QmlView`: what egui reports becomes
+//! The wheel and the touchpad through `LjosView`: what egui reports becomes
 //! a scroll event of the scene, the scene's Flickable moves, and an egui
 //! scroll area around the view only gets what the scene did not use.
 
@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use egui::{Event, Modifiers, MouseWheelSource, MouseWheelUnit, Pos2, Rect, TouchPhase, Vec2};
 use egui_kittest::Harness;
-use ljos_egui::{QmlView, ResizeMode};
+use ljos_egui::{LjosView, ResizeMode};
 use ljos_engine::{Engine, ObjectId, Value};
 use ljos_quick::{Flickable, Item};
 use ljos_runtime::VirtualClock;
@@ -43,7 +43,7 @@ fn scene() -> (Rc<Engine>, ObjectId, ObjectId) {
 }
 
 struct State {
-    view: QmlView,
+    view: LjosView,
     clock: VirtualClock,
     rect: Rect,
     /// How far the egui scroll area around the view has scrolled.
@@ -55,7 +55,7 @@ fn state(e: &Rc<Engine>, root: ObjectId) -> State {
     let clock = VirtualClock::new();
     e.set_clock(Rc::new(clock.clone()));
     State {
-        view: QmlView::new(Rc::clone(e), root)
+        view: LjosView::new(Rc::clone(e), root)
             .unwrap()
             .with_clock(Arc::new(clock.clone()))
             .with_resize_mode(ResizeMode::ViewToRoot),

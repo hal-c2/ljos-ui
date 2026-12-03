@@ -9,8 +9,8 @@ use common::linked;
 
 /// Crates that parse or compile QML, and what only the dev loop needs.
 const DEV_ONLY: [&str; 5] = [
-    "qml_syntax",
-    "qml_front",
+    "ljos_syntax",
+    "ljos_front",
     "ljos_compiler",
     "ljos_dev",
     "notify",

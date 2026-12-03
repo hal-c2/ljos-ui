@@ -5,7 +5,7 @@ use std::{path::PathBuf, process::ExitCode, sync::Arc};
 
 use anyhow::Context;
 use clap::{Parser, Subcommand};
-use ljos_mcp_author::{AuthorServer, Project, QmlFrontEnd};
+use ljos_mcp_author::{AuthorServer, LjosFrontEnd, Project};
 use ljos_mcp_core::CapSet;
 
 mod android;
@@ -191,7 +191,7 @@ fn run() -> anyhow::Result<()> {
             features_runner,
         } => {
             let project = Project::open(&project)?;
-            let front = QmlFrontEnd::new(project.root());
+            let front = LjosFrontEnd::new(project.root());
             let server = AuthorServer::new(project, Arc::new(front));
             let server = match features_runner {
                 Some(program) => server.with_runner(program),

@@ -14,10 +14,10 @@ use std::{
 
 use ljos_dev::{DevSession, Host, QUIET, Report};
 use ljos_engine::{Color, Engine, ObjectId, OverrideContent, Value};
+use ljos_front::QtTypeOracle;
 use ljos_quick::QuickScene;
 use ljos_render::kurbo;
 use ljos_runtime::{Clock as _, SystemClock};
-use qml_front::QtTypeOracle;
 
 /// Long enough for a debug build on a loaded machine; a wake ends the
 /// wait at once.

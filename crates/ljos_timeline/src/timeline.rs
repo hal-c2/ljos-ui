@@ -11,16 +11,16 @@ use ljos::prelude::*;
 use crate::keyframes;
 
 /// `Keyframe`: the value at a frame. Its easing is the way to it.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick.Timeline", name = "Keyframe", extends = QtObject)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick.Timeline", name = "Keyframe", extends = QtObject)]
 pub struct Keyframe {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub frame: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub value: Value,
-    #[qml(group)]
+    #[ljos(group)]
     pub easing: EasingGroup,
 }
 
@@ -33,36 +33,36 @@ struct Key {
 }
 
 /// `KeyframeGroup`: the keyframes of one property of one object.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick.Timeline",
     name = "KeyframeGroup",
     extends = QtObject,
     default = "keyframes"
 )]
 pub struct KeyframeGroup {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub target: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub property: Atom,
-    #[qml(list)]
-    pub keyframes: QmlList,
+    #[ljos(list)]
+    pub keyframes: LjosList,
     /// A file of keyframes; while it holds some, `keyframes` is not used.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub keyframe_source: Url,
-    #[qml(skip)]
+    #[ljos(skip)]
     written: Rc<[Key]>,
-    #[qml(skip)]
+    #[ljos(skip)]
     from_file: Option<Rc<[Key]>>,
     /// Which load is the last one asked for.
-    #[qml(skip)]
+    #[ljos(skip)]
     load: u64,
-    #[qml(skip)]
+    #[ljos(skip)]
     timeline: Option<ObjectId>,
     /// What cannot be set is said once.
-    #[qml(skip)]
+    #[ljos(skip)]
     warned: bool,
 }
 
@@ -87,31 +87,31 @@ struct Entry {
 }
 
 /// `Timeline`.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick.Timeline",
     name = "Timeline",
     extends = QtObject,
     default = "keyframeGroups"
 )]
 pub struct Timeline {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub start_frame: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub end_frame: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub current_frame: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub enabled: bool,
-    #[qml(list)]
-    pub keyframe_groups: QmlList,
-    #[qml(list)]
-    pub animations: QmlList,
-    #[qml(skip)]
+    #[ljos(list)]
+    pub keyframe_groups: LjosList,
+    #[ljos(list)]
+    pub animations: LjosList,
+    #[ljos(skip)]
     parts: Vec<Part>,
-    #[qml(skip)]
+    #[ljos(skip)]
     entries: Vec<Entry>,
 }
 
@@ -439,9 +439,9 @@ fn load(e: &Engine, group: ObjectId, source: &str) {
     arrived(e, group, &url, this, bytes);
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl KeyframeGroup {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         e.effect_in(me, move |e| {
@@ -472,9 +472,9 @@ impl KeyframeGroup {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Timeline {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         e.effect_in(me, move |e| {

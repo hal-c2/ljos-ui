@@ -9,7 +9,7 @@ expression: value
     "open_world": false,
     "read_only": true
   },
-  "description": "List the project's functional blocks (`# block` qmldir comments, `#[qml(block)]` types in ljostypes.json) with their contracts: state, inputs, actions, events and slots. Declarations that could not be read are in `errors`. Paginated.",
+  "description": "List the project's functional blocks (`# block` qmldir comments, `#[ljos(block)]` types in ljostypes.json) with their contracts: state, inputs, actions, events and slots. Declarations that could not be read are in `errors`. Paginated.",
   "inputSchema": {
     "additionalProperties": false,
     "properties": {

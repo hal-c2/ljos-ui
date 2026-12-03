@@ -68,7 +68,7 @@ Options:
 
 ## Use the `ljos` crate in a Rust project
 
-If you are building a pure QML application, you only need the `ljos` command-line tool. If you want to register native Rust types with `#[derive(QmlObject)]` and `#[qml_impl]`, add the `ljos` crate to your `Cargo.toml`:
+If you are building a pure QML application, you only need the `ljos` command-line tool. If you want to register native Rust types with `#[derive(LjosObject)]` and `#[ljos_impl]`, add the `ljos` crate to your `Cargo.toml`:
 
 ```toml
 [package]

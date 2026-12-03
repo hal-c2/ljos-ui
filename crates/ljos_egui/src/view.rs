@@ -1,4 +1,4 @@
-//! [`QmlView`]: a QuickScene shown inside an egui `Ui`.
+//! [`LjosView`]: a QuickScene shown inside an egui `Ui`.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -67,13 +67,13 @@ pub enum KeyboardPolicy {
     #[default]
     WhenFree,
     /// The view has the keyboard only while it has egui's focus: after a
-    /// click on it, a Tab to it or [`QmlView::request_keyboard`]. For a view
+    /// click on it, a Tab to it or [`LjosView::request_keyboard`]. For a view
     /// that is one widget among others.
     WhenFocused,
 }
 
 /// The AccessKit updates of one pass of a view whose tree is grafted
-/// ([`QmlView::graft_updates`]), in the order an adapter takes them.
+/// ([`LjosView::graft_updates`]), in the order an adapter takes them.
 #[derive(Debug)]
 pub struct GraftUpdates {
     /// egui's tree, with the graft node in it.
@@ -96,7 +96,7 @@ pub struct ViewStats {
     /// Pointer events handed to the scene.
     pub pointer_events: u64,
     /// Passes the view asked for: of egui, or of the host through
-    /// [`QmlView::take_asked`] when it has set a waker.
+    /// [`LjosView::take_asked`] when it has set a waker.
     pub repaint_requests: u64,
     /// Accessibility nodes written in the last pass; 0 while nothing
     /// listens.
@@ -125,7 +125,7 @@ pub struct ViewStats {
 }
 
 /// Wakes a host that runs its own loop, after the given delay
-/// ([`QmlView::set_waker`]). Any thread may call it.
+/// ([`LjosView::set_waker`]). Any thread may call it.
 pub type Waker = Arc<dyn Fn(Duration) + Send + Sync>;
 
 /// Bridges the scene's waker (an `Rc` closure on the UI thread) to egui.
@@ -183,7 +183,7 @@ struct PointerTrack {
 /// the items that carry `Accessible` are nodes of that tree under one node
 /// for the view, a press action clicks the item and a focus action gives it
 /// active focus. Otherwise the scene does no accessibility work.
-pub struct QmlView {
+pub struct LjosView {
     engine: Rc<Engine>,
     scene: QuickScene,
     backend: EpaintBackend,
@@ -202,28 +202,28 @@ pub struct QmlView {
     /// The keyboard was the view's when the last pass ended.
     had_keyboard: bool,
     next_wake: Option<Time>,
-    /// The soonest pass the view asked for since [`QmlView::take_asked`],
+    /// The soonest pass the view asked for since [`LjosView::take_asked`],
     /// with a waker.
     asked: Option<Duration>,
-    /// How long the display shows a frame ([`QmlView::set_refresh_rate`]).
+    /// How long the display shows a frame ([`LjosView::set_refresh_rate`]).
     frame_period: Duration,
     size: Option<Vec2>,
     ppp: Option<f32>,
     painted_frame: Option<u64>,
-    /// Passes paint; off while the window is hidden ([`QmlView::set_drawn`]).
+    /// Passes paint; off while the window is hidden ([`LjosView::set_drawn`]).
     drawn: bool,
     /// Where the view is in preparing the scripts input may run.
     scripts: Scripts,
-    /// See [`QmlView::set_fold_backdrop`].
+    /// See [`LjosView::set_fold_backdrop`].
     fold_backdrop: bool,
     backdrop: Option<egui::Color32>,
-    /// See [`QmlView::set_solid_rects`].
+    /// See [`LjosView::set_solid_rects`].
     solid_rects: bool,
-    /// See [`QmlView::set_draws_shaders`].
+    /// See [`LjosView::set_draws_shaders`].
     draws_shaders: bool,
-    /// See [`QmlView::set_draws_scenes3d`].
+    /// See [`LjosView::set_draws_scenes3d`].
     draws_scenes3d: bool,
-    /// See [`QmlView::set_encodes`].
+    /// See [`LjosView::set_encodes`].
     encodes: bool,
     emitted: a11y::Emitted,
     /// The text runs below the editors' nodes of the last pass.
@@ -235,7 +235,7 @@ pub struct QmlView {
     grafted: bool,
     /// The adapter was last told that egui's focus is on the graft node:
     /// the root of egui's tree, where the focus waits while the window's
-    /// own focus changes ([`QmlView::release_graft_focus`]).
+    /// own focus changes ([`LjosView::release_graft_focus`]).
     graft_focus: Option<egui::accesskit::NodeId>,
     /// What egui said of the system's preferences when it was last asked.
     system: a11y::SystemFeed,
@@ -248,7 +248,7 @@ pub struct QmlView {
     /// the pointer is gone: where a file drag with no position is put.
     pointer_seen: Option<Pos2>,
     /// A drag from another application that the host follows itself
-    /// ([`QmlView::window_drag`]), where the scene was last told it is, and
+    /// ([`LjosView::window_drag`]), where the scene was last told it is, and
     /// the `Qt.DropAction` it answered.
     window_drag: Option<(ljos_quick::PlatformDrag, Option<kurbo::Point>, i32)>,
     /// Where in the window the scene was last shown: a host's drag comes in
@@ -289,9 +289,9 @@ enum Scripts {
     Prepared,
 }
 
-impl std::fmt::Debug for QmlView {
+impl std::fmt::Debug for LjosView {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("QmlView")
+        f.debug_struct("LjosView")
             .field("id", &self.id)
             .field("scene", &self.scene)
             .field("resize", &self.resize)
@@ -301,7 +301,7 @@ impl std::fmt::Debug for QmlView {
     }
 }
 
-impl QmlView {
+impl LjosView {
     /// A view of `root`, which must be an `Item`.
     pub fn new(engine: Rc<Engine>, root: ObjectId) -> Result<Self, ViewError> {
         let mut scene = QuickScene::new(kurbo::Size::ZERO);
@@ -398,7 +398,7 @@ impl QmlView {
     /// AccessKit tree of its own, `tree`, that hangs there. For a host
     /// that owns the platform's adapter, which is the only one that can
     /// hand it a second tree: after each pass it sends egui's update and
-    /// then [`QmlView::take_accessibility_update`]. What it gains is that
+    /// then [`LjosView::take_accessibility_update`]. What it gains is that
     /// only the nodes that changed are told, where egui's tree is told
     /// whole every pass.
     ///
@@ -411,7 +411,7 @@ impl QmlView {
 
     /// The node of egui's tree the scene's tree hangs at, while it is
     /// there: after a pass in which something listened, of a view made
-    /// [`QmlView::with_accessibility_graft`].
+    /// [`LjosView::with_accessibility_graft`].
     ///
     /// AccessKit refuses the focus on this node before the grafted tree
     /// was sent once: a host keeps egui's update from saying so until
@@ -580,14 +580,14 @@ impl QmlView {
 
     /// Whether passes paint. A host turns it off for a window that is not
     /// on the screen, whose passes still run the scene: the renderer then
-    /// builds nothing that [`QmlView::trim`] gave back until it is shown.
+    /// builds nothing that [`LjosView::trim`] gave back until it is shown.
     pub fn set_drawn(&mut self, drawn: bool) {
         self.drawn = drawn;
     }
 
     /// Whether an opaque rectangle that is painted first and covers the
     /// whole window may be left out of the shapes and said by
-    /// [`QmlView::backdrop`] instead. A host that clears its window to
+    /// [`LjosView::backdrop`] instead. A host that clears its window to
     /// that colour then draws the same picture with one full-window pass
     /// less. Off by default: the host has to clear to it.
     pub fn set_fold_backdrop(&mut self, fold: bool) {
@@ -622,7 +622,7 @@ impl QmlView {
     }
 
     /// Whether a pass hands the scene to egui to draw. Off for a host that
-    /// draws [`QmlView::scene`]'s snapshot itself, such as a window drawn
+    /// draws [`LjosView::scene`]'s snapshot itself, such as a window drawn
     /// on the processor: the pass still runs the scene and its input. On
     /// by default.
     pub fn set_encodes(&mut self, on: bool) {
@@ -630,7 +630,7 @@ impl QmlView {
     }
 
     /// The colour the last pass left for the host to clear its window to
-    /// (see [`QmlView::set_fold_backdrop`]).
+    /// (see [`LjosView::set_fold_backdrop`]).
     pub fn backdrop(&self) -> Option<egui::Color32> {
         self.backdrop
     }
@@ -639,7 +639,7 @@ impl QmlView {
     /// left it; `None` when it waits for nothing. A host that did not draw
     /// a pass waits for this, not for what it was asked: it is early by
     /// as much as a pass may be (see
-    /// [`QmlView::set_refresh_rate`]), so that such a host asks for the
+    /// [`LjosView::set_refresh_rate`]), so that such a host asks for the
     /// display's frame in time.
     pub fn wakes_in(&self) -> Option<Duration> {
         let early = self.clock.now() + self.early();
@@ -672,7 +672,7 @@ impl QmlView {
 
     /// The egui id of an item's accessibility node, if the item is exposed.
     /// It is made of the view's id and the item, so it is the same every
-    /// pass. With [`QmlView::with_accessibility_graft`] the item is a node
+    /// pass. With [`LjosView::with_accessibility_graft`] the item is a node
     /// of the grafted tree instead, and its id there is its key
     /// (`QuickScene::accessible_node`).
     pub fn accessible_id(&self, item: ObjectId) -> Option<Id> {
@@ -680,7 +680,7 @@ impl QmlView {
         Some(a11y::node_id(self.id, key))
     }
 
-    /// See [`TimerHook`]; times come from [`QmlView::clock`].
+    /// See [`TimerHook`]; times come from [`LjosView::clock`].
     pub fn set_timer_hook(&mut self, hook: TimerHook) {
         self.scene.set_timer_hook(hook);
         // The hook has not been asked yet; make sure the next pass does.
@@ -708,7 +708,7 @@ impl QmlView {
     /// with input, and once it has asked it hears no other request until
     /// the next pass: a host that leaves those passes out could miss a
     /// wake. With a waker, the passes the view asks for in a pass are not
-    /// told to egui either: the host takes them ([`QmlView::take_asked`])
+    /// told to egui either: the host takes them ([`LjosView::take_asked`])
     /// after each pass.
     pub fn set_waker(&mut self, waker: Waker) {
         let pictures = Arc::clone(&waker);
@@ -717,7 +717,7 @@ impl QmlView {
     }
 
     /// How soon the view asked for its next pass in the passes since the
-    /// last call, with a waker ([`QmlView::set_waker`]); `None` when it
+    /// last call, with a waker ([`LjosView::set_waker`]); `None` when it
     /// did not.
     pub fn take_asked(&mut self) -> Option<Duration> {
         self.asked.take()
@@ -1400,7 +1400,7 @@ impl QmlView {
     }
 }
 
-impl QmlView {
+impl LjosView {
     /// A window without the keyboard is told of no modifiers, which says
     /// nothing of those held for the application's other windows.
     fn offer_pointer(&mut self, keyed: bool, ev: &PointerEvent) {
@@ -1634,7 +1634,7 @@ impl QmlView {
     }
 }
 
-impl egui::Widget for &mut QmlView {
+impl egui::Widget for &mut LjosView {
     fn ui(self, ui: &mut Ui) -> Response {
         self.show(ui)
     }

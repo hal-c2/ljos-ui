@@ -14,15 +14,15 @@ use crate::node::Model;
 use crate::space;
 
 /// `ParticleAbstractShape3D`: what the shapes have.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick3D.Particles3D",
     name = "ParticleAbstractShape3D",
     extends = QtObject,
     uncreatable
 )]
 pub struct ParticleAbstractShape3D {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
 }
 
@@ -35,21 +35,21 @@ fn shape_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 
 /// `ParticleShape3D`: a box, a ball or a tube, `extents` from its middle to
 /// its sides.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick3D.Particles3D",
     name = "ParticleShape3D",
     extends = ParticleAbstractShape3D,
     enums = shape_enums
 )]
 pub struct ParticleShape3D {
-    #[qml(base)]
+    #[ljos(base)]
     pub shape: ParticleAbstractShape3D,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub fill: bool,
-    #[qml(notify, rename = "type", enumeration = "ShapeType")]
+    #[ljos(notify, rename = "type", enumeration = "ShapeType")]
     pub kind: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub extents: Vector3d,
 }
 
@@ -70,22 +70,22 @@ impl Default for ParticleShape3D {
 
 /// `ParticleModelShape3D`: the surface of a model, or anywhere between it
 /// and its middle. The model is made from `delegate` and is not drawn.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick3D.Particles3D",
     name = "ParticleModelShape3D",
     extends = ParticleAbstractShape3D
 )]
 pub struct ParticleModelShape3D {
-    #[qml(base)]
+    #[ljos(base)]
     pub shape: ParticleAbstractShape3D,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub fill: bool,
-    #[qml(notify, object = "Component")]
+    #[ljos(notify, object = "Component")]
     pub delegate: Option<ObjectId>,
-    #[qml(skip)]
+    #[ljos(skip)]
     surface: Option<(Arc<Surface>, Mat4)>,
-    #[qml(skip)]
+    #[ljos(skip)]
     made: Option<ObjectId>,
 }
 
@@ -103,9 +103,9 @@ impl Default for ParticleModelShape3D {
 
 const CATEGORY: &str = "qt.quick3d.particles";
 
-#[qml_impl]
+#[ljos_impl]
 impl ParticleModelShape3D {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         e.effect_in(me, move |e| {
@@ -187,43 +187,43 @@ fn keep(e: &Engine, me: ObjectId, surface: Surface, place: Mat4) {
 
 /// `ParticleCustomShape3D`: registered so a scene with one loads; it reads no
 /// file, and its particles start where the emitter is.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick3D.Particles3D",
     name = "ParticleCustomShape3D",
     extends = ParticleAbstractShape3D
 )]
 pub struct ParticleCustomShape3D {
-    #[qml(base)]
+    #[ljos(base)]
     pub shape: ParticleAbstractShape3D,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub source: Url,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub randomize_data: bool,
 }
 
 /// `ParticleSceneShape3D`: registered so a scene with one loads; it does not
 /// look at the scene, and its particles start where the emitter is.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick3D.Particles3D",
     name = "ParticleSceneShape3D",
     extends = ParticleAbstractShape3D
 )]
 pub struct ParticleSceneShape3D {
-    #[qml(base)]
+    #[ljos(base)]
     pub shape: ParticleAbstractShape3D,
-    #[qml(notify, object = "Node")]
+    #[ljos(notify, object = "Node")]
     pub scene: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub scene_center: Vector3d,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub scene_extents: Vector3d,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub shape_resolution: f64,
-    #[qml(notify, list)]
-    pub excluded_nodes: QmlList,
-    #[qml(notify, object = "Geometry")]
+    #[ljos(notify, list)]
+    pub excluded_nodes: LjosList,
+    #[ljos(notify, object = "Geometry")]
     pub geometry: Option<ObjectId>,
 }
 
@@ -235,7 +235,7 @@ impl Default for ParticleSceneShape3D {
             scene_center: Vector3d::default(),
             scene_extents: Vector3d::default(),
             shape_resolution: 10.0,
-            excluded_nodes: QmlList::default(),
+            excluded_nodes: LjosList::default(),
             geometry: None,
         }
     }

@@ -7,7 +7,7 @@ use std::sync::Arc;
 use ljos_engine::{Engine, MetaObject, MetaRef, PropertyAccess, PropertyFlags, TypeTag};
 #[cfg(any(feature = "dev-qml", feature = "build"))]
 use ljos_engine::{TypeDump, TypeEntry};
-use qml_front::{Property as FrontProperty, QtType, QtTypeOracle, Special, TypeOracle};
+use ljos_front::{Property as FrontProperty, QtType, QtTypeOracle, Special, TypeOracle};
 
 /// One type as the compiler sees it in a render with backends: of the
 /// table of types, or native (an index into the oracle's own list).

@@ -103,7 +103,7 @@ pub(crate) fn erase(key: &str, source: &str) -> Erased {
     if !is_lts(key) {
         return erase_text(key, source);
     }
-    let desugared = qml_syntax::desugar(source);
+    let desugared = ljos_syntax::desugar(source);
     if let Some(error) = desugared.diagnostics.first() {
         return Erased {
             text: source.to_string(),
@@ -146,7 +146,7 @@ pub(crate) fn erase_with(key: &str, source: &str, bare: &[&str]) -> Erased {
     let semantic = SemanticBuilder::new().build(&parsed.program).semantic;
     let mut eraser = Eraser {
         source,
-        directory: qml_front::project::directory(key),
+        directory: ljos_front::project::directory(key),
         bare,
         edits: Vec::new(),
         out: Erased::default(),
@@ -251,7 +251,7 @@ impl<'s> Eraser<'s> {
         let key = if self.bare.contains(&path) {
             path.to_string()
         } else {
-            qml_front::project::join(self.directory, path)
+            ljos_front::project::join(self.directory, path)
         };
         if let Some(at) = self.out.imports.iter().position(|i| i.key == key) {
             return at;
@@ -445,7 +445,7 @@ impl<'s> Eraser<'s> {
             }
             let imported = it.imported.name();
             let local = it.local.name.as_str();
-            if !qml_front::names::CORE_GLOBALS.contains(&imported.as_str()) {
+            if !ljos_front::names::CORE_GLOBALS.contains(&imported.as_str()) {
                 self.fault(
                     it.imported.span(),
                     format!("`@ljos/core` has no `{imported}`"),
@@ -477,7 +477,7 @@ impl<'s> Eraser<'s> {
             if let ImportDeclarationSpecifier::ImportSpecifier(it) = specifier
                 && it.import_kind != ImportOrExportKind::Type
                 && it.imported.name() == it.local.name
-                && qml_front::names::CORE_GLOBALS.contains(&it.local.name.as_str())
+                && ljos_front::names::CORE_GLOBALS.contains(&it.local.name.as_str())
                 && MacroKind::named(&it.local.name).is_some()
             {
                 self.macros.insert(it.local.symbol_id());

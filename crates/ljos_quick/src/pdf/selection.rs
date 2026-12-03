@@ -9,34 +9,34 @@
 use std::cell::Cell;
 use std::sync::Arc;
 
-use ljos_engine::{Cx, Engine, EngineError, ObjectId, Point, QmlObject, Value, qml_impl};
+use ljos_engine::{Cx, Engine, EngineError, LjosObject, ObjectId, Point, Value, ljos_impl};
 use ljos_platform::{ClipboardMode, Platform};
 
 use super::{PdfDocument, data_of, document_of, set, text, values};
 use crate::item::Item;
 
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick.Pdf", name = "PdfSelection", extends = Item)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick.Pdf", name = "PdfSelection", extends = Item)]
 pub struct PdfSelection {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub document: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub page: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub render_scale: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub from: Point,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub to: Point,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub hold: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub text: String,
     /// A closed polygon around each line of the text, in pixels as the
     /// points are.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub geometry: Value,
 }
 
@@ -56,10 +56,10 @@ impl Default for PdfSelection {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl PdfSelection {
     /// Selects nothing: both points go back to the top left.
-    #[qml(invokable, name = "clear")]
+    #[ljos(invokable, name = "clear")]
     fn clear(cx: &Cx) {
         let (e, me) = (cx.engine, cx.this);
         let zero = Value::Point(Arc::new(Point { x: 0.0, y: 0.0 }));
@@ -71,7 +71,7 @@ impl PdfSelection {
     }
 
     /// Selects all the text of the page.
-    #[qml(invokable, name = "selectAll")]
+    #[ljos(invokable, name = "selectAll")]
     fn select_all(cx: &Cx) {
         let (e, me) = (cx.engine, cx.this);
         let all = page_text(e, me)
@@ -80,7 +80,7 @@ impl PdfSelection {
         show(e, me, all);
     }
 
-    #[qml(invokable, name = "copyToClipboard")]
+    #[ljos(invokable, name = "copyToClipboard")]
     fn copy_to_clipboard(cx: &Cx) {
         let (e, me) = (cx.engine, cx.this);
         let selected = e.untrack(|| e.read(me, PdfSelection::TEXT.index).to_js_string());
@@ -96,7 +96,7 @@ impl PdfSelection {
         }
     }
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         // What the document has open is watched through the document the

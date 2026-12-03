@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, bail};
 use ljos_compiler::{Project, baseline, compile_file, dump};
-use qml_front::QtTypeOracle;
+use ljos_front::QtTypeOracle;
 
 const USAGE: &str = "usage: ljos-compile baseline [dir] | ljos-compile dump <project dir> <file.qml> \
      | ljos-compile aot <project dir> <file.qml> | ljos-compile aot-coverage [dir]";

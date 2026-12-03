@@ -18,7 +18,7 @@ quick-xml.workspace = true
 # Tests compile QML strings; the crate itself never links the compiler or
 # the parser (ARCHITECTURE.md principle 5).
 ljos_compiler = { path = "../ljos_compiler" }
-qml_front = { path = "../qml_front" }
+ljos_front = { path = "../ljos_front" }
 # Tests compile against the engine-backed oracle: this crate's types are
 # in no type table.
 ljos = { path = "../ljos", features = ["dev-qml"] }

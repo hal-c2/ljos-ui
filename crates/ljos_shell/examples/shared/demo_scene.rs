@@ -5,7 +5,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use ljos_engine::{Color, Engine, EngineError, Font, ObjectId, QmlType, Value};
+use ljos_engine::{Color, Engine, EngineError, Font, LjosType, ObjectId, Value};
 use ljos_quick::{Column, Item, MouseArea, Rectangle, Row, Text, add_data};
 
 const PALETTE: [Color; 4] = [
@@ -15,7 +15,7 @@ const PALETTE: [Color; 4] = [
     Color::from_rgba8(0xef, 0x6c, 0x00, 255),
 ];
 
-fn make<T: QmlType + Default>(
+fn make<T: LjosType + Default>(
     e: &Engine,
     parent: Option<ObjectId>,
 ) -> Result<ObjectId, EngineError> {

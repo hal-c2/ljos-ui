@@ -7,7 +7,7 @@
 //! keeps the in-process clipboard and dialogs and opens nothing.
 //!
 //! Drags from other applications are not handled here: the shell follows
-//! them per window (`drags`), and the window's `QmlView` hands them to its
+//! them per window (`drags`), and the window's `LjosView` hands them to its
 //! scene's DropAreas (`ljos_egui`). Only the view knows where its scene is
 //! and which tree it shows, and one path delivers a drop once.
 

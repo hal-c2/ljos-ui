@@ -24,7 +24,7 @@ use ljos_dev::{
     },
 };
 use ljos_drive::{DriveState, Driver, RealClock};
-use ljos_engine::{Engine, LogLevel, ObjectId, Phase, TurnCause, Value as QmlValue};
+use ljos_engine::{Engine, LogLevel, ObjectId, Phase, TurnCause, Value as LjosValue};
 use ljos_mcp_core::{
     CallCtx, Cap, CapSet, ErrorCode, McpSurface,
     glue::local::{LocalClient, LocalError, LocalReply, LocalWake},
@@ -268,7 +268,7 @@ impl App {
     fn named(&self, name: &str) -> ObjectId {
         let mut stack = vec![self.root];
         while let Some(o) = stack.pop() {
-            if let QmlValue::String(s) = self.engine.read_by_name(o, "objectName")
+            if let LjosValue::String(s) = self.engine.read_by_name(o, "objectName")
                 && &*s == name
             {
                 return o;
@@ -278,7 +278,7 @@ impl App {
         panic!("no object named {name}");
     }
 
-    fn set(&mut self, object: &str, property: &str, value: QmlValue) {
+    fn set(&mut self, object: &str, property: &str, value: LjosValue) {
         let obj = self.named(object);
         self.engine.write_by_name(obj, property, value).unwrap();
         self.settle();
@@ -475,8 +475,8 @@ fn the_items_that_take_the_pointer_can_be_listed_without_changing_the_tree() {
 fn an_item_keeps_its_reference_and_a_new_item_gets_a_new_one() {
     let mut app = app();
     app.outline(json!({}));
-    app.set("page", "rows", QmlValue::Int(4));
-    app.set("card", "width", QmlValue::Real(90.0));
+    app.set("page", "rows", LjosValue::Int(4));
+    app.set("card", "width", LjosValue::Real(90.0));
     let outline = app.outline(json!({}));
     assert!(
         outline.contains(r#"- button "Card" [e2] id=card obj=card"#),
@@ -493,8 +493,8 @@ fn an_item_keeps_its_reference_and_a_new_item_gets_a_new_one() {
 fn since_lists_only_what_changed() {
     let mut app = app();
     app.outline(json!({}));
-    app.set("note", "text", QmlValue::String("eggs".into()));
-    app.set("page", "rows", QmlValue::Int(2));
+    app.set("note", "text", LjosValue::String("eggs".into()));
+    app.set("page", "rows", LjosValue::Int(2));
     let reply = app.call("app_snapshot", json!({ "since": 1 }));
     let s = &reply.structured;
     assert_eq!(s["epoch"], 2);
@@ -541,7 +541,7 @@ fn a_cut_outline_is_continued_with_its_cursor() {
     );
     // What the app does meanwhile is not in the next part: it continues
     // the snapshot that was cut.
-    app.set("note", "text", QmlValue::String("eggs".into()));
+    app.set("note", "text", LjosValue::String("eggs".into()));
     let mut listed = first.structured["outline"].as_str().unwrap().to_string();
     let mut cursor = "s1.4".to_string();
     for _ in 0..4 {
@@ -612,7 +612,7 @@ impl Clock for SlowMachine {
 #[test]
 fn a_large_outline_is_written_over_several_turns_of_the_ui_thread() {
     let mut app = app();
-    app.set("page", "rows", QmlValue::Int(900));
+    app.set("page", "rows", LjosValue::Int(900));
     app.slow = Some(SlowMachine::default());
     let reply = app.call("app_snapshot", json!({}));
     let s = &reply.structured;
@@ -714,7 +714,7 @@ fn an_inspector_told_to_mask_every_editable_value_calls_no_method_or_signal() {
     let page = app.named("page");
     let note = app.engine.read_by_name(page, "note");
     assert!(
-        matches!(&note, QmlValue::String(s) if &**s == "plain"),
+        matches!(&note, LjosValue::String(s) if &**s == "plain"),
         "nothing ran: {note:?}"
     );
 }
@@ -795,18 +795,18 @@ fn what_the_app_logged_or_threw_is_told_without_a_secret_it_held_then() {
     assert!(audited.contains("<redacted>"), "{audited}");
 
     // The field lets the secret go: what was told before stays masked.
-    app.set("pin", "text", QmlValue::from("new-pin"));
-    app.set("pin", "text", QmlValue::from(""));
+    app.set("pin", "text", LjosValue::from("new-pin"));
+    app.set("pin", "text", LjosValue::from(""));
     let told = told_logs_and_faults(&mut app);
     assert!(!told.contains("s3cret-pin"), "{told}");
 
     // A secret the inspector saw, logged and thrown, then changed.
-    app.set("pin", "text", QmlValue::from("after-pin"));
+    app.set("pin", "text", LjosValue::from("after-pin"));
     app.call("app_status", json!({}));
     app.engine.invoke_by_name(page, "logPin", &[]).unwrap();
     let _ = app.engine.invoke_by_name(page, "throwPin", &[]);
-    app.set("pin", "text", QmlValue::from("changed"));
-    app.set("pin", "text", QmlValue::from(""));
+    app.set("pin", "text", LjosValue::from("changed"));
+    app.set("pin", "text", LjosValue::from(""));
     let told = told_logs_and_faults(&mut app);
     assert!(!told.contains("after-pin"), "{told}");
     assert!(!told.contains("s3cret-pin"), "{told}");
@@ -833,7 +833,7 @@ fn a_warning_told_before_its_secret_was_seen_is_masked_once_it_is() {
     assert!(!told.contains("s3cret-pin"), "{told}");
     assert!(told.contains("a warning that quotes <redacted>"), "{told}");
     // The field lets the secret go: the warning stays masked.
-    app.set("pin", "text", QmlValue::from(""));
+    app.set("pin", "text", LjosValue::from(""));
     let status = app.call("app_status", json!({}));
     assert!(
         !status.structured.to_string().contains("s3cret-pin"),
@@ -880,7 +880,7 @@ fn a_warning_keeps_a_secret_masked_after_the_inspector_forgets_it() {
         }]);
     // More new secrets than are kept: the oldest, the pin, is forgotten,
     // and what the warning told masked must stay so.
-    app.set("crowd", "model", QmlValue::Int(1100));
+    app.set("crowd", "model", LjosValue::Int(1100));
     let status = app.call("app_status", json!({}));
     let resource = app.read("ljos://app/reload").unwrap();
     let told = format!("{}\n{}\n{resource}", status.structured, status.text);
@@ -894,7 +894,7 @@ fn a_warning_quoting_a_secret_the_same_capture_forgets_stays_masked() {
     // Before anything looked at the scene, more secret fields than are
     // kept: the first capture learns them all and forgets the smallest,
     // "other-0", at once.
-    app.set("crowd", "model", QmlValue::Int(1100));
+    app.set("crowd", "model", LjosValue::Int(1100));
     app.inspector
         .as_mut()
         .unwrap()
@@ -921,8 +921,8 @@ fn a_warning_told_again_keeps_a_secret_masked_after_the_inspector_forgets_it() {
     warn_quoting_the_pin(&mut app);
     // The field lets the pin go, and more new secrets than are kept make
     // the inspector forget it: nothing on the scene teaches it again.
-    app.set("pin", "text", QmlValue::from(""));
-    app.set("crowd", "model", QmlValue::Int(1100));
+    app.set("pin", "text", LjosValue::from(""));
+    app.set("crowd", "model", LjosValue::Int(1100));
     app.call("app_status", json!({}));
     // A change: the compiler tells the same warning anew.
     warn_quoting_the_pin(&mut app);
@@ -942,8 +942,8 @@ fn a_warning_back_after_a_change_without_it_keeps_a_forgotten_secret_masked() {
     app.inspector.as_mut().unwrap().set_warnings(&[]);
     // The field lets the pin go, and more new secrets than are kept make
     // the inspector forget it.
-    app.set("pin", "text", QmlValue::from(""));
-    app.set("crowd", "model", QmlValue::Int(1100));
+    app.set("pin", "text", LjosValue::from(""));
+    app.set("crowd", "model", LjosValue::Int(1100));
     app.call("app_status", json!({}));
     // A change that undoes the fix: the warning is back.
     warn_quoting_the_pin(&mut app);
@@ -959,9 +959,9 @@ fn a_warning_back_after_a_change_without_it_keeps_a_forgotten_secret_masked() {
 /// of the log's book, and warnings quoting more of them than are kept push
 /// it out of the book of quoted secrets.
 fn forget_the_pin_everywhere(app: &mut App) {
-    app.set("pin", "text", QmlValue::from(""));
+    app.set("pin", "text", LjosValue::from(""));
     for (crowd, from) in [(1100, 0), (2200, 1100)] {
-        app.set("crowd", "model", QmlValue::Int(crowd));
+        app.set("crowd", "model", LjosValue::Int(crowd));
         app.call("app_status", json!({}));
         let quoted: Vec<String> = (from..crowd).map(|i| format!("other-{i}")).collect();
         app.inspector
@@ -1027,8 +1027,8 @@ fn a_new_warning_is_told_after_only_the_log_forgot_a_secret() {
     // Only the log's book learns the pin, and forgets it: no warning ever
     // quoted it, so nothing withholds a warning that does now. The masks
     // are bounded, as for a line logged after its secret was forgotten.
-    app.set("pin", "text", QmlValue::from(""));
-    app.set("crowd", "model", QmlValue::Int(1100));
+    app.set("pin", "text", LjosValue::from(""));
+    app.set("crowd", "model", LjosValue::Int(1100));
     app.call("app_status", json!({}));
     app.inspector
         .as_mut()
@@ -1249,7 +1249,7 @@ fn inspect_says_where_an_item_and_each_value_come_from() {
 #[test]
 fn inspect_follows_a_write_and_a_binding_that_was_broken() {
     let mut app = app();
-    app.set("card", "x", QmlValue::Real(33.0));
+    app.set("card", "x", LjosValue::Real(33.0));
     let reply = app.call("app_inspect", json!({ "target": "#card" }));
     let x = property(&reply.structured, "x");
     assert_eq!(x["provenance"], "assigned");
@@ -1323,11 +1323,11 @@ fn tells_neither(reply: &LocalReply) {
 fn inspect_masks_a_secret_inside_a_value_and_a_key() {
     let mut app = app_with(MIRRORS, InspectorConfig::default());
     // A record the host wrote (a model's row, say) is shown field by field.
-    let record = QmlValue::map([
-        ("password", QmlValue::from("hunter2")),
+    let record = LjosValue::map([
+        ("password", LjosValue::from("hunter2")),
         (
             "swordfish",
-            QmlValue::map([("again", QmlValue::from("swordfish"))]),
+            LjosValue::map([("again", LjosValue::from("swordfish"))]),
         ),
     ]);
     app.set("root", "creds", record);
@@ -2526,7 +2526,7 @@ fn a_connected_client_that_asks_nothing_costs_nothing() {
 #[test]
 fn every_answer_fits_the_size_it_may_have() {
     let mut app = app();
-    app.set("page", "rows", QmlValue::Int(900));
+    app.set("page", "rows", LjosValue::Int(900));
     for _ in 0..150 {
         app.engine.invoke_by_name(app.root, "leak", &[]).unwrap();
     }
@@ -2900,7 +2900,7 @@ fn app_frames_bindings_says_which_ran_most_where_and_what_set_them_off() {
     app.call("app_frames", json!({ "bindings": true, "record": true }));
     assert!(app.engine.is_profiled());
     for v in 2..6 {
-        app.set("root", "base", QmlValue::Int(v));
+        app.set("root", "base", LjosValue::Int(v));
     }
     let hot = app.call("app_frames", json!({ "bindings": true, "sort": "runs" }));
     let rows = hot.structured["bindings"].as_array().unwrap();
@@ -2931,7 +2931,7 @@ fn app_frames_growth_marks_the_component_that_keeps_growing() {
     let mut app = app_with(HOT, InspectorConfig::default());
     app.call("app_frames", json!({ "growth": true, "record": true }));
     for n in 2..5 {
-        app.set("root", "n", QmlValue::Int(n));
+        app.set("root", "n", LjosValue::Int(n));
         app.call("app_frames", json!({ "growth": true }));
     }
     let grown = app.call("app_frames", json!({ "growth": true }));
@@ -2950,7 +2950,7 @@ fn app_frames_growth_marks_the_component_that_keeps_growing() {
     let again = app.call("app_frames", json!({ "growth": true }));
     assert_eq!(again.structured["samples"].as_u64().unwrap(), samples);
     // One that comes back down no longer keeps growing.
-    app.set("root", "n", QmlValue::Int(1));
+    app.set("root", "n", LjosValue::Int(1));
     let down = app.call("app_frames", json!({ "growth": true }));
     assert_eq!(down.structured["growing"], 0, "{}", down.text);
 }
@@ -2970,7 +2970,7 @@ fn app_frames_export_writes_a_trace_file_a_trace_viewer_reads() {
     app.call("app_frames", json!({ "bindings": true, "record": true }));
     app.call("app_frames", json!({ "wakes": true, "record": true }));
     for v in 2..4 {
-        app.set("root", "base", QmlValue::Int(v));
+        app.set("root", "base", LjosValue::Int(v));
     }
     let wrote = app.call("app_frames", json!({ "export": "run" }));
     let path = Path::new(wrote.structured["path"].as_str().unwrap());
@@ -3042,7 +3042,7 @@ fn app_frames_export_writes_a_trace_file_a_trace_viewer_reads() {
 fn app_frames_export_without_a_place_for_traces_is_unavailable() {
     let mut app = app_with(HOT, InspectorConfig::default());
     app.call("app_frames", json!({ "bindings": true, "record": true }));
-    app.set("root", "base", QmlValue::Int(2));
+    app.set("root", "base", LjosValue::Int(2));
     let (code, message, _) = app.refused("app_frames", json!({ "export": "run" }));
     assert_eq!(code, "unavailable", "{message}");
 }
@@ -3142,10 +3142,10 @@ Item {
 fn a_trace_masks_what_another_object_copies_from_a_hidden_field() {
     let mut app = app_with(MIRRORED, InspectorConfig::default());
     app.call("app_trace", json!({ "target": "#mirror" }));
-    app.set("pw", "text", QmlValue::from("hunter2"));
+    app.set("pw", "text", LjosValue::from("hunter2"));
     // The field moves on and then lets go: what was copied stays masked.
-    app.set("pw", "text", QmlValue::from("swordfish"));
-    app.set("pw", "text", QmlValue::from(""));
+    app.set("pw", "text", LjosValue::from("swordfish"));
+    app.set("pw", "text", LjosValue::from(""));
     let reply = app.call("app_trace", json!({}));
     let told = format!("{}\n{}", reply.structured, reply.text);
     for secret in ["hunter2", "swordfish"] {
@@ -3289,7 +3289,7 @@ Item {
         InspectorConfig::default(),
     );
     // More entries than the walk may look at.
-    let many = QmlValue::list(vec![QmlValue::Undefined; 1_000_001]);
+    let many = LjosValue::list(vec![LjosValue::Undefined; 1_000_001]);
     app.set("crowd", "list", many);
     let reply = app.call(
         "app_metrics",

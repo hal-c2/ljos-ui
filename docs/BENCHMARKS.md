@@ -3471,7 +3471,7 @@ Ljós is still above qml6, by about 20 %. The cuts, in order:
 - The field reads of an object find a reader's entries by an index of property and reader, not
   by looking through all the object's entries: 1.524 M → 1.507 M. A counting test keeps it
   (`many_readers_of_one_property_each_keep_their_two_entries`).
-- The derive finds a native part in one call (`QmlObject::part`), where the walk asked each
+- The derive finds a native part in one call (`LjosObject::part`), where the walk asked each
   level its type and then its base: 1.507 M → 1.491 M.
 - An easing reads `bezierCurve`, a list made anew at each read, only for a `BezierSpline`:
   1.491 M → 1.486 M.
@@ -4196,7 +4196,7 @@ These are left:
 - `views::pass::tell` makes four computed writes per call, about 11.6 per delegate and
   4.5 k instructions. That code belongs to the views work.
 - `FieldReads::new` makes 8 mallocs per delegate.
-- `read_access` finds a native part through `QmlObject::part` and its base chain. That is
+- `read_access` finds a native part through `LjosObject::part` and its base chain. That is
   665 k calls of `Text::part` in the window, 15 M instructions.
 - `__qml_get_font` clones the font, and `text_style` makes an `Arc` of the family. Each
   costs about 2 mallocs per delegate.
@@ -6875,7 +6875,7 @@ B27 is step 3 of the delegate track. It made two changes:
   (`scene::Records`: a slot index and a `Vec`), with the item's effects held inline. What
   the effects mark is a `Marks` record beside it, and each kind of mark is queued when it
   goes from clear to set, so a pass drains a list instead of hashing a set.
-- A property can carry a `given` hook (`#[qml(given = path)]`). It is told after an author
+- A property can carry a `given` hook (`#[ljos(given = path)]`). It is told after an author
   gives the property a value, a binding or an override. It is not told when a binding
   re-runs, or when an animation, the host or a layout writes the property. The anchor
   lines carry the hook, so an item gets an anchors effect only once one of its lines is
@@ -7106,7 +7106,7 @@ DECISIONs:
 
 B28 is phase a of the delegate track's dirty-bit seam (step 4). It made two changes:
 
-- A native property can carry a `change` hook (`#[qml(change = path)]`). The hook is told
+- A native property can carry a `change` hook (`#[ljos(change = path)]`). The hook is told
   after every change to the property: a value written by code, the host, an animation or a
   layout, and a change that reaches the property's binding. The graph notes the property's
   node (`Graph::set_noted`) and tells the engine once the change has spread. A dirty
@@ -7604,7 +7604,7 @@ objects went from 179 to 8014 and the graph from 2134 to 55 099 nodes. A base ty
 `function die() { destroy(1000) }` called `destroy` by its bare name; no type lists
 `destroy`, so the compiler left the name to the running program, which has no global of
 that name and threw on every turn of the game's timer. The new piece was already made, the
-old one was never taken away. `qml_front`'s `Names::has` now finds `destroy` on every object
+old one was never taken away. `ljos_front`'s `Names::has` now finds `destroy` on every object
 (features/components/destroy-by-name.feature, on qml6 too).
 
 | maroon, 6 rounds | Counted by owners, start → end | Objects | Graph nodes | Private |

@@ -27,8 +27,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use ljos_engine::{
-    Atom, Color, Cx, Engine, EngineError, Font, MetaRef, ObjectId, PropIndex, Provenance,
-    QmlObject, QmlType, Value, qml_impl,
+    Atom, Color, Cx, Engine, EngineError, Font, LjosObject, LjosType, MetaRef, ObjectId, PropIndex,
+    Provenance, Value, ljos_impl,
 };
 use ljos_quick::enums::{align, elide};
 use ljos_quick::text_input::text_format;
@@ -40,16 +40,16 @@ use crate::button::{AbstractButton, Icon, display, icon_giver};
 use crate::util::{check, flag, is_a, mnemonic_underlined, num, set_computed, without_mnemonic};
 
 /// `IconImage`: an `Image` drawn in one colour.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick.Controls.impl", name = "IconImage", extends = Image)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick.Controls.impl", name = "IconImage", extends = Image)]
 pub struct IconImage {
-    #[qml(base)]
+    #[ljos(base)]
     pub image: Image,
     /// The name of the icon in the theme. Stored: there is no theme.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub name: Atom,
     /// Transparent shows the picture as it is.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub color: Color,
 }
 
@@ -76,47 +76,47 @@ fn label_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 }
 
 /// `IconLabel`.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick.Controls.impl",
     name = "IconLabel",
     extends = Item,
     enums = label_enums
 )]
 pub struct IconLabel {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
-    #[qml(group)]
+    #[ljos(group)]
     pub icon: Icon,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub text: Atom,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub font: Font,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub color: Color,
-    #[qml(notify, enumeration = "Display")]
+    #[ljos(notify, enumeration = "Display")]
     pub display: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub spacing: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub mirrored: bool,
     /// Where the picture and the text are, together, in a label that is
     /// larger than they need.
-    #[qml(notify, flags = "Qt.Alignment")]
+    #[ljos(notify, flags = "Qt.Alignment")]
     pub alignment: i32,
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub top_padding: f64,
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub left_padding: f64,
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub right_padding: f64,
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub bottom_padding: f64,
     /// The colour of an icon that was given none. Until it is set, that
     /// is the colour of the text.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub default_icon_color: Color,
-    #[qml(skip)]
+    #[ljos(skip)]
     made: Rc<Made>,
 }
 
@@ -152,9 +152,9 @@ struct Made {
     asked: Cell<Option<(ObjectId, (f64, f64))>>,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl IconLabel {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, obj) = (cx.engine, cx.this);
         let made = e.with::<IconLabel, _>(obj, |l| l.made.clone())?;
@@ -275,7 +275,7 @@ fn unset(p: Provenance) -> bool {
 
 /// Makes or drops the item in `slot` so that there is one exactly when
 /// `wanted`.
-fn keep<T: QmlType + Default>(
+fn keep<T: LjosType + Default>(
     engine: &Engine,
     label: ObjectId,
     slot: &Cell<Option<ObjectId>>,

@@ -10,7 +10,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use ljos_engine::{ObjectId, QmlType, Value, WriteKind};
+use ljos_engine::{LjosType, ObjectId, Value, WriteKind};
 use support::{Harness, Item, engine};
 
 fn item(h: &Harness) -> ObjectId {

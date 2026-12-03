@@ -34,7 +34,7 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use ljos_engine::{
-    Atom, Color, Cx, Engine, EngineError, MetaRef, ObjectId, QmlObject, QmlType, Value, qml_impl,
+    Atom, Color, Cx, Engine, EngineError, LjosObject, LjosType, MetaRef, ObjectId, Value, ljos_impl,
 };
 use ljos_reactive::NodeId;
 use ljos_render::kurbo;
@@ -53,28 +53,28 @@ use crate::text_input::Clipboard;
 const MAX_ITEMS: usize = 1 << 20;
 
 /// `SelectionScope` (Ljos).
-#[derive(Debug, QmlObject)]
-#[qml(module = "Ljos", name = "SelectionScope", extends = Item)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "Ljos", name = "SelectionScope", extends = Item)]
 pub struct SelectionScope {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
     /// The selected text, the texts of different items a line apart.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub selected_text: Atom,
     /// Where the selection starts in the texts of the members taken
     /// together.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub selection_start: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub selection_end: i32,
     /// What is painted behind selected text. Translucent, so that text of
     /// any colour stays readable on it: the text keeps its colours.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub selection_color: Color,
     /// Whether a press and a drag select.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub select_by_mouse: bool,
-    #[qml(skip)]
+    #[ljos(skip)]
     st: Rc<RefCell<ScopeState>>,
 }
 
@@ -434,22 +434,22 @@ fn select_units(engine: &Engine, scope: ObjectId, start: i32, end: i32) {
     publish(engine, scope, &st);
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl SelectionScope {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         mark(cx.engine);
         Ok(())
     }
 
     /// `select(start, end)`: selects from one offset to the other.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn select(cx: &Cx, start: i32, end: i32) {
         select_units(cx.engine, cx.this, start, end);
     }
 
     /// `selectAll()`: everything in every member.
-    #[qml(invokable, name = "selectAll")]
+    #[ljos(invokable, name = "selectAll")]
     fn select_all(cx: &Cx) {
         let Some(st) = state(cx.engine, cx.this) else {
             return;
@@ -461,7 +461,7 @@ impl SelectionScope {
     }
 
     /// `deselect()`: nothing is selected.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn deselect(cx: &Cx) {
         let Some(st) = state(cx.engine, cx.this) else {
             return;
@@ -472,13 +472,13 @@ impl SelectionScope {
 
     /// `copy()`: puts the selected text on the clipboard. With nothing
     /// selected the clipboard is left alone.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn copy(cx: &Cx) {
         copy(cx.engine, cx.this);
     }
 
     /// `positionAt(x, y)`: the offset nearest to a point of the scope.
-    #[qml(invokable, name = "positionAt")]
+    #[ljos(invokable, name = "positionAt")]
     fn position_at(cx: &Cx, x: f64, y: f64) -> i32 {
         let Some(st) = state(cx.engine, cx.this) else {
             return 0;
@@ -494,7 +494,7 @@ impl SelectionScope {
 
     /// `linkAt(x, y)`: the address of the link at a point of the scope,
     /// whichever member it is in, or an empty string.
-    #[qml(invokable, name = "linkAt")]
+    #[ljos(invokable, name = "linkAt")]
     fn link_at(cx: &Cx, x: f64, y: f64) -> String {
         let Some(st) = state(cx.engine, cx.this) else {
             return String::new();

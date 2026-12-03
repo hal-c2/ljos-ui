@@ -5,7 +5,7 @@
 use std::cell::RefCell;
 
 use ljos_engine::{
-    Cx, Engine, ObjectId, OverrideContent, PropIndex, QmlObject, RestoreMode, Value, WriteKind,
+    Cx, Engine, LjosObject, ObjectId, OverrideContent, PropIndex, RestoreMode, Value, WriteKind,
 };
 
 thread_local! {
@@ -23,21 +23,21 @@ fn told() -> Vec<(ObjectId, PropIndex, Value)> {
     TOLD.with(|t| std::mem::take(&mut *t.borrow_mut()))
 }
 
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "PinGroup", uncreatable)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "PinGroup", uncreatable)]
 pub struct Pin {
-    #[qml(notify, given = noted)]
+    #[ljos(notify, given = noted)]
     pub at: f64,
 }
 
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Test", name = "Pinned")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Test", name = "Pinned")]
 pub struct Pinned {
-    #[qml(notify, given = noted)]
+    #[ljos(notify, given = noted)]
     pub line: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub source: f64,
-    #[qml(group)]
+    #[ljos(group)]
     pub pin: Pin,
 }
 

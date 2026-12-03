@@ -20,9 +20,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
+use ljos_edit::Change;
 use oxc_ast::ast::{Argument, CallExpression, Expression};
 use oxc_span::GetSpan;
-use qml_edit::Change;
 
 use crate::{Kept, cause::Message};
 
@@ -136,7 +136,7 @@ pub(crate) fn fill(source: &str, changes: &mut Vec<Change>, filled: &Filled) {
                     replacement: c.replacement.clone(),
                 })
                 .collect();
-            qml_edit::splice(&source[copy.clone()], &inside)
+            ljos_edit::splice(&source[copy.clone()], &inside)
         })
         .collect();
     let replaced = |c: &Change| {
@@ -311,7 +311,7 @@ pub fn rewrite_message(
             replacement: c.replacement,
         })
         .collect();
-    Ok(qml_edit::splice(&call[start..end], &changes))
+    Ok(ljos_edit::splice(&call[start..end], &changes))
 }
 
 /// A call of one of Qt's functions and the `.arg`s of what it gives.

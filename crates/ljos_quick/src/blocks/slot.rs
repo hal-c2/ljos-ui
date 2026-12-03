@@ -19,8 +19,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use ljos_engine::{
-    Atom, Cx, Engine, EngineError, LogLevel, ObjectId, QmlList, QmlObject, SignalIndex, Value,
-    qml_impl,
+    Atom, Cx, Engine, EngineError, LjosList, LjosObject, LogLevel, ObjectId, SignalIndex, Value,
+    ljos_impl,
 };
 
 use super::contribution::{Contribution, contribution_mode, slot_of, text};
@@ -30,23 +30,23 @@ use crate::repeater::place_before;
 use crate::tree;
 
 /// `Slot` (Ljos.Blocks).
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Ljos.Blocks", name = "Slot", extends = Item, default = "delegate")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Ljos.Blocks", name = "Slot", extends = Item, default = "delegate")]
 pub struct Slot {
-    #[qml(base)]
+    #[ljos(base)]
     pub item_base: Item,
     /// Contributions whose `slot` is this name show here.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub name: Atom,
     /// Contributions shown here whatever their `slot`: a block passes on
     /// what was given to its own `list<Contribution>` property.
-    #[qml(notify, list, holds = "Contribution")]
-    pub contributions: QmlList,
+    #[ljos(notify, list, holds = "Contribution")]
+    pub contributions: LjosList,
     /// What shows while no contribution replaces it.
-    #[qml(notify, object = "Component")]
+    #[ljos(notify, object = "Component")]
     pub delegate: Option<ObjectId>,
     /// How many items the Slot shows.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub count: i32,
 }
 
@@ -63,9 +63,9 @@ struct Shown {
     item: ObjectId,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Slot {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         let shown: Rc<RefCell<Vec<Shown>>> = Rc::default();

@@ -403,7 +403,7 @@ mod parser_parse {
         /// Embedded JavaScript is parsed with this parser's source type, so use a
         /// TypeScript source type to accept QML's type annotations on functions.
         /// Spans in the result are offsets into `source_text`.
-        pub fn parse_qml(self) -> qml::QmlParserReturn<'a> {
+        pub fn parse_qml(self) -> qml::LjosParserReturn<'a> {
             ParserImpl::<C>::new(
                 self.allocator,
                 self.source_text,

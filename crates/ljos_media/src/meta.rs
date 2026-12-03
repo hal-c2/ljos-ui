@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use ljos_engine::{Atom, QmlObject, QtObject, Size, Value, qml_impl};
+use ljos_engine::{Atom, LjosObject, QtObject, Size, Value, ljos_impl};
 
 /// One key's value, made on the thread that opened the file.
 #[derive(Clone, Debug, PartialEq)]
@@ -84,8 +84,8 @@ fn meta_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 }
 
 /// `MediaMetaData` (QtMultimedia): a set of key/value pairs.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtMultimedia",
     name = "MediaMetaData",
     extends = QtObject,
@@ -93,9 +93,9 @@ fn meta_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
     uncreatable
 )]
 pub struct MediaMetaData {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(skip)]
+    #[ljos(skip)]
     entries: Vec<Entry>,
 }
 
@@ -116,10 +116,10 @@ impl MediaMetaData {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl MediaMetaData {
     /// The value of `key`, `undefined` when there is none.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn value(&self, key: i32) -> Value {
         match self.find(key) {
             None => Value::Undefined,
@@ -135,7 +135,7 @@ impl MediaMetaData {
     }
 
     /// Sets `key` to `value`.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn insert(&mut self, key: i32, value: Value) {
         let value = match &value {
             Value::Bool(b) => MetaValue::Bool(*b),
@@ -151,13 +151,13 @@ impl MediaMetaData {
     }
 
     /// Takes `key` out.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn remove(&mut self, key: i32) {
         self.entries.retain(|e| e.key != key);
     }
 
     /// The keys that have a value.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn keys(&self) -> Value {
         Value::List(Arc::new(
             self.entries.iter().map(|e| Value::Int(e.key)).collect(),
@@ -165,24 +165,24 @@ impl MediaMetaData {
     }
 
     /// Takes every key out.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn clear(&mut self) {
         self.entries.clear();
     }
 
-    #[qml(invokable, name = "isEmpty")]
+    #[ljos(invokable, name = "isEmpty")]
     fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
 
     /// The value of `key` as text: `""` when there is none.
-    #[qml(invokable, name = "stringValue")]
+    #[ljos(invokable, name = "stringValue")]
     fn string_value(&self, key: i32) -> Atom {
         Atom::from(self.find(key).map(text_of).unwrap_or_default().as_str())
     }
 
     /// What `key` is called, for showing it.
-    #[qml(invokable, name = "metaDataKeyToString")]
+    #[ljos(invokable, name = "metaDataKeyToString")]
     fn key_to_string(&self, key: i32) -> Atom {
         usize::try_from(key)
             .ok()

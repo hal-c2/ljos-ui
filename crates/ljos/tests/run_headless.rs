@@ -21,7 +21,7 @@ Item {
 
 fn compile(qml: &str) -> ljos::MapSource {
     use ljos_compiler::{Project, compile_file};
-    let mut project = Project::new(qml_front::QtTypeOracle);
+    let mut project = Project::new(ljos_front::QtTypeOracle);
     project.add("Main", qml);
     let c = compile_file(&project, "Main").unwrap_or_else(|d| panic!("{d:?}"));
     assert!(!c.has_errors(), "Main: {:?}", c.diagnostics);

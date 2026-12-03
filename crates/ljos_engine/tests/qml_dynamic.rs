@@ -7,8 +7,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use ljos_compiler::{Project, Severity, compile_text};
-use ljos_engine::{QmlText, QmlTextCompiler, QmlTextError, SignalIndex, Value};
-use qml_front::QtTypeOracle;
+use ljos_engine::{ComponentText, ComponentTextCompiler, ComponentTextError, SignalIndex, Value};
+use ljos_front::QtTypeOracle;
 use support::{Harness, engine};
 
 const TAG: &str = r#"import QtQuick
@@ -57,17 +57,17 @@ fn made() -> (Harness, ljos_engine::ObjectId) {
 }
 
 /// What a development host installs: the compiler, over the same files.
-fn compiler() -> QmlTextCompiler {
+fn compiler() -> ComponentTextCompiler {
     let mut project = Project::new(QtTypeOracle);
     for (key, source) in FILES {
         project.add(key, *source);
     }
     let project = RefCell::new(project);
-    Rc::new(move |text: QmlText<'_>| {
+    Rc::new(move |text: ComponentText<'_>| {
         let errors = |d: &[ljos_compiler::Diagnostic]| {
             d.iter()
                 .filter(|d| d.severity == Severity::Error)
-                .map(|d| QmlTextError {
+                .map(|d| ComponentTextError {
                     line: d.span.line,
                     column: d.span.column,
                     message: d.message.clone(),
@@ -212,7 +212,7 @@ fn text_without_a_compiler_is_an_error_the_script_catches() {
 #[test]
 fn text_is_made_into_an_object_that_reads_the_names_of_the_asking_file() {
     let (h, root) = made();
-    h.engine.set_qml_text_compiler(Some(compiler()));
+    h.engine.set_component_text_compiler(Some(compiler()));
     call(
         &h,
         root,
@@ -230,7 +230,7 @@ fn text_is_made_into_an_object_that_reads_the_names_of_the_asking_file() {
 #[test]
 fn the_place_named_for_a_text_is_where_its_types_are_looked_for() {
     let (h, root) = made();
-    h.engine.set_qml_text_compiler(Some(compiler()));
+    h.engine.set_component_text_compiler(Some(compiler()));
     call(&h, root, "text", &["import QtQuick\nTag { }"]);
     assert_eq!(h.num(object(&h, root, "kid"), "n"), 1.0);
     call(
@@ -245,7 +245,7 @@ fn the_place_named_for_a_text_is_where_its_types_are_looked_for() {
 #[test]
 fn what_is_wrong_with_a_text_is_an_error_that_says_where() {
     let (h, root) = made();
-    h.engine.set_qml_text_compiler(Some(compiler()));
+    h.engine.set_component_text_compiler(Some(compiler()));
     call(
         &h,
         root,
@@ -281,7 +281,7 @@ fn what_is_wrong_with_a_text_is_an_error_that_says_where() {
 #[test]
 fn every_text_is_a_module_of_its_own() {
     let (h, root) = made();
-    h.engine.set_qml_text_compiler(Some(compiler()));
+    h.engine.set_component_text_compiler(Some(compiler()));
     call(
         &h,
         root,
@@ -391,7 +391,7 @@ fn error_string(h: &Harness, comp: ljos_engine::ObjectId) -> String {
 #[test]
 fn a_file_written_while_the_program_runs_is_compiled_when_a_script_asks() {
     let (h, root) = made();
-    h.engine.set_qml_text_compiler(Some(compiler()));
+    h.engine.set_component_text_compiler(Some(compiler()));
     let dir = scratch("late");
     let late = dir.join("Late.qml");
     std::fs::write(
@@ -420,7 +420,7 @@ fn a_file_written_while_the_program_runs_is_compiled_when_a_script_asks() {
 #[test]
 fn a_file_written_while_the_program_runs_that_does_not_compile_says_where() {
     let (h, root) = made();
-    h.engine.set_qml_text_compiler(Some(compiler()));
+    h.engine.set_component_text_compiler(Some(compiler()));
     let dir = scratch("bad");
     let bad = dir.join("Bad.qml");
     // A syntax error: an unknown property is only an error where the build

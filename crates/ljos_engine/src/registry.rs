@@ -77,7 +77,7 @@ macro_rules! module {
         $crate::ModuleDef::new(
             $uri,
             stringify!($version),
-            vec![$(<$ty as $crate::QmlType>::static_meta as fn() -> &'static $crate::MetaObject),*],
+            vec![$(<$ty as $crate::LjosType>::static_meta as fn() -> &'static $crate::MetaObject),*],
         )
     };
 }
@@ -628,7 +628,7 @@ pub struct TypeEntry {
     pub properties: Vec<PropertyEntry>,
     pub signals: Vec<SignalEntry>,
     pub methods: Vec<MethodEntry>,
-    /// Declared a functional block (`#[qml(block)]`). Absent for every
+    /// Declared a functional block (`#[ljos(block)]`). Absent for every
     /// other type, so a dump without blocks reads and writes as format 2
     /// always did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -654,7 +654,7 @@ pub struct PropertyEntry {
     /// What `type` names; see [`PropertyEntry::type_tag`].
     #[serde(default)]
     pub kind: PropertyKind,
-    /// A list property (`list<T>` or a native `QmlList`).
+    /// A list property (`list<T>` or a native `LjosList`).
     #[serde(default)]
     pub list: bool,
     pub readonly: bool,

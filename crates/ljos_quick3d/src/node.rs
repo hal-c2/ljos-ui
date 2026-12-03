@@ -17,8 +17,8 @@ pub(crate) use ljos::item::ljos_3d::qml::enums::{
 
 /// `Object3D`: what every object in a scene is. Its default property
 /// holds the objects declared in it: a node's child nodes.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick3D",
     name = "Object3D",
     extends = QtObject,
@@ -26,26 +26,26 @@ pub(crate) use ljos::item::ljos_3d::qml::enums::{
     uncreatable
 )]
 pub struct Object3D {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify, list, append = crate::items::data_append)]
-    pub data: QmlList,
+    #[ljos(notify, list, append = crate::items::data_append)]
+    pub data: LjosList,
     /// The object this one is in: the one it was declared in until it is
     /// set. Setting it moves the object into the new parent's `data`
     /// (`space.rs`).
-    #[qml(notify, object = "Object3D", change = crate::space::parent_written)]
+    #[ljos(notify, object = "Object3D", change = crate::space::parent_written)]
     pub parent: Option<ObjectId>,
     /// The object's states, as an item's: `State`s whose changes apply to it,
     /// the one it is in and the transitions between them.
-    #[qml(notify, list)]
-    pub states: QmlList,
-    #[qml(notify)]
+    #[ljos(notify, list)]
+    pub states: LjosList,
+    #[ljos(notify)]
     pub state: Atom,
-    #[qml(notify, list)]
-    pub transitions: QmlList,
+    #[ljos(notify, list)]
+    pub transitions: LjosList,
     /// Whose `data` holds it, once it completed; `parent` before that is
     /// only what was declared.
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) held: Option<Held>,
 }
 
@@ -59,55 +59,55 @@ pub(crate) struct Held(pub(crate) Option<ObjectId>);
 /// `rotation` in degrees, as in Qt: writing one sets the other. The
 /// counterpart is written as the toolkit's own value
 /// ([`WriteKind::Host`]), so a binding on it stays.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick3D", name = "Node", extends = Object3D, enums = node_enums)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick3D", name = "Node", extends = Object3D, enums = node_enums)]
 pub struct Node {
-    #[qml(base)]
+    #[ljos(base)]
     pub object3d: Object3D,
-    #[qml(notify, change = x_changed)]
+    #[ljos(notify, change = x_changed)]
     pub x: f64,
-    #[qml(notify, change = y_changed)]
+    #[ljos(notify, change = y_changed)]
     pub y: f64,
-    #[qml(notify, change = z_changed)]
+    #[ljos(notify, change = z_changed)]
     pub z: f64,
-    #[qml(notify, change = position_changed)]
+    #[ljos(notify, change = position_changed)]
     pub position: Vector3d,
-    #[qml(notify, change = rotation_changed)]
+    #[ljos(notify, change = rotation_changed)]
     pub rotation: Quaternion,
-    #[qml(notify, change = euler_changed)]
+    #[ljos(notify, change = euler_changed)]
     pub euler_rotation: Vector3d,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub scale: Vector3d,
     /// The point in the node's own space it scales and turns about, and
     /// that `position` places.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub pivot: Vector3d,
     /// Kept; the drawing does not use it yet.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub opacity: f64,
     /// Kept: it says a node will not move, which only saves work.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub static_flags: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub visible: bool,
     /// Where the node is in the scene: its own place through its parents'
     /// transforms. This and the six below are made when first read
     /// (`space.rs`), so a node nobody asks holds no binding for them.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub scene_position: Vector3d,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub scene_rotation: Quaternion,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub scene_scale: Vector3d,
     /// Unit length, in scene space: where the node's -Z, +Y and +X point.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub forward: Vector3d,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub up: Vector3d,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub right: Vector3d,
     /// Everything of the above as one `matrix4x4`, for a script.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub scene_transform: Value,
 }
 
@@ -167,7 +167,7 @@ pub(crate) const IDENTITY: Quaternion = Quaternion {
     z: 0.0,
 };
 
-pub fn host_write<T: QmlValue>(e: &Engine, me: ObjectId, p: Prop<T>, v: T) {
+pub fn host_write<T: LjosValue>(e: &Engine, me: ObjectId, p: Prop<T>, v: T) {
     if let Err(err) = e.write(me, p.index, v.to_value(), WriteKind::Host) {
         e.warn(format!("QtQuick3D Node: {err}"));
     }
@@ -324,59 +324,59 @@ fn euler_changed(cx: &Cx<'_>, _: PropIndex) {
 }
 
 /// `Model`: a mesh drawn with its materials.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick3D", name = "Model", extends = Node)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick3D", name = "Model", extends = Node)]
 pub struct Model {
-    #[qml(base)]
+    #[ljos(base)]
     pub node: Node,
     /// A `.mesh` file, read in the background, or a built-in mesh: `#Cube`,
     /// `#Rectangle`, `#Sphere`, `#Cylinder` or `#Cone`.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub source: Url,
-    #[qml(notify, list)]
-    pub materials: QmlList,
+    #[ljos(notify, list)]
+    pub materials: LjosList,
     /// An application's own geometry, drawn instead of `source`'s mesh.
-    #[qml(notify, object = "Geometry")]
+    #[ljos(notify, object = "Geometry")]
     pub geometry: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub casts_shadows: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub receives_shadows: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub pickable: bool,
     /// The table of copies drawn in place of the model itself.
-    #[qml(notify, object = "Instancing")]
+    #[ljos(notify, object = "Instancing")]
     pub instancing: Option<ObjectId>,
     /// The node whose space the copies' entries are in; the model itself
     /// when unset.
-    #[qml(notify, object = "Node")]
+    #[ljos(notify, object = "Node")]
     pub instance_root: Option<ObjectId>,
     /// The joints that bend the mesh; wins over `skeleton`.
-    #[qml(notify, object = "Skin")]
+    #[ljos(notify, object = "Skin")]
     pub skin: Option<ObjectId>,
-    #[qml(notify, object = "Skeleton")]
+    #[ljos(notify, object = "Skeleton")]
     pub skeleton: Option<ObjectId>,
     /// `skeleton`'s inverse bind poses, as `Qt.matrix4x4` values.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub inverse_bind_poses: Value,
     /// Added to the model's distance from the camera, which orders what is
     /// blended.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub depth_bias: f64,
     /// What a file's mesh morphs by; each target's `weight` says how far.
-    #[qml(notify, list)]
-    pub morph_targets: QmlList,
-    #[qml(notify)]
+    #[ljos(notify, list)]
+    pub morph_targets: LjosList,
+    #[ljos(notify)]
     pub casts_reflections: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub receives_reflections: bool,
     /// Kept: a mesh's levels of detail are not read.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub level_of_detail_bias: f64,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) mesh: RefCell<crate::mesh_source::Loaded>,
     /// What `inverse_bind_poses` was read as.
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) poses: crate::skin::Poses,
 }
 
@@ -385,7 +385,7 @@ impl Default for Model {
         Model {
             node: Node::default(),
             source: Url::default(),
-            materials: QmlList::default(),
+            materials: LjosList::default(),
             geometry: None,
             casts_shadows: d::model::CASTS_SHADOWS,
             receives_shadows: d::model::RECEIVES_SHADOWS,
@@ -396,7 +396,7 @@ impl Default for Model {
             skeleton: None,
             inverse_bind_poses: Value::Undefined,
             depth_bias: d::model::DEPTH_BIAS,
-            morph_targets: QmlList::default(),
+            morph_targets: LjosList::default(),
             casts_reflections: d::model::CASTS_REFLECTIONS,
             receives_reflections: d::model::RECEIVES_REFLECTIONS,
             level_of_detail_bias: d::model::LEVEL_OF_DETAIL_BIAS,
@@ -422,20 +422,20 @@ fn morph_target_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 }
 
 /// `MorphTarget`: one of a mesh's shapes, and how far towards it the model is.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick3D",
     name = "MorphTarget",
     extends = Object3D,
     enums = morph_target_enums
 )]
 pub struct MorphTarget {
-    #[qml(base)]
+    #[ljos(base)]
     pub object3d: Object3D,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub weight: f64,
     /// Which attributes it moves, flags or-ed together.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub attributes: i32,
 }
 
@@ -488,33 +488,33 @@ fn reflection_probe_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 /// `ReflectionProbe`: what is round it, drawn through each side of a cube, is
 /// what a model that receives reflections inside its box mirrors in place of
 /// the environment's light probe.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick3D",
     name = "ReflectionProbe",
     extends = Node,
     enums = reflection_probe_enums
 )]
 pub struct ReflectionProbe {
-    #[qml(base)]
+    #[ljos(base)]
     pub node: Node,
-    #[qml(notify, enumeration = "ReflectionQuality")]
+    #[ljos(notify, enumeration = "ReflectionQuality")]
     pub quality: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub clear_color: Color,
-    #[qml(notify, enumeration = "ReflectionRefreshMode")]
+    #[ljos(notify, enumeration = "ReflectionRefreshMode")]
     pub refresh_mode: i32,
-    #[qml(notify, enumeration = "ReflectionTimeSlicing")]
+    #[ljos(notify, enumeration = "ReflectionTimeSlicing")]
     pub time_slicing: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub parallax_correction: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub box_size: Vector3d,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub box_offset: Vector3d,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub debug_view: bool,
-    #[qml(notify, object = "Texture")]
+    #[ljos(notify, object = "Texture")]
     pub texture: Option<ObjectId>,
 }
 
@@ -542,10 +542,10 @@ impl Default for ReflectionProbe {
 /// `geometry` it is draw the new data:
 ///
 /// ```ignore
-/// #[derive(Default, QmlObject)]
-/// #[qml(module = "App", name = "Triangle", extends = Geometry)]
+/// #[derive(Default, LjosObject)]
+/// #[ljos(module = "App", name = "Triangle", extends = Geometry)]
 /// struct Triangle {
-///     #[qml(base)]
+///     #[ljos(base)]
 ///     geometry: Geometry,
 /// }
 ///
@@ -565,20 +565,20 @@ impl Default for ReflectionProbe {
 ///
 /// QML can declare one and call the same functions, which Qt's QML cannot:
 /// what stands in for an application's C++ subclass has its data to give.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick3D", name = "Geometry", extends = Object3D, enums = geometry_enums)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick3D", name = "Geometry", extends = Object3D, enums = geometry_enums)]
 pub struct Geometry {
-    #[qml(base)]
+    #[ljos(base)]
     pub object3d: Object3D,
     /// How many times the data was committed: what a model's drawing
     /// tracks.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub revision: i32,
-    #[qml(skip)]
+    #[ljos(skip)]
     data: CustomGeometry,
     /// The data as last committed, which the scene shares with the
     /// renderer without copying it again.
-    #[qml(skip)]
+    #[ljos(skip)]
     snapshot: Option<Arc<CustomGeometry>>,
 }
 
@@ -738,14 +738,14 @@ fn component_of(value: i32) -> Option<ComponentType> {
     })
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Geometry {
-    #[qml(invokable, name = "clear")]
+    #[ljos(invokable, name = "clear")]
     fn clear_in_qml(cx: &Cx) {
         let _ = cx.engine.with_mut(cx.this, Geometry::clear);
     }
 
-    #[qml(invokable, name = "setVertexData")]
+    #[ljos(invokable, name = "setVertexData")]
     fn set_vertex_data_in_qml(cx: &Cx, data: Value) {
         let bytes = cx.engine.js_bytes(&data).unwrap_or_default();
         let _ = cx
@@ -753,7 +753,7 @@ impl Geometry {
             .with_mut(cx.this, |g: &mut Geometry| g.set_vertex_data(bytes));
     }
 
-    #[qml(invokable, name = "setIndexData")]
+    #[ljos(invokable, name = "setIndexData")]
     fn set_index_data_in_qml(cx: &Cx, data: Value) {
         let bytes = cx.engine.js_bytes(&data).unwrap_or_default();
         let _ = cx
@@ -761,7 +761,7 @@ impl Geometry {
             .with_mut(cx.this, |g: &mut Geometry| g.set_index_data(bytes));
     }
 
-    #[qml(invokable, name = "setStride")]
+    #[ljos(invokable, name = "setStride")]
     fn set_stride_in_qml(cx: &Cx, stride: i32) {
         let stride = usize::try_from(stride).unwrap_or(0);
         let _ = cx
@@ -769,7 +769,7 @@ impl Geometry {
             .with_mut(cx.this, |g: &mut Geometry| g.set_stride(stride));
     }
 
-    #[qml(invokable, name = "setBounds")]
+    #[ljos(invokable, name = "setBounds")]
     fn set_bounds_in_qml(cx: &Cx, min: Value, max: Value) {
         let (min, max) = (
             crate::space::from_value(&min),
@@ -780,7 +780,7 @@ impl Geometry {
             .with_mut(cx.this, |g: &mut Geometry| g.set_bounds(min, max));
     }
 
-    #[qml(invokable, name = "setPrimitiveType")]
+    #[ljos(invokable, name = "setPrimitiveType")]
     fn set_primitive_type_in_qml(cx: &Cx, primitive: i32) {
         let Some(primitive) = primitive_of(primitive) else {
             return cx.engine.warn(format!(
@@ -792,7 +792,7 @@ impl Geometry {
             .with_mut(cx.this, |g: &mut Geometry| g.set_primitive_type(primitive));
     }
 
-    #[qml(invokable, name = "addAttribute")]
+    #[ljos(invokable, name = "addAttribute")]
     fn add_attribute_in_qml(cx: &Cx, semantic: i32, offset: i32, component: i32) {
         let (Some(semantic), Some(component)) = (semantic_of(semantic), component_of(component))
         else {
@@ -806,21 +806,21 @@ impl Geometry {
         });
     }
 
-    #[qml(invokable, name = "update")]
+    #[ljos(invokable, name = "update")]
     fn update_in_qml(cx: &Cx) {
         Geometry::update(cx.engine, cx.this);
     }
 }
 
 /// `Camera`: what a view is seen through. It looks down its local -Z axis.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick3D", name = "Camera", extends = Node, uncreatable)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick3D", name = "Camera", extends = Node, uncreatable)]
 pub struct Camera {
-    #[qml(base)]
+    #[ljos(base)]
     pub node: Node,
     /// Leaves out the models wholly outside what the camera sees; off by
     /// default, as in Qt.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub frustum_culling_enabled: bool,
 }
 
@@ -835,24 +835,24 @@ fn perspective_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 }
 
 /// `PerspectiveCamera`.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick3D",
     name = "PerspectiveCamera",
     extends = Camera,
     enums = perspective_enums
 )]
 pub struct PerspectiveCamera {
-    #[qml(base)]
+    #[ljos(base)]
     pub camera: Camera,
     /// Degrees.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub field_of_view: f64,
-    #[qml(notify, enumeration = "FieldOfViewOrientation")]
+    #[ljos(notify, enumeration = "FieldOfViewOrientation")]
     pub field_of_view_orientation: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub clip_near: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub clip_far: f64,
 }
 
@@ -870,18 +870,18 @@ impl Default for PerspectiveCamera {
 
 /// `OrthographicCamera`: at a magnification of 1, one scene unit is one
 /// pixel of the view.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick3D", name = "OrthographicCamera", extends = Camera)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick3D", name = "OrthographicCamera", extends = Camera)]
 pub struct OrthographicCamera {
-    #[qml(base)]
+    #[ljos(base)]
     pub camera: Camera,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub clip_near: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub clip_far: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub horizontal_magnification: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub vertical_magnification: f64,
 }
 
@@ -924,8 +924,8 @@ fn light_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 }
 
 /// `Light`: what every light has.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick3D",
     name = "Light",
     extends = Node,
@@ -933,39 +933,39 @@ fn light_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
     enums = light_enums
 )]
 pub struct Light {
-    #[qml(base)]
+    #[ljos(base)]
     pub node: Node,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub color: Color,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub ambient_color: Color,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub brightness: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub casts_shadow: bool,
     /// 0 to 100: how much of the light a shadow keeps away.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub shadow_factor: f64,
     /// Scene units a surface is moved towards the light before it is
     /// compared with the shadow map.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub shadow_bias: f64,
-    #[qml(notify, enumeration = "ShadowMapQuality")]
+    #[ljos(notify, enumeration = "ShadowMapQuality")]
     pub shadow_map_quality: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub shadow_map_far: f64,
-    #[qml(notify, enumeration = "SoftShadowQuality")]
+    #[ljos(notify, enumeration = "SoftShadowQuality")]
     pub soft_shadow_quality: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub pcf_factor: f64,
     /// Kept for compatibility; the documentation says it has no effect.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub shadow_filter: f64,
     /// Kept; the maps are always 32-bit depth.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub use32_bit_shadowmap: bool,
     /// Lights, and adds its ambient to, only this node and what is in it.
-    #[qml(notify, object = "Node")]
+    #[ljos(notify, object = "Node")]
     pub scope: Option<ObjectId>,
 }
 
@@ -991,24 +991,24 @@ impl Default for Light {
 }
 
 /// `DirectionalLight`: light from far away, along the light's own axis.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick3D", name = "DirectionalLight", extends = Light)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick3D", name = "DirectionalLight", extends = Light)]
 pub struct DirectionalLight {
-    #[qml(base)]
+    #[ljos(base)]
     pub light: Light,
     /// 0 to 3: how many times the shadow map is split by distance from
     /// the camera.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub csm_num_splits: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub csm_split1: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub csm_split2: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub csm_split3: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub csm_blend_ratio: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub lock_shadowmap_texels: bool,
 }
 
@@ -1061,8 +1061,8 @@ fn material_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 }
 
 /// `Material`: what every material has.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick3D",
     name = "Material",
     extends = Object3D,
@@ -1070,31 +1070,31 @@ fn material_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
     enums = material_enums
 )]
 pub struct Material {
-    #[qml(base)]
+    #[ljos(base)]
     pub object3d: Object3D,
     /// Which faces are left out: a face is a front face where it winds
     /// counter-clockwise on the screen.
-    #[qml(notify, enumeration = "CullMode")]
+    #[ljos(notify, enumeration = "CullMode")]
     pub cull_mode: i32,
     /// Whether the material writes depth.
-    #[qml(notify, enumeration = "DepthDrawMode")]
+    #[ljos(notify, enumeration = "DepthDrawMode")]
     pub depth_draw_mode: i32,
 }
 
 /// `PointLight`: light from one place in every direction, fading with
 /// the distance.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick3D", name = "PointLight", extends = Light)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick3D", name = "PointLight", extends = Light)]
 pub struct PointLight {
-    #[qml(base)]
+    #[ljos(base)]
     pub light: Light,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub constant_fade: f64,
     /// Multiplied by 0.01 before use.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub linear_fade: f64,
     /// Multiplied by 0.0001 before use.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub quadratic_fade: f64,
 }
 
@@ -1111,22 +1111,22 @@ impl Default for PointLight {
 
 /// `SpotLight`: a point light that shines only inside a cone along its
 /// own axis.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick3D", name = "SpotLight", extends = Light)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick3D", name = "SpotLight", extends = Light)]
 pub struct SpotLight {
-    #[qml(base)]
+    #[ljos(base)]
     pub light: Light,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub constant_fade: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub linear_fade: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub quadratic_fade: f64,
     /// Degrees, edge to edge.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub cone_angle: f64,
     /// Degrees; where the light starts to fall off towards the cone's edge.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub inner_cone_angle: f64,
 }
 
@@ -1171,83 +1171,83 @@ fn default_material_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 /// `DefaultMaterial`: a diffuse colour, lit by the scene's lights unless
 /// `lighting` is `NoLighting`, with a highlight of `specularAmount` and
 /// `specularTint`.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick3D",
     name = "DefaultMaterial",
     extends = Material,
     enums = default_material_enums
 )]
 pub struct DefaultMaterial {
-    #[qml(base)]
+    #[ljos(base)]
     pub material: Material,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub diffuse_color: Color,
     /// Multiplies `diffuseColor`.
-    #[qml(notify, object = "Texture")]
+    #[ljos(notify, object = "Texture")]
     pub diffuse_map: Option<ObjectId>,
-    #[qml(notify, enumeration = "Lighting")]
+    #[ljos(notify, enumeration = "Lighting")]
     pub lighting: i32,
     /// 0 to 1.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub specular_amount: f64,
     /// 0 to 1: how far the highlight spreads.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub specular_roughness: f64,
     /// Multiplies `diffuseColor`'s alpha.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub opacity: f64,
-    #[qml(notify, object = "Texture")]
+    #[ljos(notify, object = "Texture")]
     pub opacity_map: Option<ObjectId>,
-    #[qml(notify, enumeration = "TextureChannelMapping")]
+    #[ljos(notify, enumeration = "TextureChannelMapping")]
     pub opacity_channel: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub invert_opacity_map_value: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub emissive_factor: Vector3d,
-    #[qml(notify, object = "Texture")]
+    #[ljos(notify, object = "Texture")]
     pub emissive_map: Option<ObjectId>,
-    #[qml(notify, object = "Texture")]
+    #[ljos(notify, object = "Texture")]
     pub normal_map: Option<ObjectId>,
-    #[qml(notify, object = "Texture")]
+    #[ljos(notify, object = "Texture")]
     pub roughness_map: Option<ObjectId>,
-    #[qml(notify, object = "Texture")]
+    #[ljos(notify, object = "Texture")]
     pub specular_map: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub specular_tint: Color,
     /// 0 has the highlight the same from every side.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub fresnel_power: f64,
-    #[qml(notify, enumeration = "BlendMode")]
+    #[ljos(notify, enumeration = "BlendMode")]
     pub blend_mode: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub vertex_colors_enabled: bool,
     /// Kept: this model's highlight has one shape.
-    #[qml(notify, enumeration = "SpecularModel")]
+    #[ljos(notify, enumeration = "SpecularModel")]
     pub specular_model: i32,
     /// Kept: `specularTint` and `fresnelPower` make the highlight here.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub index_of_refraction: f64,
     /// Kept: the environment's probe does not light a `DefaultMaterial`.
-    #[qml(notify, object = "Texture")]
+    #[ljos(notify, object = "Texture")]
     pub specular_reflection_map: Option<ObjectId>,
     /// Kept: normals come from `normalMap`.
-    #[qml(notify, object = "Texture")]
+    #[ljos(notify, object = "Texture")]
     pub bump_map: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub bump_amount: f64,
     /// Kept: no light passes through a `DefaultMaterial`.
-    #[qml(notify, object = "Texture")]
+    #[ljos(notify, object = "Texture")]
     pub translucency_map: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub translucent_falloff: f64,
     /// Kept: light stops at the edge of the lit side.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub diffuse_light_wrap: f64,
     /// Kept, as lines and points are not drawn wider than one pixel.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub point_size: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub line_width: f64,
 }
 
@@ -1310,159 +1310,159 @@ fn principled_material_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> 
 }
 
 /// `PrincipledMaterial`: the metal-roughness model.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick3D",
     name = "PrincipledMaterial",
     extends = Material,
     enums = principled_material_enums
 )]
 pub struct PrincipledMaterial {
-    #[qml(base)]
+    #[ljos(base)]
     pub material: Material,
     /// Qt does not document a default; white, as `DefaultMaterial`'s
     /// diffuse colour.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub base_color: Color,
     /// 0 a dielectric, 1 a metal.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub metalness: f64,
     /// 0 to 1.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub roughness: f64,
     /// Light the surface gives by itself, red, green and blue.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub emissive_factor: Vector3d,
     /// Qt does not document a default; 1, wholly opaque.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub opacity: f64,
-    #[qml(notify, enumeration = "AlphaMode")]
+    #[ljos(notify, enumeration = "AlphaMode")]
     pub alpha_mode: i32,
     /// Where `Mask` cuts: below it nothing is drawn.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub alpha_cutoff: f64,
-    #[qml(notify, enumeration = "Lighting")]
+    #[ljos(notify, enumeration = "Lighting")]
     pub lighting: i32,
     /// Multiplies `baseColor`, its alpha the opacity.
-    #[qml(notify, object = "Texture")]
+    #[ljos(notify, object = "Texture")]
     pub base_color_map: Option<ObjectId>,
-    #[qml(notify, object = "Texture")]
+    #[ljos(notify, object = "Texture")]
     pub metalness_map: Option<ObjectId>,
-    #[qml(notify, enumeration = "TextureChannelMapping")]
+    #[ljos(notify, enumeration = "TextureChannelMapping")]
     pub metalness_channel: i32,
-    #[qml(notify, object = "Texture")]
+    #[ljos(notify, object = "Texture")]
     pub roughness_map: Option<ObjectId>,
-    #[qml(notify, enumeration = "TextureChannelMapping")]
+    #[ljos(notify, enumeration = "TextureChannelMapping")]
     pub roughness_channel: i32,
     /// Tangent-space normals.
-    #[qml(notify, object = "Texture")]
+    #[ljos(notify, object = "Texture")]
     pub normal_map: Option<ObjectId>,
     /// 0 keeps the mesh's normals, 1 takes the map's.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub normal_strength: f64,
     /// Multiplies `emissiveFactor`.
-    #[qml(notify, object = "Texture")]
+    #[ljos(notify, object = "Texture")]
     pub emissive_map: Option<ObjectId>,
     /// Shades the light the light probe gives.
-    #[qml(notify, object = "Texture")]
+    #[ljos(notify, object = "Texture")]
     pub occlusion_map: Option<ObjectId>,
-    #[qml(notify, enumeration = "TextureChannelMapping")]
+    #[ljos(notify, enumeration = "TextureChannelMapping")]
     pub occlusion_channel: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub occlusion_amount: f64,
-    #[qml(notify, object = "Texture")]
+    #[ljos(notify, object = "Texture")]
     pub opacity_map: Option<ObjectId>,
-    #[qml(notify, enumeration = "TextureChannelMapping")]
+    #[ljos(notify, enumeration = "TextureChannelMapping")]
     pub opacity_channel: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub invert_opacity_map_value: bool,
-    #[qml(notify, enumeration = "BlendMode")]
+    #[ljos(notify, enumeration = "BlendMode")]
     pub blend_mode: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub vertex_colors_enabled: bool,
     /// How much of a dielectric's reflection there is; metals keep theirs.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub specular_amount: f64,
     /// 0 reflects white, 1 the base colour.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub specular_tint: f64,
     /// What a dielectric reflects head on comes from it.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub index_of_refraction: f64,
     /// How fast the reflection grows towards the edges.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub fresnel_power: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub fresnel_scale_bias_enabled: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub fresnel_scale: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub fresnel_bias: f64,
     /// A second, dielectric layer over the surface.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub clearcoat_amount: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub clearcoat_roughness_amount: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub clearcoat_fresnel_power: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub clearcoat_fresnel_scale_bias_enabled: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub clearcoat_fresnel_scale: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub clearcoat_fresnel_bias: f64,
     /// How much of the background shows through the diffuse light; not bent.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub transmission_factor: f64,
     /// Multiplies `transmissionFactor`.
-    #[qml(notify, object = "Texture")]
+    #[ljos(notify, object = "Texture")]
     pub transmission_map: Option<ObjectId>,
-    #[qml(notify, enumeration = "TextureChannelMapping")]
+    #[ljos(notify, enumeration = "TextureChannelMapping")]
     pub transmission_channel: i32,
     /// Moves what the other maps read, so that the surface looks carved.
-    #[qml(notify, object = "Texture")]
+    #[ljos(notify, object = "Texture")]
     pub height_map: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub height_amount: f64,
-    #[qml(notify, enumeration = "TextureChannelMapping")]
+    #[ljos(notify, enumeration = "TextureChannelMapping")]
     pub height_channel: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub min_height_map_samples: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub max_height_map_samples: i32,
     /// Lights this material in place of the environment's probe.
-    #[qml(notify, object = "Texture")]
+    #[ljos(notify, object = "Texture")]
     pub light_probe: Option<ObjectId>,
     /// Kept, as the rest of this block: a fragment shader has only so many samplers. See docs/quick3d.md.
-    #[qml(notify, object = "Texture")]
+    #[ljos(notify, object = "Texture")]
     pub specular_map: Option<ObjectId>,
-    #[qml(notify, object = "Texture")]
+    #[ljos(notify, object = "Texture")]
     pub specular_reflection_map: Option<ObjectId>,
-    #[qml(notify, object = "Texture")]
+    #[ljos(notify, object = "Texture")]
     pub clearcoat_map: Option<ObjectId>,
-    #[qml(notify, enumeration = "TextureChannelMapping")]
+    #[ljos(notify, enumeration = "TextureChannelMapping")]
     pub clearcoat_channel: i32,
-    #[qml(notify, object = "Texture")]
+    #[ljos(notify, object = "Texture")]
     pub clearcoat_roughness_map: Option<ObjectId>,
-    #[qml(notify, enumeration = "TextureChannelMapping")]
+    #[ljos(notify, enumeration = "TextureChannelMapping")]
     pub clearcoat_roughness_channel: i32,
-    #[qml(notify, object = "Texture")]
+    #[ljos(notify, object = "Texture")]
     pub clearcoat_normal_map: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub clearcoat_normal_strength: f64,
-    #[qml(notify, object = "Texture")]
+    #[ljos(notify, object = "Texture")]
     pub thickness_map: Option<ObjectId>,
-    #[qml(notify, enumeration = "TextureChannelMapping")]
+    #[ljos(notify, enumeration = "TextureChannelMapping")]
     pub thickness_channel: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub thickness_factor: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub attenuation_distance: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub attenuation_color: Color,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub point_size: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub line_width: f64,
 }
 
@@ -1579,124 +1579,124 @@ fn environment_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 }
 
 /// `SceneEnvironment`: what is behind the scene and how it is finished.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick3D",
     name = "SceneEnvironment",
     extends = Object3D,
     enums = environment_enums
 )]
 pub struct SceneEnvironment {
-    #[qml(base)]
+    #[ljos(base)]
     pub object3d: Object3D,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub clear_color: Color,
     /// Transparent, Color and SkyBox are drawn. A cube map is not built,
     /// so SkyBoxCubeMap draws the clear colour, as Qt does with no
     /// skyBoxCubeMap; SkyMaterial is not built and draws as Transparent.
-    #[qml(notify, enumeration = "BackgroundMode")]
+    #[ljos(notify, enumeration = "BackgroundMode")]
     pub background_mode: i32,
     /// Linear by default, as the documentation says. TonemapModeCustom is
     /// not built and draws as Linear.
-    #[qml(notify, enumeration = "TonemapMode")]
+    #[ljos(notify, enumeration = "TonemapMode")]
     pub tonemap_mode: i32,
     /// An equirectangular picture of what is around the scene: it lights
     /// every PrincipledMaterial and is the sky box.
-    #[qml(notify, object = "Texture")]
+    #[ljos(notify, object = "Texture")]
     pub light_probe: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub probe_exposure: f64,
     /// 0 to 1: how much darker the probe's light from below the horizon
     /// is on the materials it lights.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub probe_horizon: f64,
     /// Euler angles in degrees.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub probe_orientation: Vector3d,
     /// 0 to 1.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub skybox_blur_amount: f64,
     /// MSAA is drawn; SSAA and ProgressiveAA are not built and draw
     /// as NoAA.
-    #[qml(notify, enumeration = "AntialiasingMode")]
+    #[ljos(notify, enumeration = "AntialiasingMode")]
     pub antialiasing_mode: i32,
     /// For MSAA: 2, 4 or 8 samples a pixel, or as near as the device has.
-    #[qml(notify, enumeration = "AntialiasingQuality")]
+    #[ljos(notify, enumeration = "AntialiasingQuality")]
     pub antialiasing_quality: i32,
     /// `Effect`s run over the picture in the list's order.
-    #[qml(notify, list)]
-    pub effects: QmlList,
+    #[ljos(notify, list)]
+    pub effects: LjosList,
     /// Turning it on gives a strength or distance that is 0 a value
     /// that shows; once given, it says whether ambient occlusion shows.
-    #[qml(notify, change = ao_enabled_changed)]
+    #[ljos(notify, change = ao_enabled_changed)]
     pub ao_enabled: bool,
     /// 0 to 100; 0 is none.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub ao_strength: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub ao_distance: f64,
     /// 0 to 50.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub ao_softness: f64,
     /// 2 to 4.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub ao_sample_rate: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub ao_bias: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub ao_dither: bool,
     /// What lit surfaces fade into.
-    #[qml(notify, object = "Fog")]
+    #[ljos(notify, object = "Fog")]
     pub fog: Option<ObjectId>,
     /// Widens highlights where normals change fast across a pixel.
-    #[qml(notify, rename = "specularAAEnabled")]
+    #[ljos(notify, rename = "specularAAEnabled")]
     pub specular_aa_enabled: bool,
     /// Off, a surface hides nothing and nothing hides it.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub depth_test_enabled: bool,
     /// Kept: a depth pre-pass changes the time taken, not the picture.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub depth_pre_pass_enabled: bool,
     /// Kept: frames are not blended over time (docs/quick3d.md).
-    #[qml(notify, rename = "temporalAAEnabled")]
+    #[ljos(notify, rename = "temporalAAEnabled")]
     pub temporal_aa_enabled: bool,
-    #[qml(notify, rename = "temporalAAStrength")]
+    #[ljos(notify, rename = "temporalAAStrength")]
     pub temporal_aa_strength: f64,
 }
 
 /// `Fog`: lit surfaces fade into a colour, with their distance from the
 /// camera and their height.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick3D", name = "Fog", extends = Object3D)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick3D", name = "Fog", extends = Object3D)]
 pub struct Fog {
-    #[qml(base)]
+    #[ljos(base)]
     pub object3d: Object3D,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub enabled: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub color: Color,
     /// 0 to 1.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub density: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub depth_enabled: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub depth_near: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub depth_far: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub depth_curve: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub height_enabled: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub least_intense_y: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub most_intense_y: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub height_curve: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub transmit_enabled: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub transmit_curve: f64,
 }
 
@@ -1754,7 +1754,7 @@ impl Default for SceneEnvironment {
             skybox_blur_amount: d::scene_environment::SKYBOX_BLUR_AMOUNT,
             antialiasing_mode: d::scene_environment::ANTIALIASING_MODE,
             antialiasing_quality: d::scene_environment::ANTIALIASING_QUALITY,
-            effects: QmlList::default(),
+            effects: LjosList::default(),
             ao_enabled: d::scene_environment::AO_ENABLED,
             ao_strength: d::scene_environment::AO_STRENGTH,
             ao_distance: d::scene_environment::AO_DISTANCE,

@@ -19,35 +19,35 @@ use crate::cx::Cx;
 use crate::engine::Engine;
 use crate::error::EngineError;
 use crate::ids::ObjectId;
-use crate::list::QmlList;
+use crate::list::LjosList;
 use crate::model::ItemModel;
 use crate::tree::{ItemTree, TreeChange, tree_model};
 use crate::tree_model::{Node, TreeState, parse_rows, role_or_display};
 use crate::value::Value;
-use crate::{QmlObject, qml_impl};
+use crate::{LjosObject, ljos_impl};
 
 /// `TableModel`: rows of JavaScript objects in columns.
-#[derive(QmlObject)]
-#[qml(
+#[derive(LjosObject)]
+#[ljos(
     module = "Qt.labs.qmlmodels",
     name = "TableModel",
     extends = QtObject,
     default = "columns"
 )]
 pub struct TableModel {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(list, readonly)]
-    pub columns: QmlList,
-    #[qml(notify, readonly, rename = "columnCount")]
+    #[ljos(list, readonly)]
+    pub columns: LjosList,
+    #[ljos(notify, readonly, rename = "columnCount")]
     pub column_count: i32,
-    #[qml(notify, readonly, rename = "rowCount")]
+    #[ljos(notify, readonly, rename = "rowCount")]
     pub row_count: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub rows: Value,
-    #[qml(skip)]
+    #[ljos(skip)]
     state: Rc<TreeState>,
-    #[qml(skip)]
+    #[ljos(skip)]
     top: Rc<dyn ItemModel>,
 }
 
@@ -61,7 +61,7 @@ impl Default for TableModel {
         });
         Self {
             object: QtObject::default(),
-            columns: QmlList::default(),
+            columns: LjosList::default(),
             column_count: 0,
             row_count: 0,
             rows: Value::Undefined,
@@ -171,11 +171,11 @@ fn checked_row(state: &TreeState, e: &Engine, method: &str, row: &Value) -> Opti
     Some(Node::parse(&row))
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl TableModel {
     /// The index of the cell at `row` and `column`; the invalid index for
     /// one the model does not have.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn index(cx: &Cx, row: Value, column: Value) -> Value {
         let (e, me) = (cx.engine, cx.this);
         let Some(state) = state_of(e, me) else {
@@ -192,7 +192,7 @@ impl TableModel {
         crate::item_selection::make_index(e, Some(me), &[(r as i32, c as i32)])
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn data(cx: &Cx, index: Value, role: Value) -> Value {
         let Some(state) = state_of(cx.engine, cx.this) else {
             return Value::Undefined;
@@ -205,7 +205,7 @@ impl TableModel {
 
     /// Writes the key the role of the cell's column reads; false for a
     /// role the column does not have.
-    #[qml(invokable, name = "setData")]
+    #[ljos(invokable, name = "setData")]
     fn set_data(cx: &Cx, index: Value, value: Value, role: Value) -> bool {
         let Some(state) = state_of(cx.engine, cx.this) else {
             return false;
@@ -240,7 +240,7 @@ impl TableModel {
     }
 
     /// A copy of the row at `rowIndex`.
-    #[qml(invokable, name = "getRow")]
+    #[ljos(invokable, name = "getRow")]
     fn get_row(cx: &Cx, row_index: Value) -> Value {
         let e = cx.engine;
         let Some(state) = state_of(e, cx.this) else {
@@ -264,7 +264,7 @@ impl TableModel {
 
     /// Puts `row` in the place of the row at `rowIndex`, or after the
     /// last when `rowIndex` is the number of rows.
-    #[qml(invokable, name = "setRow")]
+    #[ljos(invokable, name = "setRow")]
     fn set_row(cx: &Cx, row_index: Value, row: Value) {
         let e = cx.engine;
         let Some(state) = state_of(e, cx.this) else {
@@ -298,7 +298,7 @@ impl TableModel {
         );
     }
 
-    #[qml(invokable, name = "appendRow")]
+    #[ljos(invokable, name = "appendRow")]
     fn append_row(cx: &Cx, row: Value) {
         let e = cx.engine;
         let Some(state) = state_of(e, cx.this) else {
@@ -311,7 +311,7 @@ impl TableModel {
     }
 
     /// Puts `row` before the row at `rowIndex`, or after the last.
-    #[qml(invokable, name = "insertRow")]
+    #[ljos(invokable, name = "insertRow")]
     fn insert_row(cx: &Cx, row_index: Value, row: Value) {
         let e = cx.engine;
         let Some(state) = state_of(e, cx.this) else {
@@ -334,7 +334,7 @@ impl TableModel {
     }
 
     /// Takes out `rows` rows (1 when not given) from `rowIndex`.
-    #[qml(invokable, name = "removeRow")]
+    #[ljos(invokable, name = "removeRow")]
     fn remove_row(cx: &Cx, row_index: Value, rows: Value) {
         let e = cx.engine;
         let Some(state) = state_of(e, cx.this) else {
@@ -385,7 +385,7 @@ impl TableModel {
 
     /// Moves `rows` rows (1 when not given) from `fromRowIndex` so the
     /// first of them is at `toRowIndex`.
-    #[qml(invokable, name = "moveRow")]
+    #[ljos(invokable, name = "moveRow")]
     fn move_row(cx: &Cx, from: Value, to: Value, rows: Value) {
         let e = cx.engine;
         let Some(state) = state_of(e, cx.this) else {
@@ -461,7 +461,7 @@ impl TableModel {
     }
 
     /// Takes out every row; the columns stay.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn clear(cx: &Cx) {
         let Some(state) = state_of(cx.engine, cx.this) else {
             return;
@@ -472,7 +472,7 @@ impl TableModel {
 
     /// From completion on the object is a model: of `rows` as they are
     /// given, in the columns as they are.
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         let Some(state) = state_of(e, me) else {

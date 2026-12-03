@@ -11,7 +11,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use ljos_engine::{
-    Cx, Engine, EngineError, LogLevel, ObjectId, QmlObject, Timer, Value, WriteKind, qml_impl,
+    Cx, Engine, EngineError, LjosObject, LogLevel, ObjectId, Timer, Value, WriteKind, ljos_impl,
 };
 use ljos_render::kurbo;
 
@@ -48,71 +48,71 @@ pub(crate) struct HandlerState {
 /// `WheelHandler` (QtQuick). Its parent item is its host, the item it is
 /// declared in or the host of the Controller it is declared in, and it
 /// lives in that item's `resources`.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "WheelHandler",
     extends = Controller,
     enums = crate::handlers::device_enums
 )]
 pub struct WheelHandler {
-    #[qml(base)]
+    #[ljos(base)]
     pub controller: Controller,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub enabled: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub parent: Option<ObjectId>,
     /// The item whose property changes; the parent unless one is given.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub target: Option<ObjectId>,
     /// The name of the target's property that the wheel changes; none
     /// when empty.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub property: String,
     /// What the wheel turned, in degrees times `rotationScale`: a notch of
     /// a common wheel is 15.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub rotation: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub rotation_scale: f64,
     /// Which way of turning the handler adds up.
-    #[qml(notify, enumeration = "Qt.Orientation")]
+    #[ljos(notify, enumeration = "Qt.Orientation")]
     pub orientation: i32,
     /// Every wheel of Ljós is a mouse's: no host tells a touchpad's apart.
-    #[qml(notify, flags = "DeviceTypes")]
+    #[ljos(notify, flags = "DeviceTypes")]
     pub accepted_devices: i32,
-    #[qml(notify, flags = "PointerTypes")]
+    #[ljos(notify, flags = "PointerTypes")]
     pub accepted_pointer_types: i32,
     /// The modifiers that must be held, no more and no fewer;
     /// `Qt.KeyboardModifierMask` for any.
-    #[qml(notify, flags = "Qt.KeyboardModifiers")]
+    #[ljos(notify, flags = "Qt.KeyboardModifiers")]
     pub accepted_modifiers: i32,
     /// Kept: no host of Ljós tells that the system inverts the wheel.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub invertible: bool,
     /// What a turn of 15 degrees multiplies the target's `scale` by.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub target_scale_multiplier: f64,
     /// Whether a `rotation` or a `scale` of the target keeps the point
     /// under the pointer where it is.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub target_transform_around_cursor: bool,
     /// True from an event the handler took until the wheel has been quiet
     /// for `activeTimeout`.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub active: bool,
     /// In seconds.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub active_timeout: f64,
     /// Whether an event the handler took stays with it.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub blocking: bool,
     /// How far outside its item the handler still takes the wheel. The
     /// item keeps its place among the others there: what is over it at
     /// the pointer is asked first, what is under it after (qml6).
-    #[qml(notify)]
+    #[ljos(notify)]
     pub margin: f64,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) state: Rc<HandlerState>,
 }
 
@@ -142,14 +142,14 @@ impl Default for WheelHandler {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl WheelHandler {
     /// `wheel(event)`: the handler took the event. Refusing it there
     /// changes nothing, as in Qt.
-    #[qml(signal)]
+    #[ljos(signal)]
     fn wheel(event: Option<ObjectId>);
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, h) = (cx.engine, cx.this);
         let owner = crate::controller::host(e, h).or_else(|| e.owner(h));

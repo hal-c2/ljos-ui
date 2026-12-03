@@ -72,7 +72,7 @@ mod window;
 
 use std::cell::Cell;
 
-use ljos_engine::{Engine, MetaRef, QmlType, Version};
+use ljos_engine::{Engine, LjosType, MetaRef, Version};
 
 pub use action::Action;
 pub use action_group::{ActionGroup, ActionGroupAttached};
@@ -287,7 +287,7 @@ pub fn register(engine: &Engine) {
         for name in basic.iter().chain(extra) {
             let from = if own.contains(name) { directory } else { BASIC };
             let key = format!("{from}/{name}");
-            match engine.register_qml_type(uri, Version::new(2, 15), &key) {
+            match engine.register_file_type(uri, Version::new(2, 15), &key) {
                 Ok(()) => style_font::remember(engine, &key, from),
                 Err(err) => util::warn(engine, format!("{uri}.{name}: {err}")),
             }
@@ -317,7 +317,7 @@ pub fn register(engine: &Engine) {
         let parts = format!("{directory}/impl");
         for name in styles.get(&parts).cloned().unwrap_or_default() {
             if let Err(err) =
-                engine.register_qml_type(uri, Version::new(2, 15), &format!("{parts}/{name}"))
+                engine.register_file_type(uri, Version::new(2, 15), &format!("{parts}/{name}"))
             {
                 util::warn(engine, format!("{uri}.{name}: {err}"));
             }
@@ -327,7 +327,7 @@ pub fn register(engine: &Engine) {
     #[cfg(feature = "pdf")]
     for name in styles.get("QtQuick/Pdf").cloned().unwrap_or_default() {
         let key = format!("QtQuick/Pdf/{name}");
-        if let Err(err) = engine.register_qml_type("QtQuick.Pdf", Version::new(5, 0), &key) {
+        if let Err(err) = engine.register_file_type("QtQuick.Pdf", Version::new(5, 0), &key) {
             util::warn(engine, format!("QtQuick.Pdf.{name}: {err}"));
         }
     }

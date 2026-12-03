@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use ljos_engine::{Atom, Cx, Engine, EngineError, ObjectId, QmlObject, Value, qml_impl};
+use ljos_engine::{Atom, Cx, Engine, EngineError, LjosObject, ObjectId, Value, ljos_impl};
 use ljos_quick::{Item, MouseButtons, child_items};
 use ljos_runtime::Clock as _;
 
@@ -31,28 +31,28 @@ const CREATE_FROM_TEXT: &str = "(function (text, parent, path) {
                               : Qt.createQmlObject(text, parent, path);
 })";
 
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtTest", name = "TestCase", extends = Item)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtTest", name = "TestCase", extends = Item)]
 pub struct TestCase {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
     /// The name results are reported under.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub name: Atom,
     /// The case runs once this is true.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub when: bool,
     /// Whether the window the case is in has been shown.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub window_shown: bool,
     /// Whether the case has run.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub completed: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub running: bool,
     /// A case that may be left out: one that never becomes ready is not
     /// an error.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub optional: bool,
 }
 
@@ -178,12 +178,12 @@ impl TestCase {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl TestCase {
     // ------------------------------------------------------------ checks
 
     /// Fails the test function unless `actual` is `expected`.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn compare(cx: &Cx, actual: Value, expected: Value, message: Value) -> Result<(), EngineError> {
         let engine = cx.engine;
         let host = Host::of(engine);
@@ -204,7 +204,7 @@ impl TestCase {
     }
 
     /// Fails the test function unless `condition` is true.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn verify(cx: &Cx, condition: Value, message: Value) -> Result<(), EngineError> {
         let engine = cx.engine;
         let said = text(engine, &message);
@@ -224,7 +224,7 @@ impl TestCase {
 
     /// Fails the test function unless `actual` is within `delta` of
     /// `expected`: two numbers, or two colours channel by channel.
-    #[qml(invokable, name = "fuzzyCompare")]
+    #[ljos(invokable, name = "fuzzyCompare")]
     fn fuzzy_compare(
         cx: &Cx,
         actual: Value,
@@ -255,7 +255,7 @@ impl TestCase {
     }
 
     /// Fails the test function.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn fail(cx: &Cx, message: Value) -> Result<(), EngineError> {
         let engine = cx.engine;
         let said = text(engine, &message).unwrap_or_default();
@@ -268,7 +268,7 @@ impl TestCase {
     }
 
     /// Ends the test function without a verdict.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn skip(cx: &Cx, message: Value) -> Result<(), EngineError> {
         let engine = cx.engine;
         let host = Host::of(engine);
@@ -279,7 +279,7 @@ impl TestCase {
     }
 
     /// Writes a warning into the report.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn warn(cx: &Cx, message: Value) {
         let engine = cx.engine;
         let host = Host::of(engine);
@@ -291,13 +291,13 @@ impl TestCase {
     /// The next check is known to fail: its failure is reported as
     /// expected and ends the test function without failing it. `tag`
     /// names the row of data this holds for; `""` is every row.
-    #[qml(invokable, name = "expectFail")]
+    #[ljos(invokable, name = "expectFail")]
     fn expect_fail(cx: &Cx, tag: Value, message: Value) {
         Self::expect(cx, &tag, &message, true);
     }
 
     /// As `expectFail`, and the test function goes on after the check.
-    #[qml(invokable, name = "expectFailContinue")]
+    #[ljos(invokable, name = "expectFailContinue")]
     fn expect_fail_continue(cx: &Cx, tag: Value, message: Value) {
         Self::expect(cx, &tag, &message, false);
     }
@@ -305,7 +305,7 @@ impl TestCase {
     /// A warning is coming: it is not printed, and the test function fails
     /// if it never came. `message` is its whole text, or a regular
     /// expression that finds it.
-    #[qml(invokable, name = "ignoreWarning")]
+    #[ljos(invokable, name = "ignoreWarning")]
     fn ignore_warning(cx: &Cx, message: Value) {
         let host = Host::of(cx.engine);
         let pattern = host.warning_pattern(cx.engine, &message);
@@ -314,7 +314,7 @@ impl TestCase {
 
     /// A warning `message` finds fails the test function, which goes on.
     /// No text refuses nothing.
-    #[qml(invokable, name = "failOnWarning")]
+    #[ljos(invokable, name = "failOnWarning")]
     fn fail_on_warning(cx: &Cx, message: Value) {
         let host = Host::of(cx.engine);
         let pattern = host.warning_pattern(cx.engine, &message);
@@ -328,7 +328,7 @@ impl TestCase {
     /// Lets the application's time pass until `obj[property]` is
     /// `expected`, `timeout` milliseconds at most, and fails the test
     /// function when it never is.
-    #[qml(invokable, name = "tryCompare")]
+    #[ljos(invokable, name = "tryCompare")]
     fn try_compare(
         cx: &Cx,
         obj: Value,
@@ -364,7 +364,7 @@ impl TestCase {
     /// Lets the application's time pass until `function` returns
     /// something true, `timeout` milliseconds at most, and fails the test
     /// function when it never does.
-    #[qml(invokable, name = "tryVerify")]
+    #[ljos(invokable, name = "tryVerify")]
     fn try_verify(
         cx: &Cx,
         function: Value,
@@ -393,7 +393,7 @@ impl TestCase {
 
     /// Lets `ms` milliseconds of the application's time pass: timers fire
     /// and animations move as they would in that time.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn wait(cx: &Cx, ms: Value) -> Result<(), EngineError> {
         let host = Host::of(cx.engine);
         host.settle(cx.engine)?;
@@ -402,7 +402,7 @@ impl TestCase {
 
     /// Moves the clock by `ms` milliseconds and does nothing else: what
     /// came due in that time happens at the next wait.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn sleep(cx: &Cx, ms: Value) -> Result<(), EngineError> {
         let clock = Host::of(cx.engine).clock()?;
         clock.set(clock.now() + Duration::from_millis(millis(&ms, 0)));
@@ -411,7 +411,7 @@ impl TestCase {
 
     /// Lets up to `timeout` milliseconds pass until a frame shows
     /// something new. Whether one did.
-    #[qml(invokable, name = "waitForRendering")]
+    #[ljos(invokable, name = "waitForRendering")]
     fn wait_for_rendering(cx: &Cx, _item: Value, timeout: Value) -> Result<bool, EngineError> {
         let engine = cx.engine;
         let host = Host::of(engine);
@@ -422,21 +422,21 @@ impl TestCase {
     }
 
     /// Whether the scene has layout still to do.
-    #[qml(invokable, name = "isPolishScheduled")]
+    #[ljos(invokable, name = "isPolishScheduled")]
     fn is_polish_scheduled(cx: &Cx, _item: Value) -> Result<bool, EngineError> {
         Host::of(cx.engine).with_rig(|rig| rig.scene.needs_frame())
     }
 
     /// Does the layout that is still to do. It is done at once, so this
     /// never times out.
-    #[qml(invokable, name = "waitForPolish")]
+    #[ljos(invokable, name = "waitForPolish")]
     fn wait_for_polish(cx: &Cx, _item: Value, _timeout: Value) -> Result<bool, EngineError> {
         Host::of(cx.engine).settle(cx.engine)?;
         Ok(true)
     }
 
     /// `waitForPolish` by the name it had before Qt 6.5, which Qt keeps.
-    #[qml(invokable, name = "waitForItemPolished")]
+    #[ljos(invokable, name = "waitForItemPolished")]
     fn wait_for_item_polished(cx: &Cx, item: Value, timeout: Value) -> Result<bool, EngineError> {
         Self::wait_for_polish(cx, item, timeout)
     }
@@ -446,7 +446,7 @@ impl TestCase {
     /// Makes an object of `component` that is destroyed when the test
     /// function is over (when the case is, for one made in
     /// `initTestCase`).
-    #[qml(invokable, name = "createTemporaryObject")]
+    #[ljos(invokable, name = "createTemporaryObject")]
     fn create_temporary_object(
         cx: &Cx,
         component: Value,
@@ -459,7 +459,7 @@ impl TestCase {
 
     /// Makes an object from QML text that is destroyed when the test
     /// function is over.
-    #[qml(invokable, name = "createTemporaryQmlObject")]
+    #[ljos(invokable, name = "createTemporaryQmlObject")]
     fn create_temporary_qml_object(cx: &Cx, qml: Value, parent: Value, file_path: Value) -> Value {
         let made = Host::of(cx.engine).call(cx.engine, CREATE_FROM_TEXT, &[qml, parent, file_path]);
         Self::temporary(cx, made)
@@ -467,7 +467,7 @@ impl TestCase {
 
     /// The first object below `parent` whose `objectName` is
     /// `object_name`; `null` when there is none.
-    #[qml(invokable, name = "findChild")]
+    #[ljos(invokable, name = "findChild")]
     fn find_child(cx: &Cx, parent: Value, object_name: Value) -> Value {
         let name = cx.engine.to_js_string(&object_name);
         parent
@@ -477,7 +477,7 @@ impl TestCase {
     }
 
     /// A picture of `item` as it is shown now.
-    #[qml(invokable, name = "grabImage")]
+    #[ljos(invokable, name = "grabImage")]
     fn grab_image(cx: &Cx, item: Value) -> Result<Value, EngineError> {
         let item = input::item_of(cx.engine, &item, "grabImage")?;
         let image = GrabbedImage::grab(cx.engine, cx.this, item)?;
@@ -487,7 +487,7 @@ impl TestCase {
 
     // ------------------------------------------------------------- mouse
 
-    #[qml(invokable, name = "mouseClick")]
+    #[ljos(invokable, name = "mouseClick")]
     fn mouse_click(
         cx: &Cx,
         item: Value,
@@ -506,7 +506,7 @@ impl TestCase {
     }
 
     /// Two clicks that are a double click.
-    #[qml(invokable, name = "mouseDoubleClickSequence")]
+    #[ljos(invokable, name = "mouseDoubleClickSequence")]
     fn mouse_double_click_sequence(
         cx: &Cx,
         item: Value,
@@ -524,7 +524,7 @@ impl TestCase {
         )
     }
 
-    #[qml(invokable, name = "mousePress")]
+    #[ljos(invokable, name = "mousePress")]
     fn mouse_press(
         cx: &Cx,
         item: Value,
@@ -550,7 +550,7 @@ impl TestCase {
         )
     }
 
-    #[qml(invokable, name = "mouseRelease")]
+    #[ljos(invokable, name = "mouseRelease")]
     fn mouse_release(
         cx: &Cx,
         item: Value,
@@ -571,7 +571,7 @@ impl TestCase {
 
     /// The pointer moves to a point of `item`, with `buttons` held
     /// besides the ones the test holds already.
-    #[qml(invokable, name = "mouseMove")]
+    #[ljos(invokable, name = "mouseMove")]
     fn mouse_move(
         cx: &Cx,
         item: Value,
@@ -592,7 +592,7 @@ impl TestCase {
 
     /// Presses at `(x, y)` of `item`, moves by `(dx, dy)` and releases
     /// there.
-    #[qml(invokable, name = "mouseDrag")]
+    #[ljos(invokable, name = "mouseDrag")]
     #[allow(clippy::too_many_arguments)]
     fn mouse_drag(
         cx: &Cx,
@@ -632,7 +632,7 @@ impl TestCase {
 
     /// The wheel turns over a point of `item` by `x_delta` and `y_delta`
     /// eighths of a degree; one notch is 120.
-    #[qml(invokable, name = "mouseWheel")]
+    #[ljos(invokable, name = "mouseWheel")]
     #[allow(clippy::too_many_arguments)]
     fn mouse_wheel(
         cx: &Cx,
@@ -669,24 +669,24 @@ impl TestCase {
 
     /// A key goes down and comes up: a `Qt.Key`, or the character it
     /// types.
-    #[qml(invokable, name = "keyClick")]
+    #[ljos(invokable, name = "keyClick")]
     fn key_click(cx: &Cx, key: Value, modifiers: Value, delay: Value) -> Result<(), EngineError> {
         Self::key(cx, "keyClick", &key, &modifiers, &delay, true, true)
     }
 
-    #[qml(invokable, name = "keyPress")]
+    #[ljos(invokable, name = "keyPress")]
     fn key_press(cx: &Cx, key: Value, modifiers: Value, delay: Value) -> Result<(), EngineError> {
         Self::key(cx, "keyPress", &key, &modifiers, &delay, true, false)
     }
 
-    #[qml(invokable, name = "keyRelease")]
+    #[ljos(invokable, name = "keyRelease")]
     fn key_release(cx: &Cx, key: Value, modifiers: Value, delay: Value) -> Result<(), EngineError> {
         Self::key(cx, "keyRelease", &key, &modifiers, &delay, false, true)
     }
 
     /// Types a key sequence: a text such as `"Ctrl+K, Ctrl+C"`, or a
     /// `StandardKey`.
-    #[qml(invokable, name = "keySequence")]
+    #[ljos(invokable, name = "keySequence")]
     fn key_sequence(cx: &Cx, sequence: Value) -> Result<(), EngineError> {
         let engine = cx.engine;
         let host = Host::of(engine);
@@ -706,7 +706,7 @@ impl TestCase {
 
     /// A sequence of touch points for `item`: `press`, `move` and
     /// `release` collect them, `commit` sends them.
-    #[qml(invokable, name = "touchEvent")]
+    #[ljos(invokable, name = "touchEvent")]
     fn touch_event(cx: &Cx, item: Value) -> Result<Value, EngineError> {
         let item = input::item_of(cx.engine, &item, "touchEvent")?;
         let sequence = TouchEventSequence::make(cx.engine, cx.this, item)?;

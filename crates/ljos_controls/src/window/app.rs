@@ -8,8 +8,8 @@
 //! is what the oracle's offscreen platform reports.
 
 use ljos_engine::{
-    Atom, Engine, EngineError, Font, ObjectId, QmlList, QmlObject, QmlType, QtObject, Value,
-    WriteKind, qml_impl, qml_singleton,
+    Atom, Engine, EngineError, Font, LjosList, LjosObject, LjosType, ObjectId, QtObject, Value,
+    WriteKind, ljos_impl, ljos_singleton,
 };
 
 use super::system::WindowSystem;
@@ -61,47 +61,47 @@ impl Default for ScreenSpec {
 }
 
 /// What `Window.screen` and `Application.screens` hold: one display.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "ScreenInfo",
     extends = QtObject,
     uncreatable
 )]
 pub struct ScreenInfo {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub name: Atom,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub width: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub height: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub desktop_available_width: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub desktop_available_height: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub virtual_x: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub virtual_y: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub device_pixel_ratio: f64,
     /// Physical pixels per millimetre.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub pixel_density: f64,
     /// Logical pixels per millimetre.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub logical_pixel_density: f64,
-    #[qml(notify, readonly, enumeration = "Qt.ScreenOrientation")]
+    #[ljos(notify, readonly, enumeration = "Qt.ScreenOrientation")]
     pub orientation: i32,
-    #[qml(notify, readonly, enumeration = "Qt.ScreenOrientation")]
+    #[ljos(notify, readonly, enumeration = "Qt.ScreenOrientation")]
     pub primary_orientation: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub manufacturer: Atom,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub model: Atom,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub serial_number: Atom,
 }
 
@@ -173,56 +173,56 @@ pub(super) fn update_screen(engine: &Engine, obj: ObjectId, spec: &ScreenSpec) {
 /// `quitOnLastWindowClosed` and `reopened` are Ljós's: Qt has the first
 /// on `QGuiApplication` only, and nothing in QML for the second
 /// (features/window/keep-running.feature).
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick", name = "Application")]
-#[qml_singleton]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick", name = "Application")]
+#[ljos_singleton]
 pub struct Application {
-    #[qml(notify, readonly, enumeration = "Qt.ApplicationState")]
+    #[ljos(notify, readonly, enumeration = "Qt.ApplicationState")]
     pub state: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub active: bool,
     /// The program's file name without its extension until something
     /// names the application, as Qt's.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub name: Atom,
     /// The name, until something gives the application a display name of
     /// its own (features/window/application-name.feature).
-    #[qml(notify)]
+    #[ljos(notify)]
     pub display_name: Atom,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub version: Atom,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub organization: Atom,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub domain: Atom,
-    #[qml(notify, readonly, enumeration = "Qt.LayoutDirection")]
+    #[ljos(notify, readonly, enumeration = "Qt.LayoutDirection")]
     pub layout_direction: i32,
     /// The font text has when nothing sets one, which the host can change
     /// while the application runs (`set_application_font`). Qt's has no
     /// signal of its change, and a binding that reads it follows it anyway.
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub font: Font,
-    #[qml(notify, list)]
-    pub screens: QmlList,
+    #[ljos(notify, list)]
+    pub screens: LjosList,
     /// What the program was started with; a host fills it.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub arguments: Vec<Value>,
     /// `Qt.styleHints`: the same object, made when the engine starts.
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub style_hints: Option<ObjectId>,
     /// Whether the host ends the application when its last window has
     /// closed, as `QGuiApplication::quitOnLastWindowClosed`. Without it
     /// the application runs on with no window until `Qt.quit()`.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub quit_on_last_window_closed: bool,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Application {
     /// The user opened the application again while it runs: on macOS a
     /// click on its icon in the Dock. With no window shown it is the time
     /// to show one.
-    #[qml(signal)]
+    #[ljos(signal)]
     fn reopened(has_visible_windows: bool);
 }
 
@@ -238,7 +238,7 @@ impl Default for Application {
             domain: Atom::default(),
             layout_direction: 0,
             font: Font::default(),
-            screens: QmlList::default(),
+            screens: LjosList::default(),
             arguments: Vec::new(),
             style_hints: None,
             quit_on_last_window_closed: true,

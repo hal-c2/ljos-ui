@@ -15,8 +15,8 @@ use std::sync::Arc;
 
 use ljos_a11y::ColorScheme;
 use ljos_engine::{
-    Color, ComponentSource, Cx, Engine, EngineError, MetaRef, NodeId, ObjectId, PropIndex,
-    Provenance, QmlObject, QmlType, QmlValue, Reset, Value, Version, qml_singleton,
+    Color, ComponentSource, Cx, Engine, EngineError, LjosObject, LjosType, LjosValue, MetaRef,
+    NodeId, ObjectId, PropIndex, Provenance, Reset, Value, Version, ljos_singleton,
 };
 use ljos_ir::CompiledFile;
 use ljos_quick::Item;
@@ -294,7 +294,7 @@ fn theme_of(engine: &Engine, v: i32) -> i32 {
 /// `System`. The theme [`show_system_theme`] wrote over `System` is still
 /// `System`. The state is read and written apart from resolving the
 /// scheme, which may make objects while the attached one is borrowed.
-fn own_theme<T: QmlType>(
+fn own_theme<T: LjosType>(
     engine: &Engine,
     att: ObjectId,
     prop: PropIndex,
@@ -315,7 +315,7 @@ fn own_theme<T: QmlType>(
 
 /// Writes the theme an author's `System` is over it, and remembers it as
 /// `System`'s.
-fn show_system_theme<T: QmlType>(
+fn show_system_theme<T: LjosType>(
     engine: &Engine,
     att: ObjectId,
     prop: PropIndex,
@@ -402,7 +402,7 @@ fn above(engine: &Engine, obj: ObjectId) -> Option<ObjectId> {
         .or_else(|| ljos_quick::layer_host(engine, obj))
 }
 
-fn is_a<T: QmlType>(engine: &Engine, obj: ObjectId) -> bool {
+fn is_a<T: LjosType>(engine: &Engine, obj: ObjectId) -> bool {
     engine.is::<T>(obj)
 }
 
@@ -615,8 +615,8 @@ fn material_color(color: i32, shade: i32) -> Color {
 
 /// `Material` (`QtQuick.Controls.Material`): attaches [`MaterialAttached`] and
 /// exposes the Material theme, color, shade, scale and container enums.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick.Controls.Material",
     name = "Material",
     attached = MaterialAttached,
@@ -626,73 +626,73 @@ fn material_color(color: i32, shade: i32) -> Color {
 pub struct Material {}
 
 /// What `Material.` attaches to an object.
-#[derive(Debug, QmlObject)]
-#[qml(name = "MaterialAttached", enums = material_enums)]
+#[derive(Debug, LjosObject)]
+#[ljos(name = "MaterialAttached", enums = material_enums)]
 pub struct MaterialAttached {
-    #[qml(notify, enumeration = "Theme", reset = MATERIAL_THEME_RESET)]
+    #[ljos(notify, enumeration = "Theme", reset = MATERIAL_THEME_RESET)]
     pub theme: i32,
-    #[qml(notify, reset = MATERIAL_PRIMARY_RESET)]
+    #[ljos(notify, reset = MATERIAL_PRIMARY_RESET)]
     pub primary: Value,
-    #[qml(notify, reset = MATERIAL_ACCENT_RESET)]
+    #[ljos(notify, reset = MATERIAL_ACCENT_RESET)]
     pub accent: Value,
-    #[qml(notify, reset = MATERIAL_FOREGROUND_RESET)]
+    #[ljos(notify, reset = MATERIAL_FOREGROUND_RESET)]
     pub foreground: Value,
-    #[qml(notify, reset = MATERIAL_BACKGROUND_RESET)]
+    #[ljos(notify, reset = MATERIAL_BACKGROUND_RESET)]
     pub background: Value,
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub elevation: i32,
-    #[qml(notify, enumeration = "RoundedScale", reset)]
+    #[ljos(notify, enumeration = "RoundedScale", reset)]
     pub rounded_scale: i32,
-    #[qml(notify, enumeration = "ContainerStyle", reset)]
+    #[ljos(notify, enumeration = "ContainerStyle", reset)]
     pub container_style: i32,
 
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub primary_color: Color,
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub accent_color: Color,
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub background_color: Color,
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub primary_text_color: Color,
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub secondary_text_color: Color,
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub hint_text_color: Color,
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub divider_color: Color,
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub frame_color: Color,
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub dialog_color: Color,
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub tool_bar_color: Color,
 
-    #[qml(readonly, constant)]
+    #[ljos(readonly, constant)]
     pub touch_target: i32,
-    #[qml(readonly, constant)]
+    #[ljos(readonly, constant)]
     pub button_height: i32,
-    #[qml(readonly, constant)]
+    #[ljos(readonly, constant)]
     pub delegate_height: i32,
-    #[qml(readonly, constant)]
+    #[ljos(readonly, constant)]
     pub text_field_height: i32,
 
-    #[qml(skip)]
+    #[ljos(skip)]
     system_theme: SystemTheme,
-    #[qml(skip)]
+    #[ljos(skip)]
     raw_primary: Cell<RawColor>,
-    #[qml(skip)]
+    #[ljos(skip)]
     last_primary: Cell<Option<Color>>,
-    #[qml(skip)]
+    #[ljos(skip)]
     raw_accent: Cell<RawColor>,
-    #[qml(skip)]
+    #[ljos(skip)]
     last_accent: Cell<Option<Color>>,
-    #[qml(skip)]
+    #[ljos(skip)]
     raw_foreground: Cell<RawColor>,
-    #[qml(skip)]
+    #[ljos(skip)]
     last_foreground: Cell<Option<Color>>,
-    #[qml(skip)]
+    #[ljos(skip)]
     raw_background: Cell<RawColor>,
-    #[qml(skip)]
+    #[ljos(skip)]
     last_background: Cell<Option<Color>>,
 }
 
@@ -738,16 +738,16 @@ impl Default for MaterialAttached {
     }
 }
 
-#[ljos_engine::qml_impl]
+#[ljos_engine::ljos_impl]
 impl MaterialAttached {
-    #[qml(invokable)]
+    #[ljos(invokable)]
     pub fn color(&self, color: i32, shade: Value) -> Color {
         let s = i32::from_value(&shade).unwrap_or(5);
         material_color(color, s)
     }
 
     #[allow(clippy::too_many_arguments)]
-    #[qml(invokable)]
+    #[ljos(invokable)]
     pub fn button_color(
         &self,
         theme: i32,
@@ -1447,19 +1447,19 @@ fn sync_material(engine: &Engine, att: ObjectId) {
 // ============================================================================
 
 /// `Fusion` (`QtQuick.Controls.Fusion`): singleton style helper.
-#[derive(Debug, QmlObject)]
-#[qml_singleton]
-#[qml(module = "QtQuick.Controls.Fusion", name = "Fusion")]
+#[derive(Debug, LjosObject)]
+#[ljos_singleton]
+#[ljos(module = "QtQuick.Controls.Fusion", name = "Fusion")]
 pub struct Fusion {
-    #[qml(readonly, constant)]
+    #[ljos(readonly, constant)]
     pub high_contrast: bool,
-    #[qml(readonly, constant)]
+    #[ljos(readonly, constant)]
     pub light_shade: Color,
-    #[qml(readonly, constant)]
+    #[ljos(readonly, constant)]
     pub dark_shade: Color,
-    #[qml(readonly, constant)]
+    #[ljos(readonly, constant)]
     pub top_shadow: Color,
-    #[qml(readonly, constant)]
+    #[ljos(readonly, constant)]
     pub inner_contrast_line: Color,
 }
 
@@ -1478,35 +1478,35 @@ impl Default for Fusion {
 /// Fusion's shades of a palette, which its controls draw with. The maths
 /// is fitted to what qml6 gives for sampled palettes (fusion-shades.feature),
 /// and exact for every one of 1500 random button and highlight colours.
-#[ljos_engine::qml_impl]
+#[ljos_engine::ljos_impl]
 impl Fusion {
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn highlight(cx: &Cx, palette: Value) -> Color {
         role(cx, &palette, "highlight")
     }
 
-    #[qml(invokable, name = "highlightedText")]
+    #[ljos(invokable, name = "highlightedText")]
     fn highlighted_text(cx: &Cx, palette: Value) -> Color {
         role(cx, &palette, "highlightedText")
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn outline(cx: &Cx, palette: Value) -> Color {
         role(cx, &palette, "window").darker(140.0)
     }
 
-    #[qml(invokable, name = "highlightedOutline")]
+    #[ljos(invokable, name = "highlightedOutline")]
     fn highlighted_outline(cx: &Cx, palette: Value) -> Color {
         highlighted_outline(role(cx, &palette, "highlight"))
     }
 
-    #[qml(invokable, name = "tabFrameColor")]
+    #[ljos(invokable, name = "tabFrameColor")]
     fn tab_frame_color(cx: &Cx, palette: Value) -> Color {
         let [h, s, v] = button_hsv(role(cx, &palette, "button"));
         Color::WHITE.with_hsv16(h, s, v).lighter(104.0)
     }
 
-    #[qml(invokable, name = "buttonColor")]
+    #[ljos(invokable, name = "buttonColor")]
     fn button_color(
         cx: &Cx,
         palette: Value,
@@ -1536,7 +1536,7 @@ impl Fusion {
         Color::WHITE.with_hsv16(h, s, v)
     }
 
-    #[qml(invokable, name = "buttonOutline")]
+    #[ljos(invokable, name = "buttonOutline")]
     fn button_outline(cx: &Cx, palette: Value, highlighted: Value, enabled: Value) -> Color {
         let enabled = matches!(enabled, Value::Undefined) || enabled.to_boolean();
         if !enabled {
@@ -1548,21 +1548,21 @@ impl Fusion {
         }
     }
 
-    #[qml(invokable, name = "gradientStart")]
+    #[ljos(invokable, name = "gradientStart")]
     fn gradient_start(color: Value) -> Color {
         Color::from_value(&color)
             .unwrap_or(Color::INVALID)
             .lighter(124.0)
     }
 
-    #[qml(invokable, name = "gradientStop")]
+    #[ljos(invokable, name = "gradientStop")]
     fn gradient_stop(color: Value) -> Color {
         Color::from_value(&color)
             .unwrap_or(Color::INVALID)
             .lighter(102.0)
     }
 
-    #[qml(invokable, name = "mergedColors")]
+    #[ljos(invokable, name = "mergedColors")]
     fn merged_colors(a: Value, b: Value, factor: Value) -> Color {
         let a = Color::from_value(&a).unwrap_or(Color::INVALID);
         let b = Color::from_value(&b).unwrap_or(Color::INVALID);
@@ -1573,7 +1573,7 @@ impl Fusion {
         merged(a, b, factor)
     }
 
-    #[qml(invokable, name = "grooveColor")]
+    #[ljos(invokable, name = "grooveColor")]
     fn groove_color(cx: &Cx, palette: Value) -> Color {
         let [h, s, v] = button_hsv(role(cx, &palette, "button"));
         let v = (f64::from(to8(v)) * 0.9).trunc() * 257.0;
@@ -1755,8 +1755,8 @@ fn universal_color(color: i32) -> Color {
 
 /// `Universal` (`QtQuick.Controls.Universal`): attaches [`UniversalAttached`]
 /// and exposes the Universal `Theme` and `Color` enums.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick.Controls.Universal",
     name = "Universal",
     attached = UniversalAttached,
@@ -1766,80 +1766,80 @@ fn universal_color(color: i32) -> Color {
 pub struct Universal {}
 
 /// What `Universal.` attaches to an object.
-#[derive(Debug, QmlObject)]
-#[qml(name = "UniversalAttached", enums = universal_enums)]
+#[derive(Debug, LjosObject)]
+#[ljos(name = "UniversalAttached", enums = universal_enums)]
 pub struct UniversalAttached {
-    #[qml(notify, enumeration = "Theme", reset = UNIVERSAL_THEME_RESET)]
+    #[ljos(notify, enumeration = "Theme", reset = UNIVERSAL_THEME_RESET)]
     pub theme: i32,
-    #[qml(notify, reset = UNIVERSAL_ACCENT_RESET)]
+    #[ljos(notify, reset = UNIVERSAL_ACCENT_RESET)]
     pub accent: Value,
-    #[qml(notify, reset = UNIVERSAL_FOREGROUND_RESET)]
+    #[ljos(notify, reset = UNIVERSAL_FOREGROUND_RESET)]
     pub foreground: Value,
-    #[qml(notify, reset = UNIVERSAL_BACKGROUND_RESET)]
+    #[ljos(notify, reset = UNIVERSAL_BACKGROUND_RESET)]
     pub background: Value,
 
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub alt_high_color: Color,
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub alt_low_color: Color,
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub alt_medium_color: Color,
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub alt_medium_high_color: Color,
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub alt_medium_low_color: Color,
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub base_high_color: Color,
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub base_low_color: Color,
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub base_medium_color: Color,
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub base_medium_high_color: Color,
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub base_medium_low_color: Color,
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub chrome_alt_low_color: Color,
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub chrome_black_high_color: Color,
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub chrome_black_low_color: Color,
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub chrome_black_medium_low_color: Color,
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub chrome_black_medium_color: Color,
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub chrome_disabled_high_color: Color,
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub chrome_disabled_low_color: Color,
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub chrome_high_color: Color,
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub chrome_low_color: Color,
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub chrome_medium_color: Color,
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub chrome_medium_low_color: Color,
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub chrome_white_color: Color,
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub list_low_color: Color,
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub list_medium_color: Color,
 
-    #[qml(skip)]
+    #[ljos(skip)]
     system_theme: SystemTheme,
-    #[qml(skip)]
+    #[ljos(skip)]
     raw_accent: Cell<RawColor>,
-    #[qml(skip)]
+    #[ljos(skip)]
     last_accent: Cell<Option<Color>>,
-    #[qml(skip)]
+    #[ljos(skip)]
     raw_foreground: Cell<RawColor>,
-    #[qml(skip)]
+    #[ljos(skip)]
     last_foreground: Cell<Option<Color>>,
-    #[qml(skip)]
+    #[ljos(skip)]
     raw_background: Cell<RawColor>,
-    #[qml(skip)]
+    #[ljos(skip)]
     last_background: Cell<Option<Color>>,
 }
 
@@ -1888,9 +1888,9 @@ impl Default for UniversalAttached {
     }
 }
 
-#[ljos_engine::qml_impl]
+#[ljos_engine::ljos_impl]
 impl UniversalAttached {
-    #[qml(invokable)]
+    #[ljos(invokable)]
     pub fn color(&self, color: i32) -> Color {
         universal_color(color)
     }

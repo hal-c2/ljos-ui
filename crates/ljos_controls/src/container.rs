@@ -16,8 +16,8 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use ljos_engine::{
-    ConnectionId, Cx, Engine, EngineError, ObjectFlags, ObjectId, PropIndex, QmlList, QmlObject,
-    Value, WriteKind, qml_impl,
+    ConnectionId, Cx, Engine, EngineError, LjosList, LjosObject, ObjectFlags, ObjectId, PropIndex,
+    Value, WriteKind, ljos_impl,
 };
 use ljos_quick::{
     Item, ItemView, ObjectModel, Repeater, is_item, list_put_before, object_model_changed,
@@ -47,34 +47,34 @@ pub(crate) struct ContainerState {
 }
 
 /// `Container`.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick.Templates",
     name = "Container",
     extends = Control,
     default = "contentData"
 )]
 pub struct Container {
-    #[qml(base)]
+    #[ljos(base)]
     pub control: Control,
-    #[qml(notify, list, append = container_append, insert = container_insert)]
-    pub content_data: QmlList,
-    #[qml(notify, list)]
-    pub content_children: QmlList,
+    #[ljos(notify, list, append = container_append, insert = container_insert)]
+    pub content_data: LjosList,
+    #[ljos(notify, list)]
+    pub content_children: LjosList,
     /// The items as a model: an `ObjectModel`, for a view to show.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub content_model: Value,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub count: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub current_index: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub current_item: Option<ObjectId>,
-    #[qml(notify, reset = CONTENT_ASKED)]
+    #[ljos(notify, reset = CONTENT_ASKED)]
     pub content_width: f64,
-    #[qml(notify, reset = CONTENT_ASKED)]
+    #[ljos(notify, reset = CONTENT_ASKED)]
     pub content_height: f64,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) state: Rc<ContainerState>,
 }
 
@@ -82,8 +82,8 @@ impl Default for Container {
     fn default() -> Self {
         Self {
             control: Control::default(),
-            content_data: QmlList::default(),
-            content_children: QmlList::default(),
+            content_data: LjosList::default(),
+            content_children: LjosList::default(),
             content_model: Value::Null,
             count: 0,
             current_index: -1,
@@ -158,9 +158,9 @@ fn index_arg(v: &Value) -> Option<i64> {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Container {
-    #[qml(invokable, name = "itemAt")]
+    #[ljos(invokable, name = "itemAt")]
     fn item_at(cx: &Cx, index: Value) -> Value {
         index_arg(&index)
             .and_then(|i| usize::try_from(i).ok())
@@ -168,18 +168,18 @@ impl Container {
             .map_or(Value::Null, Value::Object)
     }
 
-    #[qml(invokable, name = "addItem")]
+    #[ljos(invokable, name = "addItem")]
     fn add_item(cx: &Cx, item: Option<ObjectId>) -> Result<(), EngineError> {
         insert(cx.engine, cx.this, item, None)
     }
 
-    #[qml(invokable, name = "insertItem")]
+    #[ljos(invokable, name = "insertItem")]
     fn insert_item(cx: &Cx, index: Value, item: Option<ObjectId>) -> Result<(), EngineError> {
         let at = index_arg(&index).map(|i| usize::try_from(i).unwrap_or(0));
         insert(cx.engine, cx.this, item, at)
     }
 
-    #[qml(invokable, name = "moveItem")]
+    #[ljos(invokable, name = "moveItem")]
     fn move_item(cx: &Cx, from: Value, to: Value) -> Result<(), EngineError> {
         let (Some(from), Some(to)) = (index_arg(&from), index_arg(&to)) else {
             return Ok(());
@@ -188,7 +188,7 @@ impl Container {
     }
 
     /// Takes the item out and destroys it.
-    #[qml(invokable, name = "removeItem")]
+    #[ljos(invokable, name = "removeItem")]
     fn remove_item(cx: &Cx, item: Option<ObjectId>) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         let Some(at) = item.and_then(|i| items(e, me).iter().position(|x| *x == i)) else {
@@ -201,7 +201,7 @@ impl Container {
     }
 
     /// Takes the item at `index` out and returns it.
-    #[qml(invokable, name = "takeItem")]
+    #[ljos(invokable, name = "takeItem")]
     fn take_item(cx: &Cx, index: Value) -> Result<Value, EngineError> {
         let Some(at) = index_arg(&index).and_then(|i| usize::try_from(i).ok()) else {
             return Ok(Value::Null);
@@ -209,7 +209,7 @@ impl Container {
         Ok(take(cx.engine, cx.this, at)?.map_or(Value::Null, Value::Object))
     }
 
-    #[qml(invokable, name = "setCurrentIndex")]
+    #[ljos(invokable, name = "setCurrentIndex")]
     fn set_current_index(cx: &Cx, index: Value) -> Result<(), EngineError> {
         if let Some(i) = index_arg(&index) {
             set_current(cx.engine, cx.this, i as i32);
@@ -218,7 +218,7 @@ impl Container {
     }
 
     /// One item further, not past the last.
-    #[qml(invokable, name = "incrementCurrentIndex")]
+    #[ljos(invokable, name = "incrementCurrentIndex")]
     fn increment_current_index(cx: &Cx) {
         let (e, me) = (cx.engine, cx.this);
         let i = current_index(e, me);
@@ -228,7 +228,7 @@ impl Container {
     }
 
     /// One item back, not before the first.
-    #[qml(invokable, name = "decrementCurrentIndex")]
+    #[ljos(invokable, name = "decrementCurrentIndex")]
     fn decrement_current_index(cx: &Cx) {
         let (e, me) = (cx.engine, cx.this);
         let i = current_index(e, me);
@@ -237,7 +237,7 @@ impl Container {
         }
     }
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         init(cx.engine, cx.this)
     }
@@ -678,7 +678,7 @@ fn rehome(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
 /// Registers the templates of this wave's navigation controls. `Container`
 /// has no look of its own, so it is also what `QtQuick.Controls` names.
 pub(crate) fn register(engine: &Engine) {
-    use ljos_engine::{MetaRef, QmlType, Version};
+    use ljos_engine::{LjosType, MetaRef, Version};
     for meta in [
         Container::static_meta(),
         crate::tab_bar::TabBar::static_meta(),

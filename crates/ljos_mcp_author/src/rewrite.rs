@@ -7,9 +7,9 @@
 //! only if the answer is yes. So a rule may be narrow, but it must never
 //! change what the expression gives.
 
-use qml_syntax::{
+use ljos_syntax::{
     Allocator, GetSpan,
-    ast::{QmlBindingValue, QmlMember, QmlObject},
+    ast::{LjosBindingValue, LjosMember, LjosObject},
     js::{ArrowFunctionBody, Expression, FunctionBody, Statement},
 };
 
@@ -23,7 +23,7 @@ pub(crate) struct Proposal {
 /// `start`, if a rule knows one.
 pub(crate) fn propose(source: &str, start: u32) -> Option<Proposal> {
     let allocator = Allocator::default();
-    let parsed = qml_syntax::parse(&allocator, source);
+    let parsed = ljos_syntax::parse(&allocator, source);
     if !parsed.is_ok() {
         return None;
     }
@@ -36,47 +36,47 @@ pub(crate) fn propose(source: &str, start: u32) -> Option<Proposal> {
     found
 }
 
-fn span_start(value: &QmlBindingValue<'_>) -> Option<u32> {
+fn span_start(value: &LjosBindingValue<'_>) -> Option<u32> {
     match value {
-        QmlBindingValue::Expression(e) => Some(e.span().start),
-        QmlBindingValue::Statement(s) => Some(s.span().start),
-        QmlBindingValue::Object(_) | QmlBindingValue::Objects(_) => None,
+        LjosBindingValue::Expression(e) => Some(e.span().start),
+        LjosBindingValue::Statement(s) => Some(s.span().start),
+        LjosBindingValue::Object(_) | LjosBindingValue::Objects(_) => None,
     }
 }
 
 /// Every binding value of the object and of the objects written in it.
-fn visit<'a>(object: &QmlObject<'a>, f: &mut impl FnMut(&QmlBindingValue<'a>)) {
+fn visit<'a>(object: &LjosObject<'a>, f: &mut impl FnMut(&LjosBindingValue<'a>)) {
     for member in &object.members {
         match member {
-            QmlMember::Object(inner) => visit(inner, f),
-            QmlMember::Binding(binding) => value(&binding.value, f),
-            QmlMember::Property(declared) => {
+            LjosMember::Object(inner) => visit(inner, f),
+            LjosMember::Binding(binding) => value(&binding.value, f),
+            LjosMember::Property(declared) => {
                 if let Some(given) = &declared.value {
                     value(given, f);
                 }
             }
-            QmlMember::InlineComponent(component) => visit(&component.object, f),
-            QmlMember::Signal(_) | QmlMember::Function(_) | QmlMember::Enum(_) => {}
+            LjosMember::InlineComponent(component) => visit(&component.object, f),
+            LjosMember::Signal(_) | LjosMember::Function(_) | LjosMember::Enum(_) => {}
         }
     }
 }
 
-fn value<'a>(given: &QmlBindingValue<'a>, f: &mut impl FnMut(&QmlBindingValue<'a>)) {
+fn value<'a>(given: &LjosBindingValue<'a>, f: &mut impl FnMut(&LjosBindingValue<'a>)) {
     f(given);
     match given {
-        QmlBindingValue::Object(object) => visit(object, f),
-        QmlBindingValue::Objects(objects) => {
+        LjosBindingValue::Object(object) => visit(object, f),
+        LjosBindingValue::Objects(objects) => {
             for object in objects {
                 visit(object, f);
             }
         }
-        QmlBindingValue::Expression(_) | QmlBindingValue::Statement(_) => {}
+        LjosBindingValue::Expression(_) | LjosBindingValue::Statement(_) => {}
     }
 }
 
-fn of_value(source: &str, value: &QmlBindingValue<'_>) -> Option<Proposal> {
+fn of_value(source: &str, value: &LjosBindingValue<'_>) -> Option<Proposal> {
     match value {
-        QmlBindingValue::Statement(Statement::BlockStatement(block)) => switch_of_returns(
+        LjosBindingValue::Statement(Statement::BlockStatement(block)) => switch_of_returns(
             source,
             &block.body,
         )
@@ -85,7 +85,7 @@ fn of_value(source: &str, value: &QmlBindingValue<'_>) -> Option<Proposal> {
             note: "A `switch` whose every case only returns a value is a chain of conditionals, \
                        which the binding VM runs; `switch` compares with `===`, and so does this.",
         }),
-        QmlBindingValue::Expression(expression) => {
+        LjosBindingValue::Expression(expression) => {
             called_where_written(source, expression).map(|source| Proposal {
                 source,
                 note: "A function that is called where it is written, takes nothing and only \

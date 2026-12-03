@@ -9,7 +9,7 @@
 //! are only a preference and are not held to.
 
 use ljos_controls::{AbstractButton, is_style_url};
-use ljos_engine::{Engine, MetaRef, ObjectId, PropIndex, Provenance, QmlType};
+use ljos_engine::{Engine, LjosType, MetaRef, ObjectId, PropIndex, Provenance};
 use ljos_quick::{Item, Layout, LayoutAttached};
 
 use crate::cx::{Cx, is_a, number, place_of, shown_items, shown_opacity, slack, trim, words};

@@ -4,7 +4,7 @@
 //! with the compiler's own parser. Kept is what a QML file can say about a
 //! type; where it is in a header and how C++ gets at it are dropped.
 
-use qml_syntax::{
+use ljos_syntax::{
     Allocator,
     ast::*,
     js::{ArrayExpressionElement, Expression, ObjectPropertyKind, PropertyKey, UnaryOperator},
@@ -17,7 +17,7 @@ use crate::{
 
 pub fn read(source: &str) -> Result<Vec<Class>, String> {
     let allocator = Allocator::default();
-    let parsed = qml_syntax::parse(&allocator, source);
+    let parsed = ljos_syntax::parse(&allocator, source);
     if let Some(diagnostic) = parsed.diagnostics.first() {
         let (line, _) = diagnostic.position(source);
         return Err(format!("line {line}: {diagnostic}"));
@@ -27,7 +27,7 @@ pub fn read(source: &str) -> Result<Vec<Class>, String> {
         .collect())
 }
 
-fn class(object: &QmlObject<'_>) -> Class {
+fn class(object: &LjosObject<'_>) -> Class {
     let mut class = Class::default();
     // An extension that is a JavaScript prototype (`Number` on `int`) adds
     // nothing the JavaScript the compiler emits does not already have.
@@ -118,7 +118,7 @@ fn class(object: &QmlObject<'_>) -> Class {
     class
 }
 
-fn enumeration(object: &QmlObject<'_>) -> Enum {
+fn enumeration(object: &LjosObject<'_>) -> Enum {
     let mut enumeration = Enum::default();
     for (name, value) in bindings(object) {
         match name {
@@ -132,7 +132,7 @@ fn enumeration(object: &QmlObject<'_>) -> Enum {
     enumeration
 }
 
-fn property(object: &QmlObject<'_>) -> Property {
+fn property(object: &LjosObject<'_>) -> Property {
     let mut property = Property::default();
     for (name, value) in bindings(object) {
         match name {
@@ -152,7 +152,7 @@ fn property(object: &QmlObject<'_>) -> Property {
     property
 }
 
-fn signal(object: &QmlObject<'_>) -> Signal {
+fn signal(object: &LjosObject<'_>) -> Signal {
     Signal {
         name: named(object),
         parameters: objects(object, "Parameter").map(named).collect(),
@@ -161,7 +161,7 @@ fn signal(object: &QmlObject<'_>) -> Signal {
 }
 
 /// The object's `type`, empty when it has none.
-fn typed(object: &QmlObject<'_>) -> String {
+fn typed(object: &LjosObject<'_>) -> String {
     bindings(object)
         .find(|(name, _)| *name == "type")
         .map(|(_, value)| text(value))
@@ -170,7 +170,7 @@ fn typed(object: &QmlObject<'_>) -> String {
 
 /// The object's `name`, empty when it has none (a signal argument Qt's
 /// header leaves unnamed).
-fn named(object: &QmlObject<'_>) -> String {
+fn named(object: &LjosObject<'_>) -> String {
     bindings(object)
         .find(|(name, _)| *name == "name")
         .map(|(_, value)| text(value))
@@ -178,12 +178,12 @@ fn named(object: &QmlObject<'_>) -> String {
 }
 
 fn bindings<'a, 'b>(
-    object: &'b QmlObject<'a>,
+    object: &'b LjosObject<'a>,
 ) -> impl Iterator<Item = (&'a str, &'b Expression<'a>)> {
     object.members.iter().filter_map(|member| match member {
-        QmlMember::Binding(QmlBinding {
+        LjosMember::Binding(LjosBinding {
             name,
-            value: QmlBindingValue::Expression(value),
+            value: LjosBindingValue::Expression(value),
             ..
         }) => Some((name.as_simple()?, value)),
         _ => None,
@@ -191,14 +191,14 @@ fn bindings<'a, 'b>(
 }
 
 fn objects<'a, 'b>(
-    object: &'b QmlObject<'a>,
+    object: &'b LjosObject<'a>,
     type_name: &'static str,
-) -> impl Iterator<Item = &'b QmlObject<'a>> {
+) -> impl Iterator<Item = &'b LjosObject<'a>> {
     object
         .members
         .iter()
         .filter_map(move |member| match member {
-            QmlMember::Object(child) if child.type_name.as_simple() == Some(type_name) => {
+            LjosMember::Object(child) if child.type_name.as_simple() == Some(type_name) => {
                 Some(child)
             }
             _ => None,

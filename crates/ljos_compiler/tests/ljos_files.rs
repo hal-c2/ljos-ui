@@ -2,8 +2,8 @@
 //! §4.23) as they are renamed while it runs.
 
 use ljos_compiler::ReloadSession;
+use ljos_front::QtTypeOracle;
 use ljos_ir::Dialect;
-use qml_front::QtTypeOracle;
 
 const QT: &str = "import QtQuick\nItem { }\n";
 const LJOS: &str = "import Ljos.Ui\nItem { }\n";

@@ -73,9 +73,9 @@ ljos_test = { path = "../ljos_test" }
 # which the test's own MCP client in this process drives.
 ljos_drive = { path = "../ljos_drive" }
 ljos_ir = { path = "../ljos_ir" }
-qml_front = { path = "../qml_front" }
+ljos_front = { path = "../ljos_front" }
 # `ljos fmt`: the layout the authoring server's `qml_format` gives too.
-qml_fmt = { path = "../qml_fmt" }
+ljos_fmt = { path = "../ljos_fmt" }
 qml_compat = { path = "../qml_compat" }
 dhat = { workspace = true, optional = true }
 anyhow.workspace = true
@@ -116,7 +116,7 @@ qt_types = { path = "../qt_types" }
 # `tests/tsc_accepts.rs` reads the scenarios' files, and asks which of them
 # Ljós's syntax is desugared in.
 gherkin.workspace = true
-qml_syntax = { path = "../qml_syntax" }
+ljos_syntax = { path = "../ljos_syntax" }
 
 [lints]
 workspace = true

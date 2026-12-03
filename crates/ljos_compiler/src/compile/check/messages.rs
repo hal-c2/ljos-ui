@@ -3,8 +3,8 @@
 //! translated text joined to another value with `+` is two messages
 //! (`i18n-concat`).
 
-use qml_front::{TypeOracle, names::Target};
-use qml_syntax::{
+use ljos_front::{TypeOracle, names::Target};
+use ljos_syntax::{
     GetSpan, Span,
     js::{BinaryExpression, BinaryOperator, Expression},
 };

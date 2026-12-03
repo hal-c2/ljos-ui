@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use egui::{Pos2, Rect, TextureId, Vec2};
 use egui_kittest::Harness;
-use ljos_egui::QmlView;
+use ljos_egui::LjosView;
 use ljos_engine::{Engine, Value};
 use ljos_quick::{Image, ImageStore, Item, Text};
 use ljos_runtime::MemoryPressure;
@@ -42,7 +42,7 @@ fn halves(w: u32, h: u32) -> Vec<u8> {
 }
 
 struct State {
-    view: QmlView,
+    view: LjosView,
     rect: Rect,
 }
 
@@ -71,7 +71,7 @@ fn scene() -> (Rc<Engine>, Harness<'static, State>) {
     e.set(text, Item::X, 10.0).unwrap();
     e.set(text, Item::Y, 70.0).unwrap();
     set(&e, text, "text", Value::string("Hello"));
-    let view = QmlView::new(Rc::clone(&e), root).unwrap();
+    let view = LjosView::new(Rc::clone(&e), root).unwrap();
     let h = Harness::builder()
         .with_size(Vec2::new(200.0, 120.0))
         .renderer(egui_kittest::LazyRenderer::new(renderer))

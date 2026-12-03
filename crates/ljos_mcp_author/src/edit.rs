@@ -1,4 +1,4 @@
-//! `qml_edit_apply`: one structured edit of a QML file through `qml_edit`,
+//! `qml_edit_apply`: one structured edit of a QML file through `ljos_edit`,
 //! which splices the author's text and leaves every byte outside the edited
 //! member as it was.
 //!
@@ -9,8 +9,8 @@
 
 use std::sync::Arc;
 
+use ljos_edit::{Edit, NodePath};
 use ljos_mcp_core::{CallCtx, Cap, ErrorCode, SurfaceError, ToolHandler, typed};
-use qml_edit::{Edit, NodePath};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -96,12 +96,12 @@ pub(crate) const DESCRIPTION: &str = "Edit one QML file structurally: set_bindin
 
 fn resolve(source: &str, address: Address) -> Result<NodePath, SurfaceError> {
     match (address.id, address.path) {
-        (Some(id), None) => qml_edit::find_id(source, &id)
+        (Some(id), None) => ljos_edit::find_id(source, &id)
             .map_err(refusal)?
             .ok_or_else(|| SurfaceError::not_found(format!("no object has the id `{id}`"))),
         (None, Some(path)) => path
             .parse()
-            .map_err(|e: qml_edit::BadPath| SurfaceError::invalid_argument(e.to_string())),
+            .map_err(|e: ljos_edit::BadPath| SurfaceError::invalid_argument(e.to_string())),
         _ => Err(SurfaceError::invalid_argument(
             "an object is named by `id` or by `path`, one of the two",
         )),
@@ -147,8 +147,8 @@ fn plan(source: &str, spec: EditSpec) -> Result<Edit, SurfaceError> {
     })
 }
 
-fn refusal(e: qml_edit::Error) -> SurfaceError {
-    use qml_edit::Error as E;
+fn refusal(e: ljos_edit::Error) -> SurfaceError {
+    use ljos_edit::Error as E;
     let code = match &e {
         E::Syntax(_) => ErrorCode::Syntax,
         E::NotFound(_) | E::NoBinding { .. } => ErrorCode::NotFound,
@@ -184,7 +184,7 @@ pub(crate) fn handler(project: &Arc<Project>) -> ToolHandler {
         let source = std::fs::read_to_string(&path)
             .map_err(|e| SurfaceError::not_found(format!("`{}` cannot be read: {e}", args.path)))?;
         let edit = plan(&source, args.edit)?;
-        let applied = qml_edit::apply(&source, &edit).map_err(refusal)?;
+        let applied = ljos_edit::apply(&source, &edit).map_err(refusal)?;
         if args.write {
             std::fs::write(&path, &applied.text).map_err(|e| {
                 SurfaceError::new(

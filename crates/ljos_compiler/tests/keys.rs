@@ -1,4 +1,4 @@
-//! `qml_edit::keys` names every object as the compiler does: a designer
+//! `ljos_edit::keys` names every object as the compiler does: a designer
 //! that works on the text alone and hot reload, which works on what this
 //! crate made, must agree on what an object's key is.
 
@@ -6,8 +6,8 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use ljos_compiler::{Project, compile_text};
+use ljos_front::QtTypeOracle;
 use ljos_ir::{CompIdx, KeySeg, ObjIdx, ObjRef};
-use qml_front::QtTypeOracle;
 
 fn qml_under(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
@@ -38,7 +38,7 @@ fn qml_edit_keys_objects_as_the_compiler_does() {
         let Ok(text) = std::fs::read_to_string(path) else {
             continue;
         };
-        if qml_edit::keys(&text).is_err() {
+        if ljos_edit::keys(&text).is_err() {
             continue;
         }
         let Ok(compiled) = compile_text(&mut project, "Main", &text) else {
@@ -46,7 +46,7 @@ fn qml_edit_keys_objects_as_the_compiler_does() {
         };
         let file = &compiled.file;
         // Each component by its id after the file's key: what
-        // `qml_edit::Object::component` holds.
+        // `ljos_edit::Object::component` holds.
         let mut theirs: BTreeMap<Option<String>, HashSet<Vec<KeySeg>>> = BTreeMap::new();
         for (c, component) in file.components.iter().enumerate() {
             let name = component.id.strip_prefix("Main").unwrap_or(&component.id);
@@ -61,7 +61,7 @@ fn qml_edit_keys_objects_as_the_compiler_does() {
         }
         // Which values are templates is the types' to say: these are the
         // compiler's.
-        let templates = |owner: &qml_edit::Object, property: &str| {
+        let templates = |owner: &ljos_edit::Object, property: &str| {
             let mut id = owner.component.clone().unwrap_or_default();
             for seg in &owner.key {
                 id.push('/');
@@ -88,7 +88,7 @@ fn qml_edit_keys_objects_as_the_compiler_does() {
                 })
             })
         };
-        let Ok(ours) = qml_edit::keys_with(&text, &templates) else {
+        let Ok(ours) = ljos_edit::keys_with(&text, &templates) else {
             continue;
         };
         checked += 1;

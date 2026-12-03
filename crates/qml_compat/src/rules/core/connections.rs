@@ -1,8 +1,8 @@
 //! A `Connections`'s handlers are its target's: `target: button;
 //! onClicked: …` handles `button`'s `clicked`, by the name Ljós gives it.
 
+use ljos_syntax::ast::{LjosBindingValue, LjosMember, LjosObject};
 use oxc_ast::ast::Expression;
-use qml_syntax::ast::{QmlBindingValue, QmlMember, QmlObject};
 
 use crate::Ty;
 use crate::rules::{Aim, Aimed, File, Rule};
@@ -17,14 +17,14 @@ impl Rule for ConnectionsRule {
         &["Connections"]
     }
 
-    fn aim(&self, object: &QmlObject<'_>, on: Ty, file: &dyn File) -> Option<Aim> {
+    fn aim(&self, object: &LjosObject<'_>, on: Ty, file: &dyn File) -> Option<Aim> {
         if !matches!(on, Ty::Exact(t) if self.owns().contains(&t.name)) {
             return None;
         }
         let target = object.members.iter().find_map(|member| match member {
-            QmlMember::Binding(binding) if binding.name.as_simple() == Some("target") => {
+            LjosMember::Binding(binding) if binding.name.as_simple() == Some("target") => {
                 Some(match &binding.value {
-                    QmlBindingValue::Expression(Expression::Identifier(id)) => {
+                    LjosBindingValue::Expression(Expression::Identifier(id)) => {
                         file.id(&id.name).unwrap_or(Ty::Unknown)
                     }
                     _ => Ty::Unknown,

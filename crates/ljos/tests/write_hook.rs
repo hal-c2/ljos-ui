@@ -1,22 +1,22 @@
-//! A field's `#[qml(write = ..)]` is its setter: it clamps or refuses a
+//! A field's `#[ljos(write = ..)]` is its setter: it clamps or refuses a
 //! write before the value is stored or anyone hears of it, for QML
 //! assignments, bindings and writes from Rust alike.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use ljos::prelude::{Engine, ObjectId, QmlObject, Value, Version, qml_singleton};
+use ljos::prelude::{Engine, LjosObject, ObjectId, Value, Version, ljos_singleton};
 
 /// The issue's repro: with no setter, the type corrects the value in a
 /// handler of its own change signal, after it was stored and told.
 mod corrected_after {
     use super::*;
 
-    #[derive(Debug, Default, QmlObject)]
-    #[qml(module = "Repro", name = "Model", uncreatable)]
-    #[qml_singleton]
+    #[derive(Debug, Default, LjosObject)]
+    #[ljos(module = "Repro", name = "Model", uncreatable)]
+    #[ljos_singleton]
     pub struct Model {
-        #[qml(notify)]
+        #[ljos(notify)]
         pub highlighted: i32,
     }
 }
@@ -25,11 +25,11 @@ mod corrected_after {
 mod clamped_before {
     use super::*;
 
-    #[derive(Debug, Default, QmlObject)]
-    #[qml(module = "Repro", name = "Model", uncreatable)]
-    #[qml_singleton]
+    #[derive(Debug, Default, LjosObject)]
+    #[ljos(module = "Repro", name = "Model", uncreatable)]
+    #[ljos_singleton]
     pub struct Model {
-        #[qml(notify, write = Self::clamp_highlighted)]
+        #[ljos(notify, write = Self::clamp_highlighted)]
         pub highlighted: i32,
     }
 
@@ -102,18 +102,18 @@ fn a_clamped_write_that_changes_nothing_is_not_heard() {
 }
 
 mod gauge {
-    use ljos::prelude::QmlObject;
+    use ljos::prelude::LjosObject;
 
     /// A gauge whose `level` stays in 0..=`top`, and whose `label`
     /// refuses an empty string.
-    #[derive(Debug, Default, QmlObject)]
-    #[qml(module = "App", name = "Gauge")]
+    #[derive(Debug, Default, LjosObject)]
+    #[ljos(module = "App", name = "Gauge")]
     pub struct Gauge {
-        #[qml(notify)]
+        #[ljos(notify)]
         pub top: f64,
-        #[qml(notify, write = Self::keep_level)]
+        #[ljos(notify, write = Self::keep_level)]
         pub level: f64,
-        #[qml(notify, write = Self::refuse_empty)]
+        #[ljos(notify, write = Self::refuse_empty)]
         pub label: String,
     }
 

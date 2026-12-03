@@ -4,14 +4,14 @@
 
 use ljos::prelude::*;
 
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Example", name = "Source")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Example", name = "Source")]
 pub struct Source {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub suggestions: serde_json::Value,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Source {}
 
 const MAIN: &str = r#"
@@ -105,14 +105,14 @@ fn native_records_are_each_delegates_model_data() {
 
 /// As an application writes it: a read-only `Value` field the type sets
 /// itself, on an object made in Rust and handed to QML afterwards.
-#[derive(Debug, QmlObject)]
-#[qml(module = "Example", name = "Previews", uncreatable)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "Example", name = "Previews", uncreatable)]
 pub struct Previews {
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     suggestions: Value,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Previews {}
 
 const LATE: &str = r#"

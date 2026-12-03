@@ -22,8 +22,8 @@ use std::rc::Rc;
 
 use ljos_a11y::Role;
 use ljos_engine::{
-    Atom, ConnectionId, Cx, Engine, EngineError, ObjectFlags, ObjectId, OverrideContent,
-    OverrideId, PropIndex, QmlObject, RestoreMode, Timer, Value, WriteKind, qml_impl,
+    Atom, ConnectionId, Cx, Engine, EngineError, LjosObject, ObjectFlags, ObjectId,
+    OverrideContent, OverrideId, PropIndex, RestoreMode, Timer, Value, WriteKind, ljos_impl,
 };
 use ljos_quick::focus::{FocusReason, force_active_focus};
 use ljos_quick::keys::key;
@@ -49,27 +49,27 @@ const SUB_MENU_DELAY_MS: i32 = 225;
 // ------------------------------------------------------------- MenuItem
 
 /// `MenuItem`: a button that is one line of a menu.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick.Templates", name = "MenuItem", extends = AbstractButton)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick.Templates", name = "MenuItem", extends = AbstractButton)]
 pub struct MenuItem {
-    #[qml(base)]
+    #[ljos(base)]
     pub button: AbstractButton,
     /// The item is the menu's current one.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub highlighted: bool,
     /// What shows that the item opens a sub-menu.
-    #[qml(notify, holds = "Item")]
+    #[ljos(notify, holds = "Item")]
     pub arrow: Option<ObjectId>,
     /// The menu the item is in.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub menu: Option<ObjectId>,
     /// The menu the item opens.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub sub_menu: Option<ObjectId>,
     /// Stored: a style may use it to line up the texts of a menu.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub text_padding: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub implicit_text_padding: f64,
 }
 
@@ -91,13 +91,13 @@ impl Default for MenuItem {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl MenuItem {
     /// The user chose the item.
-    #[qml(signal)]
+    #[ljos(signal)]
     fn triggered();
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, item) = (cx.engine, cx.this);
         manage_part(e, item, MenuItem::ARROW.index, PartKind::Free)?;
@@ -113,10 +113,10 @@ impl MenuItem {
 // -------------------------------------------------------- MenuSeparator
 
 /// `MenuSeparator`: a line between two groups of items.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick.Templates", name = "MenuSeparator", extends = Control)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick.Templates", name = "MenuSeparator", extends = Control)]
 pub struct MenuSeparator {
-    #[qml(base)]
+    #[ljos(base)]
     pub control: Control,
 }
 
@@ -162,32 +162,32 @@ pub(crate) struct MenuState {
 }
 
 /// `Menu`.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick.Templates", name = "Menu", extends = Popup)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick.Templates", name = "Menu", extends = Popup)]
 pub struct Menu {
-    #[qml(base)]
+    #[ljos(base)]
     pub popup: Popup,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub title: Atom,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub count: i32,
     /// Whether a sub-menu opens beside its parent (true) or in its place.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub cascade: bool,
     /// How far a sub-menu that cascades lies over its parent.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub overlap: f64,
     /// What an item for an `Action` or a `Menu` is made from.
-    #[qml(notify, object = "Component")]
+    #[ljos(notify, object = "Component")]
     pub delegate: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub current_index: i32,
-    #[qml(group)]
+    #[ljos(group)]
     pub icon: Icon,
     /// The items as a model: an `ObjectModel`, for a view to show.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub content_model: Value,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) state: Rc<MenuState>,
 }
 
@@ -225,24 +225,24 @@ fn or_null(o: Option<ObjectId>) -> Value {
     o.map_or(Value::Null, Value::Object)
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Menu {
-    #[qml(invokable, name = "itemAt")]
+    #[ljos(invokable, name = "itemAt")]
     fn item_at(cx: &Cx, index: Value) -> Value {
         or_null(index_arg(&index).and_then(|i| items(cx.engine, cx.this).get(i).copied()))
     }
 
-    #[qml(invokable, name = "addItem")]
+    #[ljos(invokable, name = "addItem")]
     fn add_item(cx: &Cx, item: Option<ObjectId>) -> Result<(), EngineError> {
         add(cx.engine, cx.this, item, None, Kind::Item)
     }
 
-    #[qml(invokable, name = "insertItem")]
+    #[ljos(invokable, name = "insertItem")]
     fn insert_item(cx: &Cx, index: Value, item: Option<ObjectId>) -> Result<(), EngineError> {
         add(cx.engine, cx.this, item, index_arg(&index), Kind::Item)
     }
 
-    #[qml(invokable, name = "moveItem")]
+    #[ljos(invokable, name = "moveItem")]
     fn move_item(cx: &Cx, from: Value, to: Value) -> Result<(), EngineError> {
         let (e, menu) = (cx.engine, cx.this);
         declared_first(e, menu)?;
@@ -263,7 +263,7 @@ impl Menu {
     }
 
     /// Takes the item out of the menu and destroys it.
-    #[qml(invokable, name = "removeItem")]
+    #[ljos(invokable, name = "removeItem")]
     fn remove_item(cx: &Cx, item: Option<ObjectId>) -> Result<(), EngineError> {
         let (e, menu) = (cx.engine, cx.this);
         let Some(item) = item else {
@@ -278,12 +278,12 @@ impl Menu {
     }
 
     /// Takes the item at `index` out of the menu and returns it.
-    #[qml(invokable, name = "takeItem")]
+    #[ljos(invokable, name = "takeItem")]
     fn take_item(cx: &Cx, index: Value) -> Result<Value, EngineError> {
         take(cx.engine, cx.this, index_arg(&index), Kind::Item)
     }
 
-    #[qml(invokable, name = "menuAt")]
+    #[ljos(invokable, name = "menuAt")]
     fn menu_at(cx: &Cx, index: Value) -> Value {
         let e = cx.engine;
         or_null(
@@ -293,27 +293,27 @@ impl Menu {
         )
     }
 
-    #[qml(invokable, name = "addMenu")]
+    #[ljos(invokable, name = "addMenu")]
     fn add_menu(cx: &Cx, menu: Option<ObjectId>) -> Result<(), EngineError> {
         add(cx.engine, cx.this, menu, None, Kind::Menu)
     }
 
-    #[qml(invokable, name = "insertMenu")]
+    #[ljos(invokable, name = "insertMenu")]
     fn insert_menu(cx: &Cx, index: Value, menu: Option<ObjectId>) -> Result<(), EngineError> {
         add(cx.engine, cx.this, menu, index_arg(&index), Kind::Menu)
     }
 
-    #[qml(invokable, name = "removeMenu")]
+    #[ljos(invokable, name = "removeMenu")]
     fn remove_menu(cx: &Cx, menu: Option<ObjectId>) -> Result<(), EngineError> {
         remove_made(cx.engine, cx.this, menu, Kind::Menu)
     }
 
-    #[qml(invokable, name = "takeMenu")]
+    #[ljos(invokable, name = "takeMenu")]
     fn take_menu(cx: &Cx, index: Value) -> Result<Value, EngineError> {
         take(cx.engine, cx.this, index_arg(&index), Kind::Menu)
     }
 
-    #[qml(invokable, name = "actionAt")]
+    #[ljos(invokable, name = "actionAt")]
     fn action_at(cx: &Cx, index: Value) -> Value {
         let e = cx.engine;
         or_null(
@@ -323,22 +323,22 @@ impl Menu {
         )
     }
 
-    #[qml(invokable, name = "addAction")]
+    #[ljos(invokable, name = "addAction")]
     fn add_action(cx: &Cx, action: Option<ObjectId>) -> Result<(), EngineError> {
         add(cx.engine, cx.this, action, None, Kind::Action)
     }
 
-    #[qml(invokable, name = "insertAction")]
+    #[ljos(invokable, name = "insertAction")]
     fn insert_action(cx: &Cx, index: Value, action: Option<ObjectId>) -> Result<(), EngineError> {
         add(cx.engine, cx.this, action, index_arg(&index), Kind::Action)
     }
 
-    #[qml(invokable, name = "removeAction")]
+    #[ljos(invokable, name = "removeAction")]
     fn remove_action(cx: &Cx, action: Option<ObjectId>) -> Result<(), EngineError> {
         remove_made(cx.engine, cx.this, action, Kind::Action)
     }
 
-    #[qml(invokable, name = "takeAction")]
+    #[ljos(invokable, name = "takeAction")]
     fn take_action(cx: &Cx, index: Value) -> Result<Value, EngineError> {
         take(cx.engine, cx.this, index_arg(&index), Kind::Action)
     }
@@ -346,18 +346,18 @@ impl Menu {
     /// Opens the menu: `popup([parent,] [x, y | point,] [item])`. Without
     /// a position it opens where the pointer last was; with an item, so
     /// that the item is there and current.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn popup(cx: &Cx, a: Value, b: Value, c: Value, d: Value) -> Result<(), EngineError> {
         popup_at(cx.engine, cx.this, &[a, b, c, d])
     }
 
     /// Closes the menu and every menu it is a sub-menu of.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn dismiss(cx: &Cx) -> Result<(), EngineError> {
         close_chain(cx.engine, cx.this)
     }
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         init_menu(cx.engine, cx.this)
     }

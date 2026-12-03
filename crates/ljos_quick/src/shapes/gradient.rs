@@ -12,7 +12,7 @@
 
 use std::sync::Arc;
 
-use ljos_engine::{Color, Cx, Engine, EngineError, LogLevel, ObjectId, QmlObject, qml_impl};
+use ljos_engine::{Color, Cx, Engine, EngineError, LjosObject, LogLevel, ObjectId, ljos_impl};
 use ljos_render::kurbo::Point;
 use ljos_render::{Brush, BrushGradient, GradientGeometry, GradientStop as RenderStop, Spread};
 
@@ -40,8 +40,8 @@ pub(crate) fn spread_enums() -> EnumTable {
 }
 
 /// `ShapeGradient` (QtQuick.Shapes): what the three gradients share.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick.Shapes",
     name = "ShapeGradient",
     extends = Gradient,
@@ -49,16 +49,16 @@ pub(crate) fn spread_enums() -> EnumTable {
     enums = spread_enums
 )]
 pub struct ShapeGradient {
-    #[qml(base)]
+    #[ljos(base)]
     pub gradient: Gradient,
     /// What is painted outside the gradient's own extent.
-    #[qml(notify, enumeration = "SpreadMode")]
+    #[ljos(notify, enumeration = "SpreadMode")]
     pub spread: i32,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl ShapeGradient {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let obj = cx.this;
         // Here and not where the gradient is painted: once for each time
@@ -80,54 +80,54 @@ impl ShapeGradient {
 
 /// `LinearGradient` (QtQuick.Shapes): along the line from (`x1`, `y1`) to
 /// (`x2`, `y2`).
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick.Shapes", name = "LinearGradient", extends = ShapeGradient)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick.Shapes", name = "LinearGradient", extends = ShapeGradient)]
 pub struct LinearGradient {
-    #[qml(base)]
+    #[ljos(base)]
     pub gradient: ShapeGradient,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub x1: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub y1: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub x2: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub y2: f64,
 }
 
 /// `RadialGradient` (QtQuick.Shapes): from the circle of `focalRadius`
 /// round the focal point to the circle of `centerRadius` round the centre.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick.Shapes", name = "RadialGradient", extends = ShapeGradient)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick.Shapes", name = "RadialGradient", extends = ShapeGradient)]
 pub struct RadialGradient {
-    #[qml(base)]
+    #[ljos(base)]
     pub gradient: ShapeGradient,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub center_x: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub center_y: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub center_radius: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub focal_x: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub focal_y: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub focal_radius: f64,
 }
 
 /// `ConicalGradient` (QtQuick.Shapes): round the centre, starting `angle`
 /// degrees anticlockwise from three o'clock and going on anticlockwise.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick.Shapes", name = "ConicalGradient", extends = ShapeGradient)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick.Shapes", name = "ConicalGradient", extends = ShapeGradient)]
 pub struct ConicalGradient {
-    #[qml(base)]
+    #[ljos(base)]
     pub gradient: ShapeGradient,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub center_x: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub center_y: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub angle: f64,
 }
 

@@ -8,9 +8,9 @@ use std::{
     sync::Arc,
 };
 
+use ljos_front::TypeOracle;
+use ljos_front::project::is_script;
 use ljos_ir::{CompiledFile, ReloadPatch};
-use qml_front::TypeOracle;
-use qml_front::project::is_script;
 
 use crate::alias::{self, AliasError, Aliases, Mount};
 use crate::confine::{ReadError, Refusal, UserDir};
@@ -545,7 +545,7 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
             .imports
             .iter()
             .filter_map(|import| match &import.source {
-                qml_front::project::Source::Path(path) if is_script(path) => {
+                ljos_front::project::Source::Path(path) if is_script(path) => {
                     Some(front.import_dir(key, path))
                 }
                 _ => None,
@@ -721,7 +721,7 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
     /// Chooses the style behind `import QtQuick.Controls`, as a program
     /// chooses one when it starts: for a session whose files are given,
     /// which reads no configuration. Every file compiles again.
-    pub fn set_controls_style(&mut self, style: Option<qml_front::project::ControlsStyle>) {
+    pub fn set_controls_style(&mut self, style: Option<ljos_front::project::ControlsStyle>) {
         self.project.set_controls_style(style);
         self.all_dirty = true;
     }
@@ -1021,7 +1021,7 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
         // A file in a selector's directory is compiled only as the file it
         // may be in the place of.
         let plain = crate::project::plain_of(key);
-        if !self.project.has_read(qml_front::project::directory(
+        if !self.project.has_read(ljos_front::project::directory(
             plain.as_deref().unwrap_or(key),
         )) {
             // Nothing reaches it: it is read from the disk when something

@@ -2,7 +2,7 @@
 //!
 //! Read-only analysis for coding agents that write QML. Everything is confined
 //! to the `--project` directory. The QML front end is behind [`FrontEnd`]:
-//! [`QmlFrontEnd`] is the real one (`qml_check`, `qml_lint`, `type_lookup`),
+//! [`LjosFrontEnd`] is the real one (`qml_check`, `qml_lint`, `type_lookup`),
 //! and [`StubFrontEnd`] stands in where no parser or Qt type table is wanted;
 //! its tools answer with an `unavailable` tool error.
 
@@ -30,7 +30,7 @@ mod skills;
 mod tiers;
 mod tools;
 
-pub use front::{ApiUse, QmlFrontEnd, Resolution, Usage};
+pub use front::{ApiUse, LjosFrontEnd, Resolution, Usage};
 pub use frontend::{Diagnostic, FrontEnd, ModuleInfo, Severity, StubFrontEnd, TypeInfo};
 pub use ledger::{ApiStatus, Ledger, LedgerError, LedgerRow, MemberKind};
 pub use lints::{DECLARATIVE, IMPLEMENTED, Lint, lint, lints};

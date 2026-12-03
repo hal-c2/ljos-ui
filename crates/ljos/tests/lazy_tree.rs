@@ -86,11 +86,11 @@ impl ItemTree for Lazy {
     }
 }
 
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Example", name = "Files")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Example", name = "Files")]
 pub struct Files {}
 
-#[qml_impl]
+#[ljos_impl]
 impl Files {}
 
 const MAIN: &str = r#"

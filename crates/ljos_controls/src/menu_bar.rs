@@ -20,8 +20,8 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use ljos_engine::{
-    ConnectionId, Cx, Engine, EngineError, MetaRef, ObjectId, QmlList, QmlObject, QmlType, Value,
-    WriteKind, qml_impl,
+    ConnectionId, Cx, Engine, EngineError, LjosList, LjosObject, LjosType, MetaRef, ObjectId,
+    Value, WriteKind, ljos_impl,
 };
 use ljos_quick::focus::{FocusReason, force_active_focus, register_focus_scope};
 use ljos_quick::keys::{KeyItem, key, register_key_item};
@@ -43,30 +43,30 @@ const BAR_MENU_POLICY: i32 = close_policy::ON_ESCAPE
 // ---------------------------------------------------------- MenuBarItem
 
 /// `MenuBarItem`: the button of one menu of a bar.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick.Templates",
     name = "MenuBarItem",
     extends = AbstractButton
 )]
 pub struct MenuBarItem {
-    #[qml(base)]
+    #[ljos(base)]
     pub button: AbstractButton,
     /// The bar the item is in.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub menu_bar: Option<ObjectId>,
     /// The menu the item opens.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub menu: Option<ObjectId>,
     /// The item is the bar's current one.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub highlighted: bool,
     /// The press that is down, or was last, came from the pointer.
-    #[qml(skip)]
+    #[ljos(skip)]
     by_pointer: Rc<Cell<bool>>,
     /// What the item hears its menu's title by, and whether its text is
     /// the title it took.
-    #[qml(skip)]
+    #[ljos(skip)]
     title: Rc<TitleFollow>,
 }
 
@@ -92,13 +92,13 @@ impl Default for MenuBarItem {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl MenuBarItem {
     /// The user chose the item: its menu is to open, or to close.
-    #[qml(signal)]
+    #[ljos(signal)]
     fn triggered();
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, item) = (cx.engine, cx.this);
         let by_pointer = e.with::<MenuBarItem, _>(item, |i| i.by_pointer.clone())?;
@@ -197,32 +197,32 @@ pub(crate) struct BarState {
 }
 
 /// `MenuBar`.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick.Templates",
     name = "MenuBar",
     extends = Control,
     default = "contentData"
 )]
 pub struct MenuBar {
-    #[qml(base)]
+    #[ljos(base)]
     pub control: Control,
-    #[qml(notify, list, append = bar_append)]
-    pub content_data: QmlList,
-    #[qml(notify, list)]
-    pub content_children: QmlList,
+    #[ljos(notify, list, append = bar_append)]
+    pub content_data: LjosList,
+    #[ljos(notify, list)]
+    pub content_children: LjosList,
     /// How many items the bar has.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub count: i32,
     /// What the item of a menu is made from.
-    #[qml(notify, object = "Component")]
+    #[ljos(notify, object = "Component")]
     pub delegate: Option<ObjectId>,
     /// The menus of the items, in the order of the bar.
-    #[qml(notify, list, append = menus_append)]
-    pub menus: QmlList,
-    #[qml(notify, reset = CONTENT_ASKED)]
+    #[ljos(notify, list, append = menus_append)]
+    pub menus: LjosList,
+    #[ljos(notify, reset = CONTENT_ASKED)]
     pub content_width: f64,
-    #[qml(notify, reset = CONTENT_ASKED)]
+    #[ljos(notify, reset = CONTENT_ASKED)]
     pub content_height: f64,
     /// Not Qt's: the keys of WAI-ARIA's menubar pattern. The bar with the
     /// keyboard highlights an item; Left and Right go from one to the
@@ -230,9 +230,9 @@ pub struct MenuBar {
     /// Down, Return, Enter and Space open its menu on its first item, Up
     /// on its last. Ljós's own style sets it; off, the keyboard reaches
     /// a bar only through its open menus, as on Qt 6.11.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub menubar_keys: bool,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) state: Rc<BarState>,
 }
 
@@ -256,11 +256,11 @@ impl Default for MenuBar {
                 focus_policy: focus_policy::CLICK,
                 ..Control::default()
             },
-            content_data: QmlList::default(),
-            content_children: QmlList::default(),
+            content_data: LjosList::default(),
+            content_children: LjosList::default(),
             count: 0,
             delegate: None,
-            menus: QmlList::default(),
+            menus: LjosList::default(),
             content_width: 0.0,
             content_height: 0.0,
             menubar_keys: false,
@@ -312,25 +312,25 @@ fn or_null(o: Option<ObjectId>) -> Value {
     o.map_or(Value::Null, Value::Object)
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl MenuBar {
-    #[qml(invokable, name = "itemAt")]
+    #[ljos(invokable, name = "itemAt")]
     fn item_at(cx: &Cx, index: Value) -> Value {
         or_null(index_arg(&index).and_then(|i| items(cx.engine, cx.this).get(i).copied()))
     }
 
-    #[qml(invokable, name = "addItem")]
+    #[ljos(invokable, name = "addItem")]
     fn add_item(cx: &Cx, item: Option<ObjectId>) -> Result<(), EngineError> {
         add(cx.engine, cx.this, item, None, false)
     }
 
-    #[qml(invokable, name = "insertItem")]
+    #[ljos(invokable, name = "insertItem")]
     fn insert_item(cx: &Cx, index: Value, item: Option<ObjectId>) -> Result<(), EngineError> {
         add(cx.engine, cx.this, item, index_arg(&index), false)
     }
 
     /// Takes the item out of the bar and destroys it.
-    #[qml(invokable, name = "removeItem")]
+    #[ljos(invokable, name = "removeItem")]
     fn remove_item(cx: &Cx, item: Option<ObjectId>) -> Result<(), EngineError> {
         let (e, bar) = (cx.engine, cx.this);
         declared_first(e, bar)?;
@@ -344,7 +344,7 @@ impl MenuBar {
     }
 
     /// Takes the item at `index` out of the bar and returns it.
-    #[qml(invokable, name = "takeItem")]
+    #[ljos(invokable, name = "takeItem")]
     fn take_item(cx: &Cx, index: Value) -> Result<Value, EngineError> {
         let (e, bar) = (cx.engine, cx.this);
         declared_first(e, bar)?;
@@ -356,7 +356,7 @@ impl MenuBar {
         Ok(Value::Object(item))
     }
 
-    #[qml(invokable, name = "menuAt")]
+    #[ljos(invokable, name = "menuAt")]
     fn menu_at(cx: &Cx, index: Value) -> Value {
         let e = cx.engine;
         or_null(
@@ -366,18 +366,18 @@ impl MenuBar {
         )
     }
 
-    #[qml(invokable, name = "addMenu")]
+    #[ljos(invokable, name = "addMenu")]
     fn add_menu(cx: &Cx, menu: Option<ObjectId>) -> Result<(), EngineError> {
         add(cx.engine, cx.this, menu, None, true)
     }
 
-    #[qml(invokable, name = "insertMenu")]
+    #[ljos(invokable, name = "insertMenu")]
     fn insert_menu(cx: &Cx, index: Value, menu: Option<ObjectId>) -> Result<(), EngineError> {
         add(cx.engine, cx.this, menu, index_arg(&index), true)
     }
 
     /// Takes the menu out of the bar and destroys it, with its item.
-    #[qml(invokable, name = "removeMenu")]
+    #[ljos(invokable, name = "removeMenu")]
     fn remove_menu(cx: &Cx, menu: Option<ObjectId>) -> Result<(), EngineError> {
         let (e, bar) = (cx.engine, cx.this);
         let Some(menu) = menu else {
@@ -399,7 +399,7 @@ impl MenuBar {
 
     /// Takes the menu at `index` out of the bar and returns it. The item
     /// the bar made for it is destroyed.
-    #[qml(invokable, name = "takeMenu")]
+    #[ljos(invokable, name = "takeMenu")]
     fn take_menu(cx: &Cx, index: Value) -> Result<Value, EngineError> {
         let (e, bar) = (cx.engine, cx.this);
         declared_first(e, bar)?;
@@ -416,7 +416,7 @@ impl MenuBar {
         Ok(Value::Object(menu))
     }
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         init_bar(cx.engine, cx.this)?;
         crate::system_menu::adopt(cx.engine, cx.this)

@@ -28,7 +28,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use ljos_engine::{
-    Atom, Color, Cx, Engine, EngineError, ObjectId, QmlObject, Url, Value, qml_impl,
+    Atom, Color, Cx, Engine, EngineError, LjosObject, ObjectId, Url, Value, ljos_impl,
 };
 use ljos_render::{Decorations, GlyphRun, Rgba};
 use ljos_text::{EditLayout, EditLine, StyleSpan, TextStyle, byte_to_utf16, utf16_to_byte};
@@ -522,8 +522,8 @@ pub fn highlights(engine: &Engine, item: ObjectId) -> Option<Rc<[HighlightSpan]>
 /// the text of a `TextEdit` as something a program holds on to: whether it
 /// is modified, and the file it is read from and saved to
 /// ([`super::files`]). `highlight` and `clearHighlights` are ours.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "TextDocument",
     uncreatable,
@@ -533,23 +533,23 @@ pub struct TextDocument {
     /// Whether the text differs from what it was when it was assigned or
     /// when a program last wrote `false` here. Undoing back to that text
     /// makes it `false` again.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub modified: bool,
     /// The file the text is read from; writing it reads the file.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub source: Url,
     /// [`super::files::status`]: whether the file is being read or saved,
     /// was, or could not be.
-    #[qml(notify, readonly, enumeration = "Status")]
+    #[ljos(notify, readonly, enumeration = "Status")]
     pub status: i32,
     /// Why the last read or save failed; empty when it did not.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub error_string: Atom,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) edit: Option<ObjectId>,
     /// Counts the reads and saves, so that the answer to one that was
     /// overtaken is dropped.
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) generation: u64,
 }
 
@@ -561,14 +561,14 @@ fn color_of(v: &Value) -> Option<Color> {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl TextDocument {
     /// `highlight(start, end, color, background)`: paints the text from
     /// position `start` to `end` in `color` on `background`, over what was
     /// highlighted before. Either colour may be left out or `undefined`:
     /// the text keeps its own, and has no background. Positions are cut to
     /// the text.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn highlight(cx: &Cx, start: i32, end: i32, color: Value, background: Value) {
         let Some((edit, _)) = editor_of(cx.engine, cx.this) else {
             return;
@@ -600,7 +600,7 @@ impl TextDocument {
     /// `{ start, end, color, background, underline, strikeout, weight,
     /// italic, family }`. What a stretch leaves as the editor has it is
     /// `undefined`.
-    #[qml(invokable, name = "highlights")]
+    #[ljos(invokable, name = "highlights")]
     fn read_highlights(cx: &Cx) -> Value {
         let spans = highlights(cx.engine, cx.this).unwrap_or_else(|| Rc::from(Vec::new()));
         let Some((_, st)) = editor_of(cx.engine, cx.this).filter(|_| !spans.is_empty()) else {
@@ -637,20 +637,20 @@ impl TextDocument {
     }
 
     /// `clearHighlights()`: the text is painted as the editor has it.
-    #[qml(invokable, name = "clearHighlights")]
+    #[ljos(invokable, name = "clearHighlights")]
     fn clear_highlights(cx: &Cx) {
         set_highlights(cx.engine, cx.this, Vec::new());
     }
 
     /// `save()`: writes the text to `source`, in the background.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn save(cx: &Cx) {
         super::files::save(cx.engine, cx.this, None);
     }
 
     /// `saveAs(url)`: writes the text to `url`, which becomes `source`
     /// once it is written.
-    #[qml(invokable, name = "saveAs")]
+    #[ljos(invokable, name = "saveAs")]
     fn save_as(cx: &Cx, url: Value) {
         let url = url.to_js_string();
         super::files::save(cx.engine, cx.this, Some(url.as_str()));

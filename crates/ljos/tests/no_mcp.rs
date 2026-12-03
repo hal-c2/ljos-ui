@@ -7,7 +7,7 @@ use std::process::Command;
 
 /// The MCP SDK, the crates that serve it, the HTTP server, and the parser
 /// the development crate links.
-const INSPECTOR_ONLY: [&str; 5] = ["rmcp", "ljos_mcp_core", "ljos_dev", "hyper", "qml_front"];
+const INSPECTOR_ONLY: [&str; 5] = ["rmcp", "ljos_mcp_core", "ljos_dev", "hyper", "ljos_front"];
 
 /// The crates a build of `ljos` links (no dev- or build-dependencies).
 fn linked(features: &[&str]) -> Vec<String> {
@@ -80,7 +80,7 @@ fn the_user_qml_feature_brings_the_compiler_without_the_inspector() {
     // A shipped application its users change compiles their files, and
     // serves nobody.
     let crates = linked(&["user-qml"]);
-    for name in ["ljos_dev", "ljos_compiler", "qml_front"] {
+    for name in ["ljos_dev", "ljos_compiler", "ljos_front"] {
         assert!(
             crates.iter().any(|c| c == name),
             "`user-qml` does not link {name}: {crates:?}"

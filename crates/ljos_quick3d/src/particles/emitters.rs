@@ -13,29 +13,29 @@ use crate::node::{IDENTITY, Object3D, quat, vec3};
 use crate::{Node, space};
 
 /// `Direction3D`: what the directions have.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick3D.Particles3D",
     name = "Direction3D",
     extends = QtObject,
     uncreatable
 )]
 pub struct Direction3D {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
 }
 
 /// `VectorDirection3D`.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick3D.Particles3D", name = "VectorDirection3D", extends = Direction3D)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick3D.Particles3D", name = "VectorDirection3D", extends = Direction3D)]
 pub struct VectorDirection3D {
-    #[qml(base)]
+    #[ljos(base)]
     pub base: Direction3D,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub direction: Vector3d,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub direction_variation: Vector3d,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub normalized: bool,
 }
 
@@ -55,20 +55,20 @@ impl Default for VectorDirection3D {
 }
 
 /// `TargetDirection3D`.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick3D.Particles3D", name = "TargetDirection3D", extends = Direction3D)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick3D.Particles3D", name = "TargetDirection3D", extends = Direction3D)]
 pub struct TargetDirection3D {
-    #[qml(base)]
+    #[ljos(base)]
     pub base: Direction3D,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub position: Vector3d,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub position_variation: Vector3d,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub normalized: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub magnitude: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub magnitude_variation: f64,
 }
 
@@ -86,14 +86,14 @@ impl Default for TargetDirection3D {
 }
 
 /// `EmitBurst3D`: so many particles there from the start of the system.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick3D.Particles3D", name = "EmitBurst3D")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick3D.Particles3D", name = "EmitBurst3D")]
 pub struct EmitBurst3D {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub time: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub amount: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub duration: i32,
 }
 
@@ -105,21 +105,21 @@ fn trigger_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 }
 
 /// `DynamicBurst3D`: the same, when the system's time comes past `time`.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick3D.Particles3D",
     name = "DynamicBurst3D",
     extends = EmitBurst3D,
     enums = trigger_enums
 )]
 pub struct DynamicBurst3D {
-    #[qml(base)]
+    #[ljos(base)]
     pub burst: EmitBurst3D,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub enabled: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub amount_variation: i32,
-    #[qml(notify, enumeration = "TriggerMode")]
+    #[ljos(notify, enumeration = "TriggerMode")]
     pub trigger_mode: i32,
 }
 
@@ -146,55 +146,55 @@ fn emit_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 }
 
 /// `ParticleEmitter3D`. `emitMode` and `depthBias` are kept and do nothing.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick3D.Particles3D",
     name = "ParticleEmitter3D",
     extends = Node,
     enums = emit_enums
 )]
 pub struct ParticleEmitter3D {
-    #[qml(base)]
+    #[ljos(base)]
     pub node: Node,
-    #[qml(notify, object = "ParticleSystem3D")]
+    #[ljos(notify, object = "ParticleSystem3D")]
     pub system: Option<ObjectId>,
-    #[qml(notify, list)]
-    pub emit_bursts: QmlList,
-    #[qml(notify, object = "Direction3D")]
+    #[ljos(notify, list)]
+    pub emit_bursts: LjosList,
+    #[ljos(notify, object = "Direction3D")]
     pub velocity: Option<ObjectId>,
-    #[qml(notify, object = "Particle3D")]
+    #[ljos(notify, object = "Particle3D")]
     pub particle: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub enabled: bool,
-    #[qml(notify, object = "ParticleAbstractShape3D")]
+    #[ljos(notify, object = "ParticleAbstractShape3D")]
     pub shape: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub emit_rate: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub life_span: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub life_span_variation: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub particle_scale: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub particle_end_scale: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub particle_scale_variation: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub particle_end_scale_variation: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub particle_rotation: Vector3d,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub particle_rotation_variation: Vector3d,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub particle_rotation_velocity: Vector3d,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub particle_rotation_velocity_variation: Vector3d,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub depth_bias: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub reversed: bool,
-    #[qml(notify, enumeration = "EmitMode")]
+    #[ljos(notify, enumeration = "EmitMode")]
     pub emit_mode: i32,
 }
 
@@ -203,7 +203,7 @@ impl Default for ParticleEmitter3D {
         ParticleEmitter3D {
             node: Node::default(),
             system: None,
-            emit_bursts: QmlList::default(),
+            emit_bursts: LjosList::default(),
             velocity: None,
             particle: None,
             enabled: true,
@@ -226,9 +226,9 @@ impl Default for ParticleEmitter3D {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl ParticleEmitter3D {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         system::enrol(
             cx.engine,
@@ -240,7 +240,7 @@ impl ParticleEmitter3D {
 
     /// So many particles now, or spread over `duration` from now, and with
     /// `position` that far from where the emitter would start them.
-    #[qml(invokable, name = "burst")]
+    #[ljos(invokable, name = "burst")]
     fn burst(cx: &Cx, count: Value, duration: Value, position: Value) {
         let (e, me) = (cx.engine, cx.this);
         let count = count.to_number().max(0.0) as u32;
@@ -258,22 +258,22 @@ impl ParticleEmitter3D {
 }
 
 /// `TrailEmitter3D`: emits where the particles of another kind are.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick3D.Particles3D", name = "TrailEmitter3D", extends = ParticleEmitter3D)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick3D.Particles3D", name = "TrailEmitter3D", extends = ParticleEmitter3D)]
 pub struct TrailEmitter3D {
-    #[qml(base)]
+    #[ljos(base)]
     pub emitter: ParticleEmitter3D,
-    #[qml(notify, object = "Particle3D")]
+    #[ljos(notify, object = "Particle3D")]
     pub follow: Option<ObjectId>,
     /// What `burst` asked for since the system last moved, with when.
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(super) asked: Vec<(u32, f64)>,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl TrailEmitter3D {
     /// So many for each of the particles followed, when the time next moves.
-    #[qml(invokable, name = "burst")]
+    #[ljos(invokable, name = "burst")]
     fn burst(cx: &Cx, count: Value) {
         system::ask(cx.engine, cx.this, count.to_number().max(0.0) as u32);
     }

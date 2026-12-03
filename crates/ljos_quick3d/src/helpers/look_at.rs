@@ -7,18 +7,18 @@ use crate::space::{self, Place};
 
 /// Turns about X and Y to look along its -Z at `target`, and keeps doing
 /// so as either node moves. With no target it keeps the rotation it has.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick3D.Helpers", name = "LookAtNode", extends = Node)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick3D.Helpers", name = "LookAtNode", extends = Node)]
 pub struct LookAtNode {
-    #[qml(base)]
+    #[ljos(base)]
     node: Node,
-    #[qml(notify)]
+    #[ljos(notify)]
     target: Option<ObjectId>,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl LookAtNode {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let me = cx.this;
         cx.engine.effect_in(me, move |e| {

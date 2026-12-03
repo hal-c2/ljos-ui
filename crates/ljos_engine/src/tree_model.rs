@@ -20,12 +20,12 @@ use crate::cx::Cx;
 use crate::engine::Engine;
 use crate::error::EngineError;
 use crate::ids::ObjectId;
-use crate::list::QmlList;
+use crate::list::LjosList;
 use crate::model::ItemModel;
 use crate::tree::{ItemTree, TreeChange, TreeListener, TreeListeners, tree_model};
 use crate::value::Value;
+use crate::{LjosObject, ljos_impl};
 use crate::{PropIndex, WriteKind};
-use crate::{QmlObject, qml_impl};
 
 /// The key of a row that holds the rows under it.
 const CHILDREN: &str = "rows";
@@ -50,61 +50,61 @@ const ROLES: [&str; 14] = [
 
 /// `TableModelColumn`: what each role of one column reads. A role given
 /// a string reads the key of the row by that name.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Qt.labs.qmlmodels", name = "TableModelColumn", extends = QtObject)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Qt.labs.qmlmodels", name = "TableModelColumn", extends = QtObject)]
 pub struct TableModelColumn {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub display: Value,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub decoration: Value,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub edit: Value,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub tool_tip: Value,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub status_tip: Value,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub whats_this: Value,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub font: Value,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub text_alignment: Value,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub background: Value,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub foreground: Value,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub check_state: Value,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub accessible_text: Value,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub accessible_description: Value,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub size_hint: Value,
 }
 
 /// `TreeModel`: rows of JavaScript objects with rows under them.
-#[derive(QmlObject)]
-#[qml(
+#[derive(LjosObject)]
+#[ljos(
     module = "Qt.labs.qmlmodels",
     name = "TreeModel",
     extends = QtObject,
     default = "columns"
 )]
 pub struct TreeModel {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(list, readonly)]
-    pub columns: QmlList,
-    #[qml(notify, readonly, rename = "columnCount")]
+    #[ljos(list, readonly)]
+    pub columns: LjosList,
+    #[ljos(notify, readonly, rename = "columnCount")]
     pub column_count: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub rows: Value,
-    #[qml(skip)]
+    #[ljos(skip)]
     state: Rc<TreeState>,
-    #[qml(skip)]
+    #[ljos(skip)]
     top: Rc<dyn ItemModel>,
 }
 
@@ -113,7 +113,7 @@ impl Default for TreeModel {
         let state = Rc::new(TreeState::default());
         Self {
             object: QtObject::default(),
-            columns: QmlList::default(),
+            columns: LjosList::default(),
             column_count: 0,
             rows: Value::Undefined,
             top: tree_model(state.clone()),
@@ -432,12 +432,12 @@ pub(crate) fn role_or_display(role: &Value) -> Atom {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl TreeModel {
     /// The index of the row at `path` (an array of rows from the top) in
     /// `column`; or, as every item model has it, of row `path` under
     /// the row `parent` names.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn index(cx: &Cx, path: Value, column: Value, parent: Value) -> Value {
         let (e, me) = (cx.engine, cx.this);
         let Some(state) = state_of(e, me) else {
@@ -476,7 +476,7 @@ impl TreeModel {
     }
 
     /// How many rows are under the row `parent` names, or at the top.
-    #[qml(invokable, name = "rowCount")]
+    #[ljos(invokable, name = "rowCount")]
     fn row_count(cx: &Cx, parent: Value) -> i32 {
         let Some(state) = state_of(cx.engine, cx.this) else {
             return 0;
@@ -489,13 +489,13 @@ impl TreeModel {
         state.row_count(&path) as i32
     }
 
-    #[qml(invokable, name = "hasChildren")]
+    #[ljos(invokable, name = "hasChildren")]
     fn has_children(cx: &Cx, parent: Value) -> bool {
         Self::row_count(cx, parent) > 0
     }
 
     /// The index of the row the row `index` names is under.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn parent(cx: &Cx, index: Value) -> Value {
         match path_of(cx.engine, &index, cx.this) {
             Some((path, _)) if path.len() > 1 => {
@@ -505,7 +505,7 @@ impl TreeModel {
         }
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn data(cx: &Cx, index: Value, role: Value) -> Value {
         let Some(state) = state_of(cx.engine, cx.this) else {
             return Value::Undefined;
@@ -516,7 +516,7 @@ impl TreeModel {
         }
     }
 
-    #[qml(invokable, name = "setData")]
+    #[ljos(invokable, name = "setData")]
     fn set_data(cx: &Cx, index: Value, value: Value, role: Value) -> bool {
         let Some(state) = state_of(cx.engine, cx.this) else {
             return false;
@@ -530,7 +530,7 @@ impl TreeModel {
     }
 
     /// The row `index` names, with the rows under it.
-    #[qml(invokable, name = "getRow")]
+    #[ljos(invokable, name = "getRow")]
     fn get_row(cx: &Cx, index: Value) -> Value {
         let Some(state) = state_of(cx.engine, cx.this) else {
             return Value::Undefined;
@@ -542,7 +542,7 @@ impl TreeModel {
     }
 
     /// Puts `row` in the place of the row `index` names.
-    #[qml(invokable, name = "setRow")]
+    #[ljos(invokable, name = "setRow")]
     fn set_row(cx: &Cx, index: Value, row: Value) {
         let (e, me) = (cx.engine, cx.this);
         let Some(state) = state_of(e, me) else { return };
@@ -577,7 +577,7 @@ impl TreeModel {
 
     /// Adds `row` after the rows under the row `parent` names; given
     /// only a row, at the top.
-    #[qml(invokable, name = "appendRow")]
+    #[ljos(invokable, name = "appendRow")]
     fn append_row(cx: &Cx, parent: Value, row: Value) {
         let (e, me) = (cx.engine, cx.this);
         let Some(state) = state_of(e, me) else { return };
@@ -628,7 +628,7 @@ impl TreeModel {
     }
 
     /// Takes out the row `index` names, with the rows under it.
-    #[qml(invokable, name = "removeRow")]
+    #[ljos(invokable, name = "removeRow")]
     fn remove_row(cx: &Cx, index: Value) {
         let (e, me) = (cx.engine, cx.this);
         let Some(state) = state_of(e, me) else { return };
@@ -666,7 +666,7 @@ impl TreeModel {
     }
 
     /// Takes out every row; the columns stay.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn clear(cx: &Cx) {
         let Some(state) = state_of(cx.engine, cx.this) else {
             return;
@@ -677,7 +677,7 @@ impl TreeModel {
 
     /// From completion on the object is a model: of `rows` as they are
     /// given, in the columns as they are.
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         let Some(state) = state_of(e, me) else {

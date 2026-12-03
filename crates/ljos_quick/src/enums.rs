@@ -5,7 +5,7 @@
 //! as `i32`, the number QML and JS read; the modules give the values names
 //! for Rust code. The values follow the documented Qt enums.
 
-/// What `#[qml(enums = …)]` takes: every enum's name and its keys.
+/// What `#[ljos(enums = …)]` takes: every enum's name and its keys.
 pub(crate) type EnumTable = Vec<(&'static str, Vec<(&'static str, i64)>)>;
 
 /// An enum's keys, from the `i32` values the properties store.

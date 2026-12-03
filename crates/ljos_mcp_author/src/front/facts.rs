@@ -3,14 +3,14 @@
 
 use std::collections::HashSet;
 
-use oxc_ast_visit::{Visit, walk};
-use qml_syntax::{
-    ast::{QmlBinding, QmlBindingValue, QmlMember, QmlObject},
+use ljos_syntax::{
+    ast::{LjosBinding, LjosBindingValue, LjosMember, LjosObject},
     js::{
         BindingIdentifier, CallExpression, Expression, IdentifierReference, TSType,
         TSTypeAnnotation, TSTypeName,
     },
 };
+use oxc_ast_visit::{Visit, walk};
 
 /// What one script (a binding's expression or statement, or a function)
 /// declares, uses and calls.
@@ -63,17 +63,17 @@ impl<'a> Visit<'a> for Script<'a> {
 /// inside group notation (`icon { source: "x" }`, `Accessible { name: "x" }`)
 /// alike.
 pub(super) fn find_binding<'o, 'a>(
-    object: &'o QmlObject<'a>,
+    object: &'o LjosObject<'a>,
     path: &[&str],
-) -> Option<&'o QmlBindingValue<'a>> {
+) -> Option<&'o LjosBindingValue<'a>> {
     for member in &object.members {
         match member {
-            QmlMember::Binding(QmlBinding { name, value, .. })
+            LjosMember::Binding(LjosBinding { name, value, .. })
                 if name.parts.iter().copied().eq(path.iter().copied()) =>
             {
                 return Some(value);
             }
-            QmlMember::Object(child) if child.on.is_none() => {
+            LjosMember::Object(child) if child.on.is_none() => {
                 let parts = &child.type_name.parts;
                 if parts.len() < path.len()
                     && parts
@@ -91,21 +91,23 @@ pub(super) fn find_binding<'o, 'a>(
     None
 }
 
-pub(super) fn has_binding(object: &QmlObject<'_>, path: &[&str]) -> bool {
+pub(super) fn has_binding(object: &LjosObject<'_>, path: &[&str]) -> bool {
     find_binding(object, path).is_some()
 }
 
 /// The object says something to assistive technology about itself, or
 /// declares that it says nothing.
-pub(super) fn is_accessibly_described(object: &QmlObject<'_>) -> bool {
+pub(super) fn is_accessibly_described(object: &LjosObject<'_>) -> bool {
     has_binding(object, &["Accessible", "name"]) || has_binding(object, &["Accessible", "ignored"])
 }
 
 /// A string literal's text, if the expression is exactly one.
-pub(super) fn string_literal<'e>(value: &'e QmlBindingValue<'_>) -> Option<&'e str> {
+pub(super) fn string_literal<'e>(value: &'e LjosBindingValue<'_>) -> Option<&'e str> {
     match value {
-        QmlBindingValue::Expression(Expression::StringLiteral(s)) => Some(s.value.as_str()),
-        QmlBindingValue::Expression(Expression::TemplateLiteral(t)) if t.expressions.is_empty() => {
+        LjosBindingValue::Expression(Expression::StringLiteral(s)) => Some(s.value.as_str()),
+        LjosBindingValue::Expression(Expression::TemplateLiteral(t))
+            if t.expressions.is_empty() =>
+        {
             t.quasis.first()?.value.cooked.as_ref().map(|c| c.as_str())
         }
         _ => None,
@@ -114,21 +116,21 @@ pub(super) fn string_literal<'e>(value: &'e QmlBindingValue<'_>) -> Option<&'e s
 
 /// `onClicked` is a handler; `once` is a property.
 pub(super) fn is_handler_name(name: &str) -> bool {
-    qml_front::scope::handled(name).is_some()
+    ljos_front::scope::handled(name).is_some()
 }
 
 /// Every object written in `object`, directly, in a group or in a value. Inline
 /// components are not among them: they have no parent.
-pub(super) fn child_objects<'o, 'a>(object: &'o QmlObject<'a>) -> Vec<&'o QmlObject<'a>> {
+pub(super) fn child_objects<'o, 'a>(object: &'o LjosObject<'a>) -> Vec<&'o LjosObject<'a>> {
     let mut out = Vec::new();
     for member in &object.members {
         match member {
-            QmlMember::Object(child) if qml_front::scope::is_group(child) => {
+            LjosMember::Object(child) if ljos_front::scope::is_group(child) => {
                 out.extend(child_objects(child));
             }
-            QmlMember::Object(child) => out.push(child),
-            QmlMember::Binding(QmlBinding { value, .. }) => push_values(value, &mut out),
-            QmlMember::Property(p) => {
+            LjosMember::Object(child) => out.push(child),
+            LjosMember::Binding(LjosBinding { value, .. }) => push_values(value, &mut out),
+            LjosMember::Property(p) => {
                 if let Some(value) = &p.value {
                     push_values(value, &mut out);
                 }
@@ -139,10 +141,10 @@ pub(super) fn child_objects<'o, 'a>(object: &'o QmlObject<'a>) -> Vec<&'o QmlObj
     out
 }
 
-fn push_values<'o, 'a>(value: &'o QmlBindingValue<'a>, out: &mut Vec<&'o QmlObject<'a>>) {
+fn push_values<'o, 'a>(value: &'o LjosBindingValue<'a>, out: &mut Vec<&'o LjosObject<'a>>) {
     match value {
-        QmlBindingValue::Object(o) => out.push(o),
-        QmlBindingValue::Objects(os) => out.extend(os.iter()),
+        LjosBindingValue::Object(o) => out.push(o),
+        LjosBindingValue::Objects(os) => out.extend(os.iter()),
         _ => {}
     }
 }

@@ -39,7 +39,7 @@ use std::rc::Rc;
 
 use ljos_a11y::Role;
 use ljos_engine::{
-    Atom, Cx, Engine, EngineError, MetaRef, ObjectId, QmlObject, QmlType, Value, qml_impl,
+    Atom, Cx, Engine, EngineError, LjosObject, LjosType, MetaRef, ObjectId, Value, ljos_impl,
 };
 use ljos_quick::keys::{KeyItem, key, register_key_item};
 use ljos_quick::{
@@ -105,35 +105,35 @@ struct Drag {
 }
 
 /// `SplitView`.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick.Templates",
     name = "SplitView",
     extends = Container,
     attached = SplitViewAttached
 )]
 pub struct SplitView {
-    #[qml(base)]
+    #[ljos(base)]
     pub container: Container,
     /// `Qt.Horizontal` or `Qt.Vertical`.
-    #[qml(notify, enumeration = "Qt.Orientation")]
+    #[ljos(notify, enumeration = "Qt.Orientation")]
     pub orientation: i32,
     /// Whether the user is dragging a handle.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub resizing: bool,
     /// What each handle is made from.
-    #[qml(notify, object = "Component")]
+    #[ljos(notify, object = "Component")]
     pub handle: Option<ObjectId>,
     /// Ljós's own; Qt has no such property. Each handle is a window
     /// splitter that the keyboard and an assistive technology move, and a
     /// mirrored row reads from the right.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub window_splitter: bool,
     /// Ljós's own; Qt has no such property. How long, in milliseconds,
     /// Enter takes to fold an item up or open it again; 0 is at once.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub collapse_duration: i32,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) state: Rc<SplitState>,
 }
 
@@ -152,27 +152,27 @@ impl Default for SplitView {
 }
 
 /// What `SplitView.` reads and sets on an item of a view.
-#[derive(Debug, QmlObject)]
-#[qml(name = "SplitViewAttached")]
+#[derive(Debug, LjosObject)]
+#[ljos(name = "SplitViewAttached")]
 pub struct SplitViewAttached {
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub view: Option<ObjectId>,
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub minimum_width: f64,
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub minimum_height: f64,
     /// -1: as long as the item's implicit size.
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub preferred_width: f64,
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub preferred_height: f64,
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub maximum_width: f64,
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub maximum_height: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub fill_width: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub fill_height: bool,
 }
 
@@ -193,8 +193,8 @@ impl Default for SplitViewAttached {
 }
 
 /// `SplitHandle`: only what it attaches to a handle.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick.Templates",
     name = "SplitHandle",
     attached = SplitHandleAttached,
@@ -203,35 +203,35 @@ impl Default for SplitViewAttached {
 pub struct SplitHandle {}
 
 /// What `SplitHandle.` reads on a handle.
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "SplitHandleAttached")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "SplitHandleAttached")]
 pub struct SplitHandleAttached {
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub hovered: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub pressed: bool,
     /// Ljós's own, as the rest: where a window splitter is, as a percentage
     /// of the view from where it reads from. 0 with `windowSplitter` off.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub value: f64,
     /// The least `value` the item it resizes lets it have.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub minimum_value: f64,
     /// The greatest.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub maximum_value: f64,
     /// How far a key moves it, as a percentage.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub step_size: f64,
     /// Whether Enter folded the item it resizes up.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub collapsed: bool,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl SplitView {
     /// The preferred sizes that were set, by index.
-    #[qml(invokable, name = "saveState")]
+    #[ljos(invokable, name = "saveState")]
     fn save_state(cx: &Cx) -> Value {
         let (e, me) = (cx.engine, cx.this);
         let mut kept = Vec::new();
@@ -258,7 +258,7 @@ impl SplitView {
 
     /// Puts back the preferred sizes `saveState()` gave. False, with a
     /// warning, for anything else.
-    #[qml(invokable, name = "restoreState")]
+    #[ljos(invokable, name = "restoreState")]
     fn restore_state(cx: &Cx, state: Value) -> Value {
         let (e, me) = (cx.engine, cx.this);
         let decoded = match &state {
@@ -296,7 +296,7 @@ impl SplitView {
         Value::Bool(true)
     }
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         if e.untrack(|| object(e, me, Control::CONTENT_ITEM.index))

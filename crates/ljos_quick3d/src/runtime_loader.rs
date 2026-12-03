@@ -23,38 +23,38 @@ use crate::space::to_value;
 /// `RuntimeLoader`: the nodes, meshes and materials of a glTF 2.0 file
 /// (`.gltf` with its files, or `.glb`) or a Wavefront OBJ file (`.obj` with
 /// its `.mtl` files and their pictures), as children of this node.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick3D",
     name = "RuntimeLoader",
     extends = Node,
     enums = loader_enums
 )]
 pub struct RuntimeLoader {
-    #[qml(base)]
+    #[ljos(base)]
     pub node: Node,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub source: Url,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub status: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub error_string: String,
     /// The box the model fills in this node's space: a map of `minimum`
     /// and `maximum`, each a `vector3d`.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub bounds: Value,
     /// Copies the whole file: each copy is the file's content placed by
     /// an entry in this node's space.
-    #[qml(notify, object = "Instancing")]
+    #[ljos(notify, object = "Instancing")]
     pub instancing: Option<ObjectId>,
-    #[qml(skip)]
+    #[ljos(skip)]
     generation: u64,
     /// A `Model` for each of the file's nodes that has a mesh, named
     /// after it, with the node's index: what a pick's `objectHit` is.
-    #[qml(skip)]
+    #[ljos(skip)]
     models: Vec<(usize, ObjectId)>,
     #[cfg(feature = "gltf")]
-    #[qml(skip)]
+    #[ljos(skip)]
     asset: Option<Arc<Asset>>,
 }
 
@@ -75,9 +75,9 @@ fn loader_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
     )]
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl RuntimeLoader {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         set_bounds(e, me, None);

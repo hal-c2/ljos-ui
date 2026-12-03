@@ -16,7 +16,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use ljos_engine::{Engine, ObjectId, PropIndex, QmlObject, Value, WriteKind, qml_singleton};
+use ljos_engine::{Engine, LjosObject, ObjectId, PropIndex, Value, WriteKind, ljos_singleton};
 
 /// How far the system's network reaches (`NetworkInformation.Reachability`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -120,24 +120,24 @@ impl NetworkStatus {
 
 /// `NetworkInformation` (QtNetwork): what the host says of the system's
 /// network. Every member is the system's to say, so QML only reads them.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtNetwork",
     name = "NetworkInformation",
     uncreatable,
     enums = network_enums
 )]
-#[qml_singleton]
+#[ljos_singleton]
 pub struct NetworkInformation {
     /// A `NetworkInformation.Reachability`.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub reachability: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub is_behind_captive_portal: bool,
     /// A `NetworkInformation.TransportMedium`.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub transport_medium: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub is_metered: bool,
 }
 

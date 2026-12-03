@@ -36,7 +36,7 @@ use crate::incubator::request::{By, Request};
 use crate::incubator::{CreationHandle, Initial, SharedCreation};
 use crate::js::obj_to_u64;
 use crate::value::Value;
-use crate::{QmlObject, TypeTag, WriteKind, qml_impl};
+use crate::{LjosObject, TypeTag, WriteKind, ljos_impl};
 
 /// `Component.Status`, as far as an incubator has one.
 mod status {
@@ -49,20 +49,20 @@ mod status {
 const SYNCHRONOUS: f64 = 1.0;
 
 /// What `incubateObject` returns. In no module: QML cannot name it.
-#[derive(Default, QmlObject)]
-#[qml(name = "ComponentIncubator", extends = QtObject, plain_object)]
+#[derive(Default, LjosObject)]
+#[ljos(name = "ComponentIncubator", extends = QtObject, plain_object)]
 pub struct Incubator {
-    #[qml(base)]
+    #[ljos(base)]
     pub base: QtObject,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub status: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub object: Option<ObjectId>,
-    #[qml(skip)]
+    #[ljos(skip)]
     job: Option<(SharedCreation, CreationHandle)>,
     /// The incubator as scripts see it, held while its object is being
     /// made: what keeps it then, and where `onStatusChanged` is.
-    #[qml(skip)]
+    #[ljos(skip)]
     face: Option<JsRef>,
 }
 
@@ -79,12 +79,12 @@ impl std::fmt::Debug for Incubator {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Incubator {
     /// Makes what is left of the object before it returns. Nothing
     /// happens when the incubation is done, or when it is the object
     /// being made that asks.
-    #[qml(invokable, name = "forceCompletion")]
+    #[ljos(invokable, name = "forceCompletion")]
     fn force_completion(cx: &Cx) {
         let job = cx
             .engine

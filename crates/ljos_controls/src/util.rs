@@ -1,6 +1,8 @@
 //! Small things every part of the crate uses.
 
-use ljos_engine::{Engine, EngineError, LogLevel, ObjectId, PropIndex, Provenance, QmlType, Value};
+use ljos_engine::{
+    Engine, EngineError, LjosType, LogLevel, ObjectId, PropIndex, Provenance, Value,
+};
 
 /// The category of this crate's log lines.
 pub const CATEGORY: &str = "qt.quick.controls";
@@ -43,7 +45,7 @@ pub(crate) fn object(engine: &Engine, obj: ObjectId, p: PropIndex) -> Option<Obj
 }
 
 /// Whether the object's type derives from `T`.
-pub(crate) fn is_a<T: QmlType>(engine: &Engine, obj: ObjectId) -> bool {
+pub(crate) fn is_a<T: LjosType>(engine: &Engine, obj: ObjectId) -> bool {
     engine
         .meta_of(obj)
         .is_some_and(|m| m.inherits(T::static_meta()))

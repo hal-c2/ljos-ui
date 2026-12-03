@@ -7,7 +7,9 @@
 
 use std::rc::Rc;
 
-use ljos_engine::{Cx, Engine, EngineError, Font, ObjectId, QmlObject, QmlType, Value, qml_impl};
+use ljos_engine::{
+    Cx, Engine, EngineError, Font, LjosObject, LjosType, ObjectId, Value, ljos_impl,
+};
 use ljos_quick::focus::{FocusReason, focus_by_key, focus_reason, force_active_focus};
 use ljos_quick::{
     Item, MouseButtons, PointerEvent, PointerItem, is_mirrored, register_pointer_item,
@@ -40,78 +42,78 @@ pub(crate) mod focus_policy {
 /// while the keyboard is there because a key brought it. The defaults per
 /// type and these rules are what Qt 6.11 shows from QML
 /// (`features/controls/focus.feature`).
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick.Templates",
     name = "Control",
     extends = Item,
     reset_inherited(baseline_offset = CONTENT_BASELINE)
 )]
 pub struct Control {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub padding: f64,
-    #[qml(notify, reset = WIDER_PADDING)]
+    #[ljos(notify, reset = WIDER_PADDING)]
     pub top_padding: f64,
-    #[qml(notify, reset = WIDER_PADDING)]
+    #[ljos(notify, reset = WIDER_PADDING)]
     pub left_padding: f64,
-    #[qml(notify, reset = WIDER_PADDING)]
+    #[ljos(notify, reset = WIDER_PADDING)]
     pub right_padding: f64,
-    #[qml(notify, reset = WIDER_PADDING)]
+    #[ljos(notify, reset = WIDER_PADDING)]
     pub bottom_padding: f64,
-    #[qml(notify, reset = WIDER_PADDING)]
+    #[ljos(notify, reset = WIDER_PADDING)]
     pub horizontal_padding: f64,
-    #[qml(notify, reset = WIDER_PADDING)]
+    #[ljos(notify, reset = WIDER_PADDING)]
     pub vertical_padding: f64,
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub top_inset: f64,
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub left_inset: f64,
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub right_inset: f64,
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub bottom_inset: f64,
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub spacing: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub available_width: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub available_height: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub implicit_background_width: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub implicit_background_height: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub implicit_content_width: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub implicit_content_height: f64,
-    #[qml(notify, holds = "Item")]
+    #[ljos(notify, holds = "Item")]
     pub background: Option<ObjectId>,
-    #[qml(notify, holds = "Item")]
+    #[ljos(notify, holds = "Item")]
     pub content_item: Option<ObjectId>,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub hovered: bool,
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub hover_enabled: bool,
     /// Stored: nothing built so far scrolls.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub wheel_enabled: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub mirrored: bool,
-    #[qml(notify, reset = inherit::FONT_RESET)]
+    #[ljos(notify, reset = inherit::FONT_RESET)]
     pub font: Font,
     /// The nearest control's above until it is given (`inherit.rs`).
     /// TODO(i18n): a right-to-left locale should mirror the control.
-    #[qml(notify, reset = inherit::LOCALE_RESET)]
+    #[ljos(notify, reset = inherit::LOCALE_RESET)]
     pub locale: Value,
-    #[qml(notify, enumeration = "Qt.FocusPolicy")]
+    #[ljos(notify, enumeration = "Qt.FocusPolicy")]
     pub focus_policy: i32,
-    #[qml(notify, readonly, enumeration = "Qt.FocusReason")]
+    #[ljos(notify, readonly, enumeration = "Qt.FocusReason")]
     pub focus_reason: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub visual_focus: bool,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) inherit: Rc<InheritState>,
 }
 
@@ -185,9 +187,9 @@ fn content_baseline(engine: &Engine, obj: ObjectId, _baseline: ljos_engine::Prop
     Value::Real(at)
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Control {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         init_control(cx.engine, cx.this)
     }

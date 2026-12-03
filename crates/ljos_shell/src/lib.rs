@@ -108,7 +108,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 pub use color_space::ColorSpace;
-use ljos_egui::{QmlView, ViewError};
+use ljos_egui::{LjosView, ViewError};
 use ljos_engine::{Color, Engine, ObjectId, TurnCause};
 use ljos_quick::TimerHook;
 use ljos_runtime::{
@@ -452,7 +452,7 @@ impl<M> std::fmt::Debug for Setup<'_, M> {
 /// `eframe` it is an `eframe::App`. Shown that way a QML `Window` is an
 /// item of the scene: only [`run`] gives each a platform window.
 pub struct ShellApp<M> {
-    view: QmlView,
+    view: LjosView,
     inbox: UiInbox<M>,
     on_message: Option<MessageHandler<M>>,
     /// The side streams the setup made, drained after the inbox.
@@ -496,7 +496,7 @@ pub(crate) struct Hosting {
     pub(crate) changed: Option<Box<dyn Fn()>>,
     /// Wakes the loop for the root's window without going through egui,
     /// which the loop's own passes do not answer for
-    /// ([`QmlView::set_waker`]).
+    /// ([`LjosView::set_waker`]).
     pub(crate) wake: ljos_egui::Waker,
     /// What the host shows on, which `Qt.platform.pluginName` says.
     pub(crate) display: platform::Display,
@@ -645,7 +645,7 @@ impl<M: Send + 'static> ShellApp<M> {
         // The application's own messages: their kinds are its business,
         // named only if it names them.
         inbox.observe_as("application", message_kinds);
-        let mut view = QmlView::new(Rc::clone(&engine), root)?.with_clock(clock);
+        let mut view = LjosView::new(Rc::clone(&engine), root)?.with_clock(clock);
         ljos_quick::roots::RootSwaps::of(&engine).shows(&engine, None, root);
         if let Some(tree) = tree {
             view = view.with_accessibility_graft(tree);
@@ -680,7 +680,7 @@ impl<M: Send + 'static> ShellApp<M> {
         self.inbox.handle()
     }
 
-    pub fn view(&self) -> &QmlView {
+    pub fn view(&self) -> &LjosView {
         &self.view
     }
 
@@ -690,7 +690,7 @@ impl<M: Send + 'static> ShellApp<M> {
         false
     }
 
-    pub fn view_mut(&mut self) -> &mut QmlView {
+    pub fn view_mut(&mut self) -> &mut LjosView {
         &mut self.view
     }
 
@@ -791,7 +791,7 @@ impl<M: Send + 'static> ShellApp<M> {
 
     /// What a host whose `Window`s are items of the scene, with no
     /// platform window each, clears its one window to after a pass: what
-    /// the view left for it ([`QmlView::backdrop`]), else the colour of
+    /// the view left for it ([`LjosView::backdrop`]), else the colour of
     /// a root `Window`, which no item paints, else the background. As the
     /// desktop clears a root window.
     #[cfg_attr(not(all(feature = "android", target_os = "android")), allow(dead_code))]

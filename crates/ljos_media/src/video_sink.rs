@@ -8,7 +8,7 @@
 
 use std::fmt;
 
-use ljos_engine::{Atom, Engine, ObjectId, QmlObject, QtObject, Size, Value, qml_impl};
+use ljos_engine::{Atom, Engine, LjosObject, ObjectId, QtObject, Size, Value, ljos_impl};
 use ljos_render::ImageHandle;
 
 use crate::video::{self, VideoOutput};
@@ -20,20 +20,20 @@ pub(crate) const NO_SIZE: Size = Size {
 };
 
 /// `VideoSink` (QtMultimedia).
-#[derive(QmlObject)]
-#[qml(module = "QtMultimedia", name = "VideoSink", extends = QtObject)]
+#[derive(LjosObject)]
+#[ljos(module = "QtMultimedia", name = "VideoSink", extends = QtObject)]
 pub struct VideoSink {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub subtitle_text: Atom,
     /// The frame's size; (-1, -1) with no video.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub video_size: Size,
-    #[qml(skip)]
+    #[ljos(skip)]
     frame: Option<ImageHandle>,
     /// The output whose sink this is.
-    #[qml(skip)]
+    #[ljos(skip)]
     output: Option<ObjectId>,
 }
 
@@ -58,12 +58,12 @@ impl Default for VideoSink {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl VideoSink {
     /// QML sees no value in the frame: a `QVideoFrame` is not a QML type.
     /// Qt's VideoSink declares the signal again without the parameter, so
     /// a handler is not given a `frame` by name.
-    #[qml(signal, name = "videoFrameChanged")]
+    #[ljos(signal, name = "videoFrameChanged")]
     fn video_frame_changed(_: Value);
 }
 

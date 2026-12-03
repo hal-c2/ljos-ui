@@ -9,7 +9,7 @@
 
 use ljos_a11y::Role;
 use ljos_engine::{
-    Engine, EngineError, MetaRef, ObjectId, PropIndex, QmlObject, QmlType, Value, WriteKind,
+    Engine, EngineError, LjosObject, LjosType, MetaRef, ObjectId, PropIndex, Value, WriteKind,
 };
 use ljos_quick::focus::{
     FocusReason, active_focus_item, force_active_focus, next_item_in_focus_chain,
@@ -28,10 +28,10 @@ use crate::control::{Control, ignore, no_key};
 use crate::util::{author_set, bind_default, flag, set_derived};
 
 /// The item of a popup.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick.Templates", name = "PopupItem", extends = Page)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick.Templates", name = "PopupItem", extends = Page)]
 pub struct PopupItem {
-    #[qml(base)]
+    #[ljos(base)]
     pub page: Page,
 }
 

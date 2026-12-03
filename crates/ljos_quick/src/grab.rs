@@ -18,7 +18,7 @@
 use std::cell::{Cell, RefCell};
 
 use ljos_engine::{
-    Atom, Cx, Engine, EngineError, LogLevel, ObjectId, QmlObject, QtObject, Url, Value, qml_impl,
+    Atom, Cx, Engine, EngineError, LjosObject, LogLevel, ObjectId, QtObject, Url, Value, ljos_impl,
 };
 use ljos_render::{ImageHandle, RgbaImage};
 use rustc_hash::FxHashMap;
@@ -32,34 +32,34 @@ const CATEGORY: &str = "qml";
 /// `image` holds the same URL as `url`: Ljós has no image value for a
 /// script to hold. Rust reads the pixels with [`grabbed_image`], from the
 /// result or from the URL a script hands on.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "ItemGrabResult",
     extends = QtObject,
     uncreatable
 )]
 pub struct ItemGrabResult {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub image: Value,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub url: Url,
-    #[qml(skip)]
+    #[ljos(skip)]
     picture: Option<ImageHandle>,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl ItemGrabResult {
     /// The picture is there: the callback is called after it.
-    #[qml(signal)]
+    #[ljos(signal)]
     fn ready();
 
     /// Writes the picture to `fileName`, a path or a `file:` URL, as the
     /// type its suffix names, at once. Only PNG is written; any other
     /// type, or a file that cannot be written, gives false.
-    #[qml(invokable, name = "saveToFile")]
+    #[ljos(invokable, name = "saveToFile")]
     fn save_to_file(cx: &Cx, file_name: Value) -> bool {
         let Some(picture) = grabbed_image(cx.engine, &Value::Object(cx.this)) else {
             return false;

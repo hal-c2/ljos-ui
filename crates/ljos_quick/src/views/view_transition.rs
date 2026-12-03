@@ -13,7 +13,7 @@
 
 use std::rc::Rc;
 
-use ljos_engine::{Engine, MetaRef, ObjectId, Point, PropIndex, QmlObject, Value};
+use ljos_engine::{Engine, LjosObject, MetaRef, ObjectId, Point, PropIndex, Value};
 
 use super::state::SharedTargets;
 use super::{ItemView, state_of, warn};
@@ -25,8 +25,8 @@ use crate::item::{Item, is_a, write_computed, write_placed};
 
 /// `ViewTransition` (QtQuick), attached only: what a transition a view
 /// runs can ask about the item it is running on.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "ViewTransition",
     attached = ViewTransitionAttached,
@@ -35,18 +35,18 @@ use crate::item::{Item, is_a, write_computed, write_placed};
 pub struct ViewTransition {}
 
 /// What `ViewTransition.` attaches to a transition it is run as.
-#[derive(Debug, QmlObject)]
-#[qml(name = "ViewTransitionAttached")]
+#[derive(Debug, LjosObject)]
+#[ljos(name = "ViewTransitionAttached")]
 pub struct ViewTransitionAttached {
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub item: Option<ObjectId>,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub index: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub destination: Point,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub target_items: Value,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub target_indexes: Value,
 }
 
@@ -74,7 +74,7 @@ pub(crate) fn tell(
 ) {
     let Ok(att) = e.attached_object(
         transition,
-        &MetaRef::Static(<ViewTransition as ljos_engine::QmlType>::static_meta()),
+        &MetaRef::Static(<ViewTransition as ljos_engine::LjosType>::static_meta()),
     ) else {
         return;
     };

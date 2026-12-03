@@ -30,8 +30,8 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use ljos_engine::{
-    Cx, Engine, EngineError, MetaRef, ObjectId, PropIndex, Provenance, QmlObject, QmlType, Value,
-    qml_impl,
+    Cx, Engine, EngineError, LjosObject, LjosType, MetaRef, ObjectId, PropIndex, Provenance, Value,
+    ljos_impl,
 };
 
 use crate::enums::{EnumTable, align, layout_direction};
@@ -51,8 +51,8 @@ const MAX_CELLS: f64 = 1024.0;
 
 /// `Layout` (QtQuick.Layouts): the base of every layout, and the type
 /// whose attached properties say how a child wants to be laid out.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick.Layouts",
     name = "Layout",
     extends = Item,
@@ -60,15 +60,15 @@ const MAX_CELLS: f64 = 1024.0;
     uncreatable
 )]
 pub struct Layout {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
-    #[qml(skip)]
+    #[ljos(skip)]
     state: State,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Layout {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, obj) = (cx.engine, cx.this);
         state(e, obj, |s| s.dirty = true)?;
@@ -77,78 +77,78 @@ impl Layout {
 }
 
 /// `RowLayout` (QtQuick.Layouts).
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick.Layouts", name = "RowLayout", extends = Layout)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick.Layouts", name = "RowLayout", extends = Layout)]
 pub struct RowLayout {
-    #[qml(base)]
+    #[ljos(base)]
     pub layout: Layout,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub spacing: f64,
     /// [`crate::enums::layout_direction`].
-    #[qml(notify, enumeration = "Qt.LayoutDirection")]
+    #[ljos(notify, enumeration = "Qt.LayoutDirection")]
     pub layout_direction: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub uniform_cell_sizes: bool,
 }
 
 /// `ColumnLayout` (QtQuick.Layouts).
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick.Layouts", name = "ColumnLayout", extends = Layout)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick.Layouts", name = "ColumnLayout", extends = Layout)]
 pub struct ColumnLayout {
-    #[qml(base)]
+    #[ljos(base)]
     pub layout: Layout,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub spacing: f64,
     /// [`crate::enums::layout_direction`].
-    #[qml(notify, enumeration = "Qt.LayoutDirection")]
+    #[ljos(notify, enumeration = "Qt.LayoutDirection")]
     pub layout_direction: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub uniform_cell_sizes: bool,
 }
 
 /// `GridLayout` (QtQuick.Layouts).
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick.Layouts",
     name = "GridLayout",
     extends = Layout,
     enums = grid_enums
 )]
 pub struct GridLayout {
-    #[qml(base)]
+    #[ljos(base)]
     pub layout: Layout,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub row_spacing: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub column_spacing: f64,
     /// Below 1: no limit.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub rows: i32,
     /// Below 1: no limit.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub columns: i32,
     /// [`crate::positioners::flow`].
-    #[qml(notify, enumeration = "Flow")]
+    #[ljos(notify, enumeration = "Flow")]
     pub flow: i32,
     /// [`crate::enums::layout_direction`].
-    #[qml(notify, enumeration = "Qt.LayoutDirection")]
+    #[ljos(notify, enumeration = "Qt.LayoutDirection")]
     pub layout_direction: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub uniform_cell_widths: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub uniform_cell_heights: bool,
 }
 
 /// `StackLayout` (QtQuick.Layouts).
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick.Layouts", name = "StackLayout", extends = Layout)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick.Layouts", name = "StackLayout", extends = Layout)]
 pub struct StackLayout {
-    #[qml(base)]
+    #[ljos(base)]
     pub layout: Layout,
     /// The child that is shown; -1 while there is none.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub current_index: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub count: i32,
 }
 
@@ -240,54 +240,54 @@ fn margins_written(cx: &Cx, m: f64) -> Option<f64> {
 ///
 /// A property counts only once it was given a value: until then the
 /// layout uses the child's own sizes, and a layout inside a layout fills.
-#[derive(Debug, QmlObject)]
-#[qml(name = "LayoutAttached")]
+#[derive(Debug, LjosObject)]
+#[ljos(name = "LayoutAttached")]
 pub struct LayoutAttached {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub fill_width: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub fill_height: bool,
     /// Below 0: the implicit width.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub preferred_width: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub preferred_height: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub minimum_width: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub minimum_height: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub maximum_width: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub maximum_height: f64,
     /// [`crate::enums::align`] flags.
-    #[qml(notify, flags = "Qt.Alignment")]
+    #[ljos(notify, flags = "Qt.Alignment")]
     pub alignment: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub row: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub column: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub row_span: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub column_span: i32,
-    #[qml(notify, write = margins_written)]
+    #[ljos(notify, write = margins_written)]
     pub margins: f64,
     /// The side margins follow `margins` until they get a value.
-    #[qml(notify, reset = ljos_engine::Reset::Follow(all_margins))]
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(all_margins))]
     pub left_margin: f64,
-    #[qml(notify, reset = ljos_engine::Reset::Follow(all_margins))]
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(all_margins))]
     pub top_margin: f64,
-    #[qml(notify, reset = ljos_engine::Reset::Follow(all_margins))]
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(all_margins))]
     pub right_margin: f64,
-    #[qml(notify, reset = ljos_engine::Reset::Follow(all_margins))]
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(all_margins))]
     pub bottom_margin: f64,
     /// Below 1: the child takes extra room by its preferred size.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub horizontal_stretch_factor: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub vertical_stretch_factor: i32,
-    #[qml(skip)]
+    #[ljos(skip)]
     proxy: proxy::ProxyAttachedState,
 }
 

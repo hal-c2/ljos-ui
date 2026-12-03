@@ -10,16 +10,16 @@ use oxc_span::Span;
 
 /// A `.qml` file: pragmas, imports and one root object.
 #[derive(Debug)]
-pub struct QmlDocument<'a> {
+pub struct LjosDocument<'a> {
     pub span: Span,
-    pub pragmas: ArenaVec<'a, QmlPragma<'a>>,
-    pub imports: ArenaVec<'a, QmlImport<'a>>,
-    pub root: QmlObject<'a>,
+    pub pragmas: ArenaVec<'a, LjosPragma<'a>>,
+    pub imports: ArenaVec<'a, LjosImport<'a>>,
+    pub root: LjosObject<'a>,
 }
 
 /// `pragma Singleton` or `pragma ComponentBehavior: Bound`.
 #[derive(Debug)]
-pub struct QmlPragma<'a> {
+pub struct LjosPragma<'a> {
     pub span: Span,
     pub name: &'a str,
     pub value: Option<&'a str>,
@@ -27,17 +27,17 @@ pub struct QmlPragma<'a> {
 
 /// `import QtQuick.Controls 2.15 as C` or `import "lib.js" as Lib`.
 #[derive(Debug)]
-pub struct QmlImport<'a> {
+pub struct LjosImport<'a> {
     pub span: Span,
-    pub source: QmlImportSource<'a>,
+    pub source: LjosImportSource<'a>,
     pub version: Option<&'a str>,
     pub alias: Option<IdentifierName<'a>>,
 }
 
 #[derive(Debug)]
-pub enum QmlImportSource<'a> {
+pub enum LjosImportSource<'a> {
     /// A module URI such as `QtQuick.Controls`.
-    Module(QmlQualifiedName<'a>),
+    Module(LjosQualifiedName<'a>),
     /// A directory or JavaScript file, given as a string.
     Path(&'a str),
 }
@@ -45,12 +45,12 @@ pub enum QmlImportSource<'a> {
 /// A dotted name: a type (`T.Button`), a property path (`font.bold`) or an
 /// attached property (`Layout.fillWidth`).
 #[derive(Debug)]
-pub struct QmlQualifiedName<'a> {
+pub struct LjosQualifiedName<'a> {
     pub span: Span,
     pub parts: ArenaVec<'a, &'a str>,
 }
 
-impl<'a> QmlQualifiedName<'a> {
+impl<'a> LjosQualifiedName<'a> {
     /// The single segment of an undotted name.
     pub fn as_simple(&self) -> Option<&'a str> {
         if self.parts.len() == 1 { Some(self.parts[0]) } else { None }
@@ -61,7 +61,7 @@ impl<'a> QmlQualifiedName<'a> {
     }
 }
 
-impl std::fmt::Display for QmlQualifiedName<'_> {
+impl std::fmt::Display for LjosQualifiedName<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         for (index, part) in self.parts.iter().enumerate() {
             if index > 0 {
@@ -76,46 +76,46 @@ impl std::fmt::Display for QmlQualifiedName<'_> {
 /// `Type { members }`, a grouped property (`font { bold: true }`) or a
 /// property value source (`NumberAnimation on x { }`).
 #[derive(Debug)]
-pub struct QmlObject<'a> {
+pub struct LjosObject<'a> {
     pub span: Span,
-    pub type_name: QmlQualifiedName<'a>,
+    pub type_name: LjosQualifiedName<'a>,
     /// The target of `Type on target { }`.
-    pub on: Option<QmlQualifiedName<'a>>,
-    pub members: ArenaVec<'a, QmlMember<'a>>,
+    pub on: Option<LjosQualifiedName<'a>>,
+    pub members: ArenaVec<'a, LjosMember<'a>>,
 }
 
 #[derive(Debug)]
-pub enum QmlMember<'a> {
-    Object(QmlObject<'a>),
-    Binding(QmlBinding<'a>),
-    Property(QmlPropertyDeclaration<'a>),
-    Signal(QmlSignalDeclaration<'a>),
+pub enum LjosMember<'a> {
+    Object(LjosObject<'a>),
+    Binding(LjosBinding<'a>),
+    Property(LjosPropertyDeclaration<'a>),
+    Signal(LjosSignalDeclaration<'a>),
     Function(ArenaBox<'a, Function<'a>>),
-    InlineComponent(QmlInlineComponent<'a>),
-    Enum(QmlEnumDeclaration<'a>),
+    InlineComponent(LjosInlineComponent<'a>),
+    Enum(LjosEnumDeclaration<'a>),
 }
 
 /// `name: value`, including `id: name` and `onSignal: handler`.
 #[derive(Debug)]
-pub struct QmlBinding<'a> {
+pub struct LjosBinding<'a> {
     pub span: Span,
-    pub name: QmlQualifiedName<'a>,
-    pub value: QmlBindingValue<'a>,
+    pub name: LjosQualifiedName<'a>,
+    pub value: LjosBindingValue<'a>,
 }
 
 #[derive(Debug)]
-pub enum QmlBindingValue<'a> {
+pub enum LjosBindingValue<'a> {
     Expression(Expression<'a>),
     /// A block, `if`, `switch`, `try` or `with` statement. `return` is allowed.
     Statement(Statement<'a>),
-    Object(QmlObject<'a>),
-    Objects(ArenaVec<'a, QmlObject<'a>>),
+    Object(LjosObject<'a>),
+    Objects(ArenaVec<'a, LjosObject<'a>>),
 }
 
 /// `[default] [required] [readonly] [final] property Type name[: value]`, or the
 /// `required name` form that marks an inherited property.
 #[derive(Debug)]
-pub struct QmlPropertyDeclaration<'a> {
+pub struct LjosPropertyDeclaration<'a> {
     pub span: Span,
     pub is_default: bool,
     pub is_required: bool,
@@ -124,51 +124,51 @@ pub struct QmlPropertyDeclaration<'a> {
     /// name.
     pub is_final: bool,
     /// `None` for `required name`.
-    pub type_name: Option<QmlTypeName<'a>>,
+    pub type_name: Option<LjosTypeName<'a>>,
     pub name: IdentifierName<'a>,
-    pub value: Option<QmlBindingValue<'a>>,
+    pub value: Option<LjosBindingValue<'a>>,
 }
 
 /// `int`, `var`, `alias`, `T.Button` or `list<Item>`.
 #[derive(Debug)]
-pub struct QmlTypeName<'a> {
+pub struct LjosTypeName<'a> {
     pub span: Span,
-    pub name: QmlQualifiedName<'a>,
+    pub name: LjosQualifiedName<'a>,
     pub is_list: bool,
 }
 
 /// `signal picked(int index, name: string)`.
 #[derive(Debug)]
-pub struct QmlSignalDeclaration<'a> {
+pub struct LjosSignalDeclaration<'a> {
     pub span: Span,
     pub name: IdentifierName<'a>,
-    pub params: ArenaVec<'a, QmlSignalParameter<'a>>,
+    pub params: ArenaVec<'a, LjosSignalParameter<'a>>,
 }
 
 #[derive(Debug)]
-pub struct QmlSignalParameter<'a> {
+pub struct LjosSignalParameter<'a> {
     pub name: IdentifierName<'a>,
-    pub type_name: Option<QmlTypeName<'a>>,
+    pub type_name: Option<LjosTypeName<'a>>,
 }
 
 /// `component Name: Type { }`.
 #[derive(Debug)]
-pub struct QmlInlineComponent<'a> {
+pub struct LjosInlineComponent<'a> {
     pub span: Span,
     pub name: IdentifierName<'a>,
-    pub object: QmlObject<'a>,
+    pub object: LjosObject<'a>,
 }
 
 /// `enum Name { First, Second = 4 }`.
 #[derive(Debug)]
-pub struct QmlEnumDeclaration<'a> {
+pub struct LjosEnumDeclaration<'a> {
     pub span: Span,
     pub name: IdentifierName<'a>,
-    pub members: ArenaVec<'a, QmlEnumMember<'a>>,
+    pub members: ArenaVec<'a, LjosEnumMember<'a>>,
 }
 
 #[derive(Debug)]
-pub struct QmlEnumMember<'a> {
+pub struct LjosEnumMember<'a> {
     pub name: IdentifierName<'a>,
     /// What was written, or one more than the member before.
     pub value: i64,

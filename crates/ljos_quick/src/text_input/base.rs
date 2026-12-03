@@ -11,8 +11,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use ljos_engine::{
-    Atom, Color, Cx, Engine, EngineError, Font, LogLevel, ObjectId, QmlObject, Rect, Timer, Value,
-    qml_impl,
+    Atom, Color, Cx, Engine, EngineError, Font, LjosObject, LogLevel, ObjectId, Rect, Timer, Value,
+    ljos_impl,
 };
 use ljos_reactive::NodeId;
 use ljos_text::{EditLayout, EditParams, StyleSpan, TextModel, TextStyle, reads_right_to_left};
@@ -158,8 +158,8 @@ fn all_padding(engine: &Engine, obj: ObjectId, _side: ljos_engine::PropIndex) ->
     engine.read(obj, TextEditor::PADDING.index)
 }
 
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "TextEditorBase",
     extends = Item,
@@ -167,93 +167,93 @@ fn all_padding(engine: &Engine, obj: ObjectId, _side: ljos_engine::PropIndex) ->
     uncreatable
 )]
 pub struct TextEditor {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub text: Atom,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub color: Color,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub font: Font,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub selection_color: Color,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub selected_text_color: Color,
     /// In UTF-16 code units, as every position here.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub cursor_position: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub selection_start: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub selection_end: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub selected_text: Atom,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub length: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub read_only: bool,
     /// Follows active focus until it is assigned.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub cursor_visible: bool,
     /// A `Component`; with one the editor draws no cursor of its own.
-    #[qml(notify, object = "Component")]
+    #[ljos(notify, object = "Component")]
     pub cursor_delegate: Option<ObjectId>,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub cursor_rectangle: Rect,
     /// Until it is assigned it follows the direction of the text.
-    #[qml(
+    #[ljos(
         notify, enumeration = "HAlignment",
         reset = ljos_engine::Reset::Follow(natural_alignment)
     )]
     pub horizontal_alignment: i32,
-    #[qml(notify, readonly, enumeration = "HAlignment")]
+    #[ljos(notify, readonly, enumeration = "HAlignment")]
     pub effective_horizontal_alignment: i32,
-    #[qml(notify, enumeration = "VAlignment")]
+    #[ljos(notify, enumeration = "VAlignment")]
     pub vertical_alignment: i32,
     /// Only a `TextEdit` wraps.
-    #[qml(notify, enumeration = "WrapMode")]
+    #[ljos(notify, enumeration = "WrapMode")]
     pub wrap_mode: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub content_width: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub content_height: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub can_undo: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub can_redo: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub can_paste: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub select_by_mouse: bool,
-    #[qml(notify, enumeration = "SelectionMode")]
+    #[ljos(notify, enumeration = "SelectionMode")]
     pub mouse_selection_mode: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub persistent_selection: bool,
     /// `Qt.InputMethodHint` flags.
-    #[qml(notify, flags = "Qt.InputMethodHints")]
+    #[ljos(notify, flags = "Qt.InputMethodHints")]
     pub input_method_hints: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub input_method_composing: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub preedit_text: Atom,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub overwrite_mode: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub active_focus_on_press: bool,
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub padding: f64,
-    #[qml(notify, reset = ljos_engine::Reset::Follow(all_padding))]
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(all_padding))]
     pub left_padding: f64,
-    #[qml(notify, reset = ljos_engine::Reset::Follow(all_padding))]
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(all_padding))]
     pub top_padding: f64,
-    #[qml(notify, reset = ljos_engine::Reset::Follow(all_padding))]
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(all_padding))]
     pub right_padding: f64,
-    #[qml(notify, reset = ljos_engine::Reset::Follow(all_padding))]
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(all_padding))]
     pub bottom_padding: f64,
     /// Kept; there is one way of drawing text.
-    #[qml(notify, enumeration = "RenderType")]
+    #[ljos(notify, enumeration = "RenderType")]
     pub render_type: i32,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) st: SharedState,
 }
 
@@ -338,14 +338,14 @@ pub(crate) fn position(st: &SharedState, pos: i32) -> Option<usize> {
 // The methods read the model and the layout directly and never a property
 // as a dependency: a binding that calls one (`text: getText(0, 3)`) must
 // not come to depend on the editor's own state through it.
-#[qml_impl]
+#[ljos_impl]
 impl TextEditor {
     /// Emitted when Return is pressed on an acceptable text, and when the
     /// editor loses focus.
-    #[qml(signal, name = "editingFinished")]
+    #[ljos(signal, name = "editingFinished")]
     fn editing_finished();
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         crate::app_font::follow(cx.engine, cx.this, TextEditor::FONT.index);
         init_editor(cx.engine, cx.this)
@@ -353,7 +353,7 @@ impl TextEditor {
 
     /// `select(start, end)`: the cursor goes to `end`. Positions the text
     /// does not have are ignored.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn select(cx: &Cx, start: i32, end: i32) {
         ops::select(cx.engine, cx.this, |st| {
             if let (Some(a), Some(b)) = (position(st, start), position(st, end)) {
@@ -362,12 +362,12 @@ impl TextEditor {
         });
     }
 
-    #[qml(invokable, name = "selectAll")]
+    #[ljos(invokable, name = "selectAll")]
     fn select_all(cx: &Cx) {
         ops::select_all(cx.engine, cx.this);
     }
 
-    #[qml(invokable, name = "selectWord")]
+    #[ljos(invokable, name = "selectWord")]
     fn select_word(cx: &Cx) {
         ops::act(cx.engine, cx.this, |st| {
             let mut s = st.borrow_mut();
@@ -376,53 +376,53 @@ impl TextEditor {
         });
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn deselect(cx: &Cx) {
         ops::act(cx.engine, cx.this, |st| st.borrow_mut().model.deselect());
     }
 
     /// `insert(position, text)`. A position the text does not have is
     /// ignored.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn insert(cx: &Cx, position: i32, text: Value) {
         ops::program_insert(cx.engine, cx.this, position, text.to_js_string().as_str());
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn cut(cx: &Cx) {
         ops::cut(cx.engine, cx.this);
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn copy(cx: &Cx) {
         ops::copy(cx.engine, cx.this);
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn paste(cx: &Cx) {
         ops::paste(cx.engine, cx.this);
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn undo(cx: &Cx) {
         ops::undo(cx.engine, cx.this);
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn redo(cx: &Cx) {
         ops::redo(cx.engine, cx.this);
     }
 
     /// `clear()`: the text goes, and unlike assigning `text` that can be
     /// undone.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn clear(cx: &Cx) {
         ops::clear(cx.engine, cx.this);
     }
 
     /// `getText(start, end)`, positions in either order and cut to the
     /// text.
-    #[qml(invokable, name = "getText")]
+    #[ljos(invokable, name = "getText")]
     fn get_text(cx: &Cx, start: i32, end: i32) -> String {
         let Some(st) = ops::ready(cx.engine, cx.this) else {
             return String::new();
@@ -439,7 +439,7 @@ impl TextEditor {
     /// `moveCursorSelection(position, mode)`: the cursor goes to
     /// `position` and the other end of the selection stays; with
     /// `SelectWords` both go out to word boundaries.
-    #[qml(invokable, name = "moveCursorSelection")]
+    #[ljos(invokable, name = "moveCursorSelection")]
     fn move_cursor_selection(cx: &Cx, position: i32, mode: Value) {
         let words = mode.as_number().map(|n| n as i32) == Some(selection_mode::SELECT_WORDS);
         ops::act(cx.engine, cx.this, |st| {
@@ -451,7 +451,7 @@ impl TextEditor {
 
     /// `positionAt(x, y, position)`. A `TextInput` is also called with
     /// `(x, position)` as Qt 5 had it: one line has no use for `y`.
-    #[qml(invokable, name = "positionAt")]
+    #[ljos(invokable, name = "positionAt")]
     fn position_at(cx: &Cx, x: Value, y: Value, mode: Value) -> i32 {
         let Some(st) = ops::ready(cx.engine, cx.this) else {
             return 0;
@@ -477,7 +477,7 @@ impl TextEditor {
         position_at(&st, ljos_render::kurbo::Point::new(n(&x), y), mode) as i32
     }
 
-    #[qml(invokable, name = "positionToRectangle")]
+    #[ljos(invokable, name = "positionToRectangle")]
     fn position_to_rectangle(cx: &Cx, position: i32) -> Rect {
         match ops::ready(cx.engine, cx.this) {
             Some(st) => position_rect(&st, position),
@@ -487,7 +487,7 @@ impl TextEditor {
 
     /// `isRightToLeft(start, end)`: whether that part of the text reads
     /// right to left.
-    #[qml(invokable, name = "isRightToLeft")]
+    #[ljos(invokable, name = "isRightToLeft")]
     fn is_right_to_left(cx: &Cx, start: i32, end: i32) -> bool {
         let Some(st) = ops::ready(cx.engine, cx.this) else {
             return false;

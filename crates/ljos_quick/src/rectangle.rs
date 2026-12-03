@@ -1,8 +1,8 @@
 //! `Rectangle`.
 
 use ljos_engine::{
-    Color, Cx, Engine, EngineError, LogLevel, ObjectFlags, ObjectId, QmlObject, Value, WriteKind,
-    qml_impl,
+    Color, Cx, Engine, EngineError, LjosObject, LogLevel, ObjectFlags, ObjectId, Value, WriteKind,
+    ljos_impl,
 };
 use std::sync::Arc;
 
@@ -15,31 +15,31 @@ use crate::gradient::{GradientPaint, as_gradient};
 use crate::item::{Item, is_unset};
 
 /// `Rectangle` (QtQuick): a filled, optionally rounded and bordered box.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick", name = "Rectangle", extends = Item)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick", name = "Rectangle", extends = Item)]
 pub struct Rectangle {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub color: Color,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub radius: f64,
     // Qt 6.11: a corner's radius is final, `radius` is not.
-    #[qml(notify, sealed, reset = ljos_engine::Reset::Follow(all_radius))]
+    #[ljos(notify, sealed, reset = ljos_engine::Reset::Follow(all_radius))]
     pub top_left_radius: f64,
-    #[qml(notify, sealed, reset = ljos_engine::Reset::Follow(all_radius))]
+    #[ljos(notify, sealed, reset = ljos_engine::Reset::Follow(all_radius))]
     pub top_right_radius: f64,
-    #[qml(notify, sealed, reset = ljos_engine::Reset::Follow(all_radius))]
+    #[ljos(notify, sealed, reset = ljos_engine::Reset::Follow(all_radius))]
     pub bottom_left_radius: f64,
-    #[qml(notify, sealed, reset = ljos_engine::Reset::Follow(all_radius))]
+    #[ljos(notify, sealed, reset = ljos_engine::Reset::Follow(all_radius))]
     pub bottom_right_radius: f64,
-    #[qml(group)]
+    #[ljos(group)]
     pub border: RectangleBorder,
     /// A `Gradient` to fill the rectangle with instead of `color`, or
     /// nothing. Qt has it as a script value without a change signal: it
     /// reads `undefined` until it is assigned, and `null` after `null`.
     /// Qt's presets (`Gradient.NightFade`, `"NightFade"`) are not built.
-    #[qml(reset, write = gradient_written)]
+    #[ljos(reset, write = gradient_written)]
     pub gradient: Value,
 }
 
@@ -63,11 +63,11 @@ impl Default for Rectangle {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Rectangle {
     /// Qt's default for `antialiasing` is on for a rounded rectangle and
     /// off otherwise, and it follows `radius` until it is assigned.
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let obj = cx.this;
         let e = cx.engine;
@@ -176,20 +176,20 @@ fn no_gradient(engine: &Engine, v: &Value) -> Option<String> {
 }
 
 /// The `border` group of [`Rectangle`].
-#[derive(Debug, QmlObject)]
-#[qml(name = "RectangleBorder", uncreatable)]
+#[derive(Debug, LjosObject)]
+#[ljos(name = "RectangleBorder", uncreatable)]
 pub struct RectangleBorder {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub width: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub color: Color,
     /// Dash, gap, dash, gap, each in border widths, as a ShapePath's
     /// `dashPattern` counts them. Empty, the border is solid. Ljós's own:
     /// Qt's Rectangle has no dashed border.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub dash: Vec<Value>,
     /// Where in `dash` the border starts, in border widths.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub dash_offset: f64,
 }
 
@@ -230,11 +230,11 @@ pub struct RectanglePaint {
 /// of a Rectangle: leaves of a group, at an index that holds on every type
 /// made from it.
 fn border_props() -> [ljos_engine::PropIndex; 4] {
-    use ljos_engine::QmlType;
+    use ljos_engine::LjosType;
     use std::sync::OnceLock;
     static PROPS: OnceLock<[ljos_engine::PropIndex; 4]> = OnceLock::new();
     *PROPS.get_or_init(|| {
-        let m = <Rectangle as QmlType>::static_meta();
+        let m = <Rectangle as LjosType>::static_meta();
         let leaf = |name| {
             m.property_index(name)
                 .expect("Rectangle has a border group")

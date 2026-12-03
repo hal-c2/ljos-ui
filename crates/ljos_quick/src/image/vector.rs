@@ -9,7 +9,7 @@
 //! The drawing has no shape items to walk, so a script that recolours
 //! them finds nothing and the drawing keeps the file's colours.
 
-use ljos_engine::QmlObject;
+use ljos_engine::LjosObject;
 
 use super::{EnumTable, Image, align, keys};
 
@@ -43,21 +43,21 @@ fn vector_enums() -> EnumTable {
 /// `VectorImage` (QtQuick.VectorImage).
 ///
 /// Every renderer draws the same; `animations` is not there.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick.VectorImage",
     name = "VectorImage",
     extends = Image,
     enums = vector_enums
 )]
 pub struct VectorImage {
-    #[qml(base)]
+    #[ljos(base)]
     pub image: Image,
-    #[qml(notify, enumeration = "RendererType")]
+    #[ljos(notify, enumeration = "RendererType")]
     pub preferred_renderer_type: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub assume_trusted_source: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub asynchronous_shapes: bool,
 }
 

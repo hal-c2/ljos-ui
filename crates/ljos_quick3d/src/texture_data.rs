@@ -31,26 +31,26 @@ pub(crate) fn data_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 ///
 /// QML can declare one and call the same functions, which Qt's QML cannot:
 /// what stands in for an application's C++ subclass has its data to give.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick3D",
     name = "TextureData",
     extends = Object3D,
     enums = data_enums
 )]
 pub struct TextureData {
-    #[qml(base)]
+    #[ljos(base)]
     pub object3d: Object3D,
     /// How many times the data was committed: what a texture's drawing
     /// tracks.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub revision: i32,
-    #[qml(skip)]
+    #[ljos(skip)]
     data: data::TextureData,
-    #[qml(skip)]
+    #[ljos(skip)]
     image: Option<TextureImage>,
     /// Counts `setImageFileData` calls: only the last one's picture is shown.
-    #[qml(skip)]
+    #[ljos(skip)]
     file_reads: u64,
 }
 
@@ -113,9 +113,9 @@ impl TextureData {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl TextureData {
-    #[qml(invokable, name = "setSize")]
+    #[ljos(invokable, name = "setSize")]
     fn set_size_in_qml(cx: &Cx, size: Value) {
         let Value::Size(size) = size else {
             return cx
@@ -128,7 +128,7 @@ impl TextureData {
             .with_mut(cx.this, |t: &mut TextureData| t.set_size(w, h));
     }
 
-    #[qml(invokable, name = "setDepth")]
+    #[ljos(invokable, name = "setDepth")]
     fn set_depth_in_qml(cx: &Cx, depth: i32) {
         let depth = depth.max(0) as u32;
         let _ = cx
@@ -136,21 +136,21 @@ impl TextureData {
             .with_mut(cx.this, |t: &mut TextureData| t.set_depth(depth));
     }
 
-    #[qml(invokable, name = "setFormat")]
+    #[ljos(invokable, name = "setFormat")]
     fn set_format_in_qml(cx: &Cx, format: i32) {
         let _ = cx
             .engine
             .with_mut(cx.this, |t: &mut TextureData| t.set_format(format));
     }
 
-    #[qml(invokable, name = "setHasTransparency")]
+    #[ljos(invokable, name = "setHasTransparency")]
     fn set_has_transparency_in_qml(cx: &Cx, has: bool) {
         let _ = cx
             .engine
             .with_mut(cx.this, |t: &mut TextureData| t.set_has_transparency(has));
     }
 
-    #[qml(invokable, name = "setTextureData")]
+    #[ljos(invokable, name = "setTextureData")]
     fn set_texture_data_in_qml(cx: &Cx, data: Value) {
         let bytes = cx.engine.js_bytes(&data).unwrap_or_default();
         let _ = cx
@@ -158,7 +158,7 @@ impl TextureData {
             .with_mut(cx.this, |t: &mut TextureData| t.set_texture_data(bytes));
     }
 
-    #[qml(invokable, name = "update")]
+    #[ljos(invokable, name = "update")]
     fn update_in_qml(cx: &Cx) {
         TextureData::update(cx.engine, cx.this);
     }
@@ -168,7 +168,7 @@ impl TextureData {
     /// pictures read here would hold up every frame. A Ljós addition: in Qt,
     /// an application's C++ reads a file with QImage and calls the setters,
     /// so the file's first row counts as the data's first.
-    #[qml(invokable, name = "setImageFileData")]
+    #[ljos(invokable, name = "setImageFileData")]
     fn set_image_file_data(cx: &Cx, data: Value) {
         let (e, me) = (cx.engine, cx.this);
         let Ok(read) = e.with_mut(me, |t: &mut TextureData| {

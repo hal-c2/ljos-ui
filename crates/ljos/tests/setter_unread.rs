@@ -18,10 +18,10 @@ fn handed() -> Vec<String> {
     HANDED.with(|t| std::mem::take(&mut *t.borrow_mut()))
 }
 
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Example", name = "Follower")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Example", name = "Follower")]
 pub struct Follower {
-    #[qml(notify, write = Self::follow)]
+    #[ljos(notify, write = Self::follow)]
     pub path: String,
 }
 

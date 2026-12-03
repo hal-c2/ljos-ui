@@ -16,8 +16,8 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use ljos_engine::{
-    Atom, Cx, DelegateRows, Engine, EngineError, ItemModel, MetaRef, ModelChange, ObjectId,
-    ObjectRows, QmlList, QmlObject, QmlType, QtObject, Value, qml_impl,
+    Atom, Cx, DelegateRows, Engine, EngineError, ItemModel, LjosList, LjosObject, LjosType,
+    MetaRef, ModelChange, ObjectId, ObjectRows, QtObject, Value, ljos_impl,
 };
 
 use super::delegate_groups::{self, GroupState, count_of, index_of, strings_of};
@@ -25,8 +25,8 @@ use crate::item::{is_a, write_computed};
 
 /// `ObjectModel` (QtQml.Models): a list of items that a view shows as
 /// they are.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQml.Models",
     name = "ObjectModel",
     extends = QtObject,
@@ -34,21 +34,21 @@ use crate::item::{is_a, write_computed};
     default = "children"
 )]
 pub struct ObjectModel {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub count: i32,
-    #[qml(list, append = child_append, insert = child_insert)]
-    pub children: QmlList,
-    #[qml(skip)]
+    #[ljos(list, append = child_append, insert = child_insert)]
+    pub children: LjosList,
+    #[ljos(skip)]
     pub(crate) rows: Rc<ObjectRows>,
 }
 
 /// `ObjectModel.index`: the row an item occupies, or -1 outside the model.
-#[derive(Debug, QmlObject)]
-#[qml(name = "ObjectModelAttached")]
+#[derive(Debug, LjosObject)]
+#[ljos(name = "ObjectModelAttached")]
 pub struct ObjectModelAttached {
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub index: i32,
 }
 
@@ -151,17 +151,17 @@ pub fn object_model_changed(e: &Engine, model: ObjectId) {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl ObjectModel {
     /// For every reader of a model that is not a view (a `Repeater`).
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let rows = cx.with(|m: &ObjectModel| m.rows.clone())?;
         cx.engine.set_object_model(cx.this, Some(rows))
     }
 
     /// `get(index)`: the item of a row; `null` when there is no such row.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn get(cx: &Cx, index: Value) -> Value {
         let rows = object_model_rows(cx.engine, cx.this);
         whole(&index)
@@ -170,7 +170,7 @@ impl ObjectModel {
     }
 
     /// `append(object)`: the item is the last row.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn append(cx: &Cx, object: Value) {
         let (Some(rows), Some(o)) = (object_model_rows(cx.engine, cx.this), object.as_object())
         else {
@@ -181,7 +181,7 @@ impl ObjectModel {
     }
 
     /// `insert(index, object)`: the item is row `index`.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn insert(cx: &Cx, index: Value, object: Value) {
         let (Some(rows), Some(o)) = (object_model_rows(cx.engine, cx.this), object.as_object())
         else {
@@ -195,7 +195,7 @@ impl ObjectModel {
     }
 
     /// `move(from, to, n = 1)`: `n` rows from `from` start at `to`.
-    #[qml(invokable, name = "move")]
+    #[ljos(invokable, name = "move")]
     fn move_rows(cx: &Cx, from: Value, to: Value, count: Value) {
         let Some(rows) = object_model_rows(cx.engine, cx.this) else {
             return;
@@ -211,7 +211,7 @@ impl ObjectModel {
 
     /// `remove(index, n = 1)`: `n` rows from `index` go. The items stay
     /// alive.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn remove(cx: &Cx, index: Value, count: Value) {
         let Some(rows) = object_model_rows(cx.engine, cx.this) else {
             return;
@@ -226,7 +226,7 @@ impl ObjectModel {
     }
 
     /// `clear()`: no rows. The items stay alive.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn clear(cx: &Cx) {
         if let Some(rows) = object_model_rows(cx.engine, cx.this) {
             rows.clear(cx.engine);
@@ -242,24 +242,24 @@ type GroupLink = Rc<RefCell<Option<(ObjectId, Rc<GroupState>)>>>;
 /// `DelegateModelGroup` (QtQml.Models): a named set of a
 /// `DelegateModel`'s items, which items are put in and taken out of and
 /// moved about in independently of the model under it.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQml.Models",
     name = "DelegateModelGroup",
     extends = QtObject
 )]
 pub struct DelegateModelGroup {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub count: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub name: Atom,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub include_by_default: bool,
     /// The DelegateModel this group is a group of, and the entries it
     /// holds its members among: set when that model takes the group.
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) link: GroupLink,
 }
 
@@ -275,17 +275,17 @@ fn linked_group(cx: &Cx) -> Option<(Rc<GroupState>, String)> {
     Some((state, name))
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl DelegateModelGroup {
-    #[qml(signal)]
+    #[ljos(signal)]
     fn changed(removed: Value, inserted: Value);
 
-    #[qml(signal, name = "defaultIncludeChanged")]
+    #[ljos(signal, name = "defaultIncludeChanged")]
     fn default_include_changed();
 
     /// `addGroups(index, count, groups)`: the items also belong to
     /// `groups`.
-    #[qml(invokable, name = "addGroups")]
+    #[ljos(invokable, name = "addGroups")]
     fn add_groups(cx: &Cx, index: Value, count: Value, groups: Value) {
         if let (Some((state, name)), Some(i), Some(n)) =
             (linked_group(cx), index_of(&index), count_of(&count))
@@ -296,7 +296,7 @@ impl DelegateModelGroup {
 
     /// `removeGroups(index, count, groups)`: the items no longer belong
     /// to `groups`.
-    #[qml(invokable, name = "removeGroups")]
+    #[ljos(invokable, name = "removeGroups")]
     fn remove_groups(cx: &Cx, index: Value, count: Value, groups: Value) {
         if let (Some((state, name)), Some(i), Some(n)) =
             (linked_group(cx), index_of(&index), count_of(&count))
@@ -307,7 +307,7 @@ impl DelegateModelGroup {
 
     /// `setGroups(index, count, groups)`: the items belong to `groups`
     /// and to no other group.
-    #[qml(invokable, name = "setGroups")]
+    #[ljos(invokable, name = "setGroups")]
     fn set_groups(cx: &Cx, index: Value, count: Value, groups: Value) {
         if let (Some((state, name)), Some(i), Some(n)) =
             (linked_group(cx), index_of(&index), count_of(&count))
@@ -317,7 +317,7 @@ impl DelegateModelGroup {
     }
 
     /// `remove(index, count)`: the items leave this group.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn remove(cx: &Cx, index: Value, count: Value) {
         if let (Some((state, name)), Some(i), Some(n)) =
             (linked_group(cx), index_of(&index), count_of(&count))
@@ -329,7 +329,7 @@ impl DelegateModelGroup {
     /// `move(from, to, count)`: items of this group move to a new place
     /// in it, which is a new place among the DelegateModel's items as a
     /// whole. The model under it is not told.
-    #[qml(invokable, name = "move")]
+    #[ljos(invokable, name = "move")]
     fn move_rows(cx: &Cx, from: Value, to: Value, count: Value) {
         if let (Some((state, name)), Some(f), Some(t), Some(n)) = (
             linked_group(cx),
@@ -346,7 +346,7 @@ impl DelegateModelGroup {
     /// item of the data, at the index in this group when one is given and
     /// after its last member when there is none, in the groups named or
     /// in this one.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn insert(cx: &Cx, a: Value, b: Value, c: Value) {
         let Some((state, name)) = linked_group(cx) else {
             return;
@@ -382,22 +382,22 @@ impl DelegateModelGroup {
 /// Not there: an `in<Group>` and a `<group>Index` for every other group,
 /// which Qt names after the groups of the one DelegateModel (see
 /// `delegate_groups`).
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "DelegateModelAttached")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "DelegateModelAttached")]
 pub struct DelegateModelAttached {
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub model: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub groups: Value,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub is_unresolved: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub in_items: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub in_persisted_items: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub items_index: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub persisted_items_index: i32,
 }
 
@@ -407,8 +407,8 @@ pub struct DelegateModelAttached {
 /// Kept and read back, with no effect: `rootIndex` (there is no model
 /// whose rows have children), and `parts`, which is nothing until there is
 /// a `Package` for a delegate to be.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQml.Models",
     name = "DelegateModel",
     extends = QtObject,
@@ -416,33 +416,33 @@ pub struct DelegateModelAttached {
     default = "delegate"
 )]
 pub struct DelegateModel {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub model: Value,
-    #[qml(notify, object = "Component")]
+    #[ljos(notify, object = "Component")]
     pub delegate: Option<ObjectId>,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub count: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub items: Option<ObjectId>,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub persisted_items: Option<ObjectId>,
-    #[qml(list)]
-    pub groups: QmlList,
-    #[qml(notify, reset)]
+    #[ljos(list)]
+    pub groups: LjosList,
+    #[ljos(notify, reset)]
     pub filter_on_group: Atom,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub parts: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub root_index: Value,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) rows: Rc<DelegateRows>,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) groups_state: Rc<GroupState>,
     /// A native control gives the rows their model and delegate itself;
     /// the two properties are then only what QML reads back.
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) driven: bool,
 }
 
@@ -455,7 +455,7 @@ impl Default for DelegateModel {
             count: 0,
             items: None,
             persisted_items: None,
-            groups: QmlList::new(),
+            groups: LjosList::new(),
             filter_on_group: Atom::from("items"),
             parts: None,
             root_index: Value::Undefined,
@@ -510,30 +510,30 @@ fn list_objects(v: &Value) -> Vec<ObjectId> {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl DelegateModel {
     /// The signal `filterOnGroup` is told with, under the name Qt gives
     /// it; `filterOnGroupChanged` is there from the property besides.
-    #[qml(signal, name = "filterGroupChanged")]
+    #[ljos(signal, name = "filterGroupChanged")]
     fn filter_group_changed();
 
-    #[qml(signal, name = "defaultGroupsChanged")]
+    #[ljos(signal, name = "defaultGroupsChanged")]
     fn default_groups_changed();
 
     /// `modelIndex(index)`: kept with `rootIndex`; there is no index of
     /// a tree model to give.
-    #[qml(invokable, name = "modelIndex")]
+    #[ljos(invokable, name = "modelIndex")]
     fn model_index(_cx: &Cx, _index: Value) -> Value {
         Value::Undefined
     }
 
-    #[qml(invokable, name = "parentModelIndex")]
+    #[ljos(invokable, name = "parentModelIndex")]
     fn parent_model_index(cx: &Cx) -> Value {
         let _ = cx;
         Value::Undefined
     }
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         let rows = cx.with(|m: &DelegateModel| m.rows.clone())?;
@@ -709,7 +709,7 @@ pub(crate) fn model_of(e: &Engine, v: &Value) -> Option<Rc<dyn ItemModel>> {
 }
 
 pub(crate) fn register(engine: &Engine) {
-    use ljos_engine::{MetaRef, QmlType, Version};
+    use ljos_engine::{LjosType, MetaRef, Version};
     for meta in [
         ObjectModel::static_meta(),
         DelegateModel::static_meta(),

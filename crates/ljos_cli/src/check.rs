@@ -413,7 +413,8 @@ impl Checked {
     }
 
     fn compiled_ahead(&mut self, name: &str, file: &ljos_ir::CompiledFile) {
-        let generated = ljos_compiler::aot::generate(file, &qml_front::QtTypeOracle, "::ljos::aot");
+        let generated =
+            ljos_compiler::aot::generate(file, &ljos_front::QtTypeOracle, "::ljos::aot");
         self.expressions += generated.outcomes.len();
         self.compiled_ahead += generated.compiled();
         for (outcome, expr) in generated.outcomes.iter().zip(&file.exprs) {

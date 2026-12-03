@@ -101,7 +101,7 @@ pub fn register(engine: &Engine) {
         let Some((uri, _)) = MODULES.iter().find(|(_, dir)| key.starts_with(dir)) else {
             continue;
         };
-        if let Err(e) = engine.register_qml_type(uri, Version::new(1, 0), key) {
+        if let Err(e) = engine.register_file_type(uri, Version::new(1, 0), key) {
             engine.log(LogLevel::Warning, CATEGORY, format!("{uri}: {e}"));
         }
     }

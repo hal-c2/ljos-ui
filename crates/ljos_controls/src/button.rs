@@ -18,9 +18,9 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use ljos_engine::{
-    Atom, Color, ConnectionId, Cx, Engine, EngineError, MetaRef, ObjectId, OverrideContent,
-    OverrideId, PropIndex, Provenance, QmlObject, QmlType, RestoreMode, Timer, Url, Value,
-    WriteKind, qml_impl,
+    Atom, Color, ConnectionId, Cx, Engine, EngineError, LjosObject, LjosType, MetaRef, ObjectId,
+    OverrideContent, OverrideId, PropIndex, Provenance, RestoreMode, Timer, Url, Value, WriteKind,
+    ljos_impl,
 };
 use ljos_quick::focus::{FocusReason, force_active_focus};
 use ljos_quick::keys::{KeyItem, Shortcut, key, register_key_item};
@@ -48,20 +48,20 @@ pub(crate) mod check_state {
 }
 
 /// The `icon` group of a button and of an action.
-#[derive(Clone, Debug, QmlObject)]
-#[qml(name = "ButtonIcon", uncreatable)]
+#[derive(Clone, Debug, LjosObject)]
+#[ljos(name = "ButtonIcon", uncreatable)]
 pub struct Icon {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub name: Atom,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub source: Url,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub width: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub height: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub color: Color,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub cache: bool,
 }
 
@@ -161,58 +161,58 @@ fn button_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 }
 
 /// `AbstractButton`.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick.Templates",
     name = "AbstractButton",
     extends = Control,
     enums = button_enums
 )]
 pub struct AbstractButton {
-    #[qml(base)]
+    #[ljos(base)]
     pub control: Control,
-    #[qml(notify, write = text_written)]
+    #[ljos(notify, write = text_written)]
     pub text: Atom,
-    #[qml(notify, enumeration = "Display")]
+    #[ljos(notify, enumeration = "Display")]
     pub display: i32,
     /// Follows `pressed` until it is given a value.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub down: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub pressed: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub checked: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub checkable: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub auto_exclusive: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub auto_repeat: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub auto_repeat_delay: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub auto_repeat_interval: i32,
-    #[qml(notify, holds = "Item")]
+    #[ljos(notify, holds = "Item")]
     pub indicator: Option<ObjectId>,
-    #[qml(group)]
+    #[ljos(group)]
     pub icon: Icon,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub action: Option<ObjectId>,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub press_x: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub press_y: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub implicit_indicator_width: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub implicit_indicator_height: f64,
     /// Not Qt's: Return and Enter press the button as Space does, as
     /// WAI-ARIA's pattern for a button has it. `Ljos.Controls` sets it on
     /// the buttons that do something when pressed; the check box, the
     /// switch and the radio button keep to Space, as the pattern does.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub presses_on_enter: bool,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) state: Rc<ButtonState>,
 }
 
@@ -246,26 +246,26 @@ impl Default for AbstractButton {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl AbstractButton {
-    #[qml(signal, name = "pressed")]
+    #[ljos(signal, name = "pressed")]
     fn press_signal();
-    #[qml(signal)]
+    #[ljos(signal)]
     fn released();
-    #[qml(signal)]
+    #[ljos(signal)]
     fn canceled();
-    #[qml(signal)]
+    #[ljos(signal)]
     fn clicked();
-    #[qml(signal)]
+    #[ljos(signal)]
     fn toggled();
-    #[qml(signal, name = "doubleClicked")]
+    #[ljos(signal, name = "doubleClicked")]
     fn double_clicked();
-    #[qml(signal, name = "pressAndHold")]
+    #[ljos(signal, name = "pressAndHold")]
     fn press_and_hold();
 
     /// Flips `checked`, whether or not the button is checkable, and says
     /// nothing: `toggled` is for what the user did.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn toggle(cx: &Cx) -> Result<(), EngineError> {
         let on = cx.engine.untrack(|| cx.get(AbstractButton::CHECKED))?;
         set_checked(cx.engine, cx.this, !on)
@@ -273,7 +273,7 @@ impl AbstractButton {
 
     /// What a click of the user does, without the pointer. Nothing on a
     /// button that is not enabled.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn click(cx: &Cx) -> Result<(), EngineError> {
         let (e, obj) = (cx.engine, cx.this);
         if !takes_input(e, obj) {
@@ -286,7 +286,7 @@ impl AbstractButton {
         Ok(())
     }
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         init_button(cx.engine, cx.this)
     }
@@ -1082,31 +1082,31 @@ pub(crate) fn register(engine: &Engine) {
 // --------------------------------------------------------------- Button
 
 /// `Button`.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick.Templates", name = "Button", extends = AbstractButton)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick.Templates", name = "Button", extends = AbstractButton)]
 pub struct Button {
-    #[qml(base)]
+    #[ljos(base)]
     pub button: AbstractButton,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub highlighted: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub flat: bool,
 }
 
 /// `ToolButton`.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick.Templates", name = "ToolButton", extends = Button)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick.Templates", name = "ToolButton", extends = Button)]
 pub struct ToolButton {
-    #[qml(base)]
+    #[ljos(base)]
     pub button: Button,
 }
 
 /// `RadioButton`: checkable, and exclusive among the radio buttons beside
 /// it.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick.Templates", name = "RadioButton", extends = AbstractButton)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick.Templates", name = "RadioButton", extends = AbstractButton)]
 pub struct RadioButton {
-    #[qml(base)]
+    #[ljos(base)]
     pub button: AbstractButton,
 }
 
@@ -1125,17 +1125,17 @@ impl Default for RadioButton {
 // ------------------------------------------------------------- CheckBox
 
 /// `CheckBox`.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick.Templates", name = "CheckBox", extends = AbstractButton)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick.Templates", name = "CheckBox", extends = AbstractButton)]
 pub struct CheckBox {
-    #[qml(base)]
+    #[ljos(base)]
     pub button: AbstractButton,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub tristate: bool,
     /// A `Qt.CheckState`.
-    #[qml(notify, enumeration = "Qt.CheckState")]
+    #[ljos(notify, enumeration = "Qt.CheckState")]
     pub check_state: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub next_check_state: Value,
 }
 
@@ -1231,16 +1231,16 @@ fn advance_check_box(engine: &Engine, obj: ObjectId) {
 // --------------------------------------------------------------- Switch
 
 /// `Switch`.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick.Templates", name = "Switch", extends = AbstractButton)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick.Templates", name = "Switch", extends = AbstractButton)]
 pub struct Switch {
-    #[qml(base)]
+    #[ljos(base)]
     pub button: AbstractButton,
     /// 0 off, 1 on, between while the handle is dragged.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub position: f64,
     /// `position`, from the left: the other way round when mirrored.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub visual_position: f64,
 }
 

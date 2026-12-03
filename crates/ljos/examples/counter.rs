@@ -10,19 +10,19 @@ use std::rc::Rc;
 
 use ljos::prelude::*;
 
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Example", name = "Counter")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Example", name = "Counter")]
 pub struct Counter {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub count: i32,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Counter {
-    #[qml(signal)]
+    #[ljos(signal)]
     fn bumped();
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn increment(cx: &Cx) -> Result<(), EngineError> {
         let n = cx.get(Counter::COUNT)?;
         cx.set(Counter::COUNT, n + 1)
@@ -33,14 +33,14 @@ pub fn register(engine: &Engine) {
     engine.register_module(ljos::module!("Example" 1.0 => [Counter]));
 }
 
-/// Row titles behind a `QmlListModel`: Qt's `QAbstractListModel`
+/// Row titles behind a `LjosListModel`: Qt's `QAbstractListModel`
 /// role, as roles and row signals.
 #[derive(Debug, Default)]
 struct Titles {
     rows: RefCell<Vec<String>>,
 }
 
-impl QmlListModel for Titles {
+impl LjosListModel for Titles {
     fn row_count(&self) -> usize {
         self.rows.borrow().len()
     }
@@ -70,7 +70,7 @@ fn main() {
     let titles = Rc::new(Titles::default());
     let holder = engine.create_native(QtObject::default(), None).unwrap();
     let signals = engine
-        .set_list_model(holder, Rc::clone(&titles) as Rc<dyn QmlListModel>)
+        .set_list_model(holder, Rc::clone(&titles) as Rc<dyn LjosListModel>)
         .unwrap();
     let at = titles.rows.borrow().len();
     signals.rows_about_to_be_inserted(&engine, at, 1);

@@ -12,34 +12,36 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use ljos_engine::{Atom, Cx, Engine, EngineError, ObjectId, QmlObject, QtObject, Value, qml_impl};
+use ljos_engine::{
+    Atom, Cx, Engine, EngineError, LjosObject, ObjectId, QtObject, Value, ljos_impl,
+};
 use ljos_quick::keys::{Shortcut, queue_shortcut_at, shortcut_ticket};
 
 use crate::button::Icon;
 use crate::util::check;
 
 /// `Action`.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick.Templates", name = "Action", extends = QtObject)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick.Templates", name = "Action", extends = QtObject)]
 pub struct Action {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub text: Atom,
-    #[qml(group)]
+    #[ljos(group)]
     pub icon: Icon,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub checkable: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub checked: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub enabled: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub shortcut: Value,
     /// Where its `Shortcut` is among those that share its sequence: a
     /// declared action registers its sequence as it is made, before any
     /// declared `Shortcut`, which registers as it completes.
-    #[qml(skip)]
+    #[ljos(skip)]
     queued: u64,
 }
 
@@ -65,19 +67,19 @@ fn source_of(v: &Value) -> Value {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Action {
     /// The action was done, by `source` (a button) or by a script.
-    #[qml(signal)]
+    #[ljos(signal)]
     fn triggered(source: Option<ObjectId>);
     /// A checkable action was checked or unchecked by being triggered.
-    #[qml(signal)]
+    #[ljos(signal)]
     fn toggled(source: Option<ObjectId>);
 
     /// Does the action, unless it is disabled of its own (a disabled group
     /// does not stop a script, on qml6): a checkable one changes its
     /// `checked` first.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn trigger(cx: &Cx, source: Value) -> Result<(), EngineError> {
         let e = cx.engine;
         if !crate::action_group::own_enabled(e, cx.this) {
@@ -101,7 +103,7 @@ impl Action {
         Ok(())
     }
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, this) = (cx.engine, cx.this);
         let made = Rc::new(Cell::new(false));
@@ -122,7 +124,7 @@ impl Action {
     }
 
     /// Checks or unchecks a checkable action that is enabled of its own.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn toggle(cx: &Cx, source: Value) -> Result<(), EngineError> {
         let e = cx.engine;
         let usable = crate::action_group::own_enabled(e, cx.this)

@@ -19,18 +19,18 @@ use crate::engine::Engine;
 use crate::error::EngineError;
 use crate::js::JsState;
 use crate::value::Value;
-use crate::{NodeId, QmlObject, WriteKind};
+use crate::{LjosObject, NodeId, WriteKind};
 
 /// `Clock`, for its `Resolution` enum and its `now`; never made.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Ljos.Core", name = "Clock", uncreatable, enums = clock_enums)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Ljos.Core", name = "Clock", uncreatable, enums = clock_enums)]
 pub struct ClockType {}
 
 /// `Instant`, for `Instant.parseIso`, `Instant.parseRfc2822` and
 /// `Instant.of`; an instant itself is a value, never an object of this
 /// type.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Ljos.Core", name = "Instant", uncreatable)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Ljos.Core", name = "Instant", uncreatable)]
 pub struct InstantType {}
 
 /// How often `Clock.now` changes. DECISION: `Hour` and `Day` join the

@@ -3,9 +3,9 @@
 //! it is what the Loader made of the string. Anything else a `source` says
 //! is only known when it runs, so the file is kept.
 
+use ljos_edit::Change;
+use ljos_syntax::ast::{LjosBinding, LjosBindingValue, LjosMember, LjosObject};
 use oxc_ast::ast::Expression;
-use qml_edit::Change;
-use qml_syntax::ast::{QmlBinding, QmlBindingValue, QmlMember, QmlObject};
 
 use crate::rules::{File, Rule};
 use crate::{Kept, Loader, Ty, is_type_name, names_member, object_id};
@@ -60,7 +60,7 @@ impl Rule for LoaderRule {
 
     fn object(
         &self,
-        object: &QmlObject<'_>,
+        object: &LjosObject<'_>,
         _on: Ty,
         _a_root: bool,
         file: &dyn File,
@@ -73,7 +73,7 @@ impl Rule for LoaderRule {
             cause: cause.into(),
             at,
         };
-        let QmlBindingValue::Expression(Expression::StringLiteral(url)) = &binding.value else {
+        let LjosBindingValue::Expression(Expression::StringLiteral(url)) = &binding.value else {
             return Err(no(Loader::SourceMade));
         };
         let path = url.value.as_str();
@@ -123,9 +123,9 @@ impl Rule for LoaderRule {
 }
 
 /// The binding of `object`'s own member `name`.
-fn own<'o, 'a>(object: &'o QmlObject<'a>, name: &str) -> Option<&'o QmlBinding<'a>> {
+fn own<'o, 'a>(object: &'o LjosObject<'a>, name: &str) -> Option<&'o LjosBinding<'a>> {
     object.members.iter().find_map(|member| match member {
-        QmlMember::Binding(binding) if binding.name.as_simple() == Some(name) => Some(binding),
+        LjosMember::Binding(binding) if binding.name.as_simple() == Some(name) => Some(binding),
         _ => None,
     })
 }
@@ -133,7 +133,7 @@ fn own<'o, 'a>(object: &'o QmlObject<'a>, name: &str) -> Option<&'o QmlBinding<'
 /// Whether anything reads `property` of the Loader `object`, by its id,
 /// unqualified in its scope, or as an object aimed at it does, or hears it
 /// change.
-fn reads(object: &QmlObject<'_>, file: &dyn File, property: &Property) -> bool {
+fn reads(object: &LjosObject<'_>, file: &dyn File, property: &Property) -> bool {
     let id = object_id(object);
     id.is_some_and(|id| {
         property

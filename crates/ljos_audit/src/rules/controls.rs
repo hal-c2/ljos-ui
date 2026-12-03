@@ -1,7 +1,7 @@
 //! What the checks of names, layout and content read of the controls: what
 //! a button shows, what explains it, and the words of a label.
 
-use ljos_engine::{Engine, MetaRef, ObjectId, QmlType, Value, WriteKind};
+use ljos_engine::{Engine, LjosType, MetaRef, ObjectId, Value, WriteKind};
 use ljos_quick::Text;
 
 use ljos_controls::{AbstractButton, ToolTip, ToolTipAttached, button_display};

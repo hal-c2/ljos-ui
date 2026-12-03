@@ -29,7 +29,7 @@
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-use ljos_engine::{Engine, EngineError, ObjectId, PropIndex, Provenance, QmlObject, Value};
+use ljos_engine::{Engine, EngineError, LjosObject, ObjectId, PropIndex, Provenance, Value};
 
 use super::distribute::{Total, Track, distribute, edges};
 use super::{Attached, H, Hint, Layout, Plan, V, give, given_to, show_own_minimum, state};
@@ -49,27 +49,27 @@ pub mod direction {
 
 /// What `Row`, `Column`, `Box` and `Grid` of `Ljos.Layout` have alike;
 /// not made by itself.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Ljos.Layout", name = "Arrangement", extends = Layout, uncreatable)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Ljos.Layout", name = "Arrangement", extends = Layout, uncreatable)]
 pub struct Arrangement {
-    #[qml(base)]
+    #[ljos(base)]
     pub layout: Layout,
     /// Between two children. 0, as a positioner's.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub spacing: f64,
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub padding: f64,
-    #[qml(notify, reset = ljos_engine::Reset::Follow(all_padding))]
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(all_padding))]
     pub left_padding: f64,
-    #[qml(notify, reset = ljos_engine::Reset::Follow(all_padding))]
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(all_padding))]
     pub right_padding: f64,
-    #[qml(notify, reset = ljos_engine::Reset::Follow(all_padding))]
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(all_padding))]
     pub top_padding: f64,
-    #[qml(notify, reset = ljos_engine::Reset::Follow(all_padding))]
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(all_padding))]
     pub bottom_padding: f64,
     /// [`crate::enums::layout_direction`]: a row runs right to left with
     /// `Qt.RightToLeft`, and the other way round when it is mirrored.
-    #[qml(notify, enumeration = "Qt.LayoutDirection")]
+    #[ljos(notify, enumeration = "Qt.LayoutDirection")]
     pub layout_direction: i32,
     /// The transitions it runs for its children, as a positioner's:
     /// `populate` for those it has when it is first laid out, `add` for one
@@ -77,11 +77,11 @@ pub struct Arrangement {
     /// somewhere else, so siblings slide when one goes. Under reduced
     /// motion the slide is at its end at once and a fade still fades
     /// (docs/design/motion.md).
-    #[qml(notify)]
+    #[ljos(notify)]
     pub populate: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub add: Option<ObjectId>,
-    #[qml(notify, rename = "move")]
+    #[ljos(notify, rename = "move")]
     pub move_transition: Option<ObjectId>,
 }
 
@@ -121,29 +121,29 @@ pub(super) fn place_at(
 }
 
 /// `Row` (Ljos.Layout): children side by side.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Ljos.Layout", name = "Row", extends = Arrangement)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Ljos.Layout", name = "Row", extends = Arrangement)]
 pub struct BoxRow {
-    #[qml(base)]
+    #[ljos(base)]
     pub arrangement: Arrangement,
 }
 
 /// `Column` (Ljos.Layout): children one under another.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Ljos.Layout", name = "Column", extends = Arrangement)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Ljos.Layout", name = "Column", extends = Arrangement)]
 pub struct BoxColumn {
-    #[qml(base)]
+    #[ljos(base)]
     pub arrangement: Arrangement,
 }
 
 /// `Box` (Ljos.Layout): a row or a column, as `direction` says; it can turn.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Ljos.Layout", name = "Box", extends = Arrangement, enums = box_enums)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Ljos.Layout", name = "Box", extends = Arrangement, enums = box_enums)]
 pub struct LjosBox {
-    #[qml(base)]
+    #[ljos(base)]
     pub arrangement: Arrangement,
     /// [`direction`].
-    #[qml(notify, enumeration = "Direction")]
+    #[ljos(notify, enumeration = "Direction")]
     pub direction: i32,
 }
 
@@ -151,37 +151,37 @@ pub struct LjosBox {
 /// as wide as what its children ask for, a row as tall; a child says which
 /// cell it takes, and how many, through `Layout.row`, `Layout.column` and
 /// the spans.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Ljos.Layout", name = "Grid", extends = Arrangement, enums = grid_enums)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Ljos.Layout", name = "Grid", extends = Arrangement, enums = grid_enums)]
 pub struct LjosGrid {
-    #[qml(base)]
+    #[ljos(base)]
     pub arrangement: Arrangement,
     /// How many cells a row has. Unset (0) with `rows` unset too: as many
     /// as there are children, one row; with `rows` set: as many as the
     /// children need in that many rows.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub columns: i32,
     /// How many cells a column has, as `columns` says of a row.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub rows: i32,
     /// Between two columns; `spacing` until it is given.
-    #[qml(notify, reset = ljos_engine::Reset::Follow(spacing))]
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(spacing))]
     pub column_spacing: f64,
     /// Between two rows; `spacing` until it is given.
-    #[qml(notify, reset = ljos_engine::Reset::Follow(spacing))]
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(spacing))]
     pub row_spacing: f64,
     /// [`crate::positioners::flow`]: across a row first, or down a column.
-    #[qml(notify, enumeration = "Flow")]
+    #[ljos(notify, enumeration = "Flow")]
     pub flow: i32,
     /// [`crate::enums::align`]: where a child narrower than its column sits
     /// in it, `Align.Left` (as 0 does), `Align.HCenter` or `Align.Right`,
     /// unless its `Layout.alignment` says so itself.
-    #[qml(notify, flags = "Qt.Alignment")]
+    #[ljos(notify, flags = "Qt.Alignment")]
     pub horizontal_item_alignment: i32,
     /// Where a child shorter than its row sits in it, `Align.Top` (as 0
     /// does), `Align.VCenter` or `Align.Bottom`, as
     /// `horizontalItemAlignment` says across.
-    #[qml(notify, flags = "Qt.Alignment")]
+    #[ljos(notify, flags = "Qt.Alignment")]
     pub vertical_item_alignment: i32,
 }
 

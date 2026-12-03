@@ -4,18 +4,18 @@
 
 mod support;
 
-use ljos_engine::{QmlObject, QmlType, Value};
+use ljos_engine::{LjosObject, LjosType, Value};
 use support::{Harness, engine};
 
 /// The compiler reads Qt's type table, where `Keys.priority` holds an enum:
 /// a plain number for it is an error there, so the files below write `+3`,
 /// which is a script.
-#[derive(Debug, QmlObject)]
-#[qml(name = "KeysAttached")]
+#[derive(Debug, LjosObject)]
+#[ljos(name = "KeysAttached")]
 pub struct KeysAttached {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub enabled: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub priority: i32,
 }
 
@@ -28,8 +28,8 @@ impl Default for KeysAttached {
     }
 }
 
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick", name = "Keys", attached = KeysAttached, uncreatable)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick", name = "Keys", attached = KeysAttached, uncreatable)]
 pub struct Keys {}
 
 fn with_keys() -> Harness {
@@ -108,7 +108,7 @@ Item {
     h.engine.invoke_by_name(second, "pushParent", &[]).unwrap();
     assert_eq!(h.num(second, "ofParent"), 8.0);
     // What a script reached is the object a native reader finds.
-    let keys = <Keys as QmlType>::static_meta();
+    let keys = <Keys as LjosType>::static_meta();
     let attached = h
         .engine
         .existing_attached_object(first, &ljos_engine::MetaRef::Static(keys))

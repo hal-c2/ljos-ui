@@ -11,28 +11,28 @@ use crate::engine::Engine;
 use crate::error::EngineError;
 use crate::ids::ObjectId;
 use crate::value::Value;
-use crate::{QmlObject, qml_impl};
+use crate::{LjosObject, ljos_impl};
 
 /// `Instantiator`.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQml", name = "Instantiator", extends = QtObject, default = "delegate")]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQml", name = "Instantiator", extends = QtObject, default = "delegate")]
 pub struct Instantiator {
-    #[qml(base)]
+    #[ljos(base)]
     pub base: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub model: Value,
-    #[qml(notify, object = "Component")]
+    #[ljos(notify, object = "Component")]
     pub delegate: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub active: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub asynchronous: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub count: i32,
     /// The first object: a convenience for the usual case of one.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub object: Option<ObjectId>,
-    #[qml(skip)]
+    #[ljos(skip)]
     delegates: Option<Delegates>,
 }
 
@@ -89,17 +89,17 @@ impl DelegateHost for Host {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Instantiator {
-    #[qml(signal, name = "objectAdded")]
+    #[ljos(signal, name = "objectAdded")]
     fn object_added(index: i32, object: Option<ObjectId>);
 
-    #[qml(signal, name = "objectRemoved")]
+    #[ljos(signal, name = "objectRemoved")]
     fn object_removed(index: i32, object: Option<ObjectId>);
 
     /// The object for row `index`; `null` when there is none. A binding
     /// that calls it runs again when the Instantiator's objects change.
-    #[qml(invokable, name = "objectAt")]
+    #[ljos(invokable, name = "objectAt")]
     fn object_at(cx: &Cx, index: Value) -> Value {
         let Ok(Some(delegates)) = cx.with::<Instantiator, _>(|i| i.delegates.clone()) else {
             return Value::Null;
@@ -114,7 +114,7 @@ impl Instantiator {
 
     /// Objects are made from completion on, and all of them again
     /// whenever `model`, `delegate` or `active` changes.
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let me = cx.this;
         let delegates = Delegates::new(me, Rc::new(Host(me)), RemovalOrder::FirstToLast);

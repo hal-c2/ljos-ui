@@ -9,7 +9,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use ljos_engine::{
-    Cx, Engine, EngineError, ObjectId, Point, QmlObject, Value, Vector2d, WriteKind, qml_impl,
+    Cx, Engine, EngineError, LjosObject, ObjectId, Point, Value, Vector2d, WriteKind, ljos_impl,
 };
 use ljos_render::kurbo;
 
@@ -59,58 +59,58 @@ impl PinchGesture {
 }
 
 /// `PinchHandler` (QtQuick).
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick", name = "PinchHandler", extends = PointerHandler)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick", name = "PinchHandler", extends = PointerHandler)]
 pub struct PinchHandler {
-    #[qml(base)]
+    #[ljos(base)]
     pub handler: PointerHandler,
     /// Stored: a platform pinch has two fingers.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub minimum_point_count: i32,
     /// Stored: a platform pinch has two fingers.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub maximum_point_count: i32,
-    #[qml(group)]
+    #[ljos(group)]
     pub centroid: HandlerPoint,
-    #[qml(group)]
+    #[ljos(group)]
     pub scale_axis: DragAxis,
-    #[qml(group)]
+    #[ljos(group)]
     pub rotation_axis: DragAxis,
-    #[qml(group)]
+    #[ljos(group)]
     pub x_axis: DragAxis,
-    #[qml(group)]
+    #[ljos(group)]
     pub y_axis: DragAxis,
     /// Qt's older name for `scaleAxis.minimum`.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub minimum_scale: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub maximum_scale: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub minimum_rotation: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub maximum_rotation: f64,
     /// Says so with `scaleChanged(delta)`.
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub scale: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub active_scale: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub persistent_scale: f64,
     /// Says so with `rotationChanged(delta)`.
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub rotation: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub active_rotation: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub persistent_rotation: f64,
     /// Says so with `translationChanged(delta)`.
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub translation: Vector2d,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub active_translation: Point,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub persistent_translation: Point,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) state: Rc<PinchState>,
 }
 
@@ -143,18 +143,18 @@ impl Default for PinchHandler {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl PinchHandler {
-    #[qml(signal, name = "centroidChanged")]
+    #[ljos(signal, name = "centroidChanged")]
     fn centroid_changed();
-    #[qml(signal, name = "scaleChanged")]
+    #[ljos(signal, name = "scaleChanged")]
     fn scale_changed(delta: f64);
-    #[qml(signal, name = "rotationChanged")]
+    #[ljos(signal, name = "rotationChanged")]
     fn rotation_changed(delta: f64);
-    #[qml(signal, name = "translationChanged")]
+    #[ljos(signal, name = "translationChanged")]
     fn translation_changed(delta: Vector2d);
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         super::completed(cx)
     }

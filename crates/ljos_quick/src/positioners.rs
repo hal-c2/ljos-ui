@@ -15,8 +15,8 @@
 use std::collections::{HashMap, HashSet};
 
 use ljos_engine::{
-    Cx, Engine, EngineError, LogLevel, MetaRef, ObjectId, PropIndex, QmlObject, QmlType, Value,
-    qml_impl,
+    Cx, Engine, EngineError, LjosObject, LjosType, LogLevel, MetaRef, ObjectId, PropIndex, Value,
+    ljos_impl,
 };
 
 use crate::enums::{EnumTable, align, layout_direction};
@@ -33,153 +33,153 @@ pub mod flow {
 }
 
 /// `Row` (QtQuick).
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick", name = "Row", extends = Item)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick", name = "Row", extends = Item)]
 pub struct Row {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub spacing: f64,
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub padding: f64,
-    #[qml(notify, reset = ljos_engine::Reset::Follow(all_padding))]
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(all_padding))]
     pub left_padding: f64,
-    #[qml(notify, reset = ljos_engine::Reset::Follow(all_padding))]
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(all_padding))]
     pub right_padding: f64,
-    #[qml(notify, reset = ljos_engine::Reset::Follow(all_padding))]
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(all_padding))]
     pub top_padding: f64,
-    #[qml(notify, reset = ljos_engine::Reset::Follow(all_padding))]
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(all_padding))]
     pub bottom_padding: f64,
     /// [`crate::enums::layout_direction`].
-    #[qml(notify, enumeration = "Qt.LayoutDirection")]
+    #[ljos(notify, enumeration = "Qt.LayoutDirection")]
     pub layout_direction: i32,
     /// `layoutDirection`, the other way round under `LayoutMirroring`.
-    #[qml(notify, readonly, enumeration = "Qt.LayoutDirection")]
+    #[ljos(notify, readonly, enumeration = "Qt.LayoutDirection")]
     pub effective_layout_direction: i32,
-    #[qml(skip)]
+    #[ljos(skip)]
     hidden: Hidden,
     /// The children it last positioned, in order: what a `Positioner`
     /// object made later is told.
-    #[qml(skip)]
+    #[ljos(skip)]
     placed: Vec<ObjectId>,
     /// The transitions a positioner runs for its children: `populate` for
     /// those it has when it is first laid out, `add` for one that joins the
     /// layout later (made, or made visible), `move` for one the layout moves.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub populate: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub add: Option<ObjectId>,
-    #[qml(notify, rename = "move")]
+    #[ljos(notify, rename = "move")]
     pub move_transition: Option<ObjectId>,
-    #[qml(skip)]
+    #[ljos(skip)]
     memory: Memory,
-    #[qml(skip)]
+    #[ljos(skip)]
     across: Across,
 }
 
 /// `Column` (QtQuick).
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick", name = "Column", extends = Item)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick", name = "Column", extends = Item)]
 pub struct Column {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub spacing: f64,
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub padding: f64,
-    #[qml(notify, reset = ljos_engine::Reset::Follow(all_padding))]
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(all_padding))]
     pub left_padding: f64,
-    #[qml(notify, reset = ljos_engine::Reset::Follow(all_padding))]
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(all_padding))]
     pub right_padding: f64,
-    #[qml(notify, reset = ljos_engine::Reset::Follow(all_padding))]
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(all_padding))]
     pub top_padding: f64,
-    #[qml(notify, reset = ljos_engine::Reset::Follow(all_padding))]
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(all_padding))]
     pub bottom_padding: f64,
-    #[qml(skip)]
+    #[ljos(skip)]
     hidden: Hidden,
     /// The children it last positioned, in order: what a `Positioner`
     /// object made later is told.
-    #[qml(skip)]
+    #[ljos(skip)]
     placed: Vec<ObjectId>,
     /// The transitions a positioner runs for its children: `populate` for
     /// those it has when it is first laid out, `add` for one that joins the
     /// layout later (made, or made visible), `move` for one the layout moves.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub populate: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub add: Option<ObjectId>,
-    #[qml(notify, rename = "move")]
+    #[ljos(notify, rename = "move")]
     pub move_transition: Option<ObjectId>,
-    #[qml(skip)]
+    #[ljos(skip)]
     memory: Memory,
-    #[qml(skip)]
+    #[ljos(skip)]
     across: Across,
 }
 
 /// `Grid` (QtQuick).
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick", name = "Grid", extends = Item, enums = grid_enums)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick", name = "Grid", extends = Item, enums = grid_enums)]
 pub struct Grid {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
     /// Below 1: as many as the children need.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub rows: i32,
     /// Below 1: four, or as many as `rows` leaves.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub columns: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub spacing: f64,
     /// Follows `spacing` until it is given a value.
-    #[qml(notify, reset = OWN_SPACING_RESET)]
+    #[ljos(notify, reset = OWN_SPACING_RESET)]
     pub row_spacing: f64,
     /// Follows `spacing` until it is given a value.
-    #[qml(notify, reset = OWN_SPACING_RESET)]
+    #[ljos(notify, reset = OWN_SPACING_RESET)]
     pub column_spacing: f64,
     /// [`flow`].
-    #[qml(notify, enumeration = "Flow")]
+    #[ljos(notify, enumeration = "Flow")]
     pub flow: i32,
     /// [`crate::enums::layout_direction`].
-    #[qml(notify, enumeration = "Qt.LayoutDirection")]
+    #[ljos(notify, enumeration = "Qt.LayoutDirection")]
     pub layout_direction: i32,
-    #[qml(notify, readonly, enumeration = "Qt.LayoutDirection")]
+    #[ljos(notify, readonly, enumeration = "Qt.LayoutDirection")]
     pub effective_layout_direction: i32,
     /// [`crate::enums::align`]: left, right or horizontal centre.
-    #[qml(notify, enumeration = "HAlignment")]
+    #[ljos(notify, enumeration = "HAlignment")]
     pub horizontal_item_alignment: i32,
     /// `horizontalItemAlignment` with left and right swapped when the grid
     /// runs right to left.
-    #[qml(notify, readonly, enumeration = "HAlignment")]
+    #[ljos(notify, readonly, enumeration = "HAlignment")]
     pub effective_horizontal_item_alignment: i32,
     /// [`crate::enums::align`]: top, bottom or vertical centre.
-    #[qml(notify, enumeration = "VAlignment")]
+    #[ljos(notify, enumeration = "VAlignment")]
     pub vertical_item_alignment: i32,
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub padding: f64,
-    #[qml(notify, reset = ljos_engine::Reset::Follow(all_padding))]
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(all_padding))]
     pub left_padding: f64,
-    #[qml(notify, reset = ljos_engine::Reset::Follow(all_padding))]
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(all_padding))]
     pub right_padding: f64,
-    #[qml(notify, reset = ljos_engine::Reset::Follow(all_padding))]
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(all_padding))]
     pub top_padding: f64,
-    #[qml(notify, reset = ljos_engine::Reset::Follow(all_padding))]
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(all_padding))]
     pub bottom_padding: f64,
-    #[qml(skip)]
+    #[ljos(skip)]
     hidden: Hidden,
     /// The children it last positioned, in order: what a `Positioner`
     /// object made later is told.
-    #[qml(skip)]
+    #[ljos(skip)]
     placed: Vec<ObjectId>,
     /// The transitions a positioner runs for its children: `populate` for
     /// those it has when it is first laid out, `add` for one that joins the
     /// layout later (made, or made visible), `move` for one the layout moves.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub populate: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub add: Option<ObjectId>,
-    #[qml(notify, rename = "move")]
+    #[ljos(notify, rename = "move")]
     pub move_transition: Option<ObjectId>,
-    #[qml(skip)]
+    #[ljos(skip)]
     memory: Memory,
 }
 
@@ -214,54 +214,54 @@ impl Default for Grid {
 }
 
 /// `Flow` (QtQuick).
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick", name = "Flow", extends = Item, enums = flow_enums)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick", name = "Flow", extends = Item, enums = flow_enums)]
 pub struct Flow {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
     /// [`flow`].
-    #[qml(notify, enumeration = "Flow")]
+    #[ljos(notify, enumeration = "Flow")]
     pub flow: i32,
     /// [`crate::enums::layout_direction`].
-    #[qml(notify, enumeration = "Qt.LayoutDirection")]
+    #[ljos(notify, enumeration = "Qt.LayoutDirection")]
     pub layout_direction: i32,
-    #[qml(notify, readonly, enumeration = "Qt.LayoutDirection")]
+    #[ljos(notify, readonly, enumeration = "Qt.LayoutDirection")]
     pub effective_layout_direction: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub spacing: f64,
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub padding: f64,
-    #[qml(notify, reset = ljos_engine::Reset::Follow(all_padding))]
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(all_padding))]
     pub left_padding: f64,
-    #[qml(notify, reset = ljos_engine::Reset::Follow(all_padding))]
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(all_padding))]
     pub right_padding: f64,
-    #[qml(notify, reset = ljos_engine::Reset::Follow(all_padding))]
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(all_padding))]
     pub top_padding: f64,
-    #[qml(notify, reset = ljos_engine::Reset::Follow(all_padding))]
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(all_padding))]
     pub bottom_padding: f64,
-    #[qml(skip)]
+    #[ljos(skip)]
     hidden: Hidden,
     /// The children it last positioned, in order: what a `Positioner`
     /// object made later is told.
-    #[qml(skip)]
+    #[ljos(skip)]
     placed: Vec<ObjectId>,
     /// The transitions a positioner runs for its children: `populate` for
     /// those it has when it is first laid out, `add` for one that joins the
     /// layout later (made, or made visible), `move` for one the layout moves.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub populate: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub add: Option<ObjectId>,
-    #[qml(notify, rename = "move")]
+    #[ljos(notify, rename = "move")]
     pub move_transition: Option<ObjectId>,
-    #[qml(skip)]
+    #[ljos(skip)]
     memory: Memory,
 }
 
 /// `Positioner` (QtQuick): only ever used attached, by a child of a
 /// positioner that wants to know its place.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "Positioner",
     attached = PositionerAttached,
@@ -270,16 +270,16 @@ pub struct Flow {
 pub struct Positioner {}
 
 /// What `Positioner.` attaches to a positioner's child.
-#[derive(Debug, QmlObject)]
-#[qml(name = "PositionerAttached")]
+#[derive(Debug, LjosObject)]
+#[ljos(name = "PositionerAttached")]
 pub struct PositionerAttached {
     /// The child's place among the positioned children; -1 when it is not
     /// positioned.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub index: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub is_first_item: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub is_last_item: bool,
 }
 
@@ -329,9 +329,9 @@ fn grid_enums() -> EnumTable {
     ]
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Row {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         init(cx.engine, cx.this, Which::Row)
     }
@@ -339,15 +339,15 @@ impl Row {
     /// `forceLayout()`: the children are placed now rather than at the
     /// next frame, so the script that asked reads the new places and
     /// size on its next line.
-    #[qml(invokable, name = "forceLayout")]
+    #[ljos(invokable, name = "forceLayout")]
     fn force_layout(cx: &Cx) -> Result<(), EngineError> {
         polish(cx.engine, cx.this, Which::Row)
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Column {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         init(cx.engine, cx.this, Which::Column)
     }
@@ -355,15 +355,15 @@ impl Column {
     /// `forceLayout()`: the children are placed now rather than at the
     /// next frame, so the script that asked reads the new places and
     /// size on its next line.
-    #[qml(invokable, name = "forceLayout")]
+    #[ljos(invokable, name = "forceLayout")]
     fn force_layout(cx: &Cx) -> Result<(), EngineError> {
         polish(cx.engine, cx.this, Which::Column)
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Grid {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         init(cx.engine, cx.this, Which::Grid)
     }
@@ -371,15 +371,15 @@ impl Grid {
     /// `forceLayout()`: the children are placed now rather than at the
     /// next frame, so the script that asked reads the new places and
     /// size on its next line.
-    #[qml(invokable, name = "forceLayout")]
+    #[ljos(invokable, name = "forceLayout")]
     fn force_layout(cx: &Cx) -> Result<(), EngineError> {
         polish(cx.engine, cx.this, Which::Grid)
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Flow {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         init(cx.engine, cx.this, Which::Flow)
     }
@@ -387,7 +387,7 @@ impl Flow {
     /// `forceLayout()`: the children are placed now rather than at the
     /// next frame, so the script that asked reads the new places and
     /// size on its next line.
-    #[qml(invokable, name = "forceLayout")]
+    #[ljos(invokable, name = "forceLayout")]
     fn force_layout(cx: &Cx) -> Result<(), EngineError> {
         polish(cx.engine, cx.this, Which::Flow)
     }

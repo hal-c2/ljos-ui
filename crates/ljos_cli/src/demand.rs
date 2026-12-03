@@ -30,8 +30,8 @@ use ljos_compiler::{
     Aliases, Compiled, Diagnostic, Project, Severity, compile_file, failure_reason,
 };
 use ljos_engine::{ComponentSource, MapSource};
+use ljos_front::TypeOracle;
 use ljos_ir::{CompiledFile, TypeRef};
-use qml_front::TypeOracle;
 
 /// What a file the program reached has to say: one line per warning.
 pub(crate) type Say = Box<dyn Fn(&str) + Send>;

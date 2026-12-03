@@ -10,22 +10,22 @@ use crate::texture_data::{TextureData, commit};
 
 /// `ProceduralTextureData` (QtQuick3D.Helpers): `width` by `height`
 /// pixels of `format`, the bytes of the ArrayBuffer `textureData`.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick3D.Helpers", name = "ProceduralTextureData", extends = TextureData)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick3D.Helpers", name = "ProceduralTextureData", extends = TextureData)]
 pub struct ProceduralTextureData {
-    #[qml(base)]
+    #[ljos(base)]
     pub texture_data_base: TextureData,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub width: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub height: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub depth: i32,
-    #[qml(notify, enumeration = "TextureData.Format")]
+    #[ljos(notify, enumeration = "TextureData.Format")]
     pub format: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub has_transparency: bool,
-    #[qml(notify, rename = "textureData")]
+    #[ljos(notify, rename = "textureData")]
     pub texture_data: Value,
 }
 
@@ -43,10 +43,10 @@ impl Default for ProceduralTextureData {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl ProceduralTextureData {
     /// Committed again whenever a property changes.
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let me = cx.this;
         cx.engine.effect_in(me, move |e| {
@@ -86,48 +86,48 @@ fn sky_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 
 /// `ProceduralSkyTextureData` (QtQuick3D.Helpers): a light probe painted
 /// from the colours of a sky, its ground and its sun.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick3D.Helpers",
     name = "ProceduralSkyTextureData",
     extends = TextureData,
     enums = sky_enums
 )]
 pub struct ProceduralSkyTextureData {
-    #[qml(base)]
+    #[ljos(base)]
     pub texture_data_base: TextureData,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub sky_top_color: Color,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub sky_horizon_color: Color,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub sky_curve: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub sky_energy: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub ground_bottom_color: Color,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub ground_horizon_color: Color,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub ground_curve: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub ground_energy: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub sun_color: Color,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub sun_latitude: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub sun_longitude: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub sun_angle_min: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub sun_angle_max: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub sun_curve: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub sun_energy: f64,
     /// The width of the image painted, which is half as tall.
-    #[qml(notify, enumeration = "SkyTextureQuality")]
+    #[ljos(notify, enumeration = "SkyTextureQuality")]
     pub texture_quality: i32,
 }
 
@@ -166,10 +166,10 @@ impl Default for ProceduralSkyTextureData {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl ProceduralSkyTextureData {
     /// Painted again whenever a property changes.
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let me = cx.this;
         cx.engine.effect_in(me, move |e| {

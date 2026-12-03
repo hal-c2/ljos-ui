@@ -15,8 +15,8 @@ oxc_ast_visit.workspace = true
 oxc_parser.workspace = true
 oxc_span.workspace = true
 oxc_syntax.workspace = true
-qml_edit = { path = "../qml_edit" }
-qml_syntax = { path = "../qml_syntax" }
+ljos_edit = { path = "../ljos_edit" }
+ljos_syntax = { path = "../ljos_syntax" }
 qt_types = { path = "../qt_types" }
 
 [lints]

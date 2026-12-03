@@ -27,8 +27,8 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use ljos_engine::{
-    Atom, Cx, Engine, EngineError, MetaRef, ObjectId, QmlList, QmlObject, QmlType, QtObject, Rect,
-    Size, Value, Vector2d, qml_impl,
+    Atom, Cx, Engine, EngineError, LjosList, LjosObject, LjosType, MetaRef, ObjectId, QtObject,
+    Rect, Size, Value, Vector2d, ljos_impl,
 };
 use ljos_render::kurbo;
 use ljos_runtime::Time;
@@ -41,45 +41,45 @@ use crate::scene::{DRAG_THRESHOLD, local_point};
 /// `TouchPoint` (QtQuick): one finger, or the mouse, on a
 /// `MultiPointTouchArea`. Positions are in the area's space but `sceneX`
 /// and `sceneY`. Read-only, as in Qt: only the area writes them.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick", name = "TouchPoint", extends = QtObject)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick", name = "TouchPoint", extends = QtObject)]
 pub struct TouchPoint {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub point_id: i32,
     /// A `pointingDeviceUniqueId`: no device here tells one, so its
     /// `numericId` is -1, as Qt's is for a finger.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub unique_id: Value,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub pressed: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub x: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub y: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub ellipse_diameters: Size,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub pressure: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub rotation: f64,
     /// Pixels a second in the scene, from the point's last move.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub velocity: Vector2d,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub area: Rect,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub start_x: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub start_y: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub previous_x: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub previous_y: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub scene_x: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub scene_y: f64,
 }
 
@@ -119,17 +119,17 @@ impl Default for TouchPoint {
 }
 
 /// `GestureEvent` (QtQuick): what `gestureStarted` is given.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick", name = "GestureEvent", extends = QtObject, uncreatable)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick", name = "GestureEvent", extends = QtObject, uncreatable)]
 pub struct GestureEvent {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
     /// The points still down.
-    #[qml(list, readonly, holds = "TouchPoint")]
-    pub touch_points: QmlList,
-    #[qml(readonly)]
+    #[ljos(list, readonly, holds = "TouchPoint")]
+    pub touch_points: LjosList,
+    #[ljos(readonly)]
     pub drag_threshold: f64,
-    #[qml(skip)]
+    #[ljos(skip)]
     grabbed: Rc<Cell<bool>>,
 }
 
@@ -137,18 +137,18 @@ impl Default for GestureEvent {
     fn default() -> Self {
         Self {
             object: QtObject::default(),
-            touch_points: QmlList::default(),
+            touch_points: LjosList::default(),
             drag_threshold: DRAG_THRESHOLD,
             grabbed: Rc::default(),
         }
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl GestureEvent {
     /// Keeps the points for the area: it stops telling `gestureStarted`
     /// until every point is up.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn grab(cx: &Cx) {
         let _ = cx
             .engine
@@ -157,23 +157,23 @@ impl GestureEvent {
 }
 
 /// `MultiPointTouchArea` (QtQuick).
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick", name = "MultiPointTouchArea", extends = Item)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick", name = "MultiPointTouchArea", extends = Item)]
 pub struct MultiPointTouchArea {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
     /// The points an author declared, given to fingers in this order.
-    #[qml(list, append = point_append, holds = "TouchPoint")]
-    pub touch_points: QmlList,
-    #[qml(notify)]
+    #[ljos(list, append = point_append, holds = "TouchPoint")]
+    pub touch_points: LjosList,
+    #[ljos(notify)]
     pub minimum_touch_points: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub maximum_touch_points: i32,
     /// The left button is one more point; while false the mouse goes
     /// through to what is under the area.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub mouse_enabled: bool,
-    #[qml(skip)]
+    #[ljos(skip)]
     state: Rc<AreaState>,
 }
 
@@ -181,7 +181,7 @@ impl Default for MultiPointTouchArea {
     fn default() -> Self {
         Self {
             item: Item::default(),
-            touch_points: QmlList::new(),
+            touch_points: LjosList::new(),
             minimum_touch_points: 0,
             maximum_touch_points: i32::MAX,
             mouse_enabled: true,
@@ -190,19 +190,19 @@ impl Default for MultiPointTouchArea {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl MultiPointTouchArea {
-    #[qml(signal)]
+    #[ljos(signal)]
     fn pressed(touch_points: Value);
-    #[qml(signal)]
+    #[ljos(signal)]
     fn updated(touch_points: Value);
-    #[qml(signal)]
+    #[ljos(signal)]
     fn released(touch_points: Value);
-    #[qml(signal)]
+    #[ljos(signal)]
     fn canceled(touch_points: Value);
-    #[qml(signal, name = "gestureStarted")]
+    #[ljos(signal, name = "gestureStarted")]
     fn gesture_started(gesture: ObjectId);
-    #[qml(signal, name = "touchUpdated")]
+    #[ljos(signal, name = "touchUpdated")]
     fn touch_updated(touch_points: Value);
 }
 

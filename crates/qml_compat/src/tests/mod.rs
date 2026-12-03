@@ -291,7 +291,7 @@ fn a_file_is_kept_for_a_type_its_module_lacks() {
 fn a_file_is_kept_for_what_its_scripts_read() {
     assert_eq!(
         cause_of("import QtQuick\nItem { function f(q) { q.createQmlObject(\"\", this) } }\n"),
-        Cause::QmlText
+        Cause::ComponentText
     );
     assert_eq!(
         cause_of("import QtQuick\nRectangle { function f() { let color = 1; return color } }\n"),

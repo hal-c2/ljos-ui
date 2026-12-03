@@ -26,6 +26,7 @@
 use oxc_allocator::Allocator;
 use std::collections::HashSet;
 
+use ljos_syntax::ast::{LjosBindingValue, LjosImportSource, LjosMember, LjosObject};
 use oxc_ast::ast::{
     CallExpression, Expression, IdentifierReference, ImportDeclarationSpecifier,
     ImportOrExportKind, ModuleDeclaration, TaggedTemplateExpression,
@@ -35,7 +36,6 @@ use oxc_parser::Parser;
 use oxc_semantic::{Scoping, SemanticBuilder};
 use oxc_span::{GetSpan, Span};
 use oxc_syntax::symbol::SymbolId;
-use qml_syntax::ast::{QmlBindingValue, QmlImportSource, QmlMember, QmlObject};
 
 use crate::js::{self, Form};
 
@@ -69,13 +69,13 @@ pub fn messages_qml(source: &str) -> Messages {
     let allocator = Allocator::default();
     // `match` and `is` are read as the scripts they stand for, as the
     // compiler reads them, and each message put back where the file has it.
-    let qml_syntax::Lowered {
+    let ljos_syntax::Lowered {
         text, parsed, map, ..
-    } = qml_syntax::parse_lowered(&allocator, source);
+    } = ljos_syntax::parse_lowered(&allocator, source);
     let core = parsed.document.imports.iter().any(|import| {
         import.alias.is_none()
             && matches!(&import.source,
-                QmlImportSource::Module(name) if name.to_string() == qml_front::names::CORE)
+                LjosImportSource::Module(name) if name.to_string() == ljos_front::names::CORE)
     });
     let mut scripts = Scripts {
         source: text,
@@ -96,7 +96,7 @@ pub fn messages_module(key: &str, source: &str) -> Messages {
     if !crate::script::module::is_lts(key) {
         return module_text(source, source, |span| span);
     }
-    let desugared = qml_syntax::desugar(source);
+    let desugared = ljos_syntax::desugar(source);
     if !desugared.diagnostics.is_empty() {
         return Messages {
             syntax_errors: desugared.diagnostics.len(),
@@ -149,14 +149,14 @@ fn module_text(source: &str, text: &str, map: impl Fn(Span) -> Span) -> Messages
 const MACROS: &[&str] = super::message::MACROS;
 
 /// The names an object declares as its members.
-fn declared(object: &QmlObject<'_>) -> Vec<String> {
+fn declared(object: &LjosObject<'_>) -> Vec<String> {
     object
         .members
         .iter()
         .filter_map(|member| match member {
-            QmlMember::Property(property) => Some(property.name.name.to_string()),
-            QmlMember::Signal(signal) => Some(signal.name.name.to_string()),
-            QmlMember::Function(function) => function.id.as_ref().map(|id| id.name.to_string()),
+            LjosMember::Property(property) => Some(property.name.name.to_string()),
+            LjosMember::Signal(signal) => Some(signal.name.name.to_string()),
+            LjosMember::Function(function) => function.id.as_ref().map(|id| id.name.to_string()),
             _ => None,
         })
         .collect()
@@ -171,7 +171,7 @@ struct Component {
 }
 
 impl Component {
-    fn of(root: &QmlObject<'_>) -> Self {
+    fn of(root: &LjosObject<'_>) -> Self {
         let mut ids = HashSet::new();
         ids_of(root, &mut ids);
         Component {
@@ -181,46 +181,46 @@ impl Component {
     }
 }
 
-fn is_component(object: &QmlObject<'_>) -> bool {
+fn is_component(object: &LjosObject<'_>) -> bool {
     object.type_name.parts.last() == Some(&"Component")
 }
 
 /// The ids of the component `object` is in, from `object` down: an
 /// object that starts a component inside it has ids of its own.
-fn ids_of(object: &QmlObject<'_>, ids: &mut HashSet<String>) {
-    ids.extend(qml_front::scope::object_id(object).map(str::to_owned));
+fn ids_of(object: &LjosObject<'_>, ids: &mut HashSet<String>) {
+    ids.extend(ljos_front::scope::object_id(object).map(str::to_owned));
     let component = is_component(object);
     for member in &object.members {
         match member {
-            QmlMember::Object(child) if !component => ids_of(child, ids),
-            QmlMember::Binding(binding) => {
+            LjosMember::Object(child) if !component => ids_of(child, ids),
+            LjosMember::Binding(binding) => {
                 let starts = binding
                     .name
                     .as_simple()
-                    .is_some_and(|name| qml_front::scope::takes_component(&[name]));
+                    .is_some_and(|name| ljos_front::scope::takes_component(&[name]));
                 values_of(&binding.value, starts, ids);
             }
-            QmlMember::Property(property) => {
+            LjosMember::Property(property) => {
                 if let Some(value) = &property.value {
                     values_of(value, starts_component(property), ids);
                 }
             }
-            QmlMember::Object(_)
-            | QmlMember::InlineComponent(_)
-            | QmlMember::Function(_)
-            | QmlMember::Signal(_)
-            | QmlMember::Enum(_) => {}
+            LjosMember::Object(_)
+            | LjosMember::InlineComponent(_)
+            | LjosMember::Function(_)
+            | LjosMember::Signal(_)
+            | LjosMember::Enum(_) => {}
         }
     }
 }
 
 /// `starts` when an object given here is a component's root, whose ids are
 /// its own; a `Component` given there is not one, but what is in it is.
-fn values_of(value: &QmlBindingValue<'_>, starts: bool, ids: &mut HashSet<String>) {
+fn values_of(value: &LjosBindingValue<'_>, starts: bool, ids: &mut HashSet<String>) {
     let objects = match value {
-        QmlBindingValue::Object(object) => std::slice::from_ref(object),
-        QmlBindingValue::Objects(objects) => &objects[..],
-        QmlBindingValue::Expression(_) | QmlBindingValue::Statement(_) => &[],
+        LjosBindingValue::Object(object) => std::slice::from_ref(object),
+        LjosBindingValue::Objects(objects) => &objects[..],
+        LjosBindingValue::Expression(_) | LjosBindingValue::Statement(_) => &[],
     };
     for object in objects {
         if !starts || is_component(object) {
@@ -230,7 +230,7 @@ fn values_of(value: &QmlBindingValue<'_>, starts: bool, ids: &mut HashSet<String
 }
 
 /// `property Component row: Item { … }`.
-fn starts_component(property: &qml_syntax::ast::QmlPropertyDeclaration<'_>) -> bool {
+fn starts_component(property: &ljos_syntax::ast::LjosPropertyDeclaration<'_>) -> bool {
     property.type_name.as_ref().is_some_and(|type_name| {
         type_name.name.as_simple() == Some("Component") && !type_name.is_list
     })
@@ -245,14 +245,14 @@ struct Scripts<'s> {
 impl Scripts<'_> {
     /// `roots` are the components the object is in, the outermost first.
     /// A component's ids are in sight of the components inside it.
-    fn object(&mut self, object: &QmlObject<'_>, roots: &[Component]) {
+    fn object(&mut self, object: &LjosObject<'_>, roots: &[Component]) {
         let own = declared(object);
         // What a handler of a signal the object declares is given.
         let signals: Vec<(&str, Vec<String>)> = object
             .members
             .iter()
             .filter_map(|member| match member {
-                QmlMember::Signal(signal) => Some((
+                LjosMember::Signal(signal) => Some((
                     signal.name.name.as_str(),
                     signal
                         .params
@@ -271,7 +271,7 @@ impl Scripts<'_> {
     /// group is of, as the compiler reads a group's bindings as its owner's.
     fn members(
         &mut self,
-        object: &QmlObject<'_>,
+        object: &LjosObject<'_>,
         own: &[String],
         signals: &[(&str, Vec<String>)],
         roots: &[Component],
@@ -280,46 +280,46 @@ impl Scripts<'_> {
         let component = is_component(object);
         for member in &object.members {
             match member {
-                QmlMember::Object(child) if qml_front::scope::is_group(child) => {
+                LjosMember::Object(child) if ljos_front::scope::is_group(child) => {
                     self.members(child, own, signals, roots);
                 }
-                QmlMember::Object(child) if component => {
+                LjosMember::Object(child) if component => {
                     let mut inner = roots.to_vec();
                     inner.push(Component::of(child));
                     self.object(child, &inner);
                 }
-                QmlMember::Object(child) => self.object(child, roots),
-                QmlMember::Binding(binding) => {
+                LjosMember::Object(child) => self.object(child, roots),
+                LjosMember::Binding(binding) => {
                     // `delegate: Item { … }`: the object is a component's
                     // root, as the compiler's scope reads it without types.
                     let starts = binding
                         .name
                         .as_simple()
-                        .is_some_and(|name| qml_front::scope::takes_component(&[name]));
+                        .is_some_and(|name| ljos_front::scope::takes_component(&[name]));
                     let args = binding
                         .name
                         .as_simple()
-                        .and_then(qml_front::scope::handled)
+                        .and_then(ljos_front::scope::handled)
                         .and_then(|handled| {
                             signals.iter().find(|(name, _)| *name == handled.as_str())
                         })
                         .map_or(&[][..], |(_, params)| &params[..]);
                     self.value(&binding.value, own, roots, starts, args);
                 }
-                QmlMember::Property(property) => {
+                LjosMember::Property(property) => {
                     if let Some(value) = &property.value {
                         // `property Component row: Item { … }`.
                         self.value(value, own, roots, starts_component(property), &[]);
                     }
                 }
-                QmlMember::Function(function) => {
+                LjosMember::Function(function) => {
                     self.script(function.span, Form::Function, own, roots, &[]);
                 }
                 // An inline component sees nothing around it.
-                QmlMember::InlineComponent(component) => {
+                LjosMember::InlineComponent(component) => {
                     self.object(&component.object, &[Component::of(&component.object)]);
                 }
-                QmlMember::Signal(_) | QmlMember::Enum(_) => {}
+                LjosMember::Signal(_) | LjosMember::Enum(_) => {}
             }
         }
     }
@@ -328,7 +328,7 @@ impl Scripts<'_> {
     /// `args` what a handler's signal gives it.
     fn value(
         &mut self,
-        value: &QmlBindingValue<'_>,
+        value: &LjosBindingValue<'_>,
         own: &[String],
         roots: &[Component],
         starts: bool,
@@ -336,7 +336,7 @@ impl Scripts<'_> {
     ) {
         // A `Component` written out is no root: its object is, as
         // [`Self::object`] reads it.
-        let root = |object: &QmlObject<'_>| {
+        let root = |object: &LjosObject<'_>| {
             let mut inner = roots.to_vec();
             if starts && !is_component(object) {
                 inner.push(Component::of(object));
@@ -344,14 +344,14 @@ impl Scripts<'_> {
             inner
         };
         match value {
-            QmlBindingValue::Expression(expression) => {
+            LjosBindingValue::Expression(expression) => {
                 self.script(expression.span(), Form::Expression, own, roots, args);
             }
-            QmlBindingValue::Statement(statement) => {
+            LjosBindingValue::Statement(statement) => {
                 self.script(statement.span(), Form::Statement, own, roots, args);
             }
-            QmlBindingValue::Object(object) => self.object(object, &root(object)),
-            QmlBindingValue::Objects(objects) => {
+            LjosBindingValue::Object(object) => self.object(object, &root(object)),
+            LjosBindingValue::Objects(objects) => {
                 for object in objects {
                     self.object(object, &root(object));
                 }
@@ -638,7 +638,7 @@ mod tests {
     }
 
     /// A delegate, or a `property Component`'s object, is a component's
-    /// root too, as `qml_front::scope` reads one without types.
+    /// root too, as `ljos_front::scope` reads one without types.
     #[test]
     fn a_choice_a_delegate_binds_is_a_value_inside_it() {
         let source = "import QtQuick\nimport Ljos.Core\nItem {\n  ListView {\n    delegate: Item {\n      property string select\n      Text { text: t`${select(r, { other: \"Member\" })}` }\n    }\n  }\n  property Component row: Item {\n    function plural(n, forms) { return forms.other }\n    Text { text: t`${plural(n, { other: \"# rows\" })}` }\n  }\n  property string outside: t`${select(r, { other: \"Guest\" })}`\n}\n";

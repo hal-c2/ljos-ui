@@ -27,13 +27,15 @@ use std::{
 use anyhow::Context as _;
 use clap::Args;
 use ljos_compiler::{Compiled, Diagnostic, Project, Severity, compile_file, compile_text};
-use ljos_engine::{ComponentSource, Engine, QmlText, QmlTextCompiler, QmlTextError};
+use ljos_engine::{
+    ComponentSource, ComponentText, ComponentTextCompiler, ComponentTextError, Engine,
+};
 use ljos_ir::{CompiledFile, ImportSource};
 use ljos_test::qttest::{Filter, Options, Session};
 use ljos_test::script::{SUFFIX, Tap, TestHost, TestResult};
 // `TestCase` and `SignalSpy` are in the table of types every file is read
 // against (`qt_types`), as Qt's own are.
-use qml_front::QtTypeOracle;
+use ljos_front::QtTypeOracle;
 
 use crate::stdout::outln;
 
@@ -347,7 +349,7 @@ impl Suite {
                 continue;
             }
             engine.set_component_source(source.clone());
-            engine.set_qml_text_compiler(Some(text_compiler(project.clone())));
+            engine.set_component_text_compiler(Some(text_compiler(project.clone())));
             session.run_file(&engine, key, stem);
         }
 
@@ -440,15 +442,15 @@ fn compiled(
 
 /// Compiles the text of `Qt.createQmlObject` and `createTemporaryQmlObject`
 /// against the files of the tests.
-fn text_compiler(project: Rc<RefCell<Project<QtTypeOracle>>>) -> QmlTextCompiler {
-    Rc::new(move |text: QmlText<'_>| {
-        let errors = |diagnostics: Vec<(Option<&str>, &Diagnostic)>| -> Vec<QmlTextError> {
+fn text_compiler(project: Rc<RefCell<Project<QtTypeOracle>>>) -> ComponentTextCompiler {
+    Rc::new(move |text: ComponentText<'_>| {
+        let errors = |diagnostics: Vec<(Option<&str>, &Diagnostic)>| -> Vec<ComponentTextError> {
             diagnostics
                 .into_iter()
                 .filter(|(_, d)| d.severity == Severity::Error)
                 .map(|(module, d)| {
                     let (line, column, message) = ljos_compiler::text_error(module, d);
-                    QmlTextError {
+                    ComponentTextError {
                         line,
                         column,
                         message,
@@ -616,7 +618,7 @@ fn add_import(project: &mut Project<QtTypeOracle>, root: &Path, import: &Path) {
         let (Some(dir), Ok(text)) = (path.parent(), std::fs::read_to_string(&path)) else {
             continue;
         };
-        let at_its_place = qml_front::discover::qmldir(&text)
+        let at_its_place = ljos_front::discover::qmldir(&text)
             .is_some_and(|module| import.join(module.uri.replace('.', "/")) == dir);
         if at_its_place {
             project.add_qmldir(&key(root, dir), &text);

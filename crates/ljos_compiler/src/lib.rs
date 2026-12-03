@@ -11,8 +11,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use ljos_front::{QtTypeOracle, TypeOracle};
 use ljos_ir::{CompiledFile, SourceSpan};
-use qml_front::{QtTypeOracle, TypeOracle};
 
 pub mod alias;
 pub mod aot;
@@ -134,7 +134,7 @@ pub enum Severity {
 
 /// The kind of a [`Diagnostic`], by which a program tells kinds apart
 /// without reading the message, which may change. The front end's kinds
-/// keep the front end's names ([`qml_front::Code`]).
+/// keep the front end's names ([`ljos_front::Code`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Code {
     /// The parser rejected part of the file.
@@ -328,18 +328,18 @@ impl Code {
     }
 }
 
-impl From<qml_front::Code> for Code {
-    fn from(code: qml_front::Code) -> Self {
+impl From<ljos_front::Code> for Code {
+    fn from(code: ljos_front::Code) -> Self {
         match code {
-            qml_front::Code::Syntax => Code::Syntax,
-            qml_front::Code::UnknownModule => Code::UnknownModule,
-            qml_front::Code::UnknownType => Code::UnknownType,
-            qml_front::Code::UnknownProperty => Code::UnknownProperty,
-            qml_front::Code::UnknownSignal => Code::UnknownSignal,
-            qml_front::Code::DuplicateId => Code::DuplicateId,
-            qml_front::Code::DuplicateName => Code::DuplicateName,
-            qml_front::Code::UnknownAliasTarget => Code::UnknownAliasTarget,
-            qml_front::Code::UnresolvedName => Code::UnresolvedName,
+            ljos_front::Code::Syntax => Code::Syntax,
+            ljos_front::Code::UnknownModule => Code::UnknownModule,
+            ljos_front::Code::UnknownType => Code::UnknownType,
+            ljos_front::Code::UnknownProperty => Code::UnknownProperty,
+            ljos_front::Code::UnknownSignal => Code::UnknownSignal,
+            ljos_front::Code::DuplicateId => Code::DuplicateId,
+            ljos_front::Code::DuplicateName => Code::DuplicateName,
+            ljos_front::Code::UnknownAliasTarget => Code::UnknownAliasTarget,
+            ljos_front::Code::UnresolvedName => Code::UnresolvedName,
             // A kind the front end has that this does not name yet.
             _ => Code::Semantic,
         }
@@ -478,7 +478,7 @@ pub fn compile_text_beside<O: TypeOracle>(
 ) -> Result<Compiled, Vec<Diagnostic>> {
     let mut added = Vec::with_capacity(beside.len());
     for (at, source) in beside.iter().filter(|(at, _)| at != key) {
-        if qml_front::project::is_script(at) {
+        if ljos_front::project::is_script(at) {
             if project.script(at).is_none() {
                 project.add_script(at, source.clone());
                 added.push((at.as_str(), true));

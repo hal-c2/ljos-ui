@@ -11,7 +11,7 @@
 //! the pass lowers (`qml_compat`, through `ljos.txt`), so a control added
 //! here is one a file of Qt's may now be lowered with.
 
-use ljos_engine::{Engine, MetaObject, MetaRef, QmlType, Version};
+use ljos_engine::{Engine, LjosType, MetaObject, MetaRef, Version};
 use ljos_platform::{FileDialog, FolderDialog};
 
 use crate::style::BASIC;
@@ -100,13 +100,13 @@ pub(crate) fn register(engine: &Engine, basic: &[String], own_basic: &[String]) 
             // The style's build said why; `register` warns of it.
             continue;
         }
-        if let Err(err) = engine.register_qml_type(MODULE, version, &format!("{BASIC}/{name}")) {
+        if let Err(err) = engine.register_file_type(MODULE, version, &format!("{BASIC}/{name}")) {
             util::warn(engine, format!("{MODULE}.{name}: {err}"));
         }
     }
     for name in own_basic {
         let key = format!("{OWN_BASIC}/{name}");
-        if let Err(err) = engine.register_qml_type(MODULE, version, &key) {
+        if let Err(err) = engine.register_file_type(MODULE, version, &key) {
             util::warn(engine, format!("{MODULE}.{name}: {err}"));
         }
     }

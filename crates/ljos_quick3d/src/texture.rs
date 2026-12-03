@@ -44,68 +44,68 @@ fn texture_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 /// through the image cache, so a picture an `Image` shows is not decoded
 /// twice. Until it is ready the material draws as if it had no map; the
 /// views that drew it are painted again when it arrives.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick3D",
     name = "Texture",
     extends = Object3D,
     enums = texture_enums
 )]
 pub struct Texture {
-    #[qml(base)]
+    #[ljos(base)]
     pub object3d: Object3D,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub source: Url,
     /// An item drawn into the texture, live, instead of `source`.
-    #[qml(notify, object = "Item")]
+    #[ljos(notify, object = "Item")]
     pub source_item: Option<ObjectId>,
     /// Pixels given as data instead of `source`.
-    #[qml(notify, object = "TextureData")]
+    #[ljos(notify, object = "TextureData")]
     pub texture_data: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub scale_u: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub scale_v: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub position_u: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub position_v: f64,
     /// Degrees, about the pivot.
-    #[qml(notify, rename = "rotationUV")]
+    #[ljos(notify, rename = "rotationUV")]
     pub rotation_uv: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub pivot_u: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub pivot_v: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub flip_u: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub flip_v: bool,
     /// Which of a mesh's two UV sets the texture is laid out by.
-    #[qml(notify, rename = "indexUV")]
+    #[ljos(notify, rename = "indexUV")]
     pub index_uv: i32,
     /// Kept: a material reads its maps by UV and a light probe as one.
-    #[qml(notify, enumeration = "MappingMode")]
+    #[ljos(notify, enumeration = "MappingMode")]
     pub mapping_mode: i32,
-    #[qml(notify, enumeration = "TilingMode")]
+    #[ljos(notify, enumeration = "TilingMode")]
     pub tiling_mode_horizontal: i32,
-    #[qml(notify, enumeration = "TilingMode")]
+    #[ljos(notify, enumeration = "TilingMode")]
     pub tiling_mode_vertical: i32,
     /// Kept: no texture here has depth.
-    #[qml(notify, enumeration = "TilingMode")]
+    #[ljos(notify, enumeration = "TilingMode")]
     pub tiling_mode_depth: i32,
-    #[qml(notify, enumeration = "Filter")]
+    #[ljos(notify, enumeration = "Filter")]
     pub min_filter: i32,
-    #[qml(notify, enumeration = "Filter")]
+    #[ljos(notify, enumeration = "Filter")]
     pub mag_filter: i32,
-    #[qml(notify, enumeration = "Filter")]
+    #[ljos(notify, enumeration = "Filter")]
     pub mip_filter: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub generate_mipmaps: bool,
     /// Kept: pictures here are read top row first, as Qt orients them.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub auto_orientation: bool,
-    #[qml(skip)]
+    #[ljos(skip)]
     loaded: RefCell<Loaded>,
 }
 

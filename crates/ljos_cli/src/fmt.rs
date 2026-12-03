@@ -1,6 +1,6 @@
 //! `ljos fmt`: lay QML files out.
 //!
-//! The layout is `qml_fmt`'s, the same one the authoring server's
+//! The layout is `ljos_fmt`'s, the same one the authoring server's
 //! `qml_format` gives, so a file an agent formatted is one this command
 //! leaves alone. What it prints is for a script as much as for a person:
 //!
@@ -119,16 +119,16 @@ impl Fmt {
             }
         };
         tally.files += 1;
-        let formatted = match qml_fmt::format(&source) {
+        let formatted = match ljos_fmt::format(&source) {
             Ok(formatted) => formatted,
-            Err(qml_fmt::Error::Syntax(errors)) => {
+            Err(ljos_fmt::Error::Syntax(errors)) => {
                 for e in errors {
                     eprintln!("{name}:{}:{}: error: {}", e.line, e.column, e.message);
                 }
                 tally.not_parsed += 1;
                 return;
             }
-            Err(e @ qml_fmt::Error::Unstable(_)) => {
+            Err(e @ ljos_fmt::Error::Unstable(_)) => {
                 eprintln!("{name}: error: {e}");
                 tally.failed += 1;
                 return;
@@ -138,7 +138,7 @@ impl Fmt {
             return;
         }
         if self.diff {
-            out!("{}", qml_fmt::unified_diff(&name, &source, &formatted));
+            out!("{}", ljos_fmt::unified_diff(&name, &source, &formatted));
         } else if self.check {
             outln!("would format {name}");
         } else if let Err(e) = std::fs::write(path, &formatted) {
@@ -160,21 +160,21 @@ impl Fmt {
             eprintln!("{NAME}: error: {e}");
             return 2;
         }
-        let formatted = match qml_fmt::format(&source) {
+        let formatted = match ljos_fmt::format(&source) {
             Ok(formatted) => formatted,
-            Err(qml_fmt::Error::Syntax(errors)) => {
+            Err(ljos_fmt::Error::Syntax(errors)) => {
                 for e in errors {
                     eprintln!("{NAME}:{}:{}: error: {}", e.line, e.column, e.message);
                 }
                 return 2;
             }
-            Err(e @ qml_fmt::Error::Unstable(_)) => {
+            Err(e @ ljos_fmt::Error::Unstable(_)) => {
                 eprintln!("{NAME}: error: {e}");
                 return 2;
             }
         };
         if self.diff {
-            out!("{}", qml_fmt::unified_diff(NAME, &source, &formatted));
+            out!("{}", ljos_fmt::unified_diff(NAME, &source, &formatted));
         } else if !self.check {
             out!("{formatted}");
         }

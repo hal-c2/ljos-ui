@@ -1,4 +1,4 @@
-//! `#[qml(list)]` on the web: the field holds the objects, the face shows
+//! `#[ljos(list)]` on the web: the field holds the objects, the face shows
 //! them as an array of faces, and the engine's list calls edit the field by
 //! the property's number as they do natively.
 
@@ -11,13 +11,13 @@ use super::store::{
     ConvertError, Cx, Engine, EngineError, ObjectId, PropIndex, edit_list, face_of, id_of,
     list_hooks, read_list,
 };
-use super::value::QmlValue;
+use super::value::LjosValue;
 
 /// The field type of a list property: the objects, in order.
 #[derive(Clone, Default, PartialEq, Eq)]
-pub struct QmlList(Rc<Vec<ObjectId>>);
+pub struct LjosList(Rc<Vec<ObjectId>>);
 
-impl QmlList {
+impl LjosList {
     pub fn new() -> Self {
         Self::default()
     }
@@ -44,25 +44,25 @@ impl QmlList {
     }
 }
 
-impl From<Vec<ObjectId>> for QmlList {
+impl From<Vec<ObjectId>> for LjosList {
     fn from(objects: Vec<ObjectId>) -> Self {
         Self(Rc::new(objects))
     }
 }
 
-impl FromIterator<ObjectId> for QmlList {
+impl FromIterator<ObjectId> for LjosList {
     fn from_iter<I: IntoIterator<Item = ObjectId>>(objects: I) -> Self {
         Self(Rc::new(objects.into_iter().collect()))
     }
 }
 
-impl std::fmt::Debug for QmlList {
+impl std::fmt::Debug for LjosList {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_list().entries(self.iter()).finish()
     }
 }
 
-impl QmlValue for QmlList {
+impl LjosValue for LjosList {
     type Wire = JsValue;
     /// An array of objects; what is not an object is dropped, as natively a
     /// list of objects keeps only the objects.
@@ -100,7 +100,7 @@ pub type ListInsert = fn(&Cx<'_>, ObjectId, ObjectId) -> Result<(), EngineError>
 /// Takes an item out of a list property.
 pub type ListRemove = fn(&Cx<'_>, ObjectId) -> Result<(), EngineError>;
 
-/// A list property's hooks, as `#[qml(append, insert, remove)]` names them.
+/// A list property's hooks, as `#[ljos(append, insert, remove)]` names them.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ListHooks {
     pub append: Option<ListAppend>,
@@ -235,7 +235,7 @@ impl Engine {
             .into_iter()
             .map(|name| Reflect::get(&face, &JsValue::from_str(name)).unwrap_or(JsValue::UNDEFINED))
             .find(Array::is_array)
-            .and_then(|list| QmlList::from_js(&list).ok())
+            .and_then(|list| LjosList::from_js(&list).ok())
             .map(|list| list.objects())
             .unwrap_or_default()
     }

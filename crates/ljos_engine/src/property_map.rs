@@ -33,10 +33,10 @@ use crate::engine::Engine;
 use crate::error::EngineError;
 use crate::ids::{ConnectionId, ObjectId, PropIndex};
 use crate::meta::{MetaBuilder, MetaRef, PropertyFlags};
-use crate::object::QmlType;
+use crate::object::LjosType;
 use crate::types::TypeTag;
 use crate::value::Value;
-use crate::{QmlObject, WriteKind, qml_impl};
+use crate::{LjosObject, WriteKind, ljos_impl};
 
 /// The keys of one map, in the order they were added.
 #[derive(Debug, Default)]
@@ -53,12 +53,12 @@ impl MapState {
 
 /// The native object QML sees. In no module: like Qt's, it is made by
 /// the application, never in QML.
-#[derive(Debug, QmlObject)]
-#[qml(name = "PropertyMap", extends = QtObject)]
+#[derive(Debug, LjosObject)]
+#[ljos(name = "PropertyMap", extends = QtObject)]
 pub(crate) struct PropertyMapObject {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(skip)]
+    #[ljos(skip)]
     state: Rc<MapState>,
 }
 
@@ -71,15 +71,15 @@ impl Default for PropertyMapObject {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl PropertyMapObject {
     /// Emitted when QML writes a key, with the key and its new value.
     /// Never for the application's own writes.
-    #[qml(signal)]
+    #[ljos(signal)]
     fn value_changed(key: Atom, value: Value);
 
     /// The keys, in the order they were added. A cleared key is listed.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn keys(&self) -> Value {
         Value::list(
             self.state
@@ -101,7 +101,7 @@ thread_local! {
 
 fn meta_for(keys: &[Atom]) -> MetaRef {
     if keys.is_empty() {
-        return MetaRef::Static(<PropertyMapObject as QmlType>::static_meta());
+        return MetaRef::Static(<PropertyMapObject as LjosType>::static_meta());
     }
     if let Some(m) = MAP_METAS.with(|c| c.borrow().get(keys).cloned()) {
         return m;
@@ -146,7 +146,7 @@ fn qml_write(
     let old = engine.untrack(|| engine.read(obj, prop));
     let _ = engine.write_internal(obj, prop, v.clone(), WriteKind::Imperative);
     if !old.change_equals(v)
-        && let Some(s) = <PropertyMapObject as QmlType>::static_meta().signal_index("valueChanged")
+        && let Some(s) = <PropertyMapObject as LjosType>::static_meta().signal_index("valueChanged")
     {
         let _ = engine.emit(obj, s, &[Value::String(name), v.clone()]);
     }

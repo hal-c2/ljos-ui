@@ -20,7 +20,7 @@ use std::{
 
 use anyhow::{Context as _, bail};
 use ljos_compiler::baseline;
-use ljos_mcp_author::{ApiStatus, Ledger, MemberKind, QmlFrontEnd, Resolution, api};
+use ljos_mcp_author::{ApiStatus, Ledger, LjosFrontEnd, MemberKind, Resolution, api};
 use serde_json::{Value, json};
 
 use super::Check;
@@ -99,7 +99,7 @@ impl Report {
         let root = dir
             .canonicalize()
             .with_context(|| format!("reading {}", dir.display()))?;
-        let usage = QmlFrontEnd::new(root).api_uses();
+        let usage = LjosFrontEnd::new(root).api_uses();
         let named = |file: &str| {
             if label.is_empty() {
                 file.to_owned()

@@ -10,7 +10,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use ljos_engine::{Cx, Engine, LogLevel, QmlObject, Value, qml_impl};
+use ljos_engine::{Cx, Engine, LjosObject, LogLevel, Value, ljos_impl};
 
 use crate::platform::{CATEGORY, Platform};
 
@@ -44,13 +44,13 @@ impl OpenUrlService for RecordedUrls {
 
 /// What `Qt.openUrlExternally` calls; one per engine, made when scripts
 /// start.
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "OpenUrl", uncreatable)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "OpenUrl", uncreatable)]
 pub struct OpenUrl {}
 
-#[qml_impl]
+#[ljos_impl]
 impl OpenUrl {
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn open(cx: &Cx, url: Value) -> bool {
         let url = url.to_js_string();
         if url.is_empty() {

@@ -16,7 +16,7 @@
 use std::ops::Range;
 use std::sync::Arc;
 
-use ljos_engine::{Atom, Color, Engine, EngineError, Font, ObjectId, QmlObject, Value};
+use ljos_engine::{Atom, Color, Engine, EngineError, Font, LjosObject, ObjectId, Value};
 use ljos_text::rich::{BlockFormat, CharFormat, HAlign, RichText};
 
 use super::base::{EditKind, SharedState, TextEditor, check, publish, state_of};
@@ -29,16 +29,16 @@ use crate::text::{editor_css_color, text_style};
 /// What `cursorSelection` of a `TextEdit` is. Qt lets QML make one, so
 /// Ljós does too; one that no editor made selects nothing, and what is
 /// written to it stays there.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick", name = "TextSelection")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick", name = "TextSelection")]
 pub struct TextSelection {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub text: Atom,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub font: Font,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub color: Color,
-    #[qml(notify, flags = "Qt.Alignment")]
+    #[ljos(notify, flags = "Qt.Alignment")]
     pub alignment: i32,
 }
 

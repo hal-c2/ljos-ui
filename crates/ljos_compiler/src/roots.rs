@@ -12,7 +12,7 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-use qml_front::TypeOracle;
+use ljos_front::TypeOracle;
 
 use crate::Project;
 

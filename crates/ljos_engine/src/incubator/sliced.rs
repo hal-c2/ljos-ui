@@ -38,7 +38,7 @@ use crate::engine::Engine;
 use crate::error::EngineError;
 use crate::ids::ObjectId;
 use crate::meta::MetaRef;
-use crate::object::QmlType;
+use crate::object::LjosType;
 use crate::qtqml::Component;
 use crate::value::Value;
 
@@ -313,7 +313,7 @@ impl Making {
                                 .then(|| {
                                     e.existing_attached_object(
                                         o,
-                                        &MetaRef::Static(<Component as QmlType>::static_meta()),
+                                        &MetaRef::Static(<Component as LjosType>::static_meta()),
                                     )
                                 })
                                 .flatten()

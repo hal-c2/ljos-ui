@@ -191,7 +191,7 @@ fn section_props(st: &ViewState) -> Option<[PropIndex; 3]> {
     if let Some(p) = st.section_props.get() {
         return Some(p);
     }
-    use ljos_engine::QmlType;
+    use ljos_engine::LjosType;
     let meta = ListView::static_meta();
     let p = [
         meta.property_index("section.property")?,

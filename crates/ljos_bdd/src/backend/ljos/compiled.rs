@@ -78,7 +78,7 @@ impl Live {
 fn write(
     file: &ljos_ir::CompiledFile,
     key: [u8; 32],
-    oracle: &impl qml_front::TypeOracle,
+    oracle: &impl ljos_front::TypeOracle,
 ) -> Result<()> {
     let generated = ljos_compiler::aot::generate(file, oracle, RUNTIME);
     let dir = dir();

@@ -14,13 +14,13 @@
 pub mod extract;
 pub mod message;
 
+use ljos_syntax::ast::{LjosBindingValue, LjosImportSource, LjosMember, LjosObject};
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{Argument, BinaryExpression, CallExpression, Comment, Expression, Statement};
 use oxc_ast_visit::{Visit, walk};
 use oxc_parser::Parser;
 use oxc_span::SourceType;
 use oxc_syntax::{operator::BinaryOperator, scope::ScopeFlags};
-use qml_syntax::ast::{QmlBindingValue, QmlImportSource, QmlMember, QmlObject};
 
 /// One translatable string as it stands in a source file.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,7 +66,7 @@ pub struct Extraction {
 /// `.qml`: the context of `qsTr` unless the file has `pragma Translator`.
 pub fn extract_qml(source: &str, stem: &str) -> Extraction {
     let allocator = Allocator::default();
-    let parsed = qml_syntax::parse(&allocator, source);
+    let parsed = ljos_syntax::parse(&allocator, source);
     let context = crate::compile::translator(&parsed.document).unwrap_or(stem);
     let mut finder = Finder::default();
     if !parsed.panicked {
@@ -77,7 +77,7 @@ pub fn extract_qml(source: &str, stem: &str) -> Extraction {
         .imports
         .iter()
         .filter_map(|import| match &import.source {
-            QmlImportSource::Path(path) if path.ends_with(".js") || path.ends_with(".mjs") => {
+            LjosImportSource::Path(path) if path.ends_with(".js") || path.ends_with(".mjs") => {
                 Some((*path).to_owned())
             }
             _ => None,
@@ -188,35 +188,35 @@ struct Finder {
 }
 
 impl Finder {
-    fn object(&mut self, object: &QmlObject<'_>) {
+    fn object(&mut self, object: &LjosObject<'_>) {
         for member in &object.members {
             match member {
-                QmlMember::Object(child) => self.object(child),
-                QmlMember::Binding(binding) => self.value(&binding.value, binding.span.end),
-                QmlMember::Property(property) => {
+                LjosMember::Object(child) => self.object(child),
+                LjosMember::Binding(binding) => self.value(&binding.value, binding.span.end),
+                LjosMember::Property(property) => {
                     if let Some(value) = &property.value {
                         self.value(value, property.span.end);
                     }
                 }
-                QmlMember::Function(function) => {
+                LjosMember::Function(function) => {
                     self.visit_function(function, ScopeFlags::Function);
                     self.events.push((function.span.end, Event::End));
                 }
-                QmlMember::InlineComponent(component) => self.object(&component.object),
-                QmlMember::Signal(_) | QmlMember::Enum(_) => {}
+                LjosMember::InlineComponent(component) => self.object(&component.object),
+                LjosMember::Signal(_) | LjosMember::Enum(_) => {}
             }
         }
     }
 
-    fn value(&mut self, value: &QmlBindingValue<'_>, end: u32) {
+    fn value(&mut self, value: &LjosBindingValue<'_>, end: u32) {
         match value {
-            QmlBindingValue::Expression(expression) => {
+            LjosBindingValue::Expression(expression) => {
                 self.visit_expression(expression);
                 self.events.push((end, Event::End));
             }
-            QmlBindingValue::Statement(statement) => self.visit_statement(statement),
-            QmlBindingValue::Object(object) => self.object(object),
-            QmlBindingValue::Objects(objects) => {
+            LjosBindingValue::Statement(statement) => self.visit_statement(statement),
+            LjosBindingValue::Object(object) => self.object(object),
+            LjosBindingValue::Objects(objects) => {
                 for object in objects {
                     self.object(object);
                 }

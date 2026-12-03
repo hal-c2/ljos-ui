@@ -2,9 +2,9 @@
 //! (`docs/design/interaction.md`), and the icon button a sighted user cannot
 //! read (`docs/design/accessibility.md`).
 
-use qml_syntax::{
+use ljos_syntax::{
     GetSpan,
-    ast::{QmlBindingValue, QmlObject},
+    ast::{LjosBindingValue, LjosObject},
     js::Expression,
 };
 
@@ -98,8 +98,8 @@ fn pointer_only<'a>(found: &mut Found<'_, '_, '_, 'a>, chain: &[Frame<'_, 'a>]) 
         return;
     };
     let body = match handler.value {
-        qml_syntax::ast::QmlBindingValue::Expression(e) => found.text(e.span()),
-        qml_syntax::ast::QmlBindingValue::Statement(s) => found.text(s.span()),
+        ljos_syntax::ast::LjosBindingValue::Expression(e) => found.text(e.span()),
+        ljos_syntax::ast::LjosBindingValue::Statement(s) => found.text(s.span()),
         _ => return,
     };
     // Taking focus or closing something are a pointer's way to what the
@@ -150,7 +150,7 @@ fn matters<'a>(found: &Found<'_, '_, '_, 'a>, f: &Frame<'_, 'a>) -> bool {
 }
 
 /// Whether `object` holds something that [`matters`].
-fn contains<'a>(found: &Found<'_, '_, '_, 'a>, object: &QmlObject<'a>) -> bool {
+fn contains<'a>(found: &Found<'_, '_, '_, 'a>, object: &LjosObject<'a>) -> bool {
     children(object).into_iter().any(|(c, via)| {
         via.is_none() && {
             let f = Frame {
@@ -262,7 +262,7 @@ fn icon_no_tooltip<'a>(found: &mut Found<'_, '_, '_, 'a>, frame: &Frame<'_, 'a>)
 fn labelled<'a>(found: &Found<'_, '_, '_, 'a>, chain: &[Frame<'_, 'a>]) -> bool {
     for level in (1..chain.len()).rev() {
         let (parent, me) = (&chain[level - 1], &chain[level]);
-        let kids: Vec<&QmlObject<'a>> = children(parent.object)
+        let kids: Vec<&LjosObject<'a>> = children(parent.object)
             .into_iter()
             .filter(|(_, via)| via.is_none())
             .map(|(c, _)| c)
@@ -363,8 +363,8 @@ fn destructive_undo<'a>(found: &mut Found<'_, '_, '_, 'a>, chain: &[Frame<'_, 'a
             continue;
         }
         let body = match b.value {
-            QmlBindingValue::Expression(e) => found.text(e.span()),
-            QmlBindingValue::Statement(s) => found.text(s.span()),
+            LjosBindingValue::Expression(e) => found.text(e.span()),
+            LjosBindingValue::Statement(s) => found.text(s.span()),
             _ => continue,
         };
         handler =

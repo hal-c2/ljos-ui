@@ -21,49 +21,49 @@ use crate::bodies::{self, CharacterController, CharacterSpec, DynamicRigidBody, 
 use crate::bodies::{Registry, Spec, TriggerBody};
 
 /// `PhysicsWorld`.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick3D.Physics", name = "PhysicsWorld", extends = QtObject)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick3D.Physics", name = "PhysicsWorld", extends = QtObject)]
 pub struct PhysicsWorld {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
     /// The top node of what is simulated: only the bodies in it are.
-    #[qml(notify, object = "Node")]
+    #[ljos(notify, object = "Node")]
     pub scene: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub gravity: Vector3d,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub running: bool,
     /// Kept: nothing of a world is drawn.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub force_debug_draw: bool,
-    #[qml(notify, rename = "enableCCD", change = fixed_changed)]
+    #[ljos(notify, rename = "enableCCD", change = fixed_changed)]
     pub enable_ccd: bool,
-    #[qml(notify, change = fixed_changed)]
+    #[ljos(notify, change = fixed_changed)]
     pub typical_length: f64,
-    #[qml(notify, change = fixed_changed)]
+    #[ljos(notify, change = fixed_changed)]
     pub typical_speed: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub default_density: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub minimum_timestep: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub maximum_timestep: f64,
     /// Kept: nothing of a world is drawn.
-    #[qml(notify, object = "Node")]
+    #[ljos(notify, object = "Node")]
     pub viewport: Option<ObjectId>,
     /// Kept: a world steps on the application's thread.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub num_threads: i32,
-    #[qml(notify, change = fixed_changed)]
+    #[ljos(notify, change = fixed_changed)]
     pub report_kinematic_kinematic_collisions: bool,
-    #[qml(notify, change = fixed_changed)]
+    #[ljos(notify, change = fixed_changed)]
     pub report_static_kinematic_collisions: bool,
-    #[qml(skip)]
+    #[ljos(skip)]
     sim: Option<Box<Sim>>,
-    #[qml(skip)]
+    #[ljos(skip)]
     clock: Option<ObjectId>,
     /// Something changed that the next frame has to look at.
-    #[qml(skip)]
+    #[ljos(skip)]
     woken: bool,
 }
 
@@ -138,16 +138,16 @@ fn fixed_changed(cx: &Cx<'_>, _: PropIndex) {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl PhysicsWorld {
     // `timestep`, all lower case: the name a handler that declares no
     // parameters reads on Qt.
-    #[qml(signal, name = "frameDone")]
+    #[ljos(signal, name = "frameDone")]
     fn frame_done(timestep: f64);
 
     /// Its clock is a hidden `FrameAnimation`: the application asks for a
     /// frame only while that runs.
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         let clock = e.create_native(FrameAnimation::default(), Some(me))?;

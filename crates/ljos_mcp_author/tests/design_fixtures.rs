@@ -17,11 +17,11 @@ use ljos_design::{
     Check,
     fixture::{self, Expected},
 };
-use ljos_mcp_author::{FrontEnd, IMPLEMENTED, QmlFrontEnd};
+use ljos_mcp_author::{FrontEnd, IMPLEMENTED, LjosFrontEnd};
 
 /// The implemented design findings of a file, as `<code> at <line>`.
 fn findings(file: &Path) -> Vec<Expected> {
-    let front = QmlFrontEnd::new(file.parent().expect("a fixture is in a rule's directory"));
+    let front = LjosFrontEnd::new(file.parent().expect("a fixture is in a rule's directory"));
     let mut out: Vec<Expected> = front
         .lint(&[file.to_path_buf()])
         .expect("the analysis itself does not fail")

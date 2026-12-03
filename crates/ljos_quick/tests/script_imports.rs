@@ -7,7 +7,7 @@ use common::*;
 use ljos_compiler::{Project, compile_file};
 
 fn compile_with_script(e: &ljos_engine::Engine, files: &[(&str, &str)], script: (&str, &str)) {
-    let mut project = Project::new(qml_front::QtTypeOracle);
+    let mut project = Project::new(ljos_front::QtTypeOracle);
     for (k, s) in files {
         project.add(k, *s);
     }

@@ -20,8 +20,9 @@ use std::rc::Rc;
 
 use ljos_engine::backoff::{Backoff, seconds};
 use ljos_engine::{
-    Cx, Engine, EngineError, ImplInfo, JsError, LogLevel, MethodDecl, ObjectFlags, ObjectId,
-    PropIndex, QmlImplInfo, QmlObject, QmlType, SignalDecl, SignalIndex, TypeTag, Value, qml_impl,
+    Cx, Engine, EngineError, ImplInfo, JsError, LjosImplInfo, LjosObject, LjosType, LogLevel,
+    MethodDecl, ObjectFlags, ObjectId, PropIndex, SignalDecl, SignalIndex, TypeTag, Value,
+    ljos_impl,
 };
 use ljos_runtime::TimerId;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -29,38 +30,38 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use crate::controller::Controller;
 
 /// `Task` (Ljos.Core).
-#[derive(Debug, QmlObject)]
-#[qml(module = "Ljos.Core", name = "Task", extends = Controller, default = "data")]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "Ljos.Core", name = "Task", extends = Controller, default = "data")]
 pub struct Task {
-    #[qml(base)]
+    #[ljos(base)]
     pub controller: Controller,
     /// What `run` is called with: an array, whose elements come before
     /// the signal. A change of an element starts a run, with `autoRun`.
-    #[qml(notify, change = args_changed)]
+    #[ljos(notify, change = args_changed)]
     pub args: Value,
     /// The work: a function of the elements of `args` and an
     /// `AbortSignal`, which gives a value or a promise of one. A new one
     /// is called at the next run.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub run: Value,
     /// Whether the Task runs as it completes and as `args` changes; when
     /// false it runs on `start()` only.
-    #[qml(notify, rename = "autoRun")]
+    #[ljos(notify, rename = "autoRun")]
     pub auto_run: bool,
     /// `{status: "initial"}`, `{status: "pending", value}`,
     /// `{status: "done", value}` or `{status: "failed", error, value}`.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub state: Value,
     /// `state.status`.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub status: String,
     /// What the last run that was done gave: kept while a new one is
     /// pending and when it fails. Undefined until one is done.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub value: Value,
     /// What the run that failed threw or rejected with; undefined but
     /// where the Task failed.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub error: Value,
 }
 
@@ -95,9 +96,9 @@ fn state(status: &str, value: &Value, error: Option<&Value>) -> Value {
     Value::map(fields)
 }
 
-// Written by hand, not by `#[qml_impl]`: `start` takes any number of
+// Written by hand, not by `#[ljos_impl]`: `start` takes any number of
 // arguments, as `run` does, and a generated thunk takes a fixed list.
-impl QmlImplInfo for Task {
+impl LjosImplInfo for Task {
     fn impl_info() -> ImplInfo {
         ImplInfo {
             signals: vec![
@@ -364,15 +365,15 @@ fn warn(e: &Engine, r: Result<(), EngineError>) {
 
 /// What a Task's run needs from scripts: the native end of its promise.
 /// One per engine, made with the first run.
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "TaskHelper", uncreatable)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "TaskHelper", uncreatable)]
 pub struct TaskHelper {}
 
-#[qml_impl]
+#[ljos_impl]
 impl TaskHelper {
     /// Run `number` gave `outcome`: its value when `ok`, else what it
     /// threw or rejected with.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn settle(cx: &Cx, number: i32, ok: bool, outcome: Value) {
         warn(cx.engine, settle(cx.engine, number, ok, outcome));
     }

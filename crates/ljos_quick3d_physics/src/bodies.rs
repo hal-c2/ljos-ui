@@ -66,17 +66,17 @@ pub(crate) struct BodyState {
 }
 
 /// `PhysicsMaterial`.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick3D.Physics", name = "PhysicsMaterial", extends = QtObject)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick3D.Physics", name = "PhysicsMaterial", extends = QtObject)]
 pub struct PhysicsMaterial {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
     /// Kept: the engine has one friction, `dynamicFriction`.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub static_friction: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub dynamic_friction: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub restitution: f64,
 }
 
@@ -92,55 +92,55 @@ impl Default for PhysicsMaterial {
 }
 
 /// `PhysicsNode`: what is in a world.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick3D.Physics", name = "PhysicsNode", extends = Node, uncreatable)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick3D.Physics", name = "PhysicsNode", extends = Node, uncreatable)]
 pub struct PhysicsNode {
-    #[qml(base)]
+    #[ljos(base)]
     pub node: Node,
-    #[qml(notify, list)]
-    pub collision_shapes: QmlList,
-    #[qml(notify)]
+    #[ljos(notify, list)]
+    pub collision_shapes: LjosList,
+    #[ljos(notify)]
     pub send_contact_reports: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub receive_contact_reports: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub send_trigger_reports: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub receive_trigger_reports: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub filter_group: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub filter_ignore_groups: i32,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) state: BodyState,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl PhysicsNode {
-    #[qml(signal, name = "bodyContact")]
+    #[ljos(signal, name = "bodyContact")]
     fn body_contact(body: Option<ObjectId>, positions: Value, impulses: Value, normals: Value);
 
-    #[qml(signal, name = "enteredTriggerBody")]
+    #[ljos(signal, name = "enteredTriggerBody")]
     fn entered_trigger_body(body: Option<ObjectId>);
 
-    #[qml(signal, name = "exitedTriggerBody")]
+    #[ljos(signal, name = "exitedTriggerBody")]
     fn exited_trigger_body(body: Option<ObjectId>);
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         install(cx.engine, cx.this)
     }
 }
 
 /// `PhysicsBody`: what stops other bodies.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick3D.Physics", name = "PhysicsBody", extends = PhysicsNode, uncreatable)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick3D.Physics", name = "PhysicsBody", extends = PhysicsNode, uncreatable)]
 pub struct PhysicsBody {
-    #[qml(base)]
+    #[ljos(base)]
     pub physics_node: PhysicsNode,
-    #[qml(notify, object = "PhysicsMaterial")]
+    #[ljos(notify, object = "PhysicsMaterial")]
     pub physics_material: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub simulation_enabled: bool,
 }
 
@@ -155,10 +155,10 @@ impl Default for PhysicsBody {
 }
 
 /// `StaticRigidBody`: stays where its node is.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick3D.Physics", name = "StaticRigidBody", extends = PhysicsBody)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick3D.Physics", name = "StaticRigidBody", extends = PhysicsBody)]
 pub struct StaticRigidBody {
-    #[qml(base)]
+    #[ljos(base)]
     pub body: PhysicsBody,
 }
 
@@ -182,51 +182,51 @@ fn dynamic_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 }
 
 /// `DynamicRigidBody`: moved by the world.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick3D.Physics",
     name = "DynamicRigidBody",
     extends = PhysicsBody,
     enums = dynamic_enums
 )]
 pub struct DynamicRigidBody {
-    #[qml(base)]
+    #[ljos(base)]
     pub body: PhysicsBody,
-    #[qml(notify, enumeration = "MassMode")]
+    #[ljos(notify, enumeration = "MassMode")]
     pub mass_mode: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub density: f64,
-    #[qml(notify, change = mass_changed)]
+    #[ljos(notify, change = mass_changed)]
     pub mass: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub center_of_mass_position: Vector3d,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub center_of_mass_rotation: Quaternion,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub inertia_tensor: Vector3d,
     /// Nine numbers, row by row.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub inertia_matrix: Value,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub is_kinematic: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub kinematic_position: Vector3d,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub kinematic_rotation: Quaternion,
-    #[qml(notify, change = kinematic_euler_changed)]
+    #[ljos(notify, change = kinematic_euler_changed)]
     pub kinematic_euler_rotation: Vector3d,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub kinematic_pivot: Vector3d,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub gravity_enabled: bool,
-    #[qml(notify, flags = "AxisLock")]
+    #[ljos(notify, flags = "AxisLock")]
     pub linear_axis_lock: i32,
-    #[qml(notify, flags = "AxisLock")]
+    #[ljos(notify, flags = "AxisLock")]
     pub angular_axis_lock: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub is_sleeping: bool,
     /// The last mass that could be: a negative one is not taken.
-    #[qml(skip)]
+    #[ljos(skip)]
     good_mass: f64,
 }
 
@@ -306,51 +306,51 @@ fn v3(v: &Value) -> Vec3 {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl DynamicRigidBody {
-    #[qml(invokable, name = "applyCentralForce")]
+    #[ljos(invokable, name = "applyCentralForce")]
     fn apply_central_force(cx: &Cx, force: Value) -> Result<(), EngineError> {
         queue(cx, Command::Force(v3(&force)))
     }
 
-    #[qml(invokable, name = "applyForce")]
+    #[ljos(invokable, name = "applyForce")]
     fn apply_force(cx: &Cx, force: Value, position: Value) -> Result<(), EngineError> {
         queue(cx, Command::ForceAt(v3(&force), v3(&position)))
     }
 
-    #[qml(invokable, name = "applyTorque")]
+    #[ljos(invokable, name = "applyTorque")]
     fn apply_torque(cx: &Cx, torque: Value) -> Result<(), EngineError> {
         queue(cx, Command::Torque(v3(&torque)))
     }
 
-    #[qml(invokable, name = "applyCentralImpulse")]
+    #[ljos(invokable, name = "applyCentralImpulse")]
     fn apply_central_impulse(cx: &Cx, impulse: Value) -> Result<(), EngineError> {
         queue(cx, Command::Impulse(v3(&impulse)))
     }
 
-    #[qml(invokable, name = "applyImpulse")]
+    #[ljos(invokable, name = "applyImpulse")]
     fn apply_impulse(cx: &Cx, impulse: Value, position: Value) -> Result<(), EngineError> {
         queue(cx, Command::ImpulseAt(v3(&impulse), v3(&position)))
     }
 
-    #[qml(invokable, name = "applyTorqueImpulse")]
+    #[ljos(invokable, name = "applyTorqueImpulse")]
     fn apply_torque_impulse(cx: &Cx, impulse: Value) -> Result<(), EngineError> {
         queue(cx, Command::TorqueImpulse(v3(&impulse)))
     }
 
-    #[qml(invokable, name = "setLinearVelocity")]
+    #[ljos(invokable, name = "setLinearVelocity")]
     fn set_linear_velocity(cx: &Cx, velocity: Value) -> Result<(), EngineError> {
         queue(cx, Command::LinearVelocity(v3(&velocity)))
     }
 
-    #[qml(invokable, name = "setAngularVelocity")]
+    #[ljos(invokable, name = "setAngularVelocity")]
     fn set_angular_velocity(cx: &Cx, velocity: Value) -> Result<(), EngineError> {
         queue(cx, Command::AngularVelocity(v3(&velocity)))
     }
 
     /// Back to `position` and `eulerRotation`, in the space of its parent,
     /// standing still.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn reset(cx: &Cx, position: Value, euler_rotation: Value) -> Result<(), EngineError> {
         let e = cx.engine;
         let p = v3(&position);
@@ -371,21 +371,21 @@ impl DynamicRigidBody {
 }
 
 /// `TriggerBody`: stops nothing, and tells of what goes in and out of it.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick3D.Physics", name = "TriggerBody", extends = PhysicsNode)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick3D.Physics", name = "TriggerBody", extends = PhysicsNode)]
 pub struct TriggerBody {
-    #[qml(base)]
+    #[ljos(base)]
     pub physics_node: PhysicsNode,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub collision_count: i32,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl TriggerBody {
-    #[qml(signal, name = "bodyEntered")]
+    #[ljos(signal, name = "bodyEntered")]
     fn body_entered(body: Option<ObjectId>);
 
-    #[qml(signal, name = "bodyExited")]
+    #[ljos(signal, name = "bodyExited")]
     fn body_exited(body: Option<ObjectId>);
 }
 
@@ -397,25 +397,25 @@ fn character_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 }
 
 /// `CharacterController`: a capsule that walks.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick3D.Physics",
     name = "CharacterController",
     extends = PhysicsBody,
     enums = character_enums
 )]
 pub struct CharacterController {
-    #[qml(base)]
+    #[ljos(base)]
     pub body: PhysicsBody,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub movement: Vector3d,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub gravity: Vector3d,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub mid_air_control: bool,
-    #[qml(notify, flags = "Collision", readonly)]
+    #[ljos(notify, flags = "Collision", readonly)]
     pub collisions: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub enable_shape_hit_callback: bool,
 }
 
@@ -432,13 +432,13 @@ impl Default for CharacterController {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl CharacterController {
-    #[qml(signal, name = "shapeHit")]
+    #[ljos(signal, name = "shapeHit")]
     fn shape_hit(body: Option<ObjectId>, position: Value, impulse: Value, normal: Value);
 
     /// Puts it at `position`, whatever is in the way, no longer falling.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn teleport(cx: &Cx, position: Value) -> Result<(), EngineError> {
         cx.with_mut(|n: &mut PhysicsNode| n.state.teleport = Some(v3(&position)))?;
         world::wake_all(cx.engine);

@@ -60,12 +60,12 @@ fn shipped(dir: &Path, out: &Path) {
     let qml = dir.join("qml");
     println!("cargo:rerun-if-changed={}", qml.display());
     let compile = |files: &[&str], key: &str| {
-        let mut project = Project::new(qml_front::QtTypeOracle);
+        let mut project = Project::new(ljos_front::QtTypeOracle);
         for f in files {
             project.add(f, read(&qml.join(format!("{f}.qml"))));
         }
         let file = compile_file(&project, key).unwrap_or_else(|d| panic!("{key}: {d:?}"));
-        ljos_compiler::aot::generate(&file.file, &qml_front::QtTypeOracle, "ljos_engine::aot")
+        ljos_compiler::aot::generate(&file.file, &ljos_front::QtTypeOracle, "ljos_engine::aot")
     };
     let world = compile(&["World", "Shell", "Swap"], "World");
     let bench = compile(&["Bench"], "Bench");

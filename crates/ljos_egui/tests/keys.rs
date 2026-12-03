@@ -10,8 +10,8 @@ use egui::{Event, Id, Key, Modifiers, Vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use ljos_a11y::Role as QtRole;
-use ljos_egui::{KeyboardPolicy, QmlView, ResizeMode};
-use ljos_engine::{Engine, MetaRef, ObjectId, QmlType, Value};
+use ljos_egui::{KeyboardPolicy, LjosView, ResizeMode};
+use ljos_engine::{Engine, LjosType, MetaRef, ObjectId, Value};
 use ljos_quick::keys::{KeyItem, Shortcut, key, register_key_item};
 use ljos_quick::{Accessible, Item, KeyEvent, KeyKind, Rectangle};
 
@@ -136,7 +136,7 @@ struct Around {
 }
 
 struct State {
-    view: QmlView,
+    view: LjosView,
     around: Around,
     text: String,
     /// The key, text and clipboard events left in egui's input after the
@@ -150,7 +150,7 @@ fn field_id() -> Id {
 }
 
 fn harness(s: &Scene, policy: KeyboardPolicy, around: Around) -> Harness<'static, State> {
-    let view = QmlView::new(Rc::clone(&s.engine), s.root)
+    let view = LjosView::new(Rc::clone(&s.engine), s.root)
         .unwrap()
         .with_resize_mode(ResizeMode::ViewToRoot)
         .with_keyboard_policy(policy);

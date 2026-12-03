@@ -16,8 +16,8 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use ljos_engine::{
-    ConnectionId, Cx, Engine, EngineError, MetaRef, ObjectId, OverrideContent, OverrideId,
-    PropIndex, QmlObject, QmlType, RestoreMode, Value, WriteKind, qml_impl,
+    ConnectionId, Cx, Engine, EngineError, LjosObject, LjosType, MetaRef, ObjectId,
+    OverrideContent, OverrideId, PropIndex, RestoreMode, Value, WriteKind, ljos_impl,
 };
 use ljos_quick::{Flickable, Item, ItemView};
 
@@ -52,26 +52,26 @@ pub(crate) struct SwipeViewState {
 const SWIPE_THRESHOLD: f64 = 30.0;
 
 /// `SwipeView`.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick.Templates",
     name = "SwipeView",
     extends = Container,
     attached = SwipeViewAttached
 )]
 pub struct SwipeView {
-    #[qml(base)]
+    #[ljos(base)]
     pub container: Container,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub interactive: bool,
     /// `Qt.Horizontal` or `Qt.Vertical`.
-    #[qml(notify, enumeration = "Qt.Orientation")]
+    #[ljos(notify, enumeration = "Qt.Orientation")]
     pub orientation: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub horizontal: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub vertical: bool,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) state: Rc<SwipeViewState>,
 }
 
@@ -92,18 +92,18 @@ impl Default for SwipeView {
 }
 
 /// What `SwipeView.index` and its neighbours read on an item of a view.
-#[derive(Debug, QmlObject)]
-#[qml(name = "SwipeViewAttached")]
+#[derive(Debug, LjosObject)]
+#[ljos(name = "SwipeViewAttached")]
 pub struct SwipeViewAttached {
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub index: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub is_current_item: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub is_next_item: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub is_previous_item: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub view: Option<ObjectId>,
 }
 
@@ -119,9 +119,9 @@ impl Default for SwipeViewAttached {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl SwipeView {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         e.effect_in(me, move |e| {

@@ -7,10 +7,10 @@
 use std::io::Write as _;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use ljos_engine::{Engine, ObjectId, QmlType, Value};
+use ljos_engine::{Engine, LjosType, ObjectId, Value};
 use ljos_quick::{Item, add_data};
 
-pub fn make<T: QmlType + Default>(e: &Engine, parent: Option<ObjectId>) -> ObjectId {
+pub fn make<T: LjosType + Default>(e: &Engine, parent: Option<ObjectId>) -> ObjectId {
     let o = e.create_native(T::default(), parent).unwrap();
     if let Some(p) = parent {
         add_data(e, p, o).unwrap();

@@ -21,9 +21,8 @@ use std::fmt;
 use std::rc::Rc;
 
 use ljos_engine::{
-    Component, Cx, Engine, EngineError, Initial, MetaRef, Migrate, NodeId, ObjectId,
-    OverrideContent, OverrideId, PropIndex, QmlObject, QmlType, RestoreMode, Value, WriteKind,
-    qml_impl,
+    Component, Cx, Engine, EngineError, Initial, LjosObject, LjosType, MetaRef, Migrate, NodeId,
+    ObjectId, OverrideContent, OverrideId, PropIndex, RestoreMode, Value, WriteKind, ljos_impl,
 };
 use ljos_quick::{Item, Passage, Transition, follows_implicit_size, is_item, set_parent_item};
 
@@ -159,8 +158,8 @@ impl fmt::Debug for StackState {
 }
 
 /// `StackView`.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick.Templates",
     name = "StackView",
     extends = Control,
@@ -168,49 +167,49 @@ impl fmt::Debug for StackState {
     attached = StackViewAttached
 )]
 pub struct StackView {
-    #[qml(base)]
+    #[ljos(base)]
     pub control: Control,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub busy: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub current_item: Option<ObjectId>,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub depth: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub empty: bool,
     /// The first page: an item, a `Component` or a URL.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub initial_item: Value,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub push_enter: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub push_exit: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub pop_enter: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub pop_exit: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub replace_enter: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub replace_exit: Option<ObjectId>,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) state: Rc<StackState>,
 }
 
 /// What `StackView.status` and its neighbours read on a page.
-#[derive(Debug, QmlObject)]
-#[qml(name = "StackViewAttached", enums = stack_view_enums)]
+#[derive(Debug, LjosObject)]
+#[ljos(name = "StackViewAttached", enums = stack_view_enums)]
 pub struct StackViewAttached {
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub index: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub view: Option<ObjectId>,
-    #[qml(notify, readonly, enumeration = "Status")]
+    #[ljos(notify, readonly, enumeration = "Status")]
     pub status: i32,
     /// Whether the page is shown. The view hides a page it covers; a page
     /// that wants to be seen under the one coming in can say so; taking it
     /// back leaves it to the view again.
-    #[qml(notify, reset = SHOWN_BY_VIEW)]
+    #[ljos(notify, reset = SHOWN_BY_VIEW)]
     pub visible: bool,
 }
 
@@ -240,17 +239,17 @@ impl Default for StackViewAttached {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl StackViewAttached {
-    #[qml(signal)]
+    #[ljos(signal)]
     fn activated();
-    #[qml(signal)]
+    #[ljos(signal)]
     fn activating();
-    #[qml(signal)]
+    #[ljos(signal)]
     fn deactivated();
-    #[qml(signal)]
+    #[ljos(signal)]
     fn deactivating();
-    #[qml(signal)]
+    #[ljos(signal)]
     fn removed();
 }
 
@@ -339,17 +338,17 @@ fn reply(item: Option<ObjectId>) -> Value {
     item.map_or(Value::Null, Value::Object)
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl StackView {
     /// `push(item, properties, operation)`, `push([items], operation)` and
     /// the other forms: the pages go on top, and the last is shown.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn push(cx: &Cx, a: Value, b: Value, c: Value, d: Value) -> Result<Value, EngineError> {
         let r = request(cx.engine, cx.this, &[a, b, c, d]);
         push(cx.engine, cx.this, r)
     }
 
-    #[qml(invokable, name = "pushItem")]
+    #[ljos(invokable, name = "pushItem")]
     fn push_item(
         cx: &Cx,
         item: Value,
@@ -360,7 +359,7 @@ impl StackView {
         push(cx.engine, cx.this, r)
     }
 
-    #[qml(invokable, name = "pushItems")]
+    #[ljos(invokable, name = "pushItems")]
     fn push_items(cx: &Cx, items: Value, operation: Value) -> Result<Value, EngineError> {
         let r = request(cx.engine, cx.this, &[items, operation]);
         push(cx.engine, cx.this, r)
@@ -368,7 +367,7 @@ impl StackView {
 
     /// `pop(item, operation)`: pops the top page, or every page above
     /// `item`, or every page but the first for `null`. Never the last.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn pop(cx: &Cx, a: Value, b: Value) -> Result<Value, EngineError> {
         let (e, me) = (cx.engine, cx.this);
         let depth = depth_of(e, me);
@@ -384,7 +383,7 @@ impl StackView {
         pop_to(e, me, keep, operation).map(reply)
     }
 
-    #[qml(invokable, name = "popToItem")]
+    #[ljos(invokable, name = "popToItem")]
     fn pop_to_item(
         cx: &Cx,
         item: Option<ObjectId>,
@@ -397,7 +396,7 @@ impl StackView {
         pop_to(e, me, keep, number(&operation)).map(reply)
     }
 
-    #[qml(invokable, name = "popToIndex")]
+    #[ljos(invokable, name = "popToIndex")]
     fn pop_to_index(cx: &Cx, index: Value, operation: Value) -> Result<Value, EngineError> {
         let (e, me) = (cx.engine, cx.this);
         let Some(i) = number(&index).and_then(|i| usize::try_from(i).ok()) else {
@@ -407,7 +406,7 @@ impl StackView {
     }
 
     /// Pops the top page, the last one too.
-    #[qml(invokable, name = "popCurrentItem")]
+    #[ljos(invokable, name = "popCurrentItem")]
     fn pop_current_item(cx: &Cx, operation: Value) -> Result<Value, EngineError> {
         let (e, me) = (cx.engine, cx.this);
         let depth = depth_of(e, me);
@@ -420,7 +419,7 @@ impl StackView {
     /// `replace(target, item, properties, operation)`: the pages from
     /// `target` up (every page for `null`), or without a target the top
     /// one, are replaced.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn replace(cx: &Cx, a: Value, b: Value, c: Value, d: Value) -> Result<Value, EngineError> {
         let (e, me) = (cx.engine, cx.this);
         let depth = depth_of(e, me);
@@ -442,7 +441,7 @@ impl StackView {
         replace(e, me, keep, r)
     }
 
-    #[qml(invokable, name = "replaceCurrentItem")]
+    #[ljos(invokable, name = "replaceCurrentItem")]
     fn replace_current_item(cx: &Cx, a: Value, b: Value, c: Value) -> Result<Value, EngineError> {
         let (e, me) = (cx.engine, cx.this);
         let keep = depth_of(e, me).saturating_sub(1);
@@ -451,14 +450,14 @@ impl StackView {
     }
 
     /// Every page leaves; they are only told that they were removed.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn clear(cx: &Cx, _operation: Value) -> Result<(), EngineError> {
         clear(cx.engine, cx.this)
     }
 
     /// `get(index, behavior)`: the page at `index`, made first with
     /// `StackView.ForceLoad` if it was not.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn get(cx: &Cx, index: Value, behavior: Value) -> Result<Value, EngineError> {
         let (e, me) = (cx.engine, cx.this);
         let Some(i) = number(&index).and_then(|i| usize::try_from(i).ok()) else {
@@ -475,7 +474,7 @@ impl StackView {
 
     /// `find(callback, behavior)`: the first page from the top for which
     /// `callback(item, index)` is true.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn find(cx: &Cx, callback: Value, behavior: Value) -> Result<Value, EngineError> {
         let (e, me) = (cx.engine, cx.this);
         let force = number(&behavior) == Some(FORCE_LOAD);
@@ -494,7 +493,7 @@ impl StackView {
         Ok(Value::Null)
     }
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         e.effect_in(me, move |e| {

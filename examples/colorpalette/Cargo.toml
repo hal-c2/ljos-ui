@@ -16,7 +16,7 @@ thiserror.workspace = true
 
 [dev-dependencies]
 ljos_compiler = { path = "../../crates/ljos_compiler" }
-qml_front = { path = "../../crates/qml_front" }
+ljos_front = { path = "../../crates/ljos_front" }
 
 [lints]
 workspace = true

@@ -8,29 +8,29 @@ use std::collections::HashMap;
 
 use ljos::prelude::*;
 
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Example", name = "Bridge")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Example", name = "Bridge")]
 pub struct Bridge {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub tags: Vec<String>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub title: Option<String>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub settings: HashMap<String, Value>,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub seen: Vec<String>,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Bridge {
     /// A payload of any shape, read all the way down.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn dispatch(&mut self, action: String, payload: serde_json::Value) {
         self.seen.push(format!("{action} {payload}"));
     }
 
     /// A list of records.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn rows(&self) -> Vec<HashMap<String, Value>> {
         [("/a", 3), ("/b", 5)]
             .into_iter()
@@ -43,12 +43,12 @@ impl Bridge {
             .collect()
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn json(&self) -> serde_json::Value {
         serde_json::json!({ "name": "x", "files": [{ "size": 2 }, { "size": 7 }] })
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn longest(&self, words: Vec<String>) -> Option<String> {
         words.into_iter().max_by_key(String::len)
     }

@@ -145,7 +145,7 @@ fn qt_member(module: &str, type_name: &str, member: &str) -> Option<MemberKind> 
 }
 
 pub(crate) fn qt_kind(ty: &'static qt_types::Type, name: &str) -> Option<MemberKind> {
-    if let Some(signal) = qml_front::scope::handled(name)
+    if let Some(signal) = ljos_front::scope::handled(name)
         && ty.property(name).is_none()
     {
         let changed = signal
@@ -423,7 +423,7 @@ impl Own {
     /// `name` on the type or what it inherits; a handler (`onClicked`) is its
     /// signal, and a property's `Changed` signal needs no line of its own.
     fn member(&self, ty: &Ty, name: &str) -> Option<MemberKind> {
-        if let Some(signal) = qml_front::scope::handled(name)
+        if let Some(signal) = ljos_front::scope::handled(name)
             && self.kind_in(ty, name).is_none()
         {
             let changed = signal

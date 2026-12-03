@@ -16,21 +16,21 @@ use crate::instancing::{Entry, Instancing};
 
 /// `InstanceRange`: the bounds an attribute of a random table is picked
 /// within, of the attribute's type.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick3D.Helpers", name = "InstanceRange", extends = Object3D)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick3D.Helpers", name = "InstanceRange", extends = Object3D)]
 pub struct InstanceRange {
-    #[qml(base)]
+    #[ljos(base)]
     pub object3d: Object3D,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub from: Value,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub to: Value,
     /// Every component moves by the same share of its range: a scale
     /// stays uniform. The documentation's text gives true as the default,
     /// meaning independent, but its examples set true to keep a scale
     /// uniform and leave it out for a range over all colours: the examples
     /// are followed, so a range left alone is independent.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub proportional: bool,
 }
 
@@ -64,34 +64,34 @@ fn random_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 
 /// `RandomInstancing`: `instanceCount` copies, each attribute picked
 /// within its range; an attribute without one keeps its default.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick3D.Helpers",
     name = "RandomInstancing",
     extends = Instancing,
     enums = random_enums
 )]
 pub struct RandomInstancing {
-    #[qml(base)]
+    #[ljos(base)]
     pub instancing: Instancing,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub instance_count: i32,
     /// -1 picks another table each time it is made.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub random_seed: i32,
-    #[qml(notify, object = "InstanceRange")]
+    #[ljos(notify, object = "InstanceRange")]
     pub position: Option<ObjectId>,
-    #[qml(notify, object = "InstanceRange")]
+    #[ljos(notify, object = "InstanceRange")]
     pub scale: Option<ObjectId>,
-    #[qml(notify, object = "InstanceRange")]
+    #[ljos(notify, object = "InstanceRange")]
     pub rotation: Option<ObjectId>,
-    #[qml(notify, object = "InstanceRange")]
+    #[ljos(notify, object = "InstanceRange")]
     pub color: Option<ObjectId>,
-    #[qml(notify, object = "InstanceRange")]
+    #[ljos(notify, object = "InstanceRange")]
     pub custom_data: Option<ObjectId>,
-    #[qml(notify, enumeration = "ColorModel")]
+    #[ljos(notify, enumeration = "ColorModel")]
     pub color_model: i32,
-    #[qml(skip)]
+    #[ljos(skip)]
     made: Option<(Vec<Value>, Vec<Entry>)>,
 }
 
@@ -112,7 +112,7 @@ impl Default for RandomInstancing {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl RandomInstancing {}
 
 /// A range as read: its bounds and whether it is proportional.

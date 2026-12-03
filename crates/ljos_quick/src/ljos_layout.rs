@@ -10,7 +10,7 @@
 
 use std::sync::OnceLock;
 
-use ljos_engine::{Engine, MetaBuilder, MetaObject, MetaRef, QmlType, Version};
+use ljos_engine::{Engine, LjosType, MetaBuilder, MetaObject, MetaRef, Version};
 
 use crate::{BoxColumn, BoxRow, Flow, Layout, LjosBox, LjosGrid, StackLayout};
 

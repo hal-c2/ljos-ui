@@ -12,7 +12,7 @@ use std::{
 
 use ljos_ir::Resolved;
 
-use qml_front::TypeOracle;
+use ljos_front::TypeOracle;
 
 use crate::{Project, Severity, compile_file};
 

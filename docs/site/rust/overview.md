@@ -42,16 +42,16 @@ In `src/main.rs`, register your native modules, pass the compiled QML pack, name
 ```rust
 use ljos::prelude::*;
 
-#[derive(Default, QmlObject)]
-#[qml(module = "Example", name = "Counter")]
+#[derive(Default, LjosObject)]
+#[ljos(module = "Example", name = "Counter")]
 pub struct Counter {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub count: i32,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Counter {
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn increment(cx: &Cx) -> Result<(), EngineError> {
         let n = cx.get(Counter::COUNT)?;
         cx.set(Counter::COUNT, n + 1)

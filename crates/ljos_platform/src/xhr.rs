@@ -21,14 +21,14 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
-use ljos_engine::{Cx, Engine, LogLevel, ObjectId, QmlObject, Value, qml_impl};
+use ljos_engine::{Cx, Engine, LjosObject, LogLevel, ObjectId, Value, ljos_impl};
 
 use crate::fetch::{FetchError, Method, Request, Response, reason_phrase};
 use crate::platform::{CATEGORY, Platform};
 
 /// What the class calls; one per engine.
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "XMLHttpRequestHelper", uncreatable)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "XMLHttpRequestHelper", uncreatable)]
 pub struct XhrHelper {}
 
 /// Replies that came and were not taken yet, by request number.
@@ -38,16 +38,16 @@ struct Replies {
     kept: RefCell<HashMap<i32, Result<Response, FetchError>>>,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl XhrHelper {
     /// The reply of request `id` has come.
-    #[qml(signal)]
+    #[ljos(signal)]
     fn replied(id: i32);
 
     /// Sends a request and gives its number. `headers` is `name: value`
     /// lines; `body` is text, or bytes one to a character when `bytes`.
     /// With `wait` the reply has come when this returns.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn send(
         cx: &Cx,
         method: Value,
@@ -92,7 +92,7 @@ impl XhrHelper {
     /// The reply of request `id`, which is let go: `{ failed, status,
     /// statusText, headers, text }`, or for one asked for as `bytes` those
     /// bytes as an ArrayBuffer in place of `text`.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn take(cx: &Cx, id: Value, bytes: Value) -> Value {
         let id = id.to_number() as i32;
         let reply = cx
@@ -108,20 +108,20 @@ impl XhrHelper {
     }
 
     /// The text of an ArrayBuffer of a reply.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn text_of(cx: &Cx, buffer: Value) -> String {
         String::from_utf8_lossy(&cx.engine.js_bytes(&buffer).unwrap_or_default()).into_owned()
     }
 
     /// Whether a request by `method` for a file reads it.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn reads_local(cx: &Cx, method: Value) -> bool {
         method.to_js_string() == "GET" && Platform::of(cx.engine).local_file_read()
     }
 
     /// Reads the file at `url` and gives the request's number. With `wait`
     /// it has been read when this returns.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn read_local(cx: &Cx, url: Value, wait: Value) -> i32 {
         let url = url.to_js_string();
         let replies = cx.engine.extension::<Replies>();
@@ -160,7 +160,7 @@ impl XhrHelper {
     }
 
     /// Says, in Qt's words, why a local file is not read.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn refuse_local(cx: &Cx, method: Value) {
         let method = method.to_js_string();
         let variable = match method.as_str() {
@@ -187,7 +187,7 @@ impl XhrHelper {
 
     /// The document in a reply's text, as JSON, or null when the reply is
     /// of no XML type or is not well-formed.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn document(_cx: &Cx, text: Value, content_type: Value) -> Value {
         if !crate::xml_dom::is_xml(&content_type.to_js_string()) {
             return Value::Null;
@@ -199,7 +199,7 @@ impl XhrHelper {
     }
 
     /// Lets go of the reply of a request the script stopped.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn forget(cx: &Cx, id: Value) {
         let id = id.to_number() as i32;
         cx.engine

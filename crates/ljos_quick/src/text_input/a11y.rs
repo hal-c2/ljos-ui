@@ -8,7 +8,7 @@
 
 use ljos_a11y::accesskit::Role as AkRole;
 use ljos_a11y::{NodeData, NodeKey, Role, TextValue};
-use ljos_engine::{Engine, EngineError, MetaRef, ObjectId, QmlType, Value};
+use ljos_engine::{Engine, EngineError, LjosType, MetaRef, ObjectId, Value};
 use ljos_text::{byte_to_utf16, utf16_to_byte};
 
 use super::base::{EditKind, TextEditor, state_of};

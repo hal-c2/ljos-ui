@@ -8,11 +8,11 @@ mod support;
 
 use ljos_compiler::ReloadSession;
 use ljos_engine::{
-    Engine, MapSource, Migrate, ObjectId, QmlObject, QtObject, ReloadError, ReloadOutcome, Request,
-    Value,
+    Engine, LjosObject, MapSource, Migrate, ObjectId, QtObject, ReloadError, ReloadOutcome,
+    Request, Value,
 };
+use ljos_front::QtTypeOracle;
 use ljos_runtime::{JobPoll, Lane, ProcId};
-use qml_front::QtTypeOracle;
 use support::{Harness, engine};
 
 struct Rig {
@@ -1548,14 +1548,14 @@ fn every_object_made_from_qml_has_a_path_that_outlives_it() {
 
 /// Goes by the name of a Qt type, as the compiler's oracle knows only
 /// those; nothing of `Text` is meant.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick", name = "Text", extends = QtObject)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick", name = "Text", extends = QtObject)]
 pub struct Tally {
-    #[qml(base)]
+    #[ljos(base)]
     object: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     width: f64,
-    #[qml(skip)]
+    #[ljos(skip)]
     marks: Vec<u32>,
 }
 

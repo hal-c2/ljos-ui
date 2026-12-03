@@ -858,7 +858,7 @@ pub(crate) struct LoaderState {
     /// Creation jobs waiting for the host's scheduler
     /// ([`Engine::incubate`]).
     pub(crate) incubating: Vec<crate::incubator::CreationJob>,
-    /// Module types written in QML ([`Engine::register_qml_type`]).
+    /// Module types written in QML ([`Engine::register_file_type`]).
     pub(crate) qml_types: crate::qml_types::QmlTypes,
     /// The modules the application's files import or make objects of
     /// ([`Engine::uses_module`]).

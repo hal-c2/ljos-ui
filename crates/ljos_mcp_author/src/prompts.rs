@@ -428,9 +428,9 @@ pub(crate) fn body(name: &str, reader: Reader) -> Option<String> {
                  and embeds it with `ljos::include_qml!`; that needs `ljostypes.json`, which \
                  `LJOS_TYPES=write cargo test` writes, once and after every change to a native \
                  type. If you may not run that, ask the user to.\n\
-                 2. A native type is a struct with `#[derive(QmlObject)]` and `#[qml_impl]`, \
+                 2. A native type is a struct with `#[derive(LjosObject)]` and `#[ljos_impl]`, \
                  registered with `App::register`: {native}.\n\
-                 3. A list from Rust implements `QmlListModel` and is attached with \
+                 3. A list from Rust implements `LjosListModel` and is attached with \
                  `Engine::set_list_model`; the `ModelSignals` it returns tell the views what \
                  changed: {models}.\n\
                  4. Only the UI thread touches the `Engine`. Another thread takes the `UiHandle` \

@@ -31,31 +31,31 @@ const TOLERANCE_PX: f64 = 0.2;
 const SMOOTH_COS: f64 = 0.866;
 
 /// `ExtrudedTextGeometry` (QtQuick3D.Helpers).
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick3D.Helpers",
     name = "ExtrudedTextGeometry",
     extends = Geometry,
     enums = status_enums
 )]
 pub struct ExtrudedTextGeometry {
-    #[qml(base)]
+    #[ljos(base)]
     geometry: Geometry,
-    #[qml(skip)]
+    #[ljos(skip)]
     complete: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     asynchronous: bool,
-    #[qml(notify, readonly, enumeration = "Status")]
+    #[ljos(notify, readonly, enumeration = "Status")]
     status: i32,
-    #[qml(notify, change = changed::<ExtrudedTextGeometry>)]
+    #[ljos(notify, change = changed::<ExtrudedTextGeometry>)]
     text: String,
-    #[qml(notify, change = changed::<ExtrudedTextGeometry>)]
+    #[ljos(notify, change = changed::<ExtrudedTextGeometry>)]
     font: Font,
     /// Units an em of the text is.
-    #[qml(notify, change = changed::<ExtrudedTextGeometry>)]
+    #[ljos(notify, change = changed::<ExtrudedTextGeometry>)]
     scale: f64,
     /// Units the text is deep, whatever its scale.
-    #[qml(notify, change = changed::<ExtrudedTextGeometry>)]
+    #[ljos(notify, change = changed::<ExtrudedTextGeometry>)]
     depth: f64,
 }
 
@@ -101,9 +101,9 @@ impl Generated for ExtrudedTextGeometry {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl ExtrudedTextGeometry {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) {
         complete::<ExtrudedTextGeometry>(cx);
     }

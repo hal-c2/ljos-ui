@@ -16,7 +16,7 @@ use ljos_reactive::NodeId;
 use crate::engine::Engine;
 use crate::ids::{ObjectId, PropIndex};
 use crate::meta::{PropertyAccess, PropertyFlags, Setter, WriteFilter};
-use crate::object::{ObjectHeader, QmlObject};
+use crate::object::{LjosObject, ObjectHeader};
 use crate::types::TypeTag;
 use crate::value::Value;
 
@@ -184,7 +184,7 @@ impl NumberSlot {
 }
 
 /// How many bases down from `root` its native chain has a `ty`.
-fn depth_of(root: &dyn QmlObject, ty: TypeId) -> Option<u8> {
+fn depth_of(root: &dyn LjosObject, ty: TypeId) -> Option<u8> {
     let mut cur = Some(root);
     let mut depth = 0u8;
     while let Some(o) = cur {
@@ -197,7 +197,7 @@ fn depth_of(root: &dyn QmlObject, ty: TypeId) -> Option<u8> {
     None
 }
 
-fn nth_base(o: &mut dyn QmlObject, depth: u8) -> Option<&mut dyn QmlObject> {
+fn nth_base(o: &mut dyn LjosObject, depth: u8) -> Option<&mut dyn LjosObject> {
     if depth == 0 {
         Some(o)
     } else {

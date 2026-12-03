@@ -15,10 +15,10 @@ thread_local! {
     static ENGINE_IN_PAINT: Cell<Option<bool>> = const { Cell::new(None) };
 }
 
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Probe", name = "Probe", extends = Item)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Probe", name = "Probe", extends = Item)]
 pub struct Probe {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
 }
 

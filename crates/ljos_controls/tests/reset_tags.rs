@@ -7,7 +7,7 @@
 //! what is still to do, and nothing here has a reset Qt does not have.
 
 use ljos_engine::{Engine, MetaRef};
-use qml_front::{QtType, QtTypeOracle, TypeOracle};
+use ljos_front::{QtType, QtTypeOracle, TypeOracle};
 
 fn engine() -> Engine {
     let e = Engine::new();

@@ -9,7 +9,7 @@
 //! files under the same names, so a file can move from one module to the
 //! other by its import alone.
 
-use ljos_engine::{Engine, MetaRef, QmlType, Version};
+use ljos_engine::{Engine, LjosType, MetaRef, Version};
 use ljos_platform::{FileDialog, FolderDialog};
 
 use crate::ljos::{DRAWN, TEMPLATES};
@@ -52,20 +52,20 @@ pub(crate) fn register(engine: &Engine, own: &[String], parts: &[String], basic:
         .filter(|n| !own.iter().any(|o| o == *n) && basic.iter().any(|b| b == *n))
         .map(|n| format!("{BASIC}/{n}"));
     for key in own.iter().map(|n| format!("{DIRECTORY}/{n}")) {
-        match engine.register_qml_type(MODULE, version, &key) {
+        match engine.register_file_type(MODULE, version, &key) {
             // The style's font is its own, under what an author sets.
             Ok(()) => crate::style_font::remember(engine, &key, DIRECTORY),
             Err(err) => util::warn(engine, format!("{MODULE}: {err}")),
         }
     }
     for key in borrowed {
-        if let Err(err) = engine.register_qml_type(MODULE, version, &key) {
+        if let Err(err) = engine.register_file_type(MODULE, version, &key) {
             util::warn(engine, format!("{MODULE}: {err}"));
         }
     }
     for name in parts {
         let key = format!("{PARTS}/{name}");
-        if let Err(err) = engine.register_qml_type(PARTS_MODULE, version, &key) {
+        if let Err(err) = engine.register_file_type(PARTS_MODULE, version, &key) {
             util::warn(engine, format!("{PARTS_MODULE}: {err}"));
         }
     }

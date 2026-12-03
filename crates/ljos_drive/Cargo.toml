@@ -22,7 +22,7 @@ thiserror.workspace = true
 
 [dev-dependencies]
 ljos_compiler = { path = "../ljos_compiler" }
-qml_front = { path = "../qml_front" }
+ljos_front = { path = "../ljos_front" }
 
 [lints]
 workspace = true

@@ -11,12 +11,12 @@
 
 use std::path::{Path, PathBuf};
 
+use ljos_front::project::{directory, join};
+use ljos_syntax::ast::LjosImportSource;
 use oxc_allocator::Allocator;
 use oxc_ast::ast::Statement;
 use oxc_parser::Parser;
 use oxc_span::{SourceType, Span};
-use qml_front::project::{directory, join};
-use qml_syntax::ast::QmlImportSource;
 
 use crate::script::module;
 
@@ -30,7 +30,7 @@ pub fn lts_key(key: &str) -> String {
 /// `.lts` one, so the module is renamed. `None` where it has none, or does
 /// not read even with it.
 pub fn lts_syntax(text: &str) -> Option<Span> {
-    let desugared = qml_syntax::desugar(text);
+    let desugared = ljos_syntax::desugar(text);
     if !desugared.diagnostics.is_empty() {
         return None;
     }
@@ -42,7 +42,7 @@ pub fn lts_syntax(text: &str) -> Option<Span> {
 /// (docs/DIALECT.md §4.23, `qml-ljos-syntax`).
 pub fn ljos_syntax(text: &str) -> bool {
     let allocator = Allocator::default();
-    let lowered = qml_syntax::parse_lowered(&allocator, text);
+    let lowered = ljos_syntax::parse_lowered(&allocator, text);
     !lowered.uses.is_empty() || crate::compile::is_dialect(&lowered.parsed.document)
 }
 
@@ -72,7 +72,7 @@ pub enum QtImports {
 /// which its check says.
 pub fn qt_imports(text: &str) -> QtImports {
     let allocator = Allocator::default();
-    let parsed = qml_syntax::parse(&allocator, text);
+    let parsed = ljos_syntax::parse(&allocator, text);
     if !parsed.is_ok() {
         return QtImports::None;
     }
@@ -81,13 +81,13 @@ pub fn qt_imports(text: &str) -> QtImports {
         .iter()
         .filter(|import| import.alias.is_none())
         .filter_map(|import| match &import.source {
-            QmlImportSource::Module(uri) => Some(uri.to_string()),
-            QmlImportSource::Path(_) => None,
+            LjosImportSource::Module(uri) => Some(uri.to_string()),
+            LjosImportSource::Path(_) => None,
         })
         .collect();
     let mut changes = Vec::new();
     for import in imports {
-        let QmlImportSource::Module(uri) = &import.source else {
+        let LjosImportSource::Module(uri) = &import.source else {
             continue;
         };
         let uri = uri.to_string();
@@ -671,13 +671,13 @@ fn qmldir(text: &str, named: &dyn Fn(&str) -> bool) -> Vec<Span> {
 /// The written path of each `import "…"` of a QML file that is the module.
 fn qml(text: &str, named: &dyn Fn(&str) -> bool) -> Vec<Span> {
     let allocator = Allocator::default();
-    let parsed = qml_syntax::parse(&allocator, text);
+    let parsed = ljos_syntax::parse(&allocator, text);
     parsed
         .document
         .imports
         .iter()
         .filter_map(|import| {
-            let QmlImportSource::Path(path) = &import.source else {
+            let LjosImportSource::Path(path) = &import.source else {
                 return None;
             };
             if !named(path) {

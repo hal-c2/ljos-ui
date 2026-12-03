@@ -22,8 +22,8 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use ljos_engine::{
-    Cx, Engine, EngineError, ItemSelectionModel, LogLevel, MetaRef, ModelChange, NodeId, ObjectId,
-    QmlObject, QmlType, Value, Version, ViewDelegates, ViewHost, WriteKind, qml_impl,
+    Cx, Engine, EngineError, ItemSelectionModel, LjosObject, LjosType, LogLevel, MetaRef,
+    ModelChange, NodeId, ObjectId, Value, Version, ViewDelegates, ViewHost, WriteKind, ljos_impl,
 };
 
 use ljos_reactive::NodeKind;
@@ -166,8 +166,8 @@ impl TableState {
 /// `resizableRows` the user drags their ends ([`resize`]).
 ///
 /// Kept and read back, with no effect yet: `animate` and `alternatingRows`.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "TableView",
     extends = Flickable,
@@ -175,67 +175,67 @@ impl TableState {
     attached = TableViewAttached
 )]
 pub struct TableView {
-    #[qml(base)]
+    #[ljos(base)]
     pub flickable: Flickable,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub rows: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub columns: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub row_spacing: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub column_spacing: f64,
     /// A function of the row that gives its height; a negative height or
     /// none: as tall as its tallest delegate.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub row_height_provider: Value,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub column_width_provider: Value,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub model: Value,
-    #[qml(notify, object = "Component")]
+    #[ljos(notify, object = "Component")]
     pub delegate: Option<ObjectId>,
     /// Delegates of rows that leave the view are kept to show the rows
     /// that enter it.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub reuse_items: bool,
-    #[qml(notify, object = "TableView")]
+    #[ljos(notify, object = "TableView")]
     pub sync_view: Option<ObjectId>,
-    #[qml(notify, flags = "Qt.Orientations")]
+    #[ljos(notify, flags = "Qt.Orientations")]
     pub sync_direction: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub left_column: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub right_column: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub top_row: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub bottom_row: i32,
-    #[qml(notify, object = "ItemSelectionModel")]
+    #[ljos(notify, object = "ItemSelectionModel")]
     pub selection_model: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub animate: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub key_navigation_enabled: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub pointer_navigation_enabled: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub current_row: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub current_column: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub alternating_rows: bool,
-    #[qml(notify, enumeration = "SelectionBehavior")]
+    #[ljos(notify, enumeration = "SelectionBehavior")]
     pub selection_behavior: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub resizable_columns: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub resizable_rows: bool,
-    #[qml(notify, flags = "EditTriggers")]
+    #[ljos(notify, flags = "EditTriggers")]
     pub edit_triggers: i32,
-    #[qml(notify, enumeration = "SelectionMode")]
+    #[ljos(notify, enumeration = "SelectionMode")]
     pub selection_mode: i32,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) state: Rc<TableState>,
 }
 
@@ -276,29 +276,29 @@ impl Default for TableView {
 }
 
 /// What `TableView.` attaches to a delegate of a table or tree view.
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "TableViewAttached")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "TableViewAttached")]
 pub struct TableViewAttached {
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub view: Option<ObjectId>,
     /// What edits the cell: `edit()` makes one over its delegate.
-    #[qml(notify, object = "Component")]
+    #[ljos(notify, object = "Component")]
     pub edit_delegate: Option<ObjectId>,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl TableViewAttached {
     /// The delegate went to the pool (`reuseItems`).
-    #[qml(signal, name = "pooled")]
+    #[ljos(signal, name = "pooled")]
     fn pooled();
 
     /// The delegate came out of the pool to show another cell.
-    #[qml(signal, name = "reused")]
+    #[ljos(signal, name = "reused")]
     fn reused();
 
     /// Sent to the editor of a cell when what it edited is to be kept,
     /// before it closes.
-    #[qml(signal, name = "commit")]
+    #[ljos(signal, name = "commit")]
     fn commit();
 }
 
@@ -329,14 +329,14 @@ fn tell_attached(e: &Engine, view: ObjectId, att: ObjectId) {
 
 /// `TreeView` (QtQuick): a table of the rows of a tree model that are in
 /// sight, the rows under a row shown while it is expanded.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick", name = "TreeView", extends = TableView)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick", name = "TreeView", extends = TableView)]
 pub struct TreeView {
-    #[qml(base)]
+    #[ljos(base)]
     pub table: TableView,
     /// The row whose rows are the view's top level; the invalid index for
     /// the model's own top level.
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub root_index: Value,
 }
 
@@ -639,10 +639,10 @@ fn delegate_at(e: &Engine, me: ObjectId, row: i64, column: i64) -> Value {
         .map_or(Value::Null, Value::Object)
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl TableView {
     /// A `TreeView` starts as a tree, from its own completion.
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let tree = cx
             .engine
@@ -652,14 +652,14 @@ impl TableView {
     }
 
     /// `forceLayout()`: lays the cells out once more.
-    #[qml(invokable, name = "forceLayout")]
+    #[ljos(invokable, name = "forceLayout")]
     fn force_layout(cx: &Cx) {
         layout::refresh(cx.engine, cx.this);
     }
 
     /// `itemAtCell(cell)` or `itemAtCell(column, row)`: the delegate of a
     /// cell in sight, `null` for any other.
-    #[qml(invokable, name = "itemAtCell")]
+    #[ljos(invokable, name = "itemAtCell")]
     fn item_at_cell(cx: &Cx, cell: Value, row: Value) -> Value {
         let (e, me) = (cx.engine, cx.this);
         let (column, row) = if row.is_nullish() {
@@ -674,7 +674,7 @@ impl TableView {
     }
 
     /// `itemAtIndex(index)`: the delegate of the cell of a model index.
-    #[qml(invokable, name = "itemAtIndex")]
+    #[ljos(invokable, name = "itemAtIndex")]
     fn item_at_index(cx: &Cx, index: Value) -> Value {
         let (e, me) = (cx.engine, cx.this);
         let Some(st) = state_of(e, me) else {
@@ -688,7 +688,7 @@ impl TableView {
 
     /// `cellAtPosition(point)` or `cellAtPosition(x, y)`: the cell under
     /// a point of the view; `(-1, -1)` for none.
-    #[qml(invokable, name = "cellAtPosition")]
+    #[ljos(invokable, name = "cellAtPosition")]
     fn cell_at_position(cx: &Cx, at: Value, y: Value) -> Value {
         let (e, me) = (cx.engine, cx.this);
         let (x, y) = match (e.plain(&at), y.is_nullish()) {
@@ -708,7 +708,7 @@ impl TableView {
 
     /// `index(row, column)`: the model index of a cell in sight; the
     /// invalid index for any other.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn index(cx: &Cx, row: i32, column: i32) -> Value {
         let (e, me) = (cx.engine, cx.this);
         let Some(st) = state_of(e, me) else {
@@ -721,7 +721,7 @@ impl TableView {
     }
 
     /// `modelIndex(cell)` or `modelIndex(row, column)`.
-    #[qml(invokable, name = "modelIndex")]
+    #[ljos(invokable, name = "modelIndex")]
     fn model_index(cx: &Cx, cell: Value, column: Value) -> Value {
         let e = cx.engine;
         let (column, row) = if column.is_nullish() {
@@ -740,7 +740,7 @@ impl TableView {
 
     /// `cellAtIndex(index)`: the cell of a model index, as
     /// `Qt.point(column, row)`; `(-1, -1)` when it is not in sight.
-    #[qml(invokable, name = "cellAtIndex")]
+    #[ljos(invokable, name = "cellAtIndex")]
     fn cell_at_index(cx: &Cx, index: Value) -> Value {
         let (e, me) = (cx.engine, cx.this);
         state_of(e, me)
@@ -750,7 +750,7 @@ impl TableView {
             })
     }
 
-    #[qml(invokable, name = "rowAtIndex")]
+    #[ljos(invokable, name = "rowAtIndex")]
     fn row_at_index(cx: &Cx, index: Value) -> i32 {
         let (e, me) = (cx.engine, cx.this);
         state_of(e, me)
@@ -758,7 +758,7 @@ impl TableView {
             .map_or(-1, |(r, _)| r as i32)
     }
 
-    #[qml(invokable, name = "columnAtIndex")]
+    #[ljos(invokable, name = "columnAtIndex")]
     fn column_at_index(cx: &Cx, index: Value) -> i32 {
         let (e, me) = (cx.engine, cx.this);
         state_of(e, me)
@@ -767,13 +767,13 @@ impl TableView {
     }
 
     /// `isRowLoaded(row)`: whether the row has its delegates now.
-    #[qml(invokable, name = "isRowLoaded")]
+    #[ljos(invokable, name = "isRowLoaded")]
     fn is_row_loaded(cx: &Cx, row: i32) -> bool {
         let (e, me) = (cx.engine, cx.this);
         !delegate_at(e, me, i64::from(row), 0).is_nullish()
     }
 
-    #[qml(invokable, name = "isColumnLoaded")]
+    #[ljos(invokable, name = "isColumnLoaded")]
     fn is_column_loaded(cx: &Cx, column: i32) -> bool {
         let (e, me) = (cx.engine, cx.this);
         let Some(st) = state_of(e, me) else {
@@ -788,7 +788,7 @@ impl TableView {
 
     /// `columnWidth(column)`: as laid out; -1 for a column that is not
     /// loaded.
-    #[qml(invokable, name = "columnWidth")]
+    #[ljos(invokable, name = "columnWidth")]
     fn column_width(cx: &Cx, column: i32) -> f64 {
         if !Self::is_column_loaded(cx, column) {
             return -1.0;
@@ -802,7 +802,7 @@ impl TableView {
     }
 
     /// `rowHeight(row)`: as laid out; -1 for a row that is not loaded.
-    #[qml(invokable, name = "rowHeight")]
+    #[ljos(invokable, name = "rowHeight")]
     fn row_height(cx: &Cx, row: i32) -> f64 {
         let (e, me) = (cx.engine, cx.this);
         if !Self::is_row_loaded(cx, row) {
@@ -816,7 +816,7 @@ impl TableView {
 
     /// `setColumnWidth(column, width)`: the width the next layout gives
     /// the column; a negative one takes it away.
-    #[qml(invokable, name = "setColumnWidth")]
+    #[ljos(invokable, name = "setColumnWidth")]
     fn set_column_width(cx: &Cx, column: i32, width: f64) {
         if let Ok(column) = usize::try_from(column) {
             resize::set(cx.engine, cx.this, resize::COLUMNS, column, width);
@@ -824,7 +824,7 @@ impl TableView {
     }
 
     /// `setRowHeight(row, height)`: as `setColumnWidth`, for a row.
-    #[qml(invokable, name = "setRowHeight")]
+    #[ljos(invokable, name = "setRowHeight")]
     fn set_row_height(cx: &Cx, row: i32, height: f64) {
         if let Ok(row) = usize::try_from(row) {
             resize::set(cx.engine, cx.this, resize::ROWS, row, height);
@@ -832,7 +832,7 @@ impl TableView {
     }
 
     /// `explicitColumnWidth(column)`: as set; -1 for none.
-    #[qml(invokable, name = "explicitColumnWidth")]
+    #[ljos(invokable, name = "explicitColumnWidth")]
     fn explicit_column_width(cx: &Cx, column: i32) -> f64 {
         usize::try_from(column).map_or(-1.0, |c| {
             resize::explicit(cx.engine, cx.this, resize::COLUMNS, c)
@@ -840,7 +840,7 @@ impl TableView {
     }
 
     /// `explicitRowHeight(row)`: as set; -1 for none.
-    #[qml(invokable, name = "explicitRowHeight")]
+    #[ljos(invokable, name = "explicitRowHeight")]
     fn explicit_row_height(cx: &Cx, row: i32) -> f64 {
         usize::try_from(row).map_or(-1.0, |r| {
             resize::explicit(cx.engine, cx.this, resize::ROWS, r)
@@ -848,20 +848,20 @@ impl TableView {
     }
 
     /// `clearColumnWidths()`: takes the explicit widths away.
-    #[qml(invokable, name = "clearColumnWidths")]
+    #[ljos(invokable, name = "clearColumnWidths")]
     fn clear_column_widths(cx: &Cx) {
         resize::clear(cx.engine, cx.this, resize::COLUMNS);
     }
 
     /// `clearRowHeights()`: takes the explicit heights away.
-    #[qml(invokable, name = "clearRowHeights")]
+    #[ljos(invokable, name = "clearRowHeights")]
     fn clear_row_heights(cx: &Cx) {
         resize::clear(cx.engine, cx.this, resize::ROWS);
     }
 
     /// `implicitColumnWidth(column)`: the widest of its delegates; -1 for
     /// a column that is not loaded.
-    #[qml(invokable, name = "implicitColumnWidth")]
+    #[ljos(invokable, name = "implicitColumnWidth")]
     fn implicit_column_width(cx: &Cx, column: i32) -> f64 {
         usize::try_from(column).map_or(-1.0, |c| {
             resize::implicit(cx.engine, cx.this, resize::COLUMNS, c)
@@ -870,7 +870,7 @@ impl TableView {
 
     /// `implicitRowHeight(row)`: the tallest of its delegates; -1 for a
     /// row that is not loaded.
-    #[qml(invokable, name = "implicitRowHeight")]
+    #[ljos(invokable, name = "implicitRowHeight")]
     fn implicit_row_height(cx: &Cx, row: i32) -> f64 {
         usize::try_from(row).map_or(-1.0, |r| {
             resize::implicit(cx.engine, cx.this, resize::ROWS, r)
@@ -878,14 +878,14 @@ impl TableView {
     }
 
     /// `positionViewAtRow(row, mode)`: brings the row into sight.
-    #[qml(invokable, name = "positionViewAtRow")]
+    #[ljos(invokable, name = "positionViewAtRow")]
     fn position_view_at_row(cx: &Cx, row: i32, _mode: Value) {
         layout::show_row(cx.engine, cx.this, row);
     }
 
     /// `positionViewAtCell(cell, mode)`: brings the cell's row into
     /// sight.
-    #[qml(invokable, name = "positionViewAtCell")]
+    #[ljos(invokable, name = "positionViewAtCell")]
     fn position_view_at_cell(cx: &Cx, cell: Value, _mode: Value) {
         if let Some((_, row)) = cell_of(cx.engine, &cell) {
             layout::show_row(cx.engine, cx.this, row as i32);
@@ -893,7 +893,7 @@ impl TableView {
     }
 
     /// `positionViewAtIndex(index, mode)`.
-    #[qml(invokable, name = "positionViewAtIndex")]
+    #[ljos(invokable, name = "positionViewAtIndex")]
     fn position_view_at_index(cx: &Cx, index: Value, _mode: Value) {
         let row = Self::row_at_index(cx, index);
         layout::show_row(cx.engine, cx.this, row);
@@ -901,13 +901,13 @@ impl TableView {
 
     /// `edit(index)`: opens an editor on the cell of a model index,
     /// whatever `editTriggers` say, committing the one open.
-    #[qml(invokable, name = "edit")]
+    #[ljos(invokable, name = "edit")]
     fn edit(cx: &Cx, index: Value) {
         edit::edit_index(cx.engine, cx.this, &index);
     }
 
     /// `closeEditor()`: closes the open editor without a commit.
-    #[qml(invokable, name = "closeEditor")]
+    #[ljos(invokable, name = "closeEditor")]
     fn close_editor(cx: &Cx) {
         if let Some(st) = state_of(cx.engine, cx.this) {
             edit::close(cx.engine, cx.this, &st, false);
@@ -918,25 +918,25 @@ impl TableView {
     /// `moveColumn(source, destination)`: shows the view's column `source`
     /// at `destination`, the columns between shifting over. The model is
     /// not changed: `index()` and `cellAtIndex()` map between the two.
-    #[qml(invokable, name = "moveColumn")]
+    #[ljos(invokable, name = "moveColumn")]
     fn move_column(cx: &Cx, source: i32, destination: i32) {
         reorder(cx, true, source, destination);
     }
 
-    #[qml(invokable, name = "moveRow")]
+    #[ljos(invokable, name = "moveRow")]
     fn move_row(cx: &Cx, source: i32, destination: i32) {
         reorder(cx, false, source, destination);
     }
 
     /// The columns in the model's order again; nothing is told.
-    #[qml(invokable, name = "clearColumnReordering")]
+    #[ljos(invokable, name = "clearColumnReordering")]
     fn clear_column_reordering(cx: &Cx) {
         if let Some(st) = state_of(cx.engine, cx.this) {
             st.cells.clear_order(cx.engine, true);
         }
     }
 
-    #[qml(invokable, name = "clearRowReordering")]
+    #[ljos(invokable, name = "clearRowReordering")]
     fn clear_row_reordering(cx: &Cx) {
         if let Some(st) = state_of(cx.engine, cx.this) {
             st.cells.clear_order(cx.engine, false);
@@ -945,13 +945,13 @@ impl TableView {
 
     /// Told for each column a `moveColumn` put somewhere else, in the
     /// model's order.
-    #[qml(signal, name = "columnMoved")]
+    #[ljos(signal, name = "columnMoved")]
     fn column_moved(logical_index: i32, old_visual_index: i32, new_visual_index: i32);
 
-    #[qml(signal, name = "rowMoved")]
+    #[ljos(signal, name = "rowMoved")]
     fn row_moved(logical_index: i32, old_visual_index: i32, new_visual_index: i32);
 
-    #[qml(signal, name = "layoutChanged")]
+    #[ljos(signal, name = "layoutChanged")]
     fn layout_changed();
 }
 
@@ -968,18 +968,18 @@ fn settle(e: &Engine, st: &TableState) {
     layout::bump(e, st);
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl TreeView {
     /// `depth(row)`: how far below the root the row is; -1 for a row the
     /// view does not have.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn depth(cx: &Cx, row: i32) -> i32 {
         let st = state_of(cx.engine, cx.this);
         st.and_then(|st| st.cells.line(usize::try_from(row).ok()?))
             .map_or(-1, |l| l.depth as i32)
     }
 
-    #[qml(invokable, name = "isExpanded")]
+    #[ljos(invokable, name = "isExpanded")]
     fn is_expanded(cx: &Cx, row: i32) -> bool {
         path_at(cx.engine, cx.this, row).is_some_and(|(st, path, _)| st.cells.is_expanded(&path))
     }
@@ -987,7 +987,7 @@ impl TreeView {
     /// `expand(row)`: shows the rows under the row. A row without rows
     /// under it is expanded too, and heard as such, though no rows come
     /// (both observed on qml6).
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn expand(cx: &Cx, row: i32) {
         let (e, me) = (cx.engine, cx.this);
         let Some((st, path, _)) = path_at(e, me, row) else {
@@ -1003,7 +1003,7 @@ impl TreeView {
     }
 
     /// `collapse(row)`: hides the rows under the row.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn collapse(cx: &Cx, row: i32) {
         let (e, me) = (cx.engine, cx.this);
         let Some((st, path, _)) = path_at(e, me, row) else {
@@ -1017,7 +1017,7 @@ impl TreeView {
         warn(e, "collapsed", r);
     }
 
-    #[qml(invokable, name = "toggleExpanded")]
+    #[ljos(invokable, name = "toggleExpanded")]
     fn toggle_expanded(cx: &Cx, row: i32) {
         if Self::is_expanded(cx, row) {
             Self::collapse(cx, row);
@@ -1029,7 +1029,7 @@ impl TreeView {
     /// `expandRecursively(row, depth)`: expands the row and the rows
     /// under it `depth` levels down; every row of the tree for row -1,
     /// every level for depth -1.
-    #[qml(invokable, name = "expandRecursively")]
+    #[ljos(invokable, name = "expandRecursively")]
     fn expand_recursively(cx: &Cx, row: Value, depth: Value) {
         let (e, me) = (cx.engine, cx.this);
         let Some(st) = state_of(e, me) else {
@@ -1097,7 +1097,7 @@ impl TreeView {
 
     /// `collapseRecursively(row)`: collapses the row and every row under
     /// it; every row of the tree for row -1.
-    #[qml(invokable, name = "collapseRecursively")]
+    #[ljos(invokable, name = "collapseRecursively")]
     fn collapse_recursively(cx: &Cx, row: Value) {
         let (e, me) = (cx.engine, cx.this);
         let Some(st) = state_of(e, me) else {
@@ -1126,7 +1126,7 @@ impl TreeView {
     /// model index, so it is in sight. Heard once, for the row at the
     /// view's top level, with how many levels were opened (observed on
     /// qml6).
-    #[qml(invokable, name = "expandToIndex")]
+    #[ljos(invokable, name = "expandToIndex")]
     fn expand_to_index(cx: &Cx, index: Value) {
         let (e, me) = (cx.engine, cx.this);
         let Some(st) = state_of(e, me) else {
@@ -1156,10 +1156,10 @@ impl TreeView {
     }
 
     /// A row was expanded: `depth` levels of it, -1 for all.
-    #[qml(signal, name = "expanded")]
+    #[ljos(signal, name = "expanded")]
     fn expanded(row: i32, depth: i32);
 
-    #[qml(signal, name = "collapsed")]
+    #[ljos(signal, name = "collapsed")]
     fn collapsed(row: i32, recursively: bool);
 }
 

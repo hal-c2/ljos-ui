@@ -142,7 +142,7 @@ A singleton is created lazily the first time a file reads it. By default, one in
 
 ## Native Rust modules and `ljostypes.json`
 
-Applications can expose native Rust types to QML using `#[derive(QmlObject)]`, `#[qml_impl]`, and `ljos::module!`. Properties declared on a Rust type are `final`, and `QtObject` is its implied base type (`objectName`).
+Applications can expose native Rust types to QML using `#[derive(LjosObject)]`, `#[ljos_impl]`, and `ljos::module!`. Properties declared on a Rust type are `final`, and `QtObject` is its implied base type (`objectName`).
 
 During ahead-of-time compilation, `TypeOracle` resolves types from three sources:
 

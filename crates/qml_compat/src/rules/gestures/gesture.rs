@@ -22,10 +22,10 @@
 use std::collections::HashSet;
 use std::ops::Range;
 
+use ljos_syntax::ast::{LjosBinding, LjosBindingValue, LjosMember, LjosObject};
 use oxc_ast::ast::{Expression, IdentifierReference};
 use oxc_ast_visit::Visit;
 use oxc_syntax::scope::ScopeFlags;
-use qml_syntax::ast::{QmlBinding, QmlBindingValue, QmlMember, QmlObject};
 use qt_types::Type;
 
 use crate::Ty;
@@ -44,7 +44,7 @@ impl Rule for GestureRule {
 
     fn child(
         &self,
-        parent: &QmlObject<'_>,
+        parent: &LjosObject<'_>,
         on: Ty,
         index: usize,
         file: &dyn File,
@@ -97,11 +97,11 @@ const INTERACTIVE: &[&str] = &[
 /// area binds of the cursor.
 fn plan(
     file: &dyn File,
-    parent: &QmlObject<'_>,
+    parent: &LjosObject<'_>,
     parent_ty: &'static Type,
     index: usize,
 ) -> Option<Child> {
-    let QmlMember::Object(area) = &parent.members[index] else {
+    let LjosMember::Object(area) = &parent.members[index] else {
         return None;
     };
     if area.type_name.as_simple() != Some("MouseArea") || area.on.is_some() {
@@ -111,7 +111,7 @@ fn plan(
         return None;
     }
     for (at, member) in parent.members.iter().enumerate() {
-        let QmlMember::Object(sibling) = member else {
+        let LjosMember::Object(sibling) = member else {
             continue;
         };
         if at == index || !is_type(sibling) {
@@ -128,7 +128,7 @@ fn plan(
 
     let mut bindings = Vec::new();
     for member in &area.members {
-        let QmlMember::Binding(binding) = member else {
+        let LjosMember::Binding(binding) = member else {
             return None;
         };
         let name = binding.name.to_string();
@@ -139,12 +139,12 @@ fn plan(
     }
     let find = |name: &str| bindings.iter().find(|(n, _)| n == name).map(|(_, b)| *b);
     let fill = find("anchors.fill")?;
-    if !matches!(&fill.value, QmlBindingValue::Expression(Expression::Identifier(id)) if id.name == "parent")
+    if !matches!(&fill.value, LjosBindingValue::Expression(Expression::Identifier(id)) if id.name == "parent")
     {
         return None;
     }
     if let Some(id) = find("id")
-        && let QmlBindingValue::Expression(Expression::Identifier(id)) = &id.value
+        && let LjosBindingValue::Expression(Expression::Identifier(id)) = &id.value
         && file.is_read(&id.name)
     {
         return None;
@@ -152,7 +152,7 @@ fn plan(
     if let Some(clicked) = find("onClicked")
         && matches!(
             &clicked.value,
-            QmlBindingValue::Expression(
+            LjosBindingValue::Expression(
                 Expression::ArrowFunctionExpression(_) | Expression::FunctionExpression(_)
             )
         )
@@ -186,8 +186,8 @@ fn plan(
     }
 
     let source = file.source();
-    let span = |b: &QmlBinding<'_>| b.span.start as usize..b.span.end as usize;
-    let name_span = |b: &QmlBinding<'_>| b.name.span.start as usize..b.name.span.end as usize;
+    let span = |b: &LjosBinding<'_>| b.span.start as usize..b.span.end as usize;
+    let name_span = |b: &LjosBinding<'_>| b.name.span.start as usize..b.name.span.end as usize;
     let mut replace = vec![
         (
             area.type_name.span.start as usize..area.type_name.span.end as usize,
@@ -222,16 +222,16 @@ fn plan(
 }
 
 /// An object made of a type, not a group of properties (`font { }`).
-fn is_type(object: &QmlObject<'_>) -> bool {
+fn is_type(object: &LjosObject<'_>) -> bool {
     object
         .type_name
         .last()
         .starts_with(|c: char| c.is_ascii_uppercase())
 }
 
-fn binds<'o, 'a>(object: &'o QmlObject<'a>, name: &str) -> Option<&'o QmlBinding<'a>> {
+fn binds<'o, 'a>(object: &'o LjosObject<'a>, name: &str) -> Option<&'o LjosBinding<'a>> {
     object.members.iter().find_map(|member| match member {
-        QmlMember::Binding(binding) if binding.name.to_string() == name => Some(binding),
+        LjosMember::Binding(binding) if binding.name.to_string() == name => Some(binding),
         _ => None,
     })
 }
@@ -239,7 +239,7 @@ fn binds<'o, 'a>(object: &'o QmlObject<'a>, name: &str) -> Option<&'o QmlBinding
 /// Whether `object`, or anything in it, may take the pointer: a type that
 /// does, one of the project's (which may hold anything), or a `Text` with
 /// links.
-fn takes_pointer(file: &dyn File, object: &QmlObject<'_>) -> bool {
+fn takes_pointer(file: &dyn File, object: &LjosObject<'_>) -> bool {
     if !is_type(object) {
         return false;
     }
@@ -254,13 +254,13 @@ fn takes_pointer(file: &dyn File, object: &QmlObject<'_>) -> bool {
         return true;
     }
     object.members.iter().any(|member| match member {
-        QmlMember::Object(child) => takes_pointer(file, child),
-        QmlMember::Binding(binding) => match &binding.value {
-            QmlBindingValue::Object(child) => takes_pointer(file, child),
-            QmlBindingValue::Objects(children) => children.iter().any(|c| takes_pointer(file, c)),
+        LjosMember::Object(child) => takes_pointer(file, child),
+        LjosMember::Binding(binding) => match &binding.value {
+            LjosBindingValue::Object(child) => takes_pointer(file, child),
+            LjosBindingValue::Objects(children) => children.iter().any(|c| takes_pointer(file, c)),
             _ => false,
         },
-        QmlMember::InlineComponent(_) => false,
+        LjosMember::InlineComponent(_) => false,
         _ => false,
     })
 }
@@ -303,22 +303,22 @@ fn removal(source: &str, range: Range<usize>) -> Range<usize> {
 pub(crate) struct Names(pub(crate) HashSet<String>);
 
 impl Names {
-    pub(crate) fn value(&mut self, value: &QmlBindingValue<'_>) {
+    pub(crate) fn value(&mut self, value: &LjosBindingValue<'_>) {
         match value {
-            QmlBindingValue::Expression(expression) => self.visit_expression(expression),
-            QmlBindingValue::Statement(statement) => self.visit_statement(statement),
-            QmlBindingValue::Object(object) => self.object(object),
-            QmlBindingValue::Objects(objects) => objects.iter().for_each(|o| self.object(o)),
+            LjosBindingValue::Expression(expression) => self.visit_expression(expression),
+            LjosBindingValue::Statement(statement) => self.visit_statement(statement),
+            LjosBindingValue::Object(object) => self.object(object),
+            LjosBindingValue::Objects(objects) => objects.iter().for_each(|o| self.object(o)),
         }
     }
 
     /// Every name the scripts of `object` read unqualified, and the first
     /// part of every dotted binding name (`area.enabled:` in a
     /// `PropertyChanges`).
-    pub(crate) fn object(&mut self, object: &QmlObject<'_>) {
+    pub(crate) fn object(&mut self, object: &LjosObject<'_>) {
         for member in &object.members {
             match member {
-                QmlMember::Binding(binding) => {
+                LjosMember::Binding(binding) => {
                     if binding.name.parts.len() > 1 {
                         self.0.insert(binding.name.parts[0].to_string());
                     }
@@ -326,17 +326,17 @@ impl Names {
                         self.value(&binding.value);
                     }
                 }
-                QmlMember::Property(property) => {
+                LjosMember::Property(property) => {
                     if let Some(value) = &property.value {
                         self.value(value);
                     }
                 }
-                QmlMember::Function(function) => {
+                LjosMember::Function(function) => {
                     self.visit_function(function, ScopeFlags::Function);
                 }
-                QmlMember::Object(child) => self.object(child),
-                QmlMember::InlineComponent(component) => self.object(&component.object),
-                QmlMember::Signal(_) | QmlMember::Enum(_) => {}
+                LjosMember::Object(child) => self.object(child),
+                LjosMember::InlineComponent(component) => self.object(&component.object),
+                LjosMember::Signal(_) | LjosMember::Enum(_) => {}
             }
         }
     }

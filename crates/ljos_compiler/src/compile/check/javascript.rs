@@ -13,15 +13,15 @@
 //! DECISION: that is an error, as it is in the file itself, so a request
 //! moved into a script is not let by.
 
+use ljos_front::{TypeOracle, project};
+use ljos_syntax::{
+    Allocator, Span,
+    ast::{LjosDocument, LjosImportSource},
+};
 use oxc_ast::ast::{IdentifierReference, Statement};
 use oxc_ast_visit::Visit;
 use oxc_semantic::{Scoping, SemanticBuilder};
 use oxc_span::SourceType;
-use qml_front::{TypeOracle, project};
-use qml_syntax::{
-    Allocator, Span,
-    ast::{QmlDocument, QmlImportSource},
-};
 
 use super::super::{Compiler, Lines};
 use crate::{CheckedModule, Code, Diagnostic, script::module as erase};
@@ -30,12 +30,12 @@ use crate::{CheckedModule, Code, Diagnostic, script::module as erase};
 /// reaches to what the subset leaves out.
 pub(in crate::compile) fn javascript<'a, O: TypeOracle>(
     compiler: &mut Compiler<'_, 'a, '_, O>,
-    document: &QmlDocument<'a>,
+    document: &LjosDocument<'a>,
 ) {
     let project = compiler.project;
     let mut scripts: Vec<String> = Vec::new();
     for import in &document.imports {
-        let QmlImportSource::Path(path) = &import.source else {
+        let LjosImportSource::Path(path) = &import.source else {
             continue;
         };
         if !project::is_script(path) || erase::is_module(path) {

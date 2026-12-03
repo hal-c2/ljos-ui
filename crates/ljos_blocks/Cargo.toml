@@ -12,10 +12,10 @@ publish.workspace = true
 # Contracts of blocks written in QML, read from their files, and a whole
 # project's registry from its directory. Off by default: it links the
 # parser, which a runtime-free reader of `ljostypes.json` does not need.
-source = ["dep:qml_syntax"]
+source = ["dep:ljos_syntax"]
 
 [dependencies]
-qml_syntax = { path = "../qml_syntax", optional = true }
+ljos_syntax = { path = "../ljos_syntax", optional = true }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

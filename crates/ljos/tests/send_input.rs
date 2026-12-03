@@ -24,18 +24,18 @@ fn seen() -> Vec<String> {
 }
 
 /// Takes the letter A, the pointer, and the wheel.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Pads", name = "Pad", extends = Item)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Pads", name = "Pad", extends = Item)]
 pub struct Pad {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
 }
 
 /// Takes the key Escape only: what its children leave reaches it.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Pads", name = "Frame", extends = Item)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Pads", name = "Frame", extends = Item)]
 pub struct Frame {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
 }
 

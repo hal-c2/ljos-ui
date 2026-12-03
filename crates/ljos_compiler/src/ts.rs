@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use qml_front::QtTypeOracle;
+use ljos_front::QtTypeOracle;
 
 use crate::Project;
 
@@ -129,7 +129,7 @@ pub fn check_project(
         if !crate::script::module::is_module(key) || !within(key) {
             continue;
         }
-        let mut desugared = qml_syntax::desugar(text);
+        let mut desugared = ljos_syntax::desugar(text);
         if let Some(back) = Back::new(text, &desugared.text, desugared.map) {
             backs.push((key.to_owned(), back));
             declare_sugar(&mut desugared.text);

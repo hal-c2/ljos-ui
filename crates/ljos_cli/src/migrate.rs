@@ -43,8 +43,8 @@ use ljos_compiler::{
     Project, Roots,
     roots::{absolute, file_key},
 };
+use ljos_front::{TypeOracle, project::ControlsStyle};
 use qml_compat::Outcome;
-use qml_front::{TypeOracle, project::ControlsStyle};
 
 use crate::render::oracle_for_modules;
 use crate::stdout::outln;
@@ -591,7 +591,7 @@ fn importers(
     let mut modules = BTreeSet::new();
     // Named files share their directories and those above them: each is
     // read once.
-    let mut described: BTreeMap<PathBuf, Vec<qml_front::discover::Module>> = BTreeMap::new();
+    let mut described: BTreeMap<PathBuf, Vec<ljos_front::discover::Module>> = BTreeMap::new();
     for (file, _) in named {
         let file = absolute(file);
         let Some(own) = file.parent() else { continue };
@@ -639,7 +639,7 @@ fn importers(
 fn root_of(dir: &Path) -> PathBuf {
     let import_root = || {
         let text = std::fs::read_to_string(dir.join("qmldir")).ok()?;
-        let uri = qml_front::discover::qmldir(&text)?.uri;
+        let uri = ljos_front::discover::qmldir(&text)?.uri;
         let mut root = dir;
         for part in uri.rsplit('.') {
             if root.file_name()? != part {

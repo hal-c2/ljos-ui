@@ -1,7 +1,7 @@
 //! The functional blocks an application offers (ADR 0003), as data a tool
 //! reads without running the application.
 //!
-//! A block is a registered type marked as one: `#[qml(block)]` on a Rust
+//! A block is a registered type marked as one: `#[ljos(block)]` on a Rust
 //! type, which the type dump (`ljostypes.json`) carries as `block`, or a
 //! `# block` comment in a module's `qmldir` for a type written in QML
 //! ([`BlockDecl`]). Its [contract](BlockContract) is the type's own
@@ -88,7 +88,7 @@ impl<'de> Deserialize<'de> for Version {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Origin {
-    /// A native type, `#[qml(block)]`.
+    /// A native type, `#[ljos(block)]`.
     Rust,
     /// A QML file; `file` is relative to the project.
     Qml { file: String },

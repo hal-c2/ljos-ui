@@ -1,7 +1,7 @@
 //! The Controls style a program gets when it is started, as Qt chooses it
 //! at run time from the environment, a configuration file and the platform.
 
-use qml_front::project::ControlsStyle;
+use ljos_front::project::ControlsStyle;
 
 /// The style Qt's run-time selection gives a program started with these
 /// variables on this system: `QT_QUICK_CONTROLS_STYLE`, else `Style` of

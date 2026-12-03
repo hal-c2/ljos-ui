@@ -40,23 +40,23 @@ fn particle_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 
 /// `ParticleTable`: the rows a kind of particle draws, one for each that is
 /// there. What makes it is the kind; a model shows it as any other table.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick3D.Particles3D",
     name = "ParticleTable",
     extends = Instancing,
     uncreatable
 )]
 pub struct ParticleTable {
-    #[qml(base)]
+    #[ljos(base)]
     pub instancing: Instancing,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub instance_count: i32,
 }
 
 /// `Particle3D`: what all kinds of particle have.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick3D.Particles3D",
     name = "Particle3D",
     extends = Object3D,
@@ -64,37 +64,37 @@ pub struct ParticleTable {
     enums = particle_enums
 )]
 pub struct Particle3D {
-    #[qml(base)]
+    #[ljos(base)]
     pub object3d: Object3D,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub max_amount: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub color: Color,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub color_variation: Vector4d,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub unified_color_variation: bool,
-    #[qml(notify, enumeration = "FadeType")]
+    #[ljos(notify, enumeration = "FadeType")]
     pub fade_in_effect: i32,
-    #[qml(notify, enumeration = "FadeType")]
+    #[ljos(notify, enumeration = "FadeType")]
     pub fade_out_effect: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub fade_in_duration: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub fade_out_duration: i32,
-    #[qml(notify, enumeration = "AlignMode")]
+    #[ljos(notify, enumeration = "AlignMode")]
     pub align_mode: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub align_target_position: Vector3d,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub has_transparency: bool,
-    #[qml(notify, enumeration = "SortMode")]
+    #[ljos(notify, enumeration = "SortMode")]
     pub sort_mode: i32,
     /// Its rows, made when it is complete.
-    #[qml(skip)]
+    #[ljos(skip)]
     table: Option<ObjectId>,
     /// What was made in the system it came to, to show them.
-    #[qml(skip)]
+    #[ljos(skip)]
     drawn_in: Option<ObjectId>,
 }
 
@@ -120,9 +120,9 @@ impl Default for Particle3D {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Particle3D {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         let table = e.create_native(ParticleTable::default(), Some(me))?;
@@ -144,25 +144,25 @@ impl Particle3D {
 
 /// `ModelParticle3D`: a model for each particle: the one `delegate` makes, and
 /// any other whose `instancing` is `instanceTable`.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick3D.Particles3D",
     name = "ModelParticle3D",
     extends = Particle3D,
     default = "delegate"
 )]
 pub struct ModelParticle3D {
-    #[qml(base)]
+    #[ljos(base)]
     pub particle: Particle3D,
-    #[qml(notify, object = "Component")]
+    #[ljos(notify, object = "Component")]
     pub delegate: Option<ObjectId>,
-    #[qml(notify, readonly, object = "ParticleTable")]
+    #[ljos(notify, readonly, object = "ParticleTable")]
     pub instance_table: Option<ObjectId>,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl ModelParticle3D {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         let table = cx.with(|p: &Particle3D| p.table)?;
@@ -180,35 +180,35 @@ fn sprite_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 
 /// `SpriteParticle3D`: a square for each particle. `lights` and
 /// `castsReflections` are kept and do nothing: a sprite is not lit.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick3D.Particles3D",
     name = "SpriteParticle3D",
     extends = Particle3D,
     enums = sprite_enums
 )]
 pub struct SpriteParticle3D {
-    #[qml(base)]
+    #[ljos(base)]
     pub particle: Particle3D,
-    #[qml(notify, enumeration = "BlendMode")]
+    #[ljos(notify, enumeration = "BlendMode")]
     pub blend_mode: i32,
-    #[qml(notify, object = "Texture")]
+    #[ljos(notify, object = "Texture")]
     pub sprite: Option<ObjectId>,
-    #[qml(notify, object = "SpriteSequence3D")]
+    #[ljos(notify, object = "SpriteSequence3D")]
     pub sprite_sequence: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub billboard: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub particle_scale: f64,
-    #[qml(notify, object = "Texture")]
+    #[ljos(notify, object = "Texture")]
     pub color_table: Option<ObjectId>,
-    #[qml(notify, list)]
-    pub lights: QmlList,
-    #[qml(notify)]
+    #[ljos(notify, list)]
+    pub lights: LjosList,
+    #[ljos(notify)]
     pub offset_x: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub offset_y: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub casts_reflections: bool,
 }
 
@@ -222,7 +222,7 @@ impl Default for SpriteParticle3D {
             billboard: false,
             particle_scale: 5.0,
             color_table: None,
-            lights: QmlList::default(),
+            lights: LjosList::default(),
             offset_x: 0.0,
             offset_y: 0.0,
             casts_reflections: true,
@@ -238,33 +238,33 @@ fn line_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 }
 
 /// `LineParticle3D`: a line behind each particle, of `segmentCount` pieces.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick3D.Particles3D",
     name = "LineParticle3D",
     extends = SpriteParticle3D,
     enums = line_enums
 )]
 pub struct LineParticle3D {
-    #[qml(base)]
+    #[ljos(base)]
     pub sprite: SpriteParticle3D,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub segment_count: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub alpha_fade: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub scale_multiplier: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub texcoord_multiplier: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub length: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub length_variation: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub length_delta_min: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub eol_fade_out_duration: i32,
-    #[qml(notify, enumeration = "TexcoordMode")]
+    #[ljos(notify, enumeration = "TexcoordMode")]
     pub texcoord_mode: i32,
 }
 
@@ -300,27 +300,27 @@ fn blend_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 
 /// `ModelBlendParticle3D`: registered so a scene with one loads. It takes part
 /// as a kind, and draws nothing.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick3D.Particles3D",
     name = "ModelBlendParticle3D",
     extends = Particle3D,
     enums = blend_enums
 )]
 pub struct ModelBlendParticle3D {
-    #[qml(base)]
+    #[ljos(base)]
     pub particle: Particle3D,
-    #[qml(notify, object = "Component")]
+    #[ljos(notify, object = "Component")]
     pub delegate: Option<ObjectId>,
-    #[qml(notify, object = "Node")]
+    #[ljos(notify, object = "Node")]
     pub end_node: Option<ObjectId>,
-    #[qml(notify, enumeration = "ModelBlendMode")]
+    #[ljos(notify, enumeration = "ModelBlendMode")]
     pub model_blend_mode: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub end_time: i32,
-    #[qml(notify, object = "Node")]
+    #[ljos(notify, object = "Node")]
     pub activation_node: Option<ObjectId>,
-    #[qml(notify, enumeration = "ModelBlendEmitMode")]
+    #[ljos(notify, enumeration = "ModelBlendEmitMode")]
     pub emit_mode: i32,
 }
 
@@ -357,22 +357,22 @@ fn sequence_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 }
 
 /// `SpriteSequence3D`: a sprite of pictures side by side, shown one by one.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick3D.Particles3D", name = "SpriteSequence3D", enums = sequence_enums)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick3D.Particles3D", name = "SpriteSequence3D", enums = sequence_enums)]
 pub struct SpriteSequence3D {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub frame_count: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub frame_index: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub interpolate: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub duration: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub duration_variation: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub random_start: bool,
-    #[qml(notify, enumeration = "AnimationDirection")]
+    #[ljos(notify, enumeration = "AnimationDirection")]
     pub animation_direction: i32,
 }
 

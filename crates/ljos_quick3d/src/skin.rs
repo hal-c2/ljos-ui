@@ -17,17 +17,17 @@ use crate::{Node, Object3D};
 
 /// `Skin`: a skinned model's joints, any nodes, with the inverse of each
 /// one's transform when the mesh was bound to it.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick3D", name = "Skin", extends = Object3D)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick3D", name = "Skin", extends = Object3D)]
 pub struct Skin {
-    #[qml(base)]
+    #[ljos(base)]
     pub object3d: Object3D,
-    #[qml(notify, list)]
-    pub joints: QmlList,
+    #[ljos(notify, list)]
+    pub joints: LjosList,
     /// `Qt.matrix4x4` values; a missing one is the identity.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub inverse_bind_poses: Value,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) poses: Poses,
 }
 
@@ -51,7 +51,7 @@ impl Poses {
 
 /// `o`'s inverse bind poses, the list at `index`, read again only when
 /// the list is another one. `poses` is where `T` keeps them.
-pub(crate) fn poses<T: QmlType>(
+pub(crate) fn poses<T: LjosType>(
     e: &Engine,
     o: ObjectId,
     index: PropIndex,
@@ -91,22 +91,22 @@ const MEMBERS: [&str; 16] = [
 ];
 
 /// `Skeleton`: the top of a tree of `Joint`s.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick3D", name = "Skeleton", extends = Node)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick3D", name = "Skeleton", extends = Node)]
 pub struct Skeleton {
-    #[qml(base)]
+    #[ljos(base)]
     pub node: Node,
 }
 
 /// `Joint`: a node of a skeleton, the `index`th a model's vertices name.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick3D", name = "Joint", extends = Node)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick3D", name = "Joint", extends = Node)]
 pub struct Joint {
-    #[qml(base)]
+    #[ljos(base)]
     pub node: Node,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub index: i32,
-    #[qml(notify, object = "Skeleton")]
+    #[ljos(notify, object = "Skeleton")]
     pub skeleton_root: Option<ObjectId>,
 }
 

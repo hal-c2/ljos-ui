@@ -8,7 +8,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use common::*;
-use ljos_engine::{Atom, Engine, ModelSignals, ObjectId, QmlListModel, QtObject, Value};
+use ljos_engine::{Atom, Engine, LjosListModel, ModelSignals, ObjectId, QtObject, Value};
 use ljos_quick::{QuickScene, child_items, update_system_prefs, view_layout_passes};
 use ljos_runtime::{Time, VirtualClock};
 
@@ -277,7 +277,7 @@ impl Labels {
     }
 }
 
-impl QmlListModel for Labels {
+impl LjosListModel for Labels {
     fn row_count(&self) -> usize {
         self.rows.borrow().len()
     }

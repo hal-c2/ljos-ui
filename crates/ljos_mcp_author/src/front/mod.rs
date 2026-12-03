@@ -1,5 +1,5 @@
 //! The real [`FrontEnd`]: `qml_check`, `qml_lint` and `type_lookup` over
-//! `qml_syntax`, `qml_front` and the `qt_types` registry.
+//! `ljos_syntax`, `ljos_front` and the `qt_types` registry.
 //!
 //! # Principle
 //!
@@ -11,7 +11,7 @@
 //!
 //! # Diagnostic codes
 //!
-//! Emitted by `qml_check` and `qml_lint` alike. The ones `qml_front` raises
+//! Emitted by `qml_check` and `qml_lint` alike. The ones `ljos_front` raises
 //! carry its own `Code` (`Code::as_str`), so the strings below are the
 //! front end's, not a reading of its messages. Lines and columns are 1-based
 //! (columns count characters).
@@ -92,11 +92,11 @@ use crate::{Diagnostic, FrontEnd, ModuleInfo, Severity, TypeInfo};
 /// so a call always sees the files as they are on disk now (an agent edits
 /// between calls); nothing is cached.
 #[derive(Clone, Debug)]
-pub struct QmlFrontEnd {
+pub struct LjosFrontEnd {
     root: PathBuf,
 }
 
-impl QmlFrontEnd {
+impl LjosFrontEnd {
     /// `root` is the canonical project directory; module discovery
     /// (`qmldir`, `CMakeLists.txt`) and type keys are relative to it.
     pub fn new(root: impl Into<PathBuf>) -> Self {
@@ -131,7 +131,7 @@ impl QmlFrontEnd {
     }
 }
 
-impl FrontEnd for QmlFrontEnd {
+impl FrontEnd for LjosFrontEnd {
     fn check(&self, files: &[PathBuf]) -> Result<Vec<Diagnostic>, SurfaceError> {
         Ok(self.analyse(files, false))
     }
@@ -160,7 +160,7 @@ pub(crate) fn diagnostic(
     code: &str,
     message: impl Into<String>,
 ) -> Diagnostic {
-    let (line, column) = qml_syntax::position(source, offset);
+    let (line, column) = ljos_syntax::position(source, offset);
     // A rule with a guideline says what to write instead; the others say it
     // in their message.
     let guided = crate::lint(code).and_then(|l| Some((l.fix, l.guide()?)));

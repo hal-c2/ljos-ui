@@ -6,7 +6,7 @@ mod support;
 
 use std::sync::Arc;
 
-use ljos_engine::{QmlObject, QmlType, QtObject, Value, fault_kind};
+use ljos_engine::{LjosObject, LjosType, QtObject, Value, fault_kind};
 use support::engine;
 
 const PAGE: &str = r#"import QtQuick
@@ -163,12 +163,12 @@ fn a_value_each_object_holds_by_itself_is_charged_to_the_budget() {
 }
 
 /// A native type that keeps a script's value in a field of its own.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Test", name = "Keeper", extends = QtObject)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Test", name = "Keeper", extends = QtObject)]
 pub struct Keeper {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub held: Value,
 }
 

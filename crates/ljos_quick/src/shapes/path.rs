@@ -13,8 +13,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use ljos_engine::{
-    Atom, Cx, Engine, EngineError, LogLevel, ObjectId, PropIndex, QmlList, QmlObject, QmlType,
-    QtObject, Size, Value, qml_impl,
+    Atom, Cx, Engine, EngineError, LjosList, LjosObject, LjosType, LogLevel, ObjectId, PropIndex,
+    QtObject, Size, Value, ljos_impl,
 };
 use ljos_render::kurbo::{Affine, BezPath, Point, Rect, Vec2};
 
@@ -39,33 +39,33 @@ pub(crate) struct PathGeometry {
 }
 
 /// `Path` (QtQuick): an outline made of elements, from `startX`, `startY`.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick", name = "Path", extends = QtObject, default = "pathElements")]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick", name = "Path", extends = QtObject, default = "pathElements")]
 pub struct Path {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify, list, append = element_append)]
-    pub path_elements: QmlList,
-    #[qml(notify)]
+    #[ljos(notify, list, append = element_append)]
+    pub path_elements: LjosList,
+    #[ljos(notify)]
     pub start_x: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub start_y: f64,
     /// Whether the path ends where it starts.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub closed: bool,
     /// Accepted; the outline is used as it was written.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub simplify: bool,
     /// What every point of the path is multiplied by.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub scale: Size,
     /// Accepted; the outline is worked out when it is asked for.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub asynchronous: bool,
     /// The object whose one property is the geometry's dependency node.
-    #[qml(skip)]
+    #[ljos(skip)]
     cache: Option<ObjectId>,
-    #[qml(skip)]
+    #[ljos(skip)]
     geometry: Option<Rc<PathGeometry>>,
 }
 
@@ -73,7 +73,7 @@ impl Default for Path {
     fn default() -> Self {
         Self {
             object: QtObject::default(),
-            path_elements: QmlList::new(),
+            path_elements: LjosList::new(),
             start_x: 0.0,
             start_y: 0.0,
             closed: false,
@@ -89,13 +89,13 @@ impl Default for Path {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Path {
     /// The outline has changed.
-    #[qml(signal)]
+    #[ljos(signal)]
     fn changed();
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (engine, obj) = (cx.engine, cx.this);
         engine.bind_initial(obj, Path::CLOSED.index, move |e| {
@@ -115,7 +115,7 @@ impl Path {
 
     /// `pointAtPercent(t)`: the point `t` of the way along the path by
     /// length, `t` held between 0 and 1.
-    #[qml(invokable, name = "pointAtPercent")]
+    #[ljos(invokable, name = "pointAtPercent")]
     fn point_at_percent(cx: &Cx, t: Value) -> ljos_engine::Point {
         let at = geometry(cx.engine, cx.this)
             .map(|g| point_at(&g.path, t.to_number()))
@@ -138,12 +138,12 @@ fn element_append(cx: &Cx, element: ObjectId) -> Result<(), EngineError> {
 /// Holds the node a path's geometry hangs on: `revision` is a lazy binding
 /// that builds the geometry, so reading it follows everything the geometry
 /// was made from, and building happens once however many ask.
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "PathGeometryCache", extends = QtObject, uncreatable)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "PathGeometryCache", extends = QtObject, uncreatable)]
 pub struct GeometryCache {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub revision: i32,
 }
 
@@ -193,116 +193,116 @@ pub(crate) fn geometry(engine: &Engine, path: ObjectId) -> Option<Rc<PathGeometr
 }
 
 /// The base of everything that can be put in a `Path`.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick", name = "PathElement", extends = QtObject, uncreatable)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick", name = "PathElement", extends = QtObject, uncreatable)]
 pub struct PathElement {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
 }
 
 /// `PathAttribute`: a value named `name` that the items of a `PathView`
 /// read through the view's attached object, `value` where the attribute
 /// stands, in between the values on either side by length along the path.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick", name = "PathAttribute", extends = PathElement)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick", name = "PathAttribute", extends = PathElement)]
 pub struct PathAttribute {
-    #[qml(base)]
+    #[ljos(base)]
     pub element: PathElement,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub name: Atom,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub value: f64,
 }
 
 /// `PathPercent`: how much of a `PathView`'s items the path up to here
 /// holds, between 0 and 1. The items are spread evenly between two of
 /// them, however long the path is in between.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick", name = "PathPercent", extends = PathElement)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick", name = "PathPercent", extends = PathElement)]
 pub struct PathPercent {
-    #[qml(base)]
+    #[ljos(base)]
     pub element: PathElement,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub value: f64,
 }
 
 /// What the elements that go somewhere share: where to, from the path's
 /// origin (`x`, `y`) or from where the element starts (`relativeX`,
 /// `relativeY`). A relative coordinate that was given wins, whatever it is.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "PathCurveElement",
     extends = PathElement,
     uncreatable
 )]
 pub struct CurveElement {
-    #[qml(base)]
+    #[ljos(base)]
     pub element: PathElement,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub x: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub y: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub relative_x: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub relative_y: f64,
 }
 
 /// `PathMove`: goes to a point without drawing; what follows is a part of
 /// its own.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick", name = "PathMove", extends = CurveElement)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick", name = "PathMove", extends = CurveElement)]
 pub struct PathMove {
-    #[qml(base)]
+    #[ljos(base)]
     pub curve: CurveElement,
 }
 
 /// `PathLine`: a straight line.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick", name = "PathLine", extends = CurveElement)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick", name = "PathLine", extends = CurveElement)]
 pub struct PathLine {
-    #[qml(base)]
+    #[ljos(base)]
     pub curve: CurveElement,
 }
 
 /// `PathQuad`: a curve with one control point.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick", name = "PathQuad", extends = CurveElement)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick", name = "PathQuad", extends = CurveElement)]
 pub struct PathQuad {
-    #[qml(base)]
+    #[ljos(base)]
     pub curve: CurveElement,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub control_x: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub control_y: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub relative_control_x: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub relative_control_y: f64,
 }
 
 /// `PathCubic`: a curve with two control points.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick", name = "PathCubic", extends = CurveElement)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick", name = "PathCubic", extends = CurveElement)]
 pub struct PathCubic {
-    #[qml(base)]
+    #[ljos(base)]
     pub curve: CurveElement,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub control1_x: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub control1_y: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub control2_x: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub control2_y: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub relative_control1_x: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub relative_control1_y: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub relative_control2_x: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub relative_control2_y: f64,
 }
 
@@ -322,44 +322,44 @@ pub(crate) fn arc_enums() -> EnumTable {
 }
 
 /// `PathArc`: part of an ellipse, given by where it ends, as in SVG.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick", name = "PathArc", extends = CurveElement, enums = arc_enums)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick", name = "PathArc", extends = CurveElement, enums = arc_enums)]
 pub struct PathArc {
-    #[qml(base)]
+    #[ljos(base)]
     pub curve: CurveElement,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub radius_x: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub radius_y: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub use_large_arc: bool,
-    #[qml(notify, enumeration = "ArcDirection")]
+    #[ljos(notify, enumeration = "ArcDirection")]
     pub direction: i32,
     /// In degrees.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub x_axis_rotation: f64,
 }
 
 /// `PathAngleArc`: part of an ellipse, given by its centre and angles in
 /// degrees.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick", name = "PathAngleArc", extends = CurveElement)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick", name = "PathAngleArc", extends = CurveElement)]
 pub struct PathAngleArc {
-    #[qml(base)]
+    #[ljos(base)]
     pub curve: CurveElement,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub center_x: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub center_y: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub radius_x: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub radius_y: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub start_angle: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub sweep_angle: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub move_to_start: bool,
 }
 
@@ -379,34 +379,34 @@ impl Default for PathAngleArc {
 }
 
 /// `PathCurve`: a point of a smooth curve through several (Catmull-Rom).
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick", name = "PathCurve", extends = CurveElement)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick", name = "PathCurve", extends = CurveElement)]
 pub struct PathCurve {
-    #[qml(base)]
+    #[ljos(base)]
     pub curve: CurveElement,
 }
 
 /// `PathSvg`: path data as SVG writes it.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick", name = "PathSvg", extends = CurveElement)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick", name = "PathSvg", extends = CurveElement)]
 pub struct PathSvg {
-    #[qml(base)]
+    #[ljos(base)]
     pub curve: CurveElement,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub path: Atom,
 }
 
 /// `PathPolyline`: lines through a list of points.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick", name = "PathPolyline", extends = CurveElement)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick", name = "PathPolyline", extends = CurveElement)]
 pub struct PathPolyline {
-    #[qml(base)]
+    #[ljos(base)]
     pub curve: CurveElement,
     /// The first point.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub start: ljos_engine::Point,
     /// The points: a list of `point`s, or of pairs of numbers.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub path: Value,
 }
 
@@ -420,9 +420,9 @@ impl Default for PathPolyline {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl PathPolyline {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let obj = cx.this;
         cx.engine
@@ -434,16 +434,16 @@ impl PathPolyline {
 }
 
 /// `PathMultiline`: several lists of points, each a line of its own.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick", name = "PathMultiline", extends = CurveElement)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick", name = "PathMultiline", extends = CurveElement)]
 pub struct PathMultiline {
-    #[qml(base)]
+    #[ljos(base)]
     pub curve: CurveElement,
     /// The first point of the first line.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub start: ljos_engine::Point,
     /// The lines: a list of lists of points.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub paths: Value,
 }
 
@@ -457,9 +457,9 @@ impl Default for PathMultiline {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl PathMultiline {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let obj = cx.this;
         cx.engine
@@ -476,38 +476,38 @@ fn first_point(p: Option<&Point>) -> Value {
 }
 
 /// `PathRectangle`: a rectangle whose corners may be round or cut straight.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick", name = "PathRectangle", extends = CurveElement)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick", name = "PathRectangle", extends = CurveElement)]
 pub struct PathRectangle {
-    #[qml(base)]
+    #[ljos(base)]
     pub curve: CurveElement,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub width: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub height: f64,
     /// How wide the stroke is that should stay inside `width` by `height`:
     /// the outline is drawn half of it further in on every side.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub stroke_adjustment: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub radius: f64,
-    #[qml(notify, reset = ljos_engine::Reset::Follow(common_radius))]
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(common_radius))]
     pub top_left_radius: f64,
-    #[qml(notify, reset = ljos_engine::Reset::Follow(common_radius))]
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(common_radius))]
     pub top_right_radius: f64,
-    #[qml(notify, reset = ljos_engine::Reset::Follow(common_radius))]
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(common_radius))]
     pub bottom_left_radius: f64,
-    #[qml(notify, reset = ljos_engine::Reset::Follow(common_radius))]
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(common_radius))]
     pub bottom_right_radius: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub bevel: bool,
-    #[qml(notify, reset = ljos_engine::Reset::Follow(common_bevel))]
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(common_bevel))]
     pub top_left_bevel: bool,
-    #[qml(notify, reset = ljos_engine::Reset::Follow(common_bevel))]
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(common_bevel))]
     pub top_right_bevel: bool,
-    #[qml(notify, reset = ljos_engine::Reset::Follow(common_bevel))]
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(common_bevel))]
     pub bottom_left_bevel: bool,
-    #[qml(notify, reset = ljos_engine::Reset::Follow(common_bevel))]
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(common_bevel))]
     pub bottom_right_bevel: bool,
 }
 
@@ -539,11 +539,11 @@ fn corner_bevels() -> [PropIndex; 4] {
     ]
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl PathRectangle {
     /// A corner without a value of its own reads the common one, so that
     /// QML sees what is drawn.
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (engine, obj) = (cx.engine, cx.this);
         let follow = |corners: [PropIndex; 4], common: PropIndex| -> Result<(), EngineError> {

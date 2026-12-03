@@ -10,17 +10,17 @@ use crate::space;
 /// own place, where its levels stand. Across a distance the two levels
 /// meet over `fadeDistance`, centred on it, each shown at the opacity of
 /// its share. Without a camera the children are left as declared.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick3D.Helpers", name = "LodManager", extends = Node)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick3D.Helpers", name = "LodManager", extends = Node)]
 pub struct LodManager {
-    #[qml(base)]
+    #[ljos(base)]
     node: Node,
-    #[qml(notify)]
+    #[ljos(notify)]
     camera: Option<ObjectId>,
     /// Distances from the camera at which the next level takes over.
-    #[qml(notify)]
+    #[ljos(notify)]
     distances: Vec<f64>,
-    #[qml(notify)]
+    #[ljos(notify)]
     fade_distance: f64,
 }
 
@@ -35,9 +35,9 @@ impl Default for LodManager {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl LodManager {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let me = cx.this;
         // Woken by the camera or the manager moving, its distances, or its

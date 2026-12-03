@@ -13,7 +13,7 @@
 //! read off a running `qml6` (Qt 6.11.2); `features/controls/drawer.feature`
 //! pins them.
 
-use ljos_engine::{Engine, EngineError, ObjectId, QmlObject, Value};
+use ljos_engine::{Engine, EngineError, LjosObject, ObjectId, Value};
 use ljos_quick::Item;
 
 use super::{Popup, close_policy, item_of, state_of};
@@ -32,20 +32,20 @@ pub(crate) mod edge {
 const DRAG_MARGIN: f64 = 8.0;
 
 /// `Drawer`.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick.Templates", name = "Drawer", extends = Popup)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick.Templates", name = "Drawer", extends = Popup)]
 pub struct Drawer {
-    #[qml(base)]
+    #[ljos(base)]
     pub popup: Popup,
     /// The edge of the window the drawer comes in from: a `Qt.Edge`.
-    #[qml(notify, enumeration = "Qt.Edge")]
+    #[ljos(notify, enumeration = "Qt.Edge")]
     pub edge: i32,
     /// How far in the drawer is, from 0 to 1.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub position: f64,
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub drag_margin: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub interactive: bool,
 }
 

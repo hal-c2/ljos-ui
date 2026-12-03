@@ -1,7 +1,7 @@
 //! 3D views on the wgpu painter.
 //!
 //! B0 hands a `View3D` over as a paint callback holding a [`View3dPaint`]
-//! (`QmlView::set_draws_scenes3d`, on for this painter). Here it becomes
+//! (`LjosView::set_draws_scenes3d`, on for this painter). Here it becomes
 //! egui-wgpu's own callback, which draws the scene on the window's device
 //! in egui's pass: no second device, no read-back. A view no longer drawn
 //! lets go of its picture in the same frame.

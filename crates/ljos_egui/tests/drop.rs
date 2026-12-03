@@ -1,5 +1,5 @@
 //! Files dragged onto a window from another application, through
-//! `QmlView`: what egui reports (egui-winit's file events) reaches the
+//! `LjosView`: what egui reports (egui-winit's file events) reaches the
 //! scene's DropAreas once, where the pointer is, and only in the window the
 //! view shows.
 
@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use egui::{HoveredFile, Pos2, Rect, Vec2};
 use egui_kittest::Harness;
-use ljos_egui::QmlView;
+use ljos_egui::LjosView;
 use ljos_engine::{Engine, ObjectId, Value};
 use ljos_quick::{DropArea, Item};
 
@@ -55,7 +55,7 @@ fn scene(log: &Log) -> (Rc<Engine>, ObjectId) {
 }
 
 struct State {
-    view: QmlView,
+    view: LjosView,
     rect: Rect,
 }
 
@@ -67,7 +67,7 @@ fn harness(e: &Rc<Engine>, root: ObjectId) -> Harness<'static, State> {
                 st.rect = st.view.show(ui).rect;
             },
             State {
-                view: QmlView::new(Rc::clone(e), root).unwrap(),
+                view: LjosView::new(Rc::clone(e), root).unwrap(),
                 rect: Rect::NOTHING,
             },
         );

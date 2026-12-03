@@ -17,18 +17,18 @@
 
 use std::collections::{HashMap, HashSet};
 
+use ljos_front::TypeOracle;
 use ljos_route::{Location, Pattern, Table};
+use ljos_syntax::{
+    GetSpan, Span,
+    ast::{LjosBindingValue, LjosDocument, LjosImportSource, LjosMember, LjosObject},
+};
 use oxc_ast::ast::{
     Argument, BindingIdentifier, CallExpression, Expression, FormalParameter, Function,
     ObjectPropertyKind, PropertyKey, TSType, TSTypeName, VariableDeclaration,
 };
 use oxc_ast_visit::{Visit, walk};
 use oxc_syntax::scope::{ScopeFlags, ScopeId};
-use qml_front::TypeOracle;
-use qml_syntax::{
-    GetSpan, Span,
-    ast::{QmlBindingValue, QmlDocument, QmlImportSource, QmlMember, QmlObject},
-};
 
 use super::Compiler;
 use crate::{Code, Diagnostic, Project};
@@ -48,14 +48,14 @@ pub(crate) fn known<O: TypeOracle>(project: &Project<O>) -> Known {
         complete: true,
     };
     for key in project.files() {
-        if qml_front::project::is_script(key) {
+        if ljos_front::project::is_script(key) {
             continue;
         }
         let Some(source) = project.source(key) else {
             continue;
         };
         let allocator = oxc_allocator::Allocator::default();
-        let lowered = qml_syntax::parse_lowered(&allocator, source);
+        let lowered = ljos_syntax::parse_lowered(&allocator, source);
         if lowered.parsed.panicked {
             continue;
         }
@@ -64,15 +64,15 @@ pub(crate) fn known<O: TypeOracle>(project: &Project<O>) -> Known {
     known
 }
 
-fn declared(object: &QmlObject<'_>, parent: Option<usize>, known: &mut Known) {
+fn declared(object: &LjosObject<'_>, parent: Option<usize>, known: &mut Known) {
     let mut below = None;
     if object.type_name.last() == "Route" {
         let path = object.members.iter().find_map(|m| match m {
-            QmlMember::Binding(b) if b.name.as_simple() == Some("path") => Some(&b.value),
+            LjosMember::Binding(b) if b.name.as_simple() == Some("path") => Some(&b.value),
             _ => None,
         });
         match path {
-            Some(QmlBindingValue::Expression(Expression::StringLiteral(s))) => {
+            Some(LjosBindingValue::Expression(Expression::StringLiteral(s))) => {
                 match known.table.add(parent, s.value.as_str()) {
                     Ok(id) => below = Some(id),
                     Err(_) => known.complete = false,
@@ -94,17 +94,17 @@ fn declared(object: &QmlObject<'_>, parent: Option<usize>, known: &mut Known) {
     // read from the top, which matches more, never less.
     for member in &object.members {
         match member {
-            QmlMember::Object(child) => declared(child, below, known),
-            QmlMember::InlineComponent(inline) => declared(&inline.object, None, known),
-            QmlMember::Binding(binding) => {
+            LjosMember::Object(child) => declared(child, below, known),
+            LjosMember::InlineComponent(inline) => declared(&inline.object, None, known),
+            LjosMember::Binding(binding) => {
                 let to = if binding.name.as_simple() == Some("routes") {
                     below
                 } else {
                     None
                 };
                 match &binding.value {
-                    QmlBindingValue::Object(child) => declared(child, to, known),
-                    QmlBindingValue::Objects(children) => {
+                    LjosBindingValue::Object(child) => declared(child, to, known),
+                    LjosBindingValue::Objects(children) => {
                         for child in children {
                             declared(child, to, known);
                         }
@@ -112,9 +112,9 @@ fn declared(object: &QmlObject<'_>, parent: Option<usize>, known: &mut Known) {
                     _ => {}
                 }
             }
-            QmlMember::Property(property) => match &property.value {
-                Some(QmlBindingValue::Object(child)) => declared(child, None, known),
-                Some(QmlBindingValue::Objects(children)) => {
+            LjosMember::Property(property) => match &property.value {
+                Some(LjosBindingValue::Object(child)) => declared(child, None, known),
+                Some(LjosBindingValue::Objects(children)) => {
                     for child in children {
                         declared(child, None, known);
                     }
@@ -130,10 +130,10 @@ fn declared(object: &QmlObject<'_>, parent: Option<usize>, known: &mut Known) {
 /// routes.
 pub(super) fn check<'a, O: TypeOracle>(
     compiler: &mut Compiler<'_, 'a, '_, O>,
-    document: &QmlDocument<'a>,
+    document: &LjosDocument<'a>,
 ) {
     let imports_ljos = document.imports.iter().any(|import| {
-        matches!(&import.source, QmlImportSource::Module(name) if name.to_string() == "Ljos")
+        matches!(&import.source, LjosImportSource::Module(name) if name.to_string() == "Ljos")
     });
     if !imports_ljos {
         return;
@@ -169,14 +169,14 @@ pub(super) fn check<'a, O: TypeOracle>(
 type Found = Vec<(Code, String, Span)>;
 
 /// The ids of the `Router`s `object` declares.
-fn router_ids(object: &QmlObject<'_>, out: &mut HashSet<String>) {
+fn router_ids(object: &LjosObject<'_>, out: &mut HashSet<String>) {
     let is_router = object.type_name.last() == "Router";
     each_object(object, &mut |child| router_ids(child, out));
     if is_router {
         for member in &object.members {
-            if let QmlMember::Binding(b) = member
+            if let LjosMember::Binding(b) = member
                 && b.name.as_simple() == Some("id")
-                && let QmlBindingValue::Expression(Expression::Identifier(id)) = &b.value
+                && let LjosBindingValue::Expression(Expression::Identifier(id)) = &b.value
             {
                 out.insert(id.name.to_string());
             }
@@ -184,19 +184,19 @@ fn router_ids(object: &QmlObject<'_>, out: &mut HashSet<String>) {
     }
 }
 
-fn each_object<'a>(object: &QmlObject<'a>, f: &mut dyn FnMut(&QmlObject<'a>)) {
+fn each_object<'a>(object: &LjosObject<'a>, f: &mut dyn FnMut(&LjosObject<'a>)) {
     for member in &object.members {
         match member {
-            QmlMember::Object(child) => f(child),
-            QmlMember::InlineComponent(inline) => f(&inline.object),
-            QmlMember::Binding(b) => match &b.value {
-                QmlBindingValue::Object(child) => f(child),
-                QmlBindingValue::Objects(children) => children.iter().for_each(&mut *f),
+            LjosMember::Object(child) => f(child),
+            LjosMember::InlineComponent(inline) => f(&inline.object),
+            LjosMember::Binding(b) => match &b.value {
+                LjosBindingValue::Object(child) => f(child),
+                LjosBindingValue::Objects(children) => children.iter().for_each(&mut *f),
                 _ => {}
             },
-            QmlMember::Property(p) => match &p.value {
-                Some(QmlBindingValue::Object(child)) => f(child),
-                Some(QmlBindingValue::Objects(children)) => children.iter().for_each(&mut *f),
+            LjosMember::Property(p) => match &p.value {
+                Some(LjosBindingValue::Object(child)) => f(child),
+                Some(LjosBindingValue::Objects(children)) => children.iter().for_each(&mut *f),
                 _ => {}
             },
             _ => {}
@@ -205,12 +205,12 @@ fn each_object<'a>(object: &QmlObject<'a>, f: &mut dyn FnMut(&QmlObject<'a>)) {
 }
 
 /// Every `Link` whose `to` is written out.
-fn links(object: &QmlObject<'_>, table: &Table, found: &mut Found) {
+fn links(object: &LjosObject<'_>, table: &Table, found: &mut Found) {
     if object.type_name.last() == "Link" {
         let binding = |name: &str| {
             object.members.iter().find_map(|m| match m {
-                QmlMember::Binding(b) if b.name.as_simple() == Some(name) => match &b.value {
-                    QmlBindingValue::Expression(e) => Some(e),
+                LjosMember::Binding(b) if b.name.as_simple() == Some(name) => match &b.value {
+                    LjosBindingValue::Expression(e) => Some(e),
                     _ => None,
                 },
                 _ => None,
@@ -332,25 +332,25 @@ fn unknown(text: &str, table: &Table) -> String {
 /// Visits every script of `object` and the objects in it. A binding's
 /// script is a function of its own, as a handler is: what it declares
 /// with `var` is its own.
-fn scripts<'a>(object: &QmlObject<'a>, v: &mut impl Visit<'a>) {
+fn scripts<'a>(object: &LjosObject<'a>, v: &mut impl Visit<'a>) {
     let none = std::cell::Cell::new(None);
     for member in &object.members {
         let script = match member {
-            QmlMember::Function(function) => {
+            LjosMember::Function(function) => {
                 v.visit_function(function, ScopeFlags::Function);
                 continue;
             }
-            QmlMember::Binding(b) => Some(&b.value),
-            QmlMember::Property(p) => p.value.as_ref(),
+            LjosMember::Binding(b) => Some(&b.value),
+            LjosMember::Property(p) => p.value.as_ref(),
             _ => None,
         };
         match script {
-            Some(QmlBindingValue::Expression(e)) => {
+            Some(LjosBindingValue::Expression(e)) => {
                 v.enter_scope(ScopeFlags::Function, &none);
                 v.visit_expression(e);
                 v.leave_scope();
             }
-            Some(QmlBindingValue::Statement(s)) => {
+            Some(LjosBindingValue::Statement(s)) => {
                 v.enter_scope(ScopeFlags::Function, &none);
                 v.visit_statement(s);
                 v.leave_scope();

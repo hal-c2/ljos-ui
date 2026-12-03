@@ -16,7 +16,7 @@
 
 use std::cell::{Cell, RefCell};
 
-use ljos_engine::{Engine, LogLevel, ObjectId, QmlObject, Value, WeakEngine};
+use ljos_engine::{Engine, LjosObject, LogLevel, ObjectId, Value, WeakEngine};
 
 use crate::item::write_computed;
 use crate::text::{text_engine, text_engine_unless_coming};
@@ -33,14 +33,14 @@ thread_local! {
 
 /// What a binding that follows the set of fonts reads: one per engine,
 /// made by the first such binding.
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "FontSet", uncreatable)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "FontSet", uncreatable)]
 pub struct FontSet {
     /// How many times the set of fonts changed on this thread, wrapping as
     /// the counters of `bump_node` do: a write skips a value equal to the
     /// one there is, and a wrapping count is never equal to the last, so
     /// no change goes untold however many came before.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub changes: i32,
 }
 

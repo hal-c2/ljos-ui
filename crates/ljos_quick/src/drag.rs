@@ -31,8 +31,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use ljos_engine::{
-    Cx, Engine, Interception, LogLevel, MetaRef, ObjectId, Point, QmlObject, QmlType, Reset, Size,
-    Timer, Url, Value, WriteKind, qml_impl,
+    Cx, Engine, Interception, LjosObject, LjosType, LogLevel, MetaRef, ObjectId, Point, Reset,
+    Size, Timer, Url, Value, WriteKind, ljos_impl,
 };
 use ljos_render::kurbo;
 
@@ -78,8 +78,8 @@ fn drag_enums() -> EnumTable {
 /// `Drag` (QtQuick): attached to an item, and the `drag` group of a
 /// `MouseArea`, which moves its `target` as the pointer drags the area
 /// (`crate::mouse_drag`).
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "Drag",
     attached = DragAttached,
@@ -89,32 +89,32 @@ fn drag_enums() -> EnumTable {
 pub struct Drag {
     /// The item the area moves; none moves nothing and leaves a moving
     /// press a click.
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub target: Option<ObjectId>,
     /// A `Drag.Axis`: which coordinates of the target follow.
-    #[qml(notify, enumeration = "Axis")]
+    #[ljos(notify, enumeration = "Axis")]
     pub axis: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub minimum_x: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub maximum_x: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub minimum_y: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub maximum_y: f64,
     /// The target follows the pointer.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub active: bool,
     /// The area drags from a press that an area or control inside it took.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub filter_children: bool,
     /// The target starts from where it is when the drag starts, instead of
     /// jumping by the distance the pointer went to start it.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub smoothed: bool,
     /// How far the pointer goes before a press is a drag; the system's
     /// `startDragDistance` unless set.
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub threshold: f64,
 }
 
@@ -139,38 +139,38 @@ impl Default for Drag {
 }
 
 /// What `Drag.` attaches to an item.
-#[derive(Debug, QmlObject)]
-#[qml(name = "DragAttached", enums = drag_enums)]
+#[derive(Debug, LjosObject)]
+#[ljos(name = "DragAttached", enums = drag_enums)]
 pub struct DragAttached {
     /// The item is being dragged.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub active: bool,
     /// What an area is told is dragged; the item itself unless set.
-    #[qml(notify, reset = Reset::Follow(attachee))]
+    #[ljos(notify, reset = Reset::Follow(attachee))]
     pub source: Option<ObjectId>,
     /// The area that took the drag.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub target: Option<ObjectId>,
     /// The point of the item that is over an area, in the item.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub hot_spot: Point,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub image_source: Url,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub image_source_size: Size,
     /// An area with keys takes the drag only when one of them is here.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub keys: Vec<Value>,
     /// What the drag carries, by MIME type.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub mime_data: Value,
-    #[qml(notify, flags = "Qt.DropActions")]
+    #[ljos(notify, flags = "Qt.DropActions")]
     pub supported_actions: i32,
-    #[qml(notify, enumeration = "Qt.DropAction")]
+    #[ljos(notify, enumeration = "Qt.DropAction")]
     pub proposed_action: i32,
-    #[qml(notify, enumeration = "DragType")]
+    #[ljos(notify, enumeration = "DragType")]
     pub drag_type: i32,
-    #[qml(skip)]
+    #[ljos(skip)]
     state: Rc<DragState>,
 }
 
@@ -220,16 +220,16 @@ struct Outgoing {
     started: Cell<u64>,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl DragAttached {
-    #[qml(signal, name = "dragStarted")]
+    #[ljos(signal, name = "dragStarted")]
     fn drag_started();
-    #[qml(signal, name = "dragFinished")]
+    #[ljos(signal, name = "dragFinished")]
     fn drag_finished(drop_action: i32);
 
     /// Starts a drag inside the window, with `supportedActions` when
     /// given.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn start(cx: &Cx, supported_actions: Value) {
         set_supported(cx.engine, cx.this, &supported_actions);
         begin(cx.engine, cx.this, false, WriteKind::Imperative);
@@ -237,21 +237,21 @@ impl DragAttached {
 
     /// Starts a drag that says `dragStarted` and, when it ends,
     /// `dragFinished`.
-    #[qml(invokable, name = "startDrag")]
+    #[ljos(invokable, name = "startDrag")]
     fn start_drag(cx: &Cx, supported_actions: Value) {
         set_supported(cx.engine, cx.this, &supported_actions);
         begin(cx.engine, cx.this, true, WriteKind::Imperative);
     }
 
     /// Ends the drag without a drop.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn cancel(cx: &Cx) {
         end(cx.engine, cx.this, false, WriteKind::Imperative);
     }
 
     /// Drops on the area the drag is over. What that area did:
     /// `Qt.IgnoreAction` when it did not take the drop.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn drop(cx: &Cx) -> i32 {
         end(cx.engine, cx.this, true, WriteKind::Imperative)
     }

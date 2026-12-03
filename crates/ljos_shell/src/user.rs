@@ -10,7 +10,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use ljos_dev::{Host, Reloader, Report, TypeOracle, UserQml, UserSession};
-use ljos_egui::QmlView;
+use ljos_egui::LjosView;
 use ljos_engine::{Engine, MapSource, ObjectId};
 use ljos_runtime::WakeHook;
 
@@ -89,7 +89,7 @@ impl<M> Setup<'_, M> {
 
 /// Where a reload of the user's files shows a new root.
 struct ViewHost<'a> {
-    view: &'a mut QmlView,
+    view: &'a mut LjosView,
 }
 
 impl Host for ViewHost<'_> {

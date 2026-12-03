@@ -2,7 +2,7 @@
 //! keeps what each carried (doc.qt.io/qt-6/qml-qttest-signalspy.html).
 
 use ljos_engine::{
-    Atom, ConnectionId, Cx, Engine, EngineError, ObjectId, QmlObject, Value, qml_impl,
+    Atom, ConnectionId, Cx, Engine, EngineError, LjosObject, ObjectId, Value, ljos_impl,
 };
 use ljos_quick::Item;
 
@@ -12,24 +12,24 @@ use super::input::number;
 /// How long `wait` waits when it is not told.
 const DEFAULT_WAIT_MS: u64 = 5000;
 
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtTest", name = "SignalSpy", extends = Item)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtTest", name = "SignalSpy", extends = Item)]
 pub struct SignalSpy {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub target: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub signal_name: Atom,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub count: i32,
     /// One list per emission: what the signal carried.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub signal_arguments: Value,
     /// Whether the spy is listening: the target has the signal.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub valid: bool,
-    #[qml(skip)]
+    #[ljos(skip)]
     connection: Option<ConnectionId>,
 }
 
@@ -110,9 +110,9 @@ fn kept(e: &Engine, what: &str, result: Result<(), EngineError>) {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl SignalSpy {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let me = cx.this;
         cx.engine.effect_in(me, move |e| listen(e, me))?;
@@ -120,7 +120,7 @@ impl SignalSpy {
     }
 
     /// Forgets what was heard so far.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn clear(cx: &Cx) -> Result<(), EngineError> {
         cx.set(SignalSpy::SIGNAL_ARGUMENTS, Value::list(Vec::new()))?;
         cx.set(SignalSpy::COUNT, 0)
@@ -129,7 +129,7 @@ impl SignalSpy {
     /// Lets the application's time pass until the signal is emitted once
     /// more, `timeout` milliseconds at most; the test fails when it is
     /// not.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn wait(cx: &Cx, timeout: Value) -> Result<(), EngineError> {
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let ms = number(&timeout).map_or(DEFAULT_WAIT_MS, |n| n.max(0.0) as u64);

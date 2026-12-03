@@ -39,6 +39,14 @@ use std::{
 };
 
 use bindings::{Bindings, Node};
+use ljos_edit::Change;
+use ljos_syntax::{
+    Allocator,
+    ast::{
+        LjosBinding, LjosBindingValue, LjosDocument, LjosImportSource, LjosMember, LjosObject,
+        LjosQualifiedName, LjosTypeName,
+    },
+};
 use modules::{Ljos, Modules, Qt};
 use oxc_ast::ast::{
     BindingIdentifier, CallExpression, ComputedMemberExpression, Expression, IdentifierReference,
@@ -46,14 +54,6 @@ use oxc_ast::ast::{
 };
 use oxc_ast_visit::{Visit, walk};
 use oxc_span::{GetSpan, Span};
-use qml_edit::Change;
-use qml_syntax::{
-    Allocator,
-    ast::{
-        QmlBinding, QmlBindingValue, QmlDocument, QmlImportSource, QmlMember, QmlObject,
-        QmlQualifiedName, QmlTypeName,
-    },
-};
 use qt_types::Type;
 use rows::{Delegate, Owns, Rows};
 use rules::states::animation::Animating;
@@ -386,7 +386,7 @@ pub fn lower_as(source: &str, stem: &str, locals: &dyn Locals) -> Outcome {
 
 fn lower_file(source: &str, stem: Option<&str>, locals: &dyn Locals) -> Outcome {
     let allocator = Allocator::default();
-    let parsed = qml_syntax::parse(&allocator, source);
+    let parsed = ljos_syntax::parse(&allocator, source);
     lower_parsed(source, &parsed, stem, locals, &BTreeSet::new())
 }
 
@@ -396,7 +396,7 @@ fn lower_file(source: &str, stem: Option<&str>, locals: &dyn Locals) -> Outcome 
 /// file's context ([`Translations::named`]).
 fn lower_parsed(
     source: &str,
-    parsed: &qml_syntax::Parsed<'_>,
+    parsed: &ljos_syntax::Parsed<'_>,
     stem: Option<&str>,
     locals: &dyn Locals,
     named: &BTreeSet<String>,
@@ -410,7 +410,7 @@ fn lower_parsed(
         Some(Err(kept)) => Outcome::Kept(kept),
         Some(Ok(unaliased)) => {
             let allocator = Allocator::default();
-            let again = qml_syntax::parse(&allocator, &unaliased.text);
+            let again = ljos_syntax::parse(&allocator, &unaliased.text);
             if !again.is_ok() {
                 return kept(Cause::Unparsed, 0);
             }
@@ -427,7 +427,7 @@ fn lower_parsed(
                 Outcome::Kept(Kept { cause, at }) => kept(cause, unaliased.at(at)),
                 Outcome::Lowered(mut lowered) => {
                     lowered.changes = unaliased.compose(&lowered.changes);
-                    debug_assert_eq!(qml_edit::splice(source, &lowered.changes), lowered.text);
+                    debug_assert_eq!(ljos_edit::splice(source, &lowered.changes), lowered.text);
                     for message in &mut lowered.messages {
                         message.at = unaliased.at(message.at);
                     }
@@ -443,7 +443,7 @@ fn lower_parsed(
 /// wrote as `Q.Name`, which must be the same types written without `Q.`.
 fn lower_unaliased(
     source: &str,
-    parsed: &qml_syntax::Parsed<'_>,
+    parsed: &ljos_syntax::Parsed<'_>,
     stem: Option<&str>,
     locals: &dyn Locals,
     named: &BTreeSet<String>,
@@ -506,9 +506,9 @@ fn lower_unaliased(
             if let Some(at) = into_requests(&changes, &pass.requests) {
                 return kept(Cause::Xhr(Xhr::Moved), at);
             }
-            let text = qml_edit::splice(source, &changes);
+            let text = ljos_edit::splice(source, &changes);
             let allocator = Allocator::default();
-            let again = qml_syntax::parse(&allocator, &text);
+            let again = ljos_syntax::parse(&allocator, &text);
             if !again.is_ok() {
                 return kept(Cause::LoweredUnparsed, 0);
             }
@@ -554,7 +554,7 @@ fn into_requests(changes: &[Change], requests: &[Range<usize>]) -> Option<usize>
 
 /// `pragma Translator: Name`: the context Qt looks the file's `qsTr` up
 /// in, instead of its name. Written as a name or as a string.
-fn translator<'a>(document: &QmlDocument<'a>) -> Option<&'a str> {
+fn translator<'a>(document: &LjosDocument<'a>) -> Option<&'a str> {
     let value = document
         .pragmas
         .iter()
@@ -577,11 +577,11 @@ pub fn rows_module(stem: &str) -> String {
 /// [`Locals`].
 pub fn root(source: &str) -> Option<Root> {
     let allocator = Allocator::default();
-    root_in(&qml_syntax::parse(&allocator, source))
+    root_in(&ljos_syntax::parse(&allocator, source))
 }
 
 /// [`root`] of a file parsed already.
-fn root_in(parsed: &qml_syntax::Parsed<'_>) -> Option<Root> {
+fn root_in(parsed: &ljos_syntax::Parsed<'_>) -> Option<Root> {
     let mut root = Root::of(&parsed.document.root);
     root.imports = parsed
         .document
@@ -589,8 +589,8 @@ fn root_in(parsed: &qml_syntax::Parsed<'_>) -> Option<Root> {
         .iter()
         .filter(|import| import.alias.is_none())
         .filter_map(|import| match &import.source {
-            QmlImportSource::Module(name) => Some(name.to_string()),
-            QmlImportSource::Path(_) => None,
+            LjosImportSource::Module(name) => Some(name.to_string()),
+            LjosImportSource::Path(_) => None,
         })
         .collect();
     // `Q.Item` of `import QtQuick as Q` is `Item` of `QtQuick`, which is
@@ -604,8 +604,8 @@ fn root_in(parsed: &qml_syntax::Parsed<'_>) -> Option<Root> {
             .iter()
             .filter(|import| import.alias.as_ref().is_some_and(|a| a.name == qualifier))
             .filter_map(|import| match &import.source {
-                QmlImportSource::Module(uri) => Some(uri.to_string()),
-                QmlImportSource::Path(_) => None,
+                LjosImportSource::Module(uri) => Some(uri.to_string()),
+                LjosImportSource::Path(_) => None,
             })
             .collect();
         let keeps = |uri: &String| {
@@ -618,13 +618,13 @@ fn root_in(parsed: &qml_syntax::Parsed<'_>) -> Option<Root> {
     }
     root.imports_a_dir = parsed.document.imports.iter().any(|import| {
         import.alias.is_none()
-            && matches!(&import.source, QmlImportSource::Path(path) if !group::is_script(path))
+            && matches!(&import.source, LjosImportSource::Path(path) if !group::is_script(path))
     });
     (!parsed.panicked && !root.type_name.is_empty()).then_some(root)
 }
 
 impl Root {
-    fn of(object: &QmlObject<'_>) -> Root {
+    fn of(object: &LjosObject<'_>) -> Root {
         Root {
             type_name: object.type_name.to_string(),
             bindings: arrange::binding_names(object),
@@ -635,7 +635,7 @@ impl Root {
                 .members
                 .iter()
                 .filter_map(|member| match member {
-                    QmlMember::Property(property) => Some(property.name.name.to_string()),
+                    LjosMember::Property(property) => Some(property.name.name.to_string()),
                     _ => None,
                 })
                 .collect(),
@@ -643,11 +643,11 @@ impl Root {
                 .members
                 .iter()
                 .filter_map(|member| match member {
-                    QmlMember::Property(property) => Some(property.name.name.to_string()),
-                    QmlMember::Function(function) => {
+                    LjosMember::Property(property) => Some(property.name.name.to_string()),
+                    LjosMember::Function(function) => {
                         function.id.as_ref().map(|id| id.name.to_string())
                     }
-                    QmlMember::Signal(signal) => Some(signal.name.name.to_string()),
+                    LjosMember::Signal(signal) => Some(signal.name.name.to_string()),
                     _ => None,
                 })
                 .collect(),
@@ -831,7 +831,7 @@ impl<'s> Pass<'s> {
         found
     }
 
-    fn document(&mut self, document: &QmlDocument<'_>) -> Result<bool, Kept> {
+    fn document(&mut self, document: &LjosDocument<'_>) -> Result<bool, Kept> {
         let qt_imports = self.scope.read(&document.imports)?;
         let lines = modules::lines(&qt_imports.iter().map(|(row, _)| *row).collect::<Vec<_>>());
         let own = |ljos: Ljos| lines.contains(&modules::Line::Takes(ljos));
@@ -966,7 +966,7 @@ impl<'s> Pass<'s> {
     }
 
     /// Whether `object` is of a type that shows a model with a delegate.
-    fn is_view(&self, object: &QmlObject<'_>) -> bool {
+    fn is_view(&self, object: &LjosObject<'_>) -> bool {
         let Some(name) = object.type_name.as_simple() else {
             return false;
         };
@@ -992,11 +992,11 @@ impl<'s> Pass<'s> {
     }
 
     /// The ids and inline components, before anything refers to them.
-    fn collect(&mut self, object: &QmlObject<'_>) {
+    fn collect(&mut self, object: &LjosObject<'_>) {
         let aimed_at = object.members.iter().find_map(|member| match member {
-            QmlMember::Binding(QmlBinding {
+            LjosMember::Binding(LjosBinding {
                 name,
-                value: QmlBindingValue::Expression(Expression::Identifier(id)),
+                value: LjosBindingValue::Expression(Expression::Identifier(id)),
                 ..
             }) if name.as_simple() == Some("target") => Some(id.name.to_string()),
             _ => None,
@@ -1007,8 +1007,8 @@ impl<'s> Pass<'s> {
         if let Some(id) = aimed_at {
             for member in &object.members {
                 let name = match member {
-                    QmlMember::Binding(binding) => binding.name.parts[0].to_string(),
-                    QmlMember::Function(function) => match &function.id {
+                    LjosMember::Binding(binding) => binding.name.parts[0].to_string(),
+                    LjosMember::Function(function) => match &function.id {
                         Some(name) => name.name.to_string(),
                         None => continue,
                     },
@@ -1019,9 +1019,9 @@ impl<'s> Pass<'s> {
         }
         for member in &object.members {
             match member {
-                QmlMember::Binding(binding) => {
+                LjosMember::Binding(binding) => {
                     if binding.name.as_simple() == Some("id")
-                        && let QmlBindingValue::Expression(Expression::Identifier(id)) =
+                        && let LjosBindingValue::Expression(Expression::Identifier(id)) =
                             &binding.value
                     {
                         let ty = self.object_type(object).unwrap_or(Ty::Unknown);
@@ -1029,7 +1029,7 @@ impl<'s> Pass<'s> {
                     }
                     self.collect_value(&binding.value);
                 }
-                QmlMember::Property(property) => {
+                LjosMember::Property(property) => {
                     if let Some(type_name) = &property.type_name
                         && matches!(
                             type_name.name.as_simple(),
@@ -1048,14 +1048,14 @@ impl<'s> Pass<'s> {
                         self.collect_value(value);
                     }
                 }
-                QmlMember::Object(child) if self.is_table(child) => {
+                LjosMember::Object(child) if self.is_table(child) => {
                     // A list of objects, which is not looked into.
                     if let Some(id) = object_id(child) {
                         self.scope.ids.push((id.to_owned(), Ty::Plain));
                         self.listed.push((id.to_owned(), Rows::Roles));
                     }
                 }
-                QmlMember::Object(child) => {
+                LjosMember::Object(child) => {
                     if child.type_name.as_simple() == Some("ListModel")
                         && let Some(id) = object_id(child)
                     {
@@ -1064,26 +1064,26 @@ impl<'s> Pass<'s> {
                     }
                     self.collect(child);
                 }
-                QmlMember::InlineComponent(component) => {
+                LjosMember::InlineComponent(component) => {
                     self.scope
                         .inline
                         .push((component.name.name.to_string(), Root::of(&component.object)));
                     self.inline_roots.push(component.object.span);
                     self.collect(&component.object);
                 }
-                QmlMember::Signal(_) | QmlMember::Function(_) | QmlMember::Enum(_) => {}
+                LjosMember::Signal(_) | LjosMember::Function(_) | LjosMember::Enum(_) => {}
             }
         }
     }
 
     /// What a `PropertyChanges` sets, on its `target` or, without one, on
     /// the id each member is written through (`box.width: 30`).
-    fn collect_changed(&mut self, object: &QmlObject<'_>, target: Option<&str>) {
+    fn collect_changed(&mut self, object: &LjosObject<'_>, target: Option<&str>) {
         let targeted = object.members.iter().any(|member| {
-            matches!(member, QmlMember::Binding(b) if b.name.as_simple() == Some("target"))
+            matches!(member, LjosMember::Binding(b) if b.name.as_simple() == Some("target"))
         });
         for member in &object.members {
-            let QmlMember::Binding(binding) = member else {
+            let LjosMember::Binding(binding) = member else {
                 continue;
             };
             let parts = &binding.name.parts;
@@ -1103,17 +1103,17 @@ impl<'s> Pass<'s> {
         }
     }
 
-    fn collect_value(&mut self, value: &QmlBindingValue<'_>) {
+    fn collect_value(&mut self, value: &LjosBindingValue<'_>) {
         match value {
-            QmlBindingValue::Object(object) if self.is_table(object) => {}
-            QmlBindingValue::Object(object) => self.collect(object),
-            QmlBindingValue::Objects(objects) => objects.iter().for_each(|o| self.collect(o)),
-            QmlBindingValue::Expression(_) | QmlBindingValue::Statement(_) => {}
+            LjosBindingValue::Object(object) if self.is_table(object) => {}
+            LjosBindingValue::Object(object) => self.collect(object),
+            LjosBindingValue::Objects(objects) => objects.iter().for_each(|o| self.collect(o)),
+            LjosBindingValue::Expression(_) | LjosBindingValue::Statement(_) => {}
         }
     }
 
     /// Whether `object` is a constant `ListModel` the pass writes as a list.
-    fn is_table(&self, object: &QmlObject<'_>) -> bool {
+    fn is_table(&self, object: &LjosObject<'_>) -> bool {
         self.tables.iter().any(|t| t.at == object.span.start)
     }
 
@@ -1124,7 +1124,7 @@ impl<'s> Pass<'s> {
 
     /// The type an object is made as, renaming it in the text when Ljós
     /// calls it otherwise. A grouped property (`font { }`) is no type.
-    fn object_type(&mut self, object: &QmlObject<'_>) -> Result<Ty, Kept> {
+    fn object_type(&mut self, object: &LjosObject<'_>) -> Result<Ty, Kept> {
         let Some(name) = object.type_name.as_simple() else {
             return Err(self.no(
                 Cause::QualifiedType {
@@ -1159,7 +1159,7 @@ impl<'s> Pass<'s> {
     /// may size it, which the file does not show: the root of the file, of
     /// an inline component or of a `Component`, or an object given as a
     /// value (a `Loader` sizes its `sourceComponent`'s).
-    fn object(&mut self, object: &QmlObject<'_>, ty: Ty, root: Ty, a_root: bool) -> Step {
+    fn object(&mut self, object: &LjosObject<'_>, ty: Ty, root: Ty, a_root: bool) -> Step {
         match ty {
             Ty::Exact(t) | Ty::Derived(t) => {
                 self.members.object_type(t);
@@ -1224,7 +1224,7 @@ impl<'s> Pass<'s> {
     /// [`Self::object`], given the rows of the view it is a delegate of.
     fn object_in(
         &mut self,
-        object: &QmlObject<'_>,
+        object: &LjosObject<'_>,
         ty: Ty,
         root: Ty,
         a_root: bool,
@@ -1290,14 +1290,14 @@ impl<'s> Pass<'s> {
         let names = binding_names(object);
         for (index, member) in object.members.iter().enumerate() {
             match member {
-                QmlMember::Object(child) if self.is_table(child) => {}
-                QmlMember::Object(child)
+                LjosMember::Object(child) if self.is_table(child) => {}
+                LjosMember::Object(child)
                     if let Some(written) = rules::rules_of(ty)
                         .find_map(|rule| rule.child(object, ty, index, self)) =>
                 {
                     self.child(child, written, root)?;
                 }
-                QmlMember::Object(child) => {
+                LjosMember::Object(child) => {
                     if prefix.is_some() {
                         return Err(self.no(
                             Cause::ThroughTarget {
@@ -1345,7 +1345,7 @@ impl<'s> Pass<'s> {
                     self.animating = animating;
                     done?;
                 }
-                QmlMember::Binding(binding) => {
+                LjosMember::Binding(binding) => {
                     if binding.name.as_simple() == Some("delegate") {
                         self.members.delegate();
                     }
@@ -1361,12 +1361,12 @@ impl<'s> Pass<'s> {
                         self.prefix(binding, id, own, made)?;
                     }
                 }
-                QmlMember::Property(property) => {
+                LjosMember::Property(property) => {
                     let name = property.name.name.as_str();
                     self.members
                         .typed(property.span.start as usize..property.name.span.start as usize);
                     self.members.declared(name);
-                    if let (Some(type_name), Some(QmlBindingValue::Expression(value))) =
+                    if let (Some(type_name), Some(LjosBindingValue::Expression(value))) =
                         (&property.type_name, &property.value)
                         && type_name.name.as_simple() == Some("color")
                     {
@@ -1398,7 +1398,7 @@ impl<'s> Pass<'s> {
                         self.value(value, scope, root)?;
                     }
                 }
-                QmlMember::Function(function) => {
+                LjosMember::Function(function) => {
                     let name = function.id.as_ref().map(|id| id.name.as_str());
                     if let Some(name) = name {
                         self.members.declared(name);
@@ -1412,7 +1412,7 @@ impl<'s> Pass<'s> {
                     }
                     self.script(scope, root, Node::Function(function))?;
                 }
-                QmlMember::InlineComponent(component) => {
+                LjosMember::InlineComponent(component) => {
                     let ty = self.object_type(&component.object)?;
                     // Its own file, as far as names go.
                     let (delegate, root_owns) = (self.delegate.take(), self.root_owns);
@@ -1421,14 +1421,14 @@ impl<'s> Pass<'s> {
                     self.object(&component.object, ty, ty, true)?;
                     (self.delegate, self.root_owns, self.loose) = (delegate, root_owns, loose);
                 }
-                QmlMember::Signal(signal) => {
+                LjosMember::Signal(signal) => {
                     for param in &signal.params {
                         if let Some(type_name) = &param.type_name {
                             self.written_type(type_name)?;
                         }
                     }
                 }
-                QmlMember::Enum(_) => {}
+                LjosMember::Enum(_) => {}
             }
         }
         if let Some(outer) = outer {
@@ -1442,7 +1442,7 @@ impl<'s> Pass<'s> {
     /// the module that has it (`property QtObject o` imports `Ljos.Core`).
     /// A value type (`int`, `font`) and a dotted name, an enum's or a
     /// module's, are not types of either module.
-    fn written_type(&mut self, type_name: &QmlTypeName<'_>) -> Result<(), Kept> {
+    fn written_type(&mut self, type_name: &LjosTypeName<'_>) -> Result<(), Kept> {
         let Some(name) = type_name.name.as_simple() else {
             return Ok(());
         };
@@ -1458,7 +1458,7 @@ impl<'s> Pass<'s> {
 
     /// Lowers `child` as the pass would, then makes it what a rule
     /// `written` it as.
-    fn child(&mut self, child: &QmlObject<'_>, written: rules::Child, root: Ty) -> Step {
+    fn child(&mut self, child: &LjosObject<'_>, written: rules::Child, root: Ty) -> Step {
         let before = self.changes.len();
         let ty = self.object_type(child)?;
         self.object(child, ty, root, false)?;
@@ -1491,7 +1491,7 @@ impl<'s> Pass<'s> {
     /// it: `width: 30` is `box.width: 30`, `onClicked` `box.onClicked`.
     /// The object's `own` names stay its own. What the pass renamed of it
     /// since `made` is renamed under the id too.
-    fn prefix(&mut self, binding: &QmlBinding<'_>, id: &str, own: &[&str], made: usize) -> Step {
+    fn prefix(&mut self, binding: &LjosBinding<'_>, id: &str, own: &[&str], made: usize) -> Step {
         let name = &binding.name;
         let first = name.parts[0];
         if first == "id" || own.contains(&first) {
@@ -1523,7 +1523,7 @@ impl<'s> Pass<'s> {
 
     fn binding(
         &mut self,
-        binding: &QmlBinding<'_>,
+        binding: &LjosBinding<'_>,
         ty: Ty,
         scope: Ty,
         root: Ty,
@@ -1594,12 +1594,12 @@ impl<'s> Pass<'s> {
         }
         if name.parts.len() == 1
             && first == "delegate"
-            && matches!(binding.value, QmlBindingValue::Object(_))
+            && matches!(binding.value, LjosBindingValue::Object(_))
             && matches!(ty, Ty::Exact(t) | Ty::Derived(t) if t.property("delegate").is_some())
         {
             self.given = Some(self.view_rows.clone().unwrap_or(Rows::Unknown));
         }
-        if let QmlBindingValue::Object(object) = &binding.value
+        if let LjosBindingValue::Object(object) = &binding.value
             && self.is_table(object)
         {
             return Ok(());
@@ -1613,7 +1613,7 @@ impl<'s> Pass<'s> {
         let goes_to = name.parts[..name.parts.len() - 1]
             .iter()
             .fold(on, |on, part| member_ty(on, part));
-        if let (Ty::Exact(t) | Ty::Derived(t), QmlBindingValue::Expression(value)) =
+        if let (Ty::Exact(t) | Ty::Derived(t), LjosBindingValue::Expression(value)) =
             (goes_to, &binding.value)
             && t.property(name.parts[name.parts.len() - 1])
                 .is_some_and(|p| p.type_name == "QColor")
@@ -1630,7 +1630,7 @@ impl<'s> Pass<'s> {
     /// `weight`.
     fn font_group(
         &mut self,
-        group: &QmlObject<'_>,
+        group: &LjosObject<'_>,
         name: &str,
         font: Ty,
         scope: Ty,
@@ -1645,7 +1645,7 @@ impl<'s> Pass<'s> {
                 .filter_map(|n| n.strip_prefix(&prefix).map(str::to_owned)),
         );
         for member in &group.members {
-            if let QmlMember::Binding(binding) = member {
+            if let LjosMember::Binding(binding) = member {
                 self.font_part(binding, 0, font, &names)?;
                 self.value(&binding.value, scope, root)?;
             }
@@ -1658,7 +1658,7 @@ impl<'s> Pass<'s> {
     /// part before it. `names` are the bindings beside it.
     fn font_part(
         &mut self,
-        binding: &QmlBinding<'_>,
+        binding: &LjosBinding<'_>,
         index: usize,
         group: Ty,
         names: &[String],
@@ -1719,7 +1719,7 @@ impl<'s> Pass<'s> {
 
     /// Renames the simple name `name` when it is a member the type `on`
     /// has under another name in Ljós.
-    fn member_name(&mut self, name: &QmlQualifiedName<'_>, on: Ty, what: &'static str) -> Step {
+    fn member_name(&mut self, name: &LjosQualifiedName<'_>, on: Ty, what: &'static str) -> Step {
         let Some(simple) = name.as_simple() else {
             return Ok(());
         };
@@ -1750,7 +1750,7 @@ impl<'s> Pass<'s> {
     /// true` says. The key is read through a Qt handler's name, as Qt's
     /// documentation writes it, never through a type of the file's own of
     /// that name.
-    fn takes_over(&self, binding: &QmlBinding<'_>, on: Ty) -> Option<Range<usize>> {
+    fn takes_over(&self, binding: &LjosBinding<'_>, on: Ty) -> Option<Range<usize>> {
         let Ty::Exact(handler) = on else {
             return None;
         };
@@ -1760,7 +1760,7 @@ impl<'s> Pass<'s> {
             .ljos(Ljos::Ui)?
             .type_named(gesture)?
             .property("takeOver")?;
-        let QmlBindingValue::Expression(value) = &binding.value else {
+        let LjosBindingValue::Expression(value) = &binding.value else {
             return None;
         };
         let Expression::StaticMemberExpression(key) = value.without_parentheses() else {
@@ -1818,7 +1818,7 @@ impl<'s> Pass<'s> {
     }
 
     /// Renames the `index`th part of a dotted name, a member of `on`.
-    fn part(&mut self, name: &QmlQualifiedName<'_>, index: usize, on: Ty) -> Step {
+    fn part(&mut self, name: &LjosQualifiedName<'_>, index: usize, on: Ty) -> Step {
         let Some(range) = part_range(self.source, name, index) else {
             return Ok(());
         };
@@ -1903,19 +1903,19 @@ impl<'s> Pass<'s> {
         )
     }
 
-    fn value(&mut self, value: &QmlBindingValue<'_>, scope: Ty, root: Ty) -> Step {
+    fn value(&mut self, value: &LjosBindingValue<'_>, scope: Ty, root: Ty) -> Step {
         match value {
-            QmlBindingValue::Expression(expression) => {
+            LjosBindingValue::Expression(expression) => {
                 self.script(scope, root, Node::Expression(expression))
             }
-            QmlBindingValue::Statement(statement) => {
+            LjosBindingValue::Statement(statement) => {
                 self.script(scope, root, Node::Statement(statement))
             }
-            QmlBindingValue::Object(object) => {
+            LjosBindingValue::Object(object) => {
                 let ty = self.object_type(object)?;
                 self.object(object, ty, root, true)
             }
-            QmlBindingValue::Objects(objects) => {
+            LjosBindingValue::Objects(objects) => {
                 for object in objects {
                     let ty = self.object_type(object)?;
                     self.object(object, ty, root, true)?;
@@ -1955,12 +1955,12 @@ impl<'s> Pass<'s> {
 
     /// Whether `object`, of type `ty`, has `model`, `modelData` and
     /// `index`: declared, or as members of its type.
-    fn owns(&self, object: &QmlObject<'_>, ty: Ty) -> Owns {
+    fn owns(&self, object: &LjosObject<'_>, ty: Ty) -> Owns {
         let one = |name: &str| -> Option<bool> {
             let declared = object
                 .members
                 .iter()
-                .any(|m| matches!(m, QmlMember::Property(p) if p.name.name.as_str() == name));
+                .any(|m| matches!(m, LjosMember::Property(p) if p.name.name.as_str() == name));
             if declared {
                 return Some(true);
             }
@@ -2101,7 +2101,7 @@ impl rules::File for Pass<'_> {
             .any(|(at, name)| at == id && name == member)
     }
 
-    fn names_unqualified(&self, object: &QmlObject<'_>, names: &[&str]) -> bool {
+    fn names_unqualified(&self, object: &LjosObject<'_>, names: &[&str]) -> bool {
         let bare = || {
             self.unqualified
                 .iter()
@@ -2118,12 +2118,14 @@ impl rules::File for Pass<'_> {
         // the object is a root; the pass keeps the file then too.
         object.members.iter().any(|member| {
             let span = match member {
-                QmlMember::Binding(binding) => match binding.value {
-                    QmlBindingValue::Expression(_) | QmlBindingValue::Statement(_) => binding.span,
+                LjosMember::Binding(binding) => match binding.value {
+                    LjosBindingValue::Expression(_) | LjosBindingValue::Statement(_) => {
+                        binding.span
+                    }
                     _ => return false,
                 },
-                QmlMember::Function(function) => function.span,
-                QmlMember::Property(property) if property.value.is_some() => property.span,
+                LjosMember::Function(function) => function.span,
+                LjosMember::Property(property) if property.value.is_some() => property.span,
                 _ => return false,
             };
             bare().any(|at| (span.start..span.end).contains(&at))
@@ -2267,14 +2269,14 @@ fn captured(on: Ty, name: &str) -> Option<(&'static Type, &'static str)> {
 }
 
 /// The properties, signals and functions `object` declares.
-fn declared(object: &QmlObject<'_>) -> Vec<String> {
+fn declared(object: &LjosObject<'_>) -> Vec<String> {
     object
         .members
         .iter()
         .filter_map(|member| match member {
-            QmlMember::Property(property) => Some(property.name.name.to_string()),
-            QmlMember::Signal(signal) => Some(signal.name.name.to_string()),
-            QmlMember::Function(function) => function.id.as_ref().map(|id| id.name.to_string()),
+            LjosMember::Property(property) => Some(property.name.name.to_string()),
+            LjosMember::Signal(signal) => Some(signal.name.name.to_string()),
+            LjosMember::Function(function) => function.id.as_ref().map(|id| id.name.to_string()),
             _ => None,
         })
         .collect()
@@ -2297,17 +2299,17 @@ fn is_item(ty: &'static qt_types::Type) -> bool {
 
 /// The names of `object`'s bindings, as written: `font.bold`, and a
 /// group's as if written so: `font { weight: 300 }` sets `font.weight`.
-fn binding_names(object: &QmlObject<'_>) -> Vec<String> {
+fn binding_names(object: &LjosObject<'_>) -> Vec<String> {
     let mut names = Vec::new();
     for member in &object.members {
         match member {
-            QmlMember::Binding(binding) => names.push(binding.name.to_string()),
-            QmlMember::Object(child) => {
+            LjosMember::Binding(binding) => names.push(binding.name.to_string()),
+            LjosMember::Object(child) => {
                 if let Some(group) = child.type_name.as_simple()
                     && group.starts_with(|c: char| c.is_ascii_lowercase())
                 {
                     names.extend(child.members.iter().filter_map(|member| match member {
-                        QmlMember::Binding(binding) => Some(format!("{group}.{}", binding.name)),
+                        LjosMember::Binding(binding) => Some(format!("{group}.{}", binding.name)),
                         _ => None,
                     }));
                 }
@@ -2360,29 +2362,29 @@ struct Unqualified {
 }
 
 impl Unqualified {
-    fn object(&mut self, object: &QmlObject<'_>) {
+    fn object(&mut self, object: &LjosObject<'_>) {
         for member in &object.members {
             match member {
-                QmlMember::Binding(binding) => self.value(&binding.value),
-                QmlMember::Property(property) => {
+                LjosMember::Binding(binding) => self.value(&binding.value),
+                LjosMember::Property(property) => {
                     if let Some(value) = &property.value {
                         self.value(value);
                     }
                 }
-                QmlMember::Function(function) => self.script(Node::Function(function)),
-                QmlMember::Object(child) => self.object(child),
-                QmlMember::InlineComponent(component) => self.object(&component.object),
-                QmlMember::Signal(_) | QmlMember::Enum(_) => {}
+                LjosMember::Function(function) => self.script(Node::Function(function)),
+                LjosMember::Object(child) => self.object(child),
+                LjosMember::InlineComponent(component) => self.object(&component.object),
+                LjosMember::Signal(_) | LjosMember::Enum(_) => {}
             }
         }
     }
 
-    fn value(&mut self, value: &QmlBindingValue<'_>) {
+    fn value(&mut self, value: &LjosBindingValue<'_>) {
         match value {
-            QmlBindingValue::Expression(expression) => self.script(Node::Expression(expression)),
-            QmlBindingValue::Statement(statement) => self.script(Node::Statement(statement)),
-            QmlBindingValue::Object(object) => self.object(object),
-            QmlBindingValue::Objects(objects) => objects.iter().for_each(|o| self.object(o)),
+            LjosBindingValue::Expression(expression) => self.script(Node::Expression(expression)),
+            LjosBindingValue::Statement(statement) => self.script(Node::Statement(statement)),
+            LjosBindingValue::Object(object) => self.object(object),
+            LjosBindingValue::Objects(objects) => objects.iter().for_each(|o| self.object(o)),
         }
     }
 
@@ -2404,11 +2406,11 @@ impl<'a> Visit<'a> for Unqualified {
 }
 
 /// The `id` an object gives itself.
-fn object_id<'a>(object: &QmlObject<'a>) -> Option<&'a str> {
+fn object_id<'a>(object: &LjosObject<'a>) -> Option<&'a str> {
     object.members.iter().find_map(|member| match member {
-        QmlMember::Binding(QmlBinding {
+        LjosMember::Binding(LjosBinding {
             name,
-            value: QmlBindingValue::Expression(Expression::Identifier(id)),
+            value: LjosBindingValue::Expression(Expression::Identifier(id)),
             ..
         }) if name.as_simple() == Some("id") => Some(id.name.as_str()),
         _ => None,
@@ -2478,7 +2480,7 @@ pub(crate) fn member_extent(source: &str, start: usize, end: usize) -> Range<usi
 }
 
 /// Where the `index`th part of a dotted name is in the text.
-fn part_range(source: &str, name: &QmlQualifiedName<'_>, index: usize) -> Option<Range<usize>> {
+fn part_range(source: &str, name: &LjosQualifiedName<'_>, index: usize) -> Option<Range<usize>> {
     let start = name.span.start as usize;
     let text = source.get(start..name.span.end as usize)?;
     let mut from = 0;
@@ -2691,12 +2693,12 @@ impl Script<'_, '_> {
 
 /// Whether `object`, of type `ty`, holds a delegate: a delegate's model
 /// gives it roles, which come before anything else in sight.
-fn holds_a_delegate(ty: &'static Type, object: &QmlObject<'_>) -> bool {
+fn holds_a_delegate(ty: &'static Type, object: &LjosObject<'_>) -> bool {
     ty.default_property() == Some("delegate")
         && object
             .members
             .iter()
-            .any(|m| matches!(m, QmlMember::Object(_)))
+            .any(|m| matches!(m, LjosMember::Object(_)))
 }
 
 /// The type of the member `name` of something of type `on`.
@@ -2932,7 +2934,7 @@ impl<'a> Visit<'a> for Script<'_, '_> {
             && qt.name == "Qt"
             && !self.own.binds("Qt", qt.span.start)
         {
-            let span = |s: qml_syntax::Span| s.start as usize..s.end as usize;
+            let span = |s: ljos_syntax::Span| s.start as usize..s.end as usize;
             let call = qt_members::Call {
                 arguments: it
                     .arguments
@@ -3011,7 +3013,7 @@ impl<'a> Visit<'a> for Script<'_, '_> {
         let global_qt = matches!(&it.object, Expression::Identifier(qt)
             if qt.name == "Qt" && !self.own.binds("Qt", qt.span.start));
         if global_qt && let Expression::Identifier(qt) = &it.object {
-            let span = |s: qml_syntax::Span| s.start as usize..s.end as usize;
+            let span = |s: ljos_syntax::Span| s.start as usize..s.end as usize;
             self.pass.members.qt(
                 span(it.span),
                 span(qt.span),
@@ -3024,7 +3026,7 @@ impl<'a> Visit<'a> for Script<'_, '_> {
             // Read off something the pass cannot follow to `Qt`: the text is
             // compiled when the script runs, through an object it does not
             // know.
-            self.keep(Cause::QmlText, it.property.span.start);
+            self.keep(Cause::ComponentText, it.property.span.start);
         }
         if is_grab_permissions(name) {
             self.keep(Cause::GrabPermissions, it.property.span.start);

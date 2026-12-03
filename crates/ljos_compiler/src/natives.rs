@@ -7,8 +7,8 @@
 
 use std::cell::RefCell;
 
+use ljos_front::{QtTypeOracle, TypeOracle};
 use qml_compat::{Holds, Native, is_ljos_api};
-use qml_front::{QtTypeOracle, TypeOracle};
 
 /// The native types `oracle` has beside the table of types, as
 /// [`qml_compat::Natives`].

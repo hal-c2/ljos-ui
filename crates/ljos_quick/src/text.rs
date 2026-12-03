@@ -26,8 +26,8 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 
 use ljos_engine::{
-    Atom, Color, Cx, Engine, EngineError, Font, ObjectId, PropIndex, QmlObject, Reset, Url, Value,
-    qml_impl,
+    Atom, Color, Cx, Engine, EngineError, Font, LjosObject, ObjectId, PropIndex, Reset, Url, Value,
+    ljos_impl,
 };
 use ljos_render::{Decorations, DisplayListBuilder, kurbo};
 use ljos_text::rich::{DocMetrics, TextFormat, might_be_rich};
@@ -176,119 +176,119 @@ pub fn fixed_font_family() -> String {
 /// `renderType` is kept and not applied; there is one way of drawing text.
 /// `font.capitalization` applies to plain text only; small capitals are a
 /// small letter's capital at seven tenths of the size, as Qt draws them.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "Text",
     extends = Item,
     enums = text_enums
 )]
 pub struct Text {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub text: Atom,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub color: Color,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub font: Font,
     /// `Text.Normal` (0), `Outline`, `Raised` or `Sunken`: a second copy of
     /// the text in `styleColor`, one pixel off, drawn behind it.
-    #[qml(notify, enumeration = "TextStyle")]
+    #[ljos(notify, enumeration = "TextStyle")]
     pub style: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub style_color: Color,
     /// [`crate::enums::align`] `LEFT`, `RIGHT`, `H_CENTER` or `JUSTIFY`.
     /// Until it is assigned it follows the direction of the text.
-    #[qml(
+    #[ljos(
         notify, enumeration = "HAlignment",
         reset = ljos_engine::Reset::Follow(natural_alignment)
     )]
     pub horizontal_alignment: i32,
     /// `horizontalAlignment` as it is applied.
-    #[qml(notify, readonly, enumeration = "HAlignment")]
+    #[ljos(notify, readonly, enumeration = "HAlignment")]
     pub effective_horizontal_alignment: i32,
     /// [`crate::enums::align`] `TOP`, `BOTTOM` or `V_CENTER`.
-    #[qml(notify, enumeration = "VAlignment")]
+    #[ljos(notify, enumeration = "VAlignment")]
     pub vertical_alignment: i32,
     /// [`crate::enums::wrap_mode`].
-    #[qml(notify, enumeration = "WrapMode")]
+    #[ljos(notify, enumeration = "WrapMode")]
     pub wrap_mode: i32,
     /// [`crate::enums::elide`].
-    #[qml(notify, enumeration = "TextElideMode")]
+    #[ljos(notify, enumeration = "TextElideMode")]
     pub elide: i32,
     /// At most this many lines are shown.
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub maximum_line_count: i32,
     /// `Text.FixedSize` (0), or the room the font shrinks to fit:
     /// `HorizontalFit` (1), `VerticalFit` (2) or `Fit` (3), both.
-    #[qml(notify, enumeration = "FontSizeMode")]
+    #[ljos(notify, enumeration = "FontSizeMode")]
     pub font_size_mode: i32,
     /// The smallest size a fitted font sized in pixels shrinks to.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub minimum_pixel_size: i32,
     /// The smallest size a fitted font sized in points shrinks to.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub minimum_point_size: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub line_height: f64,
     /// [`crate::enums::line_height_mode`].
-    #[qml(notify, enumeration = "LineHeightMode")]
+    #[ljos(notify, enumeration = "LineHeightMode")]
     pub line_height_mode: i32,
     /// Kept; there is one way of drawing text.
-    #[qml(notify, enumeration = "RenderType")]
+    #[ljos(notify, enumeration = "RenderType")]
     pub render_type: i32,
     /// Kept; there is one way of drawing text.
-    #[qml(notify, enumeration = "RenderTypeQuality")]
+    #[ljos(notify, enumeration = "RenderTypeQuality")]
     pub render_type_quality: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub content_width: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub content_height: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub line_count: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub truncated: bool,
     /// What the address of an image in the text is relative to.
-    #[qml(notify, reset = BASE_URL_RESET)]
+    #[ljos(notify, reset = BASE_URL_RESET)]
     pub base_url: Url,
     /// [`text_format`]: how `text` is read. `AUTO_TEXT` takes text that
     /// starts like markup for `STYLED_TEXT`.
-    #[qml(notify, enumeration = "TextFormat")]
+    #[ljos(notify, enumeration = "TextFormat")]
     pub text_format: i32,
     /// The colour of links.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub link_color: Color,
     /// The address of the link under the pointer, or empty.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub hovered_link: Atom,
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub padding: f64,
-    #[qml(notify, reset = ljos_engine::Reset::Follow(all_padding))]
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(all_padding))]
     pub left_padding: f64,
-    #[qml(notify, reset = ljos_engine::Reset::Follow(all_padding))]
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(all_padding))]
     pub top_padding: f64,
-    #[qml(notify, reset = ljos_engine::Reset::Follow(all_padding))]
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(all_padding))]
     pub right_padding: f64,
-    #[qml(notify, reset = ljos_engine::Reset::Follow(all_padding))]
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(all_padding))]
     pub bottom_padding: f64,
     /// [`init_text`] ran.
-    #[qml(skip)]
+    #[ljos(skip)]
     initialised: bool,
     /// What the completion measured the text with, until the scene's first
     /// look at it: a polish of the same inputs in the same fonts would only
     /// measure it again.
-    #[qml(skip)]
+    #[ljos(skip)]
     measured: Option<Box<Measured>>,
     /// The inputs its sizes are to be measured with when one is read
     /// ([`measure_on_read`]), and what they measured once one was.
-    #[qml(skip)]
+    #[ljos(skip)]
     due: Option<Box<Due>>,
     /// The effect that reads the inputs, from the completion on.
-    #[qml(skip)]
+    #[ljos(skip)]
     follow: Option<Rc<Follow>>,
     /// The document, once the text was more than plain.
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) rich: Option<rich::Shared>,
 }
 
@@ -404,9 +404,9 @@ impl Default for Text {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Text {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         init_text(cx.engine, cx.this)?;
         crate::app_font::follow(cx.engine, cx.this, Text::FONT.index);
@@ -442,16 +442,16 @@ impl Text {
 
     /// A link was pressed and released. Nothing is opened: what an address
     /// means is the program's to decide.
-    #[qml(signal, name = "linkActivated")]
+    #[ljos(signal, name = "linkActivated")]
     fn link_activated(link: String);
 
     /// The pointer came over a link, or left one (an empty address).
-    #[qml(signal, name = "linkHovered")]
+    #[ljos(signal, name = "linkHovered")]
     fn link_hovered(link: String);
 
     /// `forceLayout()`: lays the text out now, so its sizes and line count
     /// are those of what it holds now.
-    #[qml(invokable, name = "forceLayout")]
+    #[ljos(invokable, name = "forceLayout")]
     fn force_layout(cx: &Cx) -> Result<(), EngineError> {
         // Qt 6.11: a `lineLaidOut` handler that calls it crashes (measured on
         // qml6 6.12); here it does nothing, as the text is being laid out.
@@ -464,12 +464,12 @@ impl Text {
 
     /// A line was laid out. A handler may move it (`x`, `y`), give it more
     /// room (`height`) or another width to break the text at (`width`).
-    #[qml(signal, name = "lineLaidOut")]
+    #[ljos(signal, name = "lineLaidOut")]
     fn line_laid_out(line: Option<ObjectId>);
 
     /// `linkAt(x, y)`: the address of the link at a point of the item, or
     /// an empty string.
-    #[qml(invokable, name = "linkAt")]
+    #[ljos(invokable, name = "linkAt")]
     fn link_at(cx: &Cx, x: f64, y: f64) -> String {
         links::link_at(cx.engine, cx.this, kurbo::Point::new(x, y))
             .map(|href| href.to_string())

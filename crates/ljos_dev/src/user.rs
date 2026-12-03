@@ -48,16 +48,16 @@ use ljos_compiler::{
 };
 use ljos_design::theme::Theme;
 use ljos_engine::{
-    ComponentSource, Engine, LogLevel, MapSource, ObjectId, OnDisk, QmlText, QmlTextCompiler,
-    QmlTextError, ReloadError, ReloadFault, WeakEngine,
+    ComponentSource, ComponentText, ComponentTextCompiler, ComponentTextError, Engine, LogLevel,
+    MapSource, ObjectId, OnDisk, ReloadError, ReloadFault, WeakEngine,
 };
+use ljos_front::TypeOracle;
 use ljos_ir::{CompiledFile, ReloadPatch};
 use ljos_js::Bytecode;
 use ljos_platform::{Laid, LaidFile, Platform};
 use ljos_quick::{Reread, Rereads};
 use ljos_runtime::{Clock, CoalesceKey, DrainBudget, UiHandle, UiInbox, WakeHook};
 use notify::{RecursiveMode, Watcher as _};
-use qml_front::TypeOracle;
 
 use crate::{
     host::{Host, Report, THEME_FILE, apply, fault_of, parse_theme, prepare, set_theme},
@@ -197,7 +197,7 @@ impl UserQml {
 /// `theme.json` only while that is a theme of Ljós (`theme`).
 fn is_user_file(name: &str, theme: bool) -> bool {
     ljos_ir::files::split(name).is_some()
-        || qml_front::project::is_script(name)
+        || ljos_front::project::is_script(name)
         || (theme && name == THEME_FILE)
 }
 
@@ -309,7 +309,7 @@ trait Layers {
         key: &str,
         text: &str,
         beside: &[(String, String)],
-    ) -> Result<CompiledFile, Vec<QmlTextError>>;
+    ) -> Result<CompiledFile, Vec<ComponentTextError>>;
 }
 
 type Sink = Box<dyn FnMut(DevMsg) -> bool + Send>;
@@ -348,7 +348,7 @@ where
         key: &str,
         text: &str,
         beside: &[(String, String)],
-    ) -> Result<CompiledFile, Vec<QmlTextError>> {
+    ) -> Result<CompiledFile, Vec<ComponentTextError>> {
         crate::text::outcome(lock(self).compile_text(key, text, beside))
     }
 }
@@ -460,12 +460,13 @@ where
 /// Compiles a text, or a file of a directory the application loads from,
 /// as the file of its key would be, with the files `beside` it; what does
 /// not compile is told.
-type Compile =
-    Rc<dyn Fn(QmlText<'_>, &[(String, String)]) -> Result<CompiledFile, Vec<QmlTextError>>>;
+type Compile = Rc<
+    dyn Fn(ComponentText<'_>, &[(String, String)]) -> Result<CompiledFile, Vec<ComponentTextError>>,
+>;
 
 /// [`Compile`] over the application's sources alone: key, text, beside.
 type BaseCompile =
-    Rc<dyn Fn(&str, &str, &[(String, String)]) -> Result<CompiledFile, Vec<QmlTextError>>>;
+    Rc<dyn Fn(&str, &str, &[(String, String)]) -> Result<CompiledFile, Vec<ComponentTextError>>>;
 
 /// What compiles the texts and the files of the directories the
 /// application loads from: the user's files over the application's once
@@ -480,46 +481,54 @@ fn compiler<O>(
 where
     O: TypeOracle + Clone + Send + 'static,
 {
-    Rc::new(move |text: QmlText<'_>, beside: &[(String, String)]| {
-        shared.texts.set(true);
-        // Out of the borrow: compiling may load a file, which asks the
-        // source, which reads the layers.
-        let layers = shared.layers.borrow().clone();
-        let made = match layers {
-            Some(layers) => layers.text(text.key, text.text, beside),
-            None => {
-                let cached = shared.base.borrow().clone();
-                let base = match cached {
-                    Some(Ok(base)) => base,
-                    // Told when the first text found it so: it does not
-                    // change while the application runs.
-                    Some(Err(errors)) => return Err(errors),
-                    None => {
-                        let made = base_compiler(&engine, &pack, &oracle);
-                        *shared.base.borrow_mut() = Some(made.clone());
-                        match made {
-                            Ok(base) => base,
-                            Err(errors) => {
-                                shared.text_failed(text.url, &errors);
-                                return Err(errors);
+    Rc::new(
+        move |text: ComponentText<'_>, beside: &[(String, String)]| {
+            shared.texts.set(true);
+            // Out of the borrow: compiling may load a file, which asks the
+            // source, which reads the layers.
+            let layers = shared.layers.borrow().clone();
+            let made = match layers {
+                Some(layers) => layers.text(text.key, text.text, beside),
+                None => {
+                    let cached = shared.base.borrow().clone();
+                    let base = match cached {
+                        Some(Ok(base)) => base,
+                        // Told when the first text found it so: it does not
+                        // change while the application runs.
+                        Some(Err(errors)) => return Err(errors),
+                        None => {
+                            let made = base_compiler(&engine, &pack, &oracle);
+                            *shared.base.borrow_mut() = Some(made.clone());
+                            match made {
+                                Ok(base) => base,
+                                Err(errors) => {
+                                    shared.text_failed(text.url, &errors);
+                                    return Err(errors);
+                                }
                             }
                         }
-                    }
-                };
-                base(text.key, text.text, beside)
+                    };
+                    base(text.key, text.text, beside)
+                }
+            };
+            if let Err(errors) = &made {
+                shared.text_failed(text.url, errors);
             }
-        };
-        if let Err(errors) = &made {
-            shared.text_failed(text.url, errors);
-        }
-        made
-    })
+            made
+        },
+    )
 }
 
 /// What the engine asks to compile a text (`Qt.createQmlObject`) with: one
 /// placed in a directory the application loads from sees the files there.
-fn texts_compiler(compile: Compile, loads: Rc<[PathBuf]>, shared: Rc<Shared>) -> QmlTextCompiler {
-    Rc::new(move |text: QmlText<'_>| compile(text, &beside(&loads, text.url, text.key, &shared)))
+fn texts_compiler(
+    compile: Compile,
+    loads: Rc<[PathBuf]>,
+    shared: Rc<Shared>,
+) -> ComponentTextCompiler {
+    Rc::new(move |text: ComponentText<'_>| {
+        compile(text, &beside(&loads, text.url, text.key, &shared))
+    })
 }
 
 /// The texts' compiler over the application's sources alone.
@@ -527,12 +536,12 @@ fn base_compiler<O>(
     engine: &WeakEngine,
     pack: &MapSource,
     oracle: &Oracle<O>,
-) -> Result<BaseCompile, Vec<QmlTextError>>
+) -> Result<BaseCompile, Vec<ComponentTextError>>
 where
     O: TypeOracle + Clone + Send + 'static,
 {
     let unloaded = |message: String| {
-        vec![QmlTextError {
+        vec![ComponentTextError {
             line: 0,
             column: 0,
             message,
@@ -605,7 +614,7 @@ fn beside(loads: &[PathBuf], url: &str, key: &str, shared: &Shared) -> Vec<(Stri
             let name = entry.file_name().into_string().ok()?;
             let at = match ljos_ir::files::split(&name) {
                 Some((stem, _)) => format!("{dir}/{stem}"),
-                None if qml_front::project::is_script(&name) => format!("{dir}/{name}"),
+                None if ljos_front::project::is_script(&name) => format!("{dir}/{name}"),
                 None => return None,
             };
             let path = entry.path();
@@ -628,7 +637,7 @@ fn beside(loads: &[PathBuf], url: &str, key: &str, shared: &Shared) -> Vec<(Stri
 /// What the engine is told of a file that did not compile: its first
 /// error at a line after the file's address, as the engine puts it, and
 /// each other one with the address.
-fn said(url: &str, errors: &[QmlTextError]) -> String {
+fn said(url: &str, errors: &[ComponentTextError]) -> String {
     errors
         .iter()
         .enumerate()
@@ -661,7 +670,7 @@ struct Shared {
     /// The texts' compiler over the application's sources alone, while the
     /// user has no file: made at the first text, dropped when the user's
     /// files run. Why it could not be made is kept, and told once.
-    base: RefCell<Option<Result<BaseCompile, Vec<QmlTextError>>>>,
+    base: RefCell<Option<Result<BaseCompile, Vec<ComponentTextError>>>>,
     /// The files of the directories the application loads from that a
     /// script asked for, as they compiled: forgotten when the user's files
     /// change, and one that did not compile once the engine was told.
@@ -678,7 +687,7 @@ struct Shared {
 impl Shared {
     /// Tells what was wrong with a text at the next pump, as well as the
     /// script hearing of it.
-    fn text_failed(&self, url: &str, errors: &[QmlTextError]) {
+    fn text_failed(&self, url: &str, errors: &[ComponentTextError]) {
         self.faults
             .borrow_mut()
             .extend(errors.iter().map(|e| CompileFault {
@@ -747,7 +756,7 @@ impl LayeredSource {
         // the file the handle is, and a link that leads out is refused.
         let made = match UserDir::new(dir).read(&path) {
             Ok(text) => {
-                let text = QmlText {
+                let text = ComponentText {
                     key,
                     url: &url,
                     text: &text,
@@ -761,7 +770,7 @@ impl LayeredSource {
                 Err(LINK_OUT_WHY.to_owned())
             }
             Err(ReadError::Io(e)) => {
-                let error = QmlTextError {
+                let error = ComponentTextError {
                     line: 0,
                     column: 0,
                     message: e.to_string(),
@@ -1277,7 +1286,11 @@ impl UserSession {
         });
         // DECISION: the session's compiler replaces one a development
         // host installed: a text sees the user's files only through it.
-        engine.set_qml_text_compiler(Some(texts_compiler(compile, loads, session.shared.clone())));
+        engine.set_component_text_compiler(Some(texts_compiler(
+            compile,
+            loads,
+            session.shared.clone(),
+        )));
         let make: Later = Box::new(move |engine| maker(oracle.get(engine)));
         if has_user_files(&dir, theme) {
             match session.making(true) {
@@ -2041,16 +2054,18 @@ mod tests {
     fn source(user: &Path, loads: &Path) -> (LayeredSource, Asked) {
         let asked: Asked = Rc::default();
         let seen = asked.clone();
-        let compile: Compile = Rc::new(move |text: QmlText<'_>, beside: &[(String, String)]| {
-            let mut keys: Vec<String> = beside.iter().map(|(k, _)| k.clone()).collect();
-            keys.sort();
-            seen.borrow_mut().push((text.key.to_owned(), keys));
-            Err(vec![QmlTextError {
-                line: 2,
-                column: 5,
-                message: "not a type".into(),
-            }])
-        });
+        let compile: Compile = Rc::new(
+            move |text: ComponentText<'_>, beside: &[(String, String)]| {
+                let mut keys: Vec<String> = beside.iter().map(|(k, _)| k.clone()).collect();
+                keys.sort();
+                seen.borrow_mut().push((text.key.to_owned(), keys));
+                Err(vec![ComponentTextError {
+                    line: 2,
+                    column: 5,
+                    message: "not a type".into(),
+                }])
+            },
+        );
         let shared = Rc::new(Shared {
             layers: RefCell::new(None),
             refused: RefCell::new(Vec::new()),
@@ -2282,7 +2297,7 @@ mod tests {
             let _ = tx.send(());
         });
         let config = UserQml::dir(user).watch(watch);
-        let session = UserSession::start(engine, pack, config, |_| qml_front::QtTypeOracle, wake);
+        let session = UserSession::start(engine, pack, config, |_| ljos_front::QtTypeOracle, wake);
         (session, woke)
     }
 
@@ -2347,7 +2362,7 @@ mod tests {
             key: &str,
             text: &str,
             beside: &[(String, String)],
-        ) -> Result<CompiledFile, Vec<QmlTextError>> {
+        ) -> Result<CompiledFile, Vec<ComponentTextError>> {
             self.layers.text(key, text, beside)
         }
     }
@@ -2686,7 +2701,7 @@ mod tests {
             _: &str,
             _: &str,
             _: &[(String, String)],
-        ) -> Result<CompiledFile, Vec<QmlTextError>> {
+        ) -> Result<CompiledFile, Vec<ComponentTextError>> {
             Err(Vec::new())
         }
     }
@@ -2885,7 +2900,7 @@ mod tests {
             key: &str,
             text: &str,
             beside: &[(String, String)],
-        ) -> Result<CompiledFile, Vec<QmlTextError>> {
+        ) -> Result<CompiledFile, Vec<ComponentTextError>> {
             self.layers.text(key, text, beside)
         }
     }

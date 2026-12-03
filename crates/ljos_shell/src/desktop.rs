@@ -30,7 +30,7 @@ use egui_winit::winit::event_loop::EventLoopProxy;
 use ljos_controls::{
     ApplicationState, Modality, ResizeEdges, ScreenSpec, WindowRequest, WindowSpec, WindowSystem,
 };
-use ljos_egui::{QmlView, ResizeMode};
+use ljos_egui::{LjosView, ResizeMode};
 use ljos_engine::{Engine, LogLevel, ObjectId};
 use ljos_host::{
     AppState, Event, HostApp, HostControl, PlatformHost, ResizeEdge, Screen, Wake, WindowChange,
@@ -172,7 +172,7 @@ thread_local! {
 /// not heard: egui asks for two more passes after each one with input,
 /// and one more after each that asked for one at once, for widgets of its
 /// own that answer a frame late. The scene answers in the pass, and says
-/// what it wants next ([`QmlView::take_asked`]); everything else wakes the
+/// what it wants next ([`LjosView::take_asked`]); everything else wakes the
 /// loop with [`waker`].
 fn new_context(key: u64, proxy: &Proxy) -> egui::Context {
     let ctx = egui::Context::default();
@@ -252,14 +252,17 @@ fn host_icon(icon: &ljos_platform::Icon) -> ljos_host::Icon {
 /// The view a window shows: its own, or the application's in the root's
 /// window. Of the slot's view alone, so that the rest of the slot stays
 /// free to borrow.
-fn view_of<'a, M: Send + 'static>(view: &'a Option<QmlView>, app: &'a ShellApp<M>) -> &'a QmlView {
+fn view_of<'a, M: Send + 'static>(
+    view: &'a Option<LjosView>,
+    app: &'a ShellApp<M>,
+) -> &'a LjosView {
     view.as_ref().unwrap_or_else(|| app.view())
 }
 
 fn view_of_mut<'a, M: Send + 'static>(
-    view: &'a mut Option<QmlView>,
+    view: &'a mut Option<LjosView>,
     app: &'a mut ShellApp<M>,
-) -> &'a mut QmlView {
+) -> &'a mut LjosView {
     match view {
         Some(view) => view,
         None => app.view_mut(),
@@ -822,7 +825,7 @@ impl<M: Send + 'static> Desktop<M> {
         let key = self.next_key;
         self.next_key += 1;
         let ctx = new_context(key, &self.proxy);
-        let view = QmlView::new(Rc::clone(engine), win);
+        let view = LjosView::new(Rc::clone(engine), win);
         // Making a view made its scene the one the engine's timers wake.
         // That stays the root's: its passes run whether it is seen or
         // not, which no other window's do.
@@ -1734,7 +1737,7 @@ impl<M: Send + 'static> Desktop<M> {
         if slot.tree_told && matches!(event, WindowEvent::Focus(_)) {
             // The adapters before egui 0.37 could not take the window's
             // focus changing while the focus is in the scene's tree
-            // (`QmlView::release_graft_focus`); those of 0.37 can, and the
+            // (`LjosView::release_graft_focus`); those of 0.37 can, and the
             // release stays until a screen reader on a desktop has been
             // heard to do without it. The pass the change asks for says
             // where it is. An adapter that was not told the

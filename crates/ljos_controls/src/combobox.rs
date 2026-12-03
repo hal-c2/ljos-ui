@@ -26,8 +26,8 @@ use std::rc::Rc;
 use ljos_a11y::{NodeData, Role};
 use ljos_engine::{
     Atom, ConnectionId, Cx, DelegateHost, DelegateRows, Delegates, Engine, EngineError, ItemModel,
-    MetaRef, ModelChange, ObjectId, PropIndex, QmlObject, QmlType, RemovalOrder, Value, WriteKind,
-    qml_impl,
+    LjosObject, LjosType, MetaRef, ModelChange, ObjectId, PropIndex, RemovalOrder, Value,
+    WriteKind, ljos_impl,
 };
 use ljos_quick::flickable::{WheelItem, register_wheel_item};
 use ljos_quick::focus::{
@@ -66,13 +66,13 @@ mod match_flag {
 // --------------------------------------------------------- ItemDelegate
 
 /// `ItemDelegate`: a button that is one row of a list.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick.Templates", name = "ItemDelegate", extends = AbstractButton)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick.Templates", name = "ItemDelegate", extends = AbstractButton)]
 pub struct ItemDelegate {
-    #[qml(base)]
+    #[ljos(base)]
     pub button: AbstractButton,
     /// The row is the one the keys or the pointer are on.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub highlighted: bool,
 }
 
@@ -161,78 +161,78 @@ fn combo_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 }
 
 /// `ComboBox`.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick.Templates",
     name = "ComboBox",
     extends = Control,
     enums = combo_enums
 )]
 pub struct ComboBox {
-    #[qml(base)]
+    #[ljos(base)]
     pub control: Control,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub count: i32,
     /// A number, a list or a model object: what `Repeater` takes.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub model: Value,
     /// A `DelegateModel`: the model of the popup's list. It says it
     /// changed whenever a row did, which is what a binding on `textAt` or
     /// `valueAt` waits for.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub delegate_model: Value,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub pressed: bool,
     /// The row of the open popup the keys or the pointer are on.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub highlighted_index: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub current_index: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub current_text: Atom,
     /// Follows `currentText` until it is given a value.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub display_text: Atom,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub text_role: Atom,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub value_role: Atom,
     /// Writing it makes the row that has the value current.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub current_value: Value,
-    #[qml(notify, object = "Component")]
+    #[ljos(notify, object = "Component")]
     pub delegate: Option<ObjectId>,
-    #[qml(notify, holds = "Item")]
+    #[ljos(notify, holds = "Item")]
     pub indicator: Option<ObjectId>,
-    #[qml(notify, holds = "Popup")]
+    #[ljos(notify, holds = "Popup")]
     pub popup: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub flat: bool,
     /// Follows `pressed` and the popup until it is given a value.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub down: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub editable: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub edit_text: Atom,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub validator: Option<ObjectId>,
-    #[qml(notify, flags = "Qt.InputMethodHints")]
+    #[ljos(notify, flags = "Qt.InputMethodHints")]
     pub input_method_hints: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub input_method_composing: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub acceptable_input: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub select_text_by_mouse: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub implicit_indicator_width: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub implicit_indicator_height: f64,
     /// Stored: the content item's own implicit width is what counts.
-    #[qml(notify, enumeration = "ImplicitContentWidthPolicy")]
+    #[ljos(notify, enumeration = "ImplicitContentWidthPolicy")]
     pub implicit_content_width_policy: i32,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) state: Rc<ComboState>,
 }
 
@@ -280,31 +280,31 @@ impl Default for ComboBox {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl ComboBox {
     /// The user picked a row: with the pointer, with the keys or with the
     /// wheel. The row may be the one that was current already.
-    #[qml(signal)]
+    #[ljos(signal)]
     fn activated(index: i32);
 
     /// The user moved to a row of the open popup.
-    #[qml(signal)]
+    #[ljos(signal)]
     fn highlighted(index: i32);
 
     /// Return in the field of an editable combo box, when the text is
     /// acceptable.
-    #[qml(signal)]
+    #[ljos(signal)]
     fn accepted();
 
     /// What the Down key does: the next row becomes current, or
     /// highlighted while the popup is open.
-    #[qml(invokable, name = "incrementCurrentIndex")]
+    #[ljos(invokable, name = "incrementCurrentIndex")]
     fn increment_current_index(cx: &Cx) -> Result<(), EngineError> {
         step(cx.engine, cx.this, Step::Next);
         Ok(())
     }
 
-    #[qml(invokable, name = "decrementCurrentIndex")]
+    #[ljos(invokable, name = "decrementCurrentIndex")]
     fn decrement_current_index(cx: &Cx) -> Result<(), EngineError> {
         step(cx.engine, cx.this, Step::Previous);
         Ok(())
@@ -312,7 +312,7 @@ impl ComboBox {
 
     /// The first row whose text matches `text` the way `flags` (a
     /// `Qt.MatchFlag`) says; -1 when none does.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn find(cx: &Cx, text: Value, flags: Value) -> Value {
         let (e, combo) = (cx.engine, cx.this);
         depend_on_rows(e, combo);
@@ -325,14 +325,14 @@ impl ComboBox {
     }
 
     /// The row whose value is `value`; -1 when none has it.
-    #[qml(invokable, name = "indexOfValue")]
+    #[ljos(invokable, name = "indexOfValue")]
     fn index_of_value(cx: &Cx, value: Value) -> Value {
         depend_on_rows(cx.engine, cx.this);
         Value::Int(index_of_value(cx.engine, cx.this, &value))
     }
 
     /// Selects the text of the field.
-    #[qml(invokable, name = "selectAll")]
+    #[ljos(invokable, name = "selectAll")]
     fn select_all(cx: &Cx) -> Result<(), EngineError> {
         match editor(cx.engine, cx.this) {
             Some(field) => cx
@@ -343,7 +343,7 @@ impl ComboBox {
         }
     }
 
-    #[qml(invokable, name = "textAt")]
+    #[ljos(invokable, name = "textAt")]
     fn text_at(cx: &Cx, index: Value) -> Value {
         let (e, combo) = (cx.engine, cx.this);
         depend_on_rows(e, combo);
@@ -351,14 +351,14 @@ impl ComboBox {
         Value::String(text)
     }
 
-    #[qml(invokable, name = "valueAt")]
+    #[ljos(invokable, name = "valueAt")]
     fn value_at(cx: &Cx, index: Value) -> Value {
         let (e, combo) = (cx.engine, cx.this);
         depend_on_rows(e, combo);
         row_arg(&index).map_or(Value::Undefined, |row| value_of(e, combo, row))
     }
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         init_combo(cx.engine, cx.this)
     }

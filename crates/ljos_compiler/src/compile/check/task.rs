@@ -4,11 +4,11 @@
 //! hands a `T`, and `state` is the union a `switch` or a comparison of its
 //! `status` takes apart.
 
-use qml_front::TypeOracle;
-use qml_front::scope::is_group;
-use qml_syntax::{
+use ljos_front::TypeOracle;
+use ljos_front::scope::is_group;
+use ljos_syntax::{
     GetSpan, Span,
-    ast::{QmlBindingValue, QmlMember, QmlObject},
+    ast::{LjosBindingValue, LjosMember, LjosObject},
     js::{Argument, ArrayExpressionElement, CallExpression, Expression},
 };
 
@@ -35,7 +35,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// DECISION: so a `run` whose return type is not written, and which
     /// gives what a function of the file returns, gives `unknown`: write
     /// the run's return type, as the examples do.
-    pub(super) fn tasks(&mut self, object: &QmlObject<'a>, owner: Option<usize>) {
+    pub(super) fn tasks(&mut self, object: &LjosObject<'a>, owner: Option<usize>) {
         let index = if is_group(object) {
             owner
         } else {
@@ -49,28 +49,28 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         }
         for member in &object.members {
             match member {
-                QmlMember::Object(child) => self.tasks(child, index),
-                QmlMember::Binding(binding) => self.tasks_value(&binding.value, index),
-                QmlMember::Property(declaration) => {
+                LjosMember::Object(child) => self.tasks(child, index),
+                LjosMember::Binding(binding) => self.tasks_value(&binding.value, index),
+                LjosMember::Property(declaration) => {
                     if let Some(value) = &declaration.value {
                         self.tasks_value(value, index);
                     }
                 }
-                QmlMember::InlineComponent(inline) => self.tasks(&inline.object, None),
-                QmlMember::Signal(_) | QmlMember::Function(_) | QmlMember::Enum(_) => {}
+                LjosMember::InlineComponent(inline) => self.tasks(&inline.object, None),
+                LjosMember::Signal(_) | LjosMember::Function(_) | LjosMember::Enum(_) => {}
             }
         }
     }
 
-    fn tasks_value(&mut self, value: &QmlBindingValue<'a>, owner: Option<usize>) {
+    fn tasks_value(&mut self, value: &LjosBindingValue<'a>, owner: Option<usize>) {
         match value {
-            QmlBindingValue::Object(object) => self.tasks(object, owner),
-            QmlBindingValue::Objects(objects) => {
+            LjosBindingValue::Object(object) => self.tasks(object, owner),
+            LjosBindingValue::Objects(objects) => {
                 for object in objects {
                     self.tasks(object, owner);
                 }
             }
-            QmlBindingValue::Expression(_) | QmlBindingValue::Statement(_) => {}
+            LjosBindingValue::Expression(_) | LjosBindingValue::Statement(_) => {}
         }
     }
 
@@ -92,11 +92,11 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// DECISION: a Task whose `run` is not written on it (a component
     /// built on Task, given its run elsewhere) is typed as the table has
     /// it: what it gives is `unknown`.
-    fn declare_task(&mut self, object: &QmlObject<'a>, index: usize) {
+    fn declare_task(&mut self, object: &LjosObject<'a>, index: usize) {
         let Some(run) = object.members.iter().find_map(|member| match member {
-            QmlMember::Binding(binding) if binding.name.as_simple() == Some("run") => {
+            LjosMember::Binding(binding) if binding.name.as_simple() == Some("run") => {
                 match &binding.value {
-                    QmlBindingValue::Expression(expression) => Some(expression),
+                    LjosBindingValue::Expression(expression) => Some(expression),
                     _ => None,
                 }
             }
@@ -266,11 +266,11 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// DECISION: an `args` that is not an array written in place (one a
     /// function gives, say) is checked as what it is, against nothing:
     /// the subset has no tuple type to hold it to.
-    pub(super) fn task_args(&mut self, owner: usize, value: &QmlBindingValue<'a>) -> bool {
+    pub(super) fn task_args(&mut self, owner: usize, value: &LjosBindingValue<'a>) -> bool {
         let Some(task) = self.tasks_typed.get(&owner).cloned() else {
             return false;
         };
-        let QmlBindingValue::Expression(Expression::ArrayExpression(array)) = value else {
+        let LjosBindingValue::Expression(Expression::ArrayExpression(array)) = value else {
             return false;
         };
         let elements: Vec<&Expression<'a>> = array

@@ -1,24 +1,24 @@
 //! `qml_check` and `qml_lint`: one pass per file over the QML tree, using
-//! `qml_front` for what a name or a type is.
+//! `ljos_front` for what a name or a type is.
 
 use std::{
     collections::HashSet,
     path::{Path, PathBuf},
 };
 
-use oxc_ast_visit::Visit;
-use oxc_syntax::scope::ScopeFlags;
-use qml_front::{
+use ljos_front::{
     Code, QtType, QtTypeOracle, Special, TypeOracle,
     names::Names,
     project::{Project, summarize},
     scope::{Tree, handled, is_group},
     types::{Kind, Lookup, Member, Types},
 };
-use qml_syntax::{
+use ljos_syntax::{
     Allocator,
-    ast::{QmlBinding, QmlBindingValue, QmlImportSource, QmlMember, QmlObject},
+    ast::{LjosBinding, LjosBindingValue, LjosImportSource, LjosMember, LjosObject},
 };
+use oxc_ast_visit::Visit;
+use oxc_syntax::scope::ScopeFlags;
 
 use super::{
     closest, diagnostic,
@@ -133,7 +133,7 @@ pub(super) fn run(
             }
         };
         let allocator = Allocator::default();
-        let parsed = qml_syntax::parse(&allocator, &text);
+        let parsed = ljos_syntax::parse(&allocator, &text);
         if parsed.is_ok() {
             loader.insert(&key, Some(summarize(&parsed.document)));
             parsed_ok.push((index, key, text));
@@ -228,7 +228,7 @@ fn file(
     pending: &mut dyn FnMut(String, Diagnostic),
 ) {
     let allocator = Allocator::default();
-    let mut parsed = qml_syntax::parse(&allocator, source);
+    let mut parsed = ljos_syntax::parse(&allocator, source);
     if !parsed.is_ok() {
         return;
     }
@@ -239,7 +239,7 @@ fn file(
     let mut unverifiable = false;
     let mut imports: Vec<String> = Vec::new();
     for import in &parsed.document.imports {
-        if let QmlImportSource::Module(uri) = &import.source {
+        if let LjosImportSource::Module(uri) = &import.source {
             let uri = uri.to_string();
             if !oracle.has_module(&uri) && !env.modules.contains(&uri) {
                 unverifiable = true;
@@ -342,7 +342,7 @@ fn semantic_error(
     imports: &[String],
     path: &Path,
     source: &str,
-    error: &qml_front::Error,
+    error: &ljos_front::Error,
     unverifiable: bool,
 ) -> Option<Diagnostic> {
     let at = error.span.start;
@@ -433,7 +433,7 @@ impl<'a> Walker<'_, 'a> {
         ));
     }
 
-    fn child(&mut self, object: &QmlObject<'a>) {
+    fn child(&mut self, object: &LjosObject<'a>) {
         if let Some(index) = self.tree.index_of(object) {
             self.members(object, index, &[]);
         }
@@ -441,44 +441,44 @@ impl<'a> Walker<'_, 'a> {
 
     /// `group` is the names that lead from the owner to `object` when it is
     /// a group (`font { }`).
-    fn members(&mut self, object: &QmlObject<'a>, owner: usize, group: &[&'a str]) {
+    fn members(&mut self, object: &LjosObject<'a>, owner: usize, group: &[&'a str]) {
         for member in &object.members {
             match member {
-                QmlMember::Object(child) if is_group(child) => {
+                LjosMember::Object(child) if is_group(child) => {
                     let mut path = group.to_vec();
                     path.extend(child.type_name.parts.iter().copied());
                     self.members(child, owner, &path);
                 }
-                QmlMember::Object(child) => self.child(child),
-                QmlMember::Binding(binding) => {
+                LjosMember::Object(child) => self.child(child),
+                LjosMember::Binding(binding) => {
                     let mut path = group.to_vec();
                     path.extend(binding.name.parts.iter().copied());
                     self.binding(owner, &path, binding);
                     self.value(&binding.value, owner, &path);
                 }
-                QmlMember::Property(declaration) => {
+                LjosMember::Property(declaration) => {
                     if let Some(value) = &declaration.value {
                         self.value(value, owner, &[]);
                     }
                 }
-                QmlMember::Function(function) => {
+                LjosMember::Function(function) => {
                     let mut script = Script::default();
                     script.visit_function(function, ScopeFlags::Function);
                     self.finish(owner, script, Some(Vec::new()));
                 }
-                QmlMember::InlineComponent(inline) => self.child(&inline.object),
-                QmlMember::Signal(_) | QmlMember::Enum(_) => {}
+                LjosMember::InlineComponent(inline) => self.child(&inline.object),
+                LjosMember::Signal(_) | LjosMember::Enum(_) => {}
             }
         }
     }
 
-    fn value(&mut self, value: &QmlBindingValue<'a>, owner: usize, path: &[&'a str]) {
+    fn value(&mut self, value: &LjosBindingValue<'a>, owner: usize, path: &[&'a str]) {
         let mut script = Script::default();
         match value {
-            QmlBindingValue::Expression(e) => script.visit_expression(e),
-            QmlBindingValue::Statement(s) => script.visit_statement(s),
-            QmlBindingValue::Object(o) => return self.child(o),
-            QmlBindingValue::Objects(os) => {
+            LjosBindingValue::Expression(e) => script.visit_expression(e),
+            LjosBindingValue::Statement(s) => script.visit_statement(s),
+            LjosBindingValue::Object(o) => return self.child(o),
+            LjosBindingValue::Objects(os) => {
                 for o in os {
                     self.child(o);
                 }
@@ -561,7 +561,7 @@ impl<'a> Walker<'_, 'a> {
         }
     }
 
-    fn binding(&mut self, owner: usize, path: &[&'a str], binding: &QmlBinding<'a>) {
+    fn binding(&mut self, owner: usize, path: &[&'a str], binding: &LjosBinding<'a>) {
         let owner = self.changed(owner, path[0]).unwrap_or(owner);
         if !matches!(self.shapes[owner], Shape::Complete(_)) || path == ["id"] {
             return;
@@ -825,7 +825,7 @@ mod tests {
         let oracle = QtTypeOracle;
         let types = Types::new(&project, &oracle, "T");
         let allocator = Allocator::default();
-        let parsed = qml_syntax::parse(&allocator, source);
+        let parsed = ljos_syntax::parse(&allocator, source);
         let mut errors = Vec::new();
         Tree::analyze(&parsed.document, types, &mut errors);
         let codes: Vec<Code> = errors.iter().map(|e| e.code).collect();

@@ -90,7 +90,7 @@ fn a_text_under_the_key_of_a_file_a_selector_replaces_leaves_both() {
         "import QtQuick\nItem { property int n: 2 }\n",
     );
     let mut project = Project::new(Runtime::new());
-    project.set_controls_style(Some(qml_front::project::ControlsStyle {
+    project.set_controls_style(Some(ljos_front::project::ControlsStyle {
         name: "Material".to_owned(),
         fallback: None,
     }));

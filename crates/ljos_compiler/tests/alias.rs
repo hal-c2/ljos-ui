@@ -4,8 +4,8 @@
 use std::path::Path;
 
 use ljos_compiler::{Alias, AliasError, Aliases, ReloadSession};
+use ljos_front::QtTypeOracle;
 use ljos_ir::TypeRef;
-use qml_front::QtTypeOracle;
 
 const MAIN: &str = "import QtQuick\nimport App.Media\nItem { Player { } }\n";
 

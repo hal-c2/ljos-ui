@@ -4,8 +4,8 @@ use crate::engine::Engine;
 use crate::error::EngineError;
 use crate::ids::{ObjectId, PropIndex, SignalIndex};
 use crate::meta::Prop;
-use crate::object::QmlType;
-use crate::types::QmlValue;
+use crate::object::LjosType;
+use crate::types::LjosValue;
 use crate::value::Value;
 
 /// The engine plus the object a native method was called on.
@@ -29,24 +29,24 @@ impl<'e> Cx<'e> {
 
     /// Borrows this object's `T` part. `f` must not call back into the
     /// engine.
-    pub fn with<T: QmlType, R>(&self, f: impl FnOnce(&T) -> R) -> Result<R, EngineError> {
+    pub fn with<T: LjosType, R>(&self, f: impl FnOnce(&T) -> R) -> Result<R, EngineError> {
         self.engine.with(self.this, f)
     }
 
     /// Mutably borrows this object's `T` part. Field changes made here are
     /// not seen by bindings until [`Cx::notify`] (or use [`Cx::set`]).
-    pub fn with_mut<T: QmlType, R>(&self, f: impl FnOnce(&mut T) -> R) -> Result<R, EngineError> {
+    pub fn with_mut<T: LjosType, R>(&self, f: impl FnOnce(&mut T) -> R) -> Result<R, EngineError> {
         self.engine.with_mut(self.this, f)
     }
 
     /// Reads a property (tracked inside bindings).
-    pub fn get<T: QmlValue>(&self, p: Prop<T>) -> Result<T, EngineError> {
+    pub fn get<T: LjosValue>(&self, p: Prop<T>) -> Result<T, EngineError> {
         self.engine.get(self.this, p)
     }
 
     /// Writes a property from native code: read-only properties are
     /// writable here, as they are from C++ in Qt.
-    pub fn set<T: QmlValue>(&self, p: Prop<T>, v: T) -> Result<(), EngineError> {
+    pub fn set<T: LjosValue>(&self, p: Prop<T>, v: T) -> Result<(), EngineError> {
         self.engine.set_internal(self.this, p, v)
     }
 

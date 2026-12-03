@@ -15,18 +15,18 @@
 use std::collections::{BTreeSet, HashMap};
 use std::fmt::Write as _;
 
-use qml_front::names::Names;
-use qml_front::{
+use ljos_front::names::Names;
+use ljos_front::{
     QtType,
     names::Target,
     scope::{Tree, handled, is_group},
     types::{Kind, Types},
 };
-use qml_syntax::{
+use ljos_syntax::{
     Allocator, GetSpan,
     ast::{
-        QmlBindingValue, QmlDocument, QmlImportSource, QmlMember, QmlObject, QmlSignalDeclaration,
-        QmlTypeName,
+        LjosBindingValue, LjosDocument, LjosImportSource, LjosMember, LjosObject,
+        LjosSignalDeclaration, LjosTypeName,
     },
     js::{Expression, Function},
 };
@@ -101,7 +101,7 @@ impl Extracted {
 
 /// From a line and column of a desugared text to the text as written: the
 /// desugar keeps lines, so it is the column that moves, through the
-/// [`qml_syntax::SpanMap`]. What the desugar wrote is said where what it
+/// [`ljos_syntax::SpanMap`]. What the desugar wrote is said where what it
 /// stands for starts.
 #[derive(Debug, Clone)]
 pub struct Back {
@@ -109,12 +109,12 @@ pub struct Back {
     lowered_starts: Vec<u32>,
     source: String,
     source_starts: Vec<u32>,
-    map: qml_syntax::SpanMap,
+    map: ljos_syntax::SpanMap,
 }
 
 impl Back {
     /// None when the desugar changed nothing.
-    pub fn new(source: &str, lowered: &str, map: qml_syntax::SpanMap) -> Option<Self> {
+    pub fn new(source: &str, lowered: &str, map: ljos_syntax::SpanMap) -> Option<Self> {
         (!map.is_identity()).then(|| Self {
             lowered_starts: line_starts(lowered),
             lowered: lowered.to_owned(),
@@ -156,7 +156,7 @@ impl Back {
 /// Whether the file is TypeScript's to check: written in Ljós's API, and not
 /// marked as still Qt's JavaScript (`pragma Scripts: JavaScript`), as the
 /// checker reads it.
-pub fn is_dialect(document: &QmlDocument<'_>) -> bool {
+pub fn is_dialect(document: &LjosDocument<'_>) -> bool {
     crate::compile::is_dialect(document) && !crate::compile::scripts_are_javascript(document)
 }
 
@@ -165,7 +165,7 @@ pub fn is_dialect(document: &QmlDocument<'_>) -> bool {
 /// (paths relative to the module). None when the file is not in Ljós's API
 /// or does not parse: the checker says why.
 pub fn extract(
-    project: &Project<qml_front::QtTypeOracle>,
+    project: &Project<ljos_front::QtTypeOracle>,
     api: &Api,
     key: &str,
     declarations: &str,
@@ -175,7 +175,7 @@ pub fn extract(
     let allocator = Allocator::default();
     // TypeScript reads the file with `match` and `is` written away, at the
     // desugared text's spans; what it says is moved back at the end.
-    let lowered = qml_syntax::parse_lowered(&allocator, written);
+    let lowered = ljos_syntax::parse_lowered(&allocator, written);
     let back = Back::new(written, lowered.text, lowered.map);
     let source = lowered.text;
     let mut parsed = lowered.parsed;
@@ -213,7 +213,7 @@ pub fn extract(
     // before any declaration's type is written.
     let mut imports = Vec::new();
     for import in &parsed.document.imports {
-        if let QmlImportSource::Path(path) = &import.source
+        if let LjosImportSource::Path(path) = &import.source
             && crate::script::module::is_module(path)
             && let Some(name) = &import.alias
         {
@@ -221,7 +221,7 @@ pub fn extract(
             let line = format!("import * as {} from \"{modules}/{module}\";", name.name);
             imports.push((line, writer.origin(import.span.start)));
             writer.namespaces.push(name.name.to_string());
-        } else if let QmlImportSource::Path(path) = &import.source
+        } else if let LjosImportSource::Path(path) = &import.source
             && crate::script::module::is_javascript(path)
             && let Some(name) = &import.alias
         {
@@ -297,7 +297,7 @@ struct Writer<'w, 'a, 'p> {
     source: &'a str,
     starts: Vec<u32>,
     tree: &'w Tree<'a, QtType>,
-    names: Names<'w, 'a, 'p, qml_front::QtTypeOracle>,
+    names: Names<'w, 'a, 'p, ljos_front::QtTypeOracle>,
     out: Extracted,
     next: usize,
     objects: Vec<Declared>,
@@ -361,7 +361,7 @@ impl<'a> Writer<'_, 'a, '_> {
     }
 
     /// A QML type name of a declaration, as TypeScript's.
-    fn declared_type(&self, ty: Option<&QmlTypeName<'_>>) -> String {
+    fn declared_type(&self, ty: Option<&LjosTypeName<'_>>) -> String {
         let Some(ty) = ty else {
             return "unknown".to_string();
         };
@@ -398,31 +398,31 @@ impl<'a> Writer<'_, 'a, '_> {
 
     /// The signals the file declares, which a handler written before its
     /// declaration handles too.
-    fn collect_signals(&mut self, object: &QmlObject<'a>) {
+    fn collect_signals(&mut self, object: &LjosObject<'a>) {
         let index = self.tree.index_of(object);
         for member in &object.members {
             match member {
-                QmlMember::Signal(signal) => {
+                LjosMember::Signal(signal) => {
                     if let Some(index) = index {
                         let params = self.signal_params(signal);
                         self.signals
                             .insert((index, signal.name.name.to_string()), params);
                     }
                 }
-                QmlMember::Object(child) => self.collect_signals(child),
-                QmlMember::InlineComponent(inline) => self.collect_signals(&inline.object),
-                QmlMember::Binding(binding) => match &binding.value {
-                    QmlBindingValue::Object(child) => self.collect_signals(child),
-                    QmlBindingValue::Objects(children) => {
+                LjosMember::Object(child) => self.collect_signals(child),
+                LjosMember::InlineComponent(inline) => self.collect_signals(&inline.object),
+                LjosMember::Binding(binding) => match &binding.value {
+                    LjosBindingValue::Object(child) => self.collect_signals(child),
+                    LjosBindingValue::Objects(children) => {
                         for child in children {
                             self.collect_signals(child);
                         }
                     }
                     _ => {}
                 },
-                QmlMember::Property(property) => match &property.value {
-                    Some(QmlBindingValue::Object(child)) => self.collect_signals(child),
-                    Some(QmlBindingValue::Objects(children)) => {
+                LjosMember::Property(property) => match &property.value {
+                    Some(LjosBindingValue::Object(child)) => self.collect_signals(child),
+                    Some(LjosBindingValue::Objects(children)) => {
                         for child in children {
                             self.collect_signals(child);
                         }
@@ -434,7 +434,7 @@ impl<'a> Writer<'_, 'a, '_> {
         }
     }
 
-    fn signal_params(&self, signal: &QmlSignalDeclaration<'_>) -> String {
+    fn signal_params(&self, signal: &LjosSignalDeclaration<'_>) -> String {
         signal
             .params
             .iter()
@@ -449,7 +449,7 @@ impl<'a> Writer<'_, 'a, '_> {
             .join(", ")
     }
 
-    fn object(&mut self, object: &QmlObject<'a>) {
+    fn object(&mut self, object: &LjosObject<'a>) {
         let Some(index) = self.tree.index_of(object) else {
             return;
         };
@@ -471,19 +471,19 @@ impl<'a> Writer<'_, 'a, '_> {
     fn members(
         &mut self,
         owner: usize,
-        object: &QmlObject<'a>,
+        object: &LjosObject<'a>,
         group: &[&'a str],
         declared: &mut Declared,
     ) {
         for member in &object.members {
             match member {
-                QmlMember::Object(child) if is_group(child) => {
+                LjosMember::Object(child) if is_group(child) => {
                     let mut path = group.to_vec();
                     path.extend(child.type_name.parts.iter().copied());
                     self.members(owner, child, &path, declared);
                 }
-                QmlMember::Object(child) => self.object(child),
-                QmlMember::Binding(binding) => {
+                LjosMember::Object(child) => self.object(child),
+                LjosMember::Binding(binding) => {
                     let mut path = group.to_vec();
                     path.extend(binding.name.parts.iter().copied());
                     if path == ["id"] {
@@ -491,7 +491,7 @@ impl<'a> Writer<'_, 'a, '_> {
                     }
                     self.value(owner, &path, &binding.value, declared);
                 }
-                QmlMember::Property(property) => {
+                LjosMember::Property(property) => {
                     let name = property.name.name.to_string();
                     let ty = self.declared_type(property.type_name.as_ref());
                     let at = self.at(property.span.start);
@@ -502,16 +502,16 @@ impl<'a> Writer<'_, 'a, '_> {
                         self.value(owner, &[property.name.name.as_str()], value, declared);
                     }
                 }
-                QmlMember::Signal(signal) => {
+                LjosMember::Signal(signal) => {
                     let params = self.signal_params(signal);
                     let at = self.at(signal.span.start);
                     declared
                         .signals
                         .push((signal.name.name.to_string(), params, at));
                 }
-                QmlMember::Function(function) => self.function(owner, function, declared),
-                QmlMember::InlineComponent(inline) => self.object(&inline.object),
-                QmlMember::Enum(_) => {}
+                LjosMember::Function(function) => self.function(owner, function, declared),
+                LjosMember::InlineComponent(inline) => self.object(&inline.object),
+                LjosMember::Enum(_) => {}
             }
         }
     }
@@ -566,7 +566,7 @@ impl<'a> Writer<'_, 'a, '_> {
         // What the file declares is found in its text; a type's in the table.
         let declared = &self.tree.objects[object].declared;
         if let Some(found) = declared.get(name) {
-            return matches!(found, qml_front::scope::Declared::Property { .. });
+            return matches!(found, ljos_front::scope::Declared::Property { .. });
         }
         self.native_type(object)
             .and_then(|ty| ty.property(name))
@@ -638,18 +638,18 @@ impl<'a> Writer<'_, 'a, '_> {
         &mut self,
         owner: usize,
         path: &[&str],
-        value: &QmlBindingValue<'a>,
+        value: &LjosBindingValue<'a>,
         declared: &mut Declared,
     ) {
         let _ = declared;
         let (form, span) = match value {
-            QmlBindingValue::Expression(e) => (Form::Expression, e.span()),
-            QmlBindingValue::Statement(s) => (Form::Statement, s.span()),
-            QmlBindingValue::Object(object) => {
+            LjosBindingValue::Expression(e) => (Form::Expression, e.span()),
+            LjosBindingValue::Statement(s) => (Form::Statement, s.span()),
+            LjosBindingValue::Object(object) => {
                 self.object(object);
                 return;
             }
-            QmlBindingValue::Objects(objects) => {
+            LjosBindingValue::Objects(objects) => {
                 for object in objects {
                     self.object(object);
                 }
@@ -658,7 +658,7 @@ impl<'a> Writer<'_, 'a, '_> {
         };
         let last = path.last().copied().unwrap_or_default();
         let signal = handled(last);
-        let text = qml_syntax::text(self.source, span);
+        let text = ljos_syntax::text(self.source, span);
         let at = self.at(span.start);
         let name_at = self.origin(span.start);
         match signal {
@@ -680,7 +680,7 @@ impl<'a> Writer<'_, 'a, '_> {
                 let function = self.fresh("h");
                 let is_function = matches!(
                     value,
-                    QmlBindingValue::Expression(
+                    LjosBindingValue::Expression(
                         Expression::ArrowFunctionExpression(_) | Expression::FunctionExpression(_)
                     )
                 );
@@ -757,7 +757,7 @@ impl<'a> Writer<'_, 'a, '_> {
         let Some(id) = &function.id else {
             return;
         };
-        let text = qml_syntax::text(self.source, function.span);
+        let text = ljos_syntax::text(self.source, function.span);
         let Ok(analysis) = js::analyze(text, Form::Function, &[]) else {
             return;
         };
@@ -852,11 +852,11 @@ impl<'a> Writer<'_, 'a, '_> {
 }
 
 /// The `run` a Task is written with, when it is a script.
-fn task_run<'o, 'a>(object: &'o QmlObject<'a>) -> Option<&'o Expression<'a>> {
+fn task_run<'o, 'a>(object: &'o LjosObject<'a>) -> Option<&'o Expression<'a>> {
     object.members.iter().find_map(|member| match member {
-        QmlMember::Binding(binding) if binding.name.as_simple() == Some("run") => {
+        LjosMember::Binding(binding) if binding.name.as_simple() == Some("run") => {
             match &binding.value {
-                QmlBindingValue::Expression(expression) => Some(expression),
+                LjosBindingValue::Expression(expression) => Some(expression),
                 _ => None,
             }
         }

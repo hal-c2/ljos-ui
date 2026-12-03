@@ -23,7 +23,8 @@ use std::sync::Arc;
 
 use crate::off_thread::off_thread;
 use ljos_engine::{
-    Atom, Cx, Engine, EngineError, LogLevel, ObjectId, QmlObject, Rect, Size, Url, Value, qml_impl,
+    Atom, Cx, Engine, EngineError, LjosObject, LogLevel, ObjectId, Rect, Size, Url, Value,
+    ljos_impl,
 };
 use ljos_platform::{Platform, Reply, url_path};
 use ljos_reactive::NodeId;
@@ -93,37 +94,37 @@ fn source_enums() -> EnumTable {
 
 /// `ShaderEffect`. Every property declared on it besides these is a
 /// uniform of the same name, or a texture.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick", name = "ShaderEffect", extends = Item, enums = shader_effect_enums)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick", name = "ShaderEffect", extends = Item, enums = shader_effect_enums)]
 pub struct ShaderEffect {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub fragment_shader: Url,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub vertex_shader: Url,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub blending: bool,
-    #[qml(notify, enumeration = "CullMode")]
+    #[ljos(notify, enumeration = "CullMode")]
     pub cull_mode: i32,
     /// Ljós has no texture atlas, so every texture is whole whatever this
     /// says.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub supports_atlas_textures: bool,
     /// A `GridMesh`, or the size of the default one cell.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub mesh: Value,
     /// One of [`status`].
-    #[qml(notify, readonly, enumeration = "Status")]
+    #[ljos(notify, readonly, enumeration = "Status")]
     pub status: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub log: Atom,
     /// The program, once both stages are had; `None` with no shaders.
-    #[qml(skip)]
+    #[ljos(skip)]
     program: Option<Arc<Program>>,
     /// Counts the preparations, so the answer to one that was overtaken
     /// is dropped.
-    #[qml(skip)]
+    #[ljos(skip)]
     generation: u64,
 }
 
@@ -148,9 +149,9 @@ impl Default for ShaderEffect {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl ShaderEffect {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         prepare(e, me);
@@ -166,10 +167,10 @@ impl ShaderEffect {
 
 /// `GridMesh`: cuts a ShaderEffect's rectangle into `resolution` columns
 /// and rows, for a vertex shader that bends it.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick", name = "GridMesh")]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick", name = "GridMesh")]
 pub struct GridMesh {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub resolution: Size,
 }
 
@@ -189,36 +190,36 @@ impl Default for GridMesh {
 /// `recursive` does nothing either: a source that holds the
 /// ShaderEffectSource is drawn again until its picture stops changing,
 /// whether it is set or not, as Qt does on GL.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick", name = "ShaderEffectSource", extends = Item, enums = source_enums)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick", name = "ShaderEffectSource", extends = Item, enums = source_enums)]
 pub struct ShaderEffectSource {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub source_item: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub hide_source: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub live: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub recursive: bool,
-    #[qml(notify, enumeration = "Format")]
+    #[ljos(notify, enumeration = "Format")]
     pub format: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub mipmap: bool,
-    #[qml(notify, enumeration = "WrapMode")]
+    #[ljos(notify, enumeration = "WrapMode")]
     pub wrap_mode: i32,
-    #[qml(notify, enumeration = "TextureMirroring")]
+    #[ljos(notify, enumeration = "TextureMirroring")]
     pub texture_mirroring: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub samples: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub source_rect: Rect,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub texture_size: Size,
     /// Changed by `scheduleUpdate()`, so a picture that is not live is
     /// taken again.
-    #[qml(skip)]
+    #[ljos(skip)]
     update_node: Option<NodeId>,
 }
 
@@ -242,9 +243,9 @@ impl Default for ShaderEffectSource {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl ShaderEffectSource {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         if let Some(scope) = e.object_scope(me) {
@@ -256,7 +257,7 @@ impl ShaderEffectSource {
 
     /// `scheduleUpdate()`: take the picture again in the coming frame,
     /// which is what a source that is not `live` shows from then on.
-    #[qml(invokable, name = "scheduleUpdate")]
+    #[ljos(invokable, name = "scheduleUpdate")]
     fn schedule_update(cx: &Cx) {
         let (e, me) = (cx.engine, cx.this);
         if let Ok(Some(node)) = e.with::<ShaderEffectSource, _>(me, |s| s.update_node) {

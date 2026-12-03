@@ -2,7 +2,7 @@
 
 #![allow(dead_code)]
 
-use ljos_engine::{Engine, ObjectId, QmlType, Value};
+use ljos_engine::{Engine, LjosType, ObjectId, Value};
 use ljos_quick::{Item, QuickScene, add_data};
 use ljos_render::kurbo;
 use ljos_runtime::Time;
@@ -14,7 +14,7 @@ pub fn engine() -> Engine {
 }
 
 /// Creates a `T` under `parent` (owner and, for items, visual parent).
-pub fn make<T: QmlType + Default>(e: &Engine, parent: Option<ObjectId>) -> ObjectId {
+pub fn make<T: LjosType + Default>(e: &Engine, parent: Option<ObjectId>) -> ObjectId {
     let o = e.create_native(T::default(), parent).unwrap();
     if let Some(p) = parent {
         add_data(e, p, o).unwrap();
@@ -78,7 +78,7 @@ pub fn frame(s: &mut QuickScene, e: &Engine) -> ljos_quick::FrameOutput {
 /// Compiles `files` (`("Main", source)`) for `e` to load.
 pub fn compile(e: &Engine, files: &[(&str, &str)]) {
     use ljos_compiler::{Project, compile_file};
-    let mut project = Project::new(qml_front::QtTypeOracle);
+    let mut project = Project::new(ljos_front::QtTypeOracle);
     for (k, s) in files {
         project.add(k, *s);
     }

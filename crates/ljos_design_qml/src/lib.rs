@@ -105,7 +105,7 @@ pub fn register(engine: &Engine) {
         );
     }
     for key in keys.iter().filter(|k| k.starts_with(DIRECTORY)) {
-        if let Err(e) = engine.register_qml_type(URI, Version::new(1, 0), key) {
+        if let Err(e) = engine.register_file_type(URI, Version::new(1, 0), key) {
             engine.log(LogLevel::Warning, CATEGORY, format!("Ljos.Design: {e}"));
         }
     }

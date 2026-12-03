@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use common::*;
-use ljos_engine::{Engine, Migrate, ObjectId, QmlObject, QtObject, Value};
+use ljos_engine::{Engine, LjosObject, Migrate, ObjectId, QtObject, Value};
 use ljos_runtime::{Clock, Time, VirtualClock};
 
 fn text(e: &Engine, o: ObjectId, name: &str) -> String {
@@ -425,12 +425,12 @@ fn the_outermost_boundary_over_its_intensity_tells_the_application() {
 /// A native type with state its component does not declare. Under the name
 /// of a type that is not `ljos_quick`'s to implement (the controls have
 /// it), so the compiler knows it whichever table of types the build reads.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick.Templates", name = "ButtonGroup", extends = QtObject)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick.Templates", name = "ButtonGroup", extends = QtObject)]
 struct Tally {
-    #[qml(base)]
+    #[ljos(base)]
     base: QtObject,
-    #[qml(skip)]
+    #[ljos(skip)]
     marks: Vec<u32>,
 }
 

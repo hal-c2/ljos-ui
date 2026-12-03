@@ -9,15 +9,15 @@
 //! that reads a role by its bare name, or a file whose other types may read
 //! it so through the context, keeps the table a `ListModel`.
 
+use ljos_syntax::ast::{LjosBindingValue, LjosMember, LjosObject};
 use oxc_ast::ast::{
     Expression, IdentifierReference, SimpleAssignmentTarget, StaticMemberExpression, UnaryOperator,
 };
 use oxc_ast_visit::{Visit, walk};
 use oxc_span::GetSpan;
 use oxc_syntax::scope::ScopeFlags;
-use qml_syntax::ast::{QmlBindingValue, QmlMember, QmlObject};
 
-use qml_edit::Change;
+use ljos_edit::Change;
 
 /// The name a file's row module is imported under.
 pub(crate) const ALIAS: &str = "Rows";
@@ -55,7 +55,7 @@ pub(crate) fn module(file: &str, tables: &[Table]) -> String {
 /// The tables of the file whose root object is `root`.
 pub(crate) fn tables(
     source: &str,
-    root: &QmlObject<'_>,
+    root: &LjosObject<'_>,
     is_qt_type: &dyn Fn(&str) -> bool,
 ) -> Vec<Table> {
     let mut file = Reads::default();
@@ -73,7 +73,7 @@ pub(crate) fn tables(
     // Ids first: a table with one is named for it.
     let others_reach = has_other_files(root, is_qt_type);
     for member in &root.members {
-        let QmlMember::Object(model) = member else {
+        let LjosMember::Object(model) = member else {
             continue;
         };
         let Some(id) = crate::object_id(model) else {
@@ -177,16 +177,16 @@ struct Value {
 
 /// The rows of `model` when it is a table of constants: each role with its
 /// type, every element setting each role to a value of that one type.
-fn constants(model: &QmlObject<'_>) -> Option<Vec<(String, &'static str)>> {
+fn constants(model: &LjosObject<'_>) -> Option<Vec<(String, &'static str)>> {
     let mut roles: Vec<(String, &'static str)> = Vec::new();
     let mut elements = 0;
     for member in &model.members {
         match member {
-            QmlMember::Binding(b) if b.name.as_simple() == Some("id") => {}
-            QmlMember::Object(element) if element.type_name.as_simple() == Some("ListElement") => {
+            LjosMember::Binding(b) if b.name.as_simple() == Some("id") => {}
+            LjosMember::Object(element) if element.type_name.as_simple() == Some("ListElement") => {
                 elements += 1;
                 for member in &element.members {
-                    let QmlMember::Binding(binding) = member else {
+                    let LjosMember::Binding(binding) = member else {
                         return None;
                     };
                     let name = binding.name.as_simple()?;
@@ -204,8 +204,8 @@ fn constants(model: &QmlObject<'_>) -> Option<Vec<(String, &'static str)>> {
     (elements > 0 && !roles.is_empty()).then_some(roles)
 }
 
-fn value(value: &QmlBindingValue<'_>) -> Option<Value> {
-    let QmlBindingValue::Expression(expression) = value else {
+fn value(value: &LjosBindingValue<'_>) -> Option<Value> {
+    let LjosBindingValue::Expression(expression) = value else {
         return None;
     };
     let ty = match expression {
@@ -237,7 +237,7 @@ fn default_of(ty: &str) -> &'static str {
 /// cross a line.
 fn write(
     source: &str,
-    model: &QmlObject<'_>,
+    model: &LjosObject<'_>,
     from: u32,
     head: String,
     tail: &str,
@@ -257,16 +257,16 @@ fn write(
     if !edit(from as usize..open + 1, head) {
         return None;
     }
-    let elements: Vec<&QmlObject<'_>> = model
+    let elements: Vec<&LjosObject<'_>> = model
         .members
         .iter()
         .filter_map(|m| match m {
-            QmlMember::Object(o) => Some(o),
+            LjosMember::Object(o) => Some(o),
             _ => None,
         })
         .collect();
     for member in &model.members {
-        if let QmlMember::Binding(id) = member {
+        if let LjosMember::Binding(id) = member {
             let (start, end) = (id.span.start as usize, id.span.end as usize);
             let end = after_semicolon(source, end);
             // Alone on its line, the line stays, empty.
@@ -299,7 +299,7 @@ fn write(
             .members
             .iter()
             .filter_map(|m| match m {
-                QmlMember::Binding(b) => Some(b),
+                LjosMember::Binding(b) => Some(b),
                 _ => None,
             })
             .collect();
@@ -310,7 +310,7 @@ fn write(
             .map(|(r, ty)| format!("{r}: {}", default_of(ty)))
             .collect();
         for (j, binding) in bindings.iter().enumerate() {
-            let QmlBindingValue::Expression(expression) = &binding.value else {
+            let LjosBindingValue::Expression(expression) = &binding.value else {
                 return None;
             };
             let end = expression.span().end as usize;
@@ -386,7 +386,7 @@ fn skip_spaces(source: &str, end: usize) -> usize {
 
 /// Whether the file declares `name` itself, or its root's type has it: the
 /// list would then not be what `name` reads.
-fn declares(root: &QmlObject<'_>, name: &str) -> bool {
+fn declares(root: &LjosObject<'_>, name: &str) -> bool {
     if qt_types::module("QtQuick")
         .and_then(|m| m.type_named(root.type_name.as_simple()?))
         .is_some_and(|t| t.property(name).is_some())
@@ -397,9 +397,9 @@ fn declares(root: &QmlObject<'_>, name: &str) -> bool {
     each_object(root, &mut |object| {
         for member in &object.members {
             let declared = match member {
-                QmlMember::Property(p) => p.name.name == name,
-                QmlMember::Function(f) => f.id.as_ref().is_some_and(|id| id.name == name),
-                QmlMember::Signal(s) => s.name.name == name,
+                LjosMember::Property(p) => p.name.name == name,
+                LjosMember::Function(f) => f.id.as_ref().is_some_and(|id| id.name == name),
+                LjosMember::Signal(s) => s.name.name == name,
                 _ => false,
             };
             found |= declared;
@@ -411,13 +411,13 @@ fn declares(root: &QmlObject<'_>, name: &str) -> bool {
 /// Whether a type of another file, an inline component or a `Loader` is in
 /// the file: what such a file reads through the context, the pass does not
 /// see.
-fn has_other_files(root: &QmlObject<'_>, is_qt_type: &dyn Fn(&str) -> bool) -> bool {
+fn has_other_files(root: &LjosObject<'_>, is_qt_type: &dyn Fn(&str) -> bool) -> bool {
     let mut found = false;
     each_object(root, &mut |object| {
         found |= object
             .members
             .iter()
-            .any(|m| matches!(m, QmlMember::InlineComponent(_)));
+            .any(|m| matches!(m, LjosMember::InlineComponent(_)));
         match object.type_name.as_simple() {
             Some("Loader") => found = true,
             Some(name) if name.starts_with(|c: char| c.is_ascii_lowercase()) => {}
@@ -428,47 +428,47 @@ fn has_other_files(root: &QmlObject<'_>, is_qt_type: &dyn Fn(&str) -> bool) -> b
     found
 }
 
-fn each_object<'o, 'a>(object: &'o QmlObject<'a>, f: &mut dyn FnMut(&'o QmlObject<'a>)) {
+fn each_object<'o, 'a>(object: &'o LjosObject<'a>, f: &mut dyn FnMut(&'o LjosObject<'a>)) {
     f(object);
     for member in &object.members {
         match member {
-            QmlMember::Object(child) => each_object(child, f),
-            QmlMember::Binding(b) => each_value(&b.value, f),
-            QmlMember::Property(p) => {
+            LjosMember::Object(child) => each_object(child, f),
+            LjosMember::Binding(b) => each_value(&b.value, f),
+            LjosMember::Property(p) => {
                 if let Some(value) = &p.value {
                     each_value(value, f);
                 }
             }
-            QmlMember::InlineComponent(c) => each_object(&c.object, f),
-            QmlMember::Signal(_) | QmlMember::Function(_) | QmlMember::Enum(_) => {}
+            LjosMember::InlineComponent(c) => each_object(&c.object, f),
+            LjosMember::Signal(_) | LjosMember::Function(_) | LjosMember::Enum(_) => {}
         }
     }
 }
 
-fn each_value<'o, 'a>(value: &'o QmlBindingValue<'a>, f: &mut dyn FnMut(&'o QmlObject<'a>)) {
+fn each_value<'o, 'a>(value: &'o LjosBindingValue<'a>, f: &mut dyn FnMut(&'o LjosObject<'a>)) {
     match value {
-        QmlBindingValue::Object(o) => each_object(o, f),
-        QmlBindingValue::Objects(os) => os.iter().for_each(|o| each_object(o, f)),
-        QmlBindingValue::Expression(_) | QmlBindingValue::Statement(_) => {}
+        LjosBindingValue::Object(o) => each_object(o, f),
+        LjosBindingValue::Objects(os) => os.iter().for_each(|o| each_object(o, f)),
+        LjosBindingValue::Expression(_) | LjosBindingValue::Statement(_) => {}
     }
 }
 
 /// A `Repeater` or `ListView` and what it is given.
 struct View<'o, 'a> {
-    object: &'o QmlObject<'a>,
+    object: &'o LjosObject<'a>,
     model: Model<'o, 'a>,
-    delegate: Option<&'o QmlObject<'a>>,
+    delegate: Option<&'o LjosObject<'a>>,
 }
 
 enum Model<'o, 'a> {
     /// `model: zones`.
     Id(&'o str),
     /// `model: ListModel { … }`, and where the binding starts.
-    Inline(&'o QmlObject<'a>, u32),
+    Inline(&'o LjosObject<'a>, u32),
     Other,
 }
 
-fn find_views<'o, 'a>(root: &'o QmlObject<'a>, views: &mut Vec<View<'o, 'a>>) {
+fn find_views<'o, 'a>(root: &'o LjosObject<'a>, views: &mut Vec<View<'o, 'a>>) {
     each_object(root, &mut |object| {
         let Some(name @ ("Repeater" | "ListView")) = object.type_name.as_simple() else {
             return;
@@ -479,7 +479,7 @@ fn find_views<'o, 'a>(root: &'o QmlObject<'a>, views: &mut Vec<View<'o, 'a>>) {
         let mut plain = true;
         for member in &object.members {
             match member {
-                QmlMember::Binding(b) => {
+                LjosMember::Binding(b) => {
                     let first = b.name.parts[0];
                     if first == "section" {
                         plain = false;
@@ -487,26 +487,26 @@ fn find_views<'o, 'a>(root: &'o QmlObject<'a>, views: &mut Vec<View<'o, 'a>>) {
                     match (b.name.as_simple(), &b.value) {
                         (
                             Some("model"),
-                            QmlBindingValue::Expression(Expression::Identifier(id)),
+                            LjosBindingValue::Expression(Expression::Identifier(id)),
                         ) => {
                             model = Model::Id(id.name.as_str());
                         }
-                        (Some("model"), QmlBindingValue::Object(o))
+                        (Some("model"), LjosBindingValue::Object(o))
                             if o.type_name.as_simple() == Some("ListModel") =>
                         {
                             model = Model::Inline(o, b.span.start);
                         }
-                        (Some("delegate"), QmlBindingValue::Object(o)) => delegate = Some(o),
+                        (Some("delegate"), LjosBindingValue::Object(o)) => delegate = Some(o),
                         (Some("delegate"), _) => plain = false,
                         _ => {}
                     }
                 }
                 // `section { property: "kind" }` is the grouped form of
                 // `section.property`.
-                QmlMember::Object(group) if group.type_name.as_simple() == Some("section") => {
+                LjosMember::Object(group) if group.type_name.as_simple() == Some("section") => {
                     plain = false;
                 }
-                QmlMember::Object(child)
+                LjosMember::Object(child)
                     if child
                         .type_name
                         .as_simple()
@@ -547,7 +547,7 @@ fn delegate_reads_rows(
     let required = delegate
         .members
         .iter()
-        .any(|m| matches!(m, QmlMember::Property(p) if p.is_required));
+        .any(|m| matches!(m, LjosMember::Property(p) if p.is_required));
     let mut ok = true;
     let mut first = true;
     each_object(delegate, &mut |object| {
@@ -555,7 +555,7 @@ fn delegate_reads_rows(
         if object
             .members
             .iter()
-            .any(|m| matches!(m, QmlMember::InlineComponent(_)))
+            .any(|m| matches!(m, LjosMember::InlineComponent(_)))
         {
             ok = false;
         }
@@ -604,30 +604,30 @@ struct Reads {
     model_written: bool,
 }
 
-fn reads_of(object: &QmlObject<'_>, reads: &mut Reads) {
+fn reads_of(object: &LjosObject<'_>, reads: &mut Reads) {
     for member in &object.members {
         match member {
-            QmlMember::Binding(b) if b.name.as_simple() == Some("id") => {}
-            QmlMember::Binding(b) => value_reads(&b.value, reads),
-            QmlMember::Property(p) => {
+            LjosMember::Binding(b) if b.name.as_simple() == Some("id") => {}
+            LjosMember::Binding(b) => value_reads(&b.value, reads),
+            LjosMember::Property(p) => {
                 if let Some(value) = &p.value {
                     value_reads(value, reads);
                 }
             }
-            QmlMember::Function(f) => reads.visit_function(f, ScopeFlags::Function),
-            QmlMember::Object(child) => reads_of(child, reads),
-            QmlMember::InlineComponent(c) => reads_of(&c.object, reads),
-            QmlMember::Signal(_) | QmlMember::Enum(_) => {}
+            LjosMember::Function(f) => reads.visit_function(f, ScopeFlags::Function),
+            LjosMember::Object(child) => reads_of(child, reads),
+            LjosMember::InlineComponent(c) => reads_of(&c.object, reads),
+            LjosMember::Signal(_) | LjosMember::Enum(_) => {}
         }
     }
 }
 
-fn value_reads(value: &QmlBindingValue<'_>, reads: &mut Reads) {
+fn value_reads(value: &LjosBindingValue<'_>, reads: &mut Reads) {
     match value {
-        QmlBindingValue::Expression(e) => reads.visit_expression(e),
-        QmlBindingValue::Statement(s) => reads.visit_statement(s),
-        QmlBindingValue::Object(o) => reads_of(o, reads),
-        QmlBindingValue::Objects(os) => os.iter().for_each(|o| reads_of(o, reads)),
+        LjosBindingValue::Expression(e) => reads.visit_expression(e),
+        LjosBindingValue::Statement(s) => reads.visit_statement(s),
+        LjosBindingValue::Object(o) => reads_of(o, reads),
+        LjosBindingValue::Objects(os) => os.iter().for_each(|o| reads_of(o, reads)),
     }
 }
 

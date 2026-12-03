@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use qml_front::project::ControlsStyle;
+use ljos_front::project::ControlsStyle;
 
 use super::{
     HostSetting, LjosBackend, application_font, failed, set_js_clock, set_js_clock_stalled,

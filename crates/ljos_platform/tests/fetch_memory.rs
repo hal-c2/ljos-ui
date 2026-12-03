@@ -9,7 +9,7 @@ fn engine() -> Engine {
     use ljos_compiler::{Project, compile_file};
     let e = Engine::new();
     ljos_quick::register(&e);
-    let mut project = Project::new(qml_front::QtTypeOracle);
+    let mut project = Project::new(ljos_front::QtTypeOracle);
     project.add("Main", "import QtQuick\nItem {}\n");
     let c = compile_file(&project, "Main").unwrap_or_else(|d| panic!("{d:?}"));
     let mut files = ljos_engine::MapSource::new();

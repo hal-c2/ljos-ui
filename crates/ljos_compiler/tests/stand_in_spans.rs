@@ -2,7 +2,7 @@
 //! reload point at covers the name in the source, spaces and all.
 
 use ljos_compiler::{Project, compile_file};
-use qml_front::QtTypeOracle;
+use ljos_front::QtTypeOracle;
 
 /// The source text each stand-in of `text` is recorded at.
 fn stood_in(text: &str) -> Vec<String> {

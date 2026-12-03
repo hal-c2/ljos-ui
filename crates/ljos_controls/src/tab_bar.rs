@@ -13,8 +13,8 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use ljos_engine::{
-    ConnectionId, Cx, Engine, EngineError, MetaRef, ObjectId, OverrideContent, OverrideId,
-    PropIndex, QmlObject, QmlType, RestoreMode, Value, WriteKind, qml_impl,
+    ConnectionId, Cx, Engine, EngineError, LjosObject, LjosType, MetaRef, ObjectId,
+    OverrideContent, OverrideId, PropIndex, RestoreMode, Value, WriteKind, ljos_impl,
 };
 use ljos_quick::{Item, follows_implicit_size};
 
@@ -41,8 +41,8 @@ pub(crate) struct TabBarState {
 }
 
 /// `TabBar`.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick.Templates",
     name = "TabBar",
     extends = Container,
@@ -50,25 +50,25 @@ pub(crate) struct TabBarState {
     attached = TabBarAttached
 )]
 pub struct TabBar {
-    #[qml(base)]
+    #[ljos(base)]
     pub container: Container,
     /// `TabBar.Header` or `TabBar.Footer`, for a style that draws the two
     /// differently.
-    #[qml(notify, enumeration = "Position")]
+    #[ljos(notify, enumeration = "Position")]
     pub position: i32,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) state: Rc<TabBarState>,
 }
 
 /// What `TabBar.index` and its neighbours read on a button of a bar.
-#[derive(Debug, QmlObject)]
-#[qml(name = "TabBarAttached", enums = tab_bar_enums)]
+#[derive(Debug, LjosObject)]
+#[ljos(name = "TabBarAttached", enums = tab_bar_enums)]
 pub struct TabBarAttached {
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub index: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub tab_bar: Option<ObjectId>,
-    #[qml(notify, readonly, enumeration = "Position")]
+    #[ljos(notify, readonly, enumeration = "Position")]
     pub position: i32,
 }
 
@@ -83,10 +83,10 @@ impl Default for TabBarAttached {
 }
 
 /// `TabButton`: a checkable button that is a tab of a bar.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick.Templates", name = "TabButton", extends = AbstractButton)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick.Templates", name = "TabButton", extends = AbstractButton)]
 pub struct TabButton {
-    #[qml(base)]
+    #[ljos(base)]
     pub button: AbstractButton,
 }
 
@@ -102,9 +102,9 @@ impl Default for TabButton {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl TabBar {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, bar) = (cx.engine, cx.this);
         e.effect_in(bar, move |e| check(e, "TabBar", layout(e, bar)))?;

@@ -10,33 +10,33 @@ use std::sync::Arc;
 
 use ljos_compiler::{Project, compile_file};
 use ljos_engine::{
-    Color, Cx, Engine, EngineError, LogEntry, LogLevel, MapSource, ObjectId, QmlList, QmlObject,
-    QmlType, QtObject, Value, qml_impl,
+    Color, Cx, Engine, EngineError, LjosList, LjosObject, LjosType, LogEntry, LogLevel, MapSource,
+    ObjectId, QtObject, Value, ljos_impl,
 };
+use ljos_front::QtTypeOracle;
 use ljos_runtime::{Clock, Time, VirtualClock};
-use qml_front::QtTypeOracle;
 
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick", name = "Item", extends = QtObject, default = "data")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick", name = "Item", extends = QtObject, default = "data")]
 pub struct Item {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub x: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub y: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub width: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub height: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub visible: bool,
-    #[qml(notify, list, append = item_data_append)]
-    pub data: QmlList,
-    #[qml(notify, list)]
-    pub children: QmlList,
-    #[qml(list)]
-    pub resources: QmlList,
+    #[ljos(notify, list, append = item_data_append)]
+    pub data: LjosList,
+    #[ljos(notify, list)]
+    pub children: LjosList,
+    #[ljos(list)]
+    pub resources: LjosList,
 }
 
 /// Items become visual children; anything else is a resource.
@@ -54,9 +54,9 @@ fn item_data_append(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
     e.list_push(cx.this, Item::DATA.index, child)
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Item {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         // A native completion hook runs before any onCompleted handler.
         let _ = cx;
@@ -64,25 +64,25 @@ impl Item {
     }
 }
 
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "QQuickPen", uncreatable)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "QQuickPen", uncreatable)]
 pub struct Pen {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub width: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub color: Color,
 }
 
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick", name = "Rectangle", extends = Item)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick", name = "Rectangle", extends = Item)]
 pub struct Rectangle {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub color: Color,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub radius: f64,
-    #[qml(group)]
+    #[ljos(group)]
     pub border: Pen,
 }
 

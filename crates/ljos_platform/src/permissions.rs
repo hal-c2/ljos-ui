@@ -21,7 +21,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use ljos_engine::{
-    Cx, Engine, EngineError, LogLevel, ObjectId, QmlObject, QtObject, Value, qml_impl,
+    Cx, Engine, EngineError, LjosObject, LogLevel, ObjectId, QtObject, Value, ljos_impl,
 };
 
 use crate::is_a;
@@ -226,12 +226,12 @@ fn bluetooth_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 const MADE: i32 = 1;
 
 /// `CameraPermission` (doc.qt.io/qt-6/qml-qtcore-camerapermission.html).
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtCore", name = "CameraPermission", extends = QtObject)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtCore", name = "CameraPermission", extends = QtObject)]
 pub struct CameraPermission {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify, readonly, enumeration = "Qt.PermissionStatus")]
+    #[ljos(notify, readonly, enumeration = "Qt.PermissionStatus")]
     pub status: i32,
 }
 
@@ -244,15 +244,15 @@ impl Default for CameraPermission {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl CameraPermission {
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn request(cx: &Cx) -> Result<(), EngineError> {
         request(cx.engine, cx.this);
         Ok(())
     }
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         complete(cx, &[])
     }
@@ -260,12 +260,12 @@ impl CameraPermission {
 
 /// `MicrophonePermission`
 /// (doc.qt.io/qt-6/qml-qtcore-microphonepermission.html).
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtCore", name = "MicrophonePermission", extends = QtObject)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtCore", name = "MicrophonePermission", extends = QtObject)]
 pub struct MicrophonePermission {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify, readonly, enumeration = "Qt.PermissionStatus")]
+    #[ljos(notify, readonly, enumeration = "Qt.PermissionStatus")]
     pub status: i32,
 }
 
@@ -278,36 +278,36 @@ impl Default for MicrophonePermission {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl MicrophonePermission {
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn request(cx: &Cx) -> Result<(), EngineError> {
         request(cx.engine, cx.this);
         Ok(())
     }
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         complete(cx, &[])
     }
 }
 
 /// `LocationPermission` (doc.qt.io/qt-6/qml-qtcore-locationpermission.html).
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtCore",
     name = "LocationPermission",
     extends = QtObject,
     enums = location_enums
 )]
 pub struct LocationPermission {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify, readonly, enumeration = "Qt.PermissionStatus")]
+    #[ljos(notify, readonly, enumeration = "Qt.PermissionStatus")]
     pub status: i32,
-    #[qml(notify, enumeration = "Accuracy")]
+    #[ljos(notify, enumeration = "Accuracy")]
     pub accuracy: i32,
-    #[qml(notify, enumeration = "Availability")]
+    #[ljos(notify, enumeration = "Availability")]
     pub availability: i32,
 }
 
@@ -322,15 +322,15 @@ impl Default for LocationPermission {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl LocationPermission {
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn request(cx: &Cx) -> Result<(), EngineError> {
         request(cx.engine, cx.this);
         Ok(())
     }
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         complete(
             cx,
@@ -343,19 +343,19 @@ impl LocationPermission {
 }
 
 /// `CalendarPermission` (doc.qt.io/qt-6/qml-qtcore-calendarpermission.html).
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtCore",
     name = "CalendarPermission",
     extends = QtObject,
     enums = access_enums
 )]
 pub struct CalendarPermission {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify, readonly, enumeration = "Qt.PermissionStatus")]
+    #[ljos(notify, readonly, enumeration = "Qt.PermissionStatus")]
     pub status: i32,
-    #[qml(notify, enumeration = "AccessMode")]
+    #[ljos(notify, enumeration = "AccessMode")]
     pub access_mode: i32,
 }
 
@@ -369,34 +369,34 @@ impl Default for CalendarPermission {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl CalendarPermission {
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn request(cx: &Cx) -> Result<(), EngineError> {
         request(cx.engine, cx.this);
         Ok(())
     }
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         complete(cx, &[CalendarPermission::ACCESS_MODE.index])
     }
 }
 
 /// `ContactsPermission` (doc.qt.io/qt-6/qml-qtcore-contactspermission.html).
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtCore",
     name = "ContactsPermission",
     extends = QtObject,
     enums = access_enums
 )]
 pub struct ContactsPermission {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify, readonly, enumeration = "Qt.PermissionStatus")]
+    #[ljos(notify, readonly, enumeration = "Qt.PermissionStatus")]
     pub status: i32,
-    #[qml(notify, enumeration = "AccessMode")]
+    #[ljos(notify, enumeration = "AccessMode")]
     pub access_mode: i32,
 }
 
@@ -410,15 +410,15 @@ impl Default for ContactsPermission {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl ContactsPermission {
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn request(cx: &Cx) -> Result<(), EngineError> {
         request(cx.engine, cx.this);
         Ok(())
     }
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         complete(cx, &[ContactsPermission::ACCESS_MODE.index])
     }
@@ -426,19 +426,19 @@ impl ContactsPermission {
 
 /// `BluetoothPermission`
 /// (doc.qt.io/qt-6/qml-qtcore-bluetoothpermission.html).
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtCore",
     name = "BluetoothPermission",
     extends = QtObject,
     enums = bluetooth_enums
 )]
 pub struct BluetoothPermission {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify, readonly, enumeration = "Qt.PermissionStatus")]
+    #[ljos(notify, readonly, enumeration = "Qt.PermissionStatus")]
     pub status: i32,
-    #[qml(notify, flags = "CommunicationMode")]
+    #[ljos(notify, flags = "CommunicationMode")]
     pub communication_modes: i32,
 }
 
@@ -453,15 +453,15 @@ impl Default for BluetoothPermission {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl BluetoothPermission {
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn request(cx: &Cx) -> Result<(), EngineError> {
         request(cx.engine, cx.this);
         Ok(())
     }
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         complete(cx, &[BluetoothPermission::COMMUNICATION_MODES.index])
     }
@@ -472,12 +472,12 @@ impl BluetoothPermission {
 /// permissions, which have none for it. A desktop grants it; Android 13
 /// and later ask the user (`POST_NOTIFICATIONS`), and the versions before
 /// grant it at install.
-#[derive(Debug, QmlObject)]
-#[qml(module = "Ljos.Platform", name = "NotificationPermission", extends = QtObject)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "Ljos.Platform", name = "NotificationPermission", extends = QtObject)]
 pub struct NotificationPermission {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify, readonly, enumeration = "Qt.PermissionStatus")]
+    #[ljos(notify, readonly, enumeration = "Qt.PermissionStatus")]
     pub status: i32,
 }
 
@@ -490,15 +490,15 @@ impl Default for NotificationPermission {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl NotificationPermission {
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn request(cx: &Cx) -> Result<(), EngineError> {
         request(cx.engine, cx.this);
         Ok(())
     }
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         complete(cx, &[])
     }

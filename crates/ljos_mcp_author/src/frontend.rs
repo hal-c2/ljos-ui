@@ -64,7 +64,7 @@ pub struct ModuleInfo {
 }
 
 /// What the authoring server needs from the QML front end. The real one is
-/// [`QmlFrontEnd`](crate::QmlFrontEnd), over `qml_syntax`, `qml_front` and
+/// [`LjosFrontEnd`](crate::LjosFrontEnd), over `ljos_syntax`, `ljos_front` and
 /// `qt_types`. The trait stays as the seam, so the tools and the protocol
 /// tests can run against [`StubFrontEnd`] or a fake without a parser or a Qt
 /// type table.
