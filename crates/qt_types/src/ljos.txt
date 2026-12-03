@@ -8382,7 +8382,7 @@ module QtQuick.Shapes
 		prop dashOffset QtQml.real named
 		prop dashPattern QtQml.var named list
 		prop fillGradient QtQml.QtObject named pointer reset
-		prop fillItem QtQml.QtObject named pointer reset
+		prop fillItem QtQml.QtObject named pointer
 		prop fillTransform QtQml.var named
 		signal strokeColorChanged
 		signal strokeWidthChanged
