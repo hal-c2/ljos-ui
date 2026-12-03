@@ -1,0 +1,19 @@
+module QtQuick.Controls.macOS.impl
+singleton Aqua 1.0 Aqua.qml
+Bezel 1.0 Bezel.qml
+CheckMark 1.0 CheckMark.qml
+FieldBezel 1.0 FieldBezel.qml
+FocusRing 1.0 FocusRing.qml
+Glyph 1.0 Glyph.qml
+MenuSurface 1.0 MenuSurface.qml
+PopUpArrows 1.0 PopUpArrows.qml
+PopupFade 1.0 PopupFade.qml
+PopupFadeOut 1.0 PopupFadeOut.qml
+ProgressTrack 1.0 ProgressTrack.qml
+RadioMark 1.0 RadioMark.qml
+Segment 1.0 Segment.qml
+SliderKnob 1.0 SliderKnob.qml
+SliderTrack 1.0 SliderTrack.qml
+Spinner 1.0 Spinner.qml
+StepperArrows 1.0 StepperArrows.qml
+SwitchMark 1.0 SwitchMark.qml
