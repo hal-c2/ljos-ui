@@ -13,7 +13,7 @@
 //! [`crate::inherit`] starts from this font and lays over it only the
 //! attributes an author set above, as Qt's controls do.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::HashMap;
 
 use ljos_engine::{Engine, Font, ObjectId, PropIndex};
@@ -28,6 +28,14 @@ pub(crate) enum Look {
     /// `font.pixelSize` itself would keep every size an author set on a
     /// pane or a popup from the controls inside.
     Ljos,
+    /// A dialect module of `ljos_styles` (`Ljos.Controls.Material`):
+    /// Ljós's own sizes and weights, from the style's theme singleton
+    /// (`MaterialTheme`) in place of `Theme`, which has the same
+    /// `fontSize` and `fontSizeSmall`.
+    Themed {
+        module: &'static str,
+        singleton: &'static str,
+    },
 }
 
 /// The built-in style files, by their key: the style each is a file of,
@@ -36,6 +44,8 @@ pub(crate) enum Look {
 struct StyleTypes(RefCell<HashMap<String, Option<Look>>>);
 
 /// Notes that the file `key` is one of a built-in style in `directory`.
+/// A style the match does not name (iOS, Windows) has no font of its
+/// own here and takes the application's.
 pub(crate) fn remember(engine: &Engine, key: &str, directory: &str) {
     let look = match directory {
         crate::style::MATERIAL => Some(Look::Material),
@@ -43,6 +53,21 @@ pub(crate) fn remember(engine: &Engine, key: &str, directory: &str) {
         crate::ljos_style::DIRECTORY => Some(Look::Ljos),
         _ => None,
     };
+    note(engine, key, look);
+}
+
+/// Notes that the file `key` is one of a dialect module whose sizes are
+/// those of the singleton `singleton` of `module`.
+pub(crate) fn remember_themed(
+    engine: &Engine,
+    key: &str,
+    module: &'static str,
+    singleton: &'static str,
+) {
+    note(engine, key, Some(Look::Themed { module, singleton }));
+}
+
+fn note(engine: &Engine, key: &str, look: Option<Look>) {
     engine
         .extension::<StyleTypes>()
         .0
@@ -141,7 +166,12 @@ pub(crate) fn font(engine: &Engine, look: Look, name: Option<&str>) -> Font {
         (Look::Universal, "TabButton" | "TabBar") => (18.0, 300),
         (Look::Universal, "GroupBox") => (11.25, 600),
         (Look::Universal, _) => (11.25, 400),
-        (Look::Ljos, name) => return ljos_font(engine, f, name),
+        (Look::Ljos, name) => {
+            return ljos_font(engine, f, name, crate::ljos_style::MODULE, "Theme");
+        }
+        (Look::Themed { module, singleton }, name) => {
+            return ljos_font(engine, f, name, module, singleton);
+        }
     };
     f.point_size = points;
     f.pixel_size = -1;
@@ -149,36 +179,51 @@ pub(crate) fn font(engine: &Engine, look: Look, name: Option<&str>) -> Font {
     f
 }
 
-/// Where Ljós's theme keeps its type sizes, found once: the theme is one
-/// object for the engine.
+/// Where each theme keeps its type sizes, found once: a theme is one
+/// object for the engine. By the theme's module.
 #[derive(Default)]
-struct ThemeSizes(Cell<Option<(ObjectId, PropIndex, PropIndex)>>);
+struct ThemeSizes(RefCell<HashMap<&'static str, (ObjectId, PropIndex, PropIndex)>>);
 
-fn theme_sizes(engine: &Engine) -> Option<(ObjectId, PropIndex, PropIndex)> {
-    let cached = &engine.extension::<ThemeSizes>().0;
-    if let Some(found) = cached.get().filter(|(t, ..)| engine.is_alive(*t)) {
+fn theme_sizes(
+    engine: &Engine,
+    module: &'static str,
+    singleton: &'static str,
+) -> Option<(ObjectId, PropIndex, PropIndex)> {
+    let cache = engine.extension::<ThemeSizes>();
+    let cached = cache.0.borrow().get(module).copied();
+    if let Some(found) = cached.filter(|(t, ..)| engine.is_alive(*t)) {
         return Some(found);
     }
     let found = engine.untrack(|| {
-        let theme = engine.singleton_by_name(crate::ljos_style::MODULE, "Theme")?;
+        let theme = engine.singleton_by_name(module, singleton)?;
         Some((
             theme,
             engine.find_property(theme, "fontSize")?,
             engine.find_property(theme, "fontSizeSmall")?,
         ))
     });
-    cached.set(found);
+    match found {
+        Some(found) => cache.0.borrow_mut().insert(module, found),
+        None => cache.0.borrow_mut().remove(module),
+    };
     found
 }
 
-/// Ljós's style: the theme's size, its small size for the headings of a
-/// calendar, a tool tip and a tab, and a medium weight for a button.
-fn ljos_font(engine: &Engine, mut f: Font, name: &str) -> Font {
+/// Ljós's style, and a dialect module's: the theme's size, its small size
+/// for the headings of a calendar, a tool tip and a tab, and a medium
+/// weight for a button.
+fn ljos_font(
+    engine: &Engine,
+    mut f: Font,
+    name: &str,
+    module: &'static str,
+    singleton: &'static str,
+) -> Font {
     let small = matches!(
         name,
         "DayOfWeekRow" | "WeekNumberColumn" | "ToolTip" | "TabButton"
     );
-    if let Some((theme, size, small_size)) = theme_sizes(engine) {
+    if let Some((theme, size, small_size)) = theme_sizes(engine, module, singleton) {
         let px = engine.read(theme, if small { small_size } else { size });
         let px = px.to_number();
         if px.is_finite() && px > 0.0 {

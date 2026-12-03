@@ -56,6 +56,7 @@ mod split_view;
 mod stack_view;
 mod style;
 mod style_font;
+pub mod style_kit;
 mod swipe_delegate;
 mod swipe_view;
 pub mod system_menu;
@@ -248,6 +249,13 @@ pub fn register(engine: &Engine) {
         styles.insert(directory, library.type_names());
         engine.add_component_library(library);
     }
+    // For a crate of further styles, which registers its modules over
+    // these (`style_kit`).
+    engine
+        .extension::<style_kit::StyleNames>()
+        .0
+        .replace(styles.clone());
+    style_kit::register_hints(engine);
     for bad in undecoded {
         util::warn(engine, format!("the built-in styles: {bad}"));
     }
@@ -268,16 +276,8 @@ pub fn register(engine: &Engine) {
             _ => BASIC,
         };
         // Types that have no look of their own are the templates.
-        for meta in [
-            AbstractButton::static_meta(),
-            Action::static_meta(),
-            ButtonGroup::static_meta(),
-            Overlay::static_meta(),
-            Calendar::static_meta(),
-            CalendarModel::static_meta(),
-            ContextMenu::static_meta(),
-        ] {
-            engine.register_type(uri, Version::new(2, 15), MetaRef::Static(meta));
+        for meta in style_kit::LOOKLESS {
+            engine.register_type(uri, Version::new(2, 15), MetaRef::Static(meta()));
         }
         // A style holds only the controls it draws differently; the rest
         // are Basic's.
