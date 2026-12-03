@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+#MISE description="Write crates/ljos_styles/manifests from the Qt Quick Controls style pages on doc.qt.io (--check writes nothing and fails on drift)"
+#MISE dir="{{config_root}}"
+#USAGE flag "--check" help="Write nothing: print what the docs changed and exit 1 if anything did"
+#USAGE flag "--qt-docs-version <x.y>" help="Read this Qt's docs (6.12) instead of the newest"
+#USAGE flag "--qmltypes <dir>" help="Also compare with the .qmltypes under this Qt qml directory; prints differences, writes nothing"
+#USAGE flag "--style <name>" var=#true help="Only this style (ios, macos, material, windows, fluentwinui3); may repeat"
+#USAGE flag "--pages <dir>" help="Read pages saved under their names on doc.qt.io from this directory instead of fetching"
+set -euo pipefail
+# shellcheck source-path=SCRIPTDIR source=../_lib/env.sh
+. "$(dirname "$0")/../_lib/env.sh"
+# The manifests come from documentation, not from a Qt installation (D1):
+# --qmltypes only prints where a local Qt disagrees.
+cargo run --quiet -p ljos_style_sync -- "$@"

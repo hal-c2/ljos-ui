@@ -79,6 +79,7 @@ qttest:parity|dry||needs Qt 6's qmltestrunner
 quickjs:diff|run|--brief|
 run|run|bench/minimal.qml --check|
 setup|run|--check --no-corpus|
+styles:sync|dry||fetches doc.qt.io; the weekly styles-sync workflow runs --check
 tasks:smoke|run|--list|
 tasks:test|run||
 test|dry||CI runs it in full as its own job
