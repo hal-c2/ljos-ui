@@ -174,7 +174,7 @@ Feature: The Windows style
         import Ljos.Controls.Windows
         Column {
           Button { objectName: "save"; text: "Save"; primary: true }
-          Button { objectName: "more"; text: "More"; chevron: true }
+          Button { objectName: "dropdown"; text: "More"; chevron: true }
           SplitButton { objectName: "split"; text: "Send" }
           Card { objectName: "card" }
           Popover { objectName: "pop" }
@@ -186,7 +186,7 @@ Feature: The Windows style
       When 100 milliseconds pass
       Then the property "implicitHeight" of "save" is 23
       And the property "primary" of "save" is true
-      And the property "chevron" of "more" is true
+      And the property "chevron" of "dropdown" is true
       And the property "visible" of "pop" is false
       And the property "count" of "tabs" is 1
       And the log has no warnings
