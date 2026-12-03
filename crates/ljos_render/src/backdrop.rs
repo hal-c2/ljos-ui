@@ -417,7 +417,8 @@ pub const LEVEL_SIGMA: f32 = 0.9;
 
 /// The passes for a deviation of `sigma_px` device pixels.
 pub fn blur_plan(sigma_px: f32) -> BlurPlan {
-    if !(sigma_px > LEVEL_SIGMA * 0.5) {
+    // NaN blurs nothing, as a deviation too small to see does.
+    if sigma_px.is_nan() || sigma_px <= LEVEL_SIGMA * 0.5 {
         return BlurPlan {
             levels: 0,
             offset: 0.0,
@@ -650,9 +651,11 @@ impl Plane {
         let (w, h) = (c.width as usize, c.height as usize);
         let px = c
             .pixels
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .take(w * h)
-            .map(|p| [p[0], p[1], p[2], p[3]].map(|v| f32::from(v) / 255.0))
+            .map(|p| p.map(|v| f32::from(v) / 255.0))
             .collect();
         Self { w, h, px }
     }

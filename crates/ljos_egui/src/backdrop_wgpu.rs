@@ -47,7 +47,7 @@ use egui_wgpu::{CallbackResources, CallbackTrait, RenderState, ScreenDescriptor,
 use ljos_render::b0::BackdropPaint;
 use ljos_render::kurbo::{Affine, Rect};
 use ljos_render::{
-    BLUR_PASS_SIZE, BLUR_WGSL, BackdropOp, BlurPlan, GLASS_WGSL, GlassUniforms, NodeId, QUAD_SIZE,
+    BLUR_PASS_SIZE, BLUR_WGSL, BackdropOp, GLASS_WGSL, GlassUniforms, NodeId, QUAD_SIZE,
     blur_pass_uniforms, quad_uniforms,
 };
 
@@ -316,7 +316,6 @@ struct Blurred {
     ppp: f32,
     beneath: u64,
     captured: Rect,
-    plan: BlurPlan,
 }
 
 impl Blurred {
@@ -647,7 +646,6 @@ impl BackdropResources {
                 ppp: paint.ppp,
                 beneath: paint.beneath,
                 captured,
-                plan,
             });
         }
 

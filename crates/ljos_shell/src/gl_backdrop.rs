@@ -699,13 +699,17 @@ fn write(
     Ok((out, reflection))
 }
 
+/// A program's uniform blocks with the buffer binding each takes, and its
+/// samplers: what [`Text`] keeps as `blocks` and `samplers`.
+type Bound = (Vec<(String, u32)>, Vec<String>);
+
 /// What the shaders read: `uniforms` are the WGSL bindings of the uniform
 /// blocks, in the order of the buffer bindings they take.
 fn bound(
     module: &naga::Module,
     reflections: &[&glsl::ReflectionInfo],
     uniforms: &[u32],
-) -> Result<(Vec<(String, u32)>, Vec<String>), String> {
+) -> Result<Bound, String> {
     let mut blocks = Vec::new();
     let mut samplers = Vec::new();
     for r in reflections {
