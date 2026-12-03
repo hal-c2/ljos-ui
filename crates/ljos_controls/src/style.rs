@@ -503,6 +503,13 @@ fn material_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
                 ("ShadeA700", 13),
             ],
         ),
+        // The docs name the scales and give no sizes. Each value is
+        // Material 3's corner radius for that step of its shape scale, in
+        // dp (m3.material.io, Shape: None 0, Extra small 4, Small 8,
+        // Medium 12, Large 16, Extra large 28, Full: half the height), so
+        // a style can use the value as a radius; `FullScale` is the
+        // largest a byte holds and stands for "half the height"
+        // (`roundedRadius`).
         (
             "RoundedScale",
             vec![
@@ -648,8 +655,220 @@ fn material_color(color: i32, shade: i32) -> Color {
     }
 }
 
+/// The `Theme` enum's `Dark`, as [`theme_of`] resolves it.
+const DARK_THEME: i32 = 1;
+
+/// The `Variant` enum's `Dense`.
+const DENSE_VARIANT: i32 = 1;
+
+/// The `RoundedScale` enum's `FullScale`.
+const FULL_SCALE: i32 = 255;
+
+/// `touchTarget`, `buttonHeight`, `delegateHeight` and `textFieldHeight`
+/// of a variant. The docs say only that the dense variant, meant for
+/// the desktop, makes buttons, delegates and the like less tall. Normal is
+/// what the style had; Dense is Material 3's density scale at -2 (each
+/// step takes 4dp off a component's height, m3.material.io, Layout:
+/// density), applied to every height alike, the touch target included,
+/// since dense is the variant for pointers.
+fn material_sizes(variant: i32) -> [i32; 4] {
+    let normal = [48, 40, 48, 56];
+    if variant == DENSE_VARIANT {
+        normal.map(|h| h - 8)
+    } else {
+        normal
+    }
+}
+
+/// The 8-bit channels of `c` without its alpha.
+fn rgb8(c: Color) -> [u8; 3] {
+    let [r, g, b, _] = c.to_rgba8();
+    [r, g, b]
+}
+
+/// The row of the Material palette `c` is a shade of, if it is one.
+fn material_palette_row(c: Color) -> Option<usize> {
+    let want = rgb8(c);
+    MATERIAL_SHADES
+        .iter()
+        .position(|row| row.iter().any(|&hex| rgb8(rgb(hex)) == want))
+}
+
+/// Hue in degrees, saturation and lightness in `0..=1`.
+fn hsl(c: Color) -> [f64; 3] {
+    let [r, g, b, _] = c.to_rgba_f();
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    let l = (max + min) / 2.0;
+    let d = max - min;
+    if d == 0.0 {
+        return [0.0, 0.0, l];
+    }
+    let s = d / (1.0 - (2.0 * l - 1.0).abs());
+    let h = if max == r {
+        ((g - b) / d).rem_euclid(6.0)
+    } else if max == g {
+        (b - r) / d + 2.0
+    } else {
+        (r - g) / d + 4.0
+    };
+    [h * 60.0, s, l]
+}
+
+/// The colour of a hue, saturation and lightness, with alpha `a`.
+fn from_hsl([h, s, l]: [f64; 3], a: f64) -> Color {
+    let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
+    let hp = h.rem_euclid(360.0) / 60.0;
+    let x = c * (1.0 - (hp.rem_euclid(2.0) - 1.0).abs());
+    let (r, g, b) = match hp as u32 {
+        0 => (c, x, 0.0),
+        1 => (x, c, 0.0),
+        2 => (0.0, c, x),
+        3 => (0.0, x, c),
+        4 => (x, 0.0, c),
+        _ => (c, 0.0, x),
+    };
+    let m = l - c / 2.0;
+    Color::from_rgba_f(r + m, g + m, b + m, a)
+}
+
+/// Shade `shade` of a colour taken as its shade 500. A colour of the
+/// Material palette gives the palette's own shade of its row; any other is
+/// stepped in HSL lightness (and saturation, for the accent shades) by
+/// the spacing the published Material palettes have around their 500,
+/// which is how public Material palette generators extend a brand colour.
+/// The docs do not describe `shade()`; this is Ljós's reading of its name.
+fn material_shade(color: Color, shade: i32) -> Color {
+    if let Some(row) = material_palette_row(color) {
+        return material_color(row as i32, shade);
+    }
+    // (lightness, saturation) in percentage points, per `Shade`.
+    const STEPS: [(f64, f64); 14] = [
+        (52.0, 0.0),
+        (37.0, 0.0),
+        (26.0, 0.0),
+        (12.0, 0.0),
+        (6.0, 0.0),
+        (0.0, 0.0),
+        (-6.0, 0.0),
+        (-12.0, 0.0),
+        (-18.0, 0.0),
+        (-24.0, 0.0),
+        (50.0, 30.0),
+        (30.0, 30.0),
+        (10.0, 15.0),
+        (5.0, 5.0),
+    ];
+    let Some(&(dl, ds)) = usize::try_from(shade).ok().and_then(|s| STEPS.get(s)) else {
+        return Color::TRANSPARENT;
+    };
+    let [h, s, l] = hsl(color);
+    let [_, _, _, a] = color.to_rgba_f();
+    from_hsl(
+        [
+            h,
+            (s + ds / 100.0).clamp(0.0, 1.0),
+            (l + dl / 100.0).clamp(0.0, 1.0),
+        ],
+        a,
+    )
+}
+
+/// `top` laid over `bottom` at `opacity`, opaque.
+fn blend(bottom: Color, top: Color, opacity: f64) -> Color {
+    let [br, bg, bb, _] = bottom.to_rgba_f();
+    let [tr, tg, tb, _] = top.to_rgba_f();
+    let t = opacity.clamp(0.0, 1.0);
+    let mix = |b: f64, c: f64| b + (c - b) * t;
+    Color::from_rgba_f(mix(br, tr), mix(bg, tg), mix(bb, tb), 1.0)
+}
+
+/// WCAG 2's relative luminance of `c`'s colour channels.
+fn luminance(c: Color) -> f64 {
+    let [r, g, b, _] = c.to_rgba_f();
+    let lin = |v: f64| {
+        if v <= 0.040_45 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+}
+
+/// Material 3's baseline on-surface tone (m3.material.io, Color: the
+/// baseline scheme), the dark text of an on-colour. It is the dark
+/// theme's background too.
+const M3_DARK_TONE: u32 = 0x1c1b1f;
+
+/// What reads on `c`: white, or Material 3's dark tone, whichever gives
+/// the higher WCAG contrast.
+fn on_color(c: Color) -> Color {
+    let l = luminance(c);
+    let dark = luminance(rgb(M3_DARK_TONE));
+    let with_white = 1.05 / (l + 0.05);
+    let with_dark = (l + 0.05) / (dark + 0.05);
+    if with_white >= with_dark {
+        rgb(0xffffff)
+    } else {
+        rgb(M3_DARK_TONE)
+    }
+}
+
+/// The opacity of the primary colour over the surface at each of Material
+/// 3's elevation levels 0 to 5 (m3.material.io, Elevation: tonal surface
+/// colours), and the elevation in dp each level starts at.
+const M3_TONAL_LEVELS: [(i32, f64); 6] = [
+    (0, 0.0),
+    (1, 0.05),
+    (3, 0.08),
+    (6, 0.11),
+    (8, 0.12),
+    (12, 0.14),
+];
+
+/// The surface `background` is at `elevation` dp, tinted with `primary`
+/// as Material 3's tonal elevation does.
+fn tonal_surface(background: Color, primary: Color, elevation: i32) -> Color {
+    let opacity = M3_TONAL_LEVELS
+        .iter()
+        .rev()
+        .find(|(dp, _)| elevation >= *dp)
+        .map_or(0.0, |(_, o)| *o);
+    blend(background, primary, opacity)
+}
+
+/// The Ljós-only colours derived from the documented ones, in the order
+/// of [`MATERIAL_DERIVED`]: on-primary, on-accent, outline, outline
+/// variant, and the surface containers low, normal, high and highest.
+///
+/// The surface containers are the background at Material 3's tonal
+/// elevation levels 1, 2, 3 and 5, so they follow an author's background
+/// and primary. The outlines are the baseline scheme's neutral-variant
+/// tones (light #79747e and #cac4d0, dark #938f99 and #49454f): the same
+/// scheme whose surfaces are the style's default backgrounds.
+fn material_derived(theme: i32, primary: Color, accent: Color, background: Color) -> [Color; 8] {
+    let (outline, outline_variant) = if theme == DARK_THEME {
+        (rgb(0x938f99), rgb(0x49454f))
+    } else {
+        (rgb(0x79747e), rgb(0xcac4d0))
+    };
+    let level = |n: usize| tonal_surface(background, primary, M3_TONAL_LEVELS[n].0);
+    [
+        on_color(primary),
+        on_color(accent),
+        outline,
+        outline_variant,
+        level(1),
+        level(2),
+        level(3),
+        level(5),
+    ]
+}
+
 /// `Material` (`QtQuick.Controls.Material`): attaches [`MaterialAttached`] and
-/// exposes the Material theme, color, shade, scale and container enums.
+/// exposes the Material theme, variant, color, shade, scale and container
+/// enums (https://doc.qt.io/qt-6/qtquickcontrols-material.html).
 #[derive(Debug, Default, LjosObject)]
 #[ljos(
     module = "QtQuick.Controls.Material",
@@ -661,6 +880,18 @@ fn material_color(color: i32, shade: i32) -> Color {
 pub struct Material {}
 
 /// What `Material.` attaches to an object.
+///
+/// The docs' attached API: `theme`, `primary`, `accent`, `foreground` and
+/// `background`, which an item takes from the item it is in unless it sets
+/// them, as a font is; `elevation`, `roundedScale` and `containerStyle`,
+/// which are the item's own, with a default each control's style file
+/// gives; and `color()`. Then the read-only colours and sizes the style's
+/// files draw with; `variant`, which the application starts with
+/// (`QT_QUICK_CONTROLS_MATERIAL_VARIANT`, `Variant=` in the file) and no
+/// item sets; `shade()`, which Qt has and does not describe; and
+/// Ljós-only Material 3 roles derived from the documented colours (the
+/// on-colours, outlines and surface containers), with `roundedRadius()`
+/// and `tonalSurfaceColor()`.
 #[derive(Debug, LjosObject)]
 #[ljos(name = "MaterialAttached", enums = material_enums)]
 pub struct MaterialAttached {
@@ -680,6 +911,11 @@ pub struct MaterialAttached {
     pub rounded_scale: i32,
     #[ljos(notify, enumeration = "ContainerStyle", reset)]
     pub container_style: i32,
+    /// Ljós-only: the variant the application started with. Qt has it
+    /// only as a variable and a file key; reading it lets a style's file
+    /// choose its sizes and fonts.
+    #[ljos(readonly, notify, enumeration = "Variant")]
+    pub variant: i32,
 
     #[ljos(readonly, notify)]
     pub primary_color: Color,
@@ -702,13 +938,34 @@ pub struct MaterialAttached {
     #[ljos(readonly, notify)]
     pub tool_bar_color: Color,
 
-    #[ljos(readonly, constant)]
+    // Ljós-only Material 3 roles ([`material_derived`]): they follow the
+    // theme, primary, accent and background, so they have no reset.
+    #[ljos(readonly, notify)]
+    pub on_primary_color: Color,
+    #[ljos(readonly, notify)]
+    pub on_accent_color: Color,
+    #[ljos(readonly, notify)]
+    pub outline_color: Color,
+    #[ljos(readonly, notify)]
+    pub outline_variant_color: Color,
+    #[ljos(readonly, notify)]
+    pub surface_container_low_color: Color,
+    #[ljos(readonly, notify)]
+    pub surface_container_color: Color,
+    #[ljos(readonly, notify)]
+    pub surface_container_high_color: Color,
+    #[ljos(readonly, notify)]
+    pub surface_container_highest_color: Color,
+
+    // These follow `variant` ([`material_sizes`]), which a later
+    // `set_material_defaults` can change.
+    #[ljos(readonly, notify)]
     pub touch_target: i32,
-    #[ljos(readonly, constant)]
+    #[ljos(readonly, notify)]
     pub button_height: i32,
-    #[ljos(readonly, constant)]
+    #[ljos(readonly, notify)]
     pub delegate_height: i32,
-    #[ljos(readonly, constant)]
+    #[ljos(readonly, notify)]
     pub text_field_height: i32,
 
     #[ljos(skip)]
@@ -737,6 +994,17 @@ impl Default for MaterialAttached {
         let accent = rgb(0xe91e63);
         let fg = argb(0xdd000000);
         let bg = rgb(0xfffbfe);
+        let [
+            on_primary,
+            on_accent,
+            outline,
+            outline_variant,
+            container_low,
+            container,
+            container_high,
+            container_highest,
+        ] = material_derived(0, primary, accent, bg);
+        let [touch_target, button_height, delegate_height, text_field_height] = material_sizes(0);
         Self {
             theme: 0,
             primary: Value::Color(primary),
@@ -746,6 +1014,7 @@ impl Default for MaterialAttached {
             elevation: 0,
             rounded_scale: 0,
             container_style: 0,
+            variant: 0,
             primary_color: primary,
             accent_color: accent,
             background_color: bg,
@@ -756,10 +1025,18 @@ impl Default for MaterialAttached {
             frame_color: argb(0x60000000),
             dialog_color: rgb(0xffffff),
             tool_bar_color: primary,
-            touch_target: 48,
-            button_height: 40,
-            delegate_height: 48,
-            text_field_height: 56,
+            on_primary_color: on_primary,
+            on_accent_color: on_accent,
+            outline_color: outline,
+            outline_variant_color: outline_variant,
+            surface_container_low_color: container_low,
+            surface_container_color: container,
+            surface_container_high_color: container_high,
+            surface_container_highest_color: container_highest,
+            touch_target,
+            button_height,
+            delegate_height,
+            text_field_height,
             system_theme: SystemTheme::default(),
             raw_primary: Cell::new(RawColor::Unset),
             last_primary: Cell::new(None),
@@ -775,10 +1052,55 @@ impl Default for MaterialAttached {
 
 #[ljos_engine::ljos_impl]
 impl MaterialAttached {
+    /// `Material.color(predefined, shade)`: the predefined colour in
+    /// `shade`, `Shade500` when it is left out (the docs).
     #[ljos(invokable)]
     pub fn color(&self, color: i32, shade: Value) -> Color {
         let s = i32::from_value(&shade).unwrap_or(5);
         material_color(color, s)
+    }
+
+    /// `Material.shade(color, shade)`: `color`, a predefined colour or any
+    /// colour, in `shade` ([`material_shade`]).
+    #[ljos(invokable)]
+    pub fn shade(&self, color: Value, shade: Value) -> Color {
+        let s = i32::from_value(&shade).unwrap_or(5);
+        match color {
+            // A predefined colour, `Material.Red`.
+            Value::Int(_) | Value::Real(_) | Value::Enum(_) => {
+                material_color(color.to_number() as i32, s)
+            }
+            other => match Color::from_value(&other) {
+                Ok(c) => material_shade(c, s),
+                Err(_) => Color::TRANSPARENT,
+            },
+        }
+    }
+
+    /// Ljós-only: the corner radius of `scale` (a `RoundedScale`) on a
+    /// control `height` tall. Each scale is its radius in dp, capped at
+    /// half the height; `FullScale` is half the height, or its own value
+    /// when no height is given.
+    #[ljos(invokable)]
+    pub fn rounded_radius(&self, scale: i32, height: Value) -> f64 {
+        let half = f64::from_value(&height)
+            .ok()
+            .filter(|h| h.is_finite())
+            .map(|h| h.max(0.0) / 2.0);
+        match half {
+            Some(half) if scale >= FULL_SCALE => half,
+            Some(half) => f64::from(scale.max(0)).min(half),
+            None => f64::from(scale.max(0)),
+        }
+    }
+
+    /// Ljós-only: this object's background at `elevation` dp, tinted with
+    /// its primary colour as Material 3's tonal elevation does (levels at
+    /// 1, 3, 6, 8 and 12 dp). Pass `Material.elevation` to draw a pane
+    /// that shows its elevation as tone rather than shadow.
+    #[ljos(invokable)]
+    pub fn tonal_surface_color(&self, elevation: i32) -> Color {
+        tonal_surface(self.background_color, self.primary_color, elevation)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -820,6 +1142,26 @@ impl MaterialAttached {
 fn material_attacher() -> MetaRef {
     MetaRef::Static(Material::static_meta())
 }
+
+/// The properties [`material_derived`] gives, in its order.
+const MATERIAL_DERIVED: [PropIndex; 8] = [
+    MaterialAttached::ON_PRIMARY_COLOR.index,
+    MaterialAttached::ON_ACCENT_COLOR.index,
+    MaterialAttached::OUTLINE_COLOR.index,
+    MaterialAttached::OUTLINE_VARIANT_COLOR.index,
+    MaterialAttached::SURFACE_CONTAINER_LOW_COLOR.index,
+    MaterialAttached::SURFACE_CONTAINER_COLOR.index,
+    MaterialAttached::SURFACE_CONTAINER_HIGH_COLOR.index,
+    MaterialAttached::SURFACE_CONTAINER_HIGHEST_COLOR.index,
+];
+
+/// The properties [`material_sizes`] gives, in its order.
+const MATERIAL_SIZES: [PropIndex; 4] = [
+    MaterialAttached::TOUCH_TARGET.index,
+    MaterialAttached::BUTTON_HEIGHT.index,
+    MaterialAttached::DELEGATE_HEIGHT.index,
+    MaterialAttached::TEXT_FIELD_HEIGHT.index,
+];
 
 const MATERIAL_THEME_RESET: Reset = Reset::Custom {
     apply: reset_material_theme,
@@ -989,13 +1331,17 @@ fn reset_material_background(
     Ok(())
 }
 
-/// The Material theme and colours an application starts with: what an
-/// item has that neither it nor an item it is in sets. Qt reads them from
-/// the `QT_QUICK_CONTROLS_MATERIAL_` variables and the `[Material]` group
-/// of the file `QT_QUICK_CONTROLS_CONF` names, a variable first.
+/// The Material theme, variant and colours an application starts with:
+/// what an item has that neither it nor an item it is in sets. Qt reads
+/// them from the `QT_QUICK_CONTROLS_MATERIAL_` variables (`THEME`,
+/// `VARIANT`, `ACCENT`, `PRIMARY`, `FOREGROUND`, `BACKGROUND`) and the keys
+/// of the same names in the `[Material]` group of the file
+/// `QT_QUICK_CONTROLS_CONF` names, a variable first. The variant is
+/// `Normal` unless one says `Dense` (the docs).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MaterialDefaults {
     theme: Option<i32>,
+    variant: Option<i32>,
     primary: RawColor,
     accent: RawColor,
     foreground: RawColor,
@@ -1006,6 +1352,7 @@ impl Default for MaterialDefaults {
     fn default() -> Self {
         Self {
             theme: None,
+            variant: None,
             primary: RawColor::Unset,
             accent: RawColor::Unset,
             foreground: RawColor::Unset,
@@ -1037,6 +1384,7 @@ impl MaterialDefaults {
         let color = |key: &str| setting(key).map_or(RawColor::Unset, |v| parse_material_color(&v));
         Self {
             theme: setting("Theme").and_then(|v| enum_value("Theme", &v)),
+            variant: setting("Variant").and_then(|v| enum_value("Variant", &v)),
             primary: color("Primary"),
             accent: color("Accent"),
             foreground: color("Foreground"),
@@ -1050,6 +1398,12 @@ impl MaterialDefaults {
             |name| std::env::var(name).ok(),
             |path| std::fs::read_to_string(path).ok(),
         )
+    }
+
+    /// The `Variant` the application starts with: `Normal` (0) or `Dense`
+    /// (1).
+    pub fn variant(&self) -> i32 {
+        self.variant.unwrap_or(0)
     }
 
     fn color(&self, prop: PropIndex) -> RawColor {
@@ -1475,6 +1829,21 @@ fn sync_material(engine: &Engine, att: ObjectId) {
         MaterialAttached::DIALOG_COLOR.index,
         Value::Color(dialog),
     );
+
+    for (prop, c) in MATERIAL_DERIVED
+        .into_iter()
+        .zip(material_derived(theme, primary, accent, bg))
+    {
+        write_if_changed(engine, att, prop, Value::Color(c));
+    }
+
+    // The style epoch read above is bumped by `set_material_defaults`, so
+    // this runs again when the variant changes.
+    let variant = material_defaults(engine).variant();
+    write_if_changed(engine, att, MaterialAttached::VARIANT.index, Value::Int(variant));
+    for (prop, size) in MATERIAL_SIZES.into_iter().zip(material_sizes(variant)) {
+        write_if_changed(engine, att, prop, Value::Int(size));
+    }
 }
 
 // ============================================================================
@@ -2511,6 +2880,217 @@ mod tests {
         // Without a file, nothing is read.
         let none = MaterialDefaults::from_vars(|_| None, |_| Some(conf.to_owned()));
         assert_eq!(none, MaterialDefaults::default());
+    }
+
+    #[test]
+    fn the_variant_comes_from_a_variable_or_the_file() {
+        let conf = "[Material]\nVariant=Dense\n";
+        let start = |variant: Option<&str>| {
+            let variant = variant.map(str::to_owned);
+            MaterialDefaults::from_vars(
+                move |name| match name {
+                    "QT_QUICK_CONTROLS_CONF" => Some("x.conf".to_owned()),
+                    "QT_QUICK_CONTROLS_MATERIAL_VARIANT" => variant.clone(),
+                    _ => None,
+                },
+                |_| Some(conf.to_owned()),
+            )
+        };
+        assert_eq!(start(None).variant(), DENSE_VARIANT);
+        assert_eq!(start(Some("Normal")).variant(), 0);
+        // A variable that names no variant is read, not the file, and
+        // leaves the style's Normal, as a colour that is none does.
+        assert_eq!(start(Some("Compact")).variant, None);
+        // Neither says: Normal, as the docs say.
+        assert_eq!(MaterialDefaults::default().variant(), 0);
+        let none = MaterialDefaults::from_vars(|_| None, |_| None);
+        assert_eq!(none.variant, None);
+    }
+
+    #[test]
+    fn the_dense_variant_is_less_tall() {
+        assert_eq!(material_sizes(0), [48, 40, 48, 56]);
+        let dense = material_sizes(DENSE_VARIANT);
+        assert_eq!(dense, [40, 32, 40, 48]);
+        let m = MaterialAttached::default();
+        assert_eq!(
+            [
+                m.touch_target,
+                m.button_height,
+                m.delegate_height,
+                m.text_field_height
+            ],
+            material_sizes(0)
+        );
+        assert_eq!(m.variant, 0);
+    }
+
+    /// The docs' tables of the predefined colours: shade 500 in the light
+    /// theme, shade 200 in the dark one.
+    #[test]
+    fn the_predefined_colours_are_the_docs() {
+        let light = [
+            0xf44336, 0xe91e63, 0x9c27b0, 0x673ab7, 0x3f51b5, 0x2196f3, 0x03a9f4, 0x00bcd4,
+            0x009688, 0x4caf50, 0x8bc34a, 0xcddc39, 0xffeb3b, 0xffc107, 0xff9800, 0xff5722,
+            0x795548, 0x9e9e9e, 0x607d8b,
+        ];
+        let dark = [
+            0xef9a9a, 0xf48fb1, 0xce93d8, 0xb39ddb, 0x9fa8da, 0x90caf9, 0x81d4fa, 0x80deea,
+            0x80cbc4, 0xa5d6a7, 0xc5e1a5, 0xe6ee9c, 0xfff59d, 0xffe082, 0xffcc80, 0xffab91,
+            0xbcaaa4, 0xeeeeee, 0xb0bec5,
+        ];
+        let m = MaterialAttached::default();
+        for (c, (l, d)) in light.into_iter().zip(dark).enumerate() {
+            let c = c as i32;
+            assert_eq!(m.color(c, Value::Undefined), rgb(l), "colour {c}");
+            assert_eq!(m.color(c, Value::Int(5)), rgb(l), "colour {c}");
+            assert_eq!(m.color(c, Value::Int(2)), rgb(d), "colour {c}");
+        }
+        assert_eq!(m.color(19, Value::Undefined), Color::TRANSPARENT);
+        assert_eq!(m.color(0, Value::Int(14)), Color::TRANSPARENT);
+    }
+
+    #[test]
+    fn a_shade_of_a_palette_colour_is_the_palettes() {
+        let m = MaterialAttached::default();
+        // By enum, and by any shade of the row given as a colour.
+        assert_eq!(m.shade(Value::Int(0), Value::Int(2)), rgb(0xef9a9a));
+        assert_eq!(m.shade(Value::Color(rgb(0xf44336)), Value::Int(9)), rgb(0xb71c1c));
+        assert_eq!(m.shade(Value::Color(rgb(0xb71c1c)), Value::Int(13)), rgb(0xd50000));
+        // The shade is 500 when it is left out.
+        assert_eq!(m.shade(Value::Color(rgb(0x4caf50)), Value::Undefined), rgb(0x4caf50));
+    }
+
+    #[test]
+    fn a_shade_of_any_colour_steps_its_lightness() {
+        let brand = rgb(0x336699);
+        let shade = |s: i32| material_shade(brand, s);
+        assert_eq!(shade(5).to_rgba8(), brand.to_rgba8());
+        // 50 to 900 go from light to dark.
+        for s in 0..9 {
+            assert!(
+                luminance(shade(s)) > luminance(shade(s + 1)),
+                "shade {s} is not lighter than the next"
+            );
+        }
+        // The accent shades are more saturated than the plain ones as light.
+        assert!(hsl(shade(10))[1] >= hsl(shade(0))[1]);
+        assert_eq!(material_shade(brand, 14), Color::TRANSPARENT);
+        assert_eq!(material_shade(brand, -1), Color::TRANSPARENT);
+        // The hue stays.
+        let h = hsl(brand)[0];
+        assert!((hsl(shade(2))[0] - h).abs() < 1.0);
+    }
+
+    #[test]
+    fn hsl_goes_there_and_back() {
+        for hex in [0x000000, 0xffffff, 0x336699, 0xf44336, 0x00bcd4, 0x9e9e9e] {
+            let c = rgb(hex);
+            assert_eq!(from_hsl(hsl(c), 1.0).to_rgba8(), c.to_rgba8(), "{hex:06x}");
+        }
+    }
+
+    #[test]
+    fn a_rounded_scale_is_a_radius() {
+        let m = MaterialAttached::default();
+        assert_eq!(m.rounded_radius(0, Value::Real(40.0)), 0.0);
+        assert_eq!(m.rounded_radius(4, Value::Real(40.0)), 4.0);
+        assert_eq!(m.rounded_radius(28, Value::Real(40.0)), 20.0);
+        assert_eq!(m.rounded_radius(FULL_SCALE, Value::Real(40.0)), 20.0);
+        assert_eq!(m.rounded_radius(12, Value::Undefined), 12.0);
+        assert_eq!(enum_value("RoundedScale", "FullScale"), Some(FULL_SCALE));
+        assert_eq!(enum_value("Variant", "Dense"), Some(DENSE_VARIANT));
+        assert_eq!(enum_value("Theme", "Dark"), Some(DARK_THEME));
+    }
+
+    #[test]
+    fn what_reads_on_a_colour_has_the_higher_contrast() {
+        assert_eq!(on_color(rgb(0x3f51b5)), rgb(0xffffff));
+        assert_eq!(on_color(rgb(0xffeb3b)), rgb(M3_DARK_TONE));
+        assert_eq!(on_color(rgb(0x000000)), rgb(0xffffff));
+        assert_eq!(on_color(rgb(0xffffff)), rgb(M3_DARK_TONE));
+    }
+
+    #[test]
+    fn the_surface_containers_are_tonal_elevation() {
+        let bg = rgb(0xfffbfe);
+        let primary = rgb(0x3f51b5);
+        assert_eq!(tonal_surface(bg, primary, 0), bg);
+        assert_eq!(tonal_surface(bg, primary, -3), bg);
+        assert_eq!(tonal_surface(bg, primary, 2), blend(bg, primary, 0.05));
+        assert_eq!(tonal_surface(bg, primary, 24), blend(bg, primary, 0.14));
+        let [on_primary, on_accent, outline, outline_variant, low, mid, high, highest] =
+            material_derived(0, primary, rgb(0xe91e63), bg);
+        assert_eq!(on_primary, rgb(0xffffff));
+        assert_eq!(on_accent, rgb(0xffffff));
+        assert_eq!((outline, outline_variant), (rgb(0x79747e), rgb(0xcac4d0)));
+        // Each container is further from the background than the one below.
+        let away = |c: Color| (luminance(bg) - luminance(c)).abs();
+        assert!(away(low) < away(mid) && away(mid) < away(high) && away(high) < away(highest));
+        let dark = material_derived(DARK_THEME, primary, rgb(0xf48fb1), rgb(0x1c1b1f));
+        assert_eq!((dark[2], dark[3]), (rgb(0x938f99), rgb(0x49454f)));
+        assert_eq!(dark[1], rgb(M3_DARK_TONE));
+        let m = MaterialAttached::default();
+        assert_eq!(m.surface_container_color, mid);
+        assert_eq!(m.tonal_surface_color(3), mid);
+        assert_eq!(m.on_primary_color, on_primary);
+    }
+
+    /// The attached object reads the variant the application started
+    /// with, and the sizes and roles follow it and the colours.
+    #[test]
+    fn an_attached_object_has_the_new_members() {
+        use ljos_compiler::{Project, compile_file};
+        let engine = Engine::new();
+        ljos_quick::register(&engine);
+        crate::register(&engine);
+        set_material_defaults(
+            &engine,
+            MaterialDefaults::from_vars(
+                |name| {
+                    (name == "QT_QUICK_CONTROLS_MATERIAL_VARIANT").then(|| "Dense".to_owned())
+                },
+                |_| None,
+            ),
+        );
+        let mut project = Project::new(ljos_front::QtTypeOracle);
+        project.add(
+            "Main",
+            r#"
+import QtQuick
+import QtQuick.Controls.Material
+Item {
+    width: 100; height: 100
+    Material.theme: Material.Dark
+    property int variant: Material.variant
+    property int buttonHeight: Material.buttonHeight
+    property color outline: Material.outlineColor
+    property color shade: Material.shade(Material.Red, Material.Shade200)
+    property real radius: Material.roundedRadius(Material.FullScale, 40)
+    property color container: Material.surfaceContainerColor
+}
+"#,
+        );
+        let c = compile_file(&project, "Main").unwrap_or_else(|d| panic!("{d:?}"));
+        assert!(!c.has_errors(), "{:?}", c.diagnostics);
+        let mut files = ljos_engine::MapSource::new();
+        files.insert("Main", c.file);
+        engine.set_component_source(files);
+        let root = engine
+            .create_from_url("Main", None, Vec::new())
+            .unwrap_or_else(|err| panic!("Main.qml: {err}"));
+        let mut scene = ljos_quick::QuickScene::new(ljos_render::kurbo::Size::new(100.0, 100.0));
+        scene.set_root(&engine, root).unwrap();
+        ljos_drive::settle_at(&engine, &mut scene, ljos_runtime::Time::ZERO).unwrap();
+        assert_eq!(engine.read_by_name(root, "variant"), Value::Int(DENSE_VARIANT));
+        assert_eq!(engine.read_by_name(root, "buttonHeight"), Value::Int(32));
+        assert_eq!(engine.read_by_name(root, "outline"), Value::Color(rgb(0x938f99)));
+        assert_eq!(engine.read_by_name(root, "shade"), Value::Color(rgb(0xef9a9a)));
+        assert_eq!(engine.read_by_name(root, "radius"), Value::Real(20.0));
+        assert_eq!(
+            engine.read_by_name(root, "container"),
+            Value::Color(tonal_surface(rgb(0x1c1b1f), rgb(0x3f51b5), 3))
+        );
     }
 
     #[test]
