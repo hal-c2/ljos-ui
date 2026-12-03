@@ -331,6 +331,24 @@ mod tests {
     }
 
     #[test]
+    fn an_object_missing_its_separator_is_said_as_the_missing_separator() {
+        // `{ a: 1 }` reads cleanly as an object, so what is wrong is the
+        // `;` after it, not a block.
+        for text in [
+            "match (v) { when 1: { a: 1 } default: g(); }\n",
+            "match (v) { when 1: { b } when 2: g(); }\n",
+        ] {
+            let out = desugar(text);
+            let [error] = out.diagnostics.as_slice() else {
+                panic!("{text}: {:?}", out.diagnostics);
+            };
+            let said = error.to_string();
+            assert!(!said.contains("not a block"), "{text}: {said}");
+            assert!(said.contains("`;`"), "{text}: {said}");
+        }
+    }
+
+    #[test]
     fn an_is_with_a_binding_declares_it_before_the_statement() {
         assert_eq!(
             lowered("if (v is [let a, ...]) use(a)\n"),
