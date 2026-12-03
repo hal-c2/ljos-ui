@@ -17,7 +17,7 @@
 # for anything touched, a 51 by 31 switch, a 28 point slider thumb), not
 # measured from Qt.
 
-@backlog @ljos-only
+@ljos-only
 Feature: The iOS style
   `import QtQuick.Controls.iOS` gives the controls of Qt's iOS style,
   drawn as UIKit draws its own: a switch that is a UISwitch, a slider
@@ -253,11 +253,11 @@ Feature: The iOS style
         import Ljos.Controls.iOS
         Column {
           Button { objectName: "save"; text: "Save"; primary: true }
-          Button { objectName: "more"; text: "More" }
+          Button { objectName: "plain"; text: "More" }
         }
         """
       Then the property "filled" of "save" is true
-      And the property "filled" of "more" is false
+      And the property "filled" of "plain" is false
 
     Scenario: The style's settings are a typed singleton
       Given the QML:

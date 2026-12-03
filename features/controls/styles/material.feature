@@ -12,13 +12,11 @@
 #   https://m3.material.io/components/switch/specs
 #   docs/research/native-styles.md
 #   crates/ljos_styles/qml/QtQuick/Controls/Material/impl/README.md
-# Nothing here has been run yet (docs/research/native-styles.md): the
-# Feature is `@backlog`. What the Qt docs promise is written to be checked
-# on qml6 and gains `@qt-parity` once it is; numbers no page states (the
-# dense heights, a radius per scale) are our assumption until then and carry
-# no oracle tag. Ljos.Controls.Material has no Qt counterpart: `@ljos-only`.
+# What the Qt docs promise is written to be checked on qml6 and gains
+# `@qt-parity` once it is; numbers no page states (the dense heights, a
+# radius per scale) are our assumption until then and carry no oracle tag.
+# Ljos.Controls.Material has no Qt counterpart: `@ljos-only`.
 
-@backlog
 Feature: The Material style, in Qt's API and in Ljós's
   QtQuick.Controls.Material draws every control Qt's Basic style has in
   Material 3, with the attached Material properties Qt documents, and
@@ -253,27 +251,42 @@ Feature: The Material style, in Qt's API and in Ljós's
       Then the property "variant" of "p" is 1
 
     # Our assumption: the docs say only "smaller"; M3's density -2 takes
-    # 8 pixels off each height (impl/README.md, DECISION).
+    # 8 pixels off each height (impl/README.md, DECISION). The variant is
+    # the application's, set at start as Qt sets it, not an item's.
     @api-QtQuick.Controls.Material.buttonHeight @api-QtQuick.Controls.Material.delegateHeight
     @api-QtQuick.Controls.Material.textFieldHeight
-    Scenario Outline: A dense <size> is smaller
+    Scenario Outline: A normal <size> is <normal>
       Given the QML:
         """qml
         import QtQuick
         import QtQuick.Controls.Material
-        Item {
-          Item { objectName: "normal"; property int size: Material.<size> }
-          Item { objectName: "dense"; Material.variant: Material.Dense; property int size: Material.<size> }
-        }
+        Item { objectName: "p"; property int size: Material.<size> }
         """
-      Then the property "size" of "normal" is <normal>
-      And the property "size" of "dense" is <dense>
+      Then the property "size" of "p" is <normal>
 
       Examples:
-        | size            | normal | dense |
-        | buttonHeight    | 40     | 32    |
-        | delegateHeight  | 48     | 40    |
-        | textFieldHeight | 56     | 48    |
+        | size            | normal |
+        | buttonHeight    | 40     |
+        | delegateHeight  | 48     |
+        | textFieldHeight | 56     |
+
+    @api-QtQuick.Controls.Material.buttonHeight @api-QtQuick.Controls.Material.delegateHeight
+    @api-QtQuick.Controls.Material.textFieldHeight
+    Scenario Outline: A dense <size> is smaller
+      Given the application starts with "QT_QUICK_CONTROLS_MATERIAL_VARIANT" set to "Dense"
+      And the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Material
+        Item { objectName: "p"; property int size: Material.<size> }
+        """
+      Then the property "size" of "p" is <dense>
+
+      Examples:
+        | size            | dense |
+        | buttonHeight    | 32    |
+        | delegateHeight  | 40    |
+        | textFieldHeight | 48    |
 
     @api-QtQuick.Controls.Material.color
     Scenario Outline: color() gives <name> in shade <shade>
@@ -397,7 +410,7 @@ Feature: The Material style, in Qt's API and in Ljós's
           RadioButton { id: r; objectName: "r"; text: "Ag" }
         }
         """
-      When the user clicks the "radio button" "Ag"
+      When the user clicks the "radiobutton" "Ag"
       Then the property "dot.scale" of "root" is 1
 
   @ljos-only
@@ -496,6 +509,7 @@ Feature: The Material style, in Qt's API and in Ljós's
       Given the QML:
         """ljos
         import Ljos.Ui
+        import Ljos.Core
         import Ljos.Controls.Material
         Button {
           objectName: "c"; text: "Ag"
@@ -508,6 +522,7 @@ Feature: The Material style, in Qt's API and in Ljós's
       Given the QML:
         """ljos
         import Ljos.Ui
+        import Ljos.Core
         import Ljos.Controls.Material
         Item {
           objectName: "p"
@@ -537,6 +552,7 @@ Feature: The Material style, in Qt's API and in Ljós's
       Given the QML:
         """ljos
         import Ljos.Ui
+        import Ljos.Core
         import Ljos.Controls.Material
         Item {
           objectName: "p"

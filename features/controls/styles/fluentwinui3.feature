@@ -17,7 +17,7 @@
 # SplitView, StackView, SwipeDelegate, SwipeView, TreeViewDelegate, Tumbler
 # and VerticalHeaderView. The sizes are WinUI 3's, from Microsoft's pages.
 
-@backlog @api-QtQuick.Controls.FluentWinUI3
+@api-QtQuick.Controls.FluentWinUI3
 Feature: The FluentWinUI3 style
   QtQuick.Controls.FluentWinUI3 draws the controls as Windows 11 draws
   its own, after Microsoft's Fluent design: 32 pixel controls with 4 pixel
@@ -136,9 +136,31 @@ Feature: The FluentWinUI3 style
       | StackView            |
       | SwipeDelegate        |
       | SwipeView            |
-      | TreeViewDelegate     |
       | Tumbler              |
       | VerticalHeaderView   |
+
+  # A TreeViewDelegate is made by its TreeView, which sets the row's
+  # required properties (depth, expanded and the rest), so it is shown in
+  # one rather than alone.
+  Scenario: A TreeViewDelegate the style borrows draws a TreeView's rows
+    Given the application starts with the controls style "FluentWinUI3"
+    And the QML:
+      """qml
+      import QtQuick
+      import QtQuick.Controls
+      import Qt.labs.qmlmodels
+      TreeView {
+        objectName: "tree"; width: 300; height: 300
+        model: TreeModel {
+          TableModelColumn { display: "name" }
+          rows: [ { name: "docs", rows: [ { name: "sub" } ] }, { name: "bin" } ]
+        }
+        delegate: TreeViewDelegate {}
+      }
+      """
+    When 100 milliseconds pass
+    Then the log has no warnings
+    And the property "rows" of "tree" is 2
 
   @ljos-only
   Scenario: Ljos.Controls.Fluent has every control Ljos.Controls has
@@ -193,6 +215,6 @@ Feature: The FluentWinUI3 style
       import Ljos.Controls.Fluent
       Switch { objectName: "switch"; text: "Wi-Fi" }
       """
-    When the user clicks the "switch"
+    When the user clicks the "switch" "Wi-Fi"
     And 10 milliseconds pass
     Then the property "checked" of "switch" is true
