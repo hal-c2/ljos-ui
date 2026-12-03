@@ -42,6 +42,7 @@ Item {
 
     Item {
         id: knob
+        objectName: "thumb"
         readonly property real inset: (indicator.height - IOSStyle.switchThumb) / 2
         // Held down, the thumb stretches toward the middle (HIG pictures
         // a pressed switch so), unless motion is reduced.
@@ -83,6 +84,7 @@ Item {
     }
 
     FocusRing {
+        objectName: "focusRing"
         cornerRadius: indicator.height / 2
         shown: indicator.control ? indicator.control.visualFocus : false
     }

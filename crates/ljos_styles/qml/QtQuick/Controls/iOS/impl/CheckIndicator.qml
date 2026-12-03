@@ -50,6 +50,7 @@ Rectangle {
     }
 
     FocusRing {
+        objectName: "focusRing"
         cornerRadius: indicator.radius
         shown: indicator.control ? indicator.control.visualFocus : false
     }
