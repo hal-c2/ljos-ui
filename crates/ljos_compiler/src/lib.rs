@@ -50,7 +50,10 @@ pub use reload::{CompileFault, FileSet, ReloadSession, diff, diff_file};
 pub use roots::Roots;
 pub use script::module::is_declarations;
 pub use script::{ModuleFault, StandaloneModule, standalone_module};
-pub use style::{controls_style, controls_style_on, platform_style};
+pub use style::{
+    add_linked_styles, controls_style, controls_style_on, platform_style, platform_style_among,
+    qt_platform_style,
+};
 
 /// A file's compiled form, with what was wrong with it. A file with errors
 /// still compiles as far as it can.
