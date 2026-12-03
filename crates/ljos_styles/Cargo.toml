@@ -1,0 +1,48 @@
+[package]
+name = "ljos_styles"
+description = "Qt Quick Controls' native-look styles for Ljós, opt-in: iOS, macOS, Material, Windows and FluentWinUI3, with Qt's API (QtQuick.Controls.<Style>) and with Ljós's (Ljos.Controls.<Name>), compiled to IR when the crate is built"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+build = "build.rs"
+
+[dependencies]
+# The pack is read with the controls' own reader, and the modules are
+# registered over theirs (`ljos_controls::style_kit`).
+ljos_controls = { path = "../ljos_controls" }
+ljos_engine = { path = "../ljos_engine" }
+# A file dialog in each dialect module, as Ljos.Controls has.
+ljos_platform = { path = "../ljos_platform" }
+
+[build-dependencies]
+# The styles' QML is compiled when this crate is built; the crate itself
+# never links the compiler or the parser (ARCHITECTURE.md principle 5).
+ljos_compiler = { path = "../ljos_compiler" }
+ljos_ir = { path = "../ljos_ir" }
+qt_types = { path = "../qt_types" }
+# What the docs say of each style (manifests/*.toml), turned into tables
+# here (OUT_DIR/manifest.rs).
+ljos_style_manifest = { path = "../ljos_style_manifest" }
+toml.workspace = true
+
+[dev-dependencies]
+# Tests create the style files, which are drawn on `QtQuick`'s items.
+ljos_quick = { path = "../ljos_quick" }
+
+# Every style is off unless asked for: a program carries only the look it
+# shows. `ljos` turns them on with `styles-<name>`, and `ljos_shell` turns
+# on the platform's own for its target.
+[features]
+default = []
+material = []
+macos = []
+ios = []
+windows = []
+fluentwinui3 = []
+all = ["material", "macos", "ios", "windows", "fluentwinui3"]
+
+[lints]
+workspace = true
