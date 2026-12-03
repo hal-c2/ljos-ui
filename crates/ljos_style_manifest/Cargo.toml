@@ -1,0 +1,22 @@
+[package]
+name = "ljos_style_manifest"
+description = "What doc.qt.io says of a Qt Quick Controls style (controls, attached API, enums, environment and conf keys), as the TOML manifests ljos_style_sync writes and ljos_styles builds from."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+# Light on purpose: ljos_styles' build script depends on this crate, so
+# everything here is built before any style is.
+[dependencies]
+serde.workspace = true
+thiserror.workspace = true
+toml.workspace = true
+
+[lints]
+workspace = true
