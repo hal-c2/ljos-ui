@@ -60,7 +60,7 @@ Feature: BackdropEffect
         """qml
         import Ljos.Ui
         Rectangle {
-          width: 200; height: 200; color: "#3366cc"
+          width: 200; height: 200; fill: "#3366cc"
           BackdropEffect { x: 50; y: 50; width: 100; height: 100 }
         }
         """
@@ -74,10 +74,10 @@ Feature: BackdropEffect
         """qml
         import Ljos.Ui
         Rectangle {
-          width: 200; height: 200; color: "#000000"
+          width: 200; height: 200; fill: "#000000"
           Repeater {
             model: 25
-            Rectangle { x: index * 8; width: 4; height: 200; color: "#ffffff" }
+            Rectangle { x: index * 8; width: 4; height: 200; fill: "#ffffff" }
           }
           BackdropEffect { x: 50; y: 50; width: 100; height: 100; blur: 20 }
         }
@@ -93,7 +93,7 @@ Feature: BackdropEffect
         """qml
         import Ljos.Ui
         Rectangle {
-          width: 200; height: 200; color: "#ff0000"
+          width: 200; height: 200; fill: "#ff0000"
           BackdropEffect { x: 50; y: 50; width: 100; height: 100; saturation: 0 }
         }
         """
@@ -107,7 +107,7 @@ Feature: BackdropEffect
         """qml
         import Ljos.Ui
         Rectangle {
-          width: 200; height: 200; color: "#000000"
+          width: 200; height: 200; fill: "#000000"
           BackdropEffect { x: 50; y: 50; width: 100; height: 100; fill: "#80ffffff" }
         }
         """
@@ -119,7 +119,7 @@ Feature: BackdropEffect
         """qml
         import Ljos.Ui
         Rectangle {
-          width: 200; height: 200; color: "#ff0000"
+          width: 200; height: 200; fill: "#ff0000"
           BackdropEffect {
             x: 50; y: 50; width: 100; height: 100; radius: 30
             saturation: 0
@@ -138,8 +138,8 @@ Feature: BackdropEffect
         """qml
         import Ljos.Ui
         Rectangle {
-          width: 200; height: 200; color: "#000000"
-          Rectangle { x: 0; width: 46; height: 200; color: "#ffffff" }
+          width: 200; height: 200; fill: "#000000"
+          Rectangle { x: 0; width: 46; height: 200; fill: "#ffffff" }
           BackdropEffect { x: 50; y: 50; width: 100; height: 100; lensing: 12; edge: 12 }
         }
         """
@@ -152,9 +152,9 @@ Feature: BackdropEffect
         """qml
         import Ljos.Ui
         Rectangle {
-          width: 200; height: 200; color: "#000000"
+          width: 200; height: 200; fill: "#000000"
           BackdropEffect { x: 50; y: 50; width: 100; height: 100; blur: 20 }
-          Rectangle { x: 90; y: 90; width: 20; height: 20; color: "#ffffff" }
+          Rectangle { x: 90; y: 90; width: 20; height: 20; fill: "#ffffff" }
         }
         """
       When 100 milliseconds pass
@@ -167,12 +167,12 @@ Feature: BackdropEffect
         import Ljos.Ui
         Rectangle {
           objectName: "back"
-          width: 200; height: 200; color: "#000000"
+          width: 200; height: 200; fill: "#000000"
           BackdropEffect { x: 50; y: 50; width: 100; height: 100; blur: 10 }
         }
         """
       When 100 milliseconds pass
-      And the property "color" of "back" is set to "#ffffff"
+      And the property "fill" of "back" is set to "#ffffff"
       And 100 milliseconds pass
       Then the pixel at 100, 100 of the window is within 2 of "#ffffff"
 
@@ -184,7 +184,7 @@ Feature: BackdropEffect
         """qml
         import Ljos.Ui
         Rectangle {
-          width: 200; height: 200; color: "#ff0000"
+          width: 200; height: 200; fill: "#ff0000"
           BackdropEffect {
             x: 50; y: 50; width: 100; height: 100; blur: 20
             fallbackColor: "#202020"
@@ -199,7 +199,7 @@ Feature: BackdropEffect
         """qml
         import Ljos.Ui
         Rectangle {
-          width: 200; height: 200; color: "#ff0000"
+          width: 200; height: 200; fill: "#ff0000"
           BackdropEffect {
             x: 50; y: 50; width: 100; height: 100
             fallbackColor: "#202020"
@@ -217,7 +217,7 @@ Feature: BackdropEffect
         """qml
         import Ljos.Ui
         Rectangle {
-          width: 200; height: 200; color: "#ff0000"
+          width: 200; height: 200; fill: "#ff0000"
           BackdropEffect {
             x: 50; y: 50; width: 100; height: 100
             quality: BackdropEffect.Full; fallbackColor: "#202020"
@@ -234,7 +234,7 @@ Feature: BackdropEffect
         """qml
         import Ljos.Ui
         Rectangle {
-          width: 200; height: 200; color: "<back>"
+          width: 200; height: 200; fill: "<back>"
           BackdropEffect { objectName: "glass"; x: 50; y: 50; width: 100; height: 100 }
         }
         """
@@ -256,15 +256,15 @@ Feature: BackdropEffect
         import Ljos.Ui
         Rectangle {
           objectName: "back"
-          width: 200; height: 200; color: "#ffffff"
+          width: 200; height: 200; fill: "#ffffff"
           BackdropEffect { objectName: "glass"; x: 50; y: 50; width: 100; height: 100 }
         }
         """
       When 100 milliseconds pass
-      And the property "color" of "back" is set to "#000000"
+      And the property "fill" of "back" is set to "#000000"
       And 100 milliseconds pass
       Then the property "contentIsDark" of "glass" is true
-      When the property "color" of "back" is set to "#8a8a8a"
+      When the property "fill" of "back" is set to "#8a8a8a"
       And 100 milliseconds pass
       Then the property "contentIsDark" of "glass" is true
 
@@ -277,7 +277,7 @@ Feature: BackdropEffect
         """qml
         import Ljos.Ui
         Rectangle {
-          width: 200; height: 200; color: "#ff0000"
+          width: 200; height: 200; fill: "#ff0000"
           BackdropGroup {
             anchors.fill: parent
             spacing: 20
@@ -294,7 +294,7 @@ Feature: BackdropEffect
         """qml
         import Ljos.Ui
         Rectangle {
-          width: 200; height: 200; color: "#ff0000"
+          width: 200; height: 200; fill: "#ff0000"
           BackdropGroup {
             anchors.fill: parent
             spacing: 4
@@ -308,12 +308,14 @@ Feature: BackdropEffect
 
   Rule: It costs nothing while nothing changes
 
+    # Only a shell's process can be read, so this runs in the desktop sandbox.
+    @desktop
     Scenario: A still window with glass sleeps
       Given the QML:
         """qml
         import Ljos.Ui
         Rectangle {
-          width: 200; height: 200; color: "#3366cc"
+          width: 200; height: 200; fill: "#3366cc"
           BackdropEffect {
             x: 50; y: 50; width: 100; height: 100; radius: 20
             blur: 20; lensing: 10; edge: 12; rim: 0.6
@@ -336,16 +338,16 @@ Feature: BackdropEffect
         """qml
         import Ljos.Ui
         Rectangle {
-          width: 200; height: 200; color: "#000000"
+          width: 200; height: 200; fill: "#000000"
           Rectangle {
             objectName: "corner"
-            width: 20; height: 20; color: "#ff0000"
+            width: 20; height: 20; fill: "#ff0000"
           }
           BackdropEffect { x: 100; y: 100; width: 60; height: 60; blur: 10 }
         }
         """
       When 100 milliseconds pass
-      And the property "color" of "corner" is set to "#00ff00"
+      And the property "fill" of "corner" is set to "#00ff00"
       And 100 milliseconds pass
       Then the pixel at 10, 10 of the window is "#00ff00"
       And the pixel at 130, 130 of the window is within 2 of "#000000"
