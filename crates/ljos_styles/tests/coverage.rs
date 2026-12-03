@@ -79,7 +79,9 @@ fn every_manifest_control_has_a_file_or_a_fallback() {
         for c in style.controls {
             let own = has_file(OWN_QML, style.directory, c.name)
                 || has_file(CONTROLS_QML, style.directory, c.name);
-            if c.supported && !own {
+            // A supported control may still be borrowed on purpose: a
+            // `fallback` set by hand says the style's look is that one's.
+            if c.supported && !own && c.fallback.is_empty() {
                 missing.push(format!(
                     "{}.{}: the docs say the style draws it, and there is no file of it",
                     style.module, c.name
