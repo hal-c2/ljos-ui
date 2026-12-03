@@ -7,10 +7,10 @@
 // colour in a gray 1-pixel edge, darker under the pointer, the highlight
 // while it has focus. 23 pixels high for one line.
 import QtQuick
-import QtQuick.Templates as T
 
 Rectangle {
-    property T.Control control
+    // An Item, not a Control: a TextField and a TextArea are not Controls.
+    property Item control
     // Red edge for a field that holds a wrong value.
     property bool invalid: false
 
