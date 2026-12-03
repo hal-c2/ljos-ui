@@ -1564,7 +1564,42 @@ fn modules_of(ir: &CompiledFile) -> Vec<String> {
     out
 }
 
+/// What brings a module this engine does not have, by its URI
+/// ([`Engine::register_module_hint`]).
+#[derive(Default)]
+struct ModuleHints(RefCell<HashMap<String, String>>);
+
 impl Engine {
+    /// Says what brings the module `uri`, and the modules below it
+    /// (`uri.impl`), when a file imports it and this engine does not have
+    /// it: an opt-in crate or feature the program was built without
+    /// (`ljos_styles`' `QtQuick.Controls.iOS`). The message that the
+    /// module is not installed ends with `hint`. A crate that is not
+    /// linked cannot say so itself, so one that always is says it for it.
+    pub fn register_module_hint(&self, uri: &str, hint: &str) {
+        self.extension::<ModuleHints>()
+            .0
+            .borrow_mut()
+            .insert(uri.to_owned(), hint.to_owned());
+    }
+
+    /// `: <hint>` for a module [`Engine::register_module_hint`] named, or
+    /// one below it; empty for any other.
+    fn missing_module_hint(&self, uri: &str) -> String {
+        let hints = self.extension::<ModuleHints>();
+        let hints = hints.0.borrow();
+        let mut at = uri;
+        loop {
+            if let Some(hint) = hints.get(at) {
+                return format!(": {hint}");
+            }
+            match at.rsplit_once('.') {
+                Some((up, _)) => at = up,
+                None => return String::new(),
+            }
+        }
+    }
+
     /// Refuses a file that imports a module the engine does not have,
     /// unless the compiler made its types stand in as empty Items: then
     /// what stands in is given back, the module, or of one the runtime
@@ -1584,8 +1619,9 @@ impl Engine {
                 && !import.stands_in
                 && !self.has_module(uri)
             {
+                let hint = self.missing_module_hint(uri);
                 return Err(EngineError::Load(format!(
-                    "{url}: module \"{uri}\" is not installed"
+                    "{url}: module \"{uri}\" is not installed{hint}"
                 )));
             }
         }
