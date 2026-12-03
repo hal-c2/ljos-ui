@@ -292,8 +292,8 @@ pub(crate) fn body(name: &str, reader: Reader) -> Option<String> {
     let dialect = dialect(reader);
     let text = match name {
         "write-component" => format!(
-            "1. Write in Ljós's own API and dialect, as {dialect} teaches: `import Ljos.Ui`, \
-             `match` where a value has cases, `` t`…` `` for what the user reads, typed \
+            "1. Write in Ljós's own API and dialect, as {dialect} teaches: a `.ljos` file, \
+             `import Ljos.Ui`, `match` where a value has cases, `` t`…` `` for what the user reads, typed \
              TypeScript modules. `type_lookup` says what a type has; for a Qt Quick type kept \
              in QML written for Qt, `api_status` (`QtQuick.Item.width`) says whether Ljós has it \
              and what to use instead.\n\
@@ -377,7 +377,7 @@ pub(crate) fn body(name: &str, reader: Reader) -> Option<String> {
             "1. `qml_lint` on the files. `i18n-untranslated-string` is a text written out without \
              a translation; `i18n-qstr-non-literal` is a `qsTr` whose argument no tool can \
              extract.\n\
-             2. In a file of Ljós's API (`import Ljos.Ui`), write each text as `` t`…` `` with \
+             2. In a file of Ljós's API (a `.ljos` file), write each text as `` t`…` `` with \
              what varies in it by name (`` t`${{a}} of ${{b}}` ``), and counts and choices as \
              `plural`, `select` and `selectOrdinal`: {localisation}. `qsTr` there is an Error \
              (`qt-tr`). In QML written for Qt, wrap each text in `qsTr`, with what varies put in \

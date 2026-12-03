@@ -38,7 +38,7 @@ pub mod tier1;
 pub mod ts;
 
 pub use alias::{Alias, AliasError, Aliases, Mount};
-pub use compile::{check_modules, compile_file, is_ljos_ui, name_templates_in};
+pub use compile::{check_modules, compile_file, name_templates_in};
 pub use controller::is_generated;
 pub use dump::dump;
 pub use natives::OracleNatives;
@@ -234,8 +234,9 @@ pub enum Code {
     /// A `name.ts` beside a `name.lts`: one module name, two files.
     ModuleClash,
     // What a component file's extension says (docs/DIALECT.md §4.23).
-    /// Ljós's API (`import Ljos.Ui`, `match`, `is`) in a `.qml` file,
-    /// which Qt's tools read.
+    /// Ljós's API (`import Ljos.Ui`, `match`, `is`, `|>`) in a `.qml`
+    /// file, which Qt's tools read: an error, since the extension alone
+    /// says a file is Ljós's.
     QmlLjosSyntax,
     /// A `.ljos` file importing a Qt module Ljós's API takes the place of.
     LjosQtImport,

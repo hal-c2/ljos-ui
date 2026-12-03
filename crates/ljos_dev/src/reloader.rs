@@ -59,6 +59,8 @@ pub struct Reloader<O> {
     prints: Fingerprints,
     /// Saves given as text, by key; None is a file that is gone.
     staged: BTreeMap<String, Option<String>>,
+    /// The extension of a file saved by [`save_as`](Self::save_as).
+    named: BTreeMap<String, ljos_ir::Dialect>,
     /// Paths something happened to, read when the build starts: an editor
     /// is still writing when the first event comes.
     touched: BTreeSet<PathBuf>,
@@ -230,6 +232,7 @@ impl<O: TypeOracle + Clone> Reloader<O> {
             session,
             prints: Fingerprints::new(),
             staged: BTreeMap::new(),
+            named: BTreeMap::new(),
             touched: BTreeSet::new(),
             rescan: false,
             force: false,
@@ -414,6 +417,13 @@ impl<O: TypeOracle + Clone> Reloader<O> {
     pub fn save(&mut self, key: &str, text: Option<String>) {
         self.unfinished.remove(key);
         self.staged.insert(key.to_owned(), text);
+    }
+
+    /// As [`save`](Self::save) for a file on no disk whose name says its
+    /// extension: a `.ljos` file is Ljós's API whatever it imports.
+    pub fn save_as(&mut self, key: &str, dialect: ljos_ir::Dialect, text: Option<String>) {
+        self.named.insert(key.to_owned(), dialect);
+        self.save(key, text);
     }
 
     /// The file `key` was emptied by a save that has not finished: its
@@ -602,7 +612,10 @@ impl<O: TypeOracle + Clone> Reloader<O> {
             }
             self.prints.record(&key, text.as_deref());
             match text {
-                Some(text) => self.session.set_file(&key, text),
+                Some(text) => match self.named.get(&key) {
+                    Some(&dialect) => self.session.set_file_as(&key, dialect, text),
+                    None => self.session.set_file(&key, text),
+                },
                 None => self.session.remove_file(&key),
             }
             changed = true;

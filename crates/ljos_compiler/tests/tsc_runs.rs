@@ -24,7 +24,7 @@ fn fake_tsc(dir: &Path, said: &str, status: i32) -> Checker {
 
 fn project() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("Gauge.qml"), GAUGE).unwrap();
+    std::fs::write(dir.path().join("Gauge.ljos"), GAUGE).unwrap();
     dir
 }
 

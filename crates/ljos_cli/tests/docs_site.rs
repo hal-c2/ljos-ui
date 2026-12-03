@@ -151,6 +151,13 @@ fn blocks(page: &str, text: &str) -> Vec<Block> {
     out
 }
 
+/// The name an example's root block is saved under: Qt's QML for a
+/// `qml before`, Ljós's API for the rest. The extension alone says which
+/// (docs/DIALECT.md §4.23).
+fn main(before: bool) -> &'static str {
+    if before { "Main.qml" } else { "Main.ljos" }
+}
+
 /// One example as `ljos check` reads it: a directory of files.
 struct Project {
     /// `<page>#<n>`: the page and which of its QML blocks is the root.
@@ -169,10 +176,10 @@ fn harnessed(block: &Block, problems: &mut Vec<String>) -> String {
     let Some(name) = block.attr("harness") else {
         return block.body.clone();
     };
-    let path = site().join("harness").join(format!("{name}.qml"));
+    let path = site().join("harness").join(format!("{name}.ljos"));
     let Ok(harness) = fs::read_to_string(&path) else {
         problems.push(format!(
-            "{}: no harness docs/site/harness/{name}.qml",
+            "{}: no harness docs/site/harness/{name}.ljos",
             block.at()
         ));
         return block.body.clone();
@@ -289,7 +296,7 @@ fn projects(all: &[Block], problems: &mut Vec<String>) -> Vec<Project> {
                 block.at()
             ));
         }
-        let files = vec![("Main.qml".to_owned(), harnessed(block, problems))];
+        let files = vec![(main(before).to_owned(), harnessed(block, problems))];
         let assets = assets(block, &files, problems);
         out.push(Project {
             key: format!("{}#{}", block.page, block.nth),
@@ -320,7 +327,7 @@ fn projects(all: &[Block], problems: &mut Vec<String>) -> Vec<Project> {
                     block.at()
                 ));
             }
-            let name = block.attr("file").unwrap_or("Main.qml").to_owned();
+            let name = block.attr("file").unwrap_or(main(false)).to_owned();
             if files.iter().any(|(seen, _)| *seen == name) {
                 problems.push(format!(
                     "{}: group `{group}` has two files named {name}",
@@ -619,7 +626,7 @@ fn write(dir: &Path, files: &[(String, String)]) {
 fn imports_qt(files: &[(String, String)]) -> Option<String> {
     files
         .iter()
-        .filter(|(name, _)| name.ends_with(".qml"))
+        .filter(|(name, _)| name.ends_with(".qml") || name.ends_with(".ljos"))
         .flat_map(|(_, text)| text.lines())
         .flat_map(|line| line.split(';'))
         .map(str::trim)
@@ -640,7 +647,10 @@ fn unknown_member(out: &str) -> bool {
 fn desugared(files: &[(String, String)]) -> bool {
     files.iter().any(|(name, text)| {
         name.ends_with(".lts")
-            || ((name.ends_with(".qml") || name.ends_with(".ts") || name.ends_with(".js"))
+            || ((name.ends_with(".qml")
+                || name.ends_with(".ljos")
+                || name.ends_with(".ts")
+                || name.ends_with(".js"))
                 && ljos_syntax::desugar(text).text != *text)
     })
 }
@@ -665,6 +675,30 @@ fn verify(
     let mut problems = Vec::new();
     let id = project.key.replace(['/', '#', '.'], "_");
     let dir = root.join(&id);
+    // An example kept in Qt's QML for a migrate gap is a `.qml` file.
+    let kept;
+    let project = if pending.is_some_and(|p| p.gap.is_some()) {
+        kept = Project {
+            files: project
+                .files
+                .iter()
+                .map(|(name, text)| {
+                    let name = name
+                        .strip_suffix(".ljos")
+                        .map_or_else(|| name.clone(), |stem| format!("{stem}.qml"));
+                    (name, text.clone())
+                })
+                .collect(),
+            key: project.key.clone(),
+            at: project.at.clone(),
+            assets: project.assets.clone(),
+            before: project.before,
+            after: project.after.clone(),
+        };
+        &kept
+    } else {
+        project
+    };
     write(&dir, &project.files);
     for name in &project.assets {
         fs::copy(site().join(FILES).join(name), dir.join(name)).unwrap();
@@ -854,7 +888,7 @@ fn every_example_says_what_it_is_and_qml_passes_ljos_check_in_ljos_api() {
             projects.push(Project {
                 key: format!("harness/{name}#0"),
                 at: format!("docs/site/harness/{name}"),
-                files: vec![("Main.qml".to_owned(), text)],
+                files: vec![(main(false).to_owned(), text)],
                 assets: Vec::new(),
                 before: false,
                 after: None,
@@ -929,7 +963,7 @@ fn a_data_block_of_a_group_is_a_file_of_its_example() {
         .iter()
         .map(|(name, _)| name.as_str())
         .collect();
-    assert_eq!(names, ["rows.json", "Main.qml"]);
+    assert_eq!(names, ["rows.json", "Main.ljos"]);
     assert_eq!(project.assets, ["photo.jpg"]);
 
     // A data block with no `file=` is not quietly shown as plain text.

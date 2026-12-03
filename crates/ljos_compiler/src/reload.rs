@@ -183,6 +183,9 @@ pub struct ReloadSession<O> {
     /// For a session over an application's files with its user's over
     /// them ([`layered`](Self::layered)).
     layer: Option<Layer>,
+    /// The extension a file given by [`set_file_as`](Self::set_file_as)
+    /// has, for a file that is on no disk.
+    named: BTreeMap<String, ljos_ir::Dialect>,
 }
 
 /// An application's own files with its user's directory over them.
@@ -224,6 +227,7 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
             seed_texts: BTreeMap::new(),
             reverted: BTreeSet::new(),
             layer: None,
+            named: BTreeMap::new(),
         }
     }
 
@@ -983,8 +987,9 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
 
     /// The extension the file `key` has on disk: `.ljos` when that file
     /// is there (a run reads it in the place of a `.qml` one), else
-    /// `.qml` when that one is, else what the session last had, for a
-    /// file given by [`set_file`](Self::set_file) alone.
+    /// `.qml` when that one is, else the extension
+    /// [`set_file_as`](Self::set_file_as) named, else what the session
+    /// last had, for a file given by [`set_file`](Self::set_file) alone.
     fn dialect_on_disk(&self, key: &str) -> ljos_ir::Dialect {
         let on_disk = |dialect: ljos_ir::Dialect| {
             self.path_named(&dialect.file_name(key))
@@ -995,8 +1000,20 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
         } else if on_disk(ljos_ir::Dialect::Qml) {
             ljos_ir::Dialect::Qml
         } else {
-            self.project.dialect(key)
+            self.named
+                .get(key)
+                .copied()
+                .unwrap_or_else(|| self.project.dialect(key))
         }
+    }
+
+    /// As [`set_file`](Self::set_file) for a file on no disk whose name
+    /// says its extension: `Main.ljos` is Ljós's API whatever it imports
+    /// (docs/DIALECT.md §4.23). A file on disk keeps the extension it has
+    /// there.
+    pub fn set_file_as(&mut self, key: &str, dialect: ljos_ir::Dialect, source: impl Into<String>) {
+        self.named.insert(key.to_owned(), dialect);
+        self.set_file(key, source);
     }
 
     /// The file `key` now has this text. Whether it is new or not. A key

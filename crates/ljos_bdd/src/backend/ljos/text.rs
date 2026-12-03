@@ -15,7 +15,11 @@ pub(super) fn compiler(files: &BTreeMap<String, String>) -> ComponentTextCompile
     project.add_place(std::path::Path::new("/"), "");
     for (name, source) in files {
         if qmldir_of(name).is_none() {
-            project.add(key_of(name), source.as_str());
+            // A `.ljos` file is Ljós's API whatever it imports.
+            match ljos_ir::files::split(name) {
+                Some((key, dialect)) => project.add_as(key, dialect, source.as_str()),
+                None => project.add(key_of(name), source.as_str()),
+            }
         }
     }
     // After the files, which are what a module's lines name.

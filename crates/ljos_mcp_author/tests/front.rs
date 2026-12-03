@@ -682,7 +682,7 @@ fn a_type_given_as_a_component_is_a_use_of_it() {
     // In Ljos.Ui, `component: Rectangle` is a `Rectangle` with nothing in
     // it, as the compiler reads it.
     let dir = project(&[(
-        "Main.qml",
+        "Main.ljos",
         "import Ljos.Ui\nItem {\n    Loader { component: Rectangle }\n}\n",
     )]);
     let usage = LjosFrontEnd::new(dir.path()).api_uses();

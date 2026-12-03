@@ -12,7 +12,7 @@ use oracle::Runtime;
 fn errors(root: &str, binding: &str) -> Vec<(Code, String)> {
     let mut project = Project::new(Runtime::new());
     let source = format!("import Ljos.Ui\n{root} {{\n    id: g\n    {binding}\n}}\n");
-    project.add("Main", &source);
+    project.add_ljos("Main", &source);
     let diagnostics = match compile_file(&project, "Main") {
         Ok(compiled) => compiled.diagnostics,
         Err(diagnostics) => diagnostics,

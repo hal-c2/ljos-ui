@@ -51,14 +51,17 @@ use super::Compiler;
 use crate::{Code, Diagnostic};
 use ty::{Arena, Kind, Param, Sig, Ty, article};
 
-/// The module whose import makes a file one of Ljós's API.
+/// The module of Ljós's items. A `.qml` file that imports it is written
+/// for Ljós, which is `qml-ljos-syntax`; the import makes no file one of
+/// Ljós's API (docs/DIALECT.md §4.23).
 pub(crate) const MODULE: &str = "Ljos.Ui";
 
 /// The module of Ljós's API that arranges children.
 pub(crate) const LAYOUT: &str = "Ljos.Layout";
 
-/// Whether `document` is written in Ljós's API: it imports it itself.
-pub(crate) fn is_dialect(document: &LjosDocument<'_>) -> bool {
+/// Whether `document` imports [`MODULE`] itself: what `qml-ljos-syntax`
+/// finds in a `.qml` file, and what its rename looks for.
+pub(crate) fn imports_ljos_ui(document: &LjosDocument<'_>) -> bool {
     document.imports.iter().any(|import| {
         matches!(&import.source, LjosImportSource::Module(name) if name.to_string() == MODULE)
     })

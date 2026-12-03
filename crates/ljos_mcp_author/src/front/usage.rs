@@ -156,7 +156,9 @@ fn file(loader: &Loader<'_>, key: &str, shown: &str, source: &str, out: &mut Vec
     let types = Types::new(&loader.project, &oracle, key);
     let mut errors = Vec::new();
     let mut tree = Tree::analyze(&parsed.document, types, &mut errors);
-    if !tree.named_templates.is_empty() && ljos_compiler::is_ljos_ui(&parsed.document) {
+    if !tree.named_templates.is_empty()
+        && ljos_ir::Dialect::of(shown) == Some(ljos_ir::Dialect::Ljos)
+    {
         // Read as the compiler reads it: `component: Page` is a `Page`.
         let named = std::mem::take(&mut tree.named_templates);
         drop(tree);

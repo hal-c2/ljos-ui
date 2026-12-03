@@ -25,8 +25,8 @@ use ljos_front::{
 use ljos_syntax::{
     Allocator, GetSpan,
     ast::{
-        LjosBindingValue, LjosDocument, LjosImportSource, LjosMember, LjosObject,
-        LjosSignalDeclaration, LjosTypeName,
+        LjosBindingValue, LjosImportSource, LjosMember, LjosObject, LjosSignalDeclaration,
+        LjosTypeName,
     },
     js::{Expression, Function},
 };
@@ -153,13 +153,6 @@ impl Back {
     }
 }
 
-/// Whether the file is TypeScript's to check: written in Ljós's API, and not
-/// marked as still Qt's JavaScript (`pragma Scripts: JavaScript`), as the
-/// checker reads it.
-pub fn is_dialect(document: &LjosDocument<'_>) -> bool {
-    crate::compile::is_dialect(document) && !crate::compile::scripts_are_javascript(document)
-}
-
 /// The file `key` as TypeScript, which reads its types from the declarations
 /// at `declarations` and the project's TypeScript modules under `modules`
 /// (paths relative to the module). None when the file is not in Ljós's API
@@ -179,10 +172,11 @@ pub fn extract(
     let back = Back::new(written, lowered.text, lowered.map);
     let source = lowered.text;
     let mut parsed = lowered.parsed;
-    let ljos = project.dialect(key) == ljos_ir::Dialect::Ljos;
+    // TypeScript's to check as the checker reads it: in Ljós's API, and not
+    // marked as still Qt's JavaScript (`pragma Scripts: JavaScript`).
     if parsed.panicked
-        || !(is_dialect(&parsed.document)
-            || ljos && !crate::compile::scripts_are_javascript(&parsed.document))
+        || !project.in_ljos_api(key)
+        || crate::compile::scripts_are_javascript(&parsed.document)
     {
         return None;
     }

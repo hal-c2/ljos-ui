@@ -34,7 +34,7 @@ use crate::{
 };
 
 mod check;
-pub(crate) use check::{is_dialect, scripts_are_javascript};
+pub(crate) use check::{imports_ljos_ui, scripts_are_javascript};
 mod expressions;
 pub(crate) mod routes;
 mod statics;
@@ -102,7 +102,7 @@ fn extension_findings(
                 matches!(&import.source, LjosImportSource::Module(uri)
                     if uri.to_string() == check::MODULE)
             }) {
-                found.push(Diagnostic::warning(
+                found.push(Diagnostic::error(
                     Code::QmlLjosSyntax,
                     format!(
                         "`import Ljos.Ui` is Ljós's API, which Qt's tools cannot read in a \
@@ -112,7 +112,7 @@ fn extension_findings(
                 ));
             } else if let Some(&keyword) = uses.first() {
                 let at = written(keyword);
-                found.push(Diagnostic::warning(
+                found.push(Diagnostic::error(
                     Code::QmlLjosSyntax,
                     format!(
                         "this is Ljós syntax, which Qt's tools cannot read in a `.qml` file; \
@@ -164,11 +164,11 @@ fn compile_alone<O: TypeOracle>(
         return Err(diagnostics);
     }
     let types = Types::new(&project.front, &project.oracle, key);
-    // The extension says the mode (docs/DIALECT.md §4.23); until a `.qml`
-    // file's `Ljos.Ui` import is an error, the import says it too.
-    let ljos_ui =
-        project.dialect(key) == ljos_ir::Dialect::Ljos || check::is_dialect(&parsed.document);
-    if project.lowering(key).is_none() {
+    // The extension says the mode (docs/DIALECT.md §4.23), or the compat
+    // pass, whose lowered text is Ljós's API; what the file imports never
+    // does.
+    let ljos_ui = project.in_ljos_api(key);
+    if !project.lowered(key) {
         diagnostics.extend(extension_findings(
             project.dialect(key),
             key,
@@ -252,11 +252,6 @@ pub fn check_modules<O: TypeOracle>(
         .into_iter()
         .filter(|module| keys.contains(&module.key))
         .collect()
-}
-
-/// Whether `document` is written in Ljós's API: it imports `Ljos.Ui`.
-pub fn is_ljos_ui(document: &LjosDocument<'_>) -> bool {
-    check::is_dialect(document)
 }
 
 /// Writes each binding of `named` (`component: Page`), the spans a

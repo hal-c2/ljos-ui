@@ -340,6 +340,22 @@ impl<O: TypeOracle> Project<O> {
         self.compat.as_ref()?.lowering(key)
     }
 
+    /// Whether the compat pass lowered the file `key` to Ljós's API: what
+    /// the front end and the compiler see of it is the lowered text.
+    #[must_use]
+    pub fn lowered(&self, key: &str) -> bool {
+        matches!(self.lowering(key), Some(qml_compat::Outcome::Lowered(_)))
+    }
+
+    /// Whether the file `key` is read in Ljós's API: a `.ljos` file, or a
+    /// `.qml` one the compat pass lowered (docs/DIALECT.md §4.23, §6). What
+    /// a file imports never makes it one: a `.qml` file that imports
+    /// `Ljos.Ui` is Qt's QML with an error, `qml-ljos-syntax`.
+    #[must_use]
+    pub fn in_ljos_api(&self, key: &str) -> bool {
+        self.dialect(key) == Dialect::Ljos || self.lowered(key)
+    }
+
     /// The file `key` as it is written, which [`source`](Self::source) is
     /// but for a file the compat pass lowered.
     pub fn written(&self, key: &str) -> Option<&str> {

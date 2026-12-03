@@ -43,7 +43,7 @@ pub fn lts_syntax(text: &str) -> Option<Span> {
 pub fn ljos_syntax(text: &str) -> bool {
     let allocator = Allocator::default();
     let lowered = ljos_syntax::parse_lowered(&allocator, text);
-    !lowered.uses.is_empty() || crate::compile::is_dialect(&lowered.parsed.document)
+    !lowered.uses.is_empty() || crate::compile::imports_ljos_ui(&lowered.parsed.document)
 }
 
 /// What `ljos migrate` makes of the Qt imports of `text`, a `.qml` file in

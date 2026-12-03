@@ -960,8 +960,11 @@ pub(crate) struct LoadedFile {
 }
 
 impl LoadedFile {
-    /// Whether the file is written in Ljós's API: a `.ljos` file, or one
-    /// that imports `Ljos.Ui` (docs/DIALECT.md §4.23).
+    /// Whether the file is written in Ljós's API: a `.ljos` file, or a
+    /// `.qml` one the compat pass lowered, whose text imports `Ljos.Ui`
+    /// (docs/DIALECT.md §4.23, §6). The engine has only the compiled file,
+    /// and the compiler compiles no other `.qml` file that imports it: that
+    /// is `qml-ljos-syntax`, an error, so such a file never runs.
     pub(crate) fn is_ljos_ui(&self) -> bool {
         self.ir.dialect == ljos_ir::Dialect::Ljos
             || self
