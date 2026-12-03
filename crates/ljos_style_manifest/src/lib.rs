@@ -208,7 +208,7 @@ pub enum Error {
 }
 
 /// Everything `validate` found wrong, one line each.
-#[derive(Clone, Debug, Default, PartialEq, Eq, thiserror::Error)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Invalid {
     pub style: String,
     pub problems: Vec<String>,
@@ -220,6 +220,10 @@ impl fmt::Display for Invalid {
         write!(f, "{style} manifest: {}", self.problems.join("; "))
     }
 }
+
+// By hand rather than derived: the message picks a word when the style is
+// unnamed, which an `#[error]` format cannot.
+impl std::error::Error for Invalid {}
 
 /// Reads a manifest. It is not validated, so a tool can load one a hand
 /// edit broke and say what is wrong; call [`Manifest::validate`].
