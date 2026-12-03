@@ -1,0 +1,43 @@
+# TEMPORARY, for the native-styles branches only: their authors build nothing locally, so the
+# table of Ljós's own types (crates/qt_types/src/ljos.txt) and the design tokens are written
+# here and handed back as an artifact to commit. Removed by the commit that takes them in.
+name: regen-own-types
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_DEV_STRIP: debuginfo
+  LJOS_QT_TYPES: none
+
+jobs:
+  own-types:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: LJOS_DESIGN_TOKENS=write cargo test -p ljos_design_qml --test tokens
+        continue-on-error: true
+      # Twice: the first writes the native types, with a style that needs them left out; the
+      # second writes the style's own (ljos.txt's header).
+      - run: LJOS_OWN_TYPES=write cargo test -p ljos_cli --test own_types the_table_of_own_types_is_what_the_types_declare
+        continue-on-error: true
+      - run: LJOS_OWN_TYPES=write cargo test -p ljos_cli --test own_types the_table_of_own_types_is_what_the_types_declare
+        continue-on-error: true
+      - run: git status --short && git diff --stat
+        if: always()
+      - run: git diff > "$RUNNER_TEMP/regen.patch"
+        if: always()
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: regen
+          path: ${{ runner.temp }}/regen.patch
+          retention-days: 3
