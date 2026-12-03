@@ -148,6 +148,11 @@ QtObject {
     property int titleMedium: 16
     property int titleSmall: 14
     property int headlineSmall: 24
+    // The names every `<Name>Theme` and `Ljos.Controls`' Theme share, so
+    // a file that reads `fontSize` reads the same role in each look: M3's
+    // body medium and body small.
+    property int fontSize: bodyMedium
+    property int fontSizeSmall: bodySmall
     readonly property int weightRegular: 400
     readonly property int weightMedium: 500
 

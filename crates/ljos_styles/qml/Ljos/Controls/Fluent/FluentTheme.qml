@@ -122,6 +122,11 @@ QtObject {
     readonly property int titleSize: Tokens.titleSize
     readonly property int titleLargeSize: Tokens.titleLargeSize
     readonly property int displaySize: Tokens.displaySize
+    // The names every `<Name>Theme` and `Ljos.Controls`' Theme share, so
+    // a file that reads `fontSize` reads the same role in each look:
+    // Fluent's body and caption.
+    readonly property int fontSize: bodySize
+    readonly property int fontSizeSmall: captionSize
     readonly property font captionFont: Qt.font({ family: fontFamily, pixelSize: captionSize })
     readonly property font bodyFont: Qt.font({ family: fontFamily, pixelSize: bodySize })
     readonly property font bodyStrongFont: Qt.font({ family: fontFamily, pixelSize: bodySize, weight: Font.DemiBold })
