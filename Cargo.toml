@@ -283,6 +283,8 @@ gif = { version = "0.14.1", default-features = false, features = ["std"] }
 tiff = { version = "0.11", default-features = false, features = ["deflate", "lzw"] }
 toml = "1.1"
 regex = "1.13"
+# The doc.qt.io pages ljos_style_sync reads each style's manifest from.
+scraper = "0.23"
 globset = "0.4.20"
 
 # `ljos bench`: a Wayland client of the benchmark's own compositor (a virtual
