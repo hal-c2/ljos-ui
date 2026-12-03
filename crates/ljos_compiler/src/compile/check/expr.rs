@@ -805,9 +805,12 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         };
         let accessibility = self.arena.intern(Kind::Record(notifying(vec![
             field("contrastPreference", contrast, true),
+            field("differentiateWithoutColor", Ty::BOOLEAN, true),
             field("fontScale", Ty::NUMBER, true),
             field("motionPreference", motion, true),
+            field("reducedTransparency", Ty::BOOLEAN, true),
             field("screenReaderActive", Ty::BOOLEAN, true),
+            field("showBorders", Ty::BOOLEAN, true),
         ])));
         let number = |name: &str| field(name, Ty::NUMBER, true);
         let boolean = |name: &str| field(name, Ty::BOOLEAN, true);
@@ -817,9 +820,13 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             field("contextMenuTrigger", trigger, false),
             number("cursorFlashTime"),
             number("fontSmoothingGamma"),
+            // DECISION: a number, 0 Clear and 1 Tinted, as `Materials.glassLook`
+            // is: Ljos.Ui gets no enum for a setting no system has an API for.
+            number("glassLook"),
             number("keyboardAutoRepeatRate"),
             number("keyboardAutoRepeatRateF"),
             number("keyboardInputInterval"),
+            boolean("liquidGlass"),
             boolean("menuSelectionWraps"),
             number("mouseDoubleClickDistance"),
             number("mouseDoubleClickInterval"),
