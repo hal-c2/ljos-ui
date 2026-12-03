@@ -1,0 +1,324 @@
+# Written by `mise run styles:sync` from doc.qt.io; fallback, notes and behaviour
+# are set by hand and kept across syncs.
+
+style = "FluentWinUI3"
+module = "QtQuick.Controls.FluentWinUI3"
+dialect_module = "Ljos.Controls.Fluent"
+qt_version = "6.12"
+sources = [
+    "https://doc.qt.io/qt-6/qtquickcontrols-fluentwinui3.html",
+    "https://doc.qt.io/qt-6/qtquickcontrols-styles.html",
+    "https://doc.qt.io/qt-6/qtquickcontrols-configuration.html",
+    "https://doc.qt.io/qt-6/qtquickcontrols-environment.html",
+]
+platforms = ["all"]
+default_on = []
+fallback_style = "Fusion"
+since = "6.8"
+
+[[controls]]
+name = "ApplicationWindow"
+supported = true
+
+[[controls]]
+name = "BusyIndicator"
+supported = true
+
+[[controls]]
+name = "Button"
+supported = true
+
+[[controls]]
+name = "CheckBox"
+supported = true
+
+[[controls]]
+name = "CheckDelegate"
+supported = true
+
+[[controls]]
+name = "ComboBox"
+supported = true
+
+[[controls]]
+name = "Control"
+supported = true
+
+[[controls]]
+name = "DayOfWeekRow"
+supported = true
+
+[[controls]]
+name = "DelayButton"
+supported = true
+
+[[controls]]
+name = "Dial"
+supported = false
+fallback = "Fusion"
+
+[[controls]]
+name = "Dialog"
+supported = true
+
+[[controls]]
+name = "DialogButtonBox"
+supported = true
+
+[[controls]]
+name = "DoubleSpinBox"
+supported = true
+
+[[controls]]
+name = "Drawer"
+supported = false
+fallback = "Fusion"
+
+[[controls]]
+name = "Frame"
+supported = true
+
+[[controls]]
+name = "GroupBox"
+supported = true
+
+[[controls]]
+name = "HorizontalHeaderView"
+supported = false
+fallback = "Fusion"
+
+[[controls]]
+name = "HorizontalHeaderViewDelegate"
+supported = true
+
+[[controls]]
+name = "ItemDelegate"
+supported = true
+
+[[controls]]
+name = "Label"
+supported = true
+
+[[controls]]
+name = "Menu"
+supported = true
+
+[[controls]]
+name = "MenuBar"
+supported = true
+
+[[controls]]
+name = "MenuBarItem"
+supported = true
+
+[[controls]]
+name = "MenuItem"
+supported = true
+
+[[controls]]
+name = "MenuSeparator"
+supported = true
+
+[[controls]]
+name = "MonthGrid"
+supported = true
+
+[[controls]]
+name = "Page"
+supported = true
+
+[[controls]]
+name = "PageIndicator"
+supported = true
+
+[[controls]]
+name = "Pane"
+supported = true
+
+[[controls]]
+name = "Popup"
+supported = true
+
+[[controls]]
+name = "ProgressBar"
+supported = true
+
+[[controls]]
+name = "RadioButton"
+supported = true
+
+[[controls]]
+name = "RadioDelegate"
+supported = true
+
+[[controls]]
+name = "RangeSlider"
+supported = true
+
+[[controls]]
+name = "RoundButton"
+supported = true
+
+[[controls]]
+name = "ScrollBar"
+supported = true
+
+[[controls]]
+name = "ScrollIndicator"
+supported = true
+
+[[controls]]
+name = "ScrollView"
+supported = true
+
+[[controls]]
+name = "SelectionRectangle"
+supported = true
+
+[[controls]]
+name = "Slider"
+supported = true
+
+[[controls]]
+name = "SpinBox"
+supported = true
+
+[[controls]]
+name = "SplitView"
+supported = false
+fallback = "Fusion"
+
+[[controls]]
+name = "StackView"
+supported = false
+fallback = "Fusion"
+
+[[controls]]
+name = "SwipeDelegate"
+supported = false
+fallback = "Fusion"
+
+[[controls]]
+name = "SwipeView"
+supported = false
+fallback = "Fusion"
+
+[[controls]]
+name = "Switch"
+supported = true
+
+[[controls]]
+name = "SwitchDelegate"
+supported = true
+
+[[controls]]
+name = "TabBar"
+supported = true
+
+[[controls]]
+name = "TabButton"
+supported = true
+
+[[controls]]
+name = "TableViewDelegate"
+supported = true
+
+[[controls]]
+name = "TextArea"
+supported = true
+
+[[controls]]
+name = "TextField"
+supported = true
+
+[[controls]]
+name = "ToolBar"
+supported = true
+
+[[controls]]
+name = "ToolButton"
+supported = true
+
+[[controls]]
+name = "ToolSeparator"
+supported = true
+
+[[controls]]
+name = "ToolTip"
+supported = true
+
+[[controls]]
+name = "TreeViewDelegate"
+supported = false
+fallback = "Fusion"
+
+[[controls]]
+name = "Tumbler"
+supported = false
+fallback = "Fusion"
+
+[[controls]]
+name = "VerticalHeaderView"
+supported = false
+fallback = "Fusion"
+
+[[controls]]
+name = "VerticalHeaderViewDelegate"
+supported = true
+
+[[controls]]
+name = "WeekNumberColumn"
+supported = true
+
+[[environment]]
+name = "QT_QUICK_CONTROLS_STYLE"
+values = "FluentWinUI3"
+description = "Specifies the default Qt Quick Controls style. The value can be either one of the built-in styles, for example \"Material\", or a custom style such as \"MyStyle\"."
+
+[[conf]]
+group = "Controls"
+key = "Style"
+values = "FluentWinUI3"
+description = "Specifies the style to run the application with. The value can be the name of one of the built-in styles or a custom style."
+
+[[conf]]
+group = "FluentWinUI3"
+key = "Font\\Family"
+values = ""
+description = "The font family."
+
+[[conf]]
+group = "FluentWinUI3"
+key = "Font\\PointSize"
+values = ""
+description = "The point size."
+
+[[conf]]
+group = "FluentWinUI3"
+key = "Font\\PixelSize"
+values = ""
+description = "The pixel size."
+
+[[conf]]
+group = "FluentWinUI3"
+key = "Font\\StyleHint"
+values = "SansSerif, Helvetica, Serif, Times, TypeWriter, Courier, OldEnglish, Decorative, Monospace, Fantasy, Cursive"
+description = "The style hint. Available values: SansSerif, Helvetica, Serif, Times, TypeWriter, Courier, OldEnglish, Decorative, Monospace, Fantasy, Cursive."
+
+[[conf]]
+group = "FluentWinUI3"
+key = "Font\\Weight"
+values = "Thin (100), ExtraLight (200), Light (300), Normal (400), Medium (500), DemiBold (600), Bold (700), ExtraBold (800), Black (900)"
+description = "The weight. Qt uses a weighting scale from 1 to 1000 compatible with OpenType. A weight of 1 will be thin, whilst 1000 will be extremely black. Available pre-defined weights: Thin (100), ExtraLight (200), Light (300), Normal (400), Medium (500), DemiBold (600), Bold (700), ExtraBold (800), Black (900)."
+
+[[conf]]
+group = "FluentWinUI3"
+key = "Font\\Style"
+values = "StyleNormal, StyleItalic, StyleOblique"
+description = "The style. Available values: StyleNormal, StyleItalic, StyleOblique."
+
+[[conf]]
+group = "FluentWinUI3"
+key = "Palette\\<Role>"
+values = "color"
+description = "The default palette can be configured for each style using the Palette sub-group in the configuration file. The Palette sub-group can be defined in two alternative ways:"
