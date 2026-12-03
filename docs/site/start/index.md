@@ -13,7 +13,7 @@ This page explains what Ljós is, what it gives you when you build an interface 
 
 *Ljós* is Icelandic for "light". It is a Rust UI toolkit for malleable software: apps that people and their agents can reshape while they run. Four things set it apart:
 
-- **Malleable.** The people who use an app can replace its interface with their own: a `shell.qml` of theirs lays out what the app and its plugins offer, and the app's own shell comes back, with what broke and where, when theirs does not work.
+- **Malleable.** The people who use an app can replace its interface with their own: a `shell.ljos` of theirs lays out what the app and its plugins offer, and the app's own shell comes back, with what broke and where, when theirs does not work.
 - **TypeScript first.** Handlers, functions and bindings are typed TypeScript, checked before anything runs.
 - **Observable.** Every part of a running app can be inspected and driven, by a person in `ljos observe` or by a coding agent over MCP.
 - **Stable.** A fault stays inside the part of the interface that caused it, and an app at rest uses 0 % CPU.
@@ -24,7 +24,7 @@ You write the interface declaratively in QML, script it in TypeScript, and keep 
 
 ### Let users replace the interface
 
-An app built with Ljós can let the people who use it replace its whole interface. The app and its plugins keep the state and do the work, and contribute their pieces to named `Slot`s. A shell file lays those slots out. The app ships its own, and a `ShellLoader` shows the user's `shell.qml` in its place:
+An app built with Ljós can let the people who use it replace its whole interface. The app and its plugins keep the state and do the work, and contribute their pieces to named `Slot`s. A shell file lays those slots out. The app ships its own, and a `ShellLoader` shows the user's `shell.ljos` in its place:
 
 ```qml group=shell
 import Ljos.Ui
@@ -37,8 +37,8 @@ Item {
     ShellLoader {
         id: shell
         anchors.fill: parent
-        source: "shell.qml"
-        fallback: "AppShell.qml"
+        source: "shell.ljos"
+        fallback: "AppShell.ljos"
     }
 
     Contribution {
@@ -51,9 +51,9 @@ Item {
 }
 ```
 
-The app's own `AppShell.qml` puts the status line at the top:
+The app's own `AppShell.ljos` puts the status line at the top:
 
-```qml file=AppShell.qml group=shell
+```qml file=AppShell.ljos group=shell
 import Ljos.Layout
 import Ljos.Blocks
 
@@ -64,9 +64,9 @@ Column {
 }
 ```
 
-The user's `shell.qml` puts it in the middle of a tinted page:
+The user's `shell.ljos` puts it in the middle of a tinted page:
 
-```qml file=shell.qml group=shell
+```qml file=shell.ljos group=shell
 import Ljos.Ui
 import Ljos.Layout
 import Ljos.Blocks
@@ -110,7 +110,7 @@ Text {
 }
 ```
 
-The file imports `Ljos.Ui`, Ljós's own API. Change the call to `Logic.only("c")` and `ljos check` stops with ``error: `tag` is `"a" | "b"`; this gives it `"c"` [ts-assign-type]`` before the app runs. Handlers and bindings in a file of Ljós's API are held to the same rules. Every program the checker accepts is valid TypeScript with the same meaning, so `tsc`, editors and coding agents keep working on it.
+The file is a `.ljos` file, written in Ljós's own API. Change the call to `Logic.only("c")` and `ljos check` stops with ``error: `tag` is `"a" | "b"`; this gives it `"c"` [ts-assign-type]`` before the app runs. Handlers and bindings in a file of Ljós's API are held to the same rules. Every program the checker accepts is valid TypeScript with the same meaning, so `tsc`, editors and coding agents keep working on it.
 
 ### Observe and drive a running app
 
@@ -183,7 +183,7 @@ pub fn register(engine: &Engine) {
 
 ## Where to go next
 
-- [Let users replace the shell](./your-own-shell.md) to load the user's own `shell.qml`, fall back to yours, and fill named slots.
+- [Let users replace the shell](./your-own-shell.md) to load the user's own `shell.ljos`, fall back to yours, and fill named slots.
 - [Install Ljós](./install.md) to set up the toolchain and build `ljos`.
 - [Your first app](./first-app.md) to write a QML file, run it and change it live with `--watch`.
 - [Command-line reference](./cli.md) for every `ljos` subcommand and option.

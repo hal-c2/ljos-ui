@@ -90,9 +90,9 @@ Padding follows a three-level priority:
 
 A `Control` with no parts starts with an implicit size of `0 × 0`, `padding: 0`, `spacing: 0`, and `hovered: false`. It also exposes `hoverEnabled`, `wheelEnabled`, `mirrored` (true when `LayoutMirroring.enabled` is set), `locale`, `focusPolicy`, `focusReason`, and `visualFocus`. For controls that accept keyboard focus via `focusPolicy`, the Basic style draws a frame in the highlight colour around the focused control.
 
-You can build your own control by placing a `Badge.qml` file beside `Main.qml`:
+You can build your own control by placing a `Badge.ljos` file beside `Main.ljos`:
 
-```qml file=Badge.qml group=badge
+```qml file=Badge.ljos group=badge
 import Ljos.Ui
 import Ljos.Controls
 

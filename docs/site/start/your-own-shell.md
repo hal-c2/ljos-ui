@@ -1,13 +1,13 @@
 ---
 title: Let users replace the shell
-description: Load the user's own shell.qml with ShellLoader, fall back to the app's own shell when theirs breaks, and let the app and its plugins fill the named Slots the user's shell places.
+description: Load the user's own shell.ljos with ShellLoader, fall back to the app's own shell when theirs breaks, and let the app and its plugins fill the named Slots the user's shell places.
 section: start
 order: 2
 ---
 
 # Let users replace the shell
 
-After reading this page, you will be able to let the people who use your app replace its whole interface with a `shell.qml` of their own, keep the app working when their file breaks, and let the app and its plugins put their pieces wherever the user's shell places them.
+After reading this page, you will be able to let the people who use your app replace its whole interface with a `shell.ljos` of their own, keep the app working when their file breaks, and let the app and its plugins put their pieces wherever the user's shell places them.
 
 ## The app and its shell
 
@@ -20,7 +20,7 @@ This is what malleable means in Ljós: the person using an app decides how it lo
 
 ## Load the user's shell
 
-The app below has a Save button and a status line, and lays out neither itself. It asks a `ShellLoader` for the user's `shell.qml`, with its own `AppShell.qml` as the fallback, and contributes its two pieces to the slots `toolbar` and `status`:
+The app below has a Save button and a status line, and lays out neither itself. It asks a `ShellLoader` for the user's `shell.ljos`, with its own `AppShell.ljos` as the fallback, and contributes its two pieces to the slots `toolbar` and `status`:
 
 ```qml group=shell
 import Ljos.Ui
@@ -31,14 +31,14 @@ Item {
     id: app
     width: 480
     height: 320
-    property url userShell: "shell.qml"
+    property url userShell: "shell.ljos"
     property int saved: 0
 
     ShellLoader {
         id: shell
         anchors.fill: parent
         source: app.userShell
-        fallback: "AppShell.qml"
+        fallback: "AppShell.ljos"
     }
 
     Text {
@@ -70,7 +70,7 @@ Item {
 
 The app's own shell puts the toolbar above the status line:
 
-```qml file=AppShell.qml group=shell
+```qml file=AppShell.ljos group=shell
 import Ljos.Ui
 import Ljos.Layout
 import Ljos.Blocks
@@ -93,7 +93,7 @@ Column {
 
 The user's shell puts the status line first. It names the same slots and does not need to know what goes in them:
 
-```qml file=shell.qml group=shell
+```qml file=shell.ljos group=shell
 import Ljos.Ui
 import Ljos.Layout
 import Ljos.Blocks
@@ -114,7 +114,7 @@ Column {
 }
 ```
 
-Save the three files in one directory and run `ljos run .`. The status line shows above the button. Delete the last `}` of `shell.qml` and run it again: the app's own shell comes back with the button on top, and the line at the bottom reads ``…/shell.qml:5:1: Expected `}` but found `EOF` ``. The count of saves is the app's, so it is the same whichever shell shows it.
+Save the three files in one directory and run `ljos run .`. The status line shows above the button. Delete the last `}` of `shell.ljos` and run it again: the app's own shell comes back with the button on top, and the line at the bottom reads ``…/shell.ljos:5:1: Expected `}` but found `EOF` ``. The count of saves is the app's, so it is the same whichever shell shows it.
 
 ## ShellLoader
 
@@ -214,24 +214,25 @@ import Ljos.Layout
 import Ljos.Blocks
 
 Row {
+    id: bar
     property list<Contribution> tools
     Slot {
         name: "toolbar.tools"
-        contributions: parent.tools
+        contributions: bar.tools
     }
 }
 ```
 
 ## Where the user's file lives
 
-Ljós does not fix where a user's shell lives; the app chooses. The usual place is the app's per-user configuration directory, `Location::AppConfig`: `$XDG_CONFIG_HOME/<organization>/<app>/` on Linux (`~/.config/<organization>/<app>/` when the variable is not set), and the platform's own place elsewhere. The host works it out and gives it to the root as its `userShell`, the property the example above declares. Without it, as under `ljos run`, the root looks for `shell.qml` beside itself.
+Ljós does not fix where a user's shell lives; the app chooses. The usual place is the app's per-user configuration directory, `Location::AppConfig`: `$XDG_CONFIG_HOME/<organization>/<app>/` on Linux (`~/.config/<organization>/<app>/` when the variable is not set), and the platform's own place elsewhere. The host works it out and gives it to the root as its `userShell`, the property the example above declares. Without it, as under `ljos run`, the root looks for `shell.ljos` beside itself.
 
 ```rust
 use ljos::prelude::{Location, PathEnv, Value, file_url};
 
 fn main() {
     let config = Location::AppConfig.writable(&PathEnv::for_process(), "Example", "Notes");
-    let shell = file_url(&config.join("shell.qml"));
+    let shell = file_url(&config.join("shell.ljos"));
     ljos::App::new("Notes")
         .source(ljos::include_qml!("qml.pack"))
         .run_with(move |setup| {
@@ -293,7 +294,7 @@ fn main() {
 ```
 
 - Until the directory holds a QML file, nothing is parsed or compiled: the app runs from its pack, and one watch on the directory is all it adds.
-- A user's file with the name of one of the app's replaces it; a new name is a new type, such as the `Shell.qml` a `ShellLoader` names. A `theme.json` there is followed as under `ljos run`.
+- A user's file with the name of one of the app's replaces it; a new name is a new type, such as the `Shell.ljos` a `ShellLoader` names. A `theme.json` there is followed as under `ljos run`.
 - Each save is applied between two frames with the app's state kept, as [hot reload](./hot-reload.md) applies one.
 - A file that does not compile leaves what runs as it was. Ljós draws nothing over the window: the fault goes to `on_fault`, for the app to tell its user in its own way.
 - Files load from that directory and the app's pack only. A network address, an absolute path, a `../` that leads out, and a link out of the directory are refused, and the refusal goes to `on_fault`.
@@ -307,7 +308,7 @@ fn main() {
 
 ## Change the shell while the app runs
 
-Run the app with `ljos run --watch .` and edit `shell.qml`. Each save makes the shell again and keeps the app's state: the count of saves stays where it was. Mending a file that did not compile brings the user's shell back in place of the fallback. An edit that breaks a shell that is showing does not take it away: the shell that works keeps running, and the reason goes to the reload error over the window, not to `error`. [Hot reload](./hot-reload.md) has the details, and a [theme file](./hot-reload.md#a-theme-file) sets the app's colours the same way, without a change to any QML.
+Run the app with `ljos run --watch .` and edit `shell.ljos`. Each save makes the shell again and keeps the app's state: the count of saves stays where it was. Mending a file that did not compile brings the user's shell back in place of the fallback. An edit that breaks a shell that is showing does not take it away: the shell that works keeps running, and the reason goes to the reload error over the window, not to `error`. [Hot reload](./hot-reload.md) has the details, and a [theme file](./hot-reload.md#a-theme-file) sets the app's colours the same way, without a change to any QML.
 
 ## Let an agent edit it
 

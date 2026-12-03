@@ -23,7 +23,7 @@ You can change visibility by setting `visible` or `visibility`, or by calling `s
 
 `minimumWidth`, `maximumWidth`, `minimumHeight`, and `maximumHeight` clamp the window's dimensions: setting a minimum larger than the current size grows the window, and setting a maximum smaller than the current size shrinks it, while limits that already contain the current size leave it unchanged.
 
-Write this as `Main.qml` and run `ljos check` on its directory:
+Write this as `Main.ljos` and run `ljos check` on its directory:
 
 ```qml
 import Ljos.Ui

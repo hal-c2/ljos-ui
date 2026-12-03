@@ -11,7 +11,7 @@ In this guide you will write a small QML application, check and format it from t
 
 ## Write a QML file
 
-Create a new directory for your project and save the following file as `Main.qml`:
+Create a new directory for your project and save the following file as `Main.ljos`:
 
 ```qml
 import Ljos.Ui
@@ -62,23 +62,23 @@ ljos check .
 You can also format the file in place using `ljos fmt`:
 
 ```sh
-ljos fmt Main.qml
+ljos fmt Main.ljos
 ```
 
 `ljos fmt` lays out QML files with one member per line and four spaces per indentation level while keeping your comments and JavaScript expressions intact.
 
 ## Run the application
 
-Open `Main.qml` in a window with `ljos run`:
+Open `Main.ljos` in a window with `ljos run`:
 
 ```sh
-ljos run Main.qml
+ljos run Main.ljos
 ```
 
 Without `--size`, `ljos run` opens the window at the root item's own `width` and `height` (`300` by `200` logical pixels here). If a root item leaves a dimension at `0`, that side defaults to `800` by `600`. You can override the window size from the command line with `--size`:
 
 ```sh
-ljos run --size 400x300 Main.qml
+ljos run --size 400x300 Main.ljos
 ```
 
 Click the **Increment** button a few times. Each click updates `root.count`, and the `Text` binding updates `"Count: " + root.count` immediately.
@@ -88,10 +88,10 @@ Click the **Increment** button a few times. Each click updates `root.count`, and
 Stop the previous run and start `ljos run` again with `--watch`:
 
 ```sh
-ljos run --watch Main.qml
+ljos run --watch Main.ljos
 ```
 
-Click **Increment** until the counter reads `Count: 3`. Leave the window open, then edit `Main.qml` in your editor to change the background colour, the heading text and add a second button:
+Click **Increment** until the counter reads `Count: 3`. Leave the window open, then edit `Main.ljos` in your editor to change the background colour, the heading text and add a second button:
 
 ```qml
 import Ljos.Ui
@@ -134,7 +134,7 @@ Rectangle {
 }
 ```
 
-As soon as you save `Main.qml`:
+As soon as you save `Main.ljos`:
 
 - The window stays open and changes its background from `palette.base` to `palette.button`.
 - `root.count` keeps its value (`3`), because it was assigned by a script handler (`onClicked: root.count += 1`) and `root` is matched across the reload by its `id`.
@@ -151,7 +151,7 @@ You can also draw the project to a PNG image headlessly with `ljos render`:
 ljos render . --out preview.png --settle 0
 ```
 
-This renders `Main.qml` using the bundled font for deterministic output and writes `preview.png` at `300` by `200` pixels.
+This renders `Main.ljos` using the bundled font for deterministic output and writes `preview.png` at `300` by `200` pixels.
 
 ## See also
 

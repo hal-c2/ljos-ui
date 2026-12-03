@@ -3539,11 +3539,14 @@ cannot read says so in its name, and so does a component that Qt cannot.
   file to `.ljos` (`Gauge.qml` → `Gauge.ljos`) with what names it (below).
   `ljos check` prints the fix, the MCP tool `file_rename_ljos` applies it,
   `ljos lsp` offers it as a code action, and `ljos migrate` makes the same
-  rename. Until ljos-web and Studio read `.ljos` (§9), it is a warning, and
-  a `.qml` file that imports `Ljos.Ui` is still read in Ljós's API, as it
-  was before `.ljos`: the warning is how such a file learns its name. It
-  becomes an error, and the import then no longer makes the mode, in the
-  release after both read `.ljos`.
+  rename. It is an error, so such a file does not run until it is
+  renamed, and the import does not make its mode: a `.qml` file that
+  imports `Ljos.Ui` is Qt's QML, which the checker reads as such, and the
+  one finding it gives first is its name. (It was a warning, and the
+  import kept the file in Ljós's API, until ljos-web and Studio read
+  `.ljos`, §9.) The one `.qml` file that is read in Ljós's API is one the
+  compat pass lowered (`--compat lower`, §6), whose lowered text is
+  Ljós's.
 - **Type names.** A file's type is its name without the extension:
   `Button.ljos` is `Button`, as `Button.qml` is, and so is a `.ui.ljos`
   file's (`Form.ui.ljos` is `Form`, as Design Studio's `Form.ui.qml`).
@@ -3607,11 +3610,14 @@ types have; a reader that had to parse the imports first, or a file that
 changed its mode when an import was added, would undo what the extension
 is for.
 
-DECISION: `qml-ljos-syntax` is a warning while ljos-web and Studio read
-only `.qml`, and the `Ljos.Ui` import keeps a `.qml` file in Ljós's API
-until then. Making it an error at once would break every application
-written in Ljós's API before `.ljos`, in repositories this one does not
-build.
+DECISION: `qml-ljos-syntax` is an error, and the `Ljos.Ui` import no
+longer puts a `.qml` file in Ljós's API. A warning that let the file run
+kept two ways to say one thing, and a reader that had to look at the
+imports to know the mode would be back. It was a warning, with the import
+still making the mode, while ljos-web and Studio read only `.qml`, so
+that applications written in Ljós's API before `.ljos`, in repositories
+this one does not build, kept running; both read `.ljos` now, and
+`ljos migrate` makes the rename in the change that moves to this release.
 
 DECISION: `.ljos` wins a clash at run time and is an error in the check.
 The clash is what a half-made migration leaves, and the `.ljos` file is
@@ -3626,11 +3632,10 @@ again, and the rename rewrites the strings that name the file.
 Designed 2026-12-02 (dialect 2, §13's M8), not built. It builds on §4.23:
 once the extension says a file is Ljós's, nothing about the file has to be
 guessed from what it imports, so a `.ljos` file can say less and be held to
-more. A `.qml` file is untouched by everything in §4.24 to §4.27, a `.qml`
-file that §4.23 still reads in Ljós's API because it imports `Ljos.Ui`
-among them: it has no prelude and no TC39 imports, and only its scripts
-are held to §5.1, until `qml-ljos-syntax`'s rename makes it a `.ljos`
-file. Compat stays as §6 describes it.
+more. A `.qml` file is untouched by everything in §4.24 to §4.27: it has
+no prelude and no TC39 imports, and one that imports `Ljos.Ui` is
+`qml-ljos-syntax` until its rename makes it a `.ljos` file. Compat stays
+as §6 describes it.
 
 **What is strict.** In a `.ljos` file:
 
@@ -4202,7 +4207,7 @@ print. Those the checker builds are marked ✓.
 | ✓ `route-params` | A path with parameters (`/users/:id`) is given exactly the parameters it names. |
 | ✓ `ts-lts-syntax` | No `match`, `is` or `\|>` in a `.ts` module; the fix renames it to `.lts` and rewrites the imports that name it (§4.21). |
 | ✓ `module-clash` | No `name.ts` and `name.lts` in the same directory: one module name, one file (§4.21). |
-| `qml-ljos-syntax` (warning) | No `import Ljos.Ui`, `match`, `is` or `\|>` in a `.qml` file; the fix renames it to `.ljos` and rewrites what names it by its file name (§4.23). |
+| `qml-ljos-syntax` (error) | No `import Ljos.Ui`, `match`, `is` or `\|>` in a `.qml` file; the fix renames it to `.ljos` and rewrites what names it by its file name (§4.23). |
 | `ljos-qt-import` | A `.ljos` file does not import a module of Qt's that Ljós's API takes the place of (`QtQuick`, `QtQml`, …); the message names the Ljós module (§4.23). |
 | `file-clash` | No `Name.qml` and `Name.ljos` in the same directory: one type name, one file (§4.23). |
 | `lts-export-type` | An `.lts` module's exports carry the types `isolatedDeclarations` asks for, so its declaration is TypeScript's own emit (§4.21). |

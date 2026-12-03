@@ -19,7 +19,7 @@ Counts and choices nest inside `t` and are ICU MessageFormat's:
 - `t({ message: "Open", context: "menu", comment: "The File menu" })` tells two meanings of one text apart and leaves a note for the translator; `` msg`…` `` marks a message to translate later, where it is shown with `t(descriptor)`.
 - Plural rules follow ICU4X `PluralRules`, with a small override table for languages whose catalogues count their forms differently from CLDR: Icelandic uses two forms, where the first applies to counts ending in `1` except `11`.
 
-Write this as `Main.qml` and run `ljos check` on its directory:
+Write this as `Main.ljos` and run `ljos check` on its directory:
 
 ```qml
 import Ljos.Ui

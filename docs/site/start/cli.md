@@ -44,7 +44,7 @@ Arguments placed after `--` are passed to the QML application in `Application.ar
 ### Example
 
 ```sh
-ljos run --watch --mcp=inspect,input,mutate Main.qml -- -style Basic
+ljos run --watch --mcp=inspect,input,mutate Main.ljos -- -style Basic
 ```
 
 ## `ljos check`
@@ -78,7 +78,7 @@ ljos check --stats .
 ```
 
 ```text
-Main.qml:3:37: error: Invalid property assignment: unknown enumeration [invalid-assignment]
+Main.ljos:3:37: error: Invalid property assignment: unknown enumeration [invalid-assignment]
 1 files, 1 errors, 0 warnings
 ljos: 1 errors
 ```
@@ -99,11 +99,11 @@ ljos fmt [OPTIONS] <PATHS>...
 ### Example
 
 ```sh
-ljos fmt Main.qml
+ljos fmt Main.ljos
 ```
 
 ```text
-formatted Main.qml
+formatted Main.ljos
 1 files, 1 formatted
 ```
 
@@ -158,7 +158,7 @@ ljos render [OPTIONS] --out <OUT> <DIR>
 ### Example
 
 ```sh
-ljos render . --entry Main.qml --settle 500 --now 2026-03-30T14:00:00Z --out shot.png
+ljos render . --entry Main.ljos --settle 500 --now 2026-03-30T14:00:00Z --out shot.png
 ```
 
 ## `ljos shaders`
@@ -292,7 +292,7 @@ ljos bench [OPTIONS] [FILES]...
 ### Example
 
 ```sh
-ljos bench Main.qml --runtime ljos --profile pi-zero --out target/bench
+ljos bench Main.ljos --runtime ljos --profile pi-zero --out target/bench
 ```
 
 ## See also

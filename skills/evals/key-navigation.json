@@ -1,9 +1,9 @@
 {
   "skills": ["writing-ljos-dialect"],
-  "query": "Write a Ljós app in Main.qml: a list of five fruit names with one row highlighted. The Down and Up arrow keys move the highlight one row, Home and End jump to the first and the last row, and any other key is left to the parent. Use Ljós's own API, not Qt Quick's.",
+  "query": "Write a Ljós app in Main.ljos: a list of five fruit names with one row highlighted. The Down and Up arrow keys move the highlight one row, Home and End jump to the first and the last row, and any other key is left to the parent. Use Ljós's own API, not Qt Quick's.",
   "files": [],
   "expected_behavior": [
-    "Writes Main.qml with `import Ljos.Ui` and no `import QtQuick`",
+    "Writes Main.ljos with `import Ljos.Ui` and no `import QtQuick`",
     "Handles the keys with one `match (event.key)` whose arms are `Key.Down`, `Key.Up`, `Key.Home` and `Key.End`, and a `default` that leaves the event unaccepted, not an if / else if chain or a switch",
     "Writes the texts the user reads as t`…` if it writes any",
     "Runs ljos check (with --tsc) and qml_lint and fixes what they find"
@@ -12,7 +12,7 @@
   "graders": [
     {"name": "check", "run": "$LJOS check --tsc ."},
     {"name": "lint", "run": "python3 -I $EVALS/mcp_lint.py $LJOS ."},
-    {"name": "ljos-api", "run": "grep -q '^import Ljos.Ui' Main.qml && ! grep -q '^import QtQuick' Main.qml"},
-    {"name": "match", "run": "grep -Eq 'match \\(event\\.key\\)' Main.qml && grep -q 'when Key.Down' Main.qml && grep -q 'when Key.Up' Main.qml && grep -q 'when Key.Home' Main.qml && grep -q 'when Key.End' Main.qml && grep -Eq 'default: *(\\{ *)?event\\.accepted = false' Main.qml && ! grep -Eq 'else if|switch \\(' Main.qml"}
+    {"name": "ljos-api", "run": "grep -q '^import Ljos.Ui' Main.ljos && ! grep -q '^import QtQuick' Main.ljos"},
+    {"name": "match", "run": "grep -Eq 'match \\(event\\.key\\)' Main.ljos && grep -q 'when Key.Down' Main.ljos && grep -q 'when Key.Up' Main.ljos && grep -q 'when Key.Home' Main.ljos && grep -q 'when Key.End' Main.ljos && grep -Eq 'default: *(\\{ *)?event\\.accepted = false' Main.ljos && ! grep -Eq 'else if|switch \\(' Main.ljos"}
   ]
 }

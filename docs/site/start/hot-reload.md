@@ -14,7 +14,7 @@ This page explains how `ljos run --watch` updates a running application when you
 Start your application with `--watch` to enable hot reload:
 
 ```sh
-ljos run --watch Main.qml
+ljos run --watch Main.ljos
 ```
 
 The file watcher monitors `.qml`, `.js`, `.mjs`, `.ts`, `qmldir` and `CMakeLists.txt` files, as well as image files under the project directory. After your editor finishes writing (following a 15 ms quiet window so multi-file saves batch into a single reload), Ljós recompiles the changed files and any files that reference their types, rebuilds the scene roots and transfers state from the old tree to the new one.
@@ -28,7 +28,7 @@ The warnings are the compiler's on the files that are loaded, each with `file` (
 ## Running against another module directory
 
 ```sh
-ljos run --watch --alias App.Media=mocks/Media Main.qml
+ljos run --watch --alias App.Media=mocks/Media Main.ljos
 ```
 
 `--alias MODULE=DIR` (repeatable) imports `MODULE` from `DIR` rather than from the module's own directory, for example a stand-in that answers as the real module would. The directory must describe the module in a `qmldir` or `CMakeLists.txt`; otherwise Ljós refuses it and names both. Its files are watched like the project's. While the application runs, an agent can switch with `app_alias` (`{"module": "App.Media", "dir": "mocks/Media"}`, or `"dir": null` to go back); the switch reloads, the objects made from the module are made anew and the rest of the state is kept. `app_status` lists the aliases in force under `/reload/aliases`.

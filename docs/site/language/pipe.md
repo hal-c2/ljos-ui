@@ -198,7 +198,7 @@ size.ts:2:12: error: `|>` is Ljós syntax, which stock TypeScript tools cannot r
 The checker types `%` as the head and each step as its body, so a mistake is reported where it is made:
 
 ```text
-Card.qml:3:55: error: `rest` is a number; this gives it a string [ts-assign-type]
+Card.ljos:3:55: error: `rest` is a number; this gives it a string [ts-assign-type]
 ```
 
 ## What the parser says
@@ -206,9 +206,9 @@ Card.qml:3:55: error: `rest` is a number; this gives it a string [ts-assign-type
 The proposal's rules are errors that say so:
 
 ```text
-Card.qml:4:42: error: the pipe's body does not use its topic `%` [syntax]
-Card.qml:6:37: error: `%` is the topic of a pipe's body, and there is no pipe here: write it after `|>`, as in `x |> f(%)` [syntax]
-Card.qml:5:42: error: a conditional as a pipe's body is written in parentheses: `|> (% > 0 ? % : 0)` [syntax]
+Card.ljos:4:42: error: the pipe's body does not use its topic `%` [syntax]
+Card.ljos:6:37: error: `%` is the topic of a pipe's body, and there is no pipe here: write it after `|>`, as in `x |> f(%)` [syntax]
+Card.ljos:5:42: error: a conditional as a pipe's body is written in parentheses: `|> (% > 0 ? % : 0)` [syntax]
 ```
 
 The proposal's possible future additions, such as `|>>`, `|?>` and `+>`, are not in it.
