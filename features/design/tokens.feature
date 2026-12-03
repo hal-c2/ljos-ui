@@ -10,8 +10,8 @@
 @qt-parity
 Feature: The design module as files an application imports
   `ljos design export` writes the module Ljos.Design as plain QML: the
-  palette's colours, the durations and curves of motion, the spacing and
-  type scales, and transitions and behaviours that use them. Qt imports
+  palette's colours, the durations and curves of motion, the spacing,
+  shape and type scales, and transitions and behaviours that use them. Qt imports
   the same files, so an application looks and moves alike on both.
 
   Background:
@@ -107,6 +107,32 @@ Feature: The design module as files an application imports
       And the property "grow" of "root" is 0.95
       And the property "gap" of "root" is 16
       And the property "body" of "root" is 14
+
+  Rule: Corners are the radii of the shape scale
+
+    # Small for what sits inside something else, medium for a control,
+    # large for a surface, full for a pill: a Rectangle takes at most half
+    # its shorter side, so full rounds the ends whatever the size.
+    Scenario: The corner radii of the shape scale
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Design
+        Item {
+          objectName: "root"
+          property int small: Shape.small
+          property int medium: Shape.medium
+          property int large: Shape.large
+          property int full: Shape.full
+          Rectangle { id: control; width: 80; height: 28; radius: Shape.medium }
+          property real controlRadius: control.radius
+        }
+        """
+      Then the property "small" of "root" is 4
+      And the property "medium" of "root" is 8
+      And the property "large" of "root" is 12
+      And the property "full" of "root" is 9999
+      And the property "controlRadius" of "root" is 8
 
   Rule: A popup comes and goes with the module's transitions
 

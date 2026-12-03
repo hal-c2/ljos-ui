@@ -1,7 +1,7 @@
 //! The QML module `Ljos.Design`, written from the tokens of this crate: the
 //! palette as singletons that follow the platform's colour scheme and
-//! contrast, motion that follows its reduced-motion preference, the spacing
-//! and type scales, and transitions and behaviours that use them.
+//! contrast, motion that follows its reduced-motion preference, the spacing,
+//! shape and type scales, and transitions and behaviours that use them.
 //!
 //! The text is plain QML that Qt runs as well: no colour maths in a
 //! binding, only tables to pick from. `ljos design export` writes these
@@ -20,7 +20,7 @@ pub const URI: &str = "Ljos.Design";
 /// Where the files are, below a directory on the import path.
 pub const DIRECTORY: &str = "Ljos/Design";
 /// The module's one-object types.
-pub const SINGLETONS: [&str; 4] = ["Colors", "Motion", "Spacing", "Typography"];
+pub const SINGLETONS: [&str; 5] = ["Colors", "Motion", "Shape", "Spacing", "Typography"];
 /// The types an application makes objects of.
 pub const TYPES: [&str; 4] = [
     "EnterTransition",
@@ -58,6 +58,7 @@ pub fn files(seeds: Seeds) -> Vec<File> {
         file("qmldir", qmldir()),
         file("Colors.qml", colors(seeds)),
         file("Motion.qml", motion_singleton()),
+        file("Shape.qml", shape()),
         file("Spacing.qml", spacing()),
         file("Typography.qml", typography()),
     ];
@@ -330,6 +331,21 @@ fn spacing() -> String {
     s
 }
 
+fn shape() -> String {
+    let mut s = format!("{HEADER}pragma Singleton\nimport QtQuick\n\n");
+    s.push_str(
+        "// Corner radii in logical pixels: small for what sits inside something\n\
+         // else, medium for a control, large for a surface, full for a pill.\n\
+         // Rectangle takes at most half its shorter side, so full rounds the\n\
+         // ends whatever the size. A theme sets each on its own.\nQtObject {\n",
+    );
+    for corner in scale::shape() {
+        let _ = writeln!(s, "    readonly property int {}: {}", corner.name, corner.px);
+    }
+    s.push_str("}\n");
+    s
+}
+
 fn typography() -> String {
     let mut s = format!("{HEADER}pragma Singleton\nimport QtQuick\n\n");
     let _ = writeln!(
@@ -500,6 +516,20 @@ mod tests {
         assert!(!press.easing.starts_slow());
         assert!(press.duration_ms <= motion::limit_ms(Size::Small, Frequency::Frequent));
         const { assert!(motion::PRESS_SCALE >= motion::ENTER_SCALE && motion::PRESS_SCALE < 1.0) };
+    }
+
+    #[test]
+    fn shape_is_a_singleton_of_four_radii() {
+        let files = files(Seeds::Hues);
+        assert!(files[0].text.contains("singleton Shape 1.0 Shape.qml\n"));
+        let shape = &files.iter().find(|f| f.name == "Shape.qml").unwrap().text;
+        assert!(shape.contains("pragma Singleton\n"));
+        for (name, px) in scale::SHAPE_RADII {
+            assert!(
+                shape.contains(&format!("    readonly property int {name}: {px}\n")),
+                "{name}"
+            );
+        }
     }
 
     #[test]

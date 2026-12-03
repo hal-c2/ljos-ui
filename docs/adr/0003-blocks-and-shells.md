@@ -143,8 +143,8 @@ matches its block's, and a mismatch is a lint.
     user's fails to compile or throws while it is made. Hot reload
     (section 12.1) already keeps the old generation live on error; the
     loader adds the fallback for a shell that never loaded.
-- **Theme tokens** are `Ljos.Design` (`Colors`, `Spacing`, `Typography`,
-  `Motion`). A theme file (`theme.json`: roles to values, light and dark)
+- **Theme tokens** are `Ljos.Design` (`Colors`, `Spacing`, `Shape`,
+  `Typography`, `Motion`). A theme file (`theme.json`: roles to values, light and dark)
   overrides them live; on a bad file the last good one stays, as section
   12.1 asks. The file is watched; section 12.1 gives its format.
 - **Plugins** contribute through `Contribution` under their own `ProcId`
