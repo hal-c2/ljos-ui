@@ -65,14 +65,14 @@ Rectangle {
 
         Behavior on x {
             enabled: !track.pressed
-            NumberAnimation { duration: track.theme.moveDuration(track.theme.fastDuration)
+            NumberAnimation { duration: track.theme.reducedMotion ? 0 : track.theme.fastDuration
                               easing.type: Easing.BezierSpline; easing.bezierCurve: track.theme.decelerate }
         }
         Behavior on width {
-            NumberAnimation { duration: track.theme.moveDuration(track.theme.fasterDuration) }
+            NumberAnimation { duration: track.theme.reducedMotion ? 0 : track.theme.fasterDuration }
         }
         Behavior on height {
-            NumberAnimation { duration: track.theme.moveDuration(track.theme.fasterDuration) }
+            NumberAnimation { duration: track.theme.reducedMotion ? 0 : track.theme.fasterDuration }
         }
         Behavior on color {
             ColorAnimation { duration: track.theme.fasterDuration }
