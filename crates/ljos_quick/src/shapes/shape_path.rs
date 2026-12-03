@@ -130,8 +130,9 @@ pub struct ShapePath {
     #[qml(notify, reset)]
     pub fill_gradient: Option<ObjectId>,
     /// An Image, a ShaderEffectSource or an item with a layer whose
-    /// picture fills the path instead of `fillColor`.
-    #[qml(notify, reset)]
+    /// picture fills the path instead of `fillColor`. Qt gives it no reset,
+    /// unlike `fillGradient`: it is cleared by assigning `null`.
+    #[qml(notify)]
     pub fill_item: Option<ObjectId>,
     /// A `matrix4x4` from the fill's picture or gradient to the Shape; the
     /// identity until one is given.
