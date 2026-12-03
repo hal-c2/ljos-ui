@@ -23,6 +23,7 @@
 // gives each its measures. The controls use the regular one.
 pragma Singleton
 import QtQuick
+import Ljos.Controls.LiquidGlass
 
 QtObject {
     id: aqua
@@ -239,7 +240,16 @@ QtObject {
             destructive: dark ? systemRedDark : systemRed,
             success: dark ? systemGreenDark : systemGreen,
             warning: dark ? systemOrangeDark : systemOrange,
-            shadow: Qt.rgba(0, 0, 0, dark ? 0.5 : 0.2)
+            shadow: Qt.rgba(0, 0, 0, dark ? 0.5 : 0.2),
+            // Liquid Glass (macOS 26, docs/research/liquid-glass.md): drawn
+            // while the system has it and the user has not asked for less
+            // transparency; off, every part draws its flat look above.
+            // DECISION: the system's settings, not the palette's, since a
+            // palette has no contrast or glass of its own.
+            glass: LiquidGlass.on,
+            glassLook: LiquidGlass.glassLook,
+            glassContrast: LiquidGlass.highContrast,
+            glassBorders: LiquidGlass.borders
         }
     }
 }
