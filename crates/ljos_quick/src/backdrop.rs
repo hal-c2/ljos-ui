@@ -25,7 +25,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use ljos_engine::{
-    Color, Engine, MetaRef, ObjectId, Point, LjosObject, LjosType, Value, WriteKind, ljos_impl,
+    Color, Engine, LjosObject, LjosType, MetaRef, ObjectId, Point, Value, WriteKind, ljos_impl,
 };
 use ljos_render::kurbo::{self, Affine, Rect, Vec2};
 use ljos_render::{
@@ -350,13 +350,16 @@ struct Merged {
 fn merged(e: &Engine, group: ObjectId) -> Option<Merged> {
     let all = members(e, group);
     let (first, _) = *all.first()?;
-    let material = material(e, first);
+    let shared = material(e, first);
     let effects = all
         .into_iter()
-        .filter(|&(obj, _)| obj == first || same_material(&material(e, obj), &material))
+        .filter(|&(obj, _)| obj == first || same_material(&material(e, obj), &shared))
         .take(MAX_SHAPES)
         .collect();
-    Some(Merged { effects, material })
+    Some(Merged {
+        effects,
+        material: shared,
+    })
 }
 
 // ---------------------------------------------------------------------------
