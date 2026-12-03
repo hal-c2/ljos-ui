@@ -543,6 +543,11 @@ impl<M: Send + 'static> ShellApp<M> {
         let engine = Rc::new(Engine::new());
         ljos_quick::register(&engine);
         ljos_controls::register(&engine);
+        ljos_styles::register(&engine);
+        // QML compiled while the program runs chooses the platform's own
+        // style when the program has it, as Qt does.
+        #[cfg(feature = "user-qml")]
+        ljos_dev::add_linked_styles(ljos_styles::style_names());
         #[cfg(feature = "media")]
         ljos_media::register(&engine);
         #[cfg(feature = "webengine")]

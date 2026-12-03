@@ -42,6 +42,9 @@ ljos_gallery_backends = { path = "../../examples/gallery_backends" }
 # The engine-backed type oracle for `--example` compiles.
 ljos = { path = "../ljos", default-features = false, features = ["dev-qml", "render", "woff", "monospace"] }
 ljos_controls = { path = "../ljos_controls", features = ["pdf"] }
+# Every native-look style, as `qml6` has every style Qt ships: `ljos run`,
+# `render` and `test` offer them all.
+ljos_styles = { path = "../ljos_styles", features = ["all"] }
 # `ljos audit`: the design audit on the scene `ljos render` would draw.
 ljos_audit = { path = "../ljos_audit" }
 # The modules a shipped application registers only when it uses them;

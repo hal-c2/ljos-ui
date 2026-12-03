@@ -47,7 +47,7 @@ pub use host::{
     DevError, DevSession, Host, ReloadStats, Report, STATE_PROPERTIES, THEME_FILE, apply,
     component_source, fault_of, parse_theme, prepare, read_theme, set_theme, theme_name,
 };
-pub use ljos_compiler::{Alias, AliasError, Aliases, CompileFault};
+pub use ljos_compiler::{Alias, AliasError, Aliases, CompileFault, add_linked_styles};
 /// What the watched files are compiled against.
 pub use ljos_front::{QtTypeOracle, TypeOracle};
 pub use overlay::Overlay;

@@ -145,6 +145,9 @@ enum Command {
 fn main() -> ExitCode {
     #[cfg(feature = "dhat-heap")]
     heap::start();
+    // Every style is linked, so a program that chooses none has its
+    // platform's, as under `qml6`.
+    ljos_compiler::add_linked_styles(ljos_styles::style_names());
     let status = match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

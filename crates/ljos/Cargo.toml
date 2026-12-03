@@ -18,6 +18,10 @@ publish.workspace = true
 ljos_engine = { path = "../ljos_engine" }
 ljos_quick = { path = "../ljos_quick" }
 ljos_controls = { path = "../ljos_controls" }
+# The native-look styles (iOS, macOS, Material, Windows, FluentWinUI3),
+# each only with its `styles-*` feature: without one the crate carries no
+# style, and its modules say which feature brings them.
+ljos_styles = { path = "../ljos_styles" }
 ljos_platform = { path = "../ljos_platform" }
 # Only with `media` (on by default): QtMultimedia. Its sound output is
 # `media-audio`'s.
@@ -181,6 +185,21 @@ dev = ["shell", "user-qml", "ljos_shell/dev", "dep:ljos_dev"]
 # Links the QML compiler, an MCP SDK and an HTTP server; a shipped
 # application leaves it off.
 mcp = ["dev", "ljos_shell/mcp", "ljos_dev/mcp"]
+# Qt Quick Controls' native-look styles (`ljos_styles`), each with Qt's
+# API (`QtQuick.Controls.<Style>`) and Ljós's (`Ljos.Controls.<Name>`),
+# compiled when the program is built. Off by default: a program carries
+# the looks it shows. Material and macOS replace the partial ones
+# `ljos_controls` has. With `shell`, the platform's own style is on for
+# its target already (macOS on macOS, Windows and FluentWinUI3 on Windows,
+# iOS on iOS, Material on Android). A program that chooses no style gets
+# its platform's, as Qt documents it, when that style is here.
+styles-material = ["ljos_styles/material"]
+styles-macos = ["ljos_styles/macos"]
+styles-ios = ["ljos_styles/ios"]
+styles-windows = ["ljos_styles/windows"]
+styles-fluentwinui3 = ["ljos_styles/fluentwinui3"]
+# Every one of them.
+styles = ["styles-material", "styles-macos", "styles-ios", "styles-windows", "styles-fluentwinui3"]
 # For an application's tests (`[dev-dependencies]`): `ljos::testing`, a
 # window without a platform on a virtual clock that a test hands input
 # to, and the host's and the system's part a test plays.
