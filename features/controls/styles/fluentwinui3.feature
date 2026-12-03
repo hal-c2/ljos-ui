@@ -218,3 +218,7 @@ Feature: The FluentWinUI3 style
     When the user clicks the "switch" "Wi-Fi"
     And 10 milliseconds pass
     Then the property "checked" of "switch" is true
+    # The knob ends at 23 (14 px under the pointer) or 24 (12 px) of the
+    # 40 px pill and starts at 3 or 4; sliding, 10 ms of 167 leaves it near
+    # the start.
+    And the property "x" of "knob" is at least 23
