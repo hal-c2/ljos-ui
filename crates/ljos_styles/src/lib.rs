@@ -21,7 +21,7 @@ use std::collections::{BTreeSet, HashMap};
 use ljos_controls::style_kit::{
     self, BASIC, DRAWN, LJOS_DIRECTORY, LOOKLESS, STYLES_URL_PREFIX, StyleLibrary, TEMPLATES,
 };
-use ljos_engine::{Engine, MetaRef, LjosType, Version};
+use ljos_engine::{Engine, LjosType, MetaRef, Version};
 use ljos_platform::{FileDialog, FolderDialog};
 
 pub mod manifest;
@@ -144,7 +144,10 @@ fn register_dialect(engine: &Engine, style: &'static Style, names: &HashMap<Stri
     for meta in [FileDialog::static_meta(), FolderDialog::static_meta()] {
         engine.register_type(uri, version, MetaRef::Static(meta));
     }
-    let own = names.get(style.dialect_directory).cloned().unwrap_or_default();
+    let own = names
+        .get(style.dialect_directory)
+        .cloned()
+        .unwrap_or_default();
     let ljos = style_kit::style_names(engine, LJOS_DIRECTORY);
     let basic = style_kit::style_names(engine, BASIC);
     // `Theme` is among `Ljos.Controls`' names: the module has it too, so a

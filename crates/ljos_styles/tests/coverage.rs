@@ -54,8 +54,7 @@ fn files(root: &str, directory: &str) -> Vec<String> {
 /// The names `Ljos.Controls` has, as its qmldir lists them.
 fn ljos_controls_names() -> Vec<String> {
     let qmldir = Path::new(CONTROLS_QML).join("Ljos/Controls/qmldir");
-    let text = fs::read_to_string(&qmldir)
-        .unwrap_or_else(|e| panic!("{}: {e}", qmldir.display()));
+    let text = fs::read_to_string(&qmldir).unwrap_or_else(|e| panic!("{}: {e}", qmldir.display()));
     text.lines()
         .map(str::trim)
         .filter(|l| !l.is_empty() && !l.starts_with('#'))
@@ -177,7 +176,10 @@ fn every_attached_property_is_on_the_native_type() {
             }
         }
     }
-    assert!(missing.is_empty(), "not yet on the native types: {missing:?}");
+    assert!(
+        missing.is_empty(),
+        "not yet on the native types: {missing:?}"
+    );
 }
 
 #[test]
@@ -186,7 +188,10 @@ fn a_style_is_registered_only_when_enabled() {
     for (module, enabled) in [
         ("QtQuick.Controls.iOS", cfg!(feature = "ios")),
         ("QtQuick.Controls.Windows", cfg!(feature = "windows")),
-        ("QtQuick.Controls.FluentWinUI3", cfg!(feature = "fluentwinui3")),
+        (
+            "QtQuick.Controls.FluentWinUI3",
+            cfg!(feature = "fluentwinui3"),
+        ),
         ("Ljos.Controls.iOS", cfg!(feature = "ios")),
         ("Ljos.Controls.macOS", cfg!(feature = "macos")),
         ("Ljos.Controls.Material", cfg!(feature = "material")),

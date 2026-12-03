@@ -12,16 +12,14 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use ljos_engine::{Engine, MetaObject, LjosType};
+use ljos_engine::{Engine, LjosType, MetaObject};
 
 pub use crate::ljos::{DRAWN, TEMPLATES};
 pub use crate::ljos_style::{DIRECTORY as LJOS_DIRECTORY, MODULE as LJOS_MODULE};
 pub use crate::style::{
     BASIC, FUSION, MACOS, MATERIAL, STYLES_URL_PREFIX, StyleLibrary, UNIVERSAL,
 };
-use crate::{
-    AbstractButton, Action, ButtonGroup, Calendar, CalendarModel, ContextMenu, Overlay,
-};
+use crate::{AbstractButton, Action, ButtonGroup, Calendar, CalendarModel, ContextMenu, Overlay};
 
 /// The types every `QtQuick.Controls.<Style>` module has that no style
 /// draws: they are the templates themselves.

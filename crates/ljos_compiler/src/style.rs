@@ -19,7 +19,9 @@ static LINKED_STYLES: RwLock<Vec<&'static str>> = RwLock::new(Vec::new());
 // do not change while it runs, and every caller of `controls_style` (the
 // project loader among them) then agrees without each being handed them.
 pub fn add_linked_styles(names: impl IntoIterator<Item = &'static str>) {
-    let mut linked = LINKED_STYLES.write().unwrap_or_else(PoisonError::into_inner);
+    let mut linked = LINKED_STYLES
+        .write()
+        .unwrap_or_else(PoisonError::into_inner);
     for name in names {
         if !linked.contains(&name) {
             linked.push(name);

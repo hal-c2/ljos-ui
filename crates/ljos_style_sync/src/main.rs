@@ -85,8 +85,12 @@ fn run(args: Args) -> Result<bool> {
         bail!("--qt-docs-version takes major.minor, like 6.12, not {v:?}");
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let manifests = args.manifests.unwrap_or_else(|| root.join("crates/ljos_styles/manifests"));
-    let basic_dir = args.basic.unwrap_or_else(|| root.join("crates/ljos_controls/qml/QtQuick/Controls/Basic"));
+    let manifests = args
+        .manifests
+        .unwrap_or_else(|| root.join("crates/ljos_styles/manifests"));
+    let basic_dir = args
+        .basic
+        .unwrap_or_else(|| root.join("crates/ljos_controls/qml/QtQuick/Controls/Basic"));
     let basic = basic_controls(&basic_dir)?;
 
     let chosen: Vec<&Style> = if args.styles.is_empty() {
@@ -151,7 +155,8 @@ fn run(args: Args) -> Result<bool> {
         } else {
             let text = format!("{HEADER}{}", manifest.to_toml_string()?);
             if fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
-                fs::create_dir_all(&manifests).with_context(|| format!("creating {}", manifests.display()))?;
+                fs::create_dir_all(&manifests)
+                    .with_context(|| format!("creating {}", manifests.display()))?;
                 fs::write(&path, text).with_context(|| format!("writing {}", path.display()))?;
                 println!("wrote {}", path.display());
             }
@@ -180,7 +185,8 @@ fn run(args: Args) -> Result<bool> {
 fn existing(path: &Path) -> Result<Option<Manifest>> {
     match fs::read_to_string(path) {
         Ok(text) => Ok(Some(
-            ljos_style_manifest::parse(&text).with_context(|| format!("reading {}", path.display()))?,
+            ljos_style_manifest::parse(&text)
+                .with_context(|| format!("reading {}", path.display()))?,
         )),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e).with_context(|| format!("reading {}", path.display())),
@@ -210,7 +216,8 @@ fn basic_controls(dir: &Path) -> Result<Vec<String>> {
 
 fn is_major_minor(v: &str) -> bool {
     let mut parts = v.split('.');
-    let digits = |p: Option<&str>| p.is_some_and(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
+    let digits =
+        |p: Option<&str>| p.is_some_and(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
     digits(parts.next()) && digits(parts.next()) && parts.next().is_none()
 }
 
