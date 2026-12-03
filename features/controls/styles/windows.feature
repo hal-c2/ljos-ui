@@ -8,10 +8,8 @@
 #   docs/research/native-styles.md
 #   docs/DIALECT.md (§4.16 the controls)
 # Qt ships the Windows style only on Windows, so nothing here can be held
-# to qml6 on Linux; Ljós draws the style everywhere. Nothing here runs
-# yet: the style is written, its registration is not.
+# to qml6 on Linux; Ljós draws the style everywhere.
 
-@backlog
 Feature: The Windows style
   `import QtQuick.Controls.Windows` gives the controls of Qt's Windows
   style: the classic look of Windows' own common controls, square, with
@@ -172,6 +170,7 @@ Feature: The Windows style
       Given the QML:
         """ljos
         import Ljos.Ui
+        import Ljos.Layout
         import Ljos.Controls.Windows
         Column {
           Button { objectName: "save"; text: "Save"; primary: true }
@@ -287,7 +286,7 @@ Feature: The Windows style
           property string first
           property string seen
           ProgressBar { id: bar; width: 200; indeterminate: true }
-          function place() { return bar.contentItem.children.map(c => c.x).join(",") }
+          function place() { return bar.contentItem.children.map((c: Item) => c.x).join(",") }
           function look() { if (first === "") first = place(); else seen = place() === first ? "still" : "moved" }
         }
         """

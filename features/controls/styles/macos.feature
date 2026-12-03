@@ -20,7 +20,7 @@
 # control size. The fallback sizes are Fusion's, as fusion-more.feature
 # and fusion-controls.feature measure them on qml6.
 
-@backlog @ljos-only
+@ljos-only
 Feature: The macOS style
   Qt's macOS style looks like the native controls of macOS and follows
   the system's light or dark appearance and its accent colour. It is

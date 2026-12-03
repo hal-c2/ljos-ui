@@ -98,9 +98,13 @@ installed and which feature brings it, as an opt-in module does.
 Style chosen at start: Qt's documented order, unchanged (import, `-style`,
 `QT_QUICK_CONTROLS_STYLE`, the conf file, then the platform's). The
 platform's default becomes Qt's documented one where the style is
-registered: iOS on iOS, macOS on macOS, Material on Android, FluentWinUI3
-on Windows 11 and Windows on older Windows, Fusion on Linux; where it is
-not registered, today's fallback stays.
+registered: iOS on iOS, macOS on macOS, Material on Android, Windows on
+Windows, Fusion on Linux; where it is not registered, today's fallback
+stays. DECISION: no FluentWinUI3 default on Windows 11. The styles page's
+table says Windows, the FluentWinUI3 page names no platform it is the
+default on, and the style is chosen when the program compiles, not per
+Windows release; a program that wants it imports it or sets
+`QT_QUICK_CONTROLS_STYLE`.
 
 ## The manifest (automation)
 
@@ -205,6 +209,5 @@ A style lead's files:
   is chosen by import, by `QT_QUICK_CONTROLS_STYLE`, by the conf file;
   each attached property; the dialect module has every `Ljos.Controls`
   name; a few sizes the guidelines state), tagged as features/README.md
-  says. Nothing here is run yet, so the Feature is tagged `@backlog`
-  (features/README.md, Status); scenarios checked against `qml6` later
-  gain `@qt-parity`, Ljós's own ones `@ljos-only`.
+  says. The ledger runs them on Ljós; scenarios checked against `qml6`
+  later gain `@qt-parity`, Ljós's own ones `@ljos-only`.
