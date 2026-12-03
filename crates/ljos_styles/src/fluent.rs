@@ -1,8 +1,9 @@
-//! FluentWinUI3's native types (attached objects, singletons) for
-//! `QtQuick.Controls.FluentWinUI3`, as the style's docs give them. None yet: the
-//! style's lead adds them here and registers them below, before the
-//! style's QML is registered (`crate::register`).
+//! The FluentWinUI3 style's native types: none. Qt's page for the style
+//! (<https://doc.qt.io/qt-6/qtquickcontrols-fluentwinui3.html>) documents
+//! no attached properties, enumerations, environment variables or
+//! configuration keys of its own; it is customised through `palette` alone,
+//! and its files and `Ljos.Controls.Fluent` are plain QML. The function is
+//! here so that `lib.rs` registers every style alike.
 
-use ljos_engine::Engine;
-
-pub(crate) fn register(_engine: &Engine) {}
+/// Registers the FluentWinUI3 style's native types, of which it has none.
+pub(crate) fn register(_engine: &ljos_engine::Engine) {}
