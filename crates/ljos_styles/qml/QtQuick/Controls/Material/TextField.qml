@@ -16,8 +16,11 @@
 // measured 8. The selection is the accent at 40 % under the text's own
 // colour; the caret is the accent, 2 px wide.
 // DECISION: an outlined label floats over the top edge, past the field's
-// bounds by half its height, unclipped (Qt's docs: it "needs room above the
-// control"); the author leaves it, as in Qt.
+// bounds by half its height (Qt's docs: it "needs room above the
+// control"). Unclipped, that room is the author's, as in Qt; a field that
+// clips would cut the label in half, so it makes the room itself: a top
+// inset of half the floated label, the outline and the text moved down by
+// it.
 import QtQuick
 import QtQuick.Controls.Material
 import QtQuick.Controls.Material.impl
@@ -36,7 +39,11 @@ T.TextField {
     readonly property bool __labelled: control.placeholderText !== ""
     readonly property bool __floating: control.activeFocus || control.length > 0 || control.preeditText !== ""
 
-    topPadding: __filled && __labelled ? 16 : 8
+    // The room an outlined label needs above the outline, kept inside the
+    // field only when it clips.
+    topInset: !__filled && __labelled && clip
+              ? Math.ceil(placeholder.implicitHeight * placeholder.floatScale / 2) : 0
+    topPadding: (__filled && __labelled ? 16 : 8) + topInset
     bottomPadding: 8
     leftPadding: 16
     rightPadding: 16
@@ -62,6 +69,8 @@ T.TextField {
         width: control.width - (control.leftPadding + control.rightPadding)
         restY: control.topPadding + (control.availableHeight - implicitHeight) / 2
         filled: control.__filled
+        floatY: control.__filled ? 8
+                                 : control.topInset - placeholder.implicitHeight * placeholder.floatScale / 2
         floating: control.__floating
         visible: control.placeholderText !== ""
         text: control.placeholderText
