@@ -58,29 +58,29 @@ Use the tools in order as you write and test a component:
 
 ```sh
 # 1. Compile and run static design lints on a file or directory
-ljos check app/Main.qml
+ljos check app/Main.ljos
 
 # 2. Downgrade errors to warnings when inspecting third-party code
 ljos check --lint=warn corpus/
 
 # 3. Compile without running design lints
-ljos check --no-lint app/Main.qml
+ljos check --no-lint app/Main.ljos
 
 # 4. Run the headless runtime audit over the full matrix (light/dark, high contrast, 200 % font scale, small window)
-ljos audit app/Main.qml
+ljos audit app/Main.ljos
 
 # 5. Run a quick headless audit at the current window setting only
-ljos audit app/Main.qml --matrix current
+ljos audit app/Main.ljos --matrix current
 
 # 6. Output audit findings as JSON or filter by rule areas/codes
-ljos audit app/Main.qml --matrix current --rules color,focus,motion --json
+ljos audit app/Main.ljos --matrix current --rules color,focus,motion --json
 ```
 
 When your application requires a running session or user interaction to reach a specific state, run it with the MCP inspector enabled or open the visual observer:
 
 ```sh
 # Start the application with the MCP inspector server enabled
-ljos run --mcp app/Main.qml
+ljos run --mcp app/Main.ljos
 
 # Or open the visual observer and use the Audit page to highlight findings on the window
 ljos observe

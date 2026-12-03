@@ -14,7 +14,7 @@ This page shows you how to attach `ljos observe` to a running Ljós application 
 First, start your application with `--mcp` (grant `mutate` if you want to edit properties or model cells from the observer, and `input` if you want to run interactive design audit checks):
 
 ```sh
-ljos run --mcp=inspect,input,mutate Main.qml
+ljos run --mcp=inspect,input,mutate Main.ljos
 ```
 
 In a second terminal, run `ljos observe` in the same project directory (or pass the path to `target/ljos/mcp-<pid>.json`):

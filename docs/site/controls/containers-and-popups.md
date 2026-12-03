@@ -14,7 +14,7 @@ Use container controls to group items, add headers or scroll bars, and switch be
 
 `Frame` is also as large as its padding when empty, with a transparent background and a `1` px border (`#bdbdbd`) that follows `palette.mid`. `GroupBox` builds on `Frame`: without a `title`, it draws like a plain frame; when `title` is set, it displays the title at `x: 12` in a replaceable `label` item and starts the frame below the title.
 
-Write this as `Main.qml` and run `ljos check` on its directory:
+Write this as `Main.ljos` and run `ljos check` on its directory:
 
 ```qml
 import Ljos.Ui

@@ -13,7 +13,7 @@ This page shows you how to test an application with Ljos.Test: TypeScript files 
 
 A test file is a TypeScript module whose name ends in `.test.ts`. It imports `test` and `expect` from `ljos:test`, names the QML file it tests, and acts on it through locators: the same way of naming an item that the MCP inspector, an agent and `ljos observe` use. Every test gets a fresh application, headless, on a virtual clock.
 
-Given this `Main.qml`:
+Given this `Main.ljos`:
 
 ```qml group=counter
 import Ljos.Ui
@@ -40,7 +40,7 @@ write `counter.test.ts` beside it:
 ```ts file=counter.test.ts group=counter
 import { test, expect } from "ljos:test";
 
-test.use({ app: "./Main.qml" });
+test.use({ app: "./Main.ljos" });
 
 test("a click counts", async (app) => {
   await app.click('role=button[name="Add"]');
@@ -121,7 +121,7 @@ Files named `tst_*.qml` that use `import QtTest` and `TestCase` run unchanged un
 When you want to verify how a component looks or capture a reference image in CI without a display server, use `ljos render`:
 
 ```sh
-ljos render . --entry Main.qml --size 300x200 --settle 500 --out shot.png
+ljos render . --entry Main.ljos --size 300x200 --settle 500 --out shot.png
 ```
 
 `ljos render` is deterministic by default:

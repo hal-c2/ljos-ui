@@ -24,8 +24,8 @@ Everything else is what any object has: properties, functions, signals and child
 
 A file whose root is `Controller` is a type, named after the file. This one says whether its host is narrower than a width it is given:
 
-```qml file=Breakpoint.qml group=breakpoint
-// Breakpoint.qml
+```qml file=Breakpoint.ljos group=breakpoint
+// Breakpoint.ljos
 import Ljos.Core
 
 Controller {
@@ -64,8 +64,8 @@ Rectangle {
 
 The gestures of `Ljos.Ui` (`Tap`, `Drag`, `Pinch`, `Hover`, `Wheel` and `Pointer`) are Controllers too: their host is the item they act on. A gesture declared inside a Controller acts on the Controller's host, so a Controller can bundle the gestures of one behaviour. This one moves a viewpoint nearer or further with the wheel and back with a double tap. The view reads the clip planes from it, and they follow the distance through a conditional:
 
-```qml file=Orbit.qml group=orbit
-// Orbit.qml
+```qml file=Orbit.ljos group=orbit
+// Orbit.ljos
 import Ljos.Core
 import Ljos.Ui
 

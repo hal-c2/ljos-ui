@@ -100,7 +100,7 @@ ListView {
 }
 ```
 
-The type of a row is `Main.rows.ts`, beside `Main.qml`:
+The type of a row is `Main.rows.ts`, beside `Main.ljos`:
 
 ```ts file=Main.rows.ts group=invoices
 // The rows of the constant ListModels of Main.qml (docs/DIALECT.md §4.8).
@@ -231,7 +231,7 @@ ApplicationWindow {
 }
 ```
 
-The type of a row is `Main.rows.ts`, beside `Main.qml`:
+The type of a row is `Main.rows.ts`, beside `Main.ljos`:
 
 ```ts file=Main.rows.ts group=files
 // The rows of the constant ListModels of Main.qml (docs/DIALECT.md §4.8).

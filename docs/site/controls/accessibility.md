@@ -24,7 +24,7 @@ A control's accessible name follows its `text` or `title` dynamically: changing 
 
 You can override the defaults on any item using `Accessible` attached properties, including `role`, `name`, `description`, `focusable`, `focused`, `ignored`, `modal`, `checkable`, `checked`, `checkStateMixed`, `defaultButton`, `editable`, `multiLine`, `passwordEdit`, `pressed`, `readOnly`, `searchEdit`, `selectable`, `selectableText`, `selected`, and `expandable` (plus `Accessible.AnnouncementPoliteness` values `Polite` and `Assertive`, and `Accessible.Role` values such as `NoRole`, `TitleBar`, `MenuBar`, `ScrollBar`, `Grip`, `Sound`, `Cursor`, `Caret`, and `AlertMessage`).
 
-Write this as `Main.qml` and run `ljos check` on its directory:
+Write this as `Main.ljos` and run `ljos check` on its directory:
 
 ```qml
 import Ljos.Ui

@@ -11,7 +11,7 @@ After reading this page, you will know what the checker holds TypeScript to, wha
 
 ## TypeScript first
 
-In a file of Ljós's own API (one that imports `Ljos.Ui` and the other `Ljos.*` modules), handlers, functions and bindings are a strict subset of TypeScript. `ljos check`, the MCP `check` tool and hot reload check them in Rust before anything runs. Every program the checker accepts is valid TypeScript with the same meaning, so `tsc` and editors work on it as they do on any TypeScript. The checker closes the places where TypeScript lets a mistake through:
+In a file of Ljós's own API (a `.ljos` file), handlers, functions and bindings are a strict subset of TypeScript. `ljos check`, the MCP `check` tool and hot reload check them in Rust before anything runs. Every program the checker accepts is valid TypeScript with the same meaning, so `tsc` and editors work on it as they do on any TypeScript. The checker closes the places where TypeScript lets a mistake through:
 
 - no `==` or `!=` (`ts-loose-equality`), no `var` (`ts-no-var`) and no `null`: a value that may be missing is optional (`ts-no-null`);
 - `if`, `while`, `?:` and `!` take a boolean, not a value's truthiness (`ts-condition-boolean`);
@@ -63,7 +63,7 @@ function clamp(v, low, high) {
 ```
 
 ```qml group=lib
-// Main.qml
+// Main.ljos
 pragma Scripts: JavaScript
 import Ljos.Ui
 import "lib.js" as Lib

@@ -14,7 +14,7 @@ Write what the user asks for in Ljós's own dialect, or rewrite the QML they poi
 
 ## Steps
 
-1. Write new files in Ljós's own API: `import Ljos.Ui`, with `Ljos.Core`, `Ljos.Layout`, `Ljos.Controls`, `Ljos.Models`, `Ljos.Design` or `Ljos.Platform` for what they hold, never `import QtQuick`. A file in Ljós's API has no `Qt` global. QML that already uses Qt's names is moved by `ljos migrate --write <dir>` in a terminal, which renames and leaves every line where it was (references/porting-from-qt.md); then take the steps below. `ljos:type_lookup` and `ljos:docs_search` say what a type has.
+1. Write new files in Ljós's own API, named `.ljos` (a `.qml` file is Qt's QML whatever it imports): `import Ljos.Ui`, with `Ljos.Core`, `Ljos.Layout`, `Ljos.Controls`, `Ljos.Models`, `Ljos.Design` or `Ljos.Platform` for what they hold, never `import QtQuick`. A file in Ljós's API has no `Qt` global. QML that already uses Qt's names is moved by `ljos migrate --write <dir>` in a terminal, which renames and leaves every line where it was (references/porting-from-qt.md); then take the steps below. `ljos:type_lookup` and `ljos:docs_search` say what a type has.
 
    What to write in place of each habit:
 

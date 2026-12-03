@@ -39,7 +39,7 @@ If you want a Rust test to compile a directory of QML files and assert that ther
 
 ## Driving the application with `ljos test`
 
-Test what a user sees with Ljos.Test: `*.test.ts` files that start the application headless, on a virtual clock, and act on it through locators, as a user or an agent does. `ljos test` starts the application with the native types the `ljos` command registers, so a type your own crate defines in Rust is reached this way only from a program that registers it; such a type is then tested through what it shows. For this `Main.qml`:
+Test what a user sees with Ljos.Test: `*.test.ts` files that start the application headless, on a virtual clock, and act on it through locators, as a user or an agent does. `ljos test` starts the application with the native types the `ljos` command registers, so a type your own crate defines in Rust is reached this way only from a program that registers it; such a type is then tested through what it shows. For this `Main.ljos`:
 
 ```qml group=name
 import Ljos.Ui
@@ -65,7 +65,7 @@ a test beside it:
 ```ts file=name.test.ts group=name
 import { test, expect } from "ljos:test";
 
-test.use({ app: "./Main.qml" });
+test.use({ app: "./Main.ljos" });
 
 test("a file is named by the end of its URL", async (app) => {
   await app.find("#path").type("file:///v/clip.mp4");

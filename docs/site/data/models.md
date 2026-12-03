@@ -256,7 +256,7 @@ Be aware of how `XmlListModel` handles missing data, bad queries, and document l
 
 `JsonListModel` provides `json`, `source`, `count`, `roles`, `status` (`JsonListModel.Null`, `Ready`, `Loading`, or `Error`), `error`, `get(i)`, and `reload()`.
 
-With a `rows.json` file beside `Main.qml`:
+With a `rows.json` file beside `Main.ljos`:
 
 ```json file=rows.json group=rows
 [{"name": "Bread", "price": 3.5}, {"name": "Honey"}]

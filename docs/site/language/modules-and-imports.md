@@ -103,8 +103,8 @@ A `url` property keeps a relative address as it is written, as in Qt 6. What use
 
 A QML singleton is a `.qml` file that begins with `pragma Singleton` and is registered with a `singleton` line in `qmldir` (or imported from a directory):
 
-```qml file=Theme.qml group=theme
-// Theme.qml
+```qml file=Theme.ljos group=theme
+// Theme.ljos
 pragma Singleton
 pragma Scripts: JavaScript
 import Ljos.Ui
@@ -120,7 +120,7 @@ Object {
 ```
 
 ```qml group=theme
-// Main.qml
+// Main.ljos
 pragma Scripts: JavaScript
 import Ljos.Ui
 
