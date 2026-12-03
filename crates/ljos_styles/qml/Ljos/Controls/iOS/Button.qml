@@ -1,0 +1,208 @@
+// Ljos.Controls.iOS (docs/DIALECT.md §4.16; docs/research/native-styles.md): Ljos.Controls' Button drawn after Apple's Human Interface Guidelines, "Buttons" (developer.apple.com/design/human-interface-guidelines/buttons).
+//
+// `primary` is a filled button (tint plate, white semibold text); the
+// default is tinted (the tint's faint wash, tint text); `subtle` is plain
+// (no plate, tint text); `destructive` makes each of them red. The plate
+// is 34 points tall inside a 44-point target. Pressed, a plate darkens
+// and a plain label fades to 0.3.
+import QtQuick
+import QtQuick.Controls.impl
+import QtQuick.Templates as T
+import QtQuick.Controls.iOS.impl
+
+T.Button {
+    id: control
+    // WAI-ARIA's button pattern: Return and Enter press it as Space does.
+    pressesOnEnter: true
+
+    property bool primary: false
+    property bool destructive: false
+    property bool subtle: false
+    property bool chevron: false
+    property string iconName: ""
+    property real iconSize: IOSTheme.iconSize
+    // DECISION: `filled` is what HIG calls a filled button, `primary`; a
+    // destructive button that is not primary is tinted red, not filled.
+    readonly property bool filled: primary
+    readonly property color accent: destructive ? IOSTheme.destructive : IOSTheme.tint
+    // The plate's colour; transparent for a plain button.
+    readonly property color fill: {
+        const base = filled ? accent
+                            : destructive ? IOSTheme.destructiveTintedFill : IOSTheme.tintedFill
+        if (subtle && !filled)
+            return checked ? base : "transparent"
+        return down ? IOSTheme.pressed(base) : base
+    }
+    // The label's colour.
+    readonly property color ink: filled ? IOSTheme.onTint : accent
+
+    icon.width: iconSize
+    icon.height: iconSize
+
+    implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
+                            implicitContentWidth + leftPadding + rightPadding)
+    implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
+                             implicitContentHeight + topPadding + bottomPadding)
+
+    // The plate is 34 points in a 44-point target.
+    topInset: (IOSTheme.minimumTarget - IOSTheme.controlHeight) / 2
+    bottomInset: topInset
+    // A checkable one keeps room for the ring a check draws inside its
+    // edge, whether checked or not, so checking it does not resize it.
+    padding: 0
+    leftPadding: IOSTheme.spacingLarge - 2 + (control.checkable ? 2 : 0)
+    rightPadding: leftPadding
+    // The icon over the text is taller than one line, so the button grows
+    // to it and keeps half a spacing above and below. Content says whether
+    // it draws the icon over the text with `iconOverText`, as the style's
+    // own does; for content a caller gives that does not say, the display
+    // decides.
+    topPadding: (contentItem && contentItem.iconOverText !== undefined
+                 ? contentItem.iconOverText === true
+                 : display === T.AbstractButton.TextUnderIcon) ? IOSTheme.spacing / 2 : 0
+    bottomPadding: (contentItem && contentItem.iconOverText !== undefined
+                    ? contentItem.iconOverText === true
+                    : display === T.AbstractButton.TextUnderIcon) ? IOSTheme.spacing / 2 : 0
+    spacing: IOSTheme.spacingSmall + 2
+    hoverEnabled: true
+    opacity: enabled ? 1 : IOSTheme.disabledOpacity
+    font.pixelSize: IOSTheme.fontSize
+    font.weight: filled ? Font.DemiBold : Font.Normal
+
+    contentItem: Component {
+        Item {
+            id: content
+            // A plain button's label fades while it is held, as UIKit's.
+            opacity: control.subtle && !control.filled && control.down ? 0.3 : 1
+            Behavior on opacity {
+                NumberAnimation { duration: IOSTheme.quick; easing.type: Easing.OutCubic }
+            }
+
+            readonly property bool hasIcon: control.iconName.length > 0 || picture.implicitWidth > 0
+            // Text that draws something once its mnemonic markers are gone:
+            // a lone "&" goes and "&&" is one "&", so "&" alone is no text.
+            readonly property bool hasLabel: control.text.indexOf("&&") >= 0
+                                             || control.text.split("&").join("").length > 0
+            readonly property bool showsIcon: hasIcon && (control.display !== T.AbstractButton.TextOnly || !hasLabel)
+            readonly property bool showsText: hasLabel && (control.display !== T.AbstractButton.IconOnly || !hasIcon)
+            readonly property bool under: control.display === T.AbstractButton.TextUnderIcon
+            // The icon over the text, both shown: taller than one line.
+            readonly property bool iconOverText: under && showsIcon && showsText
+            readonly property bool glyphShown: control.iconName.length > 0 && showsIcon
+            readonly property bool pictureShown: control.iconName.length === 0 && showsIcon && picture.implicitWidth > 0
+            readonly property Item mark: glyphShown ? glyph : pictureShown ? picture : null
+            readonly property real textWidth: showsText ? label.implicitWidth : 0
+            readonly property real textHeight: showsText ? label.implicitHeight : 0
+            readonly property real start: mark && !under ? mark.width + (showsText ? control.spacing : 0) : 0
+            readonly property real end: control.chevron ? control.spacing + more.width : 0
+            readonly property real textTop: mark && under ? mark.height + (showsText ? control.spacing : 0) : 0
+            readonly property real stacked: textTop + textHeight
+            implicitWidth: (under ? Math.max(mark ? mark.width : 0, textWidth) : start + textWidth) + end
+            implicitHeight: under ? stacked
+                                  : Math.max(textHeight, mark ? mark.height : 0)
+
+            // Mirroring moves anchors only, so each part is placed for
+            // either direction.
+            Icon {
+                id: glyph
+                objectName: "glyph"
+                visible: parent.glyphShown
+                x: parent.under || !parent.showsText
+                   ? (control.mirrored ? parent.end : 0) + (parent.width - parent.end - width) / 2
+                   : control.mirrored ? parent.width - width : 0
+                y: parent.under ? (parent.height - parent.stacked) / 2 : (parent.height - height) / 2
+                name: control.iconName
+                size: control.iconSize
+                color: control.ink
+            }
+
+            IconLabel {
+                id: picture
+                objectName: "picture"
+                visible: parent.pictureShown
+                x: parent.under || !parent.showsText
+                   ? (control.mirrored ? parent.end : 0) + (parent.width - parent.end - width) / 2
+                   : control.mirrored ? parent.width - width : 0
+                y: parent.under ? (parent.height - parent.stacked) / 2 : (parent.height - height) / 2
+                color: control.ink
+            }
+            // Where the picture would not be shown it loads nothing.
+            Binding {
+                target: picture
+                property: "icon.source"
+                value: ""
+                when: control.iconName.length > 0
+                      || control.display === T.AbstractButton.TextOnly && content.hasLabel
+            }
+
+            IconLabel {
+                id: label
+                objectName: "label"
+                visible: parent.showsText
+                x: control.mirrored ? parent.end : parent.start
+                y: parent.under ? (parent.height - parent.stacked) / 2 + parent.textTop : 0
+                width: parent.width - parent.start - parent.end
+                height: parent.under ? parent.textHeight : parent.height
+                icon.name: ""
+                icon.source: ""
+                text: control.text
+                font: control.font
+                color: control.ink
+                mirrored: control.mirrored
+                alignment: (parent.under || !parent.mark && !control.chevron ? Qt.AlignHCenter : Qt.AlignLeft)
+                           | Qt.AlignVCenter
+            }
+
+            Chevron {
+                id: more
+                objectName: "more"
+                visible: control.chevron
+                x: control.mirrored ? 0 : parent.width - width
+                y: (parent.height - height) / 2
+                direction: "down"
+                color: control.ink
+                lineWidth: 2
+            }
+        }
+    }
+
+    background: Component {
+        Item {
+            implicitWidth: IOSTheme.controlHeight
+            implicitHeight: IOSTheme.controlHeight
+
+            Rectangle {
+                id: plate
+                width: parent.width
+                height: parent.height
+                radius: IOSTheme.radius
+                color: control.fill
+                Behavior on color {
+                    ColorAnimation { duration: IOSTheme.quick; easing.type: Easing.OutCubic }
+                }
+
+                // Checked: a ring in the ink, inside the edge, so the
+                // state is not the fill alone.
+                Rectangle {
+                    objectName: "checkedMark"
+                    x: 2
+                    y: 2
+                    width: parent.width - 4
+                    height: parent.height - 4
+                    radius: Math.max(0, parent.radius - 2)
+                    color: "transparent"
+                    border.width: 1.5
+                    border.color: control.ink
+                    visible: control.checked
+                }
+            }
+            // Outside the plate, in the tint, where a key brought the focus.
+            FocusRing {
+                objectName: "focusRing"
+                cornerRadius: IOSTheme.radius
+                tint: control.accent
+                shown: control.visualFocus
+            }
+        }
+    }
+}
