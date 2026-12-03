@@ -7,7 +7,9 @@
 
 use std::collections::BTreeMap;
 
-use ljos_style_manifest::{Attached, Behaviour, ConfKey, Control, EnvVar, Enum, Manifest, Method, Property};
+use ljos_style_manifest::{
+    Attached, Behaviour, ConfKey, Control, Enum, EnvVar, Manifest, Method, Property,
+};
 
 use crate::{
     doc::{Block, Page, Table, Text},
@@ -35,11 +37,26 @@ const PLATFORMS: &[(&str, &str)] = &[
 
 /// The types whose properties are a stored value when the docs state a
 /// default: what `build.rs` can put in a table with no code written.
-const DATA_TYPES: &[&str] = &["bool", "color", "double", "enumeration", "int", "real", "string", "url"];
+const DATA_TYPES: &[&str] = &[
+    "bool",
+    "color",
+    "double",
+    "enumeration",
+    "int",
+    "real",
+    "string",
+    "url",
+];
 
 /// The manifest the docs describe, with the hand fields as a first sync
 /// would set them (merge.rs keeps an existing manifest's).
-pub fn manifest(style: &Style, pages: Pages, basic: &[String], base: &str, version: Option<&str>) -> Manifest {
+pub fn manifest(
+    style: &Style,
+    pages: Pages,
+    basic: &[String],
+    base: &str,
+    version: Option<&str>,
+) -> Manifest {
     let blocks = &pages.style.blocks;
     let summary = summary(blocks);
     let fallback_style = state_fallback(blocks).unwrap_or_else(|| default_fallback(pages.conf));
@@ -53,7 +70,11 @@ pub fn manifest(style: &Style, pages: Pages, basic: &[String], base: &str, versi
             controls.push(Control {
                 name: name.to_owned(),
                 supported,
-                fallback: if supported { String::new() } else { fallback_style.clone() },
+                fallback: if supported {
+                    String::new()
+                } else {
+                    fallback_style.clone()
+                },
                 notes: notes.get(name).cloned().unwrap_or_default(),
             });
         }
@@ -84,10 +105,15 @@ pub fn manifest(style: &Style, pages: Pages, basic: &[String], base: &str, versi
             .map(str::to_owned)
             .or_else(|| pages.style.version.clone())
             .unwrap_or_default(),
-        sources: [style.page, styles::STYLES_PAGE, styles::CONF_PAGE, styles::ENV_PAGE]
-            .iter()
-            .map(|p| format!("{base}{p}"))
-            .collect(),
+        sources: [
+            style.page,
+            styles::STYLES_PAGE,
+            styles::CONF_PAGE,
+            styles::ENV_PAGE,
+        ]
+        .iter()
+        .map(|p| format!("{base}{p}"))
+        .collect(),
         platforms: platforms(blocks),
         default_on: default_on(style, pages.styles),
         fallback_style,
@@ -112,7 +138,10 @@ fn summary(blocks: &[Block]) -> BTreeMap<String, String> {
         {
             for row in &t.rows {
                 if let [key, value, ..] = row.as_slice() {
-                    rows.insert(key.text.trim_end_matches(':').trim().to_owned(), value.text.clone());
+                    rows.insert(
+                        key.text.trim_end_matches(':').trim().to_owned(),
+                        value.text.clone(),
+                    );
                 }
             }
         }
@@ -191,7 +220,9 @@ fn default_on(style: &Style, styles_page: &Page) -> Vec<String> {
     let list = section(&styles_page.blocks, |h| h == "Default Styles");
     let mut on = Vec::new();
     for t in texts(list).filter(|t| t.item) {
-        let Some((platform, named)) = t.text.split_once(':') else { continue };
+        let Some((platform, named)) = t.text.split_once(':') else {
+            continue;
+        };
         let named = named.trim().trim_end_matches(" Style").trim();
         if named == style.name
             && let Some((_, id)) = PLATFORMS.iter().find(|(word, _)| *word == platform.trim())
@@ -274,7 +305,9 @@ fn property_proto(text: &str) -> Option<(String, String, String, bool, String)> 
     let mut rest = text;
     while let Some(open) = rest.find('[') {
         plain.push_str(&rest[..open]);
-        let Some(close) = rest[open..].find(']') else { break };
+        let Some(close) = rest[open..].find(']') else {
+            break;
+        };
         let marker = rest[open + 1..open + close].trim();
         if marker == "read-only" {
             readonly = true;
@@ -287,7 +320,13 @@ fn property_proto(text: &str) -> Option<(String, String, String, bool, String)> 
     let (target, ty) = plain.split_once(" : ")?;
     let target = target.split_whitespace().last()?;
     let (owner, name) = target.rsplit_once('.')?;
-    Some((owner.to_owned(), name.to_owned(), ty.trim().to_owned(), readonly, since))
+    Some((
+        owner.to_owned(),
+        name.to_owned(),
+        ty.trim().to_owned(),
+        readonly,
+        since,
+    ))
 }
 
 /// "color color(enumeration predefined, enumeration shade)": the name, and
@@ -328,7 +367,9 @@ fn value_list(t: &Table) -> Option<(String, Vec<String>, Option<String>)> {
     for row in &t.rows {
         let Some(first) = row.first() else { continue };
         let constant = first.codes.first().unwrap_or(&first.text);
-        let Some((o, v)) = constant.rsplit_once('.') else { continue };
+        let Some((o, v)) = constant.rsplit_once('.') else {
+            continue;
+        };
         if owner.is_empty() {
             owner = o.to_owned();
         }
@@ -341,7 +382,10 @@ fn value_list(t: &Table) -> Option<(String, Vec<String>, Option<String>)> {
 }
 
 fn add_enum(enums: &mut Vec<Enum>, owner: &str, name: &str, values: Vec<String>) {
-    match enums.iter_mut().find(|e| e.owner == owner && e.name == name) {
+    match enums
+        .iter_mut()
+        .find(|e| e.owner == owner && e.name == name)
+    {
         Some(e) => {
             for v in values {
                 if !e.values.contains(&v) {
@@ -367,11 +411,16 @@ fn attached_and_enums(style: &Style, blocks: &[Block]) -> (Vec<Attached>, Vec<En
     while i < blocks.len() {
         match &blocks[i] {
             Block::Heading { text, .. } => heading = text.clone(),
-            Block::Proto { text, method: false } => {
+            Block::Proto {
+                text,
+                method: false,
+            } => {
                 if let Some((owner, name, ty, readonly, since)) = property_proto(text) {
                     let end = blocks[i + 1..]
                         .iter()
-                        .position(|b| matches!(b, Block::Proto { .. } | Block::Heading { level: 1 | 2, .. }))
+                        .position(|b| {
+                            matches!(b, Block::Proto { .. } | Block::Heading { level: 1 | 2, .. })
+                        })
                         .map_or(blocks.len(), |p| i + 1 + p);
                     let mut p = property(name, ty, readonly, since, &blocks[i + 1..end]);
                     if let Some((enum_owner, values, default)) =
@@ -392,7 +441,10 @@ fn attached_and_enums(style: &Style, blocks: &[Block]) -> (Vec<Attached>, Vec<En
             }
             Block::Proto { text, method: true } => {
                 if let Some((name, signature)) = method_proto(text) {
-                    let owner = attached.first().map_or(style.name, |a| a.name.as_str()).to_owned();
+                    let owner = attached
+                        .first()
+                        .map_or(style.name, |a| a.name.as_str())
+                        .to_owned();
                     let methods = &mut entry(&mut attached, &owner).methods;
                     if !methods.iter().any(|m| m.signature == signature) {
                         methods.push(Method { name, signature });
@@ -411,13 +463,24 @@ fn attached_and_enums(style: &Style, blocks: &[Block]) -> (Vec<Attached>, Vec<En
 
     // A property the summary lists that has no documentation of its own
     // still belongs in the manifest; its type is the summary's.
-    let owner = attached.first().map_or(style.name, |a| a.name.as_str()).to_owned();
+    let owner = attached
+        .first()
+        .map_or(style.name, |a| a.name.as_str())
+        .to_owned();
     for t in texts(section(blocks, |h| h == "Attached Properties")).filter(|t| t.item) {
-        let Some((name, ty)) = t.text.split_once(" : ") else { continue };
+        let Some((name, ty)) = t.text.split_once(" : ") else {
+            continue;
+        };
         let name = name.trim().rsplit('.').next().unwrap_or_default();
         let a = entry(&mut attached, &owner);
         if !name.is_empty() && !a.properties.iter().any(|p| p.name == name) {
-            let mut p = property(name.to_owned(), ty.trim().to_owned(), false, String::new(), &[]);
+            let mut p = property(
+                name.to_owned(),
+                ty.trim().to_owned(),
+                false,
+                String::new(),
+                &[],
+            );
             p.behaviour = first_behaviour(&p);
             a.properties.push(p);
         }
@@ -463,7 +526,9 @@ fn property(name: String, ty: String, readonly: bool, since: String, docs: &[Blo
                 // The code span when there is one (`Material.Pink`), else
                 // the words as written ("theme-specific (light or dark)").
                 let code = t.codes.iter().find(|c| rest.contains(c.as_str()));
-                p.default = code.cloned().unwrap_or_else(|| rest.trim_end_matches('.').to_owned());
+                p.default = code
+                    .cloned()
+                    .unwrap_or_else(|| rest.trim_end_matches('.').to_owned());
             } else if s.contains("propagated to children") {
                 p.inherits = !s.contains("not propagated");
             } else if let Some(rest) = s.strip_prefix("This property was added in Qt ") {
@@ -479,17 +544,24 @@ fn property(name: String, ty: String, readonly: bool, since: String, docs: &[Blo
 fn first_behaviour(p: &Property) -> Behaviour {
     let plain = DATA_TYPES.contains(&p.r#type.as_str());
     let stated = !p.default.is_empty() && !p.default.contains("specific");
-    if plain && stated { Behaviour::Data } else { Behaviour::Hand }
+    if plain && stated {
+        Behaviour::Data
+    } else {
+        Behaviour::Hand
+    }
 }
 
 /// "Variable | Description" tables, split into environment variables
 /// (`QT_…`) and conf keys.
 fn variable_rows(t: &Table) -> impl Iterator<Item = (&str, &str)> {
     let is_vars = t.header.first().is_some_and(|h| h == "Variable");
-    t.rows.iter().filter(move |_| is_vars).filter_map(|row| match row.as_slice() {
-        [name, desc, ..] => Some((name.text.as_str(), desc.text.as_str())),
-        _ => None,
-    })
+    t.rows
+        .iter()
+        .filter(move |_| is_vars)
+        .filter_map(|row| match row.as_slice() {
+            [name, desc, ..] => Some((name.text.as_str(), desc.text.as_str())),
+            _ => None,
+        })
 }
 
 /// The values a variable's description allows, as the docs state them.
@@ -512,7 +584,10 @@ fn values_of(desc: &str, owner: &str, enums: &[Enum]) -> String {
     }
     for marker in ["Available values:", "Available pre-defined weights:"] {
         if let Some(at) = desc.find(marker) {
-            return desc[at + marker.len()..].trim().trim_end_matches('.').to_owned();
+            return desc[at + marker.len()..]
+                .trim()
+                .trim_end_matches('.')
+                .to_owned();
         }
     }
     if desc.contains("0 or 1") {
@@ -579,27 +654,47 @@ fn conf(style: &Style, pages: &Pages, enums: &[Enum]) -> Vec<ConfKey> {
     // section of the style, which may list more.
     for t in tables(section(&pages.style.blocks, |h| h == "Configuration File")) {
         for (key, desc) in variable_rows(t).filter(|(k, _)| !k.starts_with("QT_")) {
-            add(style.name, key.to_owned(), values_of(desc, style.name, enums), desc);
+            add(
+                style.name,
+                key.to_owned(),
+                values_of(desc, style.name, enums),
+                desc,
+            );
         }
     }
     let own = format!("{} Section", style.name);
     for t in tables(section(conf, |h| h == own)) {
         for (key, desc) in variable_rows(t) {
-            add(style.name, key.to_owned(), values_of(desc, style.name, enums), desc);
+            add(
+                style.name,
+                key.to_owned(),
+                values_of(desc, style.name, enums),
+                desc,
+            );
         }
     }
     // "The default font can be specified in a Font sub-group in each
     // style's section": every style reads these.
     for t in tables(section(conf, |h| h == "Font Configuration")) {
         for (key, desc) in variable_rows(t) {
-            add(style.name, format!("Font\\{key}"), values_of(desc, style.name, enums), desc);
+            add(
+                style.name,
+                format!("Font\\{key}"),
+                values_of(desc, style.name, enums),
+                desc,
+            );
         }
     }
     // "The default palette can be configured for each style": a colour per
     // palette role, which the page leaves to the Palette type's.
     let palette = section(conf, |h| h == "Palette Configuration");
     if let Some(t) = texts(palette).next() {
-        add(style.name, "Palette\\<Role>".to_owned(), "color".to_owned(), &t.text);
+        add(
+            style.name,
+            "Palette\\<Role>".to_owned(),
+            "color".to_owned(),
+            &t.text,
+        );
     }
     keys
 }
@@ -648,7 +743,7 @@ mod tests {
       <tr><td>QT_QUICK_CONTROLS_MATERIAL_VARIANT</td><td>Specifies the variant. The value can be "Normal" or "Dense".</td></tr></table>
       </div>"#;
 
-    const MATERIAL: &str = r#"<html><head><title>Material Style | Qt 6.12.1</title></head><body><div class="mainContent">
+    const MATERIAL: &str = r##"<html><head><title>Material Style | Qt 6.12.1</title></head><body><div class="mainContent">
       <p>The style runs on any platform.</p>
       <h2>Attached Properties</h2>
       <ul><li><a href="#a"><b>accent</b></a> : color</li><li><a href="#d"><b>dialogColor</b></a> : color</li></ul>
@@ -677,10 +772,15 @@ mod tests {
       <h4>Environment Variables</h4>
       <table class="generic"><tr><th>Variable</th><th>Description</th></tr>
       <tr><td>QT_QUICK_CONTROLS_MATERIAL_THEME</td><td>The value can be one of the available themes, for example "Dark".</td></tr></table>
-      </div></body></html>"#;
+      </div></body></html>"##;
 
     fn read(style_html: &str, id: &str, basic: &[&str]) -> Manifest {
-        let (s, st, c, e) = (doc::parse(style_html), doc::parse(STYLES_PAGE), doc::parse(CONF), doc::parse(ENV));
+        let (s, st, c, e) = (
+            doc::parse(style_html),
+            doc::parse(STYLES_PAGE),
+            doc::parse(CONF),
+            doc::parse(ENV),
+        );
         let pages = Pages {
             style: &s,
             styles: &st,
@@ -711,7 +811,11 @@ mod tests {
         let page = r#"<p>It is made available only for applications running on macOS and iOS and should look the same.</p>"#;
         let m = read(page, "ios", &[]);
         assert_eq!(m.platforms, ["ios", "macos"]);
-        let m = read(r#"<p>It is only available for applications running on macOS.</p>"#, "macos", &[]);
+        let m = read(
+            r#"<p>It is only available for applications running on macOS.</p>"#,
+            "macos",
+            &[],
+        );
         assert_eq!(m.platforms, ["macos"]);
         assert_eq!(m.default_on, ["macos"]);
         // No current state: Basic, as the conf page's FallbackStyle says.
@@ -723,28 +827,50 @@ mod tests {
         let m = read(MATERIAL, "material", &["TextArea"]);
         assert_eq!(m.qt_version, "6.12");
         assert_eq!(m.default_on, ["android"]);
-        assert_eq!(m.control("TextArea").unwrap().notes, "TextArea supports two containerStyles.");
+        assert_eq!(
+            m.control("TextArea").unwrap().notes,
+            "TextArea supports two containerStyles."
+        );
         let a = m.attached("Material").unwrap();
         let names: Vec<&str> = a.properties.iter().map(|p| p.name.as_str()).collect();
         assert_eq!(names, ["accent", "theme", "elevation", "dialogColor"]);
         let accent = &a.properties[0];
-        assert_eq!((accent.default.as_str(), accent.inherits), ("Material.Pink", true));
+        assert_eq!(
+            (accent.default.as_str(), accent.inherits),
+            ("Material.Pink", true)
+        );
         assert_eq!(accent.behaviour, Behaviour::Data);
         let theme = &a.properties[1];
         assert_eq!(theme.default, "Material.Light");
         let elevation = &a.properties[2];
-        assert_eq!((elevation.inherits, elevation.since.as_str()), (false, "6.5"));
+        assert_eq!(
+            (elevation.inherits, elevation.since.as_str()),
+            (false, "6.5")
+        );
         assert_eq!(elevation.behaviour, Behaviour::Hand);
         assert_eq!(a.methods[0].name, "color");
-        assert_eq!(a.methods[0].signature, "color color(enumeration predefined, enumeration shade)");
-        assert_eq!(m.enumeration("Material", "Color").unwrap().values, ["Red", "Pink"]);
-        assert_eq!(m.enumeration("Material", "Theme").unwrap().values, ["Light", "Dark"]);
+        assert_eq!(
+            a.methods[0].signature,
+            "color color(enumeration predefined, enumeration shade)"
+        );
+        assert_eq!(
+            m.enumeration("Material", "Color").unwrap().values,
+            ["Red", "Pink"]
+        );
+        assert_eq!(
+            m.enumeration("Material", "Theme").unwrap().values,
+            ["Light", "Dark"]
+        );
     }
 
     #[test]
     fn reads_environment_and_conf() {
         let m = read(MATERIAL, "material", &[]);
-        let env: Vec<(&str, &str)> = m.environment.iter().map(|e| (e.name.as_str(), e.values.as_str())).collect();
+        let env: Vec<(&str, &str)> = m
+            .environment
+            .iter()
+            .map(|e| (e.name.as_str(), e.values.as_str()))
+            .collect();
         assert_eq!(
             env,
             [
@@ -775,6 +901,9 @@ mod tests {
         let s = |s: &str| s.to_owned();
         assert_eq!(p, (s("Material"), s("shade"), s("int"), true, s("6.6")));
         let m = method_proto("color shade(color color, enumeration shade) [since 6.6]").unwrap();
-        assert_eq!(m, (s("shade"), s("color shade(color color, enumeration shade)")));
+        assert_eq!(
+            m,
+            (s("shade"), s("color shade(color color, enumeration shade)"))
+        );
     }
 }
