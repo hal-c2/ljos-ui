@@ -71,8 +71,10 @@ pub(crate) fn install(engine: &Engine) {
         target_os = "windows",
         target_os = "ios"
     )))]
-    if *environment() != HostPrefs::default() {
-        report(&post, HostPrefs::default());
+    {
+        if *environment() != HostPrefs::default() {
+            report(&post, HostPrefs::default());
+        }
     }
 }
 
