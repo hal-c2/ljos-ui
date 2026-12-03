@@ -141,7 +141,7 @@ Feature: A `.ljos` file is strict, and starts from a prelude
     Scenario: The same property in a `.qml` file is allowed, as Qt has it
       Given the file "Count.qml":
         """qml
-        import Ljos.Ui
+        import QtQuick
         Item {
           property var n: 3
         }
@@ -149,8 +149,7 @@ Feature: A `.ljos` file is strict, and starts from a prelude
       When the files are checked
       Then the check reports:
         """
-        Count.qml:1:7: warning: `import Ljos.Ui` is Ljós's API, which Qt's tools cannot read in a `.qml` file; rename `Count.qml` to `Count.ljos` [qml-ljos-syntax]
-        1 files, 0 errors, 1 warnings
+        1 files, 0 errors, 0 warnings
         """
 
   Rule: Components are bound unless the file says Unbound

@@ -21,11 +21,10 @@ Feature: Ljós's own style: how far a task is and that it is still working
 
     Background:
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         import Ljos.Core
         import Ljos.Controls
-        import QtQuick as Q
         Item {
           width: 240; height: 200
           Component.onCompleted: { Theme.canvas = "#ffffff"; Theme.text = "#000000"; Theme.accent = "#0066cc" }
@@ -34,11 +33,11 @@ Feature: Ljós's own style: how far a task is and that it is still working
           ProgressBar { objectName: "tall"; y: 60; width: 200; height: 20; value: 0.5 }
           ProgressBar {
             objectName: "back"; y: 100; width: 200; value: 0.5
-            Q.LayoutMirroring.enabled: true
+            LayoutMirroring.enabled: true
           }
           ProgressBar {
             objectName: "backWait"; y: 140; width: 200; indeterminate: true
-            Q.LayoutMirroring.enabled: true
+            LayoutMirroring.enabled: true
           }
         }
         """

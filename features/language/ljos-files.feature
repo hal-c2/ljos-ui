@@ -8,8 +8,11 @@ Feature: A file of Ljós's API ends in `.ljos`
   written in: a `.ljos` file is Ljós's API, a `.qml` file is Qt's QML.
   A highlighter, a language server, GitHub and a coding model can then
   tell from the name alone how to read it. A `.ljos` file's type is its
-  name without the extension, as a `.qml` file's is, and a `.qml` file
-  written in Ljós's API is told to take the new name.
+  name without the extension, as a `.qml` file's is. A `.qml` file that
+  imports `Ljos.Ui`, or uses `match`, `is` or `|>`, is written for Ljós in
+  a file Qt's tools read: that is an error, `qml-ljos-syntax`, whose fix
+  renames the file to `.ljos`. The import does not make such a file one
+  of Ljós's API, so it does not run until it is renamed.
 
   Scenario: A `.ljos` file runs
     Given the QML:
@@ -91,7 +94,7 @@ Feature: A file of Ljós's API ends in `.ljos`
       ljos: 1 errors
       """
 
-  Scenario: A `.qml` file in Ljós's API is told to take the `.ljos` name
+  Scenario: A `.qml` file that imports `Ljos.Ui` is an error that names the `.ljos` file
     Given the file "Pad.qml":
       """qml
       import Ljos.Ui
@@ -102,9 +105,58 @@ Feature: A file of Ljós's API ends in `.ljos`
     When the files are checked
     Then the check reports:
       """
-      Pad.qml:1:7: warning: `import Ljos.Ui` is Ljós's API, which Qt's tools cannot read in a `.qml` file; rename `Pad.qml` to `Pad.ljos` [qml-ljos-syntax]
-      1 files, 0 errors, 1 warnings
+      Pad.qml:1:7: error: `import Ljos.Ui` is Ljós's API, which Qt's tools cannot read in a `.qml` file; rename `Pad.qml` to `Pad.ljos` [qml-ljos-syntax]
+      1 files, 1 errors, 0 warnings
+      ljos: 1 errors
       """
+
+  Scenario: A `.qml` file that uses `match` is an error that names the `.ljos` file
+    Given the file "Pad.qml":
+      """qml
+      import QtQuick
+      Item {
+        property int level: 1
+        property bool on: match (level) { when 0: false; default: true }
+      }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      Pad.qml:4:27: error: this is Ljós syntax, which Qt's tools cannot read in a `.qml` file; rename `Pad.qml` to `Pad.ljos` [qml-ljos-syntax]
+      1 files, 1 errors, 0 warnings
+      ljos: 1 errors
+      """
+
+  Scenario: Importing `Ljos.Ui` does not put a `.qml` file in Ljós's API
+    # In Ljós's API the checker holds the script to its types, and would
+    # find a string given to a real (`ts-assign-type`, as `Pad.ljos` above
+    # shows). The `.qml` file is Qt's QML, so the one finding is its name.
+    Given the file "Pad.qml":
+      """qml
+      import Ljos.Ui
+      Item {
+        property real gap: 4
+        function grow() { gap = "8" }
+      }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      Pad.qml:1:7: error: `import Ljos.Ui` is Ljós's API, which Qt's tools cannot read in a `.qml` file; rename `Pad.qml` to `Pad.ljos` [qml-ljos-syntax]
+      1 files, 1 errors, 0 warnings
+      ljos: 1 errors
+      """
+
+  Scenario: A `.qml` file written for Ljós does not run until it is renamed
+    Given the file "Pad.qml":
+      """qml
+      import Ljos.Ui
+      Item {
+        objectName: "root"
+        property int n: 3
+      }
+      """
+    Then loading "Pad.qml" is rejected
 
   Scenario: A `.ljos` file does not import a Qt module Ljós's API takes the place of
     Given the file "Pad.ljos":
@@ -252,8 +304,9 @@ Feature: A file of Ljós's API ends in `.ljos`
       """
       kept Pad.qml:2:1: it imports `QtQuick` beside Ljós's API, which a `.ljos` file does not: `Ljos.Ui` takes its place, under names of its own; write what it names in Ljós's API, then migrate it
       1 files, 0 lowered, 1 kept
-      Pad.qml:1:1: warning: `import Ljos.Ui` is Ljós's API, which Qt's tools cannot read in a `.qml` file; rename `Pad.qml` to `Pad.ljos` [qml-ljos-syntax]
-      1 files, 0 errors, 1 warnings
+      Pad.qml:1:1: error: `import Ljos.Ui` is Ljós's API, which Qt's tools cannot read in a `.qml` file; rename `Pad.qml` to `Pad.ljos` [qml-ljos-syntax]
+      1 files, 1 errors, 0 warnings
+      ljos: 1 errors
       """
 
   Scenario: The language server offers the rename to `.ljos`

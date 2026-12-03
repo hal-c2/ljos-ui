@@ -25,8 +25,9 @@ Feature: Choosing a value with match, and testing one with is
 
     Scenario: Literals, either of two, conditions and a default
       Given the QML:
-        """qml
-        import QtQuick
+        """ljos
+        pragma Scripts: JavaScript
+        import Ljos.Ui
         Item {
           id: root; objectName: "root"
           property int minutes: 75
@@ -53,8 +54,9 @@ Feature: Choosing a value with match, and testing one with is
 
     Scenario: NaN matches NaN, 0 matches -0, and -0 only itself
       Given the QML:
-        """qml
-        import QtQuick
+        """ljos
+        pragma Scripts: JavaScript
+        import Ljos.Ui
         Item {
           id: root; objectName: "root"
           property real a: NaN
@@ -71,8 +73,9 @@ Feature: Choosing a value with match, and testing one with is
 
     Scenario: Objects and arrays name their parts, and a guard has the last word
       Given the QML:
-        """qml
-        import QtQuick
+        """ljos
+        pragma Scripts: JavaScript
+        import Ljos.Ui
         Item {
           id: root; objectName: "root"
           property var reply: ({ status: 200, body: "" })
@@ -106,8 +109,9 @@ Feature: Choosing a value with match, and testing one with is
 
     Scenario: not, and patterns grouped in parentheses
       Given the QML:
-        """qml
-        import QtQuick
+        """ljos
+        pragma Scripts: JavaScript
+        import Ljos.Ui
         Item {
           id: root; objectName: "root"
           property var value: 7
@@ -124,8 +128,9 @@ Feature: Choosing a value with match, and testing one with is
 
     Scenario: A name in a pattern compares with its value, or calls it when it is a function
       Given the QML:
-        """qml
-        import QtQuick
+        """ljos
+        pragma Scripts: JavaScript
+        import Ljos.Ui
         Item {
           id: root; objectName: "root"
           property string selected: "b"
@@ -145,8 +150,9 @@ Feature: Choosing a value with match, and testing one with is
 
     Scenario: String, Number and Boolean test the type, and a regular expression the text
       Given the QML:
-        """qml
-        import QtQuick
+        """ljos
+        pragma Scripts: JavaScript
+        import Ljos.Ui
         Item {
           id: root; objectName: "root"
           property var value: "https://example.org"
@@ -171,8 +177,9 @@ Feature: Choosing a value with match, and testing one with is
 
     Scenario: is tests a value as a pattern
       Given the QML:
-        """qml
-        import QtQuick
+        """ljos
+        pragma Scripts: JavaScript
+        import Ljos.Ui
         Item {
           id: root; objectName: "root"
           property var reply: ({ status: 204 })
@@ -187,8 +194,10 @@ Feature: Choosing a value with match, and testing one with is
 
     Scenario: What is binds is seen in the block around it
       Given the QML:
-        """qml
-        import QtQuick
+        """ljos
+        pragma Scripts: JavaScript
+        import Ljos.Ui
+        import Ljos.Core
         Item {
           id: root; objectName: "root"
           property var reply: ({ status: 200, body: "hi" })
@@ -207,8 +216,10 @@ Feature: Choosing a value with match, and testing one with is
 
     Scenario: A match and an is may await, in the subject and in an arm, and read it in order
       Given the QML:
-        """qml
-        import QtQuick
+        """ljos
+        pragma Scripts: JavaScript
+        import Ljos.Ui
+        import Ljos.Core
         Item {
           id: root; objectName: "root"
           property string said: ""
@@ -231,8 +242,10 @@ Feature: Choosing a value with match, and testing one with is
 
     Scenario: A match and an is in a generator yield from the subject and an arm, and the match is the arm's value
       Given the QML:
-        """qml
-        import QtQuick
+        """ljos
+        pragma Scripts: JavaScript
+        import Ljos.Ui
+        import Ljos.Core
         Item {
           id: root; objectName: "root"
           property string said: ""
@@ -256,8 +269,10 @@ Feature: Choosing a value with match, and testing one with is
 
     Scenario: A match and an is in an async generator await and yield, and the match is the arm's value
       Given the QML:
-        """qml
-        import QtQuick
+        """ljos
+        pragma Scripts: JavaScript
+        import Ljos.Ui
+        import Ljos.Core
         Item {
           id: root; objectName: "root"
           property string said: ""
@@ -282,8 +297,10 @@ Feature: Choosing a value with match, and testing one with is
 
     Scenario: Two is in one block bind one name, and an inner block's is shadows an outer let
       Given the QML:
-        """qml
-        import QtQuick
+        """ljos
+        pragma Scripts: JavaScript
+        import Ljos.Ui
+        import Ljos.Core
         Item {
           id: root; objectName: "root"
           property var a: ({ body: "a" })
@@ -304,8 +321,10 @@ Feature: Choosing a value with match, and testing one with is
 
     Scenario: What an is in a switch's clause binds is declared before the switch, so every clause may be entered
       Given the QML:
-        """qml
-        import QtQuick
+        """ljos
+        pragma Scripts: JavaScript
+        import Ljos.Ui
+        import Ljos.Core
         Item {
           id: root; objectName: "root"
           property string said: ""
@@ -323,8 +342,10 @@ Feature: Choosing a value with match, and testing one with is
 
     Scenario: A match whose arms are calls is a statement, after a line with no semicolon
       Given the QML:
-        """qml
-        import QtQuick
+        """ljos
+        pragma Scripts: JavaScript
+        import Ljos.Ui
+        import Ljos.Core
         Item {
           id: root; objectName: "root"
           property string mode: "b"
@@ -344,15 +365,15 @@ Feature: Choosing a value with match, and testing one with is
 
     Scenario: An arm whose statement starts on the line after its pattern runs it
       Given the QML:
-        """qml
-        import QtQuick
+        """ljos
+        pragma Scripts: JavaScript
+        import Ljos.Ui
+        import Ljos.Core
         Item {
           id: root; objectName: "root"
           property string page: "timer"
-          property string state2: "set"
-          property int steps: 3
-          property int n: 0
-          property int handled: 0
+          property string state2: "set"; property int steps: 3
+          property int n: 0; property int handled: 0
           function step() {
             match (page) { when "timer" and if (root.state2 === "set"):
                 root.n = root.n + steps; default: root.n = -1; }
@@ -376,8 +397,9 @@ Feature: Choosing a value with match, and testing one with is
 
     Scenario: An arm's value, a default's and an is's pattern may start on the next line
       Given the QML:
-        """qml
-        import QtQuick
+        """ljos
+        pragma Scripts: JavaScript
+        import Ljos.Ui
         Item {
           id: root; objectName: "root"
           property string page: "timer"
@@ -396,8 +418,10 @@ Feature: Choosing a value with match, and testing one with is
 
     Scenario: A match that nothing matches throws a TypeError
       Given the QML:
-        """qml
-        import QtQuick
+        """ljos
+        pragma Scripts: JavaScript
+        import Ljos.Ui
+        import Ljos.Core
         Item {
           id: root; objectName: "root"
           property string mode: "c"
@@ -417,8 +441,10 @@ Feature: Choosing a value with match, and testing one with is
 
     Scenario: A custom matcher is asked with the hint "boolean", a predicate is given the subject alone
       Given the QML:
-        """qml
-        import QtQuick
+        """ljos
+        pragma Scripts: JavaScript
+        import Ljos.Ui
+        import Ljos.Core
         Item {
           id: root; objectName: "root"
           property string said: ""
@@ -437,11 +463,12 @@ Feature: Choosing a value with match, and testing one with is
 
     Scenario: An extractor matches the list its matcher gives with the hint "list", item by item
       Given the QML:
-        """qml
-        import QtQuick
+        """ljos
+        pragma Scripts: JavaScript
+        import Ljos.Ui
+        import Ljos.Core
         Item {
-          id: root; objectName: "root"
-          property string said: ""
+          id: root; objectName: "root"; property string said: ""
           Component.onCompleted: {
             const hints = [];
             const Point = { [Symbol.customMatcher](s, hint) { hints.push(hint);
@@ -458,9 +485,8 @@ Feature: Choosing a value with match, and testing one with is
               when pair(...): "a pair";
               default: "nothing";
             };
-            said = [show({ x: 2, y: 0 }), show({ x: 1, y: 5 }), show({ tag: "some", value: "a" }),
-                    show({ tag: "some", value: 7 }), show([1, 9]), show([2, 9]), show({ tag: "none" })].join("; ")
-                 + " / " + hints[0];
+            said = [show({ x: 2, y: 0 }), show({ x: 1, y: 5 }), show({ tag: "some", value: "a" }), show({ tag: "some", value: 7 }),
+                    show([1, 9]), show([2, 9]), show({ tag: "none" })].join("; ") + " / " + hints[0];
           }
         }
         """
@@ -468,8 +494,10 @@ Feature: Choosing a value with match, and testing one with is
 
     Scenario: is takes apart what a function gives, and binds what it names in the block around it
       Given the QML:
-        """qml
-        import QtQuick
+        """ljos
+        pragma Scripts: JavaScript
+        import Ljos.Ui
+        import Ljos.Core
         Item {
           id: root; objectName: "root"
           property var reply: ({ tag: "some", value: 42 })
@@ -489,8 +517,10 @@ Feature: Choosing a value with match, and testing one with is
 
     Scenario: An extractor reads its list one item past its patterns, or only as far as a rest needs
       Given the QML:
-        """qml
-        import QtQuick
+        """ljos
+        pragma Scripts: JavaScript
+        import Ljos.Ui
+        import Ljos.Core
         Item {
           id: root; objectName: "root"
           property string said: ""
@@ -511,8 +541,10 @@ Feature: Choosing a value with match, and testing one with is
 
     Scenario: A matcher that gives a value that is not a list, or a pattern with no matcher, throws a TypeError
       Given the QML:
-        """qml
-        import QtQuick
+        """ljos
+        pragma Scripts: JavaScript
+        import Ljos.Ui
+        import Ljos.Core
         Item {
           id: root; objectName: "root"
           property string said: ""
