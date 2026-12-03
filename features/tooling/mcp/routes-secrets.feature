@@ -10,7 +10,8 @@ Feature: Where a router is never tells an agent a secret
   location: a token in the search, say. `app_routes` masks it there as
   every other tool of the inspector does, in the location, the search,
   the history Back goes through and the text summing them up, and
-  `app_navigate` masks where it sent the router the same way.
+  `app_navigate` masks where it sent the router, and why the router
+  refused to go, the same way.
 
   Scenario: A secret written into a location is masked in what the agent reads
     Given the QML:
@@ -167,4 +168,86 @@ Feature: Where a router is never tells an agent a secret
       {"to": "/go"}
       """
     Then the answer's "/location" is "/sign-in?token=<redacted>"
+    And the answer does not contain "swordfish"
+
+  Scenario: Why the router refused where the agent sent it is masked after the field lets the secret go
+    A guard's throw is what the agent is told when the router refuses,
+    and it may say what no field holds any more.
+    Given the file "guard.ts":
+      """ts
+      export function refuse(): void { throw new Error("token swordfish has run out") }
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import Ljos
+      import "guard.ts" as G
+      Item {
+        objectName: "root"; width: 300; height: 200
+        TextInput {
+          objectName: "pw"; width: 120; height: 20
+          echoMode: TextInput.Password; text: "swordfish"
+        }
+        Router {
+          objectName: "router"; y: 30; width: 300; height: 170
+          initial: "/"
+          Route { path: "/"; component: Item { objectName: "home" } }
+          Route { path: "/go"; beforeLoad: G.refuse; component: Item { objectName: "go" } }
+        }
+      }
+      """
+    And the inspector is connected with the capabilities "inspect, input, mutate"
+    And the agent has requested a snapshot
+    When the agent calls the tool "app_set_property" with:
+      """json
+      {"target": "#pw", "property": "text", "value": ""}
+      """
+    And the agent calls the tool "app_navigate" with:
+      """json
+      {"to": "/go"}
+      """
+    Then the agent is refused with "not_actionable"
+    And the refusal mentions "token <redacted> has run out"
+    And the answer does not contain "swordfish"
+
+  Scenario: A refusal quoting a location Back goes through keeps it masked after the inspector forgets the secret
+    The field lets the secret go and fills the inspector's book with what
+    it holds now, so only what the router's strings were masked as is left.
+    Given the file "guard.ts":
+      """ts
+      export function refuse(): void { throw new Error("start again from /sign-in?token=swordfish") }
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import Ljos
+      import "guard.ts" as G
+      Item {
+        objectName: "root"; width: 300; height: 200
+        property bool long: false
+        TextInput {
+          objectName: "pw"; width: 120; height: 20
+          echoMode: TextInput.Password
+          text: parent.long ? "x".repeat(1100000) : "swordfish"
+        }
+        Router {
+          objectName: "router"; y: 30; width: 300; height: 170
+          initial: "/sign-in?token=swordfish"
+          Route { path: "/sign-in"; component: Item { objectName: "signIn" } }
+          Route { path: "/go"; beforeLoad: G.refuse; component: Item { objectName: "go" } }
+        }
+      }
+      """
+    And the inspector is connected with the capabilities "inspect, input, mutate"
+    And the agent has requested a snapshot
+    When the agent calls the tool "app_set_property" with:
+      """json
+      {"target": "#root", "property": "long", "value": true}
+      """
+    And the agent calls the tool "app_navigate" with:
+      """json
+      {"to": "/go"}
+      """
+    Then the agent is refused with "not_actionable"
+    And the refusal mentions "start again from /sign-in?token=<redacted>"
     And the answer does not contain "swordfish"
