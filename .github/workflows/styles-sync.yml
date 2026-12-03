@@ -62,9 +62,16 @@ jobs:
             echo "Run \`mise run styles:sync\` on a branch, check what it changed, and set the hand"
             echo "fields (a control's \`fallback\` and \`notes\`, a property's \`behaviour\`) of anything new."
             echo
+            # An issue body holds 65536 characters; a release that churns a
+            # whole style would pass that, so the body keeps the start and
+            # the run's log has the rest.
             echo '```diff'
-            cat "$RUNNER_TEMP/drift.txt"
+            head -c 50000 "$RUNNER_TEMP/drift.txt"
             echo '```'
+            if [ "$(wc -c < "$RUNNER_TEMP/drift.txt")" -gt 50000 ]; then
+              echo
+              echo "The drift is longer than this; the run's log has all of it."
+            fi
             echo
             echo "Found by $RUN_URL"
           } > "$body"
