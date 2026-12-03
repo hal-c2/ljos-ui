@@ -1,0 +1,19 @@
+[package]
+name = "ljos_style_sync"
+description = "Writes and checks ljos_styles' manifests from the Qt Quick Controls style pages on doc.qt.io (`mise run styles:sync`)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+ljos_style_manifest = { path = "../ljos_style_manifest" }
+scraper.workspace = true
+ureq.workspace = true
+
+[lints]
+workspace = true
