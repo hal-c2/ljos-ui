@@ -9,6 +9,8 @@
 //! principle: egui stays in `ljos_egui`, `ljos_shell` and B0).
 
 mod a11y;
+#[cfg(feature = "wgpu")]
+pub mod backdrop_wgpu;
 mod input;
 mod keys;
 #[cfg(feature = "quick3d")]
