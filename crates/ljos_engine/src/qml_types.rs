@@ -58,12 +58,33 @@ impl Engine {
             .push(Rc::new(source));
     }
 
+    /// Adds a library whose files replace those of the same keys in the
+    /// libraries added before it: a crate of further styles
+    /// (`ljos_styles`) draws `QtQuick/Controls/Material/Button` in full
+    /// where `ljos_controls` has a partial one.
+    ///
+    /// A key is looked up in the libraries in order, first added first,
+    /// so [`Engine::add_component_library`] cannot replace a file; the
+    /// registration of a type can be replaced by registering it again
+    /// ([`Engine::register_file_type`]), but the key it names would still
+    /// find the first library's file. This one goes first. A file of
+    /// the replaced key already read is forgotten; a type already
+    /// described keeps its description, so add the library before any
+    /// file is loaded (where the controls are registered).
+    pub fn add_component_library_over(&self, source: impl ComponentSource + 'static) {
+        let mut l = self.inner.loader.borrow_mut();
+        let types = &mut l.qml_types;
+        types.files.retain(|key, _| !source.contains(key));
+        types.sources.insert(0, Rc::new(source));
+    }
+
     /// Registers the file `key` of a component library as a type of module
     /// `uri`. The type is named by the file, as QML names a component:
     /// `…/Button` is `Button`. The file is read, and the type described,
     /// when the type is first looked up; the modules the file imports have
     /// to be registered by then. A file that does not load then is warned
-    /// about and its type taken away.
+    /// about and its type taken away. Registered again under the same
+    /// module and name, the later registration is the type.
     pub fn register_file_type(
         &self,
         uri: &str,
