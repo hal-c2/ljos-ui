@@ -20,12 +20,12 @@ use crate::util;
 pub const MODULE: &str = "Ljos.Controls";
 
 /// The style's directory in the component library.
-pub(crate) const DIRECTORY: &str = "Ljos/Controls";
+pub const DIRECTORY: &str = "Ljos/Controls";
 
 /// The module of the parts the style's controls share, such as the
 /// surface a popup and a menu are drawn on, and its directory.
 const PARTS_MODULE: &str = "Ljos.Controls.impl";
-pub(crate) const PARTS: &str = "Ljos/Controls/impl";
+pub const PARTS: &str = "Ljos/Controls/impl";
 
 pub(crate) fn register(engine: &Engine, own: &[String], parts: &[String], basic: &[String]) {
     let version = Version::new(1, 0);

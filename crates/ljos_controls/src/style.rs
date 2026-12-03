@@ -29,20 +29,24 @@ static PACK: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/style.bin"));
 /// [`is_style_url`].
 const URL_PREFIX: &str = "ljos-controls:/";
 
+/// Where the files of `ljos_styles`' pack say they are: a crate of its
+/// own, so a message names which crate a style file came from.
+pub const STYLES_URL_PREFIX: &str = "ljos-styles:/";
+
 /// The directory of the Basic style in the pack.
-pub(crate) const BASIC: &str = "QtQuick/Controls/Basic";
+pub const BASIC: &str = "QtQuick/Controls/Basic";
 /// The directory of the Material style in the pack.
-pub(crate) const MATERIAL: &str = "QtQuick/Controls/Material";
+pub const MATERIAL: &str = "QtQuick/Controls/Material";
 /// The directory of the Fusion style in the pack.
-pub(crate) const FUSION: &str = "QtQuick/Controls/Fusion";
+pub const FUSION: &str = "QtQuick/Controls/Fusion";
 /// The directory of the Universal style in the pack.
-pub(crate) const UNIVERSAL: &str = "QtQuick/Controls/Universal";
+pub const UNIVERSAL: &str = "QtQuick/Controls/Universal";
 /// The directory of the macOS style in the pack. Qt ships this style
 /// only on macOS, drawn with native frameworks; Ljós compiles it on
 /// every platform, drawing what it can (Button) and falling back to
 /// Basic for the rest, where Qt falls back to Fusion for the controls
 /// its macOS style does not support yet.
-pub(crate) const MACOS: &str = "QtQuick/Controls/macOS";
+pub const MACOS: &str = "QtQuick/Controls/macOS";
 
 /// The library directory of the style `obj` is drawn by: that of the
 /// first type of it, or of a type it is built on, that a style has, and
@@ -52,7 +56,7 @@ pub(crate) fn style_of(e: &Engine, obj: ObjectId) -> String {
     while let Some(meta) = cur {
         if let Some(key) = e.library_key_of(&meta)
             && let Some((dir, _)) = key.as_str().rsplit_once('/')
-            && (dir.starts_with("QtQuick/Controls/") || dir == crate::ljos_style::DIRECTORY)
+            && (dir.starts_with("QtQuick/Controls/") || is_dialect_style(dir))
         {
             return dir.to_string();
         }
@@ -61,19 +65,32 @@ pub(crate) fn style_of(e: &Engine, obj: ObjectId) -> String {
     BASIC.to_string()
 }
 
+/// Whether `dir` is Ljós's own style or one of the dialect modules of
+/// `ljos_styles` (`Ljos/Controls/Material`), whose files a control's
+/// parts (a context menu, a shared tool tip) are made from. The parts'
+/// own directories are not styles, and `Ljos/Controls/Basic` holds only
+/// the twins of Basic's controls, whose other parts are Basic's.
+fn is_dialect_style(dir: &str) -> bool {
+    dir == crate::ljos_style::DIRECTORY
+        || dir
+            .strip_prefix("Ljos/Controls/")
+            .is_some_and(|name| !name.contains('/') && name != "impl" && name != "Basic")
+}
+
 /// Whether an object declared at `location` (as
 /// [`ljos_engine::Engine::declared_at`] gives it) was declared by a style
 /// file, not by an application.
 pub fn is_style_url(location: &str) -> bool {
-    location.starts_with(URL_PREFIX)
+    location.starts_with(URL_PREFIX) || location.starts_with(STYLES_URL_PREFIX)
 }
 
-/// The embedded files. Every file's IR is decoded when the pack is read
-/// at start, in every application, whether or not it uses a control, and
-/// shared from then on.
+/// The embedded files of one directory of a pack, a component library
+/// of the engine. Public for a crate of further styles (`ljos_styles`),
+/// whose build packs its files as this crate's build script does.
 #[derive(Debug)]
-pub(crate) struct StyleLibrary {
+pub struct StyleLibrary {
     directory: String,
+    url_prefix: &'static str,
     files: HashMap<String, StyleFile>,
 }
 
@@ -101,9 +118,21 @@ impl StyleLibrary {
     /// out and named in the result; a file that does not decode (the IR
     /// version moved on without a rebuild) is named when it is loaded.
     pub(crate) fn embedded() -> (BTreeMap<String, Self>, Vec<String>) {
+        Self::from_pack(PACK, URL_PREFIX)
+    }
+
+    /// The libraries of a pack written as `build.rs` writes this crate's
+    /// (a count, then per file its key and its IR, each behind a
+    /// little-endian `u32` length), one per directory, whose files say
+    /// they are at `url_prefix` and their key. As [`Self::embedded`]:
+    /// what does not fit is named in the second result.
+    pub fn from_pack(
+        pack: &'static [u8],
+        url_prefix: &'static str,
+    ) -> (BTreeMap<String, Self>, Vec<String>) {
         let mut libraries: BTreeMap<String, Self> = BTreeMap::new();
         let mut bad = Vec::new();
-        for (key, bytes) in entries(PACK) {
+        for (key, bytes) in entries(pack) {
             let Some((directory, _)) = key.rsplit_once('/') else {
                 bad.push(format!("invalid style key {key}"));
                 continue;
@@ -112,6 +141,7 @@ impl StyleLibrary {
                 .entry(directory.to_owned())
                 .or_insert_with(|| Self {
                     directory: directory.to_owned(),
+                    url_prefix,
                     files: HashMap::new(),
                 });
             library.files.insert(
@@ -126,7 +156,7 @@ impl StyleLibrary {
     }
 
     /// The type names this style has files for, sorted.
-    pub(crate) fn type_names(&self) -> Vec<String> {
+    pub fn type_names(&self) -> Vec<String> {
         let prefix = format!("{}/", self.directory);
         let mut names: Vec<String> = self
             .files
@@ -139,9 +169,14 @@ impl StyleLibrary {
         names
     }
 
-    /// The files that do not decode, each as `key: why`.
-    #[cfg(test)]
-    fn undecodable(&self) -> Vec<String> {
+    /// The directory the library's files are in (`QtQuick/Controls/Basic`).
+    pub fn directory(&self) -> &str {
+        &self.directory
+    }
+
+    /// The files that do not decode, each as `key: why`: what a test of
+    /// a pack asks after the IR version moved on.
+    pub fn undecodable(&self) -> Vec<String> {
         self.files
             .iter()
             .filter_map(|(key, f)| f.decoded().as_ref().err().map(|e| format!("{key}: {e}")))
@@ -163,11 +198,11 @@ impl ComponentSource for StyleLibrary {
     }
 
     fn url(&self, key: &str) -> String {
-        format!("{URL_PREFIX}{key}.qml")
+        format!("{}{key}.qml", self.url_prefix)
     }
 
     fn key(&self, url: &str) -> String {
-        let s = url.strip_prefix(URL_PREFIX).unwrap_or(url);
+        let s = url.strip_prefix(self.url_prefix).unwrap_or(url);
         s.strip_suffix(".qml").unwrap_or(s).to_owned()
     }
 

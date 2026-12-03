@@ -22,7 +22,7 @@ use crate::{AbstractButton, ButtonGroup, Overlay};
 pub const MODULE: &str = "Ljos.Controls.Basic";
 
 /// The controls the module has that the Basic style draws.
-pub(crate) const DRAWN: &[&str] = &[
+pub const DRAWN: &[&str] = &[
     "ApplicationWindow",
     "BusyIndicator",
     "Button",
@@ -69,12 +69,12 @@ pub(crate) const DRAWN: &[&str] = &[
 /// The directory of the controls Ljos.Controls has that the Basic style
 /// has none of, drawn as Basic would: a file moves between the two
 /// modules by its import alone.
-pub(crate) const OWN_BASIC: &str = "Ljos/Controls/Basic";
+pub const OWN_BASIC: &str = "Ljos/Controls/Basic";
 
 /// The templates the module has: they draw nothing, so they are the same
 /// types in every style. `Overlay` is what a popup attaches to reach its
 /// window's overlay (`parent: Overlay.overlay`).
-pub(crate) const TEMPLATES: &[fn() -> &'static MetaObject] = &[
+pub const TEMPLATES: &[fn() -> &'static MetaObject] = &[
     AbstractButton::static_meta,
     ButtonGroup::static_meta,
     Overlay::static_meta,
