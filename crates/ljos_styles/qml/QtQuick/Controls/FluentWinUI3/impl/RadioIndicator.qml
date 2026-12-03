@@ -50,7 +50,7 @@ Rectangle {
         visible: ring.on
 
         Behavior on size {
-            NumberAnimation { duration: ring.theme.moveDuration(ring.theme.fastDuration)
+            NumberAnimation { duration: ring.theme.reducedMotion ? 0 : ring.theme.fastDuration
                               easing.type: Easing.BezierSpline; easing.bezierCurve: ring.theme.decelerate }
         }
     }

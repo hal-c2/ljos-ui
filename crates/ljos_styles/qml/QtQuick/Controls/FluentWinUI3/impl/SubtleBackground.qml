@@ -44,7 +44,7 @@ Rectangle {
         visible: plate.showPill
 
         Behavior on height {
-            NumberAnimation { duration: plate.theme.moveDuration(plate.theme.fastDuration)
+            NumberAnimation { duration: plate.theme.reducedMotion ? 0 : plate.theme.fastDuration
                               easing.type: Easing.BezierSpline; easing.bezierCurve: plate.theme.decelerate }
         }
     }

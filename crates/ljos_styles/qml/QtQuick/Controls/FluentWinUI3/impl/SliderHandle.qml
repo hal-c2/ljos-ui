@@ -46,7 +46,7 @@ Rectangle {
              : thumb.hovered ? thumb.theme.accentSecondary : thumb.theme.accentDefault
 
         Behavior on size {
-            NumberAnimation { duration: thumb.theme.moveDuration(thumb.theme.fastDuration)
+            NumberAnimation { duration: thumb.theme.reducedMotion ? 0 : thumb.theme.fastDuration
                               easing.type: Easing.BezierSpline; easing.bezierCurve: thumb.theme.decelerate }
         }
         Behavior on color {
