@@ -64,6 +64,7 @@ use slotmap::SecondaryMap;
 use vello_cpu::kurbo::{Affine, PathEl, Point, Rect, Vec2};
 
 use crate::b0_shape::{ShapeCache, ShapeCmd, ShapeSeg};
+use crate::backdrop::{BackdropOp, BlurPlan, Placement, blur_plan, glass_uniforms};
 use crate::backend::{EncodeStats, FrameView, MemoryPressure, RenderBackend, RgbaImage};
 use crate::compose::bbox_of;
 use crate::display_list::{
@@ -115,6 +116,12 @@ pub struct EguiSink<'a> {
     /// 3D may turn it on; without it a view is drawn as a picture read
     /// back from the off-screen renderer (feature `offscreen3d`).
     pub scenes3d: bool,
+    /// Hand over backdrop materials as [`Shape::Callback`]s whose callback
+    /// is a [`BackdropPaint`]. Off by default: only a host whose painter
+    /// can read back what it has drawn so far may turn it on; without it
+    /// a backdrop is drawn in its opaque colour, as when the user asks for
+    /// less transparency.
+    pub backdrops: bool,
 }
 
 impl<'a> EguiSink<'a> {
@@ -129,6 +136,7 @@ impl<'a> EguiSink<'a> {
             solid_rects: false,
             shaders: false,
             scenes3d: false,
+            backdrops: false,
         }
     }
 
@@ -155,6 +163,9 @@ enum LocalSeg {
     Shape(ShapeCmd),
     Shader(Rect, Arc<ShaderOp>),
     View3d(Rect, Arc<View3dOp>),
+    /// A backdrop, and its shapes filled with its opaque colour: what is
+    /// drawn when the painter cannot capture.
+    Backdrop(Rect, Arc<BackdropOp>, Arc<Mesh>),
 }
 
 /// Which texture an image quad samples: the image and how it is sampled.
@@ -789,7 +800,10 @@ fn move_segs(segs: &mut [WorldSeg], by: Vec2, to_screen: Affine, clip: ERect, pp
     if segs.iter().any(|s| {
         matches!(
             s,
-            WorldSeg::Shape(_) | WorldSeg::Shader(_) | WorldSeg::View3d(_)
+            WorldSeg::Shape(_)
+                | WorldSeg::Shader(_)
+                | WorldSeg::View3d(_)
+                | WorldSeg::Backdrop(_)
         )
     }) {
         return false;
@@ -816,7 +830,10 @@ fn move_segs(segs: &mut [WorldSeg], by: Vec2, to_screen: Affine, clip: ERect, pp
                     g.mesh = Some(m);
                 }
             }
-            WorldSeg::Shape(_) | WorldSeg::Shader(_) | WorldSeg::View3d(_) => {
+            WorldSeg::Shape(_)
+            | WorldSeg::Shader(_)
+            | WorldSeg::View3d(_)
+            | WorldSeg::Backdrop(_) => {
                 unreachable!("checked above")
             }
         }
@@ -963,6 +980,100 @@ enum WorldSeg {
     Shape(ShapeSeg),
     Shader(ShaderSeg),
     View3d(View3dSeg),
+    Backdrop(BackdropSeg),
+}
+
+/// A backdrop placed on the screen. Its callback is made again only when
+/// what lies beneath it, its place or its material changes, so a host
+/// that sees the same `Arc` may draw last frame's picture again.
+#[derive(Clone)]
+struct BackdropSeg {
+    rect: Rect,
+    op: Arc<BackdropOp>,
+    to_screen: Affine,
+    opacity: f32,
+    /// The shapes in the opaque colour, on the screen.
+    fallback: Arc<Mesh>,
+    /// [`crate::backdrop::beneath_fingerprint`] this frame.
+    beneath: u64,
+    paint: Option<Arc<BackdropPaint>>,
+}
+
+/// What a host's GPU painter draws for a backdrop material: the callback
+/// of a [`Shape::Callback`] B0 emits when [`EguiSink::backdrops`] is on.
+///
+/// The painter captures the device pixels [`Self::sample_px`] of what it
+/// has drawn so far this frame, blurs them as [`Self::blur_plan`] says
+/// (shaders/backdrop_blur.wgsl), and draws the composite
+/// (shaders/backdrop_glass.wgsl) over [`Self::paint_px`] with
+/// [`Self::uniforms`]. While [`Self::beneath`] and the rest are unchanged
+/// it may keep the blurred picture from the last frame.
+#[derive(Debug)]
+pub struct BackdropPaint {
+    pub op: Arc<BackdropOp>,
+    /// The item's rectangle in its own coordinates.
+    pub rect: Rect,
+    /// From the item's coordinates to the screen, in points.
+    pub to_screen: Affine,
+    pub opacity: f32,
+    /// Device pixels per point.
+    pub ppp: f32,
+    /// A hash of what the items painted before it show where it reads.
+    pub beneath: u64,
+    /// The node, for a painter's per-backdrop textures.
+    pub node: NodeId,
+}
+
+impl PartialEq for BackdropPaint {
+    fn eq(&self, other: &Self) -> bool {
+        (Arc::ptr_eq(&self.op, &other.op) || self.op == other.op)
+            && self.rect == other.rect
+            && self.to_screen == other.to_screen
+            && self.opacity == other.opacity
+            && self.ppp == other.ppp
+            && self.beneath == other.beneath
+            && self.node == other.node
+    }
+}
+
+impl BackdropPaint {
+    /// From the item's coordinates to device pixels of the screen.
+    pub fn to_device(&self) -> Affine {
+        Affine::scale(f64::from(self.ppp)) * self.to_screen
+    }
+
+    /// The device pixels the material reads, whole pixels, before they
+    /// are cut to the target.
+    pub fn sample_px(&self) -> Rect {
+        let r = self.to_device().transform_rect_bbox(self.op.sample_region());
+        Rect::new(r.x0.floor(), r.y0.floor(), r.x1.ceil(), r.y1.ceil())
+    }
+
+    /// The device pixels it paints, whole pixels.
+    pub fn paint_px(&self) -> Rect {
+        let r = self.to_device().transform_rect_bbox(self.op.bounds());
+        Rect::new(r.x0.floor(), r.y0.floor(), r.x1.ceil(), r.y1.ceil())
+    }
+
+    /// The dual-filter passes for the blur.
+    pub fn blur_plan(&self) -> BlurPlan {
+        let scale = self.to_device().determinant().abs().sqrt() as f32;
+        blur_plan(self.op.material.blur.max(0.0) * scale)
+    }
+
+    /// The composite pass's uniform buffer, for a capture that covers
+    /// `captured` (device pixels of the target).
+    pub fn uniforms(&self, captured: Rect) -> Vec<u8> {
+        glass_uniforms(
+            &self.op,
+            &Placement {
+                to_device: self.to_device(),
+                captured,
+                opacity: self.opacity,
+            },
+        )
+        .bytes()
+    }
 }
 
 /// A 3D view placed on the screen.
@@ -2040,6 +2151,13 @@ impl EpaintBackend {
                     }
                     segs.push(LocalSeg::View3d(*rect, Arc::clone(view)));
                 }
+                DrawOp::Backdrop { rect, op } => {
+                    if !cur.is_empty() {
+                        segs.push(LocalSeg::Mesh(Arc::new(std::mem::take(&mut cur))));
+                    }
+                    let fallback = opaque_backdrop_mesh(&mut self.aa, op);
+                    segs.push(LocalSeg::Backdrop(*rect, Arc::clone(op), Arc::new(fallback)));
+                }
                 DrawOp::Embed { .. } => warn("Embed surfaces are not drawn by the shape encoder"),
             }
         }
@@ -2168,9 +2286,60 @@ impl EpaintBackend {
                     to_screen,
                     opacity,
                 }),
+                LocalSeg::Backdrop(rect, op, fallback) => WorldSeg::Backdrop(BackdropSeg {
+                    rect: *rect,
+                    op: Arc::clone(op),
+                    to_screen,
+                    opacity,
+                    fallback: Arc::new(map_mesh(fallback, to_screen, opacity)),
+                    beneath: 0,
+                    paint: None,
+                }),
             })
             .collect()
     }
+}
+
+/// A backdrop's shapes filled with its opaque colour, with its contrast
+/// border and its shadow: what it draws where nothing is captured.
+/// DECISION: the shapes are drawn one by one, without the bridges a smooth
+/// union adds between them; the opaque look has no flowing glass to show.
+fn opaque_backdrop_mesh(tess: &mut Tessellator, op: &BackdropOp) -> Mesh {
+    let mut mesh = Mesh::default();
+    let m = &op.material;
+    if let Some(s) = &op.shadow
+        && !s.color.is_transparent()
+    {
+        for shape in &op.shapes {
+            let shadow = Shadow {
+                offset: [
+                    s.offset.x.round().clamp(-128.0, 127.0) as i8,
+                    s.offset.y.round().clamp(-128.0, 127.0) as i8,
+                ],
+                blur: s.blur.round().clamp(0.0, 255.0) as u8,
+                spread: 0,
+                color: color32(s.color),
+            };
+            let r = shadow.as_shape(erect(shape.rect), corner_radius(shape.clamped_radii()));
+            tess.tessellate_rect(&r, &mut mesh);
+        }
+    }
+    let fill = color32(crate::backdrop::opaque(m.opaque));
+    for shape in &op.shapes {
+        let cr = corner_radius(shape.clamped_radii());
+        tess.tessellate_rect(&RectShape::filled(erect(shape.rect), cr, fill), &mut mesh);
+        if let Some((width, color)) = m.border
+            && width > 0.0
+            && !color.is_transparent()
+        {
+            let stroke = Stroke::new(width, color32(color));
+            tess.tessellate_rect(
+                &RectShape::stroke(erect(shape.rect), cr, stroke, StrokeKind::Inside),
+                &mut mesh,
+            );
+        }
+    }
+    mesh
 }
 
 /// `m` moved to the screen and faded by `opacity`.
@@ -2379,7 +2548,7 @@ impl RenderBackend for EpaintBackend {
         let mut order: Vec<Drawn> = Vec::with_capacity(snap.items.len());
         let mut has_glyphs = false;
 
-        for item in &snap.items {
+        for (index, item) in snap.items.iter().enumerate() {
             let Some(list) = &item.list else { continue };
             if list.is_empty() {
                 continue;
@@ -2487,6 +2656,23 @@ impl RenderBackend for EpaintBackend {
             let ne = self.nodes.get_mut(item.node).expect("present");
             ne.last_used = self.frame;
             has_glyphs |= ne.segs.iter().any(|s| matches!(s, WorldSeg::Glyphs(_)));
+            // A backdrop is drawn again when what lies beneath it changes,
+            // though its own node did not.
+            if sink.backdrops {
+                for seg in &mut ne.segs {
+                    if let WorldSeg::Backdrop(b) = seg
+                        && b.op.material.samples()
+                    {
+                        let region = bbox_of(item.world, b.op.sample_region());
+                        b.beneath = crate::backdrop::beneath_fingerprint(
+                            snap,
+                            index,
+                            region,
+                            Rgba::TRANSPARENT,
+                        );
+                    }
+                }
+            }
             let rounds = (!rounds.is_empty()).then(|| rounds.into_boxed_slice());
             order.push(Drawn::Node(item.node, clip, rounds));
         }
@@ -2607,6 +2793,41 @@ impl RenderBackend for EpaintBackend {
                             clip,
                             Shape::Callback(PaintCallback {
                                 rect: erect(seg.to_screen.transform_rect_bbox(seg.rect)),
+                                callback: Arc::clone(paint) as _,
+                            }),
+                        ));
+                    }
+                    WorldSeg::Backdrop(seg) => {
+                        if !(sink.backdrops && seg.op.material.samples()) {
+                            if !seg.fallback.is_empty() {
+                                sink.shapes.push(ClippedShape::new(
+                                    clip,
+                                    Shape::Mesh(Arc::clone(&seg.fallback)),
+                                ));
+                            }
+                            continue;
+                        }
+                        let ppp = self.ppp;
+                        if seg
+                            .paint
+                            .as_ref()
+                            .is_none_or(|p| p.beneath != seg.beneath || p.ppp != ppp)
+                        {
+                            seg.paint = Some(Arc::new(BackdropPaint {
+                                op: Arc::clone(&seg.op),
+                                rect: seg.rect,
+                                to_screen: seg.to_screen,
+                                opacity: seg.opacity,
+                                ppp,
+                                beneath: seg.beneath,
+                                node,
+                            }));
+                        }
+                        let Some(paint) = &seg.paint else { continue };
+                        sink.shapes.push(ClippedShape::new(
+                            clip,
+                            Shape::Callback(PaintCallback {
+                                rect: erect(seg.to_screen.transform_rect_bbox(seg.op.bounds())),
                                 callback: Arc::clone(paint) as _,
                             }),
                         ));

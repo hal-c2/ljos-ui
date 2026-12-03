@@ -9,6 +9,7 @@ use rustc_hash::FxHashMap;
 use vello_cpu::kurbo::{Affine, Rect};
 
 use crate::compose::{FrameSnapshot, PaintItem, bbox_of};
+use crate::display_list::DrawOp;
 use crate::tree::NodeId;
 
 /// A rectangle of device pixels.
@@ -84,6 +85,14 @@ impl PixelRect {
             && other.y <= self.bottom() + gap
     }
 
+    /// Whether the two share a pixel.
+    fn overlaps(&self, other: &Self) -> bool {
+        self.x < other.x + other.width
+            && other.x < self.x + self.width
+            && self.y < other.y + other.height
+            && other.y < self.y + self.height
+    }
+
     /// The pixels `r` touches, at least partly, within `width` × `height`.
     fn covering(r: Rect, width: u32, height: u32) -> Option<Self> {
         let x0 = r.x0.floor().max(0.0);
@@ -157,7 +166,46 @@ pub fn frame_damage(
     for n in earlier.into_values() {
         add(before, &before.items[n]);
     }
+    spread_to_backdrops(now, base, width, height, &mut parts);
     merge(parts, width, height)
+}
+
+/// A backdrop shows, blurred and bent, what lies around it: a change
+/// anywhere it reads changes all of it. Backdrops are taken in paint
+/// order, so one that changes passes the change on to one above it.
+/// DECISION: a change painted above a backdrop also spreads to it, though
+/// it cannot change it: telling the two apart needs each part's place in
+/// the paint order, and the cost is one more box drawn again.
+fn spread_to_backdrops(
+    now: &FrameSnapshot,
+    base: Affine,
+    width: u32,
+    height: u32,
+    parts: &mut Vec<PixelRect>,
+) {
+    if parts.is_empty() {
+        return;
+    }
+    for item in &now.items {
+        let Some(list) = &item.list else { continue };
+        for op in list.ops() {
+            let DrawOp::Backdrop { op, .. } = op else {
+                continue;
+            };
+            if !op.material.samples() {
+                continue;
+            }
+            let reads = bbox_of(base * item.world, op.sample_region());
+            let Some(reads) = PixelRect::covering(reads, width, height) else {
+                continue;
+            };
+            if parts.iter().any(|p| p.overlaps(&reads))
+                && let Some(b) = item_box(now, item, base, width, height)
+            {
+                parts.push(b);
+            }
+        }
+    }
 }
 
 /// The pixels `item` may paint, within its clips.

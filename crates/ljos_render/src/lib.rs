@@ -8,6 +8,7 @@
 //!   meshes. It and its private modules (`b0_shape`, `glyph_atlas`,
 //!   `image_atlas`) are the only places in this crate that name egui.
 
+mod backdrop;
 mod backend;
 mod canvas;
 mod compose;
@@ -31,6 +32,12 @@ mod glyph_atlas;
 #[cfg(feature = "b0")]
 mod image_atlas;
 
+pub use backdrop::{
+    BackdropOp, BackdropShadow, BackdropShape, BlurPlan, Captured, Field, GlassUniforms,
+    HYSTERESIS, LEVEL_SIGMA, MAX_LEVELS, MAX_SHAPES, Material, Placement, Tier,
+    beneath_fingerprint, blur_plan, glass_cpu, glass_uniforms, is_dark, lightness,
+    lightness_beneath, resident_mean,
+};
 pub use backend::{
     BackendMemory, EncodeStats, FrameView, MemoryPressure, RenderBackend, RenderError, RgbaImage,
 };
