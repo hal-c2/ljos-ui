@@ -1,0 +1,43 @@
+// Ljós's dialect in the Fluent look (docs/research/native-styles.md):
+// Ljos.Controls' week number column, with the same members, the weeks'
+// numbers beside a month in the secondary text colour, as a WinUI 3
+// calendar draws its day names. Sources: Microsoft's public calendar-view
+// page (learn.microsoft.com/windows/apps/design/controls/calendar-view:
+// 12 px caption text in 40 px cells) and this repository's Ljos.Controls
+// WeekNumberColumn.
+import QtQuick
+import QtQuick.Templates as T
+import Ljos.Controls.Fluent
+
+T.AbstractWeekNumberColumn {
+    id: host
+
+    implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
+                            implicitContentWidth + leftPadding + rightPadding)
+    implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
+                             implicitContentHeight + topPadding + bottomPadding)
+
+    spacing: FluentTheme.spacingSmall
+    leftPadding: FluentTheme.spacingSmall
+    rightPadding: FluentTheme.spacingSmall
+    font: FluentTheme.captionFont
+
+    delegate: Component {
+        Text {
+            required property int weekNumber
+
+            implicitWidth: 40
+            implicitHeight: 40
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            text: weekNumber
+            font: host.font
+            color: FluentTheme.textSecondary
+        }
+    }
+
+    // The template puts the numbers in it.
+    contentItem: Component {
+        Item {}
+    }
+}
