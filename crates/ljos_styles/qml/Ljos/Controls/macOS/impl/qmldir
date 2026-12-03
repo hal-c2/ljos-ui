@@ -1,0 +1,3 @@
+module Ljos.Controls.macOS.impl
+PopupEnter 1.0 PopupEnter.qml
+PopupExit 1.0 PopupExit.qml
