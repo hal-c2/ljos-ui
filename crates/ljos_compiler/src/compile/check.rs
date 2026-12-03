@@ -35,15 +35,15 @@ pub(super) use module::{Module, modules};
 
 use std::collections::HashMap;
 
-use qml_front::{
+use ljos_front::{
     Special, TypeOracle,
     project::Key,
     scope::{CHANGES, handled, is_group},
     types::{Kind as QKind, Types},
 };
-use qml_syntax::{
+use ljos_syntax::{
     GetSpan, Span,
-    ast::{QmlBindingValue, QmlDocument, QmlImportSource, QmlMember, QmlObject},
+    ast::{LjosBindingValue, LjosDocument, LjosImportSource, LjosMember, LjosObject},
     js::Expression,
 };
 
@@ -58,15 +58,15 @@ pub(crate) const MODULE: &str = "Ljos.Ui";
 pub(crate) const LAYOUT: &str = "Ljos.Layout";
 
 /// Whether `document` is written in Ljós's API: it imports it itself.
-pub(crate) fn is_dialect(document: &QmlDocument<'_>) -> bool {
+pub(crate) fn is_dialect(document: &LjosDocument<'_>) -> bool {
     document.imports.iter().any(|import| {
-        matches!(&import.source, QmlImportSource::Module(name) if name.to_string() == MODULE)
+        matches!(&import.source, LjosImportSource::Module(name) if name.to_string() == MODULE)
     })
 }
 
 /// Whether `document` says its scripts are Qt's JavaScript, not yet the
 /// subset: `pragma Scripts: JavaScript`.
-pub(crate) fn scripts_are_javascript(document: &QmlDocument<'_>) -> bool {
+pub(crate) fn scripts_are_javascript(document: &LjosDocument<'_>) -> bool {
     document
         .pragmas
         .iter()
@@ -77,7 +77,7 @@ pub(crate) fn scripts_are_javascript(document: &QmlDocument<'_>) -> bool {
 /// the checker's rules.
 pub(super) fn document<'a, O: TypeOracle>(
     compiler: &mut Compiler<'_, 'a, '_, O>,
-    document: &QmlDocument<'a>,
+    document: &LjosDocument<'a>,
     modules: &[Module<'a>],
 ) {
     let (mut found, in_modules) = {
@@ -207,11 +207,11 @@ enum Obj<T> {
 
 /// The string `object` binds `name` to: `Some(None)` when it is bound to
 /// something other than a string written out.
-fn string_binding<'a>(object: &QmlObject<'a>, name: &str) -> Option<Option<(&'a str, Span)>> {
+fn string_binding<'a>(object: &LjosObject<'a>, name: &str) -> Option<Option<(&'a str, Span)>> {
     object.members.iter().find_map(|member| match member {
-        QmlMember::Binding(binding) if binding.name.as_simple() == Some(name) => {
+        LjosMember::Binding(binding) if binding.name.as_simple() == Some(name) => {
             Some(match &binding.value {
-                QmlBindingValue::Expression(Expression::StringLiteral(text)) => {
+                LjosBindingValue::Expression(Expression::StringLiteral(text)) => {
                     Some((text.value.as_str(), text.span))
                 }
                 _ => None,
@@ -293,7 +293,7 @@ pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
     source: &'a str,
     /// `source`'s offsets to the text as written, which `match` and `is`
     /// were lowered from.
-    map: &'c qml_syntax::SpanMap,
+    map: &'c ljos_syntax::SpanMap,
     /// The text as written.
     original: &'a str,
     /// The modules the file reaches, how far each is read, and the one
@@ -497,7 +497,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     /// Notes the objects `object` and what is in it are the roots of: the
     /// file's own component (`inline` None at the file's root), and each
     /// inline `component` written in it.
-    fn roots(&mut self, object: &QmlObject<'a>, inline: Option<&str>) {
+    fn roots(&mut self, object: &LjosObject<'a>, inline: Option<&str>) {
         if let Some(index) = self.c.tree.index_of(object) {
             let key = Key {
                 file: self.c.key.to_string(),
@@ -511,31 +511,31 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     /// Goes where `declare` and the front end's shapes go: into the
     /// objects of a binding or a property too, or an inline component
     /// written in one would be declared and have no root.
-    fn inline_roots(&mut self, object: &QmlObject<'a>) {
+    fn inline_roots(&mut self, object: &LjosObject<'a>) {
         for member in &object.members {
             match member {
-                QmlMember::Object(child) => self.inline_roots(child),
-                QmlMember::Binding(binding) => self.inline_roots_in(&binding.value),
-                QmlMember::Property(declaration) => {
+                LjosMember::Object(child) => self.inline_roots(child),
+                LjosMember::Binding(binding) => self.inline_roots_in(&binding.value),
+                LjosMember::Property(declaration) => {
                     if let Some(value) = &declaration.value {
                         self.inline_roots_in(value);
                     }
                 }
-                QmlMember::InlineComponent(c) => self.roots(&c.object, Some(c.name.name.as_str())),
+                LjosMember::InlineComponent(c) => self.roots(&c.object, Some(c.name.name.as_str())),
                 _ => {}
             }
         }
     }
 
-    fn inline_roots_in(&mut self, value: &QmlBindingValue<'a>) {
+    fn inline_roots_in(&mut self, value: &LjosBindingValue<'a>) {
         match value {
-            QmlBindingValue::Object(child) => self.inline_roots(child),
-            QmlBindingValue::Objects(children) => {
+            LjosBindingValue::Object(child) => self.inline_roots(child),
+            LjosBindingValue::Objects(children) => {
                 for child in children {
                     self.inline_roots(child);
                 }
             }
-            QmlBindingValue::Expression(_) | QmlBindingValue::Statement(_) => {}
+            LjosBindingValue::Expression(_) | LjosBindingValue::Statement(_) => {}
         }
     }
 
@@ -680,7 +680,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         if !is_value {
             self.report(
                 Code::UnknownType,
-                qml_front::unknown_type(oracle, one),
+                ljos_front::unknown_type(oracle, one),
                 span,
             );
         }
@@ -803,7 +803,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     /// only the file it is in knows it.
     fn component_function(
         &mut self,
-        function: &qml_front::project::FunctionShape,
+        function: &ljos_front::project::FunctionShape,
         types: &Types<'_, O>,
     ) -> Ty {
         let params = function
@@ -847,11 +847,11 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     /// nothing is written.
     fn declared(
         &mut self,
-        written: &qml_front::project::Written,
+        written: &ljos_front::project::Written,
         missing: Ty,
         types: &Types<'_, O>,
     ) -> Ty {
-        use qml_front::project::Written;
+        use ljos_front::project::Written;
         match written {
             Written::Missing => missing,
             Written::Other => Ty::ERROR,
@@ -1113,7 +1113,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
 
     /// Gives each member a QML object of the file declares its type, before
     /// any script reads it.
-    fn declare(&mut self, object: &QmlObject<'a>, owner: Option<usize>) {
+    fn declare(&mut self, object: &LjosObject<'a>, owner: Option<usize>) {
         let index = if is_group(object) {
             owner
         } else {
@@ -1121,9 +1121,9 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         };
         for member in &object.members {
             match member {
-                QmlMember::Object(child) => self.declare(child, index),
-                QmlMember::Binding(binding) => self.declare_value(&binding.value, index),
-                QmlMember::Property(declaration) => {
+                LjosMember::Object(child) => self.declare(child, index),
+                LjosMember::Binding(binding) => self.declare_value(&binding.value, index),
+                LjosMember::Property(declaration) => {
                     if let (Some(index), Some(type_name)) = (index, &declaration.type_name) {
                         let written = type_name.name.to_string();
                         let name = declaration.name.name.as_str();
@@ -1166,7 +1166,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                         self.declare_value(value, index);
                     }
                 }
-                QmlMember::Signal(signal) => {
+                LjosMember::Signal(signal) => {
                     let Some(index) = index else { continue };
                     let types = self.c.types;
                     let params = signal
@@ -1203,7 +1203,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                         },
                     );
                 }
-                QmlMember::Function(function) => {
+                LjosMember::Function(function) => {
                     let (Some(index), Some(id)) = (index, &function.id) else {
                         continue;
                     };
@@ -1217,8 +1217,8 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                         },
                     );
                 }
-                QmlMember::InlineComponent(inline) => self.declare(&inline.object, None),
-                QmlMember::Enum(_) => {}
+                LjosMember::InlineComponent(inline) => self.declare(&inline.object, None),
+                LjosMember::Enum(_) => {}
             }
         }
         if let Some(index) = index
@@ -1235,19 +1235,19 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     /// DECISION: a state named by an expression leaves `state` a string,
     /// and so does an object whose states are declared in another file:
     /// what they are is known only as it runs, or there.
-    fn declare_states(&mut self, object: &QmlObject<'a>, index: usize) {
+    fn declare_states(&mut self, object: &LjosObject<'a>, index: usize) {
         let Some(value) = object.members.iter().find_map(|member| match member {
-            QmlMember::Binding(binding) if binding.name.as_simple() == Some("states") => {
+            LjosMember::Binding(binding) if binding.name.as_simple() == Some("states") => {
                 Some(&binding.value)
             }
             _ => None,
         }) else {
             return;
         };
-        let states: &[QmlObject<'a>] = match value {
-            QmlBindingValue::Object(state) => std::slice::from_ref(state),
-            QmlBindingValue::Objects(states) => states,
-            QmlBindingValue::Expression(_) | QmlBindingValue::Statement(_) => return,
+        let states: &[LjosObject<'a>] = match value {
+            LjosBindingValue::Object(state) => std::slice::from_ref(state),
+            LjosBindingValue::Objects(states) => states,
+            LjosBindingValue::Expression(_) | LjosBindingValue::Statement(_) => return,
         };
         let mut names = vec![""];
         for state in states {
@@ -1288,21 +1288,21 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         );
     }
 
-    fn declare_value(&mut self, value: &QmlBindingValue<'a>, owner: Option<usize>) {
+    fn declare_value(&mut self, value: &LjosBindingValue<'a>, owner: Option<usize>) {
         match value {
-            QmlBindingValue::Object(object) => self.declare(object, owner),
-            QmlBindingValue::Objects(objects) => {
+            LjosBindingValue::Object(object) => self.declare(object, owner),
+            LjosBindingValue::Objects(objects) => {
                 for object in objects {
                     self.declare(object, owner);
                 }
             }
-            QmlBindingValue::Expression(_) | QmlBindingValue::Statement(_) => {}
+            LjosBindingValue::Expression(_) | LjosBindingValue::Statement(_) => {}
         }
     }
 
     // The QML walk.
 
-    fn object(&mut self, object: &QmlObject<'a>) {
+    fn object(&mut self, object: &LjosObject<'a>) {
         let Some(index) = self.c.tree.index_of(object) else {
             return;
         };
@@ -1320,7 +1320,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     /// DECISION: a function with no return type written that calls another
     /// such function declared after it gets the other's return type as
     /// let by; TypeScript reads them in any order.
-    fn functions(&mut self, object: &QmlObject<'a>, owner: Option<usize>) {
+    fn functions(&mut self, object: &LjosObject<'a>, owner: Option<usize>) {
         let index = if is_group(object) {
             owner
         } else {
@@ -1328,14 +1328,14 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         };
         for member in &object.members {
             match member {
-                QmlMember::Object(child) => self.functions(child, index),
-                QmlMember::Binding(binding) => self.functions_value(&binding.value, index),
-                QmlMember::Property(declaration) => {
+                LjosMember::Object(child) => self.functions(child, index),
+                LjosMember::Binding(binding) => self.functions_value(&binding.value, index),
+                LjosMember::Property(declaration) => {
                     if let Some(value) = &declaration.value {
                         self.functions_value(value, index);
                     }
                 }
-                QmlMember::Function(function) => {
+                LjosMember::Function(function) => {
                     let Some(index) = index else { continue };
                     let name = function.id.as_ref().map(|id| id.name.as_str());
                     let outer = self.this.replace(index);
@@ -1352,40 +1352,40 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                         );
                     }
                 }
-                QmlMember::InlineComponent(inline) => self.functions(&inline.object, None),
-                QmlMember::Signal(_) | QmlMember::Enum(_) => {}
+                LjosMember::InlineComponent(inline) => self.functions(&inline.object, None),
+                LjosMember::Signal(_) | LjosMember::Enum(_) => {}
             }
         }
     }
 
-    fn functions_value(&mut self, value: &QmlBindingValue<'a>, owner: Option<usize>) {
+    fn functions_value(&mut self, value: &LjosBindingValue<'a>, owner: Option<usize>) {
         match value {
-            QmlBindingValue::Object(object) => self.functions(object, owner),
-            QmlBindingValue::Objects(objects) => {
+            LjosBindingValue::Object(object) => self.functions(object, owner),
+            LjosBindingValue::Objects(objects) => {
                 for object in objects {
                     self.functions(object, owner);
                 }
             }
-            QmlBindingValue::Expression(_) | QmlBindingValue::Statement(_) => {}
+            LjosBindingValue::Expression(_) | LjosBindingValue::Statement(_) => {}
         }
     }
 
-    fn members(&mut self, owner: usize, object: &QmlObject<'a>, group: &[&'a str]) {
+    fn members(&mut self, owner: usize, object: &LjosObject<'a>, group: &[&'a str]) {
         let outer = self.this.replace(owner);
         self.members_of(owner, object, group);
         self.this = outer;
     }
 
-    fn members_of(&mut self, owner: usize, object: &QmlObject<'a>, group: &[&'a str]) {
+    fn members_of(&mut self, owner: usize, object: &LjosObject<'a>, group: &[&'a str]) {
         for member in &object.members {
             match member {
-                QmlMember::Object(child) if is_group(child) => {
+                LjosMember::Object(child) if is_group(child) => {
                     let mut path = group.to_vec();
                     path.extend(child.type_name.parts.iter().copied());
                     self.members(owner, child, &path);
                 }
-                QmlMember::Object(child) => self.object(child),
-                QmlMember::Binding(binding) => {
+                LjosMember::Object(child) => self.object(child),
+                LjosMember::Binding(binding) => {
                     let mut path = group.to_vec();
                     path.extend(binding.name.parts.iter().copied());
                     if path == ["id"] {
@@ -1393,7 +1393,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                     }
                     self.binding(owner, &path, &binding.value);
                 }
-                QmlMember::Property(declaration) => {
+                LjosMember::Property(declaration) => {
                     let Some(value) = &declaration.value else {
                         continue;
                     };
@@ -1405,9 +1405,9 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                     self.value(name, target, value);
                 }
                 // Walked first, by `functions`.
-                QmlMember::Function(_) => {}
-                QmlMember::InlineComponent(inline) => self.object(&inline.object),
-                QmlMember::Signal(_) | QmlMember::Enum(_) => {}
+                LjosMember::Function(_) => {}
+                LjosMember::InlineComponent(inline) => self.object(&inline.object),
+                LjosMember::Signal(_) | LjosMember::Enum(_) => {}
             }
         }
     }
@@ -1436,7 +1436,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     }
 
     /// A member written on the object `owner`, by its path.
-    fn binding(&mut self, owner: usize, path: &[&'a str], value: &QmlBindingValue<'a>) {
+    fn binding(&mut self, owner: usize, path: &[&'a str], value: &LjosBindingValue<'a>) {
         let last = path[path.len() - 1];
         let target = self.member_of_path(owner, path);
         // A property named `onIcon` is set by `onIcon:`, as in Qt. A signal
@@ -1539,16 +1539,16 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
 
     /// A value given to a property, `target` its type and word where the
     /// checker knows it.
-    fn value(&mut self, name: &str, target: Option<(Ty, String)>, value: &QmlBindingValue<'a>) {
+    fn value(&mut self, name: &str, target: Option<(Ty, String)>, value: &LjosBindingValue<'a>) {
         match value {
-            QmlBindingValue::Expression(expression) => {
+            LjosBindingValue::Expression(expression) => {
                 let want = target.as_ref().map(|(ty, _)| *ty);
                 let given = self.expr(expression, want);
                 if let Some((ty, word)) = &target {
                     self.check_assign(name, *ty, word, given, expression.span());
                 }
             }
-            QmlBindingValue::Statement(statement) => {
+            LjosBindingValue::Statement(statement) => {
                 // A block is a function that gives the property its value.
                 let target = target.map(|(ty, word)| (ty, (name.to_string(), word)));
                 self.body(|checker| {
@@ -1562,8 +1562,8 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                     checker.fns.pop();
                 });
             }
-            QmlBindingValue::Object(object) => self.object(object),
-            QmlBindingValue::Objects(objects) => {
+            LjosBindingValue::Object(object) => self.object(object),
+            LjosBindingValue::Objects(objects) => {
                 for object in objects {
                     self.object(object);
                 }
@@ -1572,7 +1572,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     }
 
     /// A handler, of the signal of type `sig` where it is known.
-    fn handler(&mut self, sig: Option<Ty>, value: &QmlBindingValue<'a>) {
+    fn handler(&mut self, sig: Option<Ty>, value: &LjosBindingValue<'a>) {
         let params: Vec<(Box<str>, Ty)> = match sig.map(|sig| self.arena.kind(sig)) {
             Some(Kind::Function(sig)) => {
                 sig.params.iter().map(|p| (p.name.clone(), p.ty)).collect()
@@ -1580,13 +1580,13 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             _ => Vec::new(),
         };
         match value {
-            QmlBindingValue::Expression(
-                expression @ (qml_syntax::js::Expression::ArrowFunctionExpression(_)
-                | qml_syntax::js::Expression::FunctionExpression(_)),
+            LjosBindingValue::Expression(
+                expression @ (ljos_syntax::js::Expression::ArrowFunctionExpression(_)
+                | ljos_syntax::js::Expression::FunctionExpression(_)),
             ) => {
                 self.expr(expression, sig);
             }
-            QmlBindingValue::Expression(_) | QmlBindingValue::Statement(_) => {
+            LjosBindingValue::Expression(_) | LjosBindingValue::Statement(_) => {
                 self.body(|checker| {
                     // The arguments are in scope by their names. One the
                     // table leaves unnamed (`Tap.tapped`'s button) is in
@@ -1603,10 +1603,10 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                         asynchronous: false,
                     });
                     match value {
-                        QmlBindingValue::Expression(expression) => {
+                        LjosBindingValue::Expression(expression) => {
                             checker.expr(expression, None);
                         }
-                        QmlBindingValue::Statement(statement) => {
+                        LjosBindingValue::Statement(statement) => {
                             checker.statement(statement);
                         }
                         _ => {}
@@ -1614,7 +1614,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                     checker.fns.pop();
                 });
             }
-            QmlBindingValue::Object(_) | QmlBindingValue::Objects(_) => {}
+            LjosBindingValue::Object(_) | LjosBindingValue::Objects(_) => {}
         }
     }
 
@@ -2085,9 +2085,9 @@ fn param(name: &str, ty: Ty) -> Param {
 
 #[cfg(test)]
 mod tests {
-    use qml_front::QtTypeOracle;
-    use qml_front::scope::Tree;
-    use qml_syntax::Allocator;
+    use ljos_front::QtTypeOracle;
+    use ljos_front::scope::Tree;
+    use ljos_syntax::Allocator;
 
     use super::super::Lines;
     use super::*;
@@ -2103,9 +2103,9 @@ mod tests {
         project.add_script("pick.lts", source);
         let allocator = Allocator::default();
         let root = allocator.alloc_str("import \"pick.lts\" as M0\nQtObject {}\n");
-        let qml_syntax::Lowered {
+        let ljos_syntax::Lowered {
             text, parsed, map, ..
-        } = qml_syntax::parse_lowered(&allocator, root);
+        } = ljos_syntax::parse_lowered(&allocator, root);
         let types = Types::new(&project.front, &project.oracle, "");
         let tree = Tree::analyze(&parsed.document, types, &mut Vec::new());
         let lines = Lines::lowered(root, map);

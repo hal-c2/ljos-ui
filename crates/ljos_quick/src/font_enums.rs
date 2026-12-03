@@ -4,13 +4,13 @@
 //! The `font` a `Text` has is a value, not an object of this type: nothing
 //! is ever made of it. The numbers are what Qt 6.11.2 answers for the keys.
 
-use ljos_engine::{Engine, QmlObject};
+use ljos_engine::{Engine, LjosObject};
 
 use crate::enums::EnumTable;
 
 /// `Font` (QtQuick): only its enums are used.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick", name = "Font", uncreatable, enums = font_enums)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick", name = "Font", uncreatable, enums = font_enums)]
 pub struct FontEnums {}
 
 fn font_enums() -> EnumTable {

@@ -1,4 +1,4 @@
-//! QmlView's accessibility nodes, read the way an assistive technology
+//! LjosView's accessibility nodes, read the way an assistive technology
 //! reads them: through egui's AccessKit tree, queried with egui_kittest.
 
 use std::cell::Cell;
@@ -9,8 +9,8 @@ use egui::{Rect, Vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use ljos_a11y::Role as QtRole;
-use ljos_egui::QmlView;
-use ljos_engine::{Engine, MetaRef, ObjectId, QmlType, Value};
+use ljos_egui::LjosView;
+use ljos_engine::{Engine, LjosType, MetaRef, ObjectId, Value};
 use ljos_quick::{Accessible, Item, MouseArea, Rectangle, TapHandler, Text};
 
 mod common;
@@ -87,12 +87,12 @@ fn scene() -> Scene {
 }
 
 struct State {
-    view: QmlView,
+    view: LjosView,
     rect: Rect,
 }
 
 fn harness(s: &Scene) -> Harness<'static, State> {
-    let view = QmlView::new(Rc::clone(&s.engine), s.root).unwrap();
+    let view = LjosView::new(Rc::clone(&s.engine), s.root).unwrap();
     let mut h = Harness::builder()
         .with_size(Vec2::new(220.0, 120.0))
         .build_ui_state(
@@ -246,7 +246,7 @@ fn ids_come_from_the_view_and_the_item() {
     assert_eq!(bar.children().count(), 1);
     // An item that is not exposed has none; neither has another view's.
     assert_eq!(h.state().view.accessible_id(s.root), None);
-    let other = QmlView::new(Rc::clone(&s.engine), s.root)
+    let other = LjosView::new(Rc::clone(&s.engine), s.root)
         .unwrap()
         .with_id(egui::Id::unique("another view"));
     assert_eq!(other.accessible_id(s.save), None);
@@ -294,7 +294,7 @@ fn an_idle_view_with_a_listener_runs_no_frames() {
 
 /// One pass of a bare egui context, without kittest (which always turns
 /// AccessKit on).
-fn pass(ctx: &egui::Context, view: &mut QmlView) -> egui::FullOutput {
+fn pass(ctx: &egui::Context, view: &mut LjosView) -> egui::FullOutput {
     let input = egui::RawInput {
         screen_rect: Some(Rect::from_min_size(
             egui::Pos2::ZERO,
@@ -314,7 +314,7 @@ fn pass(ctx: &egui::Context, view: &mut QmlView) -> egui::FullOutput {
 #[test]
 fn nothing_is_built_while_nothing_listens() {
     let s = scene();
-    let mut view = QmlView::new(Rc::clone(&s.engine), s.root).unwrap();
+    let mut view = LjosView::new(Rc::clone(&s.engine), s.root).unwrap();
     let ctx = egui::Context::default();
 
     for _ in 0..2 {
@@ -454,7 +454,7 @@ fn the_scheme_of_the_system_is_the_application_s() {
     use ljos_a11y::ColorScheme;
     let s = scene();
     let ctx = egui::Context::default();
-    let mut view = QmlView::new(Rc::clone(&s.engine), s.root).unwrap();
+    let mut view = LjosView::new(Rc::clone(&s.engine), s.root).unwrap();
     let mut pass_with = |theme| {
         let input = egui::RawInput {
             system_theme: theme,

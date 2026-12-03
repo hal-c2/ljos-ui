@@ -7,9 +7,9 @@ use std::fmt;
 use std::path::{Component, Path, PathBuf};
 
 #[cfg(feature = "dev-qml")]
-use ljos_engine::QmlTextCompiler;
+use ljos_engine::ComponentTextCompiler;
 use ljos_engine::{Engine, MapSource};
-use qml_front::{QtTypeOracle, TypeOracle};
+use ljos_front::{QtTypeOracle, TypeOracle};
 
 pub use crate::oracle::{EngineOracle, EngineType, NativeTypeError};
 
@@ -237,13 +237,13 @@ pub fn install_text_compiler(engine: &Engine, dirs: &[&Path]) {
 }
 
 /// A compiler for a host that installs it itself
-/// (`Engine::set_qml_text_compiler`); without an `engine` against the
+/// (`Engine::set_component_text_compiler`); without an `engine` against the
 /// table of types alone. It reads `dirs` at its first text and gives the
 /// engine no source, so unlike [`install_text_compiler`] it finds no file
 /// outside them.
 #[cfg(feature = "dev-qml")]
 #[must_use]
-pub fn text_compiler(dirs: &[&Path], engine: Option<&Engine>) -> QmlTextCompiler {
+pub fn text_compiler(dirs: &[&Path], engine: Option<&Engine>) -> ComponentTextCompiler {
     match engine {
         Some(engine) => text_compiler_with_oracle(dirs, EngineOracle::from_engine(engine)),
         None => text_compiler_with_oracle(dirs, QtTypeOracle),
@@ -254,17 +254,17 @@ pub fn text_compiler(dirs: &[&Path], engine: Option<&Engine>) -> QmlTextCompiler
 pub(crate) fn text_compiler_with_oracle<O: TypeOracle + Clone + 'static>(
     dirs: &[&Path],
     oracle: O,
-) -> QmlTextCompiler {
+) -> ComponentTextCompiler {
     use std::cell::RefCell;
 
     use ljos_compiler::Project;
-    use ljos_engine::QmlText;
+    use ljos_engine::ComponentText;
 
-    use crate::texts::{compile_qml_text, plain};
+    use crate::texts::{compile_component_text, plain};
 
     let dirs: Vec<PathBuf> = dirs.iter().map(|d| d.to_path_buf()).collect();
     let project: RefCell<Option<Project<O>>> = RefCell::new(None);
-    std::rc::Rc::new(move |text: QmlText<'_>| {
+    std::rc::Rc::new(move |text: ComponentText<'_>| {
         let mut project = project.borrow_mut();
         let project = match &mut *project {
             Some(project) => project,
@@ -275,7 +275,7 @@ pub(crate) fn text_compiler_with_oracle<O: TypeOracle + Clone + 'static>(
                 empty.insert(loaded)
             }
         };
-        compile_qml_text(project, text)
+        compile_component_text(project, text)
     })
 }
 

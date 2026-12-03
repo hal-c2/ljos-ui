@@ -11,7 +11,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use ljos_engine::{Atom, Cx, QmlObject, Value, qml_impl, qml_singleton};
+use ljos_engine::{Atom, Cx, LjosObject, Value, ljos_impl, ljos_singleton};
 
 use crate::platform::Platform;
 
@@ -573,9 +573,9 @@ fn is_executable(p: &Path) -> bool {
 }
 
 /// `StandardPaths` (QtCore).
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtCore", name = "StandardPaths", enums = path_enums)]
-#[qml_singleton]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtCore", name = "StandardPaths", enums = path_enums)]
+#[ljos_singleton]
 pub struct StandardPaths {}
 
 fn path_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
@@ -636,23 +636,23 @@ fn locate_in(cx: &Cx, which: &Value, name: &Value, options: &Value, all: bool) -
     })
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl StandardPaths {
-    #[qml(invokable, name = "displayName")]
+    #[ljos(invokable, name = "displayName")]
     fn display_name(_cx: &Cx, which: Value) -> Atom {
         location(&which)
             .map(|l| Atom::from(l.display_name()))
             .unwrap_or_default()
     }
 
-    #[qml(invokable, name = "writableLocation")]
+    #[ljos(invokable, name = "writableLocation")]
     fn writable_location(cx: &Cx, which: Value) -> Value {
         let path =
             location(&which).map(|l| with_env(cx, |env, org, app| l.writable(env, org, app)));
         url_value(path.as_deref())
     }
 
-    #[qml(invokable, name = "standardLocations")]
+    #[ljos(invokable, name = "standardLocations")]
     fn standard_locations(cx: &Cx, which: Value) -> Value {
         let all = location(&which)
             .map(|l| with_env(cx, |env, org, app| l.all(env, org, app)))
@@ -660,7 +660,7 @@ impl StandardPaths {
         Value::list(all.iter().map(|p| url_value(Some(p))).collect())
     }
 
-    #[qml(invokable, name = "findExecutable")]
+    #[ljos(invokable, name = "findExecutable")]
     fn find_executable(cx: &Cx, name: Value, paths: Value) -> Value {
         let paths: Vec<PathBuf> = match &paths {
             Value::List(l) => l
@@ -674,7 +674,7 @@ impl StandardPaths {
         url_value(found.as_deref())
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn locate(cx: &Cx, which: Value, name: Value, options: Value) -> Value {
         url_value(
             locate_in(cx, &which, &name, &options, false)
@@ -683,7 +683,7 @@ impl StandardPaths {
         )
     }
 
-    #[qml(invokable, name = "locateAll")]
+    #[ljos(invokable, name = "locateAll")]
     fn locate_all(cx: &Cx, which: Value, name: Value, options: Value) -> Value {
         let found = locate_in(cx, &which, &name, &options, true);
         Value::list(found.iter().map(|p| url_value(Some(p))).collect())

@@ -6,8 +6,8 @@
 //! key arrives.
 
 use ljos_engine::{
-    Engine, LogLevel, MetaRef, ObjectId, PropIndex, QmlList, QmlObject, QmlType, Value, WriteKind,
-    qml_impl,
+    Engine, LjosList, LjosObject, LjosType, LogLevel, MetaRef, ObjectId, PropIndex, Value,
+    WriteKind, ljos_impl,
 };
 
 use super::key;
@@ -32,8 +32,8 @@ pub(crate) fn priority_enums() -> EnumTable {
 }
 
 /// `Keys` (QtQuick), attached only.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "Keys",
     attached = KeysAttached,
@@ -43,16 +43,16 @@ pub(crate) fn priority_enums() -> EnumTable {
 pub struct Keys {}
 
 /// What `Keys.` attaches to an item.
-#[derive(Debug, QmlObject)]
-#[qml(name = "KeysAttached", enums = priority_enums)]
+#[derive(Debug, LjosObject)]
+#[ljos(name = "KeysAttached", enums = priority_enums)]
 pub struct KeysAttached {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub enabled: bool,
     /// Items that get every key before this item's own handlers.
-    #[qml(notify, list)]
-    pub forward_to: QmlList,
+    #[ljos(notify, list)]
+    pub forward_to: LjosList,
     /// [`priority`].
-    #[qml(notify, enumeration = "Priority")]
+    #[ljos(notify, enumeration = "Priority")]
     pub priority: i32,
 }
 
@@ -60,101 +60,101 @@ impl Default for KeysAttached {
     fn default() -> Self {
         Self {
             enabled: true,
-            forward_to: QmlList::default(),
+            forward_to: LjosList::default(),
             priority: priority::BEFORE_ITEM,
         }
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl KeysAttached {
-    #[qml(signal, object = "KeyEvent")]
+    #[ljos(signal, object = "KeyEvent")]
     fn pressed(event: Option<ObjectId>);
-    #[qml(signal, object = "KeyEvent")]
+    #[ljos(signal, object = "KeyEvent")]
     fn released(event: Option<ObjectId>);
-    #[qml(signal, name = "shortcutOverride", object = "KeyEvent")]
+    #[ljos(signal, name = "shortcutOverride", object = "KeyEvent")]
     fn shortcut_override(event: Option<ObjectId>);
 
-    #[qml(signal, name = "asteriskPressed", object = "KeyEvent")]
+    #[ljos(signal, name = "asteriskPressed", object = "KeyEvent")]
     fn asterisk_pressed(event: Option<ObjectId>);
-    #[qml(signal, name = "backPressed", object = "KeyEvent")]
+    #[ljos(signal, name = "backPressed", object = "KeyEvent")]
     fn back_pressed(event: Option<ObjectId>);
-    #[qml(signal, name = "backtabPressed", object = "KeyEvent")]
+    #[ljos(signal, name = "backtabPressed", object = "KeyEvent")]
     fn backtab_pressed(event: Option<ObjectId>);
-    #[qml(signal, name = "callPressed", object = "KeyEvent")]
+    #[ljos(signal, name = "callPressed", object = "KeyEvent")]
     fn call_pressed(event: Option<ObjectId>);
-    #[qml(signal, name = "cancelPressed", object = "KeyEvent")]
+    #[ljos(signal, name = "cancelPressed", object = "KeyEvent")]
     fn cancel_pressed(event: Option<ObjectId>);
-    #[qml(signal, name = "context1Pressed", object = "KeyEvent")]
+    #[ljos(signal, name = "context1Pressed", object = "KeyEvent")]
     fn context1_pressed(event: Option<ObjectId>);
-    #[qml(signal, name = "context2Pressed", object = "KeyEvent")]
+    #[ljos(signal, name = "context2Pressed", object = "KeyEvent")]
     fn context2_pressed(event: Option<ObjectId>);
-    #[qml(signal, name = "context3Pressed", object = "KeyEvent")]
+    #[ljos(signal, name = "context3Pressed", object = "KeyEvent")]
     fn context3_pressed(event: Option<ObjectId>);
-    #[qml(signal, name = "context4Pressed", object = "KeyEvent")]
+    #[ljos(signal, name = "context4Pressed", object = "KeyEvent")]
     fn context4_pressed(event: Option<ObjectId>);
-    #[qml(signal, name = "deletePressed", object = "KeyEvent")]
+    #[ljos(signal, name = "deletePressed", object = "KeyEvent")]
     fn delete_pressed(event: Option<ObjectId>);
-    #[qml(signal, name = "digit0Pressed", object = "KeyEvent")]
+    #[ljos(signal, name = "digit0Pressed", object = "KeyEvent")]
     fn digit0_pressed(event: Option<ObjectId>);
-    #[qml(signal, name = "digit1Pressed", object = "KeyEvent")]
+    #[ljos(signal, name = "digit1Pressed", object = "KeyEvent")]
     fn digit1_pressed(event: Option<ObjectId>);
-    #[qml(signal, name = "digit2Pressed", object = "KeyEvent")]
+    #[ljos(signal, name = "digit2Pressed", object = "KeyEvent")]
     fn digit2_pressed(event: Option<ObjectId>);
-    #[qml(signal, name = "digit3Pressed", object = "KeyEvent")]
+    #[ljos(signal, name = "digit3Pressed", object = "KeyEvent")]
     fn digit3_pressed(event: Option<ObjectId>);
-    #[qml(signal, name = "digit4Pressed", object = "KeyEvent")]
+    #[ljos(signal, name = "digit4Pressed", object = "KeyEvent")]
     fn digit4_pressed(event: Option<ObjectId>);
-    #[qml(signal, name = "digit5Pressed", object = "KeyEvent")]
+    #[ljos(signal, name = "digit5Pressed", object = "KeyEvent")]
     fn digit5_pressed(event: Option<ObjectId>);
-    #[qml(signal, name = "digit6Pressed", object = "KeyEvent")]
+    #[ljos(signal, name = "digit6Pressed", object = "KeyEvent")]
     fn digit6_pressed(event: Option<ObjectId>);
-    #[qml(signal, name = "digit7Pressed", object = "KeyEvent")]
+    #[ljos(signal, name = "digit7Pressed", object = "KeyEvent")]
     fn digit7_pressed(event: Option<ObjectId>);
-    #[qml(signal, name = "digit8Pressed", object = "KeyEvent")]
+    #[ljos(signal, name = "digit8Pressed", object = "KeyEvent")]
     fn digit8_pressed(event: Option<ObjectId>);
-    #[qml(signal, name = "digit9Pressed", object = "KeyEvent")]
+    #[ljos(signal, name = "digit9Pressed", object = "KeyEvent")]
     fn digit9_pressed(event: Option<ObjectId>);
-    #[qml(signal, name = "downPressed", object = "KeyEvent")]
+    #[ljos(signal, name = "downPressed", object = "KeyEvent")]
     fn down_pressed(event: Option<ObjectId>);
-    #[qml(signal, name = "enterPressed", object = "KeyEvent")]
+    #[ljos(signal, name = "enterPressed", object = "KeyEvent")]
     fn enter_pressed(event: Option<ObjectId>);
-    #[qml(signal, name = "escapePressed", object = "KeyEvent")]
+    #[ljos(signal, name = "escapePressed", object = "KeyEvent")]
     fn escape_pressed(event: Option<ObjectId>);
-    #[qml(signal, name = "flipPressed", object = "KeyEvent")]
+    #[ljos(signal, name = "flipPressed", object = "KeyEvent")]
     fn flip_pressed(event: Option<ObjectId>);
     /// Not Qt's: Home and End move to the first and last of a group
     /// (WAI-ARIA's keyboard patterns), so they get their own handlers.
-    #[qml(signal, name = "endPressed", object = "KeyEvent")]
+    #[ljos(signal, name = "endPressed", object = "KeyEvent")]
     fn end_pressed(event: Option<ObjectId>);
-    #[qml(signal, name = "hangupPressed", object = "KeyEvent")]
+    #[ljos(signal, name = "hangupPressed", object = "KeyEvent")]
     fn hangup_pressed(event: Option<ObjectId>);
     /// Not Qt's, as `endPressed`.
-    #[qml(signal, name = "homePressed", object = "KeyEvent")]
+    #[ljos(signal, name = "homePressed", object = "KeyEvent")]
     fn home_pressed(event: Option<ObjectId>);
-    #[qml(signal, name = "leftPressed", object = "KeyEvent")]
+    #[ljos(signal, name = "leftPressed", object = "KeyEvent")]
     fn left_pressed(event: Option<ObjectId>);
-    #[qml(signal, name = "menuPressed", object = "KeyEvent")]
+    #[ljos(signal, name = "menuPressed", object = "KeyEvent")]
     fn menu_pressed(event: Option<ObjectId>);
-    #[qml(signal, name = "noPressed", object = "KeyEvent")]
+    #[ljos(signal, name = "noPressed", object = "KeyEvent")]
     fn no_pressed(event: Option<ObjectId>);
-    #[qml(signal, name = "returnPressed", object = "KeyEvent")]
+    #[ljos(signal, name = "returnPressed", object = "KeyEvent")]
     fn return_pressed(event: Option<ObjectId>);
-    #[qml(signal, name = "rightPressed", object = "KeyEvent")]
+    #[ljos(signal, name = "rightPressed", object = "KeyEvent")]
     fn right_pressed(event: Option<ObjectId>);
-    #[qml(signal, name = "selectPressed", object = "KeyEvent")]
+    #[ljos(signal, name = "selectPressed", object = "KeyEvent")]
     fn select_pressed(event: Option<ObjectId>);
-    #[qml(signal, name = "spacePressed", object = "KeyEvent")]
+    #[ljos(signal, name = "spacePressed", object = "KeyEvent")]
     fn space_pressed(event: Option<ObjectId>);
-    #[qml(signal, name = "tabPressed", object = "KeyEvent")]
+    #[ljos(signal, name = "tabPressed", object = "KeyEvent")]
     fn tab_pressed(event: Option<ObjectId>);
-    #[qml(signal, name = "upPressed", object = "KeyEvent")]
+    #[ljos(signal, name = "upPressed", object = "KeyEvent")]
     fn up_pressed(event: Option<ObjectId>);
-    #[qml(signal, name = "volumeDownPressed", object = "KeyEvent")]
+    #[ljos(signal, name = "volumeDownPressed", object = "KeyEvent")]
     fn volume_down_pressed(event: Option<ObjectId>);
-    #[qml(signal, name = "volumeUpPressed", object = "KeyEvent")]
+    #[ljos(signal, name = "volumeUpPressed", object = "KeyEvent")]
     fn volume_up_pressed(event: Option<ObjectId>);
-    #[qml(signal, name = "yesPressed", object = "KeyEvent")]
+    #[ljos(signal, name = "yesPressed", object = "KeyEvent")]
     fn yes_pressed(event: Option<ObjectId>);
 }
 
@@ -212,8 +212,8 @@ pub(crate) fn keys_attacher() -> MetaRef {
 }
 
 /// `KeyNavigation` (QtQuick), attached only.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "KeyNavigation",
     attached = KeyNavigationAttached,
@@ -224,23 +224,23 @@ pub struct KeyNavigation {}
 
 /// What `KeyNavigation.` attaches to an item: the item each key moves
 /// focus to.
-#[derive(Debug, QmlObject)]
-#[qml(name = "KeyNavigationAttached", enums = priority_enums)]
+#[derive(Debug, LjosObject)]
+#[ljos(name = "KeyNavigationAttached", enums = priority_enums)]
 pub struct KeyNavigationAttached {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub left: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub right: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub up: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub down: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub tab: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub backtab: Option<ObjectId>,
     /// [`priority`].
-    #[qml(notify, enumeration = "Priority")]
+    #[ljos(notify, enumeration = "Priority")]
     pub priority: i32,
 }
 

@@ -15,8 +15,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use hayro::kurbo;
 use ljos_engine::{
-    Atom, Cx, Engine, EngineError, ItemTree, ModelSignals, ObjectId, PropIndex, QmlListModel,
-    QmlObject, QtObject, TreeChange, TreeListener, TreeListeners, Value, qml_impl,
+    Atom, Cx, Engine, EngineError, ItemTree, LjosListModel, LjosObject, ModelSignals, ObjectId,
+    PropIndex, QtObject, TreeChange, TreeListener, TreeListeners, Value, ljos_impl,
 };
 use ljos_platform::Platform;
 
@@ -126,7 +126,7 @@ impl Signalled for Found {
 
 struct FoundRows(Rc<RefCell<Found>>);
 
-impl QmlListModel for FoundRows {
+impl LjosListModel for FoundRows {
     fn row_count(&self) -> usize {
         self.0.borrow().rows.len()
     }
@@ -159,36 +159,36 @@ impl QmlListModel for FoundRows {
 }
 
 /// `PdfSearchModel`: every place a string is in a document.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick.Pdf", name = "PdfSearchModel", extends = QtObject)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick.Pdf", name = "PdfSearchModel", extends = QtObject)]
 pub struct PdfSearchModel {
-    #[qml(base)]
+    #[ljos(base)]
     pub base: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub document: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub search_string: String,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub current_page: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub current_result: i32,
     /// A `pdfLink` to the current result.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub current_result_link: Value,
     /// A `rect` around the current result while it is on `currentPage`.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub current_result_bounding_rect: Value,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub current_result_bounding_polygons: Value,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub current_page_bounding_polygons: Value,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub count: i32,
-    #[qml(skip)]
+    #[ljos(skip)]
     found: Rc<RefCell<Found>>,
     /// Which search the rows are of: one that ends after a later one
     /// started is forgotten.
-    #[qml(skip)]
+    #[ljos(skip)]
     searches: Rc<Cell<u64>>,
 }
 
@@ -211,10 +211,10 @@ impl Default for PdfSearchModel {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl PdfSearchModel {
     /// A polygon around each result on `page`.
-    #[qml(invokable, name = "boundingPolygonsOnPage")]
+    #[ljos(invokable, name = "boundingPolygonsOnPage")]
     fn bounding_polygons_on_page(cx: &Cx, page: i32) -> Value {
         let found = cx
             .engine
@@ -226,7 +226,7 @@ impl PdfSearchModel {
         )
     }
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         use PdfSearchModel as M;
         let (e, me) = (cx.engine, cx.this);
@@ -415,7 +415,7 @@ impl Signalled for Links {
 
 struct LinkRows(Rc<RefCell<Links>>);
 
-impl QmlListModel for LinkRows {
+impl LjosListModel for LinkRows {
     fn row_count(&self) -> usize {
         self.0.borrow().rows.len()
     }
@@ -450,22 +450,22 @@ impl QmlListModel for LinkRows {
 }
 
 /// `PdfLinkModel`: the links of one page.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick.Pdf", name = "PdfLinkModel", extends = QtObject)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick.Pdf", name = "PdfLinkModel", extends = QtObject)]
 pub struct PdfLinkModel {
-    #[qml(base)]
+    #[ljos(base)]
     pub base: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub document: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub page: i32,
-    #[qml(skip)]
+    #[ljos(skip)]
     links: Rc<RefCell<Links>>,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl PdfLinkModel {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         values::remember_platform(e);
@@ -546,20 +546,20 @@ impl ItemTree for OutlineTree {
 }
 
 /// `PdfBookmarkModel`: the outline of a document, as a tree.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick.Pdf", name = "PdfBookmarkModel", extends = QtObject)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick.Pdf", name = "PdfBookmarkModel", extends = QtObject)]
 pub struct PdfBookmarkModel {
-    #[qml(base)]
+    #[ljos(base)]
     pub base: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub document: Option<ObjectId>,
-    #[qml(skip)]
+    #[ljos(skip)]
     outline: Rc<Outline>,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl PdfBookmarkModel {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         let outline = e.with(me, |m: &PdfBookmarkModel| Rc::clone(&m.outline))?;

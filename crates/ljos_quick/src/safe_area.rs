@@ -15,14 +15,14 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use ljos_engine::{Engine, LogLevel, NodeId, ObjectId, PropIndex, QmlObject, Value, WriteKind};
+use ljos_engine::{Engine, LjosObject, LogLevel, NodeId, ObjectId, PropIndex, Value, WriteKind};
 
 use crate::item::Item;
 use crate::scene::SCENE_CATEGORY;
 
 /// `SafeArea` (QtQuick): only ever used attached.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "SafeArea",
     attached = SafeAreaAttached,
@@ -31,40 +31,40 @@ use crate::scene::SCENE_CATEGORY;
 pub struct SafeArea {}
 
 /// What `SafeArea.` attaches to an item.
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "SafeAreaAttached")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "SafeAreaAttached")]
 pub struct SafeAreaAttached {
-    #[qml(group)]
+    #[ljos(group)]
     pub margins: SafeMargins,
-    #[qml(group)]
+    #[ljos(group)]
     pub additional_margins: SafeAdditionalMargins,
 }
 
 /// `SafeArea.margins`, read-only.
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "SafeMargins", uncreatable)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "SafeMargins", uncreatable)]
 pub struct SafeMargins {
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub left: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub top: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub right: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub bottom: f64,
 }
 
 /// `SafeArea.additionalMargins`, written by the application.
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "SafeAdditionalMargins", uncreatable)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "SafeAdditionalMargins", uncreatable)]
 pub struct SafeAdditionalMargins {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub left: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub top: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub right: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub bottom: f64,
 }
 

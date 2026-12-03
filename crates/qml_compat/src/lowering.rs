@@ -13,7 +13,7 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
-use qml_syntax::Allocator;
+use ljos_syntax::Allocator;
 
 use crate::{Alone, Cause, Kept, Locals, Outcome, Root, group, group::references_in};
 
@@ -249,7 +249,7 @@ impl Lowering {
     fn alone_of(&self, key: &str, project: &dyn Project) -> Alone {
         let file = &self.files[key];
         let allocator = Allocator::default();
-        let parsed = qml_syntax::parse(&allocator, &file.text);
+        let parsed = ljos_syntax::parse(&allocator, &file.text);
         self.roots
             .borrow_mut()
             .entry(key.to_string())

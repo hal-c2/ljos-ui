@@ -5,10 +5,10 @@
 use ljos::prelude::*;
 
 /// A native type with a property holding a model index.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Example", name = "Holder")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Example", name = "Holder")]
 pub struct Holder {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub index: Value,
 }
 

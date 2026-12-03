@@ -138,7 +138,7 @@ impl Held {
             ("Fallback", FALLBACK),
             ("Other", OTHER),
         ];
-        let mut project = Project::new(qml_front::QtTypeOracle);
+        let mut project = Project::new(ljos_front::QtTypeOracle);
         for (name, source) in files {
             project.add(name, source);
         }

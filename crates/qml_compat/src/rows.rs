@@ -7,8 +7,8 @@
 //! So `model.city` is written `modelData.city` only where the file shows a
 //! model of several roles, and the file is kept where it does not.
 
+use ljos_syntax::ast::{LjosBindingValue, LjosMember, LjosObject};
 use oxc_ast::ast::{ArrayExpressionElement, Expression};
-use qml_syntax::ast::{QmlBindingValue, QmlMember, QmlObject};
 
 /// What the rows of a view's model are, as far as the file shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -29,17 +29,17 @@ pub(crate) enum Rows {
 
 /// The roles a `ListModel` written in the file gives: those its
 /// `ListElement`s bind.
-pub(crate) fn listed_roles(model: &QmlObject<'_>) -> Vec<String> {
+pub(crate) fn listed_roles(model: &LjosObject<'_>) -> Vec<String> {
     let mut roles: Vec<String> = Vec::new();
     for member in &model.members {
-        let QmlMember::Object(element) = member else {
+        let LjosMember::Object(element) = member else {
             continue;
         };
         if element.type_name.as_simple() != Some("ListElement") {
             continue;
         }
         for member in &element.members {
-            if let QmlMember::Binding(binding) = member
+            if let LjosMember::Binding(binding) = member
                 && let Some(name) = binding.name.as_simple()
                 && !roles.iter().any(|r| r == name)
             {
@@ -66,21 +66,23 @@ pub(crate) fn of_roles(mut roles: Vec<String>, has_id: bool) -> Rows {
 /// ListModels of the file that have ids and their rows, and `tables` where
 /// the ListModels written as lists of objects start: the rows of those are
 /// objects with the roles as members, read as a model of several roles is.
-pub(crate) fn of_view(view: &QmlObject<'_>, listed: &[(String, Rows)], tables: &[u32]) -> Rows {
+pub(crate) fn of_view(view: &LjosObject<'_>, listed: &[(String, Rows)], tables: &[u32]) -> Rows {
     let value = view.members.iter().find_map(|member| match member {
-        QmlMember::Binding(binding) if binding.name.as_simple() == Some("model") => {
+        LjosMember::Binding(binding) if binding.name.as_simple() == Some("model") => {
             Some(&binding.value)
         }
         _ => None,
     });
     match value {
-        Some(QmlBindingValue::Expression(expression)) => of_expression(expression, listed),
-        Some(QmlBindingValue::Object(object)) if tables.contains(&object.span.start) => Rows::Roles,
-        Some(QmlBindingValue::Object(object))
+        Some(LjosBindingValue::Expression(expression)) => of_expression(expression, listed),
+        Some(LjosBindingValue::Object(object)) if tables.contains(&object.span.start) => {
+            Rows::Roles
+        }
+        Some(LjosBindingValue::Object(object))
             if object.type_name.as_simple() == Some("ListModel") =>
         {
             let has_id = object.members.iter().any(|member| {
-                matches!(member, QmlMember::Binding(b) if b.name.as_simple() == Some("id"))
+                matches!(member, LjosMember::Binding(b) if b.name.as_simple() == Some("id"))
             });
             of_roles(listed_roles(object), has_id)
         }

@@ -34,10 +34,10 @@ use crate::cx::Cx;
 use crate::engine::Engine;
 use crate::error::EngineError;
 use crate::ids::ObjectId;
-use crate::list::QmlList;
+use crate::list::LjosList;
 use crate::model::{ItemModel, ModelChange, ModelListener, ModelListeners, RowKey};
 use crate::value::Value;
-use crate::{QmlObject, qml_impl};
+use crate::{LjosObject, ljos_impl};
 
 /// The role a sorter or filter works on when none is named (Qt's
 /// display role, which a model of roles has only if it says so).
@@ -47,19 +47,19 @@ fn display_role() -> Atom {
 
 /// What every filter carries. Abstract in Qt: it cannot be made in
 /// QML, only the types that extend it.
-#[derive(QmlObject)]
-#[qml(module = "QtQml.Models", name = "FilterBase", extends = QtObject, uncreatable)]
+#[derive(LjosObject)]
+#[ljos(module = "QtQml.Models", name = "FilterBase", extends = QtObject, uncreatable)]
 pub struct FilterBase {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub enabled: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub inverted: bool,
     /// The column the filter works on; -1 is every column. Kept for
     /// the table models Ljós does not have yet: a list's rows are
     /// filtered by role, whatever this says.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub column: i32,
 }
 
@@ -84,30 +84,30 @@ impl std::fmt::Debug for FilterBase {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl FilterBase {
-    #[qml(signal, name = "invalidateModel")]
+    #[ljos(signal, name = "invalidateModel")]
     fn invalidate_model();
 
-    #[qml(signal, name = "invalidateCache")]
+    #[ljos(signal, name = "invalidateCache")]
     fn invalidate_cache(filter: Option<ObjectId>);
 
     /// Asks the proxy this filter belongs to to look at its rows
     /// again. (Qt takes an optional `updateCache`; there is no cache
     /// here separate from the order itself.)
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn invalidate(cx: &Cx, _update_cache: Value) -> Result<(), EngineError> {
         Self::emit_invalidate_model(cx)
     }
 }
 
 /// A filter that works on one role. Abstract in Qt.
-#[derive(QmlObject)]
-#[qml(module = "QtQml.Models", name = "RoleFilter", extends = FilterBase, uncreatable)]
+#[derive(LjosObject)]
+#[ljos(module = "QtQml.Models", name = "RoleFilter", extends = FilterBase, uncreatable)]
 pub struct RoleFilter {
-    #[qml(base)]
+    #[ljos(base)]
     pub base: FilterBase,
-    #[qml(notify, rename = "roleName")]
+    #[ljos(notify, rename = "roleName")]
     pub role_name: Atom,
 }
 
@@ -131,14 +131,14 @@ impl std::fmt::Debug for RoleFilter {
 /// `ValueFilter`: a row appears when its role holds `value`. With no
 /// value given no row matches, as in Qt (the role is compared with an
 /// invalid variant).
-#[derive(QmlObject)]
-#[qml(module = "QtQml.Models", name = "ValueFilter", extends = RoleFilter)]
+#[derive(LjosObject)]
+#[ljos(module = "QtQml.Models", name = "ValueFilter", extends = RoleFilter)]
 pub struct ValueFilter {
-    #[qml(base)]
+    #[ljos(base)]
     pub base: RoleFilter,
     /// Qt gives this property a reset: assigning `undefined` takes
     /// it back to having no value.
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub value: Value,
 }
 
@@ -161,24 +161,24 @@ impl std::fmt::Debug for ValueFilter {
 
 /// What every sorter carries. Abstract in Qt (named `Sorter` in the
 /// Qt 6.12 documentation, `SorterBase` in Qt 6.11's type table).
-#[derive(QmlObject)]
-#[qml(module = "QtQml.Models", name = "SorterBase", extends = QtObject, uncreatable)]
+#[derive(LjosObject)]
+#[ljos(module = "QtQml.Models", name = "SorterBase", extends = QtObject, uncreatable)]
 pub struct SorterBase {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub enabled: bool,
     /// `Qt::AscendingOrder` (0) or `Qt::DescendingOrder` (1). The enum
     /// is Qt's `SortOrder` (`crates/ljos_engine/src/qt_enums.rs`).
-    #[qml(notify, rename = "sortOrder", enumeration = "Qt.SortOrder")]
+    #[ljos(notify, rename = "sortOrder", enumeration = "Qt.SortOrder")]
     pub sort_order: i32,
     /// The lower, the earlier the sorter decides. Qt 6.11.2 defaults
     /// this to the greatest `int` (read on qml6), not to the -1 the
     /// Qt 6.12 documentation says.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub priority: i32,
     /// The column the sorter works on; kept, as a filter's is.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub column: i32,
 }
 
@@ -205,15 +205,15 @@ impl std::fmt::Debug for SorterBase {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl SorterBase {
-    #[qml(signal, name = "invalidateModel")]
+    #[ljos(signal, name = "invalidateModel")]
     fn invalidate_model();
 
-    #[qml(signal, name = "invalidateCache")]
+    #[ljos(signal, name = "invalidateCache")]
     fn invalidate_cache(filter: Option<ObjectId>);
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn invalidate(cx: &Cx, _update_cache: Value) -> Result<(), EngineError> {
         Self::emit_invalidate_model(cx)
     }
@@ -221,12 +221,12 @@ impl SorterBase {
 
 /// `RoleSorter`: orders the rows by one role — numbers by value, text
 /// by its characters, `true` after `false`, as Qt compares variants.
-#[derive(QmlObject)]
-#[qml(module = "QtQml.Models", name = "RoleSorter", extends = SorterBase)]
+#[derive(LjosObject)]
+#[ljos(module = "QtQml.Models", name = "RoleSorter", extends = SorterBase)]
 pub struct RoleSorter {
-    #[qml(base)]
+    #[ljos(base)]
     pub base: SorterBase,
-    #[qml(notify, rename = "roleName")]
+    #[ljos(notify, rename = "roleName")]
     pub role_name: Atom,
 }
 
@@ -251,19 +251,19 @@ impl std::fmt::Debug for RoleSorter {
 /// honoured so far; `locale`, `numericMode` and `ignorePunctuation`
 /// are read and written but do not change the order (collation is
 /// what `ljos_i18n` will bring).
-#[derive(QmlObject)]
-#[qml(module = "QtQml.Models", name = "StringSorter", extends = RoleSorter)]
+#[derive(LjosObject)]
+#[ljos(module = "QtQml.Models", name = "StringSorter", extends = RoleSorter)]
 pub struct StringSorter {
-    #[qml(base)]
+    #[ljos(base)]
     pub base: RoleSorter,
     /// `Qt::CaseInsensitive` (0) or `Qt::CaseSensitive` (1).
-    #[qml(notify, rename = "caseSensitivity", enumeration = "Qt.CaseSensitivity")]
+    #[ljos(notify, rename = "caseSensitivity", enumeration = "Qt.CaseSensitivity")]
     pub case_sensitivity: i32,
-    #[qml(notify, rename = "ignorePunctuation")]
+    #[ljos(notify, rename = "ignorePunctuation")]
     pub ignore_punctuation: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub locale: Value,
-    #[qml(notify, rename = "numericMode")]
+    #[ljos(notify, rename = "numericMode")]
     pub numeric_mode: bool,
 }
 
@@ -810,31 +810,31 @@ fn compare(a: &Value, b: &Value, fold_case: bool) -> Ordering {
 /// There is no `count` property (qml6 reads `undefined`), as Qt's is
 /// an item model and not a `ListModel`; a view's count is the count
 /// to read. `rowCount()` is there, as on Qt's item models.
-#[derive(QmlObject)]
-#[qml(module = "QtQml.Models", name = "SortFilterProxyModel", extends = QtObject)]
+#[derive(LjosObject)]
+#[ljos(module = "QtQml.Models", name = "SortFilterProxyModel", extends = QtObject)]
 pub struct SortFilterProxyModel {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub model: Value,
     /// The name Qt 6.12's documentation gives `model`; the two keep
     /// each other up to date.
-    #[qml(notify, rename = "sourceModel")]
+    #[ljos(notify, rename = "sourceModel")]
     pub source_model: Value,
-    #[qml(notify, list, readonly)]
-    pub filters: QmlList,
-    #[qml(notify, list, readonly)]
-    pub sorters: QmlList,
+    #[ljos(notify, list, readonly)]
+    pub filters: LjosList,
+    #[ljos(notify, list, readonly)]
+    pub sorters: LjosList,
     /// Read and written; the proxy does not yet hold its order when
     /// this is false (see the module's notes).
-    #[qml(notify, rename = "dynamicSortFilter")]
+    #[ljos(notify, rename = "dynamicSortFilter")]
     pub dynamic_sort_filter: bool,
     /// Tree models only; kept, as a filter's `column` is.
-    #[qml(notify, rename = "recursiveFiltering")]
+    #[ljos(notify, rename = "recursiveFiltering")]
     pub recursive_filtering: bool,
-    #[qml(notify, rename = "autoAcceptChildRows")]
+    #[ljos(notify, rename = "autoAcceptChildRows")]
     pub auto_accept_child_rows: bool,
-    #[qml(skip)]
+    #[ljos(skip)]
     state: Rc<ProxyState>,
 }
 
@@ -844,8 +844,8 @@ impl Default for SortFilterProxyModel {
             object: QtObject::default(),
             model: Value::Undefined,
             source_model: Value::Undefined,
-            filters: QmlList::default(),
-            sorters: QmlList::default(),
+            filters: LjosList::default(),
+            sorters: LjosList::default(),
             dynamic_sort_filter: true,
             recursive_filtering: false,
             auto_accept_child_rows: false,
@@ -896,13 +896,13 @@ const SORTER_PROPS: &[&str] = &[
 ];
 const FILTER_PROPS: &[&str] = &["enabled", "inverted", "column", "roleName", "value"];
 
-#[qml_impl]
+#[ljos_impl]
 impl SortFilterProxyModel {
-    #[qml(signal, name = "primarySorterChanged")]
+    #[ljos(signal, name = "primarySorterChanged")]
     fn primary_sorter_changed();
 
     /// Looks at the filters and sorters against the source again.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn invalidate(cx: &Cx) {
         if let Some(state) = state_of(cx.engine, cx.this) {
             state.refresh(cx.engine);
@@ -911,14 +911,14 @@ impl SortFilterProxyModel {
 
     /// Looks at the sorters against the source again. (Nothing is
     /// cached separately from the order, so this is [`invalidate`].)
-    #[qml(invokable, name = "invalidateSorter")]
+    #[ljos(invokable, name = "invalidateSorter")]
     fn invalidate_sorter(cx: &Cx) {
         Self::invalidate(cx);
     }
 
     /// The sorter that decides first, ahead of every priority;
     /// `null` gives the say back to the priorities.
-    #[qml(invokable, name = "setPrimarySorter")]
+    #[ljos(invokable, name = "setPrimarySorter")]
     fn set_primary_sorter(cx: &Cx, sorter: Value) -> Result<(), EngineError> {
         if let Some(state) = state_of(cx.engine, cx.this) {
             state.primary.set(sorter.as_object());
@@ -928,14 +928,14 @@ impl SortFilterProxyModel {
     }
 
     /// How many rows the proxy has, as on Qt's item models.
-    #[qml(invokable, name = "rowCount")]
+    #[ljos(invokable, name = "rowCount")]
     fn row_count(cx: &Cx) -> i32 {
         state_of(cx.engine, cx.this).map_or(0, |s| s.row_count() as i32)
     }
 
     /// From completion on the object is a model, and it follows its
     /// `model`, its lists, and every sorter and filter in them.
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         let Some(state) = state_of(e, me) else {

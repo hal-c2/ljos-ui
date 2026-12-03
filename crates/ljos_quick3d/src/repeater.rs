@@ -15,22 +15,22 @@ use ljos::prelude::*;
 use crate::{Node, Object3D};
 
 /// `Repeater3D` (QtQuick3D).
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick3D", name = "Repeater3D", extends = Node, default = "delegate")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick3D", name = "Repeater3D", extends = Node, default = "delegate")]
 pub struct Repeater3D {
-    #[qml(base)]
+    #[ljos(base)]
     pub node: Node,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub model: Value,
-    #[qml(notify, object = "Component")]
+    #[ljos(notify, object = "Component")]
     pub delegate: Option<ObjectId>,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub count: i32,
-    #[qml(skip)]
+    #[ljos(skip)]
     delegates: Option<Delegates>,
     /// Where a type built on this one puts the node of a row once it is
     /// made (`InstanceRepeater`).
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) place: Option<Placement>,
 }
 
@@ -143,16 +143,16 @@ impl DelegateHost for Host {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Repeater3D {
-    #[qml(signal, name = "objectAdded")]
+    #[ljos(signal, name = "objectAdded")]
     fn object_added(index: i32, object: Option<ObjectId>);
 
-    #[qml(signal, name = "objectRemoved")]
+    #[ljos(signal, name = "objectRemoved")]
     fn object_removed(index: i32, object: Option<ObjectId>);
 
     /// The node for row `index`; `null` when there is none.
-    #[qml(invokable, name = "objectAt")]
+    #[ljos(invokable, name = "objectAt")]
     fn object_at(&self, index: Value) -> Value {
         let at = index.as_number().filter(|n| *n >= 0.0).map(|n| n as usize);
         match (at, &self.delegates) {
@@ -163,7 +163,7 @@ impl Repeater3D {
 
     /// Nodes are made from completion on, and all of them again whenever
     /// `model` or `delegate` changes.
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let me = cx.this;
         let delegates = Delegates::new(me, Rc::new(Host(me)), RemovalOrder::LastToFirst);

@@ -39,8 +39,8 @@ pub(crate) use text::{font, messages};
 use std::ops::Range;
 use std::sync::OnceLock;
 
-use qml_edit::Change;
-use qml_syntax::ast::QmlObject;
+use ljos_edit::Change;
+use ljos_syntax::ast::LjosObject;
 use qt_types::{Module, Type};
 
 use crate::{Kept, Rename, Ty};
@@ -63,7 +63,7 @@ pub(crate) trait Rule: Sync {
     /// size it, which the file does not show.
     fn object(
         &self,
-        _object: &QmlObject<'_>,
+        _object: &LjosObject<'_>,
         _on: Ty,
         _a_root: bool,
         _file: &dyn File,
@@ -74,7 +74,7 @@ pub(crate) trait Rule: Sync {
     /// written as instead of what the pass makes of it, if the rule says.
     fn child(
         &self,
-        _parent: &QmlObject<'_>,
+        _parent: &LjosObject<'_>,
         _on: Ty,
         _index: usize,
         _file: &dyn File,
@@ -88,7 +88,7 @@ pub(crate) trait Rule: Sync {
     }
     /// What the members of an object of one of them are aimed at, when it
     /// is not the object itself.
-    fn aim(&self, _object: &QmlObject<'_>, _on: Ty, _file: &dyn File) -> Option<Aim> {
+    fn aim(&self, _object: &LjosObject<'_>, _on: Ty, _file: &dyn File) -> Option<Aim> {
         None
     }
 }
@@ -174,7 +174,7 @@ pub(crate) trait File {
     /// is the root of the file or of an inline component, names one of
     /// `names` unqualified; each is one of a rule's
     /// [`unqualified`](Rule::unqualified).
-    fn names_unqualified(&self, object: &QmlObject<'_>, names: &[&str]) -> bool;
+    fn names_unqualified(&self, object: &LjosObject<'_>, names: &[&str]) -> bool;
     /// The type of Qt's (QtQuick, QtQuick.Layouts or the controls) `name`
     /// names in the file.
     fn qt_type(&self, name: &str) -> Option<&'static Type>;
@@ -258,7 +258,7 @@ pub(crate) fn lowered_text(source: &str, range: &Range<usize>, changes: &[Change
         .collect();
     inside.sort_by_key(|c| c.range.start);
     inside.dedup();
-    qml_edit::splice(&source[range.clone()], &inside)
+    ljos_edit::splice(&source[range.clone()], &inside)
 }
 
 /// Every name a rule asks about unqualified.

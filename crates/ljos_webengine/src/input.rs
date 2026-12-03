@@ -51,7 +51,7 @@ pub(crate) fn register(engine: &Engine) {
 }
 
 fn meta() -> ljos_engine::MetaRef {
-    ljos_engine::MetaRef::Static(<WebEngineView as ljos_engine::QmlType>::static_meta())
+    ljos_engine::MetaRef::Static(<WebEngineView as ljos_engine::LjosType>::static_meta())
 }
 
 fn modifiers_of(m: Modifiers) -> u32 {

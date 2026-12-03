@@ -22,8 +22,8 @@ use std::rc::Rc;
 
 use ljos_a11y::{NodeData, Range};
 use ljos_engine::{
-    Cx, Engine, EngineError, MetaRef, ObjectId, OverrideContent, OverrideId, PropIndex, QmlObject,
-    QmlType, RestoreMode, Value, WriteKind, qml_impl,
+    Cx, Engine, EngineError, LjosObject, LjosType, MetaRef, ObjectId, OverrideContent, OverrideId,
+    PropIndex, RestoreMode, Value, WriteKind, ljos_impl,
 };
 use ljos_quick::flickable::{WheelItem, register_wheel_item};
 use ljos_quick::focus::{FocusReason, force_active_focus};
@@ -62,45 +62,45 @@ fn dial_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 }
 
 /// `Dial`.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick.Templates",
     name = "Dial",
     extends = Control,
     enums = dial_enums
 )]
 pub struct Dial {
-    #[qml(base)]
+    #[ljos(base)]
     pub control: Control,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub from: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub to: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub value: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub position: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub angle: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub start_angle: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub end_angle: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub step_size: f64,
-    #[qml(notify, enumeration = "SnapMode")]
+    #[ljos(notify, enumeration = "SnapMode")]
     pub snap_mode: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub wrap: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub pressed: bool,
-    #[qml(notify, holds = "Item")]
+    #[ljos(notify, holds = "Item")]
     pub handle: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub live: bool,
-    #[qml(notify, enumeration = "InputMode")]
+    #[ljos(notify, enumeration = "InputMode")]
     pub input_mode: i32,
-    #[qml(skip)]
+    #[ljos(skip)]
     state: Rc<Held>,
 }
 
@@ -185,13 +185,13 @@ fn step(e: &Engine, obj: ObjectId, up: bool) -> bool {
     set_value(e, obj, if up { v + s } else { v - s })
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Dial {
     /// The user turned the dial: with the pointer, a key or the wheel.
-    #[qml(signal)]
+    #[ljos(signal)]
     fn moved();
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, obj) = (cx.engine, cx.this);
         keep_value(e, obj);
@@ -218,12 +218,12 @@ impl Dial {
     }
 
     /// One step towards `to`. Not a move by the user, and not snapped.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn increase(cx: &Cx) {
         step(cx.engine, cx.this, true);
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn decrease(cx: &Cx) {
         step(cx.engine, cx.this, false);
     }

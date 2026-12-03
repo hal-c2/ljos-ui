@@ -108,29 +108,29 @@ pub fn register(engine: &ljos::Engine) {
 
 /// `XmlListModelRole` (QtQml.XmlListModel): one value to read out of
 /// each row's element.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQml.XmlListModel",
     name = "XmlListModelRole",
     extends = QtObject
 )]
 pub struct XmlListModelRole {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
     /// The role name a delegate sees.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub name: Atom,
     /// The element below the row's element to read, or a path to it
     /// joined with `/`; empty is the row's element itself.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub element_name: Atom,
     /// The attribute of that element to read instead of its text.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub attribute_name: Atom,
 }
 
 /// The rows a model currently shows, and how it reports changes.
-/// Shared between the QML object and the `QmlListModel` a view reads,
+/// Shared between the QML object and the `LjosListModel` a view reads,
 /// so a finished load replaces the rows under the same signals.
 #[derive(Debug, Default)]
 struct Shared {
@@ -142,7 +142,7 @@ struct Shared {
 
 struct Rows(Rc<RefCell<Shared>>);
 
-impl QmlListModel for Rows {
+impl LjosListModel for Rows {
     fn row_count(&self) -> usize {
         self.0.borrow().rows.len()
     }
@@ -165,8 +165,8 @@ impl QmlListModel for Rows {
 
 /// `XmlListModel` (QtQml.XmlListModel): a read-only model of an XML
 /// document at `source`, one row per element the `query` picks.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQml.XmlListModel",
     name = "XmlListModel",
     extends = QtObject,
@@ -174,31 +174,31 @@ impl QmlListModel for Rows {
     default = "roles"
 )]
 pub struct XmlListModel {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
     /// The location of the XML data source.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub source: Url,
     /// The base path for creating model items, starting with `/`.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub query: Atom,
     /// The roles to make available for this model.
-    #[qml(list, readonly, append = roles_append)]
-    pub roles: QmlList,
+    #[ljos(list, readonly, append = roles_append)]
+    pub roles: LjosList,
     /// The number of data entries in the model.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub count: i32,
     /// How much of the document has been read, 0.0 to 1.0. A local
     /// document is read at once, so this is 1.0 while it loads.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub progress: f64,
     /// [`status`]: Null, Ready, Loading or Error.
-    #[qml(notify, readonly, enumeration = "Status")]
+    #[ljos(notify, readonly, enumeration = "Status")]
     pub status: i32,
     /// Bumped by every load, so an answer to an older one is dropped.
-    #[qml(skip)]
+    #[ljos(skip)]
     generation: u64,
-    #[qml(skip)]
+    #[ljos(skip)]
     shared: Rc<RefCell<Shared>>,
 }
 
@@ -208,7 +208,7 @@ impl Default for XmlListModel {
             object: QtObject::default(),
             source: Url::default(),
             query: Atom::EMPTY,
-            roles: QmlList::default(),
+            roles: LjosList::default(),
             count: 0,
             progress: 0.0,
             status: status::NULL,
@@ -242,9 +242,9 @@ fn roles_append(cx: &Cx, item: ObjectId) -> Result<(), EngineError> {
         .list_push(cx.this, XmlListModel::ROLES.index, item)
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl XmlListModel {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         attach(e, me)?;
@@ -255,13 +255,13 @@ impl XmlListModel {
     }
 
     /// Reloads the model: reads the document again.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn reload(cx: &Cx) {
         load(cx.engine, cx.this);
     }
 
     /// A description of the last error, when `status` is `Error`.
-    #[qml(invokable, name = "errorString")]
+    #[ljos(invokable, name = "errorString")]
     fn error_string(&self) -> Atom {
         Atom::from(self.shared.borrow().error.as_str())
     }

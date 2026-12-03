@@ -6,7 +6,7 @@
 //! of the text through `textDocument` (see [`super::highlight`]), which also
 //! reads and saves files.
 
-use ljos_engine::{Atom, Cx, Engine, EngineError, ObjectId, QmlObject, Url, Value, qml_impl};
+use ljos_engine::{Atom, Cx, Engine, EngineError, LjosObject, ObjectId, Url, Value, ljos_impl};
 use ljos_text::utf16_to_byte;
 
 use super::base::{EditKind, SharedState, TextEditor, check, publish, reconcile, state_of};
@@ -15,52 +15,52 @@ use super::text_format;
 use crate::item::is_unset;
 
 /// `TextEdit` (QtQuick).
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "TextEdit",
     extends = TextEditor,
     enums = super::edit_enums
 )]
 pub struct TextEdit {
-    #[qml(base)]
+    #[ljos(base)]
     pub editor: TextEditor,
     /// How many lines the text takes as it is laid out, wrapped lines
     /// counted each.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub line_count: i32,
     /// The size the text takes, past the item where wrapping cannot keep
     /// it inside: what `contentWidth` and `contentHeight` are.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub painted_width: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub painted_height: f64,
     /// `PlainText`, `RichText`, `MarkdownText`, or `AutoText`, which reads
     /// a text that looks like markup as rich text.
-    #[qml(notify, enumeration = "TextFormat")]
+    #[ljos(notify, enumeration = "TextFormat")]
     pub text_format: i32,
     /// Kept; a tab is as wide as the font makes it.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub tab_stop_distance: f64,
     /// Space around the text, on every side.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub text_margin: f64,
     /// Whether the keys move the cursor and select. Until it is assigned
     /// it is what `readOnly` is not.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub select_by_keyboard: bool,
     /// The link of rich text under the pointer; empty over plain text.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub hovered_link: Atom,
     /// What the images of rich text are found relative to.
-    #[qml(notify, reset = crate::text::BASE_URL_RESET)]
+    #[ljos(notify, reset = crate::text::BASE_URL_RESET)]
     pub base_url: Url,
     /// The [`super::highlight::TextDocument`], one for as long as the
     /// editor lives. It is made when the editor completes.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub text_document: Option<ObjectId>,
     /// The [`super::selection::TextSelection`]: the selection's format.
-    #[qml(notify, readonly, object = "TextSelection")]
+    #[ljos(notify, readonly, object = "TextSelection")]
     pub cursor_selection: Option<ObjectId>,
 }
 
@@ -83,18 +83,18 @@ impl Default for TextEdit {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl TextEdit {
     /// A link of rich text was clicked.
-    #[qml(signal, name = "linkActivated")]
+    #[ljos(signal, name = "linkActivated")]
     fn link_activated(link: String);
 
-    #[qml(signal, name = "linkHovered")]
+    #[ljos(signal, name = "linkHovered")]
     fn link_hovered(link: String);
 
     /// `linkAt(x, y)`: the address of the link of the rich text at a
     /// point of the item, or an empty string.
-    #[qml(invokable, name = "linkAt")]
+    #[ljos(invokable, name = "linkAt")]
     fn link_at(cx: &Cx, x: f64, y: f64) -> String {
         ops::ready(cx.engine, cx.this)
             .and_then(|st| super::rich::link_at(&st, ljos_render::kurbo::Point::new(x, y)))
@@ -104,7 +104,7 @@ impl TextEdit {
 
     /// `append(text)`: a new paragraph at the end. Rich text is read as
     /// the editor reads its text.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn append(cx: &Cx, text: Value) {
         let Some(st) = ops::ready(cx.engine, cx.this) else {
             return;
@@ -151,14 +151,14 @@ impl TextEdit {
     /// `remove(start, end)`: positions in either order, cut to the text.
     /// Measured: it gives nothing back, though the documentation has it
     /// return a string.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn remove(cx: &Cx, start: i32, end: i32) {
         ops::program_remove(cx.engine, cx.this, start, end);
     }
 
     /// `getFormattedText(start, end)`: that part of rich text as HTML or
     /// Markdown; of plain text, the text.
-    #[qml(invokable, name = "getFormattedText")]
+    #[ljos(invokable, name = "getFormattedText")]
     fn get_formatted_text(cx: &Cx, start: i32, end: i32) -> String {
         let Some(st) = ops::ready(cx.engine, cx.this) else {
             return String::new();

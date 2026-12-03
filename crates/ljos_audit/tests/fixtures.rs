@@ -92,7 +92,7 @@ fn engine() -> Engine {
 
 fn load(e: &Engine, source: &str) -> Result<ObjectId, String> {
     use ljos_compiler::{Project, compile_file};
-    let mut project = Project::new(qml_front::QtTypeOracle);
+    let mut project = Project::new(ljos_front::QtTypeOracle);
     project.add("Main", source);
     let c = compile_file(&project, "Main").map_err(|d| format!("{d:?}"))?;
     if c.has_errors() {

@@ -2,8 +2,8 @@
 //! Controller, typed as the Controller it makes. `host` is an `Item`;
 //! `self` is the Controller, its properties and, read only, its bindings.
 
-use qml_front::TypeOracle;
-use qml_syntax::{
+use ljos_front::TypeOracle;
+use ljos_syntax::{
     GetSpan,
     js::{CallExpression, Expression, ObjectExpression, ObjectPropertyKind, PropertyKind},
 };
@@ -185,12 +185,12 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
 /// and where its name is.
 fn members<'b, 'a>(
     object: &'b ObjectExpression<'a>,
-) -> impl Iterator<Item = (&'b str, &'b Expression<'a>, qml_syntax::Span)> {
+) -> impl Iterator<Item = (&'b str, &'b Expression<'a>, ljos_syntax::Span)> {
     object.properties.iter().filter_map(|p| match p {
         ObjectPropertyKind::ObjectProperty(p) if !p.computed => {
             let name = match &p.key {
-                qml_syntax::js::PropertyKey::StaticIdentifier(id) => id.name.as_str(),
-                qml_syntax::js::PropertyKey::StringLiteral(s) => s.value.as_str(),
+                ljos_syntax::js::PropertyKey::StaticIdentifier(id) => id.name.as_str(),
+                ljos_syntax::js::PropertyKey::StringLiteral(s) => s.value.as_str(),
                 _ => return None,
             };
             Some((name, &p.value, p.key.span()))

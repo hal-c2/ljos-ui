@@ -5,7 +5,7 @@ use ljos_design::{
     color::{Srgb, Srgba, is_large_text, wcag_contrast},
     limits,
 };
-use qml_syntax::{ast::QmlObject, js::Expression};
+use ljos_syntax::{ast::LjosObject, js::Expression};
 
 use super::{Bound, Found, Frame, bindings, bound, children, class, is_singleton};
 
@@ -17,7 +17,7 @@ fn is_color(name: &str) -> bool {
 
 /// What fills a rectangle: `color` in Qt's spelling, `fill` in Ljós's own
 /// API (`import Ljos.Ui`), which names the same property.
-fn surface_fill<'o, 'a>(object: &'o QmlObject<'a>) -> Option<Bound<'o, 'a>> {
+fn surface_fill<'o, 'a>(object: &'o LjosObject<'a>) -> Option<Bound<'o, 'a>> {
     bound(object, &["color"]).or_else(|| bound(object, &["fill"]))
 }
 
@@ -38,7 +38,7 @@ pub(super) fn object<'a>(found: &mut Found<'_, '_, '_, 'a>, chain: &[Frame<'_, '
     }
 }
 
-pub(super) fn file<'a>(found: &mut Found<'_, '_, '_, 'a>, root: &QmlObject<'a>) {
+pub(super) fn file<'a>(found: &mut Found<'_, '_, '_, 'a>, root: &LjosObject<'a>) {
     // A theme's literals are the point of it.
     if is_singleton(found.cx.source) {
         return;
@@ -49,7 +49,7 @@ pub(super) fn file<'a>(found: &mut Found<'_, '_, '_, 'a>, root: &QmlObject<'a>) 
 
 /// Whether the colour of `object` changes with a state, which the source
 /// cannot follow.
-fn has_states(object: &QmlObject<'_>) -> bool {
+fn has_states(object: &LjosObject<'_>) -> bool {
     bound(object, &["states"]).is_some()
 }
 
@@ -111,7 +111,7 @@ fn text_contrast<'a>(
     }
 }
 
-fn literals<'a>(found: &mut Found<'_, '_, '_, 'a>, object: &QmlObject<'a>) {
+fn literals<'a>(found: &mut Found<'_, '_, '_, 'a>, object: &LjosObject<'a>) {
     let frame = Frame {
         object,
         index: found.cx.tree.index_of(object),
@@ -190,7 +190,7 @@ fn written(e: &Expression<'_>, out: &mut Vec<String>) {
 /// A surface filled with a colour written out, in every branch the
 /// condition picks from, when nothing in that binding follows the scheme:
 /// the other scheme gets the same fill under its own text.
-fn scheme_ignored<'a>(found: &mut Found<'_, '_, '_, 'a>, object: &QmlObject<'a>) {
+fn scheme_ignored<'a>(found: &mut Found<'_, '_, '_, 'a>, object: &LjosObject<'a>) {
     let frame = Frame {
         object,
         index: found.cx.tree.index_of(object),

@@ -11,7 +11,7 @@
 
 use std::path::Path;
 
-use qml_syntax::ast::{QmlBindingValue, QmlMember, QmlObject};
+use ljos_syntax::ast::{LjosBindingValue, LjosMember, LjosObject};
 
 use super::diagnostic;
 use crate::{Diagnostic, Severity, lint, lints};
@@ -61,15 +61,15 @@ fn allows(source: &str) -> Vec<Allow<'_>> {
 }
 
 /// The first and last line of every object in the file.
-fn objects(source: &str, object: &QmlObject<'_>, out: &mut Vec<(u32, u32)>) {
-    let line = |offset: u32| qml_syntax::position(source, offset).0 as u32;
+fn objects(source: &str, object: &LjosObject<'_>, out: &mut Vec<(u32, u32)>) {
+    let line = |offset: u32| ljos_syntax::position(source, offset).0 as u32;
     out.push((line(object.span.start), line(object.span.end)));
     for member in &object.members {
         match member {
-            QmlMember::Object(child) => objects(source, child, out),
-            QmlMember::InlineComponent(inline) => objects(source, &inline.object, out),
-            QmlMember::Binding(binding) => values(source, &binding.value, out),
-            QmlMember::Property(p) => {
+            LjosMember::Object(child) => objects(source, child, out),
+            LjosMember::InlineComponent(inline) => objects(source, &inline.object, out),
+            LjosMember::Binding(binding) => values(source, &binding.value, out),
+            LjosMember::Property(p) => {
                 if let Some(value) = &p.value {
                     values(source, value, out);
                 }
@@ -79,17 +79,17 @@ fn objects(source: &str, object: &QmlObject<'_>, out: &mut Vec<(u32, u32)>) {
     }
 }
 
-fn values(source: &str, value: &QmlBindingValue<'_>, out: &mut Vec<(u32, u32)>) {
+fn values(source: &str, value: &LjosBindingValue<'_>, out: &mut Vec<(u32, u32)>) {
     match value {
-        QmlBindingValue::Object(o) => objects(source, o, out),
-        QmlBindingValue::Objects(os) => os.iter().for_each(|o| objects(source, o, out)),
+        LjosBindingValue::Object(o) => objects(source, o, out),
+        LjosBindingValue::Objects(os) => os.iter().for_each(|o| objects(source, o, out)),
         _ => {}
     }
 }
 
 /// Takes the findings in `out` that an allow keeps, and adds what is wrong
 /// with the allows themselves.
-pub(super) fn apply(path: &Path, source: &str, root: &QmlObject<'_>, out: &mut Vec<Diagnostic>) {
+pub(super) fn apply(path: &Path, source: &str, root: &LjosObject<'_>, out: &mut Vec<Diagnostic>) {
     let mut allows = allows(source);
     if allows.is_empty() {
         return;

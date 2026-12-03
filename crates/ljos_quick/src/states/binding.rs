@@ -11,9 +11,9 @@
 //! their ids: each is a layer of its own, under the one `when`.
 
 use ljos_engine::{
-    Atom, Cx, Engine, EngineError, ForeignMember, ForeignValue, LogLevel, ObjectId,
-    OverrideContent, OverrideId, PropIndex, PropertyFlags, QmlObject, QtObject, RestoreMode,
-    TypeTag, Value, qml_impl,
+    Atom, Cx, Engine, EngineError, ForeignMember, ForeignValue, LjosObject, LogLevel, ObjectId,
+    OverrideContent, OverrideId, PropIndex, PropertyFlags, QtObject, RestoreMode, TypeTag, Value,
+    ljos_impl,
 };
 use ljos_reactive::WriteKind;
 
@@ -34,52 +34,52 @@ pub(crate) fn binding_enums() -> EnumTable {
 }
 
 /// `Binding` (QtQml).
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQml",
     name = "Binding",
     extends = QtObject,
     enums = binding_enums
 )]
 pub struct Binding {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub target: Option<ObjectId>,
     /// The property's name, dotted for one of a group (`border.width`).
-    #[qml(notify)]
+    #[ljos(notify)]
     pub property: Atom,
-    #[qml(notify, write = value_written)]
+    #[ljos(notify, write = value_written)]
     pub value: Value,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub when: bool,
     /// `Binding.RestoreMode`: what the property has when `when` turns
     /// false.
-    #[qml(notify, enumeration = "RestoreMode")]
+    #[ljos(notify, enumeration = "RestoreMode")]
     pub restore_mode: i32,
     /// A new `value` is passed on with the next frame, and only the last
     /// of several that came before it.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub delayed: bool,
     /// Its layer, while it holds the property.
-    #[qml(skip)]
+    #[ljos(skip)]
     held: Option<(ObjectId, PropIndex, OverrideId)>,
     /// A delayed value is on its way.
-    #[qml(skip)]
+    #[ljos(skip)]
     waiting: bool,
-    #[qml(skip)]
+    #[ljos(skip)]
     warned: bool,
     /// What it gives other objects (`box.width: 10`).
-    #[qml(skip)]
+    #[ljos(skip)]
     members: Vec<ForeignMember>,
     /// Their layers, while it holds them.
-    #[qml(skip)]
+    #[ljos(skip)]
     holds: Option<Vec<(ObjectId, PropIndex, OverrideId)>>,
-    #[qml(skip)]
+    #[ljos(skip)]
     complete: bool,
     /// `value` was given, even as undefined: until it is, the Binding
     /// takes no property (qml6).
-    #[qml(skip)]
+    #[ljos(skip)]
     given: bool,
 }
 
@@ -109,9 +109,9 @@ fn value_written(cx: &Cx, v: Value) -> Option<Value> {
     Some(v)
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Binding {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (engine, me) = (cx.engine, cx.this);
         for p in [

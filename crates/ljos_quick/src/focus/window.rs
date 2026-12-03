@@ -6,13 +6,13 @@
 //! rest (`window`, `contentItem`, `width`, `height`, `visibility`) is bound
 //! by whoever provides the `Window` type, which knows what a window is.
 
-use ljos_engine::{Engine, LogLevel, ObjectId, QmlObject, Value};
+use ljos_engine::{Engine, LjosObject, LogLevel, ObjectId, Value};
 
 use super::tree;
 
 /// `Window` (QtQuick), attached only.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "Window",
     attached = WindowAttached,
@@ -21,28 +21,28 @@ use super::tree;
 pub struct Window {}
 
 /// What `Window.` attaches to an item.
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "WindowAttached", enums = visibility_enum)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "WindowAttached", enums = visibility_enum)]
 pub struct WindowAttached {
     /// The item with active focus in the item's window; null when there
     /// is none, the window is inactive or the item is in no window.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub active_focus_item: Option<ObjectId>,
     /// Whether the item's window has the keyboard.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub active: bool,
     /// The window the item is in; null when it is in none.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub window: Option<ObjectId>,
     /// Where the window's items are.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub content_item: Option<ObjectId>,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub width: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub height: i32,
     /// How the window is shown, a `Window.Visibility`.
-    #[qml(notify, readonly, enumeration = "Visibility")]
+    #[ljos(notify, readonly, enumeration = "Visibility")]
     pub visibility: i32,
 }
 

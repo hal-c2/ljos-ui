@@ -15,7 +15,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use ljos_engine::{
-    Cx, Engine, LogLevel, ObjectId, PropIndex, QmlObject, Rect, Value, WriteKind, qml_impl,
+    Cx, Engine, LjosObject, LogLevel, ObjectId, PropIndex, Rect, Value, WriteKind, ljos_impl,
 };
 use ljos_render::kurbo;
 
@@ -23,41 +23,41 @@ use crate::item::{Item, scene_transform};
 use crate::keys::text_input_client;
 
 /// `Qt.inputMethod`.
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "InputMethod", uncreatable)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "InputMethod", uncreatable)]
 pub struct InputMethod {
     /// The cursor of the editor with focus, in its window's coordinates.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub cursor_rectangle: Rect,
     /// Where the selection starts, as `cursorRectangle` is where it ends.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub anchor_rectangle: Rect,
     /// What the on-screen keyboard covers; empty when it covers nothing.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub keyboard_rectangle: Rect,
     /// The item with focus; the window when nothing has it.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub input_item_clip_rectangle: Rect,
     /// Whether the on-screen keyboard is showing.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub visible: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub animating: bool,
     /// A `Qt.LayoutDirection`: which way the current input language goes.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub input_direction: i32,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl InputMethod {
     /// Asks for the on-screen keyboard. It may not come: `visible` says.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn show(cx: &Cx) {
         state(cx.engine).keyboard.set(Some(true));
         cx.engine.request_wake();
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn hide(cx: &Cx) {
         state(cx.engine).keyboard.set(Some(false));
         cx.engine.request_wake();
@@ -65,20 +65,20 @@ impl InputMethod {
 
     /// Something the input method looks at changed. What it looks at is
     /// read again after each frame; here the object catches up at once.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn update(cx: &Cx, _queries: Value) {
         refresh(cx.engine);
     }
 
     /// Drops what is being composed.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn reset(cx: &Cx) {
         end_composition(cx.engine, false);
     }
 
     /// Types what is being composed: an application that reads an editor's
     /// text does not lose the word the user is in the middle of.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn commit(cx: &Cx) {
         end_composition(cx.engine, true);
     }
@@ -86,7 +86,7 @@ impl InputMethod {
     /// A press at a place in what is being composed. Ljós's editors end a
     /// composition when they are pressed, and no platform's method here
     /// takes the press itself.
-    #[qml(invokable, name = "invokeAction")]
+    #[ljos(invokable, name = "invokeAction")]
     fn invoke_action(_cx: &Cx, _action: Value, _position: Value) {}
 }
 

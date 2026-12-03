@@ -13,28 +13,28 @@ const LOADING: i32 = 1;
 /// The mesh of the picture at `source`: a vertex per pixel, as high as the
 /// pixel is light. It is `extents.x` wide and `extents.z` deep, centred, and
 /// `extents.y` tall.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick3D.Helpers",
     name = "HeightFieldGeometry",
     extends = Geometry,
     enums = status_enums
 )]
 pub struct HeightFieldGeometry {
-    #[qml(base)]
+    #[ljos(base)]
     geometry: Geometry,
-    #[qml(skip)]
+    #[ljos(skip)]
     complete: bool,
-    #[qml(notify, readonly, enumeration = "Status")]
+    #[ljos(notify, readonly, enumeration = "Status")]
     status: i32,
-    #[qml(notify, change = changed::<HeightFieldGeometry>)]
+    #[ljos(notify, change = changed::<HeightFieldGeometry>)]
     extents: Vector3d,
-    #[qml(notify, change = changed::<HeightFieldGeometry>)]
+    #[ljos(notify, change = changed::<HeightFieldGeometry>)]
     smooth_shading: bool,
-    #[qml(notify, change = source_changed)]
+    #[ljos(notify, change = source_changed)]
     source: Url,
     /// What the picture gave: its size and a height from 0 to 1 per pixel.
-    #[qml(skip)]
+    #[ljos(skip)]
     field: Field,
 }
 
@@ -82,9 +82,9 @@ impl Generated for HeightFieldGeometry {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl HeightFieldGeometry {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) {
         complete::<HeightFieldGeometry>(cx);
         load(cx.engine, cx.this);

@@ -2,7 +2,7 @@
 
 use std::cell::RefCell;
 
-use ljos_engine::{Engine, MetaRef, ObjectId, QmlObject, QmlType};
+use ljos_engine::{Engine, LjosObject, LjosType, MetaRef, ObjectId};
 
 use crate::item::Item;
 
@@ -10,10 +10,10 @@ use crate::item::Item;
 /// of their own. The scope's `focus` then decides whether that item is
 /// the one with active focus, so a component keeps its inner focus
 /// arrangement private (doc.qt.io/qt-6/qml-qtquick-focusscope.html).
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick", name = "FocusScope", extends = Item)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick", name = "FocusScope", extends = Item)]
 pub struct FocusScope {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
 }
 

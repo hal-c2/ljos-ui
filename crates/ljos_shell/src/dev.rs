@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use ljos_dev::{Aliases, DevSession, Host, Overlay, QtTypeOracle, Reloader, Report, TypeOracle};
-use ljos_egui::QmlView;
+use ljos_egui::LjosView;
 use ljos_engine::{Engine, ObjectId, Value};
 use ljos_quick::Item;
 use ljos_runtime::WakeHook;
@@ -308,7 +308,7 @@ impl<M> Setup<'_, M> {
 /// The view as a reload sees it: where the keyboard focus is looked up,
 /// and where a new root is shown.
 struct ViewHost<'a> {
-    view: &'a mut QmlView,
+    view: &'a mut LjosView,
     placeholder: &'a mut Option<ObjectId>,
 }
 

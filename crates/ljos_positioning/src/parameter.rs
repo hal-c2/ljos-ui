@@ -5,15 +5,15 @@
 
 use ljos::prelude::*;
 
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtPositioning", name = "PluginParameter", extends = QtObject)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtPositioning", name = "PluginParameter", extends = QtObject)]
 pub struct PluginParameter {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
     /// Kept as first given, as qml6 does: a later write is ignored.
-    #[qml(notify, write = Self::first_name)]
+    #[ljos(notify, write = Self::first_name)]
     pub name: Atom,
-    #[qml(notify, write = Self::first_value)]
+    #[ljos(notify, write = Self::first_value)]
     pub value: Value,
 }
 
@@ -31,14 +31,14 @@ impl PluginParameter {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl PluginParameter {
     /// Sent when the second of the two is given after the parameter is
     /// made; one declared with both never sends it.
-    #[qml(signal)]
+    #[ljos(signal)]
     fn initialized();
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         for prop in [Self::NAME.index, Self::VALUE.index] {

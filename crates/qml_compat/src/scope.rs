@@ -12,8 +12,8 @@
 
 use std::{cell::RefCell, collections::HashMap};
 
+use ljos_syntax::ast::{LjosImport, LjosImportSource};
 use oxc_span::Span;
-use qml_syntax::ast::{QmlImport, QmlImportSource};
 use qt_types::Type;
 
 use crate::modules::{self, Ljos, Modules, Qt};
@@ -114,7 +114,7 @@ impl<'s> Scope<'s> {
     /// on, but for the ids and inline components the pass collects.
     pub(crate) fn read(
         &mut self,
-        imports: &[QmlImport<'_>],
+        imports: &[LjosImport<'_>],
     ) -> Result<Vec<(&'static modules::Row, Span)>, Kept> {
         // The imports of Qt's modules the pass lowers, in the order written.
         let mut qt_imports: Vec<(&'static modules::Row, Span)> = Vec::new();
@@ -125,10 +125,10 @@ impl<'s> Scope<'s> {
         for import in imports {
             let at = import.span.start as usize;
             let name = match &import.source {
-                QmlImportSource::Module(name) => name,
+                LjosImportSource::Module(name) => name,
                 // A directory's types are files of the project; one
                 // imported under a name is only ever named through it.
-                QmlImportSource::Path(path) => {
+                LjosImportSource::Path(path) => {
                     if import.alias.is_none() && !group::is_script(path) {
                         self.imports.push(Import::Dir((*path).to_string()));
                     }

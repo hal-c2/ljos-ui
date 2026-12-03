@@ -17,8 +17,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ljos_engine::{
-    Atom, Cx, Engine, EngineError, LogLevel, ObjectId, Prop, QmlObject, QmlValue, QtObject, Url,
-    qml_impl,
+    Atom, Cx, Engine, EngineError, LjosObject, LjosValue, LogLevel, ObjectId, Prop, QtObject, Url,
+    ljos_impl,
 };
 use ljos_runtime::TimerId;
 
@@ -46,34 +46,34 @@ mod status {
 }
 
 /// `SoundEffect` (QtMultimedia).
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtMultimedia",
     name = "SoundEffect",
     extends = QtObject,
     enums = sound_enums
 )]
 pub struct SoundEffect {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub source: Url,
     /// Times to play; `SoundEffect.Infinite` for ever. Its signal is
     /// `loopCountChanged`, as in Qt.
     pub loops: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub loops_remaining: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub volume: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub muted: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub playing: bool,
-    #[qml(notify, readonly, enumeration = "Status")]
+    #[ljos(notify, readonly, enumeration = "Status")]
     pub status: i32,
-    #[qml(notify, object = "AudioDevice")]
+    #[ljos(notify, object = "AudioDevice")]
     pub audio_device: Option<ObjectId>,
-    #[qml(skip)]
+    #[ljos(skip)]
     run: Run,
 }
 
@@ -115,41 +115,41 @@ impl fmt::Debug for Run {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl SoundEffect {
-    #[qml(signal, name = "loopCountChanged")]
+    #[ljos(signal, name = "loopCountChanged")]
     fn loop_count_changed();
-    #[qml(signal, name = "loadedChanged")]
+    #[ljos(signal, name = "loadedChanged")]
     fn loaded_changed();
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn play(cx: &Cx) -> Result<(), EngineError> {
         play(cx.engine, cx.this);
         Ok(())
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn stop(cx: &Cx) -> Result<(), EngineError> {
         stop(cx.engine, cx.this);
         Ok(())
     }
 
-    #[qml(invokable, name = "isLoaded")]
+    #[ljos(invokable, name = "isLoaded")]
     fn is_loaded(&self) -> bool {
         self.status == status::READY
     }
 
-    #[qml(invokable, name = "isMuted")]
+    #[ljos(invokable, name = "isMuted")]
     fn is_muted(&self) -> bool {
         self.muted
     }
 
-    #[qml(invokable, name = "isPlaying")]
+    #[ljos(invokable, name = "isPlaying")]
     fn is_playing(&self) -> bool {
         self.playing
     }
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         e.watch(me, SoundEffect::SOURCE.index, move |e, _| load(e, me))?;
@@ -171,11 +171,11 @@ fn run<R>(e: &Engine, me: ObjectId, f: impl FnOnce(&mut Run) -> R) -> Option<R> 
     e.with_mut::<SoundEffect, _>(me, |s| f(&mut s.run)).ok()
 }
 
-fn put<T: QmlValue>(e: &Engine, me: ObjectId, p: Prop<T>, v: T) {
+fn put<T: LjosValue>(e: &Engine, me: ObjectId, p: Prop<T>, v: T) {
     let _ = e.set_internal(me, p, v);
 }
 
-fn get<T: QmlValue + Default>(e: &Engine, me: ObjectId, p: Prop<T>) -> T {
+fn get<T: LjosValue + Default>(e: &Engine, me: ObjectId, p: Prop<T>) -> T {
     e.untrack(|| e.get(me, p)).unwrap_or_default()
 }
 

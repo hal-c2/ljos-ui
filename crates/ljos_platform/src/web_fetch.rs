@@ -27,14 +27,14 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::time::Duration;
 
-use ljos_engine::{Cx, Engine, LogLevel, ObjectId, QmlObject, Value, qml_impl};
+use ljos_engine::{Cx, Engine, LjosObject, LogLevel, ObjectId, Value, ljos_impl};
 
 use crate::fetch::{FetchError, Method, Request, Response, reason_phrase};
 use crate::platform::{CATEGORY, Platform, RequestId};
 
 /// What the classes call; one per engine.
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "FetchHelper", uncreatable)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "FetchHelper", uncreatable)]
 pub struct FetchHelper {}
 
 /// Requests on their way and replies not taken yet, by request number, and
@@ -55,19 +55,19 @@ impl Fetches {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl FetchHelper {
     /// The reply of request `id` has come.
-    #[qml(signal)]
+    #[ljos(signal)]
     fn replied(id: i32);
 
     /// The deadline `id` has come.
-    #[qml(signal)]
+    #[ljos(signal)]
     fn elapsed(id: i32);
 
     /// Sends a request and gives its number. `headers` is `name: value`
     /// lines; `body` is undefined, text (sent as UTF-8) or bytes.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn send(cx: &Cx, method: Value, url: Value, headers: Value, body: Value) -> i32 {
         let method = match method.to_js_string().as_str() {
             "POST" => Method::Post,
@@ -116,7 +116,7 @@ impl FetchHelper {
     /// The reply of request `id`, which is let go: `{ failed, message }`, or
     /// `{ status, statusText, headers, url, bytes }` with `headers` as
     /// `name: value` lines and the body as an ArrayBuffer.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn take(cx: &Cx, id: Value) -> Value {
         let id = id.to_number() as i32;
         let reply = cx
@@ -139,7 +139,7 @@ impl FetchHelper {
     }
 
     /// Stops request `id`: nobody wants its reply any more.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn cancel(cx: &Cx, id: Value) {
         let id = id.to_number() as i32;
         let fetches = cx.engine.extension::<Fetches>();
@@ -151,7 +151,7 @@ impl FetchHelper {
     }
 
     /// The text of a body, as UTF-8, without a byte order mark.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn text_of(cx: &Cx, buffer: Value) -> String {
         let bytes = cx.engine.js_bytes(&buffer).unwrap_or_default();
         let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes);
@@ -160,7 +160,7 @@ impl FetchHelper {
 
     /// A deadline `ms` milliseconds from now, by its number; `elapsed`
     /// says when it comes.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn after(cx: &Cx, ms: Value) -> i32 {
         let ms = ms.to_number();
         let ms = if ms.is_finite() && ms > 0.0 {

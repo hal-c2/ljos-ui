@@ -54,7 +54,7 @@ impl<'e> EngineSource<'e> {
         }
     }
 
-    fn first<T: QmlValue>(&self, o: ObjectId, props: &[Prop<T>]) -> Option<T> {
+    fn first<T: LjosValue>(&self, o: ObjectId, props: &[Prop<T>]) -> Option<T> {
         #[cfg(test)]
         counts::read(self.e, o);
         props.iter().find_map(|&p| self.e.get_if(o, p))
@@ -62,7 +62,7 @@ impl<'e> EngineSource<'e> {
 
     /// The index of `p` on `o`'s type, for a read by index.
     fn index(&self, o: ObjectId, p: Prop3d) -> Option<PropIndex> {
-        fn on<T: QmlValue>(e: &Engine, o: ObjectId, props: &[Prop<T>]) -> Option<PropIndex> {
+        fn on<T: LjosValue>(e: &Engine, o: ObjectId, props: &[Prop<T>]) -> Option<PropIndex> {
             props
                 .iter()
                 .find(|&&q| e.get_if(o, q).is_some())

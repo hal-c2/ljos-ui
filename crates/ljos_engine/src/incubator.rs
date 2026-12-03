@@ -40,7 +40,7 @@ use crate::ids::{ContextId, ObjectId, PropIndex};
 use crate::introspect::SourcePlace;
 use crate::loader::LoadedFile;
 use crate::meta::{Declared, MetaBuilder, MetaRef, PropertyFlags};
-use crate::object::{BindingLoc, Location, QmlType};
+use crate::object::{BindingLoc, LjosType, Location};
 use crate::plan::{ArgPlan, MembersPlan, Slot};
 use crate::qtqml::{Component, Connections};
 use crate::types::{TypeTag, Url};
@@ -921,7 +921,7 @@ impl Engine {
         f.objects.push(id);
         f.inner.push(None);
         // A component file, or a module type that is written in QML
-        // (`Engine::register_qml_type`).
+        // (`Engine::register_file_type`).
         let component = match &od.ty {
             TypeRef::Component { file: key, inline } => Some((key.clone(), inline.clone())),
             TypeRef::Native { module, name } => self.qml_type_key(module, name).map(|k| (k, None)),
@@ -1322,7 +1322,7 @@ impl Engine {
                     };
                     if self
                         .meta_of(id)
-                        .is_some_and(|m| m.inherits(<Component as QmlType>::static_meta()))
+                        .is_some_and(|m| m.inherits(<Component as LjosType>::static_meta()))
                     {
                         self.set_template(id, t);
                     } else if let Ok(c) = self.make_component_object(Some(id), t)
@@ -1516,7 +1516,7 @@ impl Engine {
                     continue;
                 }
                 let Ok(att) = self
-                    .attached_object(id, &MetaRef::Static(<Component as QmlType>::static_meta()))
+                    .attached_object(id, &MetaRef::Static(<Component as LjosType>::static_meta()))
                 else {
                     continue;
                 };
@@ -2371,7 +2371,7 @@ impl Engine {
         // named like a change of its own (`onTargetChanged`), as in Qt.
         let connections = self
             .meta_of(obj)
-            .is_some_and(|m| m.inherits(<Connections as QmlType>::static_meta()));
+            .is_some_and(|m| m.inherits(<Connections as LjosType>::static_meta()));
         if connections {
             if let Err(e) = self.connections_add(obj, signal, handler) {
                 self.warn(e.to_string());
@@ -3043,7 +3043,7 @@ impl Engine {
         template: Template,
     ) -> Result<ObjectId, EngineError> {
         let c = self.create(
-            MetaRef::Static(<Component as QmlType>::static_meta()),
+            MetaRef::Static(<Component as LjosType>::static_meta()),
             owner,
         )?;
         self.set_template(c, template);

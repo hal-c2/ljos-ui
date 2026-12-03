@@ -6,7 +6,7 @@
 //! its translation (zero, said all the same) and then its point; at the
 //! release it lets go and empties its point but keeps the translation.
 
-use ljos_engine::{Cx, Engine, EngineError, ObjectId, QmlObject, Vector2d, qml_impl};
+use ljos_engine::{Cx, Engine, EngineError, LjosObject, ObjectId, Vector2d, ljos_impl};
 use ljos_render::kurbo;
 
 use super::{
@@ -15,28 +15,28 @@ use super::{
 use crate::input::{HandlerPoint, PointerEvent};
 
 /// `PointHandler` (QtQuick).
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick", name = "PointHandler", extends = PointerHandler)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick", name = "PointHandler", extends = PointerHandler)]
 pub struct PointHandler {
-    #[qml(base)]
+    #[ljos(base)]
     pub handler: PointerHandler,
     /// The pointer that presses the handler; empty, `id` -1, without one.
-    #[qml(group)]
+    #[ljos(group)]
     pub point: HandlerPoint,
     /// How far the pointer moved since the press. Says so with
     /// `translationChanged`, also when it stays the same.
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub translation: Vector2d,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl PointHandler {
-    #[qml(signal, name = "pointChanged")]
+    #[ljos(signal, name = "pointChanged")]
     fn point_changed();
-    #[qml(signal, name = "translationChanged")]
+    #[ljos(signal, name = "translationChanged")]
     fn translation_changed();
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         super::completed(cx)
     }

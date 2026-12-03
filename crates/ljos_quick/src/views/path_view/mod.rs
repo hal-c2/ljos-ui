@@ -21,8 +21,8 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use ljos_engine::{
-    Atom, Cx, Engine, EngineError, MetaBuilder, MetaRef, NodeId, ObjectId, PropertyFlags,
-    QmlObject, QmlType, TypeTag, Value, Version, ViewDelegates, qml_impl,
+    Atom, Cx, Engine, EngineError, LjosObject, LjosType, MetaBuilder, MetaRef, NodeId, ObjectId,
+    PropertyFlags, TypeTag, Value, Version, ViewDelegates, ljos_impl,
 };
 
 use super::state::position_mode;
@@ -96,8 +96,8 @@ fn path_view_enums() -> EnumTable {
 /// a delegate, those within half of it of either end of the path; they
 /// wait off the path at its end (qml6). Qt makes them over several frames;
 /// here they are made at once.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "PathView",
     extends = Item,
@@ -105,62 +105,62 @@ fn path_view_enums() -> EnumTable {
     enums = path_view_enums
 )]
 pub struct PathView {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub model: Value,
-    #[qml(notify, object = "Path")]
+    #[ljos(notify, object = "Path")]
     pub path: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub current_index: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub current_item: Option<ObjectId>,
     /// From 0 to the number of rows: how far the rows have moved along
     /// the path, in rows.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub offset: f64,
-    #[qml(notify, object = "Component")]
+    #[ljos(notify, object = "Component")]
     pub highlight: Option<ObjectId>,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub highlight_item: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub preferred_highlight_begin: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub preferred_highlight_end: f64,
-    #[qml(notify, enumeration = "HighlightRangeMode")]
+    #[ljos(notify, enumeration = "HighlightRangeMode")]
     pub highlight_range_mode: i32,
     /// Milliseconds.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub highlight_move_duration: i32,
     /// How far from the path a press may be and still move the rows.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub drag_margin: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub maximum_flick_velocity: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub flick_deceleration: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub interactive: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub moving: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub flicking: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub dragging: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub count: i32,
-    #[qml(notify, object = "Component")]
+    #[ljos(notify, object = "Component")]
     pub delegate: Option<ObjectId>,
     /// How many rows the path holds at once; -1 (and `undefined`) for all.
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub path_item_count: i32,
-    #[qml(notify, enumeration = "SnapMode")]
+    #[ljos(notify, enumeration = "SnapMode")]
     pub snap_mode: i32,
-    #[qml(notify, enumeration = "MovementDirection")]
+    #[ljos(notify, enumeration = "MovementDirection")]
     pub movement_direction: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub cache_item_count: i32,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) state: Rc<State>,
 }
 
@@ -199,25 +199,25 @@ impl Default for PathView {
 
 /// What `PathView.` attaches to the delegate of a row. The view also gives
 /// it, read-only, every attribute its path names with `PathAttribute`.
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "PathViewAttached")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "PathViewAttached")]
 pub struct PathViewAttached {
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub view: Option<ObjectId>,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub is_current_item: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub on_path: bool,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl PathViewAttached {
     /// Qt's name for the change of `isCurrentItem`.
-    #[qml(signal, name = "currentItemChanged")]
+    #[ljos(signal, name = "currentItemChanged")]
     fn current_item_changed();
 
     /// Qt's name for the change of `onPath`.
-    #[qml(signal, name = "pathChanged")]
+    #[ljos(signal, name = "pathChanged")]
     fn path_changed();
 }
 
@@ -505,61 +505,61 @@ fn start(cx: &Cx) -> Result<(), EngineError> {
     Ok(())
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl PathView {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         start(cx)
     }
 
-    #[qml(signal)]
+    #[ljos(signal)]
     fn movement_started();
-    #[qml(signal)]
+    #[ljos(signal)]
     fn movement_ended();
-    #[qml(signal)]
+    #[ljos(signal)]
     fn flick_started();
-    #[qml(signal)]
+    #[ljos(signal)]
     fn flick_ended();
-    #[qml(signal)]
+    #[ljos(signal)]
     fn drag_started();
-    #[qml(signal)]
+    #[ljos(signal)]
     fn drag_ended();
 
     /// `incrementCurrentIndex()`: the next row is the current one, the
     /// first after the last.
-    #[qml(invokable, name = "incrementCurrentIndex")]
+    #[ljos(invokable, name = "incrementCurrentIndex")]
     fn increment_current_index(cx: &Cx) {
         motion::step(cx.engine, cx.this, 1);
     }
 
-    #[qml(invokable, name = "decrementCurrentIndex")]
+    #[ljos(invokable, name = "decrementCurrentIndex")]
     fn decrement_current_index(cx: &Cx) {
         motion::step(cx.engine, cx.this, -1);
     }
 
     /// `positionViewAtIndex(index, mode)`: puts row `index` where `mode`
     /// says on the path, at once.
-    #[qml(invokable, name = "positionViewAtIndex")]
+    #[ljos(invokable, name = "positionViewAtIndex")]
     fn position_view_at_index(cx: &Cx, index: i32, mode: i32) {
         motion::position_at(cx.engine, cx.this, index, mode);
     }
 
     /// `indexAt(x, y)`: the row whose delegate is at a point of the view;
     /// -1 for none.
-    #[qml(invokable, name = "indexAt")]
+    #[ljos(invokable, name = "indexAt")]
     fn index_at(cx: &Cx, x: f64, y: f64) -> i32 {
         layout::hit(cx.engine, cx.this, x, y).map_or(-1, |(i, _)| i as i32)
     }
 
     /// `itemAt(x, y)`: the delegate at a point of the view.
-    #[qml(invokable, name = "itemAt")]
+    #[ljos(invokable, name = "itemAt")]
     fn item_at(cx: &Cx, x: f64, y: f64) -> Value {
         layout::hit(cx.engine, cx.this, x, y).map_or(Value::Null, |(_, o)| Value::Object(o))
     }
 
     /// `itemAtIndex(index)`: the delegate of a row, `null` for a row that
     /// has none now.
-    #[qml(invokable, name = "itemAtIndex")]
+    #[ljos(invokable, name = "itemAtIndex")]
     fn item_at_index(cx: &Cx, index: i32) -> Value {
         let (e, me) = (cx.engine, cx.this);
         usize::try_from(index)

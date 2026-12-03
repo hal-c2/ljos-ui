@@ -7,7 +7,9 @@
 
 use std::cell::Cell;
 
-use ljos_engine::{Atom, Cx, Engine, EngineError, ObjectId, QmlObject, QtObject, Value, qml_impl};
+use ljos_engine::{
+    Atom, Cx, Engine, EngineError, LjosObject, ObjectId, QtObject, Value, ljos_impl,
+};
 
 use crate::sink::Audio;
 
@@ -22,8 +24,8 @@ pub(crate) mod mode {
 }
 
 /// `AudioDevice` (QtMultimedia): one device, as the system names it.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtMultimedia",
     name = "AudioDevice",
     extends = QtObject,
@@ -31,19 +33,19 @@ pub(crate) mod mode {
     uncreatable
 )]
 pub struct AudioDevice {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(readonly, constant)]
+    #[ljos(readonly, constant)]
     pub id: Atom,
-    #[qml(readonly, constant)]
+    #[ljos(readonly, constant)]
     pub description: Atom,
-    #[qml(readonly, constant)]
+    #[ljos(readonly, constant)]
     pub is_default: bool,
-    #[qml(readonly, constant, enumeration = "Mode")]
+    #[ljos(readonly, constant, enumeration = "Mode")]
     pub mode: i32,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl AudioDevice {}
 
 /// The devices this engine has handed out.
@@ -91,17 +93,17 @@ fn null_input(e: &Engine) -> Option<ObjectId> {
 
 /// `AudioOutput` (QtMultimedia): the volume and device a player's sound
 /// goes to.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtMultimedia", name = "AudioOutput", extends = QtObject)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtMultimedia", name = "AudioOutput", extends = QtObject)]
 pub struct AudioOutput {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify, object = "AudioDevice")]
+    #[ljos(notify, object = "AudioDevice")]
     pub device: Option<ObjectId>,
     /// Linear, from 0 to 1; what is written outside is brought inside.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub volume: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub muted: bool,
 }
 
@@ -116,24 +118,24 @@ impl Default for AudioOutput {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl AudioOutput {
-    #[qml(invokable, name = "setVolume")]
+    #[ljos(invokable, name = "setVolume")]
     fn set_volume_js(cx: &Cx, volume: f64) -> Result<(), EngineError> {
         cx.set(AudioOutput::VOLUME, volume.clamp(0.0, 1.0))
     }
 
-    #[qml(invokable, name = "setMuted")]
+    #[ljos(invokable, name = "setMuted")]
     fn set_muted_js(cx: &Cx, muted: bool) -> Result<(), EngineError> {
         cx.set(AudioOutput::MUTED, muted)
     }
 
-    #[qml(invokable, name = "setDevice")]
+    #[ljos(invokable, name = "setDevice")]
     fn set_device_js(cx: &Cx, device: Option<ObjectId>) -> Result<(), EngineError> {
         cx.set(AudioOutput::DEVICE, device)
     }
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let me = cx.this;
         if cx.get(AudioOutput::DEVICE)?.is_none() {
@@ -175,35 +177,35 @@ pub(crate) fn gain_of(e: &Engine, output: Option<ObjectId>) -> f32 {
 /// taken out afterwards is in the lists of a `MediaDevices` made after
 /// it, and `videoInputsChanged` is not emitted yet, as a service says
 /// nothing of a change.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtMultimedia", name = "MediaDevices", extends = QtObject)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtMultimedia", name = "MediaDevices", extends = QtObject)]
 pub struct MediaDevices {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub audio_inputs: Vec<Value>,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub audio_outputs: Vec<Value>,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub video_inputs: Vec<Value>,
-    #[qml(readonly, object = "AudioDevice")]
+    #[ljos(readonly, object = "AudioDevice")]
     pub default_audio_input: Option<ObjectId>,
-    #[qml(readonly, object = "AudioDevice")]
+    #[ljos(readonly, object = "AudioDevice")]
     pub default_audio_output: Option<ObjectId>,
-    #[qml(readonly, object = "CameraDevice")]
+    #[ljos(readonly, object = "CameraDevice")]
     pub default_video_input: Option<ObjectId>,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl MediaDevices {
-    #[qml(signal, name = "audioInputsChanged")]
+    #[ljos(signal, name = "audioInputsChanged")]
     fn audio_inputs_changed();
-    #[qml(signal, name = "audioOutputsChanged")]
+    #[ljos(signal, name = "audioOutputsChanged")]
     fn audio_outputs_changed();
-    #[qml(signal, name = "videoInputsChanged")]
+    #[ljos(signal, name = "videoInputsChanged")]
     fn video_inputs_changed();
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let e = cx.engine;
         let output = default_output(e);

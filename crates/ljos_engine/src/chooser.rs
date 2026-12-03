@@ -10,33 +10,33 @@ use crate::cx::Cx;
 use crate::engine::Engine;
 use crate::error::EngineError;
 use crate::ids::ObjectId;
-use crate::list::QmlList;
+use crate::list::LjosList;
 use crate::model::ItemModel;
-use crate::object::QmlType;
+use crate::object::LjosType;
 use crate::qtqml::Component;
 use crate::value::Value;
-use crate::{Provenance, QmlObject, qml_impl};
+use crate::{LjosObject, Provenance, ljos_impl};
 
 /// `DelegateChoice`: one branch of a [`DelegateChooser`].
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQml.Models",
     name = "DelegateChoice",
     extends = QtObject,
     default = "delegate"
 )]
 pub struct DelegateChoice {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub role_value: Value,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub row: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub index: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub column: i32,
-    #[qml(notify, object = "Component")]
+    #[ljos(notify, object = "Component")]
     pub delegate: Option<ObjectId>,
 }
 
@@ -53,12 +53,12 @@ impl Default for DelegateChoice {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl DelegateChoice {
-    #[qml(signal)]
+    #[ljos(signal)]
     fn changed();
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let me = cx.this;
         let row_set = cx
@@ -118,20 +118,20 @@ impl DelegateChoice {
 }
 
 /// `DelegateChooser`: picks a `Component` for each row from [`Self::choices`].
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQml.Models",
     name = "DelegateChooser",
     extends = Component,
     default = "choices"
 )]
 pub struct DelegateChooser {
-    #[qml(base)]
+    #[ljos(base)]
     pub component: Component,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub role: Atom,
-    #[qml(list, readonly)]
-    pub choices: QmlList,
+    #[ljos(list, readonly)]
+    pub choices: LjosList,
 }
 
 /// Whether `obj` is a [`DelegateChooser`].

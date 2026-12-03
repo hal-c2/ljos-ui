@@ -5,10 +5,10 @@
 
 use ljos::prelude::*;
 
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "App", name = "Model")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "App", name = "Model")]
 pub struct Model {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub enabled: bool,
 }
 

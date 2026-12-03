@@ -13,8 +13,8 @@ use ljos_compiler::confine::{Refusal, UserDir};
 use ljos_compiler::sources::PackSources;
 use ljos_compiler::{AliasError, Aliases, CompileFault, FileSet, ReloadSession};
 use ljos_design::theme::Theme;
+use ljos_front::TypeOracle;
 use ljos_ir::{CompiledFile, ReloadPatch};
-use qml_front::TypeOracle;
 
 use crate::fingerprint::Fingerprints;
 
@@ -353,7 +353,7 @@ impl<O: TypeOracle + Clone> Reloader<O> {
     }
 
     /// [`ReloadSession::set_controls_style`].
-    pub fn set_controls_style(&mut self, style: Option<qml_front::project::ControlsStyle>) {
+    pub fn set_controls_style(&mut self, style: Option<ljos_front::project::ControlsStyle>) {
         self.session.set_controls_style(style);
     }
 
@@ -761,7 +761,7 @@ pub fn classify(root: &Path, path: &Path, is_dir: bool) -> Touch {
     if name.starts_with('.') {
         return Touch::Ignore;
     }
-    if ljos_ir::files::split(&name).is_some() || qml_front::project::is_script(&name) {
+    if ljos_ir::files::split(&name).is_some() || ljos_front::project::is_script(&name) {
         return Touch::File;
     }
     if ljos_quick::ImageStore::is_picture_file(path) {

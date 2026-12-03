@@ -6,13 +6,13 @@ use std::rc::Rc;
 
 use ljos::prelude::*;
 
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Example", name = "Rows")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Example", name = "Rows")]
 pub struct Rows {}
 
 struct Mixed;
 
-impl QmlListModel for Mixed {
+impl LjosListModel for Mixed {
     fn row_count(&self) -> usize {
         3
     }
@@ -32,9 +32,9 @@ impl QmlListModel for Mixed {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Rows {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         cx.engine.set_list_model(cx.this, Rc::new(Mixed))?;
         Ok(())

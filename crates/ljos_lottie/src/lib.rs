@@ -122,52 +122,52 @@ pub fn register(engine: &Engine) {
 }
 
 /// `LottieAnimation` (Qt.labs.lottieqt): a Lottie animation, played.
-#[derive(QmlObject)]
-#[qml(
+#[derive(LjosObject)]
+#[ljos(
     module = "Qt.labs.lottieqt",
     name = "LottieAnimation",
     extends = PaintedItem,
     enums = enums
 )]
 pub struct LottieAnimation {
-    #[qml(base)]
+    #[ljos(base)]
     pub painted: PaintedItem,
     /// The Lottie JSON file.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub source: Url,
-    #[qml(notify, readonly, enumeration = "Status")]
+    #[ljos(notify, readonly, enumeration = "Status")]
     pub status: i32,
     /// Frames a second; the file's once it loads.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub frame_rate: i32,
     /// Whether it starts as soon as it is loaded.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub auto_play: bool,
     /// How many times it plays; `Infinite` for ever.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub loops: i32,
-    #[qml(notify, enumeration = "Quality")]
+    #[ljos(notify, enumeration = "Quality")]
     pub quality: i32,
-    #[qml(notify, enumeration = "Direction")]
+    #[ljos(notify, enumeration = "Direction")]
     pub direction: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub start_frame: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub end_frame: i32,
     /// Bumped by every load, so an answer to an older one is dropped.
-    #[qml(skip)]
+    #[ljos(skip)]
     generation: u64,
-    #[qml(skip)]
+    #[ljos(skip)]
     composition: Option<Rc<Composition>>,
-    #[qml(skip)]
+    #[ljos(skip)]
     clock: Clock,
     /// When the frame on screen began: ticks count from here.
-    #[qml(skip)]
+    #[ljos(skip)]
     anchor: Time,
-    #[qml(skip)]
+    #[ljos(skip)]
     deadline: Option<TimerId>,
     /// Whether the item can be seen, as of the last look.
-    #[qml(skip)]
+    #[ljos(skip)]
     shown: bool,
 }
 
@@ -205,12 +205,12 @@ impl Default for LottieAnimation {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl LottieAnimation {
-    #[qml(signal)]
+    #[ljos(signal)]
     fn finished();
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         load(e, me);
@@ -259,7 +259,7 @@ impl LottieAnimation {
     }
 
     /// From the first frame (the last, in reverse), playing.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn start(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         if loaded(e, me) {
@@ -275,20 +275,20 @@ impl LottieAnimation {
     }
 
     /// Plays on from the frame on screen.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn play(cx: &Cx) -> Result<(), EngineError> {
         play(cx.engine, cx.this);
         Ok(())
     }
 
     /// Holds the frame on screen.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn pause(cx: &Cx) -> Result<(), EngineError> {
         pause(cx.engine, cx.this);
         Ok(())
     }
 
-    #[qml(invokable, name = "togglePause")]
+    #[ljos(invokable, name = "togglePause")]
     fn toggle_pause(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         if e.with(me, |m: &LottieAnimation| m.clock.playing)? {
@@ -300,7 +300,7 @@ impl LottieAnimation {
     }
 
     /// Back to the first frame, not playing, without `finished`.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn stop(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         settle(e, me);
@@ -315,20 +315,20 @@ impl LottieAnimation {
 
     /// Goes to a frame, or to the frame of the marker of that name, and
     /// plays from there. Says whether a marker by the name was found.
-    #[qml(invokable, name = "gotoAndPlay")]
+    #[ljos(invokable, name = "gotoAndPlay")]
     fn goto_and_play(cx: &Cx, frame: Value) -> Result<Value, EngineError> {
         Ok(goto(cx.engine, cx.this, &frame, true))
     }
 
     /// Goes to a frame, or to the frame of the marker of that name, and
     /// stays there.
-    #[qml(invokable, name = "gotoAndStop")]
+    #[ljos(invokable, name = "gotoAndStop")]
     fn goto_and_stop(cx: &Cx, frame: Value) -> Result<Value, EngineError> {
         Ok(goto(cx.engine, cx.this, &frame, false))
     }
 
     /// How long one run is: in seconds, or in frames when `in_frames`.
-    #[qml(invokable, name = "getDuration")]
+    #[ljos(invokable, name = "getDuration")]
     fn get_duration(&self, in_frames: Value) -> f64 {
         let frames = f64::from(self.end_frame - self.start_frame);
         if in_frames.to_boolean() {

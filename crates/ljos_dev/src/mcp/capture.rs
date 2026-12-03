@@ -684,7 +684,7 @@ mod tests {
     use super::*;
     use ljos_quick::{Item, TextInput};
 
-    fn made<T: ljos_engine::QmlType + Default>(engine: &Engine) -> ObjectId {
+    fn made<T: ljos_engine::LjosType + Default>(engine: &Engine) -> ObjectId {
         let obj = engine.create_native(T::default(), None).unwrap();
         engine.complete(obj).unwrap();
         obj

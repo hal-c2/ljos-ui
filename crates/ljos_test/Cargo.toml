@@ -30,7 +30,7 @@ thiserror.workspace = true
 # Tests compile QML strings; the crate itself never links the compiler or
 # the parser (ARCHITECTURE.md principle 5).
 ljos_compiler = { path = "../ljos_compiler" }
-qml_front = { path = "../qml_front" }
+ljos_front = { path = "../ljos_front" }
 # The audit is run over the Basic style.
 ljos_controls = { path = "../ljos_controls" }
 # Where the runner's tests keep pictures.

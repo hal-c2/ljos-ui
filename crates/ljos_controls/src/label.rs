@@ -6,7 +6,7 @@
 
 use std::rc::Rc;
 
-use ljos_engine::{Cx, Engine, EngineError, ObjectId, QmlObject, QmlType, Value, qml_impl};
+use ljos_engine::{Cx, Engine, EngineError, LjosObject, LjosType, ObjectId, Value, ljos_impl};
 use ljos_quick::focus::{FocusReason, force_active_focus};
 use ljos_quick::{
     Item, PointerEvent, PointerItem, Text, is_item, register_pointer_condition,
@@ -20,36 +20,36 @@ use crate::parts::{PartKind, manage_part, settle_parts};
 use crate::util::{num, object};
 
 /// `Label`.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick.Templates", name = "Label", extends = Text)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick.Templates", name = "Label", extends = Text)]
 pub struct Label {
-    #[qml(base)]
+    #[ljos(base)]
     pub text: Text,
-    #[qml(notify, holds = "Item")]
+    #[ljos(notify, holds = "Item")]
     pub background: Option<ObjectId>,
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub top_inset: f64,
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub left_inset: f64,
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub right_inset: f64,
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub bottom_inset: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub implicit_background_width: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub implicit_background_height: f64,
     /// How the label takes the keyboard (`Qt.FocusPolicy`): not at all,
     /// unless it is told to.
-    #[qml(notify, enumeration = "Qt.FocusPolicy")]
+    #[ljos(notify, enumeration = "Qt.FocusPolicy")]
     pub focus_policy: i32,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) inherit: Rc<InheritState>,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Label {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, obj) = (cx.engine, cx.this);
         let implicit_of = |size: ljos_engine::Prop<f64>| {

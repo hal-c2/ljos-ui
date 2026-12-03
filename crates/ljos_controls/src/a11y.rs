@@ -13,7 +13,7 @@
 
 use ljos_a11y::accesskit::Toggled;
 use ljos_a11y::{NodeData, Role};
-use ljos_engine::{Atom, Engine, EngineError, MetaRef, ObjectId, PropIndex, QmlType, Value};
+use ljos_engine::{Atom, Engine, EngineError, LjosType, MetaRef, ObjectId, PropIndex, Value};
 use ljos_quick::{
     Accessible, AccessibleAttached, AccessibleDefaults, AccessibleItem,
     register_accessible_defaults, register_accessible_item,

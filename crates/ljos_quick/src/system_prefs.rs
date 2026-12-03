@@ -21,77 +21,77 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use ljos_a11y::{ColorScheme, Contrast, HostPrefs, SystemPrefs};
-use ljos_engine::{Engine, Interception, ObjectId, QmlObject, Value};
+use ljos_engine::{Engine, Interception, LjosObject, ObjectId, Value};
 use ljos_reactive::WriteKind;
 
 /// `Qt.styleHints`. Of what Qt's has, the part an application adapts its
 /// looks to.
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "StyleHints", uncreatable)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "StyleHints", uncreatable)]
 pub struct StyleHints {
     /// A `Qt.ColorScheme`: the application's own when it asked for one,
     /// else the system's.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub color_scheme: i32,
     /// The [`AccessibilityHints`], one object for as long as the engine
     /// lives.
-    #[qml(constant)]
+    #[ljos(constant)]
     pub accessibility: Option<ObjectId>,
     /// How far a pointer goes from where it pressed, in logical pixels,
     /// before the press is a drag. Every drag in Ljós starts from it: a
     /// drag starts once the pointer is further than this along an axis.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub start_drag_distance: i32,
     /// What qml6 reads on a desktop; a host that knows better can write them.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub cursor_flash_time: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub font_smoothing_gamma: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub keyboard_auto_repeat_rate: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub keyboard_auto_repeat_rate_f: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub keyboard_input_interval: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub mouse_double_click_interval: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub mouse_press_and_hold_interval: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub password_mask_character: String,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub password_mask_delay: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub set_focus_on_touch_release: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub show_is_full_screen: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub show_is_maximized: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub start_drag_time: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub start_drag_velocity: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub use_rtl_extensions: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub tab_focus_behavior: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub single_click_activation: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub wheel_scroll_lines: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub mouse_double_click_distance: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub touch_double_tap_distance: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub menu_selection_wraps: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub show_shortcuts_in_context_menus: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub context_menu_trigger: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub use_hover_effects: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub mouse_quick_selection_threshold: i32,
 }
 
@@ -104,19 +104,19 @@ pub const START_DRAG_DISTANCE: i32 = 10;
 /// `Qt.styleHints.accessibility`. `contrastPreference` is Qt's (6.10),
 /// `motionPreference` is documented for Qt 6.12; `fontScale` and
 /// `screenReaderActive` are ours.
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "AccessibilityHints", uncreatable)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "AccessibilityHints", uncreatable)]
 pub struct AccessibilityHints {
     /// A `Qt.ContrastPreference`.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub contrast_preference: i32,
     /// A `Qt.MotionPreference`.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub motion_preference: i32,
     /// How much larger than written the user wants text.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub font_scale: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub screen_reader_active: bool,
 }
 

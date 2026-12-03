@@ -8,8 +8,8 @@ use std::rc::Rc;
 
 use common::{Border, Item, Rectangle, engine};
 use ljos_engine::{
-    Color, Cx, EngineError, MetaBuilder, MetaObject, MetaRef, PropIndex, PropertyFlags, Provenance,
-    QmlType, TypeTag, Value, Version, WriteKind,
+    Color, Cx, EngineError, LjosType, MetaBuilder, MetaObject, MetaRef, PropIndex, PropertyFlags,
+    Provenance, TypeTag, Value, Version, WriteKind,
 };
 
 fn rect(e: &ljos_engine::Engine) -> ljos_engine::ObjectId {

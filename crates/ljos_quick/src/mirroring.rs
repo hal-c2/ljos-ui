@@ -17,15 +17,15 @@
 use std::cell::Cell;
 
 use ljos_engine::{
-    Engine, LogLevel, MetaRef, NodeId, ObjectId, PropIndex, QmlObject, QmlType, Reset, Value,
+    Engine, LjosObject, LjosType, LogLevel, MetaRef, NodeId, ObjectId, PropIndex, Reset, Value,
 };
 
 use crate::item::is_unset_tracked;
 use crate::scene::SCENE_CATEGORY;
 
 /// `LayoutMirroring` (QtQuick): only ever used attached.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "LayoutMirroring",
     attached = LayoutMirroringAttached,
@@ -34,12 +34,12 @@ use crate::scene::SCENE_CATEGORY;
 pub struct LayoutMirroring {}
 
 /// What `LayoutMirroring.` attaches to an item.
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "LayoutMirroringAttached")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "LayoutMirroringAttached")]
 pub struct LayoutMirroringAttached {
-    #[qml(notify, reset = Reset::Follow(passed_on))]
+    #[ljos(notify, reset = Reset::Follow(passed_on))]
     pub enabled: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub children_inherit: bool,
 }
 

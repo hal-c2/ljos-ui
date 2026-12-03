@@ -1,11 +1,11 @@
-//! `QmlFrontEnd` against fixture QML files and throwaway projects. They hold
+//! `LjosFrontEnd` against fixture QML files and throwaway projects. They hold
 //! of a build with a table of Qt's types and of one with Ljós's own
 //! description of its types alone; the few that are about one of the two say
 //! which.
 
 use std::path::{Path, PathBuf};
 
-use ljos_mcp_author::{Diagnostic, FrontEnd, QmlFrontEnd, Severity};
+use ljos_mcp_author::{Diagnostic, FrontEnd, LjosFrontEnd, Severity};
 use ljos_mcp_core::{ErrorCode, SurfaceError};
 
 fn fixtures() -> PathBuf {
@@ -13,7 +13,7 @@ fn fixtures() -> PathBuf {
 }
 
 fn run(root: &Path, files: &[&str], lint: bool) -> Vec<Diagnostic> {
-    let front = QmlFrontEnd::new(root);
+    let front = LjosFrontEnd::new(root);
     let files: Vec<PathBuf> = files.iter().map(|f| root.join(f)).collect();
     let result = if lint {
         front.lint(&files)
@@ -339,7 +339,7 @@ fn a_component_built_on_a_button_is_not_judged_by_its_own_use_site() {
 // --- type_lookup ---------------------------------------------------------
 
 fn lookup(module: &str, name: &str) -> Result<ljos_mcp_author::TypeInfo, SurfaceError> {
-    QmlFrontEnd::new(fixtures()).type_lookup(module, name)
+    LjosFrontEnd::new(fixtures()).type_lookup(module, name)
 }
 
 #[test]
@@ -406,7 +406,7 @@ fn a_type_that_is_not_found_says_what_a_build_without_qt_s_table_cannot_know() {
 
 #[test]
 fn module_types_lists_the_types_of_a_module_sorted() {
-    let front = QmlFrontEnd::new(fixtures());
+    let front = LjosFrontEnd::new(fixtures());
     let info = front.module_types("QtQuick").unwrap();
     assert_eq!(info.module, "QtQuick");
     for name in ["Item", "Rectangle", "MouseArea"] {
@@ -422,7 +422,7 @@ fn module_types_lists_the_types_of_a_module_sorted() {
 
 #[test]
 fn module_types_of_an_unknown_module_suggests_modules() {
-    let err = QmlFrontEnd::new(fixtures())
+    let err = LjosFrontEnd::new(fixtures())
         .module_types("QtQuik.Controls")
         .unwrap_err();
     assert_eq!(err.code, ErrorCode::NotFound);
@@ -430,7 +430,7 @@ fn module_types_of_an_unknown_module_suggests_modules() {
     assert!(details.contains("QtQuick.Controls"), "{details}");
     // The suggestions come from the table, not from a fixed list: a module
     // the old list lacked is found.
-    let err = QmlFrontEnd::new(fixtures())
+    let err = LjosFrontEnd::new(fixtures())
         .type_lookup("Qt.labs.sharedimag", "Item")
         .unwrap_err();
     assert_eq!(err.code, ErrorCode::NotFound);
@@ -438,7 +438,7 @@ fn module_types_of_an_unknown_module_suggests_modules() {
 
 #[test]
 fn a_module_that_is_not_found_says_what_a_build_without_qt_s_table_cannot_know() {
-    let err = QmlFrontEnd::new(fixtures())
+    let err = LjosFrontEnd::new(fixtures())
         .module_types("QtSparkle")
         .unwrap_err();
     assert_eq!(err.code, ErrorCode::NotFound);
@@ -454,7 +454,7 @@ fn a_module_that_is_not_found_says_what_a_build_without_qt_s_table_cannot_know()
 /// `QtQuick.Controls`: to Qt its types are the style's, which come with it.)
 #[test]
 fn the_modules_ljos_implements_are_listed_in_either_build() {
-    let front = QmlFrontEnd::new(fixtures());
+    let front = LjosFrontEnd::new(fixtures());
     for module in ["QtQml", "QtQuick", "QtQuick.Layouts", "QtTest", "Ljos"] {
         let info = front.module_types(module).unwrap();
         assert!(!info.types.is_empty(), "{module}");
@@ -536,7 +536,7 @@ fn check_over_the_qtdoc_corpus_is_quick_and_quiet() {
     qml_files(&root, &mut files);
     files.sort();
     let started = std::time::Instant::now();
-    let diagnostics = QmlFrontEnd::new(&root).check(&files).unwrap();
+    let diagnostics = LjosFrontEnd::new(&root).check(&files).unwrap();
     let elapsed = started.elapsed();
     let mut by_code = std::collections::BTreeMap::<&str, usize>::new();
     for d in &diagnostics {
@@ -572,7 +572,7 @@ async fn tools_and_type_resource_are_served_by_the_real_front_end() {
 
     let dir = project(&[("Main.qml", "import QtQuick\nItem { Rectngle {} }\n")]);
     let root = dir.path().canonicalize().unwrap();
-    let front = QmlFrontEnd::new(&root);
+    let front = LjosFrontEnd::new(&root);
     let server = AuthorServer::new(Project::open(&root).unwrap(), Arc::new(front));
     let (client_io, server_io) = tokio::io::duplex(256 * 1024);
     tokio::spawn(async move {
@@ -685,7 +685,7 @@ fn a_type_given_as_a_component_is_a_use_of_it() {
         "Main.qml",
         "import Ljos.Ui\nItem {\n    Loader { component: Rectangle }\n}\n",
     )]);
-    let usage = QmlFrontEnd::new(dir.path()).api_uses();
+    let usage = LjosFrontEnd::new(dir.path()).api_uses();
     let types: Vec<&str> = usage
         .uses
         .iter()

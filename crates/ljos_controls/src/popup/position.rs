@@ -7,7 +7,7 @@
 
 use std::sync::OnceLock;
 
-use ljos_engine::{Engine, EngineError, ObjectId, PropIndex, QmlType, Value};
+use ljos_engine::{Engine, EngineError, LjosType, ObjectId, PropIndex, Value};
 use ljos_quick::{Item, is_item, map_from_scene, map_to_scene};
 use ljos_render::kurbo;
 

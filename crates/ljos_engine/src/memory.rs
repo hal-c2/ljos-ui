@@ -178,7 +178,7 @@ fn push_js<'v>(
 }
 
 /// Whether `p` is a native field that can keep a script's own value: a
-/// `var` or a list of them. A `QmlList` holds objects only, and what is
+/// `var` or a list of them. A `LjosList` holds objects only, and what is
 /// read as data ([`TypeTag::Data`]) is a copy.
 fn native_may_hold_js(p: &PropertyInfo) -> bool {
     matches!(

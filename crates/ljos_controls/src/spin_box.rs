@@ -31,8 +31,8 @@ use std::sync::OnceLock;
 
 use ljos_a11y::{NodeData, Range};
 use ljos_engine::{
-    Atom, Cx, Engine, EngineError, MetaObject, MetaRef, ObjectId, PropIndex, QmlObject, QmlType,
-    Value, WriteKind, qml_impl,
+    Atom, Cx, Engine, EngineError, LjosObject, LjosType, MetaObject, MetaRef, ObjectId, PropIndex,
+    Value, WriteKind, ljos_impl,
 };
 use ljos_i18n::LocaleInfo;
 use ljos_quick::flickable::{WheelItem, register_wheel_item};
@@ -63,19 +63,19 @@ const REPEAT_INTERVAL: i32 = 100;
 const MAX_DECIMALS: i32 = 323;
 
 /// The `up` and `down` groups of a spin box: one button each.
-#[derive(Clone, Debug, Default, QmlObject)]
-#[qml(name = "SpinButton", uncreatable)]
+#[derive(Clone, Debug, Default, LjosObject)]
+#[ljos(name = "SpinButton", uncreatable)]
 pub struct SpinButton {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub pressed: bool,
     /// The item that is the button; the style makes it.
-    #[qml(notify, holds = "Item")]
+    #[ljos(notify, holds = "Item")]
     pub indicator: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub hovered: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub implicit_indicator_width: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub implicit_indicator_height: f64,
 }
 
@@ -187,49 +187,49 @@ pub(crate) struct SpinState {
 }
 
 /// `SpinBox`.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick.Templates", name = "SpinBox", extends = Control)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick.Templates", name = "SpinBox", extends = Control)]
 pub struct SpinBox {
-    #[qml(base)]
+    #[ljos(base)]
     pub control: Control,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub from: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub to: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub value: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub step_size: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub editable: bool,
     /// Whether a step past one end begins again at the other.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub wrap: bool,
     /// Whether each keystroke is the value, not only what is typed when
     /// the typing is done.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub live: bool,
     /// What may be typed. The box makes an `IntValidator` of its range
     /// unless it is given another.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub validator: Option<ObjectId>,
     /// `function(value, locale)`: the text of a value.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub text_from_value: Value,
     /// `function(text, locale)`: the value of a text.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub value_from_text: Value,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub display_text: Atom,
-    #[qml(notify, flags = "Qt.InputMethodHints")]
+    #[ljos(notify, flags = "Qt.InputMethodHints")]
     pub input_method_hints: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub input_method_composing: bool,
-    #[qml(group)]
+    #[ljos(group)]
     pub up: SpinButton,
-    #[qml(group)]
+    #[ljos(group)]
     pub down: SpinButton,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) state: Rc<SpinState>,
 }
 
@@ -257,27 +257,27 @@ impl Default for SpinBox {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl SpinBox {
     /// The user changed the value: with a button, a key, the wheel, or by
     /// typing. A script that sets it does not.
-    #[qml(signal, name = "valueModified")]
+    #[ljos(signal, name = "valueModified")]
     fn value_modified();
 
     /// One step towards `to`. Not a step by the user.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn increase(cx: &Cx) -> Result<(), EngineError> {
         script_step(cx.engine, cx.this, Side::Up);
         Ok(())
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn decrease(cx: &Cx) -> Result<(), EngineError> {
         script_step(cx.engine, cx.this, Side::Down);
         Ok(())
     }
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         init(cx.engine, cx.this)
     }
@@ -285,47 +285,47 @@ impl SpinBox {
 
 /// `DoubleSpinBox` (Qt 6.11): a `SpinBox` of numbers with `decimals`
 /// places.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick.Templates", name = "DoubleSpinBox", extends = Control)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick.Templates", name = "DoubleSpinBox", extends = Control)]
 pub struct DoubleSpinBox {
-    #[qml(base)]
+    #[ljos(base)]
     pub control: Control,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub from: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub to: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub value: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub step_size: f64,
     /// How many places the value, its ends and its text have.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub decimals: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub editable: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub wrap: bool,
     /// What may be typed. The box makes a `DoubleValidator` of its range
     /// and decimals unless it is given another.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub validator: Option<ObjectId>,
     /// `function(value, decimals, locale)`: the text of a value.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub text_from_value: Value,
     /// `function(text, locale)`: the value of a text.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub value_from_text: Value,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub display_text: Atom,
-    #[qml(notify, flags = "Qt.InputMethodHints")]
+    #[ljos(notify, flags = "Qt.InputMethodHints")]
     pub input_method_hints: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub input_method_composing: bool,
-    #[qml(group)]
+    #[ljos(group)]
     pub up: SpinButton,
-    #[qml(group)]
+    #[ljos(group)]
     pub down: SpinButton,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) state: Rc<SpinState>,
 }
 
@@ -353,26 +353,26 @@ impl Default for DoubleSpinBox {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl DoubleSpinBox {
     /// The user changed the value; as `SpinBox.valueModified`.
-    #[qml(signal, name = "valueModified")]
+    #[ljos(signal, name = "valueModified")]
     fn value_modified();
 
     /// One step towards `to`. Not a step by the user.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn increase(cx: &Cx) -> Result<(), EngineError> {
         script_step(cx.engine, cx.this, Side::Up);
         Ok(())
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn decrease(cx: &Cx) -> Result<(), EngineError> {
         script_step(cx.engine, cx.this, Side::Down);
         Ok(())
     }
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         init(cx.engine, cx.this)
     }

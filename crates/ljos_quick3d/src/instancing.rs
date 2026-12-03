@@ -97,19 +97,19 @@ impl Kept {
 
 /// `Instancing`: what every instance table is. Its methods answer what
 /// the table holds at an index; past its end, the defaults.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick3D", name = "Instancing", extends = Object3D, uncreatable)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick3D", name = "Instancing", extends = Object3D, uncreatable)]
 pub struct Instancing {
-    #[qml(base)]
+    #[ljos(base)]
     pub object3d: Object3D,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub depth_sorting_enabled: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub has_transparency: bool,
     /// Draws only this many copies; -1 for all of them.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub instance_count_override: i32,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) kept: Kept,
 }
 
@@ -125,20 +125,20 @@ impl Default for Instancing {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Instancing {
-    #[qml(invokable, name = "instancePosition")]
+    #[ljos(invokable, name = "instancePosition")]
     fn instance_position(cx: &Cx, index: i32) -> Value {
         let e = entry(cx.engine, cx.this, index);
         to_value(e.position)
     }
 
-    #[qml(invokable, name = "instanceScale")]
+    #[ljos(invokable, name = "instanceScale")]
     fn instance_scale(cx: &Cx, index: i32) -> Value {
         to_value(entry(cx.engine, cx.this, index).scale)
     }
 
-    #[qml(invokable, name = "instanceRotation")]
+    #[ljos(invokable, name = "instanceRotation")]
     fn instance_rotation(cx: &Cx, index: i32) -> Value {
         let q = entry(cx.engine, cx.this, index).rotation;
         Value::Quaternion(Arc::new(Quaternion {
@@ -149,12 +149,12 @@ impl Instancing {
         }))
     }
 
-    #[qml(invokable, name = "instanceColor")]
+    #[ljos(invokable, name = "instanceColor")]
     fn instance_color(cx: &Cx, index: i32) -> Value {
         Value::Color(entry(cx.engine, cx.this, index).color)
     }
 
-    #[qml(invokable, name = "instanceCustomData")]
+    #[ljos(invokable, name = "instanceCustomData")]
     fn instance_custom_data(cx: &Cx, index: i32) -> Value {
         let [x, y, z, w] = entry(cx.engine, cx.this, index).custom;
         Value::Vector4d(Arc::new(Vector4d { x, y, z, w }))
@@ -240,23 +240,23 @@ pub(crate) fn instancing(e: &Engine, obj: ObjectId) -> Option<ljos_3d::Instancin
 }
 
 /// `InstanceListEntry`: one copy of an `InstanceList`.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick3D", name = "InstanceListEntry", extends = Object3D)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick3D", name = "InstanceListEntry", extends = Object3D)]
 pub struct InstanceListEntry {
-    #[qml(base)]
+    #[ljos(base)]
     pub object3d: Object3D,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub position: Vector3d,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub scale: Vector3d,
     /// Used when `rotation` is not set.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub euler_rotation: Vector3d,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub rotation: Quaternion,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub color: Color,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub custom_data: Vector4d,
 }
 
@@ -279,25 +279,25 @@ impl Default for InstanceListEntry {
 }
 
 /// `InstanceList`: a table written in QML, an entry a copy.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick3D",
     name = "InstanceList",
     extends = Instancing,
     default = "instances"
 )]
 pub struct InstanceList {
-    #[qml(base)]
+    #[ljos(base)]
     pub instancing: Instancing,
-    #[qml(notify, list)]
-    pub instances: QmlList,
-    #[qml(notify, readonly)]
+    #[ljos(notify, list)]
+    pub instances: LjosList,
+    #[ljos(notify, readonly)]
     pub instance_count: i32,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl InstanceList {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let me = cx.this;
         cx.engine.effect_in(me, move |e| {
@@ -352,24 +352,24 @@ fn list_entries(e: &Engine, obj: ObjectId) -> Vec<Entry> {
 /// `FileInstancing`: a table read from an XML file. An `InstanceTable`
 /// element holds an `Instance` element a copy; other elements and
 /// attributes are left out, as the documentation says.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick3D", name = "FileInstancing", extends = Instancing)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick3D", name = "FileInstancing", extends = Instancing)]
 pub struct FileInstancing {
-    #[qml(base)]
+    #[ljos(base)]
     pub instancing: Instancing,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub source: Url,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub instance_count: i32,
-    #[qml(skip)]
+    #[ljos(skip)]
     generation: u64,
 }
 
 const CATEGORY: &str = "qt.quick3d.instancing";
 
-#[qml_impl]
+#[ljos_impl]
 impl FileInstancing {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         load(e, me);

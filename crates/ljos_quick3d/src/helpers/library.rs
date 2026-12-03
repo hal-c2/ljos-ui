@@ -93,7 +93,7 @@ pub(super) fn register(engine: &Engine) {
     }
     for (uri, directory) in MODULES {
         for key in keys.iter().filter(|k| k.starts_with(directory)) {
-            if let Err(e) = engine.register_qml_type(uri, Version::new(6, 0), key) {
+            if let Err(e) = engine.register_file_type(uri, Version::new(6, 0), key) {
                 engine.log(LogLevel::Warning, CATEGORY, format!("{uri}: {e}"));
             }
         }

@@ -217,7 +217,7 @@ const INSTALL_PLATFORM: &str = r#"((os, pluginName) => {
 })"#;
 
 /// Whether `obj` is a `T` or a type derived from it.
-pub(crate) fn is_a<T: ljos_engine::QmlType>(
+pub(crate) fn is_a<T: ljos_engine::LjosType>(
     engine: &ljos_engine::Engine,
     obj: ljos_engine::ObjectId,
 ) -> bool {

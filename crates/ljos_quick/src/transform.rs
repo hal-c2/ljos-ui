@@ -16,8 +16,8 @@
 //! y axis the parallelogram nearest the trapezoid Qt draws.
 
 use ljos_engine::{
-    Cx, Engine, EngineError, LogLevel, MetaRef, ObjectId, QmlObject, QmlType, QtObject, Value,
-    Vector3d, Version, qml_impl, qml_singleton,
+    Cx, Engine, EngineError, LjosObject, LjosType, LogLevel, MetaRef, ObjectId, QtObject, Value,
+    Vector3d, Version, ljos_impl, ljos_singleton,
 };
 use ljos_render::kurbo::{Affine, Point};
 
@@ -181,32 +181,32 @@ impl Projective {
 }
 
 /// The base of the transforms an item lists. Qt does not name it in QML.
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "Transform")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "Transform")]
 pub struct Transform {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Transform {
     /// `update()`: the transforms here are read when they change already.
-    #[qml(invokable, name = "update")]
+    #[ljos(invokable, name = "update")]
     fn update(_cx: &Cx) {}
 }
 
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick", name = "Rotation", extends = Transform)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick", name = "Rotation", extends = Transform)]
 pub struct Rotation {
-    #[qml(base)]
+    #[ljos(base)]
     pub transform: Transform,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub origin: Vector3d,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub angle: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub axis: Vector3d,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub distance_to_plane: f64,
 }
 
@@ -226,21 +226,21 @@ impl Default for Rotation {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Rotation {}
 
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick", name = "Scale", extends = Transform)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick", name = "Scale", extends = Transform)]
 pub struct Scale {
-    #[qml(base)]
+    #[ljos(base)]
     pub transform: Transform,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub origin: Vector3d,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub x_scale: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub y_scale: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub z_scale: f64,
 }
 
@@ -256,75 +256,75 @@ impl Default for Scale {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Scale {
     /// Any of the three factors changed.
-    #[qml(signal, name = "scaleChanged")]
+    #[ljos(signal, name = "scaleChanged")]
     fn scale_changed();
 }
 
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick", name = "Translate", extends = Transform)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick", name = "Translate", extends = Transform)]
 pub struct Translate {
-    #[qml(base)]
+    #[ljos(base)]
     pub transform: Transform,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub x: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub y: f64,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Translate {}
 
 /// `matrix` holds what `Qt.matrix4x4()` makes: an object with the members
 /// `m11` to `m44`, row by row.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick", name = "Matrix4x4", extends = Transform)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick", name = "Matrix4x4", extends = Transform)]
 pub struct Matrix4x4 {
-    #[qml(base)]
+    #[ljos(base)]
     pub transform: Transform,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub matrix: Value,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Matrix4x4 {}
 
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick", name = "Shear", extends = Transform)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick", name = "Shear", extends = Transform)]
 pub struct Shear {
-    #[qml(base)]
+    #[ljos(base)]
     pub transform: Transform,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub origin: Vector3d,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub x_factor: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub y_factor: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub x_angle: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub y_angle: f64,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Shear {}
 
 /// A mirror about the centre of the item that lists it: what a
 /// `Flipable` gives its back. Not a QML type.
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "QQuickLocalTransform", extends = Transform)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "QQuickLocalTransform", extends = Transform)]
 pub struct LocalTransform {
-    #[qml(base)]
+    #[ljos(base)]
     pub transform: Transform,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub mirror_x: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub mirror_y: bool,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl LocalTransform {}
 
 fn vec3(e: &Engine, obj: ObjectId, p: ljos_engine::PropIndex) -> Vector3d {
@@ -677,9 +677,9 @@ pub fn matrix_value(e: &Engine, rows: [f64; 16]) -> Value {
 /// (shapes/shape-fill-item.feature): an origin left out is 0, a turn is in
 /// degrees and goes clockwise on screen, and a call short of the numbers
 /// it needs is an error rather than a guess.
-#[derive(Debug, Default, QmlObject)]
-#[qml_singleton]
-#[qml(module = "QtQuick", name = "PlanarTransform")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos_singleton]
+#[ljos(module = "QtQuick", name = "PlanarTransform")]
 pub struct PlanarTransform {}
 
 /// A number a call needs. Missing, Qt 6.12 says the call is short when
@@ -732,14 +732,14 @@ fn about_point(m: Affine, ox: f64, oy: f64) -> [f64; 6] {
     t.as_coeffs()
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl PlanarTransform {
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn identity(cx: &Cx) -> Value {
         planar(cx, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0])
     }
 
-    #[qml(invokable, name = "fromAffineMatrix")]
+    #[ljos(invokable, name = "fromAffineMatrix")]
     fn from_affine_matrix(
         cx: &Cx,
         a: Value,
@@ -760,13 +760,13 @@ impl PlanarTransform {
         Ok(planar(cx, n))
     }
 
-    #[qml(invokable, name = "fromTranslate")]
+    #[ljos(invokable, name = "fromTranslate")]
     fn from_translate(cx: &Cx, x: Value, y: Value) -> Result<Value, EngineError> {
         let (x, y) = (needed(&x, None)?, needed(&y, None)?);
         Ok(planar(cx, [1.0, 0.0, 0.0, 1.0, x, y]))
     }
 
-    #[qml(invokable, name = "fromScale")]
+    #[ljos(invokable, name = "fromScale")]
     fn from_scale(
         cx: &Cx,
         sx: Value,
@@ -781,7 +781,7 @@ impl PlanarTransform {
         Ok(planar(cx, about_point(m, optional(&ox), optional(&oy))))
     }
 
-    #[qml(invokable, name = "fromRotate")]
+    #[ljos(invokable, name = "fromRotate")]
     fn from_rotate(cx: &Cx, degrees: Value, ox: Value, oy: Value) -> Result<Value, EngineError> {
         // y points down, so a positive turn goes clockwise on screen.
         let degrees = needed(&degrees, Some(("fromRotate", 1)))?;
@@ -798,7 +798,7 @@ impl PlanarTransform {
         Ok(planar(cx, about_point(m, optional(&ox), optional(&oy))))
     }
 
-    #[qml(invokable, name = "fromShear")]
+    #[ljos(invokable, name = "fromShear")]
     fn from_shear(
         cx: &Cx,
         sh: Value,

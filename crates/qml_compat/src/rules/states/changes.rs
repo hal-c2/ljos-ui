@@ -3,8 +3,8 @@
 //! (DIALECT §4.9), so a target that is an id is written into each member:
 //! `box.width: 30`.
 
+use ljos_syntax::ast::{LjosBinding, LjosBindingValue, LjosMember, LjosObject};
 use oxc_ast::ast::Expression;
-use qml_syntax::ast::{QmlBinding, QmlBindingValue, QmlMember, QmlObject};
 
 use crate::rules::{Aim, Aimed, File, Rule, Through};
 use crate::{Ty, member_extent};
@@ -22,7 +22,7 @@ impl Rule for ChangesRule {
         &["PropertyChanges"]
     }
 
-    fn aim(&self, object: &QmlObject<'_>, on: Ty, file: &dyn File) -> Option<Aim> {
+    fn aim(&self, object: &LjosObject<'_>, on: Ty, file: &dyn File) -> Option<Aim> {
         if !matches!(on, Ty::Exact(t) if self.owns().contains(&t.name)) {
             return None;
         }
@@ -39,16 +39,16 @@ impl Rule for ChangesRule {
 }
 
 /// The id a `target` binding of `object` names, if it is one.
-fn target<'a>(object: &'a QmlObject<'_>) -> Option<&'a str> {
+fn target<'a>(object: &'a LjosObject<'_>) -> Option<&'a str> {
     match &target_binding(object)?.value {
-        QmlBindingValue::Expression(Expression::Identifier(id)) => Some(id.name.as_str()),
+        LjosBindingValue::Expression(Expression::Identifier(id)) => Some(id.name.as_str()),
         _ => None,
     }
 }
 
-fn target_binding<'a, 'b>(object: &'a QmlObject<'b>) -> Option<&'a QmlBinding<'b>> {
+fn target_binding<'a, 'b>(object: &'a LjosObject<'b>) -> Option<&'a LjosBinding<'b>> {
     object.members.iter().find_map(|member| match member {
-        QmlMember::Binding(binding) if binding.name.as_simple() == Some("target") => Some(binding),
+        LjosMember::Binding(binding) if binding.name.as_simple() == Some("target") => Some(binding),
         _ => None,
     })
 }
@@ -60,7 +60,7 @@ fn target_binding<'a, 'b>(object: &'a QmlObject<'b>) -> Option<&'a QmlBinding<'b
 /// stays a target. The id form has no spelling for it, and Ljos.Ui's
 /// `PropertyChanges` still has `target`, so the file is lowered as before
 /// rather than kept.
-fn through(object: &QmlObject<'_>, id: &str, file: &dyn File) -> Option<Through> {
+fn through(object: &LjosObject<'_>, id: &str, file: &dyn File) -> Option<Through> {
     file.id(id)?;
     let binding = target_binding(object)?;
     Some(Through {

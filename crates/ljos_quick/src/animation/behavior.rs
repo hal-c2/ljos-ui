@@ -22,8 +22,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use ljos_engine::{
-    Atom, Engine, Interception, ObjectFlags, ObjectId, OverrideContent, OverrideId, PropIndex,
-    QmlObject, QtObject, RestoreMode, TypeTag, Value,
+    Atom, Engine, Interception, LjosObject, ObjectFlags, ObjectId, OverrideContent, OverrideId,
+    PropIndex, QtObject, RestoreMode, TypeTag, Value,
 };
 use ljos_reactive::WriteKind;
 
@@ -31,29 +31,29 @@ use super::driver;
 use super::timeline::{Defaults, moves};
 
 /// `Behavior` (QtQuick).
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "Behavior",
     extends = QtObject,
     default = "animation"
 )]
 pub struct Behavior {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub enabled: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub animation: Option<ObjectId>,
     /// The value the property is on its way to; `undefined` until the
     /// first one arrives.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub target_value: Value,
-    #[qml(group)]
+    #[ljos(group)]
     pub target_property: BehaviorTarget,
     /// The value a binding handed over that the animation has yet to be
     /// started for.
-    #[qml(skip)]
+    #[ljos(skip)]
     waiting: Option<Value>,
 }
 
@@ -71,23 +71,23 @@ impl Default for Behavior {
 }
 
 /// The `targetProperty` group of [`Behavior`]: what it was declared on.
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "BehaviorTarget", uncreatable)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "BehaviorTarget", uncreatable)]
 pub struct BehaviorTarget {
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub name: Atom,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub object: Option<ObjectId>,
 }
 
 /// What the animation of a Behavior on a member of a value moves: the
 /// member's number, written into the value as it changes.
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "BehaviorMember", uncreatable)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "BehaviorMember", uncreatable)]
 pub struct MemberValue {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub value: f64,
 }
 

@@ -48,9 +48,9 @@ pub use host::{
     component_source, fault_of, parse_theme, prepare, read_theme, set_theme, theme_name,
 };
 pub use ljos_compiler::{Alias, AliasError, Aliases, CompileFault};
-pub use overlay::Overlay;
 /// What the watched files are compiled against.
-pub use qml_front::{QtTypeOracle, TypeOracle};
+pub use ljos_front::{QtTypeOracle, TypeOracle};
+pub use overlay::Overlay;
 pub use reloader::{Build, Reloader, ThemeChange, Touch, classify};
 pub use text::{ProjectTexts, text_compiler};
 pub use top::{FrameStats, Top, TopRow, TopView};

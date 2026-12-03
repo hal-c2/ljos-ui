@@ -44,7 +44,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use ljos_engine::{Cx, Engine, ObjectId, QmlObject, Value, Version, qml_impl, qml_singleton};
+use ljos_engine::{Cx, Engine, LjosObject, ObjectId, Value, Version, ljos_impl, ljos_singleton};
 use ljos_platform::{Location, Platform};
 use rusqlite::Connection;
 use rusqlite::types::ValueRef;
@@ -227,18 +227,18 @@ fn open(cx: &Cx, meta: Meta) -> Result<(Rc<Database>, bool), String> {
 }
 
 /// `LocalStorage` (QtQuick.LocalStorage).
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick.LocalStorage", name = "LocalStorage")]
-#[qml_singleton]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick.LocalStorage", name = "LocalStorage")]
+#[ljos_singleton]
 pub struct LocalStorage {}
 
 fn given(v: &Value) -> bool {
     !matches!(v, Value::Undefined | Value::Null)
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl LocalStorage {
-    #[qml(invokable, name = "openDatabaseSync")]
+    #[ljos(invokable, name = "openDatabaseSync")]
     fn open_database_sync(
         cx: &Cx,
         name: Value,
@@ -296,8 +296,8 @@ impl LocalStorage {
 
 /// What the scripts of one database's objects call: SQL, the edges of a
 /// transaction and the version. Not a type QML can name.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick.LocalStorage", name = "LocalStorageDatabase")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick.LocalStorage", name = "LocalStorageDatabase")]
 pub struct SqlDatabase {
     name: String,
 }
@@ -435,24 +435,24 @@ fn batch(cx: &Cx, sql: &str) -> Value {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl SqlDatabase {
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn begin(cx: &Cx) -> Value {
         batch(cx, BEGIN)
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn commit(cx: &Cx) -> Value {
         batch(cx, COMMIT)
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn rollback(cx: &Cx) -> Value {
         batch(cx, ROLLBACK)
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn exec(cx: &Cx, sql: Value, names: Value, values: Value, read_only: Value) -> Value {
         let Some(db) = database(cx) else {
             return error(code::UNKNOWN, "SQL: database is not open");
@@ -466,7 +466,7 @@ impl SqlDatabase {
         )
     }
 
-    #[qml(invokable, name = "setVersion")]
+    #[ljos(invokable, name = "setVersion")]
     fn set_version(cx: &Cx, version: Value) {
         if let Some(db) = database(cx) {
             db.meta.borrow_mut().version = version.to_js_string().to_string();

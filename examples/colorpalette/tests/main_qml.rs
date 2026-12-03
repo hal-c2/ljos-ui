@@ -61,7 +61,7 @@ fn corpus_present(test: &str) -> bool {
 /// files and this crate's types.
 fn engine() -> Engine {
     let dir = example_dir();
-    let mut project = Project::load(&dir, qml_front::QtTypeOracle)
+    let mut project = Project::load(&dir, ljos_front::QtTypeOracle)
         .unwrap_or_else(|e| panic!("{}: {e}", dir.display()));
     // Main.qml's own wiring of the backend (its lines 39-57),
     // alone, so the first screen can be given the very objects

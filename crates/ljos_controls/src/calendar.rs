@@ -16,8 +16,8 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use ljos_engine::{
-    Atom, Cx, Engine, EngineError, ItemModel, MetaRef, ModelChange, ModelListeners, NodeId,
-    ObjectId, PropIndex, PropertyFlags, QmlObject, QmlType, Value, qml_impl,
+    Atom, Cx, Engine, EngineError, ItemModel, LjosObject, LjosType, MetaRef, ModelChange,
+    ModelListeners, NodeId, ObjectId, PropIndex, PropertyFlags, Value, ljos_impl,
 };
 use ljos_i18n::LocaleInfo;
 use ljos_i18n::calendar::{NameWidth, civil_from_days, days_from_civil, iso_week_number};
@@ -59,8 +59,8 @@ fn calendar_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 }
 
 /// `Calendar`: the months, by name.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick.Controls",
     name = "Calendar",
     enums = calendar_enums,
@@ -156,30 +156,30 @@ fn date_js(e: &Engine) -> Rc<DateJs> {
 /// What a cell's delegate finds in its context: the roles of its row. A
 /// role the kind of grid does not have is `undefined`. Not a QML type of
 /// its own.
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "CalendarCell", uncreatable)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "CalendarCell", uncreatable)]
 pub struct CalendarCell {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub index: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub model: Value,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub date: Value,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub day: Value,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub month: Value,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub year: Value,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub week_number: Value,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub today: Value,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub long_name: Value,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub short_name: Value,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub narrow_name: Value,
 }
 
@@ -695,22 +695,22 @@ fn default_month_year(e: &Engine, obj: ObjectId, month: PropIndex, year: PropInd
 // -------------------------------------------------------------- MonthGrid
 
 /// `MonthGrid`.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick.Templates", name = "AbstractMonthGrid", extends = Control)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick.Templates", name = "AbstractMonthGrid", extends = Control)]
 pub struct MonthGrid {
-    #[qml(base)]
+    #[ljos(base)]
     pub control: Control,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub month: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub year: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub source: Value,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub title: String,
-    #[qml(notify, object = "Component")]
+    #[ljos(notify, object = "Component")]
     pub delegate: Option<ObjectId>,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) cells: Rc<Cells>,
 }
 
@@ -730,21 +730,21 @@ impl Default for MonthGrid {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl MonthGrid {
-    #[qml(signal)]
+    #[ljos(signal)]
     fn clicked(date: Value);
 
-    #[qml(signal)]
+    #[ljos(signal)]
     fn pressed(date: Value);
 
-    #[qml(signal)]
+    #[ljos(signal)]
     fn released(date: Value);
 
-    #[qml(signal, name = "pressAndHold")]
+    #[ljos(signal, name = "pressAndHold")]
     fn press_and_hold(date: Value);
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, obj) = (cx.engine, cx.this);
         default_month_year(e, obj, MonthGrid::MONTH.index, MonthGrid::YEAR.index);
@@ -763,22 +763,22 @@ impl MonthGrid {
 // ----------------------------------------------------------- DayOfWeekRow
 
 /// `DayOfWeekRow`.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick.Templates", name = "AbstractDayOfWeekRow", extends = Control)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick.Templates", name = "AbstractDayOfWeekRow", extends = Control)]
 pub struct DayOfWeekRow {
-    #[qml(base)]
+    #[ljos(base)]
     pub control: Control,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub source: Value,
-    #[qml(notify, object = "Component")]
+    #[ljos(notify, object = "Component")]
     pub delegate: Option<ObjectId>,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) cells: Rc<Cells>,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl DayOfWeekRow {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, obj) = (cx.engine, cx.this);
         start(e, obj, Kind::Days)
@@ -788,20 +788,20 @@ impl DayOfWeekRow {
 // ------------------------------------------------------- WeekNumberColumn
 
 /// `WeekNumberColumn`.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick.Templates", name = "AbstractWeekNumberColumn", extends = Control)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick.Templates", name = "AbstractWeekNumberColumn", extends = Control)]
 pub struct WeekNumberColumn {
-    #[qml(base)]
+    #[ljos(base)]
     pub control: Control,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub month: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub year: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub source: Value,
-    #[qml(notify, object = "Component")]
+    #[ljos(notify, object = "Component")]
     pub delegate: Option<ObjectId>,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) cells: Rc<Cells>,
 }
 
@@ -820,9 +820,9 @@ impl Default for WeekNumberColumn {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl WeekNumberColumn {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, obj) = (cx.engine, cx.this);
         default_month_year(
@@ -1016,16 +1016,16 @@ impl ItemModel for Months {
 }
 
 /// `CalendarModel`: a row for each month from `from` to `to`.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick.Controls", name = "CalendarModel")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick.Controls", name = "CalendarModel")]
 pub struct CalendarModel {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub from: Value,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub to: Value,
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub count: i32,
-    #[qml(skip)]
+    #[ljos(skip)]
     months: Rc<MonthsCell>,
 }
 
@@ -1071,9 +1071,9 @@ fn months_changed(e: &Engine, obj: ObjectId) {
     check(e, "count", e.set_internal(obj, CalendarModel::COUNT, count));
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl CalendarModel {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, obj) = (cx.engine, cx.this);
         let js = date_js(e);
@@ -1098,14 +1098,14 @@ impl CalendarModel {
     }
 
     /// The month (0 to 11) of a row.
-    #[qml(invokable, name = "monthAt")]
+    #[ljos(invokable, name = "monthAt")]
     fn month_at(cx: &Cx, row: i32) -> i32 {
         months_of(cx.engine, cx.this)
             .map_or(0, |m| (m.from.get() + i64::from(row)).rem_euclid(12) as i32)
     }
 
     /// The year of a row.
-    #[qml(invokable, name = "yearAt")]
+    #[ljos(invokable, name = "yearAt")]
     fn year_at(cx: &Cx, row: i32) -> i32 {
         months_of(cx.engine, cx.this)
             .map_or(0, |m| (m.from.get() + i64::from(row)).div_euclid(12) as i32)
@@ -1113,7 +1113,7 @@ impl CalendarModel {
 
     /// The row of a month: given a `Date`, or a year and a month. -1 for
     /// one before the first row.
-    #[qml(invokable, name = "indexOf")]
+    #[ljos(invokable, name = "indexOf")]
     fn index_of(cx: &Cx, first: Value, month: Value) -> i32 {
         let e = cx.engine;
         let Some(months) = months_of(e, cx.this) else {

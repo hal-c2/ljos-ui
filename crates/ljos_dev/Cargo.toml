@@ -46,7 +46,7 @@ ljos_quick = { path = "../ljos_quick" }
 # How a location writes a value, so what hides a field hides it there too.
 ljos_route = { path = "../ljos_route" }
 ljos_runtime = { path = "../ljos_runtime" }
-qml_front = { path = "../qml_front" }
+ljos_front = { path = "../ljos_front" }
 blake3.workspace = true
 thiserror.workspace = true
 notify.workspace = true

@@ -43,8 +43,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use ljos_engine::{
-    Cx, Engine, EngineError, MetaRef, ObjectId, PropIndex, QmlObject, QmlType, Value, WriteKind,
-    qml_impl,
+    Cx, Engine, EngineError, LjosObject, LjosType, MetaRef, ObjectId, PropIndex, Value, WriteKind,
+    ljos_impl,
 };
 use ljos_quick::{Item, is_item, run_transition_to, set_parent_item, stop_transition};
 use ljos_render::kurbo;
@@ -75,8 +75,8 @@ fn swipe_delegate_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 }
 
 /// `SwipeDelegate`.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick.Templates",
     name = "SwipeDelegate",
     extends = ItemDelegate,
@@ -84,15 +84,15 @@ fn swipe_delegate_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
     attached = SwipeDelegateAttached
 )]
 pub struct SwipeDelegate {
-    #[qml(base)]
+    #[ljos(base)]
     pub row: ItemDelegate,
-    #[qml(readonly, object = "SwipeDelegateSwipe")]
+    #[ljos(readonly, object = "SwipeDelegateSwipe")]
     pub swipe: Option<ObjectId>,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl SwipeDelegate {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         make_swipe(cx.engine, cx.this);
         Ok(())
@@ -101,16 +101,16 @@ impl SwipeDelegate {
 
 /// What `SwipeDelegate.pressed` and `SwipeDelegate.onClicked` attach to a
 /// side item.
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "SwipeDelegateAttached")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "SwipeDelegateAttached")]
 pub struct SwipeDelegateAttached {
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub pressed: bool,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl SwipeDelegateAttached {
-    #[qml(signal)]
+    #[ljos(signal)]
     fn clicked();
 }
 
@@ -143,30 +143,30 @@ struct Drag {
 }
 
 /// The `swipe` of a `SwipeDelegate`.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick.Templates", name = "SwipeDelegateSwipe", uncreatable)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick.Templates", name = "SwipeDelegateSwipe", uncreatable)]
 pub struct SwipeDelegateSwipe {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub position: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub complete: bool,
-    #[qml(notify, object = "Component")]
+    #[ljos(notify, object = "Component")]
     pub left: Option<ObjectId>,
-    #[qml(notify, object = "Component")]
+    #[ljos(notify, object = "Component")]
     pub behind: Option<ObjectId>,
-    #[qml(notify, object = "Component")]
+    #[ljos(notify, object = "Component")]
     pub right: Option<ObjectId>,
-    #[qml(notify, readonly, object = "Item")]
+    #[ljos(notify, readonly, object = "Item")]
     pub left_item: Option<ObjectId>,
-    #[qml(notify, readonly, object = "Item")]
+    #[ljos(notify, readonly, object = "Item")]
     pub behind_item: Option<ObjectId>,
-    #[qml(notify, readonly, object = "Item")]
+    #[ljos(notify, readonly, object = "Item")]
     pub right_item: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub enabled: bool,
-    #[qml(notify, object = "Transition")]
+    #[ljos(notify, object = "Transition")]
     pub transition: Option<ObjectId>,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) state: Rc<SwipeState>,
 }
 
@@ -188,16 +188,16 @@ impl Default for SwipeDelegateSwipe {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl SwipeDelegateSwipe {
-    #[qml(signal)]
+    #[ljos(signal)]
     fn completed();
-    #[qml(signal)]
+    #[ljos(signal)]
     fn opened();
-    #[qml(signal)]
+    #[ljos(signal)]
     fn closed();
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn open(cx: &Cx, side: Value) -> Result<(), EngineError> {
         let to = if side.to_number() as i32 == side::RIGHT {
             -1.0
@@ -216,7 +216,7 @@ impl SwipeDelegateSwipe {
         Ok(())
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn close(cx: &Cx) -> Result<(), EngineError> {
         go(cx.engine, cx.this, 0.0);
         Ok(())

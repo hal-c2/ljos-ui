@@ -7,14 +7,14 @@
 //! A module is read once, the first time it is reached, in the checker of
 //! the file that reaches it, so its types are of the file's own arena.
 
-use qml_front::{
+use ljos_front::{
     TypeOracle,
     names::Target,
     project::{self, Source},
 };
-use qml_syntax::{
+use ljos_syntax::{
     Allocator, GetSpan, Span,
-    ast::{QmlDocument, QmlImportSource},
+    ast::{LjosDocument, LjosImportSource},
     js::{
         BindingPattern, Declaration, ImportDeclarationSpecifier, ImportOrExportKind, Program,
         Statement, VariableDeclarationKind,
@@ -37,7 +37,7 @@ pub(in crate::compile) struct Module<'a> {
     /// `is` lowered.
     pub(super) source: &'a str,
     /// `source`'s offsets to the module's own.
-    pub(super) map: qml_syntax::SpanMap,
+    pub(super) map: ljos_syntax::SpanMap,
     /// The module as written.
     pub(super) original: &'a str,
     program: Program<'a>,
@@ -106,7 +106,7 @@ pub(in crate::compile) fn modules<'a, O: TypeOracle>(
     allocator: &'a Allocator,
     project: &'a Project<O>,
     key: &str,
-    document: &QmlDocument<'a>,
+    document: &LjosDocument<'a>,
     dialect: bool,
 ) -> Vec<Module<'a>> {
     let mut keys: Vec<String> = Vec::new();
@@ -114,7 +114,7 @@ pub(in crate::compile) fn modules<'a, O: TypeOracle>(
     // of them imports runs as the file does.
     let mut scripts: Vec<String> = Vec::new();
     for import in &document.imports {
-        if let QmlImportSource::Path(path) = &import.source
+        if let LjosImportSource::Path(path) = &import.source
             && project::is_script(path)
         {
             let key = project.front().import_dir(key, path);
@@ -177,14 +177,14 @@ pub(in crate::compile) fn modules<'a, O: TypeOracle>(
         let mut parsed = oxc_parser::Parser::new(allocator, source, source_type).parse();
         let mut broken = !parsed.diagnostics.is_empty();
         let mut text = source;
-        let mut map = qml_syntax::SpanMap::identity(source.len() as u32);
+        let mut map = ljos_syntax::SpanMap::identity(source.len() as u32);
         let mut said = Vec::new();
         // An `.lts` module is read as the TypeScript its `match` and `is`
         // stand for, and so is a `.ts` module that has them, which is
         // the one finding said of it, so the rest of what it says is
         // found too.
         let desugared = if erase::is_lts(&key) || (broken && !declarations) {
-            Some(qml_syntax::desugar(source))
+            Some(ljos_syntax::desugar(source))
         } else {
             None
         };

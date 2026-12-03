@@ -27,30 +27,30 @@ const CATEGORY: &str = "colorpalette";
 
 /// `RestService`: the server every resource declared inside it
 /// talks to (Main.qml:39-57).
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "ColorPalette",
     name = "RestService",
     extends = QtObject,
     default = "resources"
 )]
 pub struct RestService {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
     /// Written by the server picker before it refreshes its
     /// resources (ServerSelection.qml, `restPalette.url = url`).
-    #[qml(notify)]
+    #[ljos(notify)]
     pub url: String,
     /// Read by the connect button's label (ServerSelection.qml:
     /// "Connect (SSL)"). Says whether the platform's fetcher can
     /// speak TLS; no fetcher in the tree can yet (the default is
     /// `NoNetwork`), and the platform offers no way to ask, so
     /// this honestly says no until it can be derived.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub ssl_supported: bool,
     /// The resources and logins declared inside the service.
-    #[qml(list)]
-    pub resources: QmlList,
+    #[ljos(list)]
+    pub resources: LjosList,
 }
 
 /// The service `obj` was declared in, and the address it holds:
@@ -69,38 +69,38 @@ fn base_of(engine: &Engine, obj: ObjectId) -> Result<BaseUrl, RestError> {
 
 /// `PaginatedResource`: one paged collection of the service it is
 /// declared in (`users` and `unknown` in Main.qml:42-50).
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "ColorPalette",
     name = "PaginatedResource",
     extends = QtObject
 )]
 pub struct PaginatedResource {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
     /// The collection's path under the service's URL.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub path: String,
     /// The current page's rows: a list of row objects, which the
     /// QML both binds as a view model (ColorView.qml:244,
     /// UserMenu.qml:28) and walks in script
     /// (`users.data[i].email`, ColorView.qml:88-90).
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub data: Value,
     /// The page shown, from 1; writing it asks for that page
     /// (the page buttons in ColorView.qml:374, UserMenu.qml).
-    #[qml(notify)]
+    #[ljos(notify)]
     pub page: i32,
     /// How many pages there are, once a reply said so.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub pages: i32,
     /// The core's state: the same page and count, and the rows
     /// still as JSON.
-    #[qml(skip)]
+    #[ljos(skip)]
     core: RefCell<Paginated>,
     /// Bumped by every fetch, so an answer to an older one is
     /// dropped (the FontLoader pattern).
-    #[qml(skip)]
+    #[ljos(skip)]
     generation: u64,
 }
 
@@ -121,14 +121,14 @@ impl Default for PaginatedResource {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl PaginatedResource {
     /// A page arrived and `data`, `page`, `pages` now show it.
     /// ServerSelection closes its picker on the first one.
-    #[qml(signal)]
+    #[ljos(signal)]
     fn data_updated();
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         sync_path(e, me);
@@ -153,7 +153,7 @@ impl PaginatedResource {
 
     /// Asks for the current page again (ColorView.qml:231,
     /// ServerSelection's connect test).
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn refresh_current_page(cx: &Cx) -> Result<(), EngineError> {
         let page = cx.get(PaginatedResource::PAGE)?;
         fetch_page(cx.engine, cx.this, page);
@@ -162,7 +162,7 @@ impl PaginatedResource {
 
     /// Adds a row (`add({name, color, pantone_value})`,
     /// ColorView.qml:23-25): a POST of the row to the server.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn add(cx: &Cx, row: Value) -> Result<(), EngineError> {
         let row = value_to_json(cx.engine, &row);
         send(cx.engine, cx.this, |core, base| core.request_add(base, row));
@@ -170,7 +170,7 @@ impl PaginatedResource {
     }
 
     /// Replaces a row (`update({…}, cid)`, ColorView.qml:29-32).
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn update(cx: &Cx, row: Value, id: i32) -> Result<(), EngineError> {
         let row = value_to_json(cx.engine, &row);
         send(cx.engine, cx.this, |core, base| {
@@ -180,7 +180,7 @@ impl PaginatedResource {
     }
 
     /// Removes a row (`remove(cid)`, ColorView.qml:39).
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn remove(cx: &Cx, id: i32) -> Result<(), EngineError> {
         send(cx.engine, cx.this, |core, base| {
             core.request_remove(base, id)
@@ -301,27 +301,27 @@ fn page_fetched(e: &Engine, me: ObjectId, asked: i32, bytes: &[u8]) {
 
 /// `BasicLogin`: logging in and out against paths of the service
 /// it is declared in (Main.qml:52-56).
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "ColorPalette", name = "BasicLogin", extends = QtObject)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "ColorPalette", name = "BasicLogin", extends = QtObject)]
 pub struct BasicLogin {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub login_path: String,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub logout_path: String,
     /// Read all over ColorView to show and enable editing.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub logged_in: bool,
     /// The logged-in user's email, compared against rows'
     /// `email` (UserMenu.qml:44, ColorView.qml:89).
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub user: String,
-    #[qml(skip)]
+    #[ljos(skip)]
     session: RefCell<Session>,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl BasicLogin {
     /// Logs in with the credentials as given
     /// (`login({email, password, id})`, UserMenu.qml:99-101): a
@@ -330,7 +330,7 @@ impl BasicLogin {
     /// [`Session::apply_login_reply`], which is where a non-2xx
     /// answer is turned away — it can never set `loggedIn` — and
     /// the refusal reaches the log in the core's words.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn login(cx: &Cx, credentials: Value) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         let credentials = value_to_json(e, &credentials);
@@ -377,7 +377,7 @@ impl BasicLogin {
     /// the same way, but the local session ends at once, before
     /// any answer: whoever was logged in no longer is, even if
     /// the request is never built, never travels, or is refused.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn logout(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         let logout_path: String = cx.get(BasicLogin::LOGOUT_PATH)?;

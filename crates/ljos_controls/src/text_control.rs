@@ -15,7 +15,7 @@
 
 use std::cell::Cell;
 
-use ljos_engine::{Engine, EngineError, MetaRef, ObjectId, PropIndex, QmlType, Value};
+use ljos_engine::{Engine, EngineError, LjosType, MetaRef, ObjectId, PropIndex, Value};
 use ljos_quick::focus::focus_reason;
 use ljos_quick::{
     Accessible, AccessibleAttached, Item, MouseButtons, MouseEvent, PointerEvent, PointerItem,

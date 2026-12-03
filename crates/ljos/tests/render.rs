@@ -3,10 +3,10 @@
 
 use ljos::prelude::*;
 
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Example", name = "Swatch")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Example", name = "Swatch")]
 pub struct Swatch {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub shade: String,
 }
 

@@ -32,8 +32,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use ljos_engine::{
-    Atom, Cx, Engine, EngineError, LogLevel, MetaRef, Migrate, NodeId, ObjectId, QmlObject,
-    QmlType, Value, Version, ViewDelegates, WriteKind, qml_impl,
+    Atom, Cx, Engine, EngineError, LjosObject, LjosType, LogLevel, MetaRef, Migrate, NodeId,
+    ObjectId, Value, Version, ViewDelegates, WriteKind, ljos_impl,
 };
 use rustc_hash::FxHashMap;
 
@@ -185,8 +185,8 @@ fn section_enums() -> EnumTable {
 ///
 /// Kept and read back, with no effect yet: `highlightRangeMode` and the
 /// preferred highlight range.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "ItemView",
     extends = Flickable,
@@ -195,86 +195,86 @@ fn section_enums() -> EnumTable {
     uncreatable
 )]
 pub struct ItemView {
-    #[qml(base)]
+    #[ljos(base)]
     pub flickable: Flickable,
     /// A `ListModel`, a number, an array, a list of objects or a native
-    /// model ([`ljos_engine::QmlListModel`]).
-    #[qml(notify)]
+    /// model ([`ljos_engine::LjosListModel`]).
+    #[ljos(notify)]
     pub model: Value,
-    #[qml(notify, object = "Component")]
+    #[ljos(notify, object = "Component")]
     pub delegate: Option<ObjectId>,
     /// The field of a row of a list that names it: a new list keeps the
     /// delegates of the rows it names again (docs/DIALECT.md §4.15).
-    #[qml(notify)]
+    #[ljos(notify)]
     pub key: String,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub count: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub current_index: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub current_item: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub key_navigation_wraps: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub key_navigation_enabled: bool,
     /// How far outside what is shown delegates are kept, in pixels.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub cache_buffer: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub display_margin_beginning: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub display_margin_end: i32,
-    #[qml(notify, enumeration = "Qt.LayoutDirection")]
+    #[ljos(notify, enumeration = "Qt.LayoutDirection")]
     pub layout_direction: i32,
-    #[qml(notify, readonly, enumeration = "Qt.LayoutDirection")]
+    #[ljos(notify, readonly, enumeration = "Qt.LayoutDirection")]
     pub effective_layout_direction: i32,
     /// One of [`vertical_layout_direction`].
-    #[qml(notify, enumeration = "VerticalLayoutDirection")]
+    #[ljos(notify, enumeration = "VerticalLayoutDirection")]
     pub vertical_layout_direction: i32,
-    #[qml(notify, object = "Component")]
+    #[ljos(notify, object = "Component")]
     pub header: Option<ObjectId>,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub header_item: Option<ObjectId>,
-    #[qml(notify, object = "Component")]
+    #[ljos(notify, object = "Component")]
     pub footer: Option<ObjectId>,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub footer_item: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub populate: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub add: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub add_displaced: Option<ObjectId>,
-    #[qml(notify, rename = "move")]
+    #[ljos(notify, rename = "move")]
     pub move_transition: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub move_displaced: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub remove: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub remove_displaced: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub displaced: Option<ObjectId>,
-    #[qml(notify, object = "Component")]
+    #[ljos(notify, object = "Component")]
     pub highlight: Option<ObjectId>,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub highlight_item: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub highlight_follows_current_item: bool,
-    #[qml(notify, enumeration = "HighlightRangeMode")]
+    #[ljos(notify, enumeration = "HighlightRangeMode")]
     pub highlight_range_mode: i32,
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub preferred_highlight_begin: f64,
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub preferred_highlight_end: f64,
     /// Milliseconds; -1 for none (the velocity decides).
-    #[qml(notify)]
+    #[ljos(notify)]
     pub highlight_move_duration: i32,
     /// Delegates of rows that leave the view are kept to show the rows
     /// that enter it.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub reuse_items: bool,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) state: Rc<ViewState>,
 }
 
@@ -324,22 +324,22 @@ impl Default for ItemView {
 /// The `section` group of [`ListView`]: rows whose `property` reads the
 /// same form a section, and `delegate` makes the heading of each.
 /// `labelPositioning` is kept: headings are in line with the rows.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "ViewSection",
     enums = section_enums,
     uncreatable
 )]
 pub struct ViewSection {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub property: Atom,
     /// One of [`section_criteria`].
-    #[qml(notify, enumeration = "SectionCriteria")]
+    #[ljos(notify, enumeration = "SectionCriteria")]
     pub criteria: i32,
-    #[qml(notify, object = "Component")]
+    #[ljos(notify, object = "Component")]
     pub delegate: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub label_positioning: i32,
 }
 
@@ -359,8 +359,8 @@ impl Default for ViewSection {
 /// Kept and read back, with no effect yet: `headerPositioning` and
 /// `footerPositioning` (both are in line with the rows) and the highlight
 /// resize velocity and duration (the highlight takes its size at once).
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "ListView",
     extends = ItemView,
@@ -368,30 +368,30 @@ impl Default for ViewSection {
     enums = list_view_enums
 )]
 pub struct ListView {
-    #[qml(base)]
+    #[ljos(base)]
     pub view: ItemView,
     /// One of [`orientation`].
-    #[qml(notify, enumeration = "Orientation")]
+    #[ljos(notify, enumeration = "Orientation")]
     pub orientation: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub spacing: f64,
-    #[qml(group)]
+    #[ljos(group)]
     pub section: ViewSection,
     /// The section of the first row in sight.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub current_section: Atom,
     /// Pixels a second.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub highlight_move_velocity: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub highlight_resize_velocity: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub highlight_resize_duration: i32,
-    #[qml(notify, enumeration = "SnapMode")]
+    #[ljos(notify, enumeration = "SnapMode")]
     pub snap_mode: i32,
-    #[qml(notify, enumeration = "HeaderPositioning")]
+    #[ljos(notify, enumeration = "HeaderPositioning")]
     pub header_positioning: i32,
-    #[qml(notify, enumeration = "FooterPositioning")]
+    #[ljos(notify, enumeration = "FooterPositioning")]
     pub footer_positioning: i32,
 }
 
@@ -414,8 +414,8 @@ impl Default for ListView {
 }
 
 /// `GridView` (QtQuick): the rows of a model in cells of one size.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "GridView",
     extends = ItemView,
@@ -423,16 +423,16 @@ impl Default for ListView {
     enums = grid_view_enums
 )]
 pub struct GridView {
-    #[qml(base)]
+    #[ljos(base)]
     pub view: ItemView,
     /// One of [`grid_flow`].
-    #[qml(notify, enumeration = "Flow")]
+    #[ljos(notify, enumeration = "Flow")]
     pub flow: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub cell_width: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub cell_height: f64,
-    #[qml(notify, enumeration = "SnapMode")]
+    #[ljos(notify, enumeration = "SnapMode")]
     pub snap_mode: i32,
 }
 
@@ -454,49 +454,49 @@ impl Default for GridView {
 
 /// What `ListView.` and `GridView.` attach to the root item of a delegate
 /// (and `view` to a header, a footer, a section heading and a highlight).
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "ItemViewAttached")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "ItemViewAttached")]
 pub struct ViewAttached {
     /// The view, which a typed file reads a flickable's members off:
     /// `ListView.view.width`. One type attaches to every view, and
     /// `ItemView` has no name a file can say, so it is `Flickable`.
-    #[qml(notify, readonly, object = "Flickable")]
+    #[ljos(notify, readonly, object = "Flickable")]
     pub view: Option<ObjectId>,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub is_current_item: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub section: Atom,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub previous_section: Atom,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub next_section: Atom,
     /// While true the delegate of a row that left the model stays.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub delay_remove: bool,
     /// What the view last told: `isCurrentItem` and the three section
     /// names. Only the view writes those, so a pass that would tell the
     /// same again writes nothing. It starts as the properties do, so a
     /// row told nothing new on its first pass is not written either.
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) told: (bool, [String; 3]),
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl ViewAttached {
     /// The row arrived in the model after the view was filled.
-    #[qml(signal, name = "add")]
+    #[ljos(signal, name = "add")]
     fn add();
 
     /// The row left the model; the delegate goes after this.
-    #[qml(signal, name = "remove")]
+    #[ljos(signal, name = "remove")]
     fn remove();
 
     /// The delegate went to the pool (`reuseItems`).
-    #[qml(signal, name = "pooled")]
+    #[ljos(signal, name = "pooled")]
     fn pooled();
 
     /// The delegate came out of the pool to show another row.
-    #[qml(signal, name = "reused")]
+    #[ljos(signal, name = "reused")]
     fn reused();
 }
 
@@ -794,35 +794,35 @@ fn start(cx: &Cx, grid: bool) -> Result<(), EngineError> {
     Ok(())
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl ItemView {
     /// `positionViewAtIndex(index, mode)`: brings row `index` where
     /// `mode` (one of [`position_mode`]) says. Nothing for a row there is
     /// not.
-    #[qml(invokable, name = "positionViewAtIndex")]
+    #[ljos(invokable, name = "positionViewAtIndex")]
     fn position_view_at_index(cx: &Cx, index: i32, mode: i32) {
         position::at_index(cx.engine, cx.this, index, mode);
     }
 
-    #[qml(invokable, name = "positionViewAtBeginning")]
+    #[ljos(invokable, name = "positionViewAtBeginning")]
     fn position_view_at_beginning(cx: &Cx) {
         position::at_end(cx.engine, cx.this, false);
     }
 
-    #[qml(invokable, name = "positionViewAtEnd")]
+    #[ljos(invokable, name = "positionViewAtEnd")]
     fn position_view_at_end(cx: &Cx) {
         position::at_end(cx.engine, cx.this, true);
     }
 
     /// `indexAt(x, y)`: the row shown at a point of the content; -1 when
     /// there is none.
-    #[qml(invokable, name = "indexAt")]
+    #[ljos(invokable, name = "indexAt")]
     fn index_at(cx: &Cx, x: f64, y: f64) -> i32 {
         position::index_at(cx.engine, cx.this, x, y).map_or(-1, |i| i as i32)
     }
 
     /// `itemAt(x, y)`: the delegate shown at a point of the content.
-    #[qml(invokable, name = "itemAt")]
+    #[ljos(invokable, name = "itemAt")]
     fn item_at(cx: &Cx, x: f64, y: f64) -> Value {
         let (e, me) = (cx.engine, cx.this);
         position::index_at(e, me, x, y)
@@ -832,7 +832,7 @@ impl ItemView {
 
     /// `itemAtIndex(index)`: the delegate of a row, `null` for a row that
     /// has none now.
-    #[qml(invokable, name = "itemAtIndex")]
+    #[ljos(invokable, name = "itemAtIndex")]
     fn item_at_index(cx: &Cx, index: i32) -> Value {
         let (e, me) = (cx.engine, cx.this);
         usize::try_from(index)
@@ -843,55 +843,55 @@ impl ItemView {
 
     /// `forceLayout()`: the rows a change of the model gave are laid out
     /// now rather than when the scene is next polished.
-    #[qml(invokable, name = "forceLayout")]
+    #[ljos(invokable, name = "forceLayout")]
     fn force_layout(cx: &Cx) {
         pass::refresh(cx.engine, cx.this);
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl ListView {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         start(cx, false)
     }
 
     /// `incrementCurrentIndex()`: the next row is the current one; from
     /// the last row to the first only with `keyNavigationWraps`.
-    #[qml(invokable, name = "incrementCurrentIndex")]
+    #[ljos(invokable, name = "incrementCurrentIndex")]
     fn increment_current_index(cx: &Cx) {
         current::step(cx.engine, cx.this, current::Step::Next);
     }
 
-    #[qml(invokable, name = "decrementCurrentIndex")]
+    #[ljos(invokable, name = "decrementCurrentIndex")]
     fn decrement_current_index(cx: &Cx) {
         current::step(cx.engine, cx.this, current::Step::Previous);
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl GridView {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         start(cx, true)
     }
 
-    #[qml(invokable, name = "moveCurrentIndexUp")]
+    #[ljos(invokable, name = "moveCurrentIndexUp")]
     fn move_current_index_up(cx: &Cx) {
         current::step(cx.engine, cx.this, current::Step::Up);
     }
 
-    #[qml(invokable, name = "moveCurrentIndexDown")]
+    #[ljos(invokable, name = "moveCurrentIndexDown")]
     fn move_current_index_down(cx: &Cx) {
         current::step(cx.engine, cx.this, current::Step::Down);
     }
 
-    #[qml(invokable, name = "moveCurrentIndexLeft")]
+    #[ljos(invokable, name = "moveCurrentIndexLeft")]
     fn move_current_index_left(cx: &Cx) {
         current::step(cx.engine, cx.this, current::Step::Left);
     }
 
-    #[qml(invokable, name = "moveCurrentIndexRight")]
+    #[ljos(invokable, name = "moveCurrentIndexRight")]
     fn move_current_index_right(cx: &Cx) {
         current::step(cx.engine, cx.this, current::Step::Right);
     }

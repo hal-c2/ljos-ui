@@ -38,7 +38,7 @@ pub(crate) mod types;
 
 use std::time::Duration;
 
-use ljos_engine::{Engine, ObjectId, QmlType};
+use ljos_engine::{Engine, LjosType, ObjectId};
 use ljos_runtime::Time;
 
 use crate::item::is_a;

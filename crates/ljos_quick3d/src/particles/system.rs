@@ -22,26 +22,26 @@ use crate::Node;
 use crate::space;
 
 /// What a system says of itself while it is `logging`.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick3D.Particles3D",
     name = "ParticleSystem3DLogging",
     uncreatable
 )]
 pub struct ParticleSystem3DLogging {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub logging_interval: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub updates: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub particles_max: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub particles_used: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub time: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub time_average: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub time_deviation: f64,
 }
 
@@ -89,53 +89,53 @@ struct LogSince {
 }
 
 /// `ParticleSystem3D`.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick3D.Particles3D", name = "ParticleSystem3D", extends = Node)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick3D.Particles3D", name = "ParticleSystem3D", extends = Node)]
 pub struct ParticleSystem3D {
-    #[qml(base)]
+    #[ljos(base)]
     pub node: Node,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub running: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub paused: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub start_time: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub time: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub use_random_seed: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub seed: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub logging: bool,
-    #[qml(notify, readonly, object = "ParticleSystem3DLogging")]
+    #[ljos(notify, readonly, object = "ParticleSystem3DLogging")]
     pub logging_data: Option<ObjectId>,
     /// Taken out while a step works: an engine's write may not happen while
     /// an object is borrowed.
-    #[qml(skip)]
+    #[ljos(skip)]
     sim: Option<Box<Sim>>,
-    #[qml(skip)]
+    #[ljos(skip)]
     emitters: Vec<ObjectId>,
-    #[qml(skip)]
+    #[ljos(skip)]
     affectors: Vec<ObjectId>,
-    #[qml(skip)]
+    #[ljos(skip)]
     clock: Option<ObjectId>,
     /// The milliseconds that have gone by since it was set running.
-    #[qml(skip)]
+    #[ljos(skip)]
     gone: f64,
     /// The `time` it was declared with, until `time` is another: until then
     /// the system is at nought.
-    #[qml(skip)]
+    #[ljos(skip)]
     declared: Option<i32>,
     /// Whether it was declared with a time: at nought that counts as begun.
-    #[qml(skip)]
+    #[ljos(skip)]
     timed: bool,
     /// The chance it was given, for when it is told to use it.
-    #[qml(skip)]
+    #[ljos(skip)]
     chance: u32,
     /// The bindings that read its time while nothing shows what they
     /// read: each is worked out again when it is read, not on each frame.
-    #[qml(skip)]
+    #[ljos(skip)]
     quiet: Vec<(ObjectId, PropIndex)>,
 }
 
@@ -164,16 +164,16 @@ impl Default for ParticleSystem3D {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl ParticleSystem3D {
     /// Empties the system: no particle is left, and what the time has passed
     /// comes again. What there was is still to be seen until the time moves.
-    #[qml(invokable, name = "reset")]
+    #[ljos(invokable, name = "reset")]
     fn reset_all(cx: &Cx) {
         reset(cx.engine, cx.this);
     }
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         let declared = e.get(me, ParticleSystem3D::TIME)?;

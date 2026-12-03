@@ -1,4 +1,4 @@
-//! QmlView inside egui_kittest: painting, clicks, hover, timers and the
+//! LjosView inside egui_kittest: painting, clicks, hover, timers and the
 //! zero-idle guarantee (nothing runs and no repaint is asked for when the
 //! scene has no work).
 
@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use egui::{Event, Modifiers, PointerButton, Pos2, Rect, Vec2, ViewportId};
 use egui_kittest::Harness;
-use ljos_egui::{QmlView, ResizeMode};
+use ljos_egui::{LjosView, ResizeMode};
 use ljos_engine::{Color, Engine, ObjectId, Value};
 use ljos_quick::{Item, MouseArea, Rectangle, Text};
 use ljos_runtime::{Time, VirtualClock};
@@ -68,12 +68,12 @@ fn scene() -> Scene {
 }
 
 struct State {
-    view: QmlView,
+    view: LjosView,
     rect: Rect,
 }
 
 fn harness(s: &Scene, clock: Option<Arc<VirtualClock>>) -> Harness<'static, State> {
-    let mut view = QmlView::new(Rc::clone(&s.engine), s.root).unwrap();
+    let mut view = LjosView::new(Rc::clone(&s.engine), s.root).unwrap();
     if let Some(c) = clock {
         view = view.with_clock(c);
     }
@@ -167,7 +167,7 @@ fn view_to_root_allocates_the_root_size() {
     let s = scene();
     s.engine.set(s.root, Item::WIDTH, 120.0).unwrap();
     s.engine.set(s.root, Item::HEIGHT, 30.0).unwrap();
-    let view = QmlView::new(Rc::clone(&s.engine), s.root)
+    let view = LjosView::new(Rc::clone(&s.engine), s.root)
         .unwrap()
         .with_resize_mode(ResizeMode::ViewToRoot);
     let mut h = Harness::builder()
@@ -189,7 +189,7 @@ fn fill_takes_the_space_and_leaves_the_root_size_alone() {
     let s = scene();
     s.engine.set(s.root, Item::WIDTH, 120.0).unwrap();
     s.engine.set(s.root, Item::HEIGHT, 30.0).unwrap();
-    let view = QmlView::new(Rc::clone(&s.engine), s.root)
+    let view = LjosView::new(Rc::clone(&s.engine), s.root)
         .unwrap()
         .with_resize_mode(ResizeMode::Fill);
     assert_eq!(view.resize_mode(), ResizeMode::Fill);
@@ -215,7 +215,7 @@ fn the_resize_mode_can_change_while_the_view_lives() {
     let s = scene();
     s.engine.set(s.root, Item::WIDTH, 120.0).unwrap();
     s.engine.set(s.root, Item::HEIGHT, 30.0).unwrap();
-    let view = QmlView::new(Rc::clone(&s.engine), s.root)
+    let view = LjosView::new(Rc::clone(&s.engine), s.root)
         .unwrap()
         .with_resize_mode(ResizeMode::Fill);
     let mut h = Harness::builder()

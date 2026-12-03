@@ -7,7 +7,7 @@
 //! `Window.screen` and `Screen.`. Pinned by
 //! `features/window/screen-attached.feature`.
 
-use ljos_engine::{Atom, Cx, Engine, ObjectId, PropIndex, QmlObject, Value, qml_impl};
+use ljos_engine::{Atom, Cx, Engine, LjosObject, ObjectId, PropIndex, Value, ljos_impl};
 
 use super::app::ScreenInfo;
 use super::system::WindowSystem;
@@ -15,8 +15,8 @@ use super::{DEPTH, Window};
 use crate::util::is_a;
 
 /// `Screen` (QtQuick), attached only.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "Screen",
     attached = ScreenAttached,
@@ -25,42 +25,42 @@ use crate::util::is_a;
 pub struct Screen {}
 
 /// What `Screen.` attaches to an object.
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "ScreenAttached")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "ScreenAttached")]
 pub struct ScreenAttached {
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub name: Atom,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub manufacturer: Atom,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub model: Atom,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub serial_number: Atom,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub width: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub height: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub desktop_available_width: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub desktop_available_height: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub virtual_x: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub virtual_y: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub device_pixel_ratio: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub pixel_density: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub logical_pixel_density: f64,
-    #[qml(notify, readonly, enumeration = "Qt.ScreenOrientation")]
+    #[ljos(notify, readonly, enumeration = "Qt.ScreenOrientation")]
     pub orientation: i32,
-    #[qml(notify, readonly, enumeration = "Qt.ScreenOrientation")]
+    #[ljos(notify, readonly, enumeration = "Qt.ScreenOrientation")]
     pub primary_orientation: i32,
     /// Which orientation changes `orientation` reports; the host has
     /// none to report, so the mask is only stored.
-    #[qml(notify, enumeration = "Qt.ScreenOrientation")]
+    #[ljos(notify, enumeration = "Qt.ScreenOrientation")]
     pub orientation_update_mask: i32,
 }
 
@@ -81,11 +81,11 @@ fn quarter_turns(orientation: i32) -> i32 {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl ScreenAttached {
     /// The angle in degrees from orientation `a` to `b`, clockwise;
     /// `Qt.PrimaryOrientation` (0) is the screen's own.
-    #[qml(invokable, name = "angleBetween")]
+    #[ljos(invokable, name = "angleBetween")]
     fn angle_between(cx: &Cx, a: Value, b: Value) -> i32 {
         let primary = cx
             .engine
@@ -105,7 +105,7 @@ impl ScreenAttached {
     /// per inch over 72 (docs/DIALECT.md §4.3), the size Qt gives a
     /// `font.pointSize`. Tracked, so that a binding follows the item to a
     /// screen of another density; where no screen says, the platform's.
-    #[qml(invokable, name = "points")]
+    #[ljos(invokable, name = "points")]
     fn points(cx: &Cx, points: Value) -> f64 {
         let points = points.to_number();
         let per_mm = cx

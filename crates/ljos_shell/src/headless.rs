@@ -159,7 +159,7 @@ pub(crate) fn run<M: Send + 'static>(
 /// The context of the scene's passes. A repaint asked of it from another
 /// thread wakes the loop; one asked during a pass is egui's own and not
 /// heard, as in the desktop loop: the scene says what it wants next
-/// ([`ljos_egui::QmlView::take_asked`]).
+/// ([`ljos_egui::LjosView::take_asked`]).
 fn new_context(alarm: &Arc<Alarm>) -> egui::Context {
     let ctx = egui::Context::default();
     ctx.set_fonts(ljos_egui::font_definitions());

@@ -6,7 +6,7 @@
 
 use std::cell::Cell;
 
-use ljos_engine::{Cx, Engine, EngineError, ObjectId, QmlObject, QtObject, Value, qml_impl};
+use ljos_engine::{Cx, Engine, EngineError, LjosObject, ObjectId, QtObject, Value, ljos_impl};
 use ljos_reactive::WriteKind;
 
 use super::timeline::{Ctx, Timed};
@@ -15,36 +15,36 @@ use super::timeline::{Ctx, Timed};
 ///
 /// TODO(controller): `completeToBeginning()` and `completeToEnd()`, which
 /// let the animation run on by itself from where it was put, are missing.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "AnimationController",
     extends = QtObject,
     default = "animation"
 )]
 pub struct AnimationController {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub animation: Option<ObjectId>,
     /// 0 is the animation's start, 1 its end.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub progress: f64,
     /// The animation as it was when last read (`reload()` reads again).
-    #[qml(skip)]
+    #[ljos(skip)]
     timeline: Option<Timed>,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl AnimationController {
     /// Reads the animation's properties again.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn reload(cx: &Cx) -> Result<(), EngineError> {
         rebuild(cx.engine, cx.this);
         Ok(())
     }
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let me = cx.this;
         cx.engine

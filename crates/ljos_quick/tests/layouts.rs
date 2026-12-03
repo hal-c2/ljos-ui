@@ -5,7 +5,7 @@
 mod common;
 
 use common::*;
-use ljos_engine::{Engine, MetaRef, ObjectId, QmlType, Value};
+use ljos_engine::{Engine, LjosType, MetaRef, ObjectId, Value};
 use ljos_quick::{Layout, Positioner, layout_runs};
 
 fn layout_attached(e: &Engine, o: ObjectId) -> ObjectId {

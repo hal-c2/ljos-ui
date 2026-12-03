@@ -22,7 +22,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use ljos_engine::{Atom, Engine, ObjectId, PropIndex, QmlList, QmlObject, QtObject, Value};
+use ljos_engine::{Atom, Engine, LjosList, LjosObject, ObjectId, PropIndex, QtObject, Value};
 use ljos_reactive::WriteKind;
 
 use super::driver;
@@ -30,43 +30,43 @@ use super::motion;
 use super::timeline::{Defaults, NO_PROPERTY, Timed, passage_of};
 
 /// `Transition` (QtQuick).
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "Transition",
     extends = QtObject,
     default = "animations"
 )]
 pub struct Transition {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(list)]
-    pub animations: QmlList,
+    #[ljos(list)]
+    pub animations: LjosList,
     /// A transition that is not enabled is over as soon as it is run.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub enabled: bool,
     /// The states it leads from: names with commas between, `*` for any.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub from: Atom,
     /// The states it leads to, written as `from` is.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub to: Atom,
     /// It is also for the way back, run in the opposite order.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub reversible: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub running: bool,
     /// Counts the runs, so that the end of an animation of a run that was
     /// stopped or replaced is not taken for the end of the present one.
-    #[qml(skip)]
+    #[ljos(skip)]
     run: Rc<Cell<u64>>,
     /// The object reduced motion fades in place of a passage that would
     /// move it, and the opacity it had: given back when the run is
     /// stopped or the way out is over.
-    #[qml(skip)]
+    #[ljos(skip)]
     faded: Rc<Cell<Option<(ObjectId, f64)>>>,
     /// The passages run beside one another ([`run_passage_beside`]).
-    #[qml(skip)]
+    #[ljos(skip)]
     passing: Rc<Passing>,
 }
 
@@ -100,7 +100,7 @@ impl Default for Transition {
     fn default() -> Self {
         Self {
             object: QtObject::default(),
-            animations: QmlList::new(),
+            animations: LjosList::new(),
             enabled: true,
             from: Atom::from("*"),
             to: Atom::from("*"),

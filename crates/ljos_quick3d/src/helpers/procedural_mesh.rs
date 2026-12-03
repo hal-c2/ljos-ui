@@ -32,39 +32,39 @@ fn mode_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 /// Normals not given are worked out for triangles from their faces. Vertex
 /// colours, tangents, binormals and the second texture coordinates are kept
 /// but not drawn.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick3D.Helpers",
     name = "ProceduralMesh",
     extends = Geometry,
     enums = mode_enums
 )]
 pub struct ProceduralMesh {
-    #[qml(base)]
+    #[ljos(base)]
     geometry: Geometry,
-    #[qml(skip)]
+    #[ljos(skip)]
     complete: bool,
-    #[qml(notify, change = changed::<ProceduralMesh>)]
+    #[ljos(notify, change = changed::<ProceduralMesh>)]
     positions: Vec<Vector3d>,
-    #[qml(notify, change = changed::<ProceduralMesh>)]
+    #[ljos(notify, change = changed::<ProceduralMesh>)]
     normals: Vec<Vector3d>,
-    #[qml(notify)]
+    #[ljos(notify)]
     tangents: Vec<Vector3d>,
-    #[qml(notify)]
+    #[ljos(notify)]
     binormals: Vec<Vector3d>,
     // Qt 6.11: the texture coordinate lists are named `uv0s` and `uv1s`.
-    #[qml(notify, change = changed::<ProceduralMesh>)]
+    #[ljos(notify, change = changed::<ProceduralMesh>)]
     uv0s: Vec<Vector2d>,
-    #[qml(notify)]
+    #[ljos(notify)]
     uv1s: Vec<Vector2d>,
-    #[qml(notify)]
+    #[ljos(notify)]
     colors: Vec<Color>,
-    #[qml(notify, change = changed::<ProceduralMesh>)]
+    #[ljos(notify, change = changed::<ProceduralMesh>)]
     indexes: Vec<i32>,
-    #[qml(notify, change = changed::<ProceduralMesh>, enumeration = "PrimitiveMode")]
+    #[ljos(notify, change = changed::<ProceduralMesh>, enumeration = "PrimitiveMode")]
     primitive_mode: i32,
-    #[qml(notify, list)]
-    subsets: QmlList,
+    #[ljos(notify, list)]
+    subsets: LjosList,
 }
 
 impl Default for ProceduralMesh {
@@ -81,7 +81,7 @@ impl Default for ProceduralMesh {
             colors: Vec::new(),
             indexes: Vec::new(),
             primitive_mode: TRIANGLES,
-            subsets: QmlList::default(),
+            subsets: LjosList::default(),
         }
     }
 }
@@ -124,9 +124,9 @@ impl Generated for ProceduralMesh {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl ProceduralMesh {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) {
         complete::<ProceduralMesh>(cx);
     }
@@ -219,16 +219,16 @@ fn face_normals(positions: &[Vector3d], indices: &[u32]) -> Vec<[f32; 3]> {
 
 /// `ProceduralMeshSubset`: a part of a mesh, `length` indexes from `offset`,
 /// that the material of its place in the model's list draws.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick3D.Helpers", name = "ProceduralMeshSubset", extends = QtObject)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick3D.Helpers", name = "ProceduralMeshSubset", extends = QtObject)]
 pub struct ProceduralMeshSubset {
-    #[qml(base)]
+    #[ljos(base)]
     object: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     name: String,
-    #[qml(notify)]
+    #[ljos(notify)]
     length: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     offset: i32,
 }
 

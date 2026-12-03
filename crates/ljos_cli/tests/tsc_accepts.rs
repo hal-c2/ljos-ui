@@ -131,7 +131,7 @@ fn desugared(files: &[(String, String)]) -> bool {
     files.iter().any(|(name, text)| {
         name.ends_with(".lts")
             || ((name.ends_with(".qml") || name.ends_with(".ts") || name.ends_with(".js"))
-                && qml_syntax::desugar(text).text != *text)
+                && ljos_syntax::desugar(text).text != *text)
     })
 }
 

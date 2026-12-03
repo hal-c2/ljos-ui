@@ -15,18 +15,18 @@ use ljos::prelude::*;
 /// call.
 pub(crate) const NAME: &str = "scenarioClipboard";
 
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "LjosScenarios", name = "ScenarioClipboard", extends = QtObject)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "LjosScenarios", name = "ScenarioClipboard", extends = QtObject)]
 pub struct ScenarioClipboard {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl ScenarioClipboard {
     /// Puts `text` on the clipboard, as copying it in another application
     /// does. Empty when it went there, else why not.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn copy_elsewhere(cx: &Cx, text: String) -> String {
         failure(
             Platform::of(cx.engine)
@@ -36,7 +36,7 @@ impl ScenarioClipboard {
     }
 
     /// The text on the clipboard; `null` when it could not be read.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn text(cx: &Cx) -> Value {
         Platform::of(cx.engine)
             .clipboard()
@@ -47,7 +47,7 @@ impl ScenarioClipboard {
     /// Copies a picture of `width` by `height` pixels through the
     /// platform's clipboard, as the application's "Copy image" does.
     /// Empty when it went there, else why not.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn copy_picture(cx: &Cx, width: i32, height: i32) -> String {
         match picture(width, height) {
             Some(image) => failure(Platform::of(cx.engine).clipboard().set_image(image)),
@@ -57,7 +57,7 @@ impl ScenarioClipboard {
 
     /// The picture on the clipboard as "width height", as a paste in this
     /// application reads it; empty when it holds none.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn picture(cx: &Cx) -> String {
         Platform::of(cx.engine)
             .clipboard()

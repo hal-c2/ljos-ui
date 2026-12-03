@@ -3,7 +3,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use ljos_engine::{Engine, MetaRef, ObjectId, QmlType, Value};
+use ljos_engine::{Engine, LjosType, MetaRef, ObjectId, Value};
 use ljos_quick::{PointerEvent, QuickScene};
 use ljos_render::kurbo;
 use ljos_runtime::{Clock, Time, VirtualClock};
@@ -21,7 +21,7 @@ fn engine() -> Engine {
 /// Compiles `source` as `Main.qml` and creates it.
 fn load(e: &Engine, source: &str) -> ObjectId {
     use ljos_compiler::{Project, compile_file};
-    let mut project = Project::new(qml_front::QtTypeOracle);
+    let mut project = Project::new(ljos_front::QtTypeOracle);
     project.add("Main", source);
     let c = compile_file(&project, "Main").unwrap_or_else(|d| panic!("{d:?}"));
     assert!(!c.has_errors(), "{:?}", c.diagnostics);

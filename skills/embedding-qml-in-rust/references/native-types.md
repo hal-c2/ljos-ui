@@ -2,7 +2,7 @@
 
 ## Contents
 
-- Defining a `QmlObject`
+- Defining a `LjosObject`
 - Property attributes and custom setters
 - Passing structured data and calling JavaScript
 - Extending `Item` and custom painting
@@ -12,28 +12,28 @@
 
 After reading this page, you will be able to expose Rust structs to QML with reactive properties, custom setters, signals and invokable methods, pass structured data across the boundary, compile QML against your types ahead of time, and write custom visual items that extend `Item`.
 
-## Defining a `QmlObject`
+## Defining a `LjosObject`
 
-A native type is a Rust struct annotated with `#[derive(QmlObject)]` and `#[qml(module = "...", name = "...")]`. Struct fields become QML properties, and an accompanying `#[qml_impl]` block declares signals, invokable methods and completion hooks.
+A native type is a Rust struct annotated with `#[derive(LjosObject)]` and `#[ljos(module = "...", name = "...")]`. Struct fields become QML properties, and an accompanying `#[ljos_impl]` block declares signals, invokable methods and completion hooks.
 
-`use ljos::prelude::*;` brings the derive macro, `#[qml_impl]`, `Cx`, `Engine`, `EngineError` and property types into scope:
+`use ljos::prelude::*;` brings the derive macro, `#[ljos_impl]`, `Cx`, `Engine`, `EngineError` and property types into scope:
 
 ```rust
 use ljos::prelude::*;
 
-#[derive(Default, QmlObject)]
-#[qml(module = "Example", name = "Counter")]
+#[derive(Default, LjosObject)]
+#[ljos(module = "Example", name = "Counter")]
 pub struct Counter {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub count: i32,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Counter {
-    #[qml(signal)]
+    #[ljos(signal)]
     fn bumped();
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn increment(cx: &Cx) -> Result<(), EngineError> {
         let n = cx.get(Counter::COUNT)?;
         cx.set(Counter::COUNT, n + 1)
@@ -83,27 +83,27 @@ Item {
 }
 ```
 
-Key details of how `#[derive(QmlObject)]` works:
+Key details of how `#[derive(LjosObject)]` works:
 
-- **Typed property handles.** For each exposed field (such as `count`), the derive generates a typed handle constant (`Counter::COUNT`). Inside `#[qml_impl]` methods you read and write properties through `cx.get(Counter::COUNT)` and `cx.set(Counter::COUNT, value)`, and outside you use `engine.get(obj, Counter::COUNT)`.
+- **Typed property handles.** For each exposed field (such as `count`), the derive generates a typed handle constant (`Counter::COUNT`). Inside `#[ljos_impl]` methods you read and write properties through `cx.get(Counter::COUNT)` and `cx.set(Counter::COUNT, value)`, and outside you use `engine.get(obj, Counter::COUNT)`.
 - **`QtObject` is the implied base.** Any creatable type that has a `module` and does not specify `extends` builds on `QtObject`. It automatically has `objectName` at compile time and runtime without needing a field on your Rust struct.
 - **`final` by default.** Properties declared in Rust are `final`, allowing the QML compiler to resolve member accesses statically.
 - **Explicit registration.** Types are registered explicitly via `ljos::module!` rather than linker sections, keeping static linking on iOS deterministic and hot reload straightforward.
 
 ## Property attributes and custom setters
 
-You can control how fields and methods are exposed to QML with `#[qml(...)]` attributes:
+You can control how fields and methods are exposed to QML with `#[ljos(...)]` attributes:
 
-- `#[qml(notify)]` adds a change notification signal (`countChanged` for `count`) so QML bindings track the property.
-- `#[qml(readonly, notify)]` exposes a property that QML can read and bind to, but cannot assign from QML. Snake-case field names in Rust (such as `painted_width`) are exposed in camelCase (`paintedWidth`) in QML.
-- `#[qml(name = "getFileName")]` overrides the QML name of a property or invokable method.
-- `#[qml(group)]` embeds a grouped property struct (such as `border: Border`), which is stored inline rather than as a separate `QtObject`.
-- `#[qml(skip)]` omits a private Rust field from the `MetaObject`.
-- `#[qml(reset)]` allows QML code or a binding to assign `undefined` to restore the property's default value; without `reset`, assigning `undefined` is rejected with a type error.
+- `#[ljos(notify)]` adds a change notification signal (`countChanged` for `count`) so QML bindings track the property.
+- `#[ljos(readonly, notify)]` exposes a property that QML can read and bind to, but cannot assign from QML. Snake-case field names in Rust (such as `painted_width`) are exposed in camelCase (`paintedWidth`) in QML.
+- `#[ljos(name = "getFileName")]` overrides the QML name of a property or invokable method.
+- `#[ljos(group)]` embeds a grouped property struct (such as `border: Border`), which is stored inline rather than as a separate `QtObject`.
+- `#[ljos(skip)]` omits a private Rust field from the `MetaObject`.
+- `#[ljos(reset)]` allows QML code or a binding to assign `undefined` to restore the property's default value; without `reset`, assigning `undefined` is rejected with a type error.
 - `enumeration = "Name"` and `flags = "Name"` associate a property with a registered enum or bitflags type.
-- `#[qml(on_complete)]` on a method in `#[qml_impl]` runs during component creation right before `Component.onCompleted`.
+- `#[ljos(on_complete)]` on a method in `#[ljos_impl]` runs during component creation right before `Component.onCompleted`.
 
-When a property needs a custom setter that clamps or rejects values, use `#[qml(write = Self::name)]`:
+When a property needs a custom setter that clamps or rejects values, use `#[ljos(write = Self::name)]`:
 
 - **Validating or clamping the value alone:** write a method `fn(&self, T) -> Option<T>`. Every write—from QML, a binding, an animation or Rust—passes through this function before being stored. Return `Some(new_value)` to store the (possibly clamped) value, or `None` to refuse the write. If the returned value equals the value already stored, no change notification is emitted.
 - **Updating sibling properties during a write:** write a method `fn(cx: &Cx, T) -> Option<T>`. You can update other properties on the same object via `cx.set(Self::OTHER, ...)` before returning `Some(new_value)`. Those sibling writes go through their own setters and notify their observers before the assignment returns. A setter may not call `cx.set` on its own property (doing so returns `EngineError::WriteInOwnSetter`); instead, it returns the value to store.
@@ -111,14 +111,14 @@ When a property needs a custom setter that clamps or rejects values, use `#[qml(
 ```rust
 use ljos::prelude::*;
 
-#[derive(Default, QmlObject)]
-#[qml(module = "Example", name = "BoundedValue")]
+#[derive(Default, LjosObject)]
+#[ljos(module = "Example", name = "BoundedValue")]
 pub struct BoundedValue {
-    #[qml(notify, write = Self::clamp_level)]
+    #[ljos(notify, write = Self::clamp_level)]
     pub level: i32,
 }
 
-// <!-- check: verify whether custom setter methods live in a plain impl block or #[qml_impl] block -->
+// <!-- check: verify whether custom setter methods live in a plain impl block or #[ljos_impl] block -->
 impl BoundedValue {
     fn clamp_level(&self, value: i32) -> Option<i32> {
         if value < 0 {
@@ -146,7 +146,7 @@ Structured data crosses the Rust–QML boundary directly as typed `Map` and `Lis
 
 ## Extending `Item` and custom painting
 
-To create a visual QML type in Rust that participates in layout and anchoring, add `extends = Item` to `#[qml(...)]` and include a `#[qml(base)] pub item: Item` field.
+To create a visual QML type in Rust that participates in layout and anchoring, add `extends = Item` to `#[ljos(...)]` and include a `#[ljos(base)] pub item: Item` field.
 
 When your item also paints custom graphics (the counterpart of `QQuickPaintedItem`, such as a gauge, chart or terminal view), implement `ljos::item::ItemPaint` and register a paint hook with `ljos::item::register_paint_item`. Reading properties inside the hook via `item::prop` is tracked in the reactive graph, so the item automatically repaints whenever those properties change:
 
@@ -156,13 +156,13 @@ use std::rc::Rc;
 use ljos::item::{self, DisplayListBuilder, ItemPaint, Rgba, TextEngine, kurbo};
 use ljos::prelude::*;
 
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Example", name = "Gauge", extends = Item)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Example", name = "Gauge", extends = Item)]
 pub struct Gauge {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
     /// How full, 0 to 1.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub value: f64,
 }
 
@@ -187,7 +187,7 @@ pub fn register(engine: &Engine) {
 }
 ```
 
-A type that is a `QQuickPaintedItem` in Qt extends `ljos::item::PaintedItem` instead of `Item` (`extends = PaintedItem`, `#[qml(base)] pub painted: PaintedItem`). It then has `contentsScale`, `fillColor`, `contentsSize`, `textureSize` and `renderTarget`, and the scene applies them to what its hook paints: drawn `contentsScale` times as large, over `fillColor`, cut off at the item and its `contentsSize`. The hook paints as it would at scale 1.
+A type that is a `QQuickPaintedItem` in Qt extends `ljos::item::PaintedItem` instead of `Item` (`extends = PaintedItem`, `#[ljos(base)] pub painted: PaintedItem`). It then has `contentsScale`, `fillColor`, `contentsSize`, `textureSize` and `renderTarget`, and the scene applies them to what its hook paints: drawn `contentsScale` times as large, over `fillColor`, cut off at the item and its `contentsSize`. The hook paints as it would at scale 1.
 
 The `ljos::item` module provides the remaining hooks a custom visual item needs without depending on internal engine crates:
 

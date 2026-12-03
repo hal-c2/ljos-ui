@@ -18,8 +18,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ljos_engine::{
-    Atom, Color, Cx, Engine, EngineError, LogLevel, NodeId, ObjectId, QmlObject, QmlType, Url,
-    Value, qml_impl,
+    Atom, Color, Cx, Engine, EngineError, LjosObject, LjosType, LogLevel, NodeId, ObjectId, Url,
+    Value, ljos_impl,
 };
 use ljos_platform::{Platform, Reply};
 use ljos_quick::{Item, ItemPaint, TextEngine};
@@ -106,8 +106,8 @@ const ZOOM_MIN: f64 = 0.25;
 const ZOOM_MAX: f64 = 5.0;
 
 /// `WebEngineView` (QtWebEngine).
-#[derive(QmlObject)]
-#[qml(
+#[derive(LjosObject)]
+#[ljos(
     module = "QtWebEngine",
     name = "WebEngineView",
     extends = Item,
@@ -115,45 +115,45 @@ const ZOOM_MAX: f64 = 5.0;
     enums = view_enums
 )]
 pub struct WebEngineView {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
-    #[qml(notify, write = Self::take_url)]
+    #[ljos(notify, write = Self::take_url)]
     pub url: Url,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub title: String,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub icon: Url,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub loading: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub load_progress: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub can_go_back: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub can_go_forward: bool,
-    #[qml(notify, write = Self::take_zoom)]
+    #[ljos(notify, write = Self::take_zoom)]
     pub zoom_factor: f64,
-    #[qml(notify, object = "WebEngineProfile")]
+    #[ljos(notify, object = "WebEngineProfile")]
     pub profile: Option<ObjectId>,
-    #[qml(group)]
+    #[ljos(group)]
     pub settings: WebEngineSettings,
-    #[qml(readonly, constant, object = "WebEngineScriptCollection")]
+    #[ljos(readonly, constant, object = "WebEngineScriptCollection")]
     pub user_scripts: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub audio_muted: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub recently_audible: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub background_color: Color,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub is_full_screen: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub active_focus_on_press: bool,
-    #[qml(notify, object = "WebEngineView", write = Self::take_dev_tools_view)]
+    #[ljos(notify, object = "WebEngineView", write = Self::take_dev_tools_view)]
     pub dev_tools_view: Option<ObjectId>,
-    #[qml(notify, object = "WebEngineView", write = Self::take_inspected_view)]
+    #[ljos(notify, object = "WebEngineView", write = Self::take_inspected_view)]
     pub inspected_view: Option<ObjectId>,
-    #[qml(skip)]
+    #[ljos(skip)]
     run: Run,
 }
 
@@ -337,47 +337,47 @@ impl WebEngineView {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl WebEngineView {
-    #[qml(signal, name = "loadingChanged")]
+    #[ljos(signal, name = "loadingChanged")]
     fn loading_changed(load_request: Option<ObjectId>);
-    #[qml(signal, name = "javaScriptConsoleMessage")]
+    #[ljos(signal, name = "javaScriptConsoleMessage")]
     fn java_script_console_message(level: i32, message: Atom, line_number: i32, source_id: Atom);
-    #[qml(signal, name = "newWindowRequested")]
+    #[ljos(signal, name = "newWindowRequested")]
     fn new_window_requested(request: Option<ObjectId>);
-    #[qml(signal, name = "windowCloseRequested")]
+    #[ljos(signal, name = "windowCloseRequested")]
     fn window_close_requested();
-    #[qml(signal, name = "renderProcessTerminated")]
+    #[ljos(signal, name = "renderProcessTerminated")]
     fn render_process_terminated(termination_status: i32, exit_code: i32);
-    #[qml(signal, name = "navigationRequested")]
+    #[ljos(signal, name = "navigationRequested")]
     fn navigation_requested(request: Option<ObjectId>);
-    #[qml(signal, name = "permissionRequested")]
+    #[ljos(signal, name = "permissionRequested")]
     fn permission_requested(permission: Option<ObjectId>);
-    #[qml(signal, name = "desktopMediaRequested")]
+    #[ljos(signal, name = "desktopMediaRequested")]
     fn desktop_media_requested(request: Option<ObjectId>);
 
-    #[qml(invokable, name = "goBack")]
+    #[ljos(invokable, name = "goBack")]
     fn go_back(cx: &Cx) {
         if let Some(b) = browser(cx.engine, cx.this) {
             b.go_back();
         }
     }
 
-    #[qml(invokable, name = "goForward")]
+    #[ljos(invokable, name = "goForward")]
     fn go_forward(cx: &Cx) {
         if let Some(b) = browser(cx.engine, cx.this) {
             b.go_forward();
         }
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn reload(cx: &Cx) {
         if let Some(b) = browser(cx.engine, cx.this) {
             b.reload();
         }
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn stop(cx: &Cx) {
         if let Some(b) = browser(cx.engine, cx.this) {
             b.stop();
@@ -386,7 +386,7 @@ impl WebEngineView {
 
     /// Shows `html` as a page. Not built: `baseUrl` (ARCHITECTURE.md §7.9);
     /// the page is a `data:` URL, so nothing resolves against it.
-    #[qml(invokable, name = "loadHtml")]
+    #[ljos(invokable, name = "loadHtml")]
     fn load_html(cx: &Cx, html: Value, base_url: Value) {
         let _ = base_url;
         let html = html.to_js_string().to_string();
@@ -397,7 +397,7 @@ impl WebEngineView {
     /// Runs `script` in the page: `(script)`, `(script, callback)`,
     /// `(script, worldId)` or `(script, worldId, callback)`. The callback
     /// is given what the script's last expression is, or `undefined`.
-    #[qml(invokable, name = "runJavaScript")]
+    #[ljos(invokable, name = "runJavaScript")]
     fn run_java_script(cx: &Cx, script: Value, a: Value, b: Value) {
         let e = cx.engine;
         let (world, callback) = if e.is_callable(&a) {
@@ -431,7 +431,7 @@ impl WebEngineView {
 
     /// What a person could ask of the page: going back or forward,
     /// stopping, reloading, or viewing its source.
-    #[qml(invokable, name = "triggerWebAction")]
+    #[ljos(invokable, name = "triggerWebAction")]
     fn trigger_web_action(cx: &Cx, action: i32) {
         let (e, me) = (cx.engine, cx.this);
         if action == WEB_ACTION_VIEW_SOURCE {
@@ -464,7 +464,7 @@ impl WebEngineView {
         }
     }
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         view_completed(cx.engine, cx.this)
     }
@@ -1529,7 +1529,7 @@ fn read_paint(e: &Engine, me: ObjectId) -> Rc<dyn ItemPaint> {
 pub(crate) fn register_paint(engine: &Engine) {
     ljos_quick::register_paint_item(
         engine,
-        ljos_engine::MetaRef::Static(<WebEngineView as QmlType>::static_meta()),
+        ljos_engine::MetaRef::Static(<WebEngineView as LjosType>::static_meta()),
         read_paint,
     );
     crate::input::register(engine);

@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use ljos_a11y::{NodeData, NodeKey, Role, role_word};
-use ljos_engine::{Engine, MetaRef, ObjectId, QmlType};
+use ljos_engine::{Engine, LjosType, MetaRef, ObjectId};
 use ljos_quick::{Accessible, AccessibleAttached, Item, QuickScene, Text};
 use ljos_render::kurbo::{Point, Rect};
 use ljos_render::{DrawOp, FrameSnapshot, NodeId};
@@ -245,7 +245,7 @@ pub(crate) fn has_name(data: &NodeData) -> bool {
     !data.name.trim().is_empty() || !data.labelled_by.is_empty()
 }
 
-pub(crate) fn is_a<T: QmlType>(engine: &Engine, obj: ObjectId) -> bool {
+pub(crate) fn is_a<T: LjosType>(engine: &Engine, obj: ObjectId) -> bool {
     engine
         .meta_of(obj)
         .is_some_and(|m| m.inherits(T::static_meta()))

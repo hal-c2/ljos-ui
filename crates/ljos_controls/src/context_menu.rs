@@ -10,8 +10,8 @@
 //! `features/controls/text-editing-menu.feature`.
 
 use ljos_engine::{
-    Atom, Engine, EngineError, MetaRef, ObjectId, Point, QmlObject, QmlType, SignalIndex, Value,
-    qml_impl,
+    Atom, Engine, EngineError, LjosObject, LjosType, MetaRef, ObjectId, Point, SignalIndex, Value,
+    ljos_impl,
 };
 use ljos_quick::text_input::TextEditor;
 use ljos_quick::{ContextMenuHook, ContextMenuReason, register_context_menu};
@@ -24,8 +24,8 @@ use crate::text_field::TextField;
 use crate::util::{check, is_a, object, warn};
 
 /// `ContextMenu`: only attached.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick.Controls",
     name = "ContextMenu",
     attached = ContextMenuAttached,
@@ -34,26 +34,26 @@ use crate::util::{check, is_a, object, warn};
 pub struct ContextMenu {}
 
 /// What `ContextMenu.menu: …` attaches to an item.
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "ContextMenuAttached")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "ContextMenuAttached")]
 pub struct ContextMenuAttached {
     /// The menu the item opens; an editor's own once it has opened it.
-    #[qml(notify, object = "Menu")]
+    #[ljos(notify, object = "Menu")]
     pub menu: Option<ObjectId>,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl ContextMenuAttached {
     /// The user asked for a context menu, at `position` in the item's
     /// coordinates, before the menu opens.
-    #[qml(signal)]
+    #[ljos(signal)]
     fn requested(position: Point);
 }
 
 fn requested_signal() -> SignalIndex {
     ContextMenuAttached::static_meta()
         .signal_index("requested")
-        .expect("declared by #[qml_impl]")
+        .expect("declared by #[ljos_impl]")
 }
 
 fn attacher() -> MetaRef {

@@ -52,8 +52,8 @@ use std::time::Duration;
 use ljos_engine::backoff::{Backoff, SECOND_CHANCE, seconds, wait_for};
 use ljos_engine::{
     Allocated, Atom, Boundary, BoundaryConfig, CreationHandle, Cx, Engine, EngineError,
-    FaultReport, Initial, Interception, LogLevel, MetaRef, Migrate, ObjectId, PropIndex, QmlObject,
-    QmlType, Request, Url, Value, WriteKind, qml_impl,
+    FaultReport, Initial, Interception, LjosObject, LjosType, LogLevel, MetaRef, Migrate, ObjectId,
+    PropIndex, Request, Url, Value, WriteKind, ljos_impl,
 };
 use ljos_runtime::{Fault, Intensity, Lane, Restart, Time};
 
@@ -70,34 +70,34 @@ use crate::tree;
 const ELSEWHERE_STREAK: u32 = 8;
 
 /// `Loader` (QtQuick).
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "Loader",
     extends = Item,
     enums = crate::enums::loader_enums
 )]
 pub struct Loader {
-    #[qml(base)]
+    #[ljos(base)]
     pub item_base: Item,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub source: Url,
-    #[qml(notify, reset, object = "Component")]
+    #[ljos(notify, reset, object = "Component")]
     pub source_component: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub active: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub asynchronous: bool,
-    #[qml(notify, readonly, change = crate::scene::restructured)]
+    #[ljos(notify, readonly, change = crate::scene::restructured)]
     pub item: Option<ObjectId>,
     /// [`crate::enums::loader_status`].
-    #[qml(notify, readonly, enumeration = "Status", change = crate::scene::restructured)]
+    #[ljos(notify, readonly, enumeration = "Status", change = crate::scene::restructured)]
     pub status: i32,
     /// 0 while there is nothing to load or the item is being made, 1 once
     /// it is made or has failed.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub progress: f64,
-    #[qml(skip)]
+    #[ljos(skip)]
     run: Run,
 }
 
@@ -173,12 +173,12 @@ struct Run {
     made_through: u64,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Loader {
-    #[qml(signal)]
+    #[ljos(signal)]
     fn loaded();
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         e.watch(me, Loader::SOURCE.index, move |e, v| {
@@ -264,7 +264,7 @@ impl Loader {
     /// `setSource(source, properties)`: loads `source` and gives the new
     /// item `properties` before it completes. The values are used again
     /// when the Loader is switched off and on.
-    #[qml(invokable, name = "setSource")]
+    #[ljos(invokable, name = "setSource")]
     fn set_source(cx: &Cx, source: Url, properties: Value) {
         let (e, me) = (cx.engine, cx.this);
         let props = e.js_object_entries(&properties);

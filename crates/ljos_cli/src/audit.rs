@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use anyhow::{Context as _, bail};
 use clap::Args;
 use ljos_audit::{Matrix, Options, Severity};
-use ljos_engine::{Engine, QmlType as _};
+use ljos_engine::{Engine, LjosType as _};
 
 use crate::render;
 

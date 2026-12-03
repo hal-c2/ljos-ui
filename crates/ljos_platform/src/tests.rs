@@ -21,7 +21,7 @@ fn engine(home: &std::path::Path) -> Engine {
     e
 }
 
-fn make<T: ljos_engine::QmlType + Default>(e: &Engine) -> ObjectId {
+fn make<T: ljos_engine::LjosType + Default>(e: &Engine) -> ObjectId {
     let o = e
         .create_native_incomplete(T::default(), None)
         .expect("made");

@@ -14,8 +14,8 @@
 use std::rc::Rc;
 
 use ljos_engine::{
-    Atom, Cx, Engine, EngineError, ItemModel, ItemTree, ModelChange, ObjectId, QmlObject,
-    TreeChange, TreeListener, Value, qml_impl,
+    Atom, Cx, Engine, EngineError, ItemModel, ItemTree, LjosObject, ModelChange, ObjectId,
+    TreeChange, TreeListener, Value, ljos_impl,
 };
 use ljos_quick::TableView;
 
@@ -30,33 +30,33 @@ const VERTICAL: i32 = 2;
 
 /// `TableViewDelegate`: the stock delegate of a `TableView`. What the
 /// view gives it is required, as in Qt.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick.Templates", name = "TableViewDelegate", extends = ItemDelegate)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick.Templates", name = "TableViewDelegate", extends = ItemDelegate)]
 pub struct TableViewDelegate {
-    #[qml(base)]
+    #[ljos(base)]
     pub row: ItemDelegate,
-    #[qml(notify, required, rename = "tableView", object = "TableView")]
+    #[ljos(notify, required, rename = "tableView", object = "TableView")]
     pub table_view: Option<ObjectId>,
-    #[qml(notify, required)]
+    #[ljos(notify, required)]
     pub current: bool,
-    #[qml(notify, required)]
+    #[ljos(notify, required)]
     pub selected: bool,
-    #[qml(notify, required)]
+    #[ljos(notify, required)]
     pub editing: bool,
 }
 
 /// `HeaderViewDelegate`: a section of a header view. `orientation` is
 /// the header's.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick.Templates", name = "HeaderViewDelegate", extends = TableViewDelegate)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick.Templates", name = "HeaderViewDelegate", extends = TableViewDelegate)]
 pub struct HeaderViewDelegate {
-    #[qml(base)]
+    #[ljos(base)]
     pub cell: TableViewDelegate,
-    #[qml(notify, readonly, enumeration = "Qt.Orientation")]
+    #[ljos(notify, readonly, enumeration = "Qt.Orientation")]
     pub orientation: i32,
-    #[qml(notify, required, rename = "headerView", object = "TableView")]
+    #[ljos(notify, required, rename = "headerView", object = "TableView")]
     pub header_view: Option<ObjectId>,
-    #[qml(notify, required)]
+    #[ljos(notify, required)]
     pub model: Value,
 }
 
@@ -71,9 +71,9 @@ impl Default for HeaderViewDelegate {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl HeaderViewDelegate {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let me = cx.this;
         cx.engine
@@ -90,12 +90,12 @@ impl HeaderViewDelegate {
 // ----------------------------------------------------------- header views
 
 /// What the two header views share: `textRole`, the role a section shows.
-#[derive(Debug, QmlObject)]
-#[qml(name = "HeaderViewBase", extends = TableView)]
+#[derive(Debug, LjosObject)]
+#[ljos(name = "HeaderViewBase", extends = TableView)]
 pub struct HeaderViewBase {
-    #[qml(base)]
+    #[ljos(base)]
     pub table: TableView,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub text_role: String,
 }
 
@@ -119,22 +119,22 @@ impl Default for HeaderViewBase {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl HeaderViewBase {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         start(cx.engine, cx.this)
     }
 }
 
 /// `HorizontalHeaderView`: a section per column of its `syncView`.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick.Templates", name = "HorizontalHeaderView", extends = HeaderViewBase)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick.Templates", name = "HorizontalHeaderView", extends = HeaderViewBase)]
 pub struct HorizontalHeaderView {
-    #[qml(base)]
+    #[ljos(base)]
     pub header: HeaderViewBase,
     /// Kept and read back, with no effect yet.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub movable_columns: bool,
 }
 
@@ -148,13 +148,13 @@ impl Default for HorizontalHeaderView {
 }
 
 /// `VerticalHeaderView`: a section per row of its `syncView`.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick.Templates", name = "VerticalHeaderView", extends = HeaderViewBase)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick.Templates", name = "VerticalHeaderView", extends = HeaderViewBase)]
 pub struct VerticalHeaderView {
-    #[qml(base)]
+    #[ljos(base)]
     pub header: HeaderViewBase,
     /// Kept and read back, with no effect yet.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub movable_rows: bool,
 }
 
@@ -209,8 +209,8 @@ fn start(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
 }
 
 /// The object a header's proxy model is, as scripts see it.
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "HeaderDataProxyModel")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "HeaderDataProxyModel")]
 pub struct ProxyObject {}
 
 /// The sections of a header: the columns (`across`) or the rows of the
@@ -301,7 +301,7 @@ impl ItemTree for Proxy {
 }
 
 pub(crate) fn register(engine: &Engine) {
-    use ljos_engine::{MetaRef, QmlType, Version};
+    use ljos_engine::{LjosType, MetaRef, Version};
     for meta in [
         TableViewDelegate::static_meta(),
         HeaderViewDelegate::static_meta(),

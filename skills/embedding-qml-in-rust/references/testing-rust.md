@@ -93,14 +93,14 @@ use ljos::dev::EngineOracle;
 use ljos::prelude::*;
 use ljos_compiler::{Project, Severity, compile_file};
 
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "io.qt.filenameprovider", name = "FileNameProvider")]
-#[qml_singleton]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "io.qt.filenameprovider", name = "FileNameProvider")]
+#[ljos_singleton]
 pub struct FileNameProvider {}
 
-#[qml_impl]
+#[ljos_impl]
 impl FileNameProvider {
-    #[qml(invokable, name = "getFileName")]
+    #[ljos(invokable, name = "getFileName")]
     fn get_file_name(_cx: &Cx, path: Atom) -> Atom {
         Atom::from(path.rsplit('/').next().unwrap_or_default())
     }

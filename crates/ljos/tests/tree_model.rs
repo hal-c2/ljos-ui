@@ -57,11 +57,11 @@ impl ItemTree for Folders {
     }
 }
 
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Example", name = "Folders")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Example", name = "Folders")]
 pub struct FoldersObject {}
 
-#[qml_impl]
+#[ljos_impl]
 impl FoldersObject {}
 
 const MAIN: &str = r#"

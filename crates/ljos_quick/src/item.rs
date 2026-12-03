@@ -5,9 +5,9 @@ use std::rc::{Rc, Weak};
 use std::sync::OnceLock;
 
 use ljos_engine::{
-    Atom, ConvertError, Cx, Engine, EngineError, EnumValue, LogLevel, ObjectFlags, ObjectId, Point,
-    Prop, PropIndex, QmlList, QmlObject, QmlType, QmlValue, QtObject, Rect, Reset, TypeTag, Value,
-    WriteKind, qml_impl,
+    Atom, ConvertError, Cx, Engine, EngineError, EnumValue, LjosList, LjosObject, LjosType,
+    LjosValue, LogLevel, ObjectFlags, ObjectId, Point, Prop, PropIndex, QtObject, Rect, Reset,
+    TypeTag, Value, WriteKind, ljos_impl,
 };
 use ljos_render::kurbo::{self, Affine};
 
@@ -21,8 +21,8 @@ use crate::palette::Palette;
 /// `visible: false`, as Qt documents. The scene does that with an override
 /// layer, so the value the item was given comes back when the ancestor is
 /// shown again.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "Item",
     extends = QtObject,
@@ -32,54 +32,54 @@ use crate::palette::Palette;
 // Qt 6.11: the members marked `sealed` are those Qt refuses a type
 // deriving from Item a member of the name of.
 pub struct Item {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify, not_nan, change = crate::scene::moved, sealed)]
+    #[ljos(notify, not_nan, change = crate::scene::moved, sealed)]
     pub x: f64,
-    #[qml(notify, not_nan, change = crate::scene::moved, sealed)]
+    #[ljos(notify, not_nan, change = crate::scene::moved, sealed)]
     pub y: f64,
-    #[qml(notify, change = crate::scene::reshaped, sealed)]
+    #[ljos(notify, change = crate::scene::reshaped, sealed)]
     pub z: f64,
-    #[qml(notify, not_nan, reset = SIZE_RESET, change = crate::scene::reshaped, sealed)]
+    #[ljos(notify, not_nan, reset = SIZE_RESET, change = crate::scene::reshaped, sealed)]
     pub width: f64,
-    #[qml(notify, not_nan, reset = SIZE_RESET, change = crate::scene::reshaped, sealed)]
+    #[ljos(notify, not_nan, reset = SIZE_RESET, change = crate::scene::reshaped, sealed)]
     pub height: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub implicit_width: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub implicit_height: f64,
-    #[qml(notify, change = crate::scene::visible_changed, sealed)]
+    #[ljos(notify, change = crate::scene::visible_changed, sealed)]
     pub visible: bool,
-    #[qml(notify, write = Self::keep_opacity, change = crate::scene::reshaped, sealed)]
+    #[ljos(notify, write = Self::keep_opacity, change = crate::scene::reshaped, sealed)]
     pub opacity: f64,
-    #[qml(notify, change = crate::scene::reshaped)]
+    #[ljos(notify, change = crate::scene::reshaped)]
     pub clip: bool,
-    #[qml(notify, change = crate::scene::enabled_changed)]
+    #[ljos(notify, change = crate::scene::enabled_changed)]
     pub enabled: bool,
-    #[qml(notify, change = crate::scene::reshaped)]
+    #[ljos(notify, change = crate::scene::reshaped)]
     pub rotation: f64,
-    #[qml(notify, change = crate::scene::reshaped)]
+    #[ljos(notify, change = crate::scene::reshaped)]
     pub scale: f64,
     /// One of [`crate::enums::transform_origin`].
-    #[qml(notify, enumeration = "TransformOrigin", change = crate::scene::reshaped)]
+    #[ljos(notify, enumeration = "TransformOrigin", change = crate::scene::reshaped)]
     pub transform_origin: i32,
     /// The visual parent. Assigning it reparents the item (see
     /// [`crate::set_parent_item`]); it follows
     /// [`Engine::set_visual_parent`] whoever calls that.
-    #[qml(notify, change = parent_written, sealed)]
+    #[ljos(notify, change = parent_written, sealed)]
     pub parent: Option<ObjectId>,
     /// Children and resources together, in the order they were added.
     /// Appending sorts: an `Item` becomes a visual child, anything else a
     /// resource, as Qt documents for the default property.
-    #[qml(
+    #[ljos(
         list,
         append = crate::tree::item_data_append,
         insert = crate::tree::item_data_insert,
         remove = crate::tree::item_data_remove
     )]
-    pub data: QmlList,
+    pub data: LjosList,
     /// Appending makes the item a child, as Qt's `children` does.
-    #[qml(
+    #[ljos(
         notify,
         list,
         append = crate::tree::item_children_append,
@@ -87,87 +87,87 @@ pub struct Item {
         remove = crate::tree::item_children_remove,
         change = crate::scene::restructured
     )]
-    pub children: QmlList,
-    #[qml(list)]
-    pub resources: QmlList,
-    #[qml(notify, readonly, sealed)]
+    pub children: LjosList,
+    #[ljos(list)]
+    pub resources: LjosList,
+    #[ljos(notify, readonly, sealed)]
     pub children_rect: Rect,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub baseline_offset: f64,
     /// Off for a plain item; `Text` turns it on and a `Rectangle` follows
     /// its `radius`, as Qt documents.
-    #[qml(notify, reset = Reset::Follow(natural_antialiasing))]
+    #[ljos(notify, reset = Reset::Follow(natural_antialiasing))]
     pub antialiasing: bool,
     /// Whether what the item draws is filtered when it is scaled or
     /// transformed (a picture; nothing else of ours changes). On, as in Qt.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub smooth: bool,
-    #[qml(group, sealed)]
+    #[ljos(group, sealed)]
     pub anchors: Anchors,
     // Anchor lines (`parent.left`). Set in `on_complete`, when the object
     // knows its own id.
-    #[qml(notify, readonly, sealed)]
+    #[ljos(notify, readonly, sealed)]
     pub left: LineOf,
-    #[qml(notify, readonly, sealed)]
+    #[ljos(notify, readonly, sealed)]
     pub right: LineOf,
-    #[qml(notify, readonly, sealed)]
+    #[ljos(notify, readonly, sealed)]
     pub top: LineOf,
-    #[qml(notify, readonly, sealed)]
+    #[ljos(notify, readonly, sealed)]
     pub bottom: LineOf,
-    #[qml(notify, readonly, sealed)]
+    #[ljos(notify, readonly, sealed)]
     pub horizontal_center: LineOf,
-    #[qml(notify, readonly, sealed)]
+    #[ljos(notify, readonly, sealed)]
     pub vertical_center: LineOf,
-    #[qml(rename = "baseline", notify, readonly, sealed)]
+    #[ljos(rename = "baseline", notify, readonly, sealed)]
     pub baseline_line: LineOf,
     /// Whether the item is its focus scope's focus item (see
     /// [`crate::focus`]).
-    #[qml(notify, change = crate::focus::focus_written, sealed)]
+    #[ljos(notify, change = crate::focus::focus_written, sealed)]
     pub focus: bool,
     /// Whether the item, or an item it is the focus scope of, gets the
     /// keys. Written by the focus tree only.
-    #[qml(notify, readonly, sealed)]
+    #[ljos(notify, readonly, sealed)]
     pub active_focus: bool,
     /// Whether Tab stops at the item.
-    #[qml(notify, sealed)]
+    #[ljos(notify, sealed)]
     pub active_focus_on_tab: bool,
     /// The item's states, the one it is in (`""` for none of them) and the
     /// transitions between them: see [`crate::states`].
-    #[qml(notify, list)]
-    pub states: QmlList,
-    #[qml(notify)]
+    #[ljos(notify, list)]
+    pub states: LjosList,
+    #[ljos(notify)]
     pub state: Atom,
-    #[qml(notify, list)]
-    pub transitions: QmlList,
+    #[ljos(notify, list)]
+    pub transitions: LjosList,
     /// `Rotation`, `Scale`, `Translate`, `Matrix4x4` and `Shear`, applied
     /// after `rotation` and `scale` (see [`crate::transform`]).
-    #[qml(notify, list, change = crate::scene::reshaped, sealed)]
-    pub transform: QmlList,
-    #[qml(group, sealed)]
+    #[ljos(notify, list, change = crate::scene::reshaped, sealed)]
+    pub transform: LjosList,
+    #[ljos(group, sealed)]
     pub layer: ItemLayer,
     /// Made when a colour is first set: most items never set one.
-    #[qml(group, lazy, reset)]
+    #[ljos(group, lazy, reset)]
     pub palette: Option<Box<Palette>>,
     /// The visual parent `children`/`data` and `parent` were last brought
     /// in step with, so a change knows which parent's lists to leave.
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) synced_parent: Option<ObjectId>,
     /// Alive while `width` (0) and `height` (1) still follow the implicit
     /// size: each is held by the fallback binding [`init_item`] makes, and
     /// the engine drops that binding when the size is given.
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) follows_implicit: [Weak<()>; 2],
     /// The visual parent the focus tree last saw, so a reparent knows
     /// which focus scope the item left.
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) focus_parent: Option<ObjectId>,
     /// Why the item last gained active focus (a `Qt.FocusReason`).
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) focus_reason: i32,
     /// The item last gained active focus by a key that moves within a
     /// group (an arrow in a tab bar or a radio group): its reason is
     /// `Other`, as in Qt, but the keyboard brought it.
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) focus_by_key: bool,
 }
 
@@ -190,9 +190,9 @@ impl Default for Item {
             scale: 1.0,
             transform_origin: transform_origin::CENTER,
             parent: None,
-            data: QmlList::new(),
-            children: QmlList::new(),
-            resources: QmlList::new(),
+            data: LjosList::new(),
+            children: LjosList::new(),
+            resources: LjosList::new(),
             children_rect: Rect::default(),
             baseline_offset: 0.0,
             antialiasing: false,
@@ -208,10 +208,10 @@ impl Default for Item {
             focus: false,
             active_focus: false,
             active_focus_on_tab: false,
-            states: QmlList::new(),
+            states: LjosList::new(),
             state: Atom::EMPTY,
-            transitions: QmlList::new(),
-            transform: QmlList::new(),
+            transitions: LjosList::new(),
+            transform: LjosList::new(),
             layer: ItemLayer::default(),
             palette: None,
             synced_parent: None,
@@ -227,32 +227,32 @@ impl Default for Item {
 /// layer is enabled samples a picture of it, taken as a
 /// `ShaderEffectSource` would take it (see [`crate::shader_effect`]).
 /// `effect`, `samplerName`, `format` and `samples` are kept and do nothing.
-#[derive(Debug, QmlObject)]
-#[qml(name = "ItemLayer", uncreatable)]
+#[derive(Debug, LjosObject)]
+#[ljos(name = "ItemLayer", uncreatable)]
 pub struct ItemLayer {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub enabled: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub smooth: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub mipmap: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub wrap_mode: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub texture_mirroring: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub sampler_name: Atom,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub format: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub samples: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub live: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub effect: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub texture_size: ljos_engine::Size,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub source_rect: Rect,
 }
 
@@ -285,45 +285,45 @@ impl Default for ItemLayer {
 
 /// The `anchors` group of [`Item`]. Each line tells the anchors when it is
 /// given: an item is followed from its first (`anchors::follow`).
-#[derive(Debug, QmlObject)]
-#[qml(name = "Anchors", uncreatable)]
+#[derive(Debug, LjosObject)]
+#[ljos(name = "Anchors", uncreatable)]
 pub struct Anchors {
-    #[qml(notify, reset, given = crate::anchors::line_given)]
+    #[ljos(notify, reset, given = crate::anchors::line_given)]
     pub left: Value,
-    #[qml(notify, reset, given = crate::anchors::line_given)]
+    #[ljos(notify, reset, given = crate::anchors::line_given)]
     pub right: Value,
-    #[qml(notify, reset, given = crate::anchors::line_given)]
+    #[ljos(notify, reset, given = crate::anchors::line_given)]
     pub top: Value,
-    #[qml(notify, reset, given = crate::anchors::line_given)]
+    #[ljos(notify, reset, given = crate::anchors::line_given)]
     pub bottom: Value,
-    #[qml(notify, reset, given = crate::anchors::line_given)]
+    #[ljos(notify, reset, given = crate::anchors::line_given)]
     pub horizontal_center: Value,
-    #[qml(notify, reset, given = crate::anchors::line_given)]
+    #[ljos(notify, reset, given = crate::anchors::line_given)]
     pub vertical_center: Value,
-    #[qml(notify, reset, given = crate::anchors::line_given)]
+    #[ljos(notify, reset, given = crate::anchors::line_given)]
     pub baseline: Value,
-    #[qml(notify, reset, given = crate::anchors::line_given)]
+    #[ljos(notify, reset, given = crate::anchors::line_given)]
     pub fill: Option<ObjectId>,
-    #[qml(notify, reset, given = crate::anchors::line_given)]
+    #[ljos(notify, reset, given = crate::anchors::line_given)]
     pub center_in: Option<ObjectId>,
-    #[qml(notify, write = margins_written)]
+    #[ljos(notify, write = margins_written)]
     pub margins: f64,
     /// The four side margins follow `margins` until they are set.
-    #[qml(notify, reset = MARGIN_RESET)]
+    #[ljos(notify, reset = MARGIN_RESET)]
     pub left_margin: f64,
-    #[qml(notify, reset = MARGIN_RESET)]
+    #[ljos(notify, reset = MARGIN_RESET)]
     pub right_margin: f64,
-    #[qml(notify, reset = MARGIN_RESET)]
+    #[ljos(notify, reset = MARGIN_RESET)]
     pub top_margin: f64,
-    #[qml(notify, reset = MARGIN_RESET)]
+    #[ljos(notify, reset = MARGIN_RESET)]
     pub bottom_margin: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub horizontal_center_offset: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub vertical_center_offset: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub baseline_offset: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub align_when_centered: bool,
 }
 
@@ -695,7 +695,7 @@ pub struct AnchorLine {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct LineOf(pub Option<AnchorLine>);
 
-impl QmlValue for LineOf {
+impl LjosValue for LineOf {
     fn type_tag() -> TypeTag {
         TypeTag::Var
     }
@@ -745,11 +745,11 @@ impl Item {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Item {
     /// Fills in what needs the object's own id: anchor lines, the lazy
     /// `childrenRect`, and the implicit-size fallback for `width`/`height`.
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         init_item(cx.engine, cx.this)?;
         crate::anchors::completed(cx.engine, cx.this)?;
@@ -761,7 +761,7 @@ impl Item {
 
     /// `mapToItem(item, x, y[, width, height])`: a point or rectangle in
     /// this item's coordinates, in `item`'s (the scene's when `item` is null).
-    #[qml(invokable, name = "mapToItem")]
+    #[ljos(invokable, name = "mapToItem")]
     fn map_to_item(
         cx: &Cx,
         item: Option<ObjectId>,
@@ -775,7 +775,7 @@ impl Item {
 
     /// `mapFromItem(item, x, y[, width, height])`: a point or rectangle in
     /// `item`'s coordinates (the scene's when null), in this item's.
-    #[qml(invokable, name = "mapFromItem")]
+    #[ljos(invokable, name = "mapFromItem")]
     fn map_from_item(
         cx: &Cx,
         item: Option<ObjectId>,
@@ -789,7 +789,7 @@ impl Item {
 
     /// `mapToGlobal(x, y)` or `mapToGlobal(point)`: a point in this item's
     /// coordinates, on the desktop.
-    #[qml(invokable, name = "mapToGlobal")]
+    #[ljos(invokable, name = "mapToGlobal")]
     fn map_to_global(cx: &Cx, x: Value, y: Value) -> Point {
         let (e, me) = (cx.engine, cx.this);
         let at = map_point(e, Some(me), None, point_of(&x, &y));
@@ -802,7 +802,7 @@ impl Item {
 
     /// `mapFromGlobal(x, y)` or `mapFromGlobal(point)`: a point on the
     /// desktop, in this item's coordinates.
-    #[qml(invokable, name = "mapFromGlobal")]
+    #[ljos(invokable, name = "mapFromGlobal")]
     fn map_from_global(cx: &Cx, x: Value, y: Value) -> Point {
         let (e, me) = (cx.engine, cx.this);
         let at = point_of(&x, &y);
@@ -816,7 +816,7 @@ impl Item {
 
     /// `contains(point)`: whether a point in local coordinates is inside
     /// the item's bounding rectangle.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn contains(&self, point: Point) -> bool {
         point.x >= 0.0 && point.y >= 0.0 && point.x < self.width && point.y < self.height
     }
@@ -825,7 +825,7 @@ impl Item {
     /// coordinates, mapped through the child's transform, or null. Like
     /// Qt, the last child in `children` wins whatever the `z`, and opacity
     /// does not matter.
-    #[qml(invokable, name = "childAt")]
+    #[ljos(invokable, name = "childAt")]
     fn child_at(cx: &Cx, x: f64, y: f64) -> Option<ObjectId> {
         let (e, me) = (cx.engine, cx.this);
         let under = |c: ObjectId| {
@@ -847,14 +847,14 @@ impl Item {
     /// its scene's next frame and handed to `callback` as an
     /// `ItemGrabResult` ([`crate::grab`]). False, and no call, for a grab
     /// the item cannot give.
-    #[qml(invokable, name = "grabToImage")]
+    #[ljos(invokable, name = "grabToImage")]
     fn grab_to_image(cx: &Cx, callback: Value, target_size: Value) -> Result<bool, EngineError> {
         crate::grab::grab_to_image(cx.engine, cx.this, callback, target_size)
     }
 
     /// `forceActiveFocus(reason)`: focus for the item and for every focus
     /// scope around it. Without a reason, `Qt.OtherFocusReason`.
-    #[qml(invokable, name = "forceActiveFocus")]
+    #[ljos(invokable, name = "forceActiveFocus")]
     fn force_active_focus(cx: &Cx, reason: Value) {
         let reason = match reason.as_number() {
             Some(n) => crate::focus::FocusReason::from_qt(n as i32),
@@ -865,7 +865,7 @@ impl Item {
 
     /// `nextItemInFocusChain(forward)`: where Tab (or, with `false`,
     /// Shift+Tab) goes from the item.
-    #[qml(invokable, name = "nextItemInFocusChain", object = "Item")]
+    #[ljos(invokable, name = "nextItemInFocusChain", object = "Item")]
     fn next_item_in_focus_chain(cx: &Cx, forward: Value) -> Option<ObjectId> {
         let forward = forward.is_nullish() || forward.to_boolean();
         Some(crate::focus::next_item_in_focus_chain(
@@ -1219,7 +1219,7 @@ pub fn is_item(engine: &Engine, obj: ObjectId) -> bool {
 }
 
 /// Whether the object's type derives from `T`.
-pub(crate) fn is_a<T: QmlType>(engine: &Engine, obj: ObjectId) -> bool {
+pub(crate) fn is_a<T: LjosType>(engine: &Engine, obj: ObjectId) -> bool {
     engine.inherits(obj, T::static_meta())
 }
 

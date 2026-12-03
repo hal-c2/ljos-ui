@@ -7,8 +7,8 @@
 //! nobody reads from shapes nothing.
 
 use ljos_engine::{
-    Atom, Cx, Engine, EngineError, Font, ObjectId, PropIndex, QmlObject, QtObject, Rect, Value,
-    qml_impl,
+    Atom, Cx, Engine, EngineError, Font, LjosObject, ObjectId, PropIndex, QtObject, Rect, Value,
+    ljos_impl,
 };
 use ljos_render::kurbo;
 use ljos_text::{TextBounds, TextStyle};
@@ -47,44 +47,44 @@ fn elided(text: &Atom, style: &TextStyle, mode: i32, width: f64) -> Atom {
 /// The numbers are those of the font the text engine had when they were last
 /// worked out: registering a font later does not change them until `font`
 /// changes.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick", name = "FontMetrics", extends = QtObject)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick", name = "FontMetrics", extends = QtObject)]
 pub struct FontMetrics {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub font: Font,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub ascent: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub descent: f64,
     /// `ascent + descent`.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub height: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub leading: f64,
     /// `height + leading`.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub line_spacing: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub minimum_left_bearing: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub minimum_right_bearing: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub maximum_character_width: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub x_height: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub average_character_width: f64,
     /// Below the baseline.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub underline_position: f64,
     /// Above the baseline, as is `strikeOutPosition`.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub overline_position: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub strike_out_position: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub line_width: f64,
 }
 
@@ -96,9 +96,9 @@ fn own_style(cx: &Cx) -> TextStyle {
         .untrack(|| read_style(cx.engine, cx.this, FontMetrics::FONT.index))
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl FontMetrics {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         type Pick = fn(&ljos_text::FontMetrics) -> f64;
         let numbers: [(PropIndex, Pick); 14] = [
@@ -136,28 +136,28 @@ impl FontMetrics {
     }
 
     /// `advanceWidth(text)`: how far `text` moves the pen.
-    #[qml(invokable, name = "advanceWidth")]
+    #[ljos(invokable, name = "advanceWidth")]
     fn advance_width(cx: &Cx, text: Value) -> f64 {
         measure(text.to_js_string().as_str(), &own_style(cx)).advance
     }
 
     /// `boundingRect(text)`: the room `text` takes on a line, relative to
     /// the start of its baseline.
-    #[qml(invokable, name = "boundingRect")]
+    #[ljos(invokable, name = "boundingRect")]
     fn bounding_rect(cx: &Cx, text: Value) -> Rect {
         rect(measure(text.to_js_string().as_str(), &own_style(cx)).bounding)
     }
 
     /// `tightBoundingRect(text)`: the ink of `text`, relative to the start
     /// of its baseline.
-    #[qml(invokable, name = "tightBoundingRect")]
+    #[ljos(invokable, name = "tightBoundingRect")]
     fn tight_bounding_rect(cx: &Cx, text: Value) -> Rect {
         rect(measure(text.to_js_string().as_str(), &own_style(cx)).tight)
     }
 
     /// `elidedText(text, mode, width, flags)`: `text` cut to `width` with an
     /// ellipsis. `flags` is accepted and has no effect.
-    #[qml(invokable, name = "elidedText")]
+    #[ljos(invokable, name = "elidedText")]
     fn elided_text(cx: &Cx, text: Value, mode: Value, width: Value, _flags: Value) -> Atom {
         elided(
             &text.to_js_string(),
@@ -171,37 +171,37 @@ impl FontMetrics {
 /// `TextMetrics` (QtQuick): the size of one text in one font.
 ///
 /// Like [`FontMetrics`], it does not notice a font registered later.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick", name = "TextMetrics", extends = QtObject)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick", name = "TextMetrics", extends = QtObject)]
 pub struct TextMetrics {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub font: Font,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub text: Atom,
     /// [`crate::enums::elide`].
-    #[qml(notify, enumeration = "Qt.TextElideMode")]
+    #[ljos(notify, enumeration = "Qt.TextElideMode")]
     pub elide: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub elide_width: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub advance_width: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub bounding_rect: Rect,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub tight_bounding_rect: Rect,
     /// `boundingRect.width`.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub width: f64,
     /// `boundingRect.height`.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub height: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub elided_text: Atom,
     /// The last measurement, so that the five properties it feeds measure
     /// once between them.
-    #[qml(skip)]
+    #[ljos(skip)]
     measured: Option<(Atom, TextStyle, TextBounds)>,
 }
 
@@ -245,9 +245,9 @@ fn measured(engine: &Engine, obj: ObjectId) -> TextBounds {
     bounds
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl TextMetrics {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         type Pick = fn(&TextBounds) -> Value;
         let numbers: [(PropIndex, Pick); 5] = [
@@ -287,50 +287,50 @@ impl TextMetrics {
 /// font registered later, by a `FontLoader` or the host, can be the face a
 /// family now resolves to. The system's fixed-pitch face is what the family
 /// `"monospace"` resolves to.
-#[derive(Debug, Default, QmlObject)]
+#[derive(Debug, Default, LjosObject)]
 // Qt's `FontInfo.style` is a `Font.Style`; a property's enum is one its
 // own type has, so `FontInfo` has `Style` too (`FontInfo.StyleItalic`).
-#[qml(
+#[ljos(
     module = "QtQuick",
     name = "FontInfo",
     extends = QtObject,
     enums = crate::font_enums::style_enum
 )]
 pub struct FontInfo {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub font: Font,
     /// The family of the face the text is set in, which is another than the
     /// font names when the font's is not installed.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub family: Atom,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub style_name: Atom,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub pixel_size: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub point_size: f64,
     /// As the font asks: a face without italics is slanted to show it.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub italic: bool,
     /// As the font asks, the face's own weight or not.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub weight: i32,
     /// Any weight above normal, as in Qt, not only one a face would call
     /// bold.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub bold: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub fixed_pitch: bool,
     /// `Font.StyleNormal` (0) or `Font.StyleItalic` (1).
-    #[qml(notify, readonly, enumeration = "Style")]
+    #[ljos(notify, readonly, enumeration = "Style")]
     pub style: i32,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl FontInfo {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (engine, me) = (cx.engine, cx.this);
         let face = move |e: &Engine| {

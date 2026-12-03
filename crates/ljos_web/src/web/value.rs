@@ -13,7 +13,7 @@ use super::store::{Atom, ConvertError, ObjectId, face_of, id_of};
 /// an application's type did with the native trait it does with this one: the
 /// native `Value` does not exist here, so such an impl is the one source line
 /// that needs a `cfg`.
-pub trait QmlValue: Clone + 'static {
+pub trait LjosValue: Clone + 'static {
     type Wire: IntoWasmAbi + FromWasmAbi + WasmDescribe;
     fn from_js(value: &JsValue) -> Result<Self, ConvertError>;
     fn to_js(&self) -> JsValue;
@@ -25,7 +25,7 @@ pub trait QmlValue: Clone + 'static {
 
 macro_rules! number {
     ($($t:ty),*) => {$(
-        impl QmlValue for $t {
+        impl LjosValue for $t {
             type Wire = $t;
             fn from_js(value: &JsValue) -> Result<Self, ConvertError> {
                 value.as_f64().map(|n| n as $t).ok_or_else(|| ConvertError::new(stringify!($t)))
@@ -49,7 +49,7 @@ macro_rules! number {
 number!(i32, u32, f32, f64);
 
 // Up to 2^53, which is what JavaScript can hold of one anyway.
-impl QmlValue for i64 {
+impl LjosValue for i64 {
     type Wire = f64;
     fn from_js(value: &JsValue) -> Result<Self, ConvertError> {
         value
@@ -71,7 +71,7 @@ impl QmlValue for i64 {
     }
 }
 
-impl QmlValue for bool {
+impl LjosValue for bool {
     type Wire = bool;
     fn from_js(value: &JsValue) -> Result<Self, ConvertError> {
         value.as_bool().ok_or_else(|| ConvertError::new("bool"))
@@ -90,7 +90,7 @@ impl QmlValue for bool {
     }
 }
 
-impl QmlValue for String {
+impl LjosValue for String {
     type Wire = String;
     fn from_js(value: &JsValue) -> Result<Self, ConvertError> {
         value.as_string().ok_or_else(|| ConvertError::new("string"))
@@ -109,7 +109,7 @@ impl QmlValue for String {
     }
 }
 
-impl QmlValue for Atom {
+impl LjosValue for Atom {
     type Wire = String;
     fn from_js(value: &JsValue) -> Result<Self, ConvertError> {
         String::from_js(value).map(|s| Atom::from(s.as_str()))
@@ -128,7 +128,7 @@ impl QmlValue for Atom {
     }
 }
 
-impl QmlValue for () {
+impl LjosValue for () {
     type Wire = JsValue;
     fn from_js(_: &JsValue) -> Result<Self, ConvertError> {
         Ok(())
@@ -147,7 +147,7 @@ impl QmlValue for () {
     }
 }
 
-impl QmlValue for ObjectId {
+impl LjosValue for ObjectId {
     type Wire = JsValue;
     fn from_js(value: &JsValue) -> Result<Self, ConvertError> {
         id_of(value).ok_or_else(|| ConvertError::new("object"))
@@ -166,7 +166,7 @@ impl QmlValue for ObjectId {
     }
 }
 
-impl<T: QmlValue> QmlValue for Option<T> {
+impl<T: LjosValue> LjosValue for Option<T> {
     type Wire = JsValue;
     fn from_js(value: &JsValue) -> Result<Self, ConvertError> {
         if value.is_null() || value.is_undefined() {
@@ -193,7 +193,7 @@ impl<T: QmlValue> QmlValue for Option<T> {
     }
 }
 
-impl<T: QmlValue> QmlValue for Vec<T> {
+impl<T: LjosValue> LjosValue for Vec<T> {
     type Wire = JsValue;
     fn from_js(value: &JsValue) -> Result<Self, ConvertError> {
         if !js_sys::Array::is_array(value) {
@@ -222,7 +222,7 @@ impl<T: QmlValue> QmlValue for Vec<T> {
 #[derive(Clone, Debug, Default)]
 pub struct Value(pub JsValue);
 
-impl QmlValue for Value {
+impl LjosValue for Value {
     type Wire = JsValue;
     fn from_js(value: &JsValue) -> Result<Self, ConvertError> {
         Ok(Self(value.clone()))
@@ -363,7 +363,7 @@ const DEEPEST: usize = 256;
 /// an integer; NaN and the infinities, which JSON has no form for, are null;
 /// a member that is undefined or a function is left out, as `JSON.stringify`
 /// leaves it; an object of the runtime's is refused.
-impl QmlValue for serde_json::Value {
+impl LjosValue for serde_json::Value {
     type Wire = JsValue;
     fn from_js(value: &JsValue) -> Result<Self, ConvertError> {
         data_from_js(value, 0)
@@ -458,7 +458,7 @@ fn data_to_js(value: &serde_json::Value) -> JsValue {
 /// A map by name: a plain object's members, each of `T`.
 macro_rules! map {
     ($($map:ident),*) => {$(
-        impl<T: QmlValue> QmlValue for std::collections::$map<String, T> {
+        impl<T: LjosValue> LjosValue for std::collections::$map<String, T> {
             type Wire = JsValue;
             fn from_js(value: &JsValue) -> Result<Self, ConvertError> {
                 if value.is_null() || value.is_undefined() {

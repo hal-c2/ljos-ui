@@ -1,4 +1,4 @@
-//! An `Image` in a QmlView: B0 uploads the picture through egui's texture
+//! An `Image` in a LjosView: B0 uploads the picture through egui's texture
 //! manager, and a picture decoded in the background wakes egui once.
 
 use std::rc::Rc;
@@ -6,7 +6,7 @@ use std::sync::{Mutex, PoisonError};
 
 use egui::{Pos2, Rect, TextureId, Vec2};
 use egui_kittest::Harness;
-use ljos_egui::QmlView;
+use ljos_egui::LjosView;
 use ljos_engine::{Engine, ObjectId, Value};
 use ljos_quick::{Image, ImageStore, Item, image_status};
 use ljos_runtime::ComputePool;
@@ -50,7 +50,7 @@ fn grey(w: u32, h: u32) -> Vec<u8> {
 }
 
 struct State {
-    view: QmlView,
+    view: LjosView,
     rect: Rect,
 }
 
@@ -74,7 +74,7 @@ fn items(asynchronous: bool) -> (Rc<Engine>, ObjectId, ObjectId) {
 
 fn state(e: &Rc<Engine>, root: ObjectId) -> State {
     State {
-        view: QmlView::new(Rc::clone(e), root).unwrap(),
+        view: LjosView::new(Rc::clone(e), root).unwrap(),
         rect: Rect::NOTHING,
     }
 }

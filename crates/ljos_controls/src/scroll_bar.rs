@@ -22,8 +22,8 @@ use std::rc::Rc;
 
 use ljos_a11y::{NodeData, Range};
 use ljos_engine::{
-    Cx, Engine, EngineError, MetaRef, ObjectId, OverrideContent, OverrideId, PropIndex, QmlObject,
-    QmlType, RestoreMode, Value, qml_impl,
+    Cx, Engine, EngineError, LjosObject, LjosType, MetaRef, ObjectId, OverrideContent, OverrideId,
+    PropIndex, RestoreMode, Value, ljos_impl,
 };
 use ljos_quick::{
     AccessibleAction, AccessibleItem, Flickable, Item, PointerEvent, PointerItem, flickable,
@@ -82,8 +82,8 @@ fn scroll_bar_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 }
 
 /// `ScrollBar`.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick.Templates",
     name = "ScrollBar",
     extends = Control,
@@ -91,43 +91,43 @@ fn scroll_bar_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
     attached = ScrollBarAttached
 )]
 pub struct ScrollBar {
-    #[qml(base)]
+    #[ljos(base)]
     pub control: Control,
     /// The share of the whole that is in view, between 0 and 1.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub size: f64,
     /// Where the view starts, as a share of the whole. Kept as given: a
     /// position past the ends shows as a shorter handle.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub position: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub step_size: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub active: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub pressed: bool,
     /// A `Qt.Orientation`.
-    #[qml(notify, enumeration = "Qt.Orientation")]
+    #[ljos(notify, enumeration = "Qt.Orientation")]
     pub orientation: i32,
     /// One of [`snap_mode`].
-    #[qml(notify, enumeration = "SnapMode")]
+    #[ljos(notify, enumeration = "SnapMode")]
     pub snap_mode: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub interactive: bool,
     /// One of [`policy`]. The style shows and hides by it.
-    #[qml(notify, enumeration = "Policy")]
+    #[ljos(notify, enumeration = "Policy")]
     pub policy: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub horizontal: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub vertical: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub minimum_size: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub visual_size: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub visual_position: f64,
-    #[qml(skip)]
+    #[ljos(skip)]
     state: Rc<Held>,
 }
 
@@ -165,44 +165,44 @@ struct Held {
 
 /// What `ScrollBar.vertical` and `ScrollBar.horizontal` attach to a
 /// Flickable or a view.
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "ScrollBarAttached")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "ScrollBarAttached")]
 pub struct ScrollBarAttached {
-    #[qml(notify, holds = "ScrollBar")]
+    #[ljos(notify, holds = "ScrollBar")]
     pub horizontal: Option<ObjectId>,
-    #[qml(notify, holds = "ScrollBar")]
+    #[ljos(notify, holds = "ScrollBar")]
     pub vertical: Option<ObjectId>,
 }
 
 /// `ScrollIndicator`: a scroll bar that only shows.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick.Templates",
     name = "ScrollIndicator",
     extends = Control,
     attached = ScrollIndicatorAttached
 )]
 pub struct ScrollIndicator {
-    #[qml(base)]
+    #[ljos(base)]
     pub control: Control,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub size: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub position: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub active: bool,
     /// A `Qt.Orientation`.
-    #[qml(notify, enumeration = "Qt.Orientation")]
+    #[ljos(notify, enumeration = "Qt.Orientation")]
     pub orientation: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub horizontal: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub vertical: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub minimum_size: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub visual_size: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub visual_position: f64,
 }
 
@@ -225,12 +225,12 @@ impl Default for ScrollIndicator {
 
 /// What `ScrollIndicator.vertical` and `ScrollIndicator.horizontal`
 /// attach.
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "ScrollIndicatorAttached")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "ScrollIndicatorAttached")]
 pub struct ScrollIndicatorAttached {
-    #[qml(notify, holds = "ScrollIndicator")]
+    #[ljos(notify, holds = "ScrollIndicator")]
     pub horizontal: Option<ObjectId>,
-    #[qml(notify, holds = "ScrollIndicator")]
+    #[ljos(notify, holds = "ScrollIndicator")]
     pub vertical: Option<ObjectId>,
 }
 
@@ -382,9 +382,9 @@ fn init_bar(engine: &Engine, obj: ObjectId, bar: Bar) -> Result<(), EngineError>
     Ok(())
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl ScrollBar {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, obj) = (cx.engine, cx.this);
         init_bar(e, obj, SCROLL_BAR)?;
@@ -400,21 +400,21 @@ impl ScrollBar {
     }
 
     /// `increase()`: a step towards the end.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn increase(cx: &Cx) {
         step(cx.engine, cx.this, true);
     }
 
     /// `decrease()`: a step towards the beginning.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn decrease(cx: &Cx) {
         step(cx.engine, cx.this, false);
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl ScrollIndicator {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         init_bar(cx.engine, cx.this, INDICATOR)
     }

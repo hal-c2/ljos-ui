@@ -85,7 +85,7 @@ fn a_file_with_errors_is_kept_and_says_what_was_wrong() {
         front
             .diagnostics("Main")
             .iter()
-            .all(|error| error.code == qml_front::Code::Syntax)
+            .all(|error| error.code == ljos_front::Code::Syntax)
     );
 }
 

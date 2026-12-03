@@ -26,8 +26,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use ljos_engine::{
-    Atom, Cx, Engine, EngineError, Font, MetaRef, ObjectId, QmlList, QmlObject, QmlType, QtObject,
-    Value, WriteKind, qml_impl,
+    Atom, Cx, Engine, EngineError, Font, LjosList, LjosObject, LjosType, MetaRef, ObjectId,
+    QtObject, Value, WriteKind, ljos_impl,
 };
 use ljos_quick::focus::{
     FocusReason, WindowAttached, active_focus_item, force_active_focus, window_roots,
@@ -150,8 +150,8 @@ impl WinState {
 /// It is a `Rectangle` underneath so that its `color` paints. `visible`,
 /// `x` and `y` are the window's own: the item's stay where the scene
 /// needs them.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "Window",
     extends = Rectangle,
@@ -160,57 +160,57 @@ impl WinState {
     unseal_base
 )]
 pub struct Window {
-    #[qml(base)]
+    #[ljos(base)]
     pub rect: Rectangle,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub title: Atom,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub visible: bool,
     /// Where the window is on the desktop.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub x: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub y: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub minimum_width: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub minimum_height: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub maximum_width: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub maximum_height: i32,
     /// What kind of window it is and how it is framed; the host honours
     /// what its platform can.
-    #[qml(notify, flags = "Qt.WindowFlags")]
+    #[ljos(notify, flags = "Qt.WindowFlags")]
     pub flags: i32,
-    #[qml(notify, enumeration = "Qt.WindowModality")]
+    #[ljos(notify, enumeration = "Qt.WindowModality")]
     pub modality: i32,
-    #[qml(notify, enumeration = "Visibility")]
+    #[ljos(notify, enumeration = "Visibility")]
     pub visibility: i32,
     /// What the window system draws behind the window (Ljós's own; Qt
     /// has no such property). Reads what was asked for, whether or not
     /// the window system has it.
-    #[qml(notify, enumeration = "Backdrop")]
+    #[ljos(notify, enumeration = "Backdrop")]
     pub backdrop: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub active: bool,
     /// The window this one belongs to: the window it was declared in,
     /// unless it is given another or none.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub transient_parent: Option<ObjectId>,
     /// The display the window is on.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub screen: Option<ObjectId>,
     /// The item the keys go to, while they go to this window.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub active_focus_item: Option<ObjectId>,
     /// Where the window's children are: the window itself, or for an
     /// `ApplicationWindow` the item between its header and its footer.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub content_item: Option<ObjectId>,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) inherit: Rc<InheritState>,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) state: Rc<WinState>,
 }
 
@@ -244,71 +244,71 @@ impl Default for Window {
 
 /// What a `closing` handler is given: `close.accepted = false` keeps the
 /// window open.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "CloseEvent",
     extends = QtObject,
     uncreatable
 )]
 pub struct CloseEvent {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
     pub accepted: bool,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Window {
     /// The window is asked to close, by `close()` or by its user.
-    #[qml(signal)]
+    #[ljos(signal)]
     fn closing(close: Option<ObjectId>);
 
     /// A picture of the window reached the window system. None comes
     /// while the window system does not let the window draw (it is out
     /// of sight), nor while nothing in the window changes.
-    #[qml(signal, name = "frameSwapped")]
+    #[ljos(signal, name = "frameSwapped")]
     fn frame_swapped();
 
     /// Asks for one more picture of the window, though nothing in it
     /// changed: `frameSwapped` follows once it is shown.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn update(cx: &Cx) -> Result<(), EngineError> {
         WindowSystem::of(cx.engine).request(cx.this, WindowRequest::Update);
         Ok(())
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn show(cx: &Cx) -> Result<(), EngineError> {
         let wanted = state_of(cx.engine, cx.this).map_or(WINDOWED, |s| s.wanted.get());
         present(cx.engine, cx.this, Some(wanted));
         Ok(())
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn hide(cx: &Cx) -> Result<(), EngineError> {
         present(cx.engine, cx.this, None);
         Ok(())
     }
 
-    #[qml(invokable, name = "showNormal")]
+    #[ljos(invokable, name = "showNormal")]
     fn show_normal(cx: &Cx) -> Result<(), EngineError> {
         present(cx.engine, cx.this, Some(WINDOWED));
         Ok(())
     }
 
-    #[qml(invokable, name = "showMinimized")]
+    #[ljos(invokable, name = "showMinimized")]
     fn show_minimized(cx: &Cx) -> Result<(), EngineError> {
         present(cx.engine, cx.this, Some(3));
         Ok(())
     }
 
-    #[qml(invokable, name = "showMaximized")]
+    #[ljos(invokable, name = "showMaximized")]
     fn show_maximized(cx: &Cx) -> Result<(), EngineError> {
         present(cx.engine, cx.this, Some(MAXIMIZED));
         Ok(())
     }
 
-    #[qml(invokable, name = "showFullScreen")]
+    #[ljos(invokable, name = "showFullScreen")]
     fn show_full_screen(cx: &Cx) -> Result<(), EngineError> {
         present(cx.engine, cx.this, Some(FULL_SCREEN));
         Ok(())
@@ -316,25 +316,25 @@ impl Window {
 
     /// Asks the window to close: `closing` is emitted, and the window is
     /// hidden unless a handler refuses.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn close(cx: &Cx) -> Result<bool, EngineError> {
         Ok(close(cx.engine, cx.this))
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn raise(cx: &Cx) -> Result<(), EngineError> {
         WindowSystem::of(cx.engine).request(cx.this, WindowRequest::Raise);
         Ok(())
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn lower(cx: &Cx) -> Result<(), EngineError> {
         WindowSystem::of(cx.engine).request(cx.this, WindowRequest::Lower);
         Ok(())
     }
 
     /// Asks for the keyboard.
-    #[qml(invokable, name = "requestActivate")]
+    #[ljos(invokable, name = "requestActivate")]
     fn request_activate(cx: &Cx) -> Result<(), EngineError> {
         let (e, obj) = (cx.engine, cx.this);
         let sys = WindowSystem::of(e);
@@ -347,7 +347,7 @@ impl Window {
     }
 
     /// Asks for the user's attention without taking the keyboard.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn alert(cx: &Cx, _msec: Value) -> Result<(), EngineError> {
         WindowSystem::of(cx.engine).request(cx.this, WindowRequest::Alert);
         Ok(())
@@ -356,7 +356,7 @@ impl Window {
     /// Asks the window system to let the user move the window with the
     /// pointer that is pressed (a title bar of the application's own).
     /// Whether there was one to ask: without a host nothing moves.
-    #[qml(invokable, name = "startSystemMove")]
+    #[ljos(invokable, name = "startSystemMove")]
     fn start_system_move(cx: &Cx) -> Result<bool, EngineError> {
         let sys = WindowSystem::of(cx.engine);
         if !sys.is_hosted() {
@@ -368,7 +368,7 @@ impl Window {
 
     /// The same for resizing the window by `edges`, a `Qt.Edges` of one
     /// edge or two that meet; anything else is refused.
-    #[qml(invokable, name = "startSystemResize")]
+    #[ljos(invokable, name = "startSystemResize")]
     fn start_system_resize(cx: &Cx, edges: Value) -> Result<bool, EngineError> {
         let sys = WindowSystem::of(cx.engine);
         let edges = edges.to_number();
@@ -385,7 +385,7 @@ impl Window {
         Ok(true)
     }
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, obj) = (cx.engine, cx.this);
         init_window(e, obj)?;
@@ -1131,34 +1131,34 @@ pub(crate) fn register(engine: &Engine) {
 
 /// `ApplicationWindow`: a window with a header, a footer and a
 /// background, whose children go between the two bars.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick.Templates",
     name = "ApplicationWindow",
     extends = Window,
     default = "contentData"
 )]
 pub struct ApplicationWindow {
-    #[qml(base)]
+    #[ljos(base)]
     pub window: Window,
-    #[qml(notify, reset = inherit::FONT_RESET)]
+    #[ljos(notify, reset = inherit::FONT_RESET)]
     pub font: Font,
     /// What the controls in the window have until they are given one.
-    #[qml(notify, reset = inherit::LOCALE_RESET)]
+    #[ljos(notify, reset = inherit::LOCALE_RESET)]
     pub locale: Value,
-    #[qml(notify, holds = "Item")]
+    #[ljos(notify, holds = "Item")]
     pub background: Option<ObjectId>,
-    #[qml(notify, holds = "Item")]
+    #[ljos(notify, holds = "Item")]
     pub header: Option<ObjectId>,
-    #[qml(notify, holds = "Item")]
+    #[ljos(notify, holds = "Item")]
     pub footer: Option<ObjectId>,
     /// Lies across the top of the window, above the header.
-    #[qml(notify, holds = "Item")]
+    #[ljos(notify, holds = "Item")]
     pub menu_bar: Option<ObjectId>,
-    #[qml(notify, list, append = window_append, insert = window_insert)]
-    pub content_data: QmlList,
-    #[qml(notify, list)]
-    pub content_children: QmlList,
+    #[ljos(notify, list, append = window_append, insert = window_insert)]
+    pub content_data: LjosList,
+    #[ljos(notify, list)]
+    pub content_children: LjosList,
 }
 
 const HOST: Host = Host {
@@ -1194,9 +1194,9 @@ fn content_rect(engine: &Engine, win: ObjectId) -> [f64; 4] {
     ]
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl ApplicationWindow {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, obj) = (cx.engine, cx.this);
         settle_parts(e, obj);

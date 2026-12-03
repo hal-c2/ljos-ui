@@ -50,7 +50,7 @@ use crate::ids::ObjectId;
 use crate::incubator::{AllocFrame, Allocation, Creation, Instance, RootSpec, Target, Template};
 use crate::loader::LoadedFile;
 use crate::meta::{MetaRef, PropertyAccess};
-use crate::object::QmlType;
+use crate::object::LjosType;
 use crate::qtqml::Component;
 use crate::types::TypeTag;
 use crate::value::Value;
@@ -1546,7 +1546,7 @@ impl Engine {
             }
             if let Some(att) = self.existing_attached_object(
                 o,
-                &MetaRef::Static(<Component as QmlType>::static_meta()),
+                &MetaRef::Static(<Component as LjosType>::static_meta()),
             ) {
                 let _ = self.emit_by_name(att, "completed", &[]);
             }

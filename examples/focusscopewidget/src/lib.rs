@@ -113,7 +113,7 @@ pub fn register(engine: &ljos::Engine) {
     let keys: Vec<String> = files.keys().cloned().collect();
     engine.add_component_library(Library { files });
     for key in keys {
-        if let Err(err) = engine.register_qml_type(MODULE, Version::new(2, 15), &key) {
+        if let Err(err) = engine.register_file_type(MODULE, Version::new(2, 15), &key) {
             engine.log(
                 ljos::prelude::LogLevel::Warning,
                 "focusscopewidget",

@@ -17,25 +17,25 @@ const CATEGORY: &str = "qtjennydemo";
 const NO_SETTINGS: &str = "This device cannot grant the right to write system settings.";
 
 /// `BackEnd`: the device the demo controls.
-#[derive(Debug, QmlObject)]
-#[qml(module = "qtjenny_consumer", name = "BackEnd", extends = QtObject)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "qtjenny_consumer", name = "BackEnd", extends = QtObject)]
 pub struct BackEnd {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
     /// The volume range the volume slider spans.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub min_volume: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub max_volume: i32,
     /// Both ends are written by the slider's `onValueChanged`.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub volume: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub brightness: i32,
     /// Read by the popup's close handling.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub can_write_system_settings: bool,
-    #[qml(skip)]
+    #[ljos(skip)]
     device: RefCell<Device>,
 }
 
@@ -54,13 +54,13 @@ impl Default for BackEnd {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl BackEnd {
     /// Asks the QML to show `message`.
-    #[qml(signal)]
+    #[ljos(signal)]
     fn show_popup(message: String);
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         e.watch(me, BackEnd::VOLUME.index, move |e, v| {
@@ -109,37 +109,37 @@ impl BackEnd {
 
     /// Where Android would open its settings screen to grant the
     /// right; here there is none, which is logged.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn manage_write_system_settings(cx: &Cx) -> Result<(), EngineError> {
         refused(cx.engine, DeviceError::SettingsNotWritable);
         Ok(())
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn vibrate(cx: &Cx) -> Result<(), EngineError> {
         run(cx, |d| d.vibrate());
         Ok(())
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn notify(cx: &Cx) -> Result<(), EngineError> {
         run(cx, |d| d.notify());
         Ok(())
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn set_full_wake_lock(cx: &Cx) -> Result<(), EngineError> {
         run(cx, |d| d.hold(WakeLock::Full));
         Ok(())
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn set_partial_wake_lock(cx: &Cx) -> Result<(), EngineError> {
         run(cx, |d| d.hold(WakeLock::Partial));
         Ok(())
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn disable_full_wake_lock(cx: &Cx) -> Result<(), EngineError> {
         run(cx, |d| {
             d.release(WakeLock::Full);
@@ -148,7 +148,7 @@ impl BackEnd {
         Ok(())
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn disable_partial_wake_lock(cx: &Cx) -> Result<(), EngineError> {
         run(cx, |d| {
             d.release(WakeLock::Partial);

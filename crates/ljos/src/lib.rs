@@ -19,19 +19,19 @@
 //! ```
 //! use ljos::prelude::*;
 //!
-//! #[derive(Default, QmlObject)]
-//! #[qml(module = "Example", name = "Counter")]
+//! #[derive(Default, LjosObject)]
+//! #[ljos(module = "Example", name = "Counter")]
 //! pub struct Counter {
-//!     #[qml(notify)]
+//!     #[ljos(notify)]
 //!     pub count: i32,
 //! }
 //!
-//! #[qml_impl]
+//! #[ljos_impl]
 //! impl Counter {
-//!     #[qml(signal)]
+//!     #[ljos(signal)]
 //!     fn bumped();
 //!
-//!     #[qml(invokable)]
+//!     #[ljos(invokable)]
 //!     fn increment(cx: &Cx) -> Result<(), EngineError> {
 //!         let n = cx.get(Counter::COUNT)?;
 //!         cx.set(Counter::COUNT, n + 1)
@@ -69,11 +69,11 @@
 //! [`FetchError::NoNetwork`](prelude::FetchError).
 
 /// What a native type is written with: the Engine and object model, the
-/// value types, the derive and its `qml_impl` and `qml_singleton`
+/// value types, the derive and its `ljos_impl` and `ljos_singleton`
 /// companions (with the [`Version`](prelude::Version) a singleton is
 /// registered under), list and tree models for Rust-owned rows, the `Timer` a
 /// host may run from Rust, the [`Item`](prelude::Item) a visual type extends
-/// (`extends = Item` with a `#[qml(base)]` field), the platform
+/// (`extends = Item` with a `#[ljos(base)]` field), the platform
 /// services (fetch, settings, dialogs, permissions, the paths, opening a
 /// URL, the badge, the clipboard) a type may ask the host for, with what
 /// a host's own service takes and gives and the drags from other
@@ -94,7 +94,7 @@
 /// and the standard locations ([`Location`](prelude::Location), Qt's
 /// `QStandardPaths`) a [`PathEnv`](prelude::PathEnv) is read with.
 ///
-/// A field's `#[qml(write = Self::name)]` is its setter: a
+/// A field's `#[ljos(write = Self::name)]` is its setter: a
 /// `fn(&self, T) -> Option<T>` every write goes through before it is
 /// stored, from QML, a binding, an animation or Rust
 /// (`Engine::write_by_name`, `Engine::set`). It returns the value to
@@ -113,10 +113,10 @@
 /// ```
 /// use ljos::prelude::*;
 ///
-/// #[derive(Debug, Default, QmlObject)]
-/// #[qml(module = "Example", name = "Dial")]
+/// #[derive(Debug, Default, LjosObject)]
+/// #[ljos(module = "Example", name = "Dial")]
 /// pub struct Dial {
-///     #[qml(notify, write = Self::clamp_level)]
+///     #[ljos(notify, write = Self::clamp_level)]
 ///     level: i32,
 /// }
 ///
@@ -132,12 +132,12 @@
 /// engine.set(dial, Dial::LEVEL, 42).unwrap();
 /// assert_eq!(engine.get(dial, Dial::LEVEL), Ok(10));
 ///
-/// #[derive(Debug, Default, QmlObject)]
-/// #[qml(module = "Example", name = "Browser")]
+/// #[derive(Debug, Default, LjosObject)]
+/// #[ljos(module = "Example", name = "Browser")]
 /// pub struct Browser {
-///     #[qml(notify, write = Self::keep_root)]
+///     #[ljos(notify, write = Self::keep_root)]
 ///     root_path: Atom,
-///     #[qml(notify)]
+///     #[ljos(notify)]
 ///     error: Atom,
 /// }
 ///
@@ -161,12 +161,12 @@ pub mod prelude {
     pub use ljos_controls::{Application, ApplicationState};
     pub use ljos_engine::{
         Atom, Color, ConnectionId, ContextId, Copied, Cx, Engine, EngineError, FollowedFiles,
-        Handler, ItemModel, ItemTree, JsError, LogEntry, LogLevel, MetaRef, ModelChange,
-        ModelListener, ModelListeners, ModelSignals, ObjectId, Point, Prop, PropIndex, PropertyMap,
-        QmlList, QmlListModel, QmlObject, QmlSingleton, QmlType, QmlValue, QtObject, Quaternion,
-        Rect, RowKey, ScopedEvent, ScopedSingleton, SignalIndex, SingletonScope, Size, Timer,
-        TreeChange, TreeListener, TreeListeners, Url, Value, Vector3d, Version, WindowScope,
-        invalid_model_index, list_model, model_index, qml_impl, qml_singleton, tree_model,
+        Handler, ItemModel, ItemTree, JsError, LjosList, LjosListModel, LjosObject, LjosSingleton,
+        LjosType, LjosValue, LogEntry, LogLevel, MetaRef, ModelChange, ModelListener,
+        ModelListeners, ModelSignals, ObjectId, Point, Prop, PropIndex, PropertyMap, QtObject,
+        Quaternion, Rect, RowKey, ScopedEvent, ScopedSingleton, SignalIndex, SingletonScope, Size,
+        Timer, TreeChange, TreeListener, TreeListeners, Url, Value, Vector3d, Version, WindowScope,
+        invalid_model_index, list_model, ljos_impl, ljos_singleton, model_index, tree_model,
     };
     pub use ljos_platform::{
         BadgeService, ClipboardError, ClipboardImage, ClipboardMode, ClipboardService,
@@ -322,8 +322,8 @@ macro_rules! include_compiled {
 #[cfg(not(target_arch = "wasm32"))]
 pub use ljos_engine::aot;
 
-/// The engine crate itself, for the paths the `QmlObject` derive,
-/// `qml_impl` and `qml_singleton` generate in a crate that depends on
+/// The engine crate itself, for the paths the `LjosObject` derive,
+/// `ljos_impl` and `ljos_singleton` generate in a crate that depends on
 /// this facade alone (`::ljos::ljos_engine::…`); such a crate needs no
 /// line of its own for them. Writing code against it directly bypasses
 /// the curated surface.

@@ -35,7 +35,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use ljos_engine::{Engine, ObjectId, QmlType as _, Value};
+use ljos_engine::{Engine, LjosType as _, ObjectId, Value};
 use ljos_quick::{QuickScene, TextEngine};
 
 use ljos_drive::{DriveState, Driver};

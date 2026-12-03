@@ -11,108 +11,108 @@ use ljos::prelude::*;
 /// A frame longer than this is a pause, not a frame rate.
 const LONGEST_FRAME: f64 = 1.0;
 
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick3D.Helpers", name = "RenderStatistics", extends = QtObject)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick3D.Helpers", name = "RenderStatistics", extends = QtObject)]
 pub struct RenderStatistics {
-    #[qml(base)]
+    #[ljos(base)]
     object: QtObject,
     /// Frames per second while the scene is being drawn, 0 when it is not.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     fps: f64,
     /// Milliseconds from the start of one frame to the next.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     frame_time: f64,
     /// Draw calls of the last frame.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     draw_calls: i32,
     /// Shadow-map passes drawn so far.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     shadow_passes: i32,
     /// Scenes drawn so far.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     frames: i32,
     /// Milliseconds the GPU took for the last frame, post-processing
     /// included; -1 when the host does not measure it.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     gpu_time: f64,
     /// Of those, the milliseconds of the post-processing passes (effects,
     /// ambient occlusion, depth of field, glow, the final tonemap and
     /// FXAA); -1 when the scene is not post-processed or not measured.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     gpu_post_time: f64,
     /// Draw calls of the last frame, of every pass: shadows, depth, the
     /// scene and its post-processing.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     draw_call_count: i32,
     /// Vertices those drew, each copy of an instanced model counted.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     draw_vertex_count: f64,
     /// Render passes of the last frame.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     render_pass_count: i32,
     /// Pipelines set on the last frame's passes.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pipeline_switches: i32,
     /// Bind groups set on the last frame's passes.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     bind_group_sets: i32,
     /// Writes into buffers in the last frame.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     buffer_writes: i32,
     /// The bytes of those.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     buffer_write_bytes: f64,
     /// Writes into textures in the last frame.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     texture_uploads: i32,
     /// The bytes of those.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     texture_upload_bytes: f64,
     /// Render pipelines made for the last frame.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pipelines_created: i32,
     /// Models the camera saw in the last frame.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     models_drawn: i32,
     /// Models left out of it because the camera did not see them.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     models_culled: i32,
     /// Objects of the scene read again for the last frame: one for an
     /// object that changed, every one for a scene read whole.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     objects_read: i32,
     /// Milliseconds spent reading the scene into the renderer's for the
     /// last frame; -1 before a frame is drawn.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     sync_time: f64,
     /// Milliseconds the renderer spent preparing the last frame: walking
     /// the scene, culling, sorting, writing uniforms, making pipelines.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     render_prepare_time: f64,
     /// Milliseconds it spent recording the last frame's passes.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     encode_time: f64,
     /// Milliseconds the host's submit of them took; 0 where the host
     /// submits them with its own drawing and does not time them apart.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     submit_time: f64,
     /// Milliseconds of rendering the last frame after preparing it:
     /// recording and submitting it.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     render_time: f64,
-    #[qml(skip)]
+    #[ljos(skip)]
     seen: u64,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl RenderStatistics {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) {
         refresh(cx);
     }
 
     /// Reads the numbers again.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn refresh(cx: &Cx) {
         refresh(cx);
     }
@@ -200,58 +200,58 @@ const STATS_INTERVAL_MS: i32 = 1000;
 
 /// `View3D.renderStats`. The view makes one when something first reads
 /// the property, so only a view whose numbers are shown has this timer.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick3D", name = "RenderStats", extends = QtObject, uncreatable)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick3D", name = "RenderStats", extends = QtObject, uncreatable)]
 pub struct RenderStats {
-    #[qml(base)]
+    #[ljos(base)]
     object: QtObject,
     /// Scenes drawn in the last second.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     fps: i32,
     /// Milliseconds from the start of one frame to the next, 0 when none
     /// was drawn in the last second.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     frame_time: f64,
     /// The longest of those in the last second.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     max_frame_time: f64,
     /// Milliseconds the CPU spent rendering the last frame after preparing
     /// it: recording its passes and submitting them; -1 before a frame is
     /// drawn. Qt's `renderTime` is not split there, so compare the sum of
     /// the parts.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     render_time: f64,
     /// Milliseconds spent reading the QML scene into the renderer's for
     /// the last frame; -1 before a frame is drawn.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     sync_time: f64,
     /// Milliseconds the renderer spent preparing the last frame: walking
     /// the scene, culling, sorting, writing uniforms, making pipelines.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     render_prepare_time: f64,
     /// Milliseconds the GPU took for a recent frame (its timestamps come
     /// back frames later); -1 when the host does not measure it.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     last_completed_gpu_time: f64,
     /// Draw calls of the last frame, of every pass.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     draw_call_count: i32,
     /// Vertices those drew, each copy of an instanced model counted.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     draw_vertex_count: i32,
     /// Render passes of the last frame.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     render_pass_count: i32,
     /// Render pipelines made so far.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pipeline_count: i32,
-    #[qml(skip)]
+    #[ljos(skip)]
     seen: u64,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl RenderStats {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let me = cx.this;
         let e = cx.engine;

@@ -18,7 +18,7 @@ fn same(aliased: &str, plain: &str) {
         other => panic!("{plain} is not lowered: {other:?}"),
     };
     assert_eq!(lowered.text, expected, "{aliased}");
-    assert_eq!(qml_edit::splice(aliased, &lowered.changes), lowered.text);
+    assert_eq!(ljos_edit::splice(aliased, &lowered.changes), lowered.text);
     for pair in lowered.changes.windows(2) {
         assert!(
             pair[0].range.end <= pair[1].range.start,

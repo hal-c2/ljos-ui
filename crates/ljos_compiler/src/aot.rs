@@ -384,7 +384,7 @@ fn template(it: &TemplateLiteral<'_>) -> Result<Expr, Refused> {
 /// oracle the file was compiled against.
 struct OracleTypes<'o, O>(&'o O);
 
-impl<O: qml_front::TypeOracle> ljos_aot::Types for OracleTypes<'_, O> {
+impl<O: ljos_front::TypeOracle> ljos_aot::Types for OracleTypes<'_, O> {
     fn property(&self, ty: &ljos_ir::TypeRef, name: &str) -> Option<ljos_aot::PropertyType> {
         let ljos_ir::TypeRef::Native { module, name: ty } = ty else {
             return None;
@@ -405,7 +405,7 @@ impl<O: qml_front::TypeOracle> ljos_aot::Types for OracleTypes<'_, O> {
 
 /// The file's bindings and handlers as Rust, for the runtime at `rt`
 /// (`::ljos::aot`), typed against `oracle`.
-pub fn generate<O: qml_front::TypeOracle>(
+pub fn generate<O: ljos_front::TypeOracle>(
     file: &CompiledFile,
     oracle: &O,
     rt: &str,

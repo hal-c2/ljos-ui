@@ -2,7 +2,7 @@
 //! `docs/design/typography.md`).
 
 use ljos_design::limits;
-use qml_syntax::{ast::QmlObject, js::Expression};
+use ljos_syntax::{ast::LjosObject, js::Expression};
 
 use super::{Bound, Found, Frame, bindings, bound, children, class, is_singleton};
 
@@ -103,7 +103,7 @@ fn nested_radius<'a>(found: &mut Found<'_, '_, '_, 'a>, chain: &[Frame<'_, 'a>])
     );
 }
 
-pub(super) fn file<'a>(found: &mut Found<'_, '_, '_, 'a>, root: &QmlObject<'a>) {
+pub(super) fn file<'a>(found: &mut Found<'_, '_, '_, 'a>, root: &LjosObject<'a>) {
     let singleton = is_singleton(found.cx.source);
     spacing(found, root);
     if !singleton {
@@ -162,7 +162,7 @@ fn anchors_in_layout<'a>(found: &mut Found<'_, '_, '_, 'a>, chain: &[Frame<'_, '
 }
 
 /// Whether `object` holds content whose size is not known when it is written.
-fn dynamic_content(found: &Found<'_, '_, '_, '_>, object: &QmlObject<'_>) -> bool {
+fn dynamic_content(found: &Found<'_, '_, '_, '_>, object: &LjosObject<'_>) -> bool {
     children(object).into_iter().any(|(child, via)| {
         if via
             .as_deref()
@@ -303,7 +303,7 @@ fn menu_ungrouped<'a>(found: &mut Found<'_, '_, '_, 'a>, frame: &Frame<'_, 'a>) 
     }
 }
 
-fn spacing<'a>(found: &mut Found<'_, '_, '_, 'a>, object: &QmlObject<'a>) {
+fn spacing<'a>(found: &mut Found<'_, '_, '_, 'a>, object: &LjosObject<'a>) {
     for (name, b) in bindings(object) {
         if !is_spacing(&name) {
             continue;
@@ -332,7 +332,7 @@ fn spacing<'a>(found: &mut Found<'_, '_, '_, 'a>, object: &QmlObject<'a>) {
     }
 }
 
-fn font_literal<'a>(found: &mut Found<'_, '_, '_, 'a>, object: &QmlObject<'a>) {
+fn font_literal<'a>(found: &mut Found<'_, '_, '_, 'a>, object: &LjosObject<'a>) {
     let frame = Frame {
         object,
         index: found.cx.tree.index_of(object),

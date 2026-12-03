@@ -16,23 +16,23 @@ use crate::node::{Geometry, Object3D};
 /// Intervals from the origin to the edge of the lines, each way.
 const REACH: u32 = 100;
 
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick3D.Helpers", name = "InfiniteGrid", extends = Object3D)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick3D.Helpers", name = "InfiniteGrid", extends = Object3D)]
 pub struct InfiniteGrid {
-    #[qml(base)]
+    #[ljos(base)]
     object3d: Object3D,
     /// Whether the X axis (red) and the Z axis (blue) are drawn over the
     /// grid.
-    #[qml(notify)]
+    #[ljos(notify)]
     grid_axes: bool,
     /// The distance between two lines.
-    #[qml(notify)]
+    #[ljos(notify)]
     grid_interval: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     visible: bool,
     /// The lines made for the interval they are for; kept so the renderer
     /// is handed the same mesh while nothing changes.
-    #[qml(skip)]
+    #[ljos(skip)]
     made: Option<Made>,
 }
 

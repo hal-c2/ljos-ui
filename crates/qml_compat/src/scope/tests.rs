@@ -1,4 +1,4 @@
-use qml_syntax::Allocator;
+use ljos_syntax::Allocator;
 
 use super::*;
 
@@ -39,7 +39,7 @@ impl Locals for Project {
 
 fn scope_of(allocator: &Allocator, imports: &str) -> Scope<'static> {
     let source = allocator.alloc_str(&format!("{imports}\nItem {{ }}\n"));
-    let parsed = qml_syntax::parse(allocator, source);
+    let parsed = ljos_syntax::parse(allocator, source);
     assert!(parsed.is_ok(), "{source}");
     let modules = Modules::new().expect("Qt's and Ljós's modules are described");
     let mut scope = Scope::new(modules, &Project);

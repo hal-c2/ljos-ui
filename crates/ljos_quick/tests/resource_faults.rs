@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use common::*;
-use ljos_engine::{Engine, ObjectId, QmlObject, QtObject, Value, qml_impl};
+use ljos_engine::{Engine, LjosObject, ObjectId, QtObject, Value, ljos_impl};
 use ljos_quick::QuickScene;
 use ljos_runtime::{Clock, VirtualClock};
 
@@ -477,16 +477,16 @@ thread_local! {
 /// A native type whose method panics while there are panics left, then
 /// works. Under the name of a type that is not `ljos_quick`'s to
 /// implement, so the compiler knows it whichever table of types it reads.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick.Templates", name = "ButtonGroup", extends = QtObject)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick.Templates", name = "ButtonGroup", extends = QtObject)]
 struct Flaky {
-    #[qml(base)]
+    #[ljos(base)]
     base: QtObject,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Flaky {
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn work(&self) {
         let left = PANICS_LEFT.get();
         if left > 0 {

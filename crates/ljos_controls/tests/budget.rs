@@ -135,7 +135,7 @@ fn engine() -> Engine {
 /// `Main` holds `control` once, `Ten` ten times, `None` not at all.
 fn compile(e: &Engine, control: &str) {
     use ljos_compiler::{Project, compile_file};
-    let mut project = Project::new(qml_front::QtTypeOracle);
+    let mut project = Project::new(ljos_front::QtTypeOracle);
     let file = |n: i64| {
         let mut s = String::from(
             "import QtQuick\nimport QtQuick.Controls.Basic\nItem {\n  width: 400; height: 400\n",

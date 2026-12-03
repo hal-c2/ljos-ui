@@ -9,7 +9,7 @@ use std::rc::Rc;
 use common::*;
 use ljos_a11y::accesskit::Role as AkRole;
 use ljos_a11y::{Bounds, NodeKey, Role};
-use ljos_engine::{Engine, MetaRef, ObjectId, QmlType, Value};
+use ljos_engine::{Engine, LjosType, MetaRef, ObjectId, Value};
 use ljos_quick::{Accessible, Item, Layout, QuickScene, Rectangle, set_parent_item};
 use ljos_runtime::Time;
 
@@ -1025,7 +1025,7 @@ fn attached_blocks_read_their_own_enum_numbers() {
             }
         }
     }
-    let mut project = Project::new(qml_front::QtTypeOracle);
+    let mut project = Project::new(ljos_front::QtTypeOracle);
     project.add("Main", ATTACHED_ENUMS);
     let mut file = compile_file(&project, "Main").unwrap().file;
     for o in file.components.iter_mut().flat_map(|c| &mut c.objects) {

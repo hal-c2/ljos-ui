@@ -9,7 +9,7 @@
 use std::path::{Path, PathBuf};
 
 use ljos_compiler::{Project, baseline};
-use qml_front::QtTypeOracle;
+use ljos_front::QtTypeOracle;
 
 fn examples(test: &str) -> Option<PathBuf> {
     if !qt_types::test_has_qt_table(test) {

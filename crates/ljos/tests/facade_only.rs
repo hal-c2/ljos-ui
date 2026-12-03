@@ -9,16 +9,16 @@ use ljos::prelude::*;
 use ljos::{BatchPolicy, BatchSender, Drain, DrainBudget, ShellConfig};
 
 /// One for each window, which the host gives each window before its QML.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Facade", name = "Document")]
-#[qml_singleton(scope = "window")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Facade", name = "Document")]
+#[ljos_singleton(scope = "window")]
 pub struct Document {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub title: Atom,
 }
 
 /// Generic over the trait, as a host's helper for any window's object is.
-fn scope_of<T: QmlSingleton>() -> SingletonScope {
+fn scope_of<T: LjosSingleton>() -> SingletonScope {
     T::SCOPE
 }
 

@@ -9,7 +9,7 @@ use std::fmt::Write as _;
 
 use ljos_engine::{
     BindingGraph, DependencyReport, Engine, EngineError, ObjectId, PropertyReport, Provenance,
-    Value as QmlValue,
+    Value as LjosValue,
 };
 use ljos_mcp_core::{
     CapSet, Delta, ErrorCode, LineOptions, Locator, Outline, RefTable, SurfaceError, ToolReply,
@@ -88,21 +88,21 @@ pub(crate) fn clip(text: &str, max: usize) -> String {
 
 pub(crate) fn text_property(engine: &Engine, obj: ObjectId, name: &str) -> Option<String> {
     match engine.read_by_name(obj, name) {
-        QmlValue::String(s) if !s.is_empty() => Some(s.to_string()),
+        LjosValue::String(s) if !s.is_empty() => Some(s.to_string()),
         _ => None,
     }
 }
 
 pub(crate) fn flag(engine: &Engine, obj: ObjectId, name: &str) -> Option<bool> {
     match engine.read_by_name(obj, name) {
-        QmlValue::Undefined | QmlValue::Null => None,
+        LjosValue::Undefined | LjosValue::Null => None,
         v => Some(v.to_boolean()),
     }
 }
 
 pub(crate) fn number_property(engine: &Engine, obj: ObjectId, name: &str) -> f64 {
     match engine.read_by_name(obj, name) {
-        QmlValue::Undefined | QmlValue::Null => 0.0,
+        LjosValue::Undefined | LjosValue::Null => 0.0,
         v => v.to_number(),
     }
 }
@@ -812,8 +812,8 @@ impl Look<'_> {
             // An enum is shown by its key, as it is written in QML, and its
             // number is kept beside it.
             let number = p.key.as_ref().and(p.value.as_ref()).and_then(|v| match v {
-                QmlValue::Int(i) => Some(*i),
-                QmlValue::Enum(e) => Some(e.value),
+                LjosValue::Int(i) => Some(*i),
+                LjosValue::Enum(e) => Some(e.value),
                 _ => None,
             });
             let value = match &p.value {
@@ -825,7 +825,7 @@ impl Look<'_> {
                     held = Some((seen.handle, seen.items));
                     let typed = secret && TYPED.contains(&p.name.as_str());
                     let leaked =
-                        matches!(v, QmlValue::String(_)) && self.capture.shown(&text) == REDACTED;
+                        matches!(v, LjosValue::String(_)) && self.capture.shown(&text) == REDACTED;
                     if typed || leaked {
                         json!(REDACTED)
                     } else {

@@ -46,29 +46,29 @@ enum Answer {
     Removed(bool),
 }
 
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "LjosScenarios", name = "ScenarioSecrets", extends = QtObject)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "LjosScenarios", name = "ScenarioSecrets", extends = QtObject)]
 pub struct ScenarioSecrets {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
     /// A call is under way; what it answered is below once it is false.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub busy: bool,
     /// The last read found a secret, or the last remove removed one.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub found: bool,
     /// The secret the last read found, as text.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub secret: String,
     /// Why the last call failed; empty when it did not.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub error: String,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl ScenarioSecrets {
     /// Keeps `secret` as `key` of the scenarios' `service`.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn keep(cx: &Cx, service: String, key: String, secret: String) -> Result<(), EngineError> {
         call(cx, move |s| {
             s.write(&scenarios(&service), &key, secret.as_bytes())
@@ -77,7 +77,7 @@ impl ScenarioSecrets {
     }
 
     /// Reads the secret kept as `key` of the scenarios' `service`.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn read(cx: &Cx, service: String, key: String) -> Result<(), EngineError> {
         call(cx, move |s| {
             let found = s.read(&scenarios(&service), &key)?;
@@ -88,7 +88,7 @@ impl ScenarioSecrets {
     }
 
     /// Removes the secret kept as `key` of the scenarios' `service`.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn remove(cx: &Cx, service: String, key: String) -> Result<(), EngineError> {
         call(cx, move |s| {
             s.remove(&scenarios(&service), &key).map(Answer::Removed)

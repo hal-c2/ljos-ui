@@ -25,7 +25,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use ljos_engine::{Engine, LogLevel, ObjectId, PropIndex, QmlType, Value, WriteKind};
+use ljos_engine::{Engine, LjosType, LogLevel, ObjectId, PropIndex, Value, WriteKind};
 use ljos_render::kurbo;
 
 use crate::input::{MouseArea, MouseButtons, PointerEvent};

@@ -7,8 +7,8 @@
 use std::rc::Rc;
 
 use ljos_engine::{
-    Atom, Cx, Engine, EngineError, Interception, ObjectId, PropIndex, QmlList, QmlObject, QtObject,
-    Value, qml_impl,
+    Atom, Cx, Engine, EngineError, Interception, LjosList, LjosObject, ObjectId, PropIndex,
+    QtObject, Value, ljos_impl,
 };
 
 use super::driver;
@@ -21,8 +21,8 @@ pub(crate) fn animation_enums() -> EnumTable {
 }
 
 /// `Animation` (QtQuick): what every animation type has.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "Animation",
     extends = QtObject,
@@ -30,27 +30,27 @@ pub(crate) fn animation_enums() -> EnumTable {
     enums = animation_enums
 )]
 pub struct Animation {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub running: bool,
-    #[qml(notify, write = paused_written)]
+    #[ljos(notify, write = paused_written)]
     pub paused: bool,
     /// How many passes; negative ([`Animation.Infinite`](animation_enums))
     /// for no end.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub loops: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub always_run_to_end: bool,
     /// The property it was declared `on` (`NumberAnimation on x`): it
     /// starts by itself and animates that property unless told otherwise.
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) on: Option<(ObjectId, PropIndex)>,
     /// `paused: true` was written while `running` was not true yet.
-    #[qml(skip)]
+    #[ljos(skip)]
     paused_first: bool,
     /// What a derived type asks of the run.
-    #[qml(skip)]
+    #[ljos(skip)]
     pub way: Way,
 }
 
@@ -114,49 +114,49 @@ fn paused_written(cx: &Cx, v: bool) -> Option<bool> {
     Some(v)
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Animation {
-    #[qml(signal)]
+    #[ljos(signal)]
     fn started();
 
-    #[qml(signal)]
+    #[ljos(signal)]
     fn stopped();
 
-    #[qml(signal)]
+    #[ljos(signal)]
     fn finished();
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn start(cx: &Cx) -> Result<(), EngineError> {
         driver::start(cx.engine, cx.this);
         Ok(())
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn stop(cx: &Cx) -> Result<(), EngineError> {
         driver::stop(cx.engine, cx.this);
         Ok(())
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn pause(cx: &Cx) -> Result<(), EngineError> {
         driver::set_paused(cx.engine, cx.this, true);
         Ok(())
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn resume(cx: &Cx) -> Result<(), EngineError> {
         driver::set_paused(cx.engine, cx.this, false);
         Ok(())
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn restart(cx: &Cx) -> Result<(), EngineError> {
         driver::stop(cx.engine, cx.this);
         driver::start(cx.engine, cx.this);
         Ok(())
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn complete(cx: &Cx) -> Result<(), EngineError> {
         driver::complete(cx.engine, cx.this);
         Ok(())
@@ -164,7 +164,7 @@ impl Animation {
 
     /// From here on `running` and `paused` do what the methods do,
     /// whoever sets them.
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let me = cx.this;
         let engine = cx.engine;
@@ -262,8 +262,8 @@ pub(crate) fn is_managed(engine: &Engine, anim: ObjectId) -> bool {
 }
 
 /// `Easing` (QtQuick): the namespace of the curve names.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "Easing",
     extends = QtObject,
@@ -271,25 +271,25 @@ pub(crate) fn is_managed(engine: &Engine, anim: ObjectId) -> bool {
     enums = easing_enums
 )]
 pub struct Easing {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
 }
 
 /// The `easing` group of a [`PropertyAnimation`].
-#[derive(Debug, QmlObject)]
-#[qml(name = "EasingCurve", uncreatable, enums = easing_enums)]
+#[derive(Debug, LjosObject)]
+#[ljos(name = "EasingCurve", uncreatable, enums = easing_enums)]
 pub struct EasingGroup {
     /// `Easing.Type`.
-    #[qml(notify, rename = "type", enumeration = "Type")]
+    #[ljos(notify, rename = "type", enumeration = "Type")]
     pub ty: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub amplitude: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub overshoot: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub period: f64,
     /// Control points of `Easing.BezierSpline`.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub bezier_curve: Vec<Value>,
 }
 
@@ -307,29 +307,29 @@ impl Default for EasingGroup {
 }
 
 /// `PropertyAnimation` (QtQuick).
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick", name = "PropertyAnimation", extends = Animation)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick", name = "PropertyAnimation", extends = Animation)]
 pub struct PropertyAnimation {
-    #[qml(base)]
+    #[ljos(base)]
     pub animation: Animation,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub target: Option<ObjectId>,
-    #[qml(list)]
-    pub targets: QmlList,
-    #[qml(notify)]
+    #[ljos(list)]
+    pub targets: LjosList,
+    #[ljos(notify)]
     pub property: Atom,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub properties: Atom,
     /// `undefined`: the value the property has when the animation begins.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub from: Value,
     /// `undefined`: the property is left alone.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub to: Value,
     /// Milliseconds.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub duration: i32,
-    #[qml(group)]
+    #[ljos(group)]
     pub easing: EasingGroup,
 }
 
@@ -338,7 +338,7 @@ impl Default for PropertyAnimation {
         Self {
             animation: Animation::default(),
             target: None,
-            targets: QmlList::new(),
+            targets: LjosList::new(),
             property: Atom::EMPTY,
             properties: Atom::EMPTY,
             from: Value::Undefined,
@@ -350,18 +350,18 @@ impl Default for PropertyAnimation {
 }
 
 /// `NumberAnimation` (QtQuick).
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick", name = "NumberAnimation", extends = PropertyAnimation)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick", name = "NumberAnimation", extends = PropertyAnimation)]
 pub struct NumberAnimation {
-    #[qml(base)]
+    #[ljos(base)]
     pub base: PropertyAnimation,
 }
 
 /// `ColorAnimation` (QtQuick).
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick", name = "ColorAnimation", extends = PropertyAnimation)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick", name = "ColorAnimation", extends = PropertyAnimation)]
 pub struct ColorAnimation {
-    #[qml(base)]
+    #[ljos(base)]
     pub base: PropertyAnimation,
 }
 
@@ -378,27 +378,27 @@ pub(crate) fn rotation_enums() -> EnumTable {
 }
 
 /// `RotationAnimation` (QtQuick): an angle, and which way round it turns.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "RotationAnimation",
     extends = PropertyAnimation,
     enums = rotation_enums
 )]
 pub struct RotationAnimation {
-    #[qml(base)]
+    #[ljos(base)]
     pub base: PropertyAnimation,
     /// `RotationAnimation.RotationDirection`.
-    #[qml(notify, enumeration = "RotationDirection")]
+    #[ljos(notify, enumeration = "RotationDirection")]
     pub direction: i32,
 }
 
 /// `Vector3dAnimation` (QtQuick): a PropertyAnimation on a `vector3d`,
 /// each component moving on its own.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick", name = "Vector3dAnimation", extends = PropertyAnimation)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick", name = "Vector3dAnimation", extends = PropertyAnimation)]
 pub struct Vector3dAnimation {
-    #[qml(base)]
+    #[ljos(base)]
     pub base: PropertyAnimation,
 }
 
@@ -409,32 +409,32 @@ pub(crate) fn quaternion_enums() -> EnumTable {
 /// `QuaternionAnimation` (QtQuick3D): turns a `quaternion` property
 /// along an arc. Its type lives here, beside the other animations it
 /// runs with, and the QtQuick3D module crate registers it.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick3D",
     name = "QuaternionAnimation",
     extends = PropertyAnimation,
     enums = quaternion_enums
 )]
 pub struct QuaternionAnimation {
-    #[qml(base)]
+    #[ljos(base)]
     pub base: PropertyAnimation,
     /// `QuaternionAnimation.Type`: Slerp or Nlerp.
-    #[qml(notify, rename = "type", enumeration = "Type")]
+    #[ljos(notify, rename = "type", enumeration = "Type")]
     pub kind: i32,
     /// `from` as turns in degrees about X, Y and Z, when `from` is not
     /// given.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub from_x_rotation: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub from_y_rotation: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub from_z_rotation: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub to_x_rotation: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub to_y_rotation: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub to_z_rotation: f64,
 }
 
@@ -442,23 +442,23 @@ pub struct QuaternionAnimation {
 /// NumberAnimation would, but the property keeps its old value until the
 /// animator ends; only the picture moves on the way
 /// ([`super::shown`]).
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick", name = "Animator", extends = Animation, uncreatable)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick", name = "Animator", extends = Animation, uncreatable)]
 pub struct Animator {
-    #[qml(base)]
+    #[ljos(base)]
     pub animation: Animation,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub target: Option<ObjectId>,
     /// Never written: the value the property has when the animator begins.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub from: f64,
     /// Never written: what a Behavior or a state gives, else 0.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub to: f64,
     /// Milliseconds.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub duration: i32,
-    #[qml(group)]
+    #[ljos(group)]
     pub easing: EasingGroup,
 }
 
@@ -476,62 +476,62 @@ impl Default for Animator {
 }
 
 /// `OpacityAnimator` (QtQuick).
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick", name = "OpacityAnimator", extends = Animator)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick", name = "OpacityAnimator", extends = Animator)]
 pub struct OpacityAnimator {
-    #[qml(base)]
+    #[ljos(base)]
     pub base: Animator,
 }
 
 /// `XAnimator` (QtQuick).
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick", name = "XAnimator", extends = Animator)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick", name = "XAnimator", extends = Animator)]
 pub struct XAnimator {
-    #[qml(base)]
+    #[ljos(base)]
     pub base: Animator,
 }
 
 /// `YAnimator` (QtQuick).
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick", name = "YAnimator", extends = Animator)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick", name = "YAnimator", extends = Animator)]
 pub struct YAnimator {
-    #[qml(base)]
+    #[ljos(base)]
     pub base: Animator,
 }
 
 /// `ScaleAnimator` (QtQuick).
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick", name = "ScaleAnimator", extends = Animator)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick", name = "ScaleAnimator", extends = Animator)]
 pub struct ScaleAnimator {
-    #[qml(base)]
+    #[ljos(base)]
     pub base: Animator,
 }
 
 /// `RotationAnimator` (QtQuick): turns `rotation` the way `direction`
 /// says, as a RotationAnimation does.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "RotationAnimator",
     extends = Animator,
     enums = rotation_enums
 )]
 pub struct RotationAnimator {
-    #[qml(base)]
+    #[ljos(base)]
     pub base: Animator,
     /// `RotationAnimator.RotationDirection`.
-    #[qml(notify, enumeration = "RotationDirection")]
+    #[ljos(notify, enumeration = "RotationDirection")]
     pub direction: i32,
 }
 
 /// `UniformAnimator` (QtQuick): moves the property of a ShaderEffect that
 /// `uniform` names.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick", name = "UniformAnimator", extends = Animator)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick", name = "UniformAnimator", extends = Animator)]
 pub struct UniformAnimator {
-    #[qml(base)]
+    #[ljos(base)]
     pub base: Animator,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub uniform: Atom,
 }
 
@@ -544,29 +544,29 @@ pub(crate) fn smoothed_enums() -> EnumTable {
 
 /// `SmoothedAnimation` (QtQuick): to a value at a velocity, speeding up
 /// and slowing down on the way ([`super::smooth`]).
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "SmoothedAnimation",
     extends = NumberAnimation,
     enums = smoothed_enums
 )]
 pub struct SmoothedAnimation {
-    #[qml(base)]
+    #[ljos(base)]
     pub base: NumberAnimation,
     /// Units per second; -1 for none.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub velocity: f64,
     /// `SmoothedAnimation.ReversingMode`.
-    #[qml(notify, enumeration = "ReversingMode")]
+    #[ljos(notify, enumeration = "ReversingMode")]
     pub reversing_mode: i32,
     /// Milliseconds; -1 for none.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub maximum_easing_time: f64,
     /// The speed each property it moved had when it was last looked at.
     /// Kept after the run: the next one sets out at that speed, which is
     /// what makes a new value on the way a smooth change of course.
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) speeds: Vec<((ObjectId, PropIndex), f64)>,
 }
 
@@ -603,32 +603,32 @@ impl SmoothedAnimation {
 
 /// `SpringAnimation` (QtQuick): pulled to a value the way a spring would
 /// pull it, past it and back ([`super::spring`]).
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick", name = "SpringAnimation", extends = NumberAnimation)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick", name = "SpringAnimation", extends = NumberAnimation)]
 pub struct SpringAnimation {
-    #[qml(base)]
+    #[ljos(base)]
     pub base: NumberAnimation,
     /// How hard it pulls; 0 for no spring, which leaves the velocity.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub spring: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub damping: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub mass: f64,
     /// Nearer to the value and slower than this, it is there.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub epsilon: f64,
     /// 0 for none.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub modulus: f64,
     /// Units per second, the most it may move at; 0 for no limit.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub velocity: f64,
     /// Where each property it moved was when it was last looked at, and
     /// how fast. Kept after the run: the next one sets out at that speed
     /// (a new value on the way does not stop the swing), and from that
     /// place where the property could only show it rounded.
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) last: Vec<((ObjectId, PropIndex), (f64, f64))>,
 }
 
@@ -662,43 +662,43 @@ impl SpringAnimation {
 }
 
 /// `SequentialAnimation` (QtQuick): one child after the other.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "SequentialAnimation",
     extends = Animation,
     default = "animations"
 )]
 pub struct SequentialAnimation {
-    #[qml(base)]
+    #[ljos(base)]
     pub animation: Animation,
-    #[qml(list)]
-    pub animations: QmlList,
+    #[ljos(list)]
+    pub animations: LjosList,
 }
 
 /// `ParallelAnimation` (QtQuick): all children at once.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "ParallelAnimation",
     extends = Animation,
     default = "animations"
 )]
 pub struct ParallelAnimation {
-    #[qml(base)]
+    #[ljos(base)]
     pub animation: Animation,
-    #[qml(list)]
-    pub animations: QmlList,
+    #[ljos(list)]
+    pub animations: LjosList,
 }
 
 /// `PauseAnimation` (QtQuick).
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick", name = "PauseAnimation", extends = Animation)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick", name = "PauseAnimation", extends = Animation)]
 pub struct PauseAnimation {
-    #[qml(base)]
+    #[ljos(base)]
     pub animation: Animation,
     /// Milliseconds.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub duration: i32,
 }
 
@@ -712,52 +712,52 @@ impl Default for PauseAnimation {
 }
 
 /// `ScriptAction` (QtQuick): a statement that runs when its turn comes.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick", name = "ScriptAction", extends = Animation)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick", name = "ScriptAction", extends = Animation)]
 pub struct ScriptAction {
-    #[qml(base)]
+    #[ljos(base)]
     pub animation: Animation,
     /// Kept by the engine as a statement ([`Engine::run_script`]); the
     /// field holds nothing.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub script: Value,
     /// The `StateChangeScript` to run instead, inside a transition.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub script_name: Atom,
 }
 
 /// `PropertyAction` (QtQuick): sets properties when its turn comes.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick", name = "PropertyAction", extends = Animation)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick", name = "PropertyAction", extends = Animation)]
 pub struct PropertyAction {
-    #[qml(base)]
+    #[ljos(base)]
     pub animation: Animation,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub target: Option<ObjectId>,
-    #[qml(list)]
-    pub targets: QmlList,
-    #[qml(notify)]
+    #[ljos(list)]
+    pub targets: LjosList,
+    #[ljos(notify)]
     pub property: Atom,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub properties: Atom,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub value: Value,
 }
 
 /// `AnchorAnimation` (QtQuick): in a transition, moves the items a state
 /// anchored otherwise from where they were to where they now belong.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick", name = "AnchorAnimation", extends = Animation)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick", name = "AnchorAnimation", extends = Animation)]
 pub struct AnchorAnimation {
-    #[qml(base)]
+    #[ljos(base)]
     pub animation: Animation,
     /// The items it moves; none: every item the state anchored otherwise.
-    #[qml(list)]
-    pub targets: QmlList,
+    #[ljos(list)]
+    pub targets: LjosList,
     /// Milliseconds.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub duration: i32,
-    #[qml(group)]
+    #[ljos(group)]
     pub easing: EasingGroup,
 }
 
@@ -765,7 +765,7 @@ impl Default for AnchorAnimation {
     fn default() -> Self {
         Self {
             animation: Animation::default(),
-            targets: QmlList::new(),
+            targets: LjosList::new(),
             duration: 250,
             easing: EasingGroup::default(),
         }
@@ -778,23 +778,23 @@ impl Default for AnchorAnimation {
 ///
 /// It runs its animations all at once, which is what a
 /// `ParallelAnimation` does: so it is one here.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "ParentAnimation",
     extends = ParallelAnimation,
     default = "animations"
 )]
 pub struct ParentAnimation {
-    #[qml(base)]
+    #[ljos(base)]
     pub base: ParallelAnimation,
     /// Stored: the item is the one the state reparents.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub target: Option<ObjectId>,
     /// Stored: the parent is the one the state gives.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub new_parent: Option<ObjectId>,
     /// Stored.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub via: Option<ObjectId>,
 }

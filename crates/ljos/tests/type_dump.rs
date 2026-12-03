@@ -5,42 +5,42 @@
 
 use ljos::prelude::*;
 
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "Example",
     name = "Counter",
     enums = counter_enums,
     attached = Tally
 )]
 pub struct Counter {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub count: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub label: Atom,
-    #[qml(group)]
+    #[ljos(group)]
     pub limits: Limits,
 }
 
 /// `Counter`'s `limits` group: a type of the application's that no module
 /// exports by name.
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "CounterLimits", uncreatable)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "CounterLimits", uncreatable)]
 pub struct Limits {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub max: i32,
 }
 
 /// What `Counter.` attaches to an object.
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "CounterTally", uncreatable)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "CounterTally", uncreatable)]
 pub struct Tally {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub weight: i32,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Tally {
-    #[qml(signal)]
+    #[ljos(signal)]
     fn tallied();
 }
 
@@ -48,12 +48,12 @@ fn counter_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
     vec![("Step", vec![("One", 1), ("Ten", 10)])]
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Counter {
-    #[qml(signal)]
+    #[ljos(signal)]
     fn bumped(by: i32);
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn increment(cx: &Cx) -> Result<(), EngineError> {
         let n = cx.get(Counter::COUNT)?;
         cx.set(Counter::COUNT, n + 1)
@@ -61,11 +61,11 @@ impl Counter {
 }
 
 /// A native singleton: a file reads its members and makes none.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Example", name = "Settings")]
-#[qml_singleton]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Example", name = "Settings")]
+#[ljos_singleton]
 pub struct Settings {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub start: i32,
 }
 
@@ -275,8 +275,8 @@ fn check_file_accepts_a_current_dump_and_names_a_stale_one() {
 
 /// A functional block (ADR 0003): its members are a type's like any other,
 /// and the dump marks it so a block registry can list it.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "Example",
     name = "Player",
     block,
@@ -284,15 +284,15 @@ fn check_file_accepts_a_current_dump_and_names_a_stale_one() {
     summary = "Plays one source"
 )]
 pub struct Player {
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub playing: bool,
 }
 
 /// A block that says nothing of itself for a palette.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Example", name = "Clock", block)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Example", name = "Clock", block)]
 pub struct Clock {
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub now: i32,
 }
 
@@ -333,12 +333,12 @@ fn a_dump_without_blocks_has_no_block_key() {
 }
 
 /// A native block whose slot holds `Ljos.Blocks` contributions.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Example", name = "Toolbar", block)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Example", name = "Toolbar", block)]
 pub struct Toolbar {
-    #[qml(notify, list, holds = "Contribution")]
-    pub tools: QmlList,
-    #[qml(notify)]
+    #[ljos(notify, list, holds = "Contribution")]
+    pub tools: LjosList,
+    #[ljos(notify)]
     pub title: Atom,
 }
 

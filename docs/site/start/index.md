@@ -158,19 +158,19 @@ Rectangle {
 
 ### Rust native types
 
-You can expose Rust structs to QML by deriving `QmlObject` and marking methods and signals with `#[qml_impl]`. Properties declared with `#[qml(notify)]` participate in the QML binding graph, and `#[qml(invokable)]` methods can be called directly from QML handlers. You register your types into a module on an `Engine` with `ljos::module!`:
+You can expose Rust structs to QML by deriving `LjosObject` and marking methods and signals with `#[ljos_impl]`. Properties declared with `#[ljos(notify)]` participate in the QML binding graph, and `#[ljos(invokable)]` methods can be called directly from QML handlers. You register your types into a module on an `Engine` with `ljos::module!`:
 
 ```rust
 use ljos::prelude::*;
 
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "ColorPalette", name = "RestService", extends = QtObject)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "ColorPalette", name = "RestService", extends = QtObject)]
 pub struct RestService {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub url: String,
-    #[qml(default)]
+    #[ljos(default)]
     pub resources: Vec<ObjectId>,
 }
 

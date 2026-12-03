@@ -1,4 +1,4 @@
-//! Property types ([`TypeTag`]), assignment coercion and the [`QmlValue`]
+//! Property types ([`TypeTag`]), assignment coercion and the [`LjosValue`]
 //! bridge between Rust field types and [`Value`].
 //!
 //! Every write to a typed property goes through [`TypeTag::coerce`], for
@@ -674,7 +674,7 @@ pub struct Url(pub Atom);
 ///
 /// `from_value` coerces first (see [`TypeTag::coerce`]), so a field of type
 /// `f64` accepts `5`, `"5"` and `true` the way a QML `real` does.
-pub trait QmlValue: Sized + 'static {
+pub trait LjosValue: Sized + 'static {
     /// The QML type this Rust type stands for.
     fn type_tag() -> TypeTag;
     fn to_value(&self) -> Value;
@@ -683,7 +683,7 @@ pub trait QmlValue: Sized + 'static {
 
 macro_rules! qml_value {
     ($t:ty, $tag:expr, |$s:ident| $to:expr, $pat:pat => $from:expr) => {
-        impl QmlValue for $t {
+        impl LjosValue for $t {
             fn type_tag() -> TypeTag {
                 $tag
             }
@@ -708,7 +708,7 @@ macro_rules! qml_value {
     // A plain-data payload is read in place: cloning the value first costs
     // an animated write as much as the rest of its setter.
     (copy $t:ty, $tag:expr, |$s:ident| $to:expr, $pat:pat => $from:expr) => {
-        impl QmlValue for $t {
+        impl LjosValue for $t {
             fn type_tag() -> TypeTag {
                 $tag
             }
@@ -742,7 +742,7 @@ qml_value!(Point, TypeTag::Point, |s| Value::Point(Arc::new(*s)), Value::Point(p
 /// A wheel event's deltas: declared as `point`, held whole. Reading one
 /// back from a real point rounds it, as Qt makes a `QPoint` of a
 /// `QPointF`.
-impl QmlValue for IntPoint {
+impl LjosValue for IntPoint {
     fn type_tag() -> TypeTag {
         TypeTag::Point
     }
@@ -766,7 +766,7 @@ qml_value!(Vector4d, TypeTag::Vector4d, |s| Value::Vector4d(Arc::new(*s)), Value
 qml_value!(Quaternion, TypeTag::Quaternion, |s| Value::Quaternion(Arc::new(*s)), Value::Quaternion(q) => *q);
 qml_value!(EnumValue, TypeTag::Enum(Atom::intern("enum")), |s| Value::Enum(*s), Value::Enum(e) => e);
 
-impl QmlValue for Value {
+impl LjosValue for Value {
     fn type_tag() -> TypeTag {
         TypeTag::Var
     }
@@ -784,7 +784,7 @@ impl QmlValue for Value {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Copied(pub Value);
 
-impl QmlValue for Copied {
+impl LjosValue for Copied {
     fn type_tag() -> TypeTag {
         TypeTag::Copied
     }
@@ -796,7 +796,7 @@ impl QmlValue for Copied {
     }
 }
 
-impl QmlValue for ObjectId {
+impl LjosValue for ObjectId {
     fn type_tag() -> TypeTag {
         TypeTag::Object(None)
     }
@@ -823,7 +823,7 @@ fn convert_error(v: &Value, to: &str) -> ConvertError {
 /// one value that is not a list is a list of it, as a QML `list`
 /// property takes one: `names("a")` is `["a"]`. Use `Option<Vec<T>>` to
 /// tell a list left out from an empty one.
-impl<T: QmlValue> QmlValue for Vec<T> {
+impl<T: LjosValue> LjosValue for Vec<T> {
     fn type_tag() -> TypeTag {
         match T::type_tag() {
             TypeTag::Var => TypeTag::List(None),
@@ -846,7 +846,7 @@ impl<T: QmlValue> QmlValue for Vec<T> {
 
 /// `None` is `null`, and `null` or `undefined` is `None`. An object stays
 /// an object type; any other is data, so `null` is not made a `T`.
-impl<T: QmlValue> QmlValue for Option<T> {
+impl<T: LjosValue> LjosValue for Option<T> {
     fn type_tag() -> TypeTag {
         match T::type_tag() {
             t @ (TypeTag::Object(_) | TypeTag::Var) => t,
@@ -867,7 +867,7 @@ impl<T: QmlValue> QmlValue for Option<T> {
 /// A record as a map of its fields. A script's plain object arrives as
 /// one; a script is given a new plain object with the fields in key
 /// order.
-impl<T: QmlValue, S: std::hash::BuildHasher + Default + 'static> QmlValue
+impl<T: LjosValue, S: std::hash::BuildHasher + Default + 'static> LjosValue
     for std::collections::HashMap<String, T, S>
 {
     fn type_tag() -> TypeTag {
@@ -892,7 +892,7 @@ impl<T: QmlValue, S: std::hash::BuildHasher + Default + 'static> QmlValue
 }
 
 /// As the `HashMap`, in key order.
-impl<T: QmlValue> QmlValue for std::collections::BTreeMap<String, T> {
+impl<T: LjosValue> LjosValue for std::collections::BTreeMap<String, T> {
     fn type_tag() -> TypeTag {
         TypeTag::Data
     }
@@ -948,7 +948,7 @@ fn field(key: &str) -> String {
 /// A JSON object stored in a property or a `PropertyMap` entry is one
 /// script object until it is stored again: reads share it, and a field
 /// read does not copy it.
-impl QmlValue for serde_json::Value {
+impl LjosValue for serde_json::Value {
     fn type_tag() -> TypeTag {
         TypeTag::Data
     }
@@ -1007,7 +1007,7 @@ impl QmlValue for serde_json::Value {
     }
 }
 
-impl QmlValue for () {
+impl LjosValue for () {
     fn type_tag() -> TypeTag {
         TypeTag::Void
     }

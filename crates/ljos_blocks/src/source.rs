@@ -3,8 +3,8 @@
 
 use std::path::{Path, PathBuf};
 
-use qml_syntax::ast::{QmlMember, QmlTypeName};
-use qml_syntax::{Allocator, GetSpan, text};
+use ljos_syntax::ast::{LjosMember, LjosTypeName};
+use ljos_syntax::{Allocator, GetSpan, text};
 
 use crate::{
     ActionEntry, BlockContract, BlockDecl, BlockRegistry, BlocksError, CONTRIBUTION, EventEntry,
@@ -22,7 +22,7 @@ pub fn qml_contract(
     source: &str,
 ) -> Result<BlockContract, String> {
     let allocator = Allocator::default();
-    let parsed = qml_syntax::parse(&allocator, source);
+    let parsed = ljos_syntax::parse(&allocator, source);
     if let Some(d) = parsed.diagnostics.first() {
         let (line, column) = d.position(source);
         return Err(format!("{file}:{line}:{column}: {}", d.message));
@@ -42,10 +42,10 @@ pub fn qml_contract(
         events: Vec::new(),
         slots: Vec::new(),
     };
-    let ty = |t: &QmlTypeName<'_>| text(source, t.span).to_string();
+    let ty = |t: &LjosTypeName<'_>| text(source, t.span).to_string();
     for member in &parsed.document.root.members {
         match member {
-            QmlMember::Property(p) => {
+            LjosMember::Property(p) => {
                 let name = p.name.name.to_string();
                 if let Some(t) = &p.type_name
                     && t.is_list
@@ -68,7 +68,7 @@ pub fn qml_contract(
                     contract.inputs.push(entry);
                 }
             }
-            QmlMember::Signal(s) => contract.events.push(EventEntry {
+            LjosMember::Signal(s) => contract.events.push(EventEntry {
                 name: s.name.name.to_string(),
                 params: s
                     .params
@@ -79,9 +79,9 @@ pub fn qml_contract(
                     })
                     .collect(),
             }),
-            QmlMember::Function(f) => {
+            LjosMember::Function(f) => {
                 let Some(id) = &f.id else { continue };
-                let annotation = |a: &qml_syntax::js::TSTypeAnnotation<'_>| {
+                let annotation = |a: &ljos_syntax::js::TSTypeAnnotation<'_>| {
                     text(source, a.type_annotation.span()).to_string()
                 };
                 contract.actions.push(ActionEntry {

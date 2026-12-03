@@ -21,8 +21,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ljos_engine::{
-    Atom, Cx, Engine, EngineError, MetaRef, NodeId, ObjectId, QmlObject, QmlType, Rect, Url, Value,
-    qml_impl,
+    Atom, Cx, Engine, EngineError, LjosObject, LjosType, MetaRef, NodeId, ObjectId, Rect, Url,
+    Value, ljos_impl,
 };
 use ljos_quick::{Item, ItemPaint, TextEngine};
 use ljos_render::{DisplayListBuilder, DrawOp, ImageHandle, kurbo};
@@ -53,8 +53,8 @@ const CROP: i32 = 2;
 const CLEAR_OUTPUT: i32 = 0;
 
 /// `VideoOutput` (QtMultimedia).
-#[derive(QmlObject)]
-#[qml(
+#[derive(LjosObject)]
+#[ljos(
     module = "QtMultimedia",
     name = "VideoOutput",
     extends = Item,
@@ -62,37 +62,37 @@ const CLEAR_OUTPUT: i32 = 0;
     enums = video_enums
 )]
 pub struct VideoOutput {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
-    #[qml(notify, enumeration = "FillMode")]
+    #[ljos(notify, enumeration = "FillMode")]
     pub fill_mode: i32,
-    #[qml(notify, enumeration = "EndOfStreamPolicy")]
+    #[ljos(notify, enumeration = "EndOfStreamPolicy")]
     pub end_of_stream_policy: i32,
     /// Degrees clockwise, a multiple of 90; another value is not used,
     /// though it reads back (qml6 keeps the last multiple of 90).
-    #[qml(notify)]
+    #[ljos(notify)]
     pub orientation: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub mirrored: bool,
     /// The frame's own rectangle; empty with no frame.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub source_rect: Rect,
     /// Where the frame is shown in the item.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub content_rect: Rect,
-    #[qml(readonly, object = "VideoSink")]
+    #[ljos(readonly, object = "VideoSink")]
     pub video_sink: Option<ObjectId>,
-    #[qml(skip)]
+    #[ljos(skip)]
     frame: Option<ImageHandle>,
     /// The frame turned by `turns` quarter turns, for 90 and 270.
-    #[qml(skip)]
+    #[ljos(skip)]
     turned: Option<(u8, ImageHandle)>,
     /// The last orientation that was a multiple of 90, in quarter turns.
-    #[qml(skip)]
+    #[ljos(skip)]
     turns: u8,
-    #[qml(skip)]
+    #[ljos(skip)]
     serial: Option<NodeId>,
-    #[qml(skip)]
+    #[ljos(skip)]
     player: Option<ObjectId>,
 }
 
@@ -170,19 +170,19 @@ impl Default for VideoOutput {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl VideoOutput {
-    #[qml(signal, name = "sourceChanged")]
+    #[ljos(signal, name = "sourceChanged")]
     fn source_changed();
 
     /// Takes the frame shown away.
-    #[qml(invokable, name = "clearOutput")]
+    #[ljos(invokable, name = "clearOutput")]
     fn clear_output(cx: &Cx) -> Result<(), EngineError> {
         clear(cx.engine, Some(cx.this));
         Ok(())
     }
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         output_completed(cx.engine, cx.this)
     }
@@ -507,50 +507,50 @@ pub(crate) fn turn(image: &ImageHandle, turns: u8) -> Option<ImageHandle> {
 pub(crate) fn register_paint(engine: &Engine) {
     ljos_quick::register_paint_item(
         engine,
-        MetaRef::Static(<VideoOutput as QmlType>::static_meta()),
+        MetaRef::Static(<VideoOutput as LjosType>::static_meta()),
         read_paint,
     );
 }
 
 /// `Video` (QtMultimedia): a `VideoOutput` that plays its own `source`.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtMultimedia", name = "Video", extends = VideoOutput)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtMultimedia", name = "Video", extends = VideoOutput)]
 pub struct Video {
-    #[qml(base)]
+    #[ljos(base)]
     pub output: VideoOutput,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub source: Url,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub auto_play: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub loops: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub playback_rate: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub volume: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub muted: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub position: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub duration: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub seekable: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub has_audio: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub has_video: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub playback_state: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub buffer_progress: f64,
-    #[qml(readonly, object = "MediaMetaData")]
+    #[ljos(readonly, object = "MediaMetaData")]
     pub meta_data: Option<ObjectId>,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub error: i32,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub error_string: Atom,
-    #[qml(skip)]
+    #[ljos(skip)]
     player: Option<ObjectId>,
 }
 
@@ -579,18 +579,18 @@ impl Default for Video {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Video {
-    #[qml(signal)]
+    #[ljos(signal)]
     fn paused();
-    #[qml(signal)]
+    #[ljos(signal)]
     fn playing();
-    #[qml(signal)]
+    #[ljos(signal)]
     fn stopped();
-    #[qml(signal, name = "errorOccurred")]
+    #[ljos(signal, name = "errorOccurred")]
     fn error_occurred(error: i32, error_string: Atom);
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn play(cx: &Cx) -> Result<(), EngineError> {
         if let Some(p) = inner(cx) {
             player::play(cx.engine, p);
@@ -598,7 +598,7 @@ impl Video {
         Ok(())
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn pause(cx: &Cx) -> Result<(), EngineError> {
         if let Some(p) = inner(cx) {
             player::pause(cx.engine, p);
@@ -606,7 +606,7 @@ impl Video {
         Ok(())
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn stop(cx: &Cx) -> Result<(), EngineError> {
         if let Some(p) = inner(cx) {
             player::stop(cx.engine, p);
@@ -615,7 +615,7 @@ impl Video {
     }
 
     /// Moves by `offset` milliseconds from where it is.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn seek(cx: &Cx, offset: f64) -> Result<(), EngineError> {
         if let Some(p) = inner(cx) {
             let at = cx.engine.get(p, MediaPlayer::POSITION)?;
@@ -624,7 +624,7 @@ impl Video {
         Ok(())
     }
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         // `VideoOutput`'s hook has run: the base's come first.
         let e = cx.engine;

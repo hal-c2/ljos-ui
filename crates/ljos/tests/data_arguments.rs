@@ -7,30 +7,30 @@ use std::collections::HashMap;
 
 use ljos::prelude::*;
 
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Example", name = "Sink")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Example", name = "Sink")]
 pub struct Sink {
-    #[qml(skip)]
+    #[ljos(skip)]
     pub seen: Vec<String>,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Sink {
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn json(&mut self, payload: serde_json::Value) {
         self.seen.push(format!("json {payload}"));
     }
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn names(&mut self, names: Vec<String>) {
         self.seen.push(format!("names {names:?}"));
     }
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn sizes(&mut self, sizes: HashMap<String, i32>) {
         let mut sizes: Vec<_> = sizes.into_iter().collect();
         sizes.sort();
         self.seen.push(format!("sizes {sizes:?}"));
     }
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn maybe(&mut self, names: Option<Vec<String>>) {
         self.seen.push(format!("maybe {names:?}"));
     }

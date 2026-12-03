@@ -4,22 +4,22 @@
 
 use ljos::prelude::*;
 
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Example", name = "Panel", extends = Item, default = "data")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Example", name = "Panel", extends = Item, default = "data")]
 pub struct Panel {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub title: Atom,
-    #[qml(group)]
+    #[ljos(group)]
     pub padding: Padding,
 }
 
 /// `Panel`'s `padding` group.
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "PanelPadding", uncreatable)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "PanelPadding", uncreatable)]
 pub struct Padding {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub top: f64,
 }
 

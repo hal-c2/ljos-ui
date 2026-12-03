@@ -5,9 +5,9 @@
 
 use std::ops::Range;
 
+use ljos_syntax::ast::LjosBindingValue;
 use oxc_ast::ast::Expression;
 use oxc_span::GetSpan;
-use qml_syntax::ast::QmlBindingValue;
 
 use crate::rules::Rule;
 use crate::{Font, Rename, Ty, lookup_rename};
@@ -52,7 +52,7 @@ pub(crate) fn is_member(name: &str) -> bool {
 /// `beside` says whether the same font has another member bound.
 pub(crate) fn written(
     part: &str,
-    value: &QmlBindingValue<'_>,
+    value: &LjosBindingValue<'_>,
     beside: impl Fn(&str) -> bool,
 ) -> Result<Written, Font> {
     match part {
@@ -62,7 +62,7 @@ pub(crate) fn written(
         // set in.
         "pointSize" if beside("pixelSize") => Err(Font::PointAndPixelSize),
         "pointSize" => {
-            let QmlBindingValue::Expression(expression) = value else {
+            let LjosBindingValue::Expression(expression) = value else {
                 return Err(Font::PointSizeBlock);
             };
             let span = expression.span();
@@ -114,8 +114,8 @@ pub(crate) enum Value {
 
 /// What `font.bold` is given, as the weight it means: `Font.Bold` (700) for
 /// true, `Font.Normal` (400) for false, as in Qt.
-fn weight(value: &QmlBindingValue<'_>) -> Result<Value, Font> {
-    let QmlBindingValue::Expression(expression) = value else {
+fn weight(value: &LjosBindingValue<'_>) -> Result<Value, Font> {
+    let LjosBindingValue::Expression(expression) = value else {
         return Err(Font::BoldBlock);
     };
     let span = expression.span();

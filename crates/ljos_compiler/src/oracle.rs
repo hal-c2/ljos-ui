@@ -1,6 +1,6 @@
 //! Reading the runtime's type names the way the compiler needs.
 
-use qml_syntax::js::{Expression, UnaryOperator};
+use ljos_syntax::js::{Expression, UnaryOperator};
 
 /// Whether a type name, as QML or as the runtime writes it, is a colour.
 pub(crate) fn is_color(type_name: &str) -> bool {

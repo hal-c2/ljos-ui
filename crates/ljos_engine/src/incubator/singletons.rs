@@ -45,7 +45,7 @@ use crate::error::EngineError;
 use crate::ids::{ContextId, ObjectId};
 use crate::loader::LoadedFile;
 use crate::meta::{MetaObject, MetaRef};
-use crate::object::{QmlObject, QmlType};
+use crate::object::{LjosObject, LjosType};
 use crate::registry::Version;
 use crate::value::Value;
 
@@ -58,20 +58,20 @@ pub enum SingletonScope {
     /// One for each root the host makes, read by everything under that
     /// root and destroyed with it: what an application that made a
     /// `QQmlEngine` for each window keeps in a singleton
-    /// (`#[qml_singleton(scope = "window")]`, [`Engine::singleton_in`]).
+    /// (`#[ljos_singleton(scope = "window")]`, [`Engine::singleton_in`]).
     Window,
 }
 
-/// A native type that is one object. Implemented by `#[qml_singleton]`.
+/// A native type that is one object. Implemented by `#[ljos_singleton]`.
 ///
 /// ```
-/// use ljos_engine::{Engine, QmlObject, Version, qml_singleton};
+/// use ljos_engine::{Engine, LjosObject, Version, ljos_singleton};
 ///
-/// #[derive(Default, QmlObject)]
-/// #[qml(module = "Example", name = "Settings")]
-/// #[qml_singleton]
+/// #[derive(Default, LjosObject)]
+/// #[ljos(module = "Example", name = "Settings")]
+/// #[ljos_singleton]
 /// pub struct Settings {
-///     #[qml(notify)]
+///     #[ljos(notify)]
 ///     volume: i32,
 /// }
 ///
@@ -81,7 +81,7 @@ pub enum SingletonScope {
 /// engine.set(settings, Settings::VOLUME, 7).unwrap();
 /// assert_eq!(engine.singleton::<Settings>(), Ok(settings));
 /// ```
-pub trait QmlSingleton: QmlType {
+pub trait LjosSingleton: LjosType {
     const SCOPE: SingletonScope;
 }
 
@@ -114,7 +114,7 @@ pub struct ScopedSingleton {
 
 impl ScopedSingleton {
     /// Whether the object is a `T`.
-    pub fn is<T: QmlType>(&self) -> bool {
+    pub fn is<T: LjosType>(&self) -> bool {
         std::ptr::eq(self.meta, T::static_meta())
     }
 }
@@ -257,7 +257,7 @@ struct Native {
     home: TypeRef,
 }
 
-pub(crate) type Make = Rc<dyn Fn(&Engine) -> Box<dyn QmlObject>>;
+pub(crate) type Make = Rc<dyn Fn(&Engine) -> Box<dyn LjosObject>>;
 
 impl Engine {
     /// Registers `T` as a singleton type of the module `uri`. The engine's
@@ -266,7 +266,7 @@ impl Engine {
     /// even if `T` is `uncreatable`: that only keeps QML from writing
     /// `T {}`. A `T` that is one for each window
     /// ([`SingletonScope::Window`]) is made for each window that reads it.
-    pub fn register_singleton<T: QmlSingleton + Default>(&self, uri: &str, version: Version) {
+    pub fn register_singleton<T: LjosSingleton + Default>(&self, uri: &str, version: Version) {
         self.register_singleton_with(uri, version, |_| T::default());
     }
 
@@ -279,13 +279,13 @@ impl Engine {
     ///
     /// ```
     /// use std::rc::Rc;
-    /// use ljos_engine::{Engine, QmlObject, Version, qml_singleton};
+    /// use ljos_engine::{Engine, LjosObject, Version, ljos_singleton};
     ///
-    /// #[derive(QmlObject)]
-    /// #[qml(module = "Example", name = "Store", uncreatable)]
-    /// #[qml_singleton]
+    /// #[derive(LjosObject)]
+    /// #[ljos(module = "Example", name = "Store", uncreatable)]
+    /// #[ljos_singleton]
     /// pub struct Store {
-    ///     #[qml(constant, readonly)]
+    ///     #[ljos(constant, readonly)]
     ///     limit: i32,
     /// }
     ///
@@ -297,7 +297,7 @@ impl Engine {
     /// let store = engine.singleton::<Store>().unwrap();
     /// assert_eq!(engine.with::<Store, _>(store, |s| s.limit).ok(), Some(40));
     /// ```
-    pub fn register_singleton_with<T: QmlSingleton>(
+    pub fn register_singleton_with<T: LjosSingleton>(
         &self,
         uri: &str,
         version: Version,
@@ -404,7 +404,7 @@ impl Engine {
 
     /// The engine's one `T`, made on first use. A `T` that is one for
     /// each window has none: ask [`Engine::singleton_in`].
-    pub fn singleton<T: QmlSingleton>(&self) -> Result<ObjectId, EngineError> {
+    pub fn singleton<T: LjosSingleton>(&self) -> Result<ObjectId, EngineError> {
         let meta = T::static_meta();
         if T::SCOPE == SingletonScope::Window {
             return Err(EngineError::Load(format!(
@@ -423,13 +423,13 @@ impl Engine {
     /// host made or anything under one.
     ///
     /// ```
-    /// use ljos_engine::{Engine, QmlObject, Version, qml_singleton};
+    /// use ljos_engine::{Engine, LjosObject, Version, ljos_singleton};
     ///
-    /// #[derive(Default, QmlObject)]
-    /// #[qml(module = "Example", name = "Document")]
-    /// #[qml_singleton(scope = "window")]
+    /// #[derive(Default, LjosObject)]
+    /// #[ljos(module = "Example", name = "Document")]
+    /// #[ljos_singleton(scope = "window")]
     /// pub struct Document {
-    ///     #[qml(notify)]
+    ///     #[ljos(notify)]
     ///     title: String,
     /// }
     ///
@@ -438,7 +438,7 @@ impl Engine {
     /// // There is no one `Document`: each root the host makes has its own.
     /// assert!(engine.singleton::<Document>().is_err());
     /// ```
-    pub fn singleton_in<T: QmlSingleton>(&self, obj: ObjectId) -> Result<ObjectId, EngineError> {
+    pub fn singleton_in<T: LjosSingleton>(&self, obj: ObjectId) -> Result<ObjectId, EngineError> {
         if T::SCOPE != SingletonScope::Window {
             return self.singleton::<T>();
         }
@@ -491,7 +491,7 @@ impl Engine {
             .collect()
     }
 
-    fn singleton_type<T: QmlSingleton>(&self) -> Result<TypeRef, EngineError> {
+    fn singleton_type<T: LjosSingleton>(&self) -> Result<TypeRef, EngineError> {
         let meta = T::static_meta();
         let all = self.extension::<Singletons>();
         let natives = all.natives.borrow();
@@ -1355,13 +1355,13 @@ impl Engine {
     /// end ends the scope; until then [`Engine::close_window_scope`] does.
     ///
     /// ```
-    /// use ljos_engine::{Engine, QmlObject, Version, qml_singleton};
+    /// use ljos_engine::{Engine, LjosObject, Version, ljos_singleton};
     ///
-    /// #[derive(Default, QmlObject)]
-    /// #[qml(module = "Example", name = "Document")]
-    /// #[qml_singleton(scope = "window")]
+    /// #[derive(Default, LjosObject)]
+    /// #[ljos(module = "Example", name = "Document")]
+    /// #[ljos_singleton(scope = "window")]
     /// pub struct Document {
-    ///     #[qml(notify)]
+    ///     #[ljos(notify)]
     ///     title: String,
     /// }
     ///
@@ -1384,7 +1384,7 @@ impl Engine {
     /// does not destroy it when it goes; the host does. An error when `T`
     /// is not one for each window, `obj` is not a `T`, the scope has ended,
     /// or it already has another `T`.
-    pub fn set_singleton_in<T: QmlSingleton>(
+    pub fn set_singleton_in<T: LjosSingleton>(
         &self,
         scope: WindowScope,
         obj: ObjectId,
@@ -1440,7 +1440,7 @@ impl Engine {
 
     /// The `T` of the window `scope`: the object the host gave it, or one
     /// made now. For a window with no QML, such as in a test.
-    pub fn singleton_in_scope<T: QmlSingleton>(
+    pub fn singleton_in_scope<T: LjosSingleton>(
         &self,
         scope: WindowScope,
     ) -> Result<ObjectId, EngineError> {
@@ -1492,7 +1492,7 @@ impl Engine {
     }
 
     /// The entry of `T` in the window `scope`, which stands.
-    fn scope_handle<T: QmlSingleton>(&self, scope: WindowScope) -> Result<usize, EngineError> {
+    fn scope_handle<T: LjosSingleton>(&self, scope: WindowScope) -> Result<usize, EngineError> {
         let all = self.extension::<Singletons>();
         if !all.scopes.borrow().owners.contains_key(&scope.0) {
             return Err(EngineError::Load("the window has gone".into()));
@@ -1562,29 +1562,29 @@ pub(crate) fn enum_keys(meta: &MetaObject) -> JsValue {
 mod tests {
     use super::*;
     use crate::js::obj_to_u64;
-    use crate::{QmlObject, qml_singleton};
+    use crate::{LjosObject, ljos_singleton};
 
-    #[derive(Debug, Default, QmlObject)]
-    #[qml(module = "Example", name = "Settings")]
-    #[qml_singleton]
+    #[derive(Debug, Default, LjosObject)]
+    #[ljos(module = "Example", name = "Settings")]
+    #[ljos_singleton]
     struct Settings {
-        #[qml(notify)]
+        #[ljos(notify)]
         level: i32,
     }
 
-    #[derive(Debug, Default, QmlObject)]
-    #[qml(module = "Example.Again", name = "Settings")]
-    #[qml_singleton]
+    #[derive(Debug, Default, LjosObject)]
+    #[ljos(module = "Example.Again", name = "Settings")]
+    #[ljos_singleton]
     struct AgainSettings {
-        #[qml(notify)]
+        #[ljos(notify)]
         level: i32,
     }
 
-    #[derive(Debug, Default, QmlObject)]
-    #[qml(module = "Example", name = "Shared")]
-    #[qml_singleton]
+    #[derive(Debug, Default, LjosObject)]
+    #[ljos(module = "Example", name = "Shared")]
+    #[ljos_singleton]
     struct Shared {
-        #[qml(notify)]
+        #[ljos(notify)]
         level: i32,
     }
 

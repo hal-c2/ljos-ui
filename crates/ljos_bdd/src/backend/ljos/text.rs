@@ -4,11 +4,11 @@
 use std::collections::BTreeMap;
 
 use ljos_compiler::Project;
-use ljos_engine::QmlTextCompiler;
+use ljos_engine::ComponentTextCompiler;
 
 use super::{key_of, qmldir_of};
 
-pub(super) fn compiler(files: &BTreeMap<String, String>) -> QmlTextCompiler {
+pub(super) fn compiler(files: &BTreeMap<String, String>) -> ComponentTextCompiler {
     let mut project = Project::new(super::oracle());
     // A scenario's files have the URLs of files at the root of the disk
     // (`file:///Main.qml`), so that is where a `file:` URL leads.

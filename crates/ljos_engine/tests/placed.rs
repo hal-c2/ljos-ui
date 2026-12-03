@@ -9,7 +9,7 @@ mod support;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use ljos_engine::{Interception, ObjectId, Provenance, QmlType, Value, WriteKind};
+use ljos_engine::{Interception, LjosType, ObjectId, Provenance, Value, WriteKind};
 use support::{Harness, Item, engine};
 
 const BOUND: &str = r#"import QtQuick

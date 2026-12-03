@@ -13,24 +13,24 @@ use std::rc::Rc;
 
 use ljos_compiler::ReloadSession;
 use ljos_engine::{
-    Engine, MapSource, ObjectId, QmlObject, ScopedEvent, Value, Version, qml_singleton,
+    Engine, LjosObject, MapSource, ObjectId, ScopedEvent, Value, Version, ljos_singleton,
 };
-use qml_front::QtTypeOracle;
+use ljos_front::QtTypeOracle;
 use support::{Harness, engine};
 
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Repro", name = "Document")]
-#[qml_singleton(scope = "window")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Repro", name = "Document")]
+#[ljos_singleton(scope = "window")]
 pub struct Document {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub title: String,
 }
 
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Repro", name = "Session")]
-#[qml_singleton]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Repro", name = "Session")]
+#[ljos_singleton]
 pub struct Session {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub title: String,
 }
 

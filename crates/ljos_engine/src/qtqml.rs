@@ -28,11 +28,11 @@ use crate::incubator::Template;
 use crate::incubator::outcome::Asked;
 use crate::incubator::request::{By, Request};
 use crate::meta::MetaRef;
-use crate::object::{ObjectFlags, QmlType};
+use crate::object::{LjosType, ObjectFlags};
 use crate::signal::Handler;
 use crate::types::Url;
 use crate::value::Value;
-use crate::{QmlObject, WriteKind, qml_impl};
+use crate::{LjosObject, WriteKind, ljos_impl};
 
 /// `Component.status` values, and how `Qt.createComponent` is asked to
 /// load.
@@ -55,8 +55,8 @@ fn component_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 /// `Qt.locale()` returns, never an object of this type. The numbers are
 /// what Qt 6.11.2 answers for the keys; `Language`, `Script` and
 /// `Territory`, hundreds of names each, are not here.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQml", name = "Locale", uncreatable, enums = locale_enums)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQml", name = "Locale", uncreatable, enums = locale_enums)]
 pub struct LocaleEnums {}
 
 fn locale_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
@@ -124,8 +124,8 @@ fn locale_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 
 /// `Component`: a template objects are made from (`Component { … }`, an
 /// inline `component`, a property of type `Component`).
-#[derive(QmlObject)]
-#[qml(
+#[derive(LjosObject)]
+#[ljos(
     module = "QtQml",
     name = "Component",
     extends = QtObject,
@@ -133,21 +133,21 @@ fn locale_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
     enums = component_enums
 )]
 pub struct Component {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify, readonly, enumeration = "Status")]
+    #[ljos(notify, readonly, enumeration = "Status")]
     pub status: i32,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub url: Url,
     /// Every component is made from a file read whole, or declared in
     /// place: loaded all the way, whatever its status, as qml6 says of a
     /// local file.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub progress: f64,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) template: Option<Rc<Template>>,
     /// Why there is no template: what `errorString()` says.
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) error: Atom,
 }
 
@@ -173,13 +173,13 @@ impl std::fmt::Debug for Component {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Component {
     /// `createObject(parent, properties)`: `null` and a warning on failure,
     /// as in Qt. An object its initial properties withhold
     /// ([`Verdict::Withhold`](crate::incubator::initial::Verdict)) is
     /// `null` too.
-    #[qml(invokable, name = "createObject")]
+    #[ljos(invokable, name = "createObject")]
     fn create_object(cx: &Cx, parent: Value, props: Value) -> Value {
         let parent = parent.as_object();
         let Ok(template) = cx.engine.component_template(cx.this) else {
@@ -221,12 +221,12 @@ impl Component {
 
     /// `incubateObject(parent, properties, mode)`: the incubator of an
     /// object made in slices (incubate.rs).
-    #[qml(invokable, name = "incubateObject")]
+    #[ljos(invokable, name = "incubateObject")]
     fn incubate_object(cx: &Cx, parent: Value, props: Value, mode: Value) -> Value {
         crate::incubate::incubate_object(cx, parent, props, mode)
     }
 
-    #[qml(invokable, name = "errorString")]
+    #[ljos(invokable, name = "errorString")]
     fn error_string(&self) -> Atom {
         self.error.clone()
     }
@@ -237,22 +237,22 @@ impl Component {
 ///
 /// Not `uncreatable`: the engine makes an attached object with the
 /// attached type's constructor. It is in no module, so QML cannot name it.
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "ComponentAttached")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "ComponentAttached")]
 pub struct ComponentAttached {}
 
-#[qml_impl]
+#[ljos_impl]
 impl ComponentAttached {
-    #[qml(signal)]
+    #[ljos(signal)]
     fn completed();
 
-    #[qml(signal)]
+    #[ljos(signal)]
     fn destruction();
 
     /// Never emitted: the engine runs `Component.onReloaded` itself, in
     /// place of `onCompleted` for an object a reload kept. Declared so
     /// that what reads QML knows the name.
-    #[qml(signal)]
+    #[ljos(signal)]
     fn reloaded();
 }
 
@@ -372,7 +372,7 @@ impl Engine {
                 Settle::Always => true,
                 Settle::IfHeard => handlers || destroyed(),
                 Settle::IfItHears => {
-                    let meta = <Component as QmlType>::static_meta();
+                    let meta = <Component as LjosType>::static_meta();
                     let key = MetaRef::Static(meta).type_id();
                     // The signal is the attached object's: `Component` has
                     // none of its own.
@@ -432,7 +432,7 @@ impl Engine {
     }
 
     fn run_destruction_handlers(&self, obj: ObjectId, outermost: bool, removed: bool) {
-        let key = MetaRef::Static(<Component as QmlType>::static_meta()).type_id();
+        let key = MetaRef::Static(<Component as LjosType>::static_meta()).type_id();
         // (the context it is told with, attached object), children before
         // their owner.
         let mut told: Vec<(ContextId, ObjectId)> = Vec::new();
@@ -537,23 +537,23 @@ impl Engine {
 }
 
 /// `Connections`: handlers for the signals of another object.
-#[derive(QmlObject)]
-#[qml(module = "QtQml", name = "Connections", extends = QtObject)]
+#[derive(LjosObject)]
+#[ljos(module = "QtQml", name = "Connections", extends = QtObject)]
 pub struct Connections {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub target: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub enabled: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub ignore_unknown_signals: bool,
     /// `function onFoo(…)` / `onFoo:` by signal name (`foo`).
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) handlers: Vec<(Atom, Handler)>,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) active: Vec<ConnectionId>,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) connected_to: Option<ObjectId>,
 }
 
@@ -581,11 +581,11 @@ impl std::fmt::Debug for Connections {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Connections {
     /// Connects from completion on, and again whenever `target` or
     /// `enabled` changes.
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let me = cx.this;
         cx.engine
@@ -595,23 +595,23 @@ impl Connections {
 }
 
 /// `Timer`.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQml", name = "Timer", extends = QtObject)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQml", name = "Timer", extends = QtObject)]
 pub struct Timer {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub interval: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub running: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub repeat: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub triggered_on_start: bool,
     /// The object the timer is declared in. Qt's `Timer` has this property
     /// although a plain `QtObject` has none; the engine keeps it equal to
     /// the owner.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub parent: Option<ObjectId>,
 }
 
@@ -628,23 +628,23 @@ impl Default for Timer {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Timer {
-    #[qml(signal)]
+    #[ljos(signal)]
     fn triggered();
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn start(cx: &Cx) -> Result<(), EngineError> {
         cx.set(Timer::RUNNING, true)
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn stop(cx: &Cx) -> Result<(), EngineError> {
         cx.set(Timer::RUNNING, false)
     }
 
     /// Restarts from now, running or not.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn restart(cx: &Cx) -> Result<(), EngineError> {
         if cx.get(Timer::RUNNING)? {
             cx.engine.timer_arm(cx.this, true);
@@ -656,7 +656,7 @@ impl Timer {
 
     /// A `Timer { running: true }` starts once the component is complete,
     /// not while its properties are still being set.
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let me = cx.this;
         cx.engine
@@ -1776,7 +1776,7 @@ trait MetaRefOf {
     fn meta_ref() -> crate::MetaRef;
 }
 
-impl<T: QmlType> MetaRefOf for T {
+impl<T: LjosType> MetaRefOf for T {
     fn meta_ref() -> crate::MetaRef {
         crate::MetaRef::Static(T::static_meta())
     }

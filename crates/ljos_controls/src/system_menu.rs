@@ -32,7 +32,7 @@
 use std::cell::RefCell;
 
 use ljos_engine::{
-    Engine, EngineError, MetaRef, ObjectId, OverrideContent, QmlObject, QmlType, Value,
+    Engine, EngineError, LjosObject, LjosType, MetaRef, ObjectId, OverrideContent, Value,
 };
 use ljos_platform::{
     KeyEquivalent, MenuRole, Platform, SystemBar, SystemEntry, SystemItem, SystemMenu,
@@ -53,8 +53,8 @@ use ljos_quick::focus::WindowAttached;
 
 /// `SystemMenu` (module `Ljos`): only attached, to a `Menu` of a
 /// `MenuBar`, saying what the system's menu bar makes of it.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "Ljos",
     name = "SystemMenu",
     attached = SystemMenuAttached,
@@ -64,12 +64,12 @@ use ljos_quick::focus::WindowAttached;
 pub struct SystemMenuAttacher {}
 
 /// What `SystemMenu.role: …` attaches to a menu.
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "SystemMenuAttached", enums = system_menu_enums)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "SystemMenuAttached", enums = system_menu_enums)]
 pub struct SystemMenuAttached {
     /// `SystemMenu.TextHeuristicRole` (the title says), `NoRole` or
     /// `WindowRole` (the system lists the windows in it).
-    #[qml(notify, enumeration = "Role")]
+    #[ljos(notify, enumeration = "Role")]
     pub role: i32,
 }
 

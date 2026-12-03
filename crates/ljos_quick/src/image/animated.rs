@@ -14,7 +14,9 @@
 
 use std::cell::Cell;
 
-use ljos_engine::{Cx, Engine, EngineError, LogLevel, ObjectId, QmlObject, Timer, Value, qml_impl};
+use ljos_engine::{
+    Cx, Engine, EngineError, LjosObject, LogLevel, ObjectId, Timer, Value, ljos_impl,
+};
 
 use super::{CATEGORY, Image, bump, is_a, with_run, write_computed};
 
@@ -22,19 +24,19 @@ use super::{CATEGORY, Image, bump, is_a, with_run, write_computed};
 ///
 /// `loops`, `finishBehavior` and `finished()` (Qt 6.12) are not there yet:
 /// an animation repeats for ever.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick", name = "AnimatedImage", extends = Image)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick", name = "AnimatedImage", extends = Image)]
 pub struct AnimatedImage {
-    #[qml(base)]
+    #[ljos(base)]
     pub image: Image,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub playing: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub paused: bool,
     /// How fast the frames go, as a share of their own pace.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub speed: f64,
-    #[qml(skip)]
+    #[ljos(skip)]
     timer: Cell<Option<ObjectId>>,
 }
 
@@ -50,13 +52,13 @@ impl Default for AnimatedImage {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl AnimatedImage {
     /// `currentFrame` changed, whoever changed it.
-    #[qml(signal, name = "frameChanged")]
+    #[ljos(signal, name = "frameChanged")]
     fn frame_changed();
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         e.watch(me, AnimatedImage::PLAYING.index, move |e, v| {

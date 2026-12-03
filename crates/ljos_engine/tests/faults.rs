@@ -8,59 +8,59 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use ljos_engine::{
-    Boundary, BoundaryConfig, Cx, Engine, FaultReport, ObjectId, QmlObject, QtObject, Value,
-    fault_kind, qml_impl,
+    Boundary, BoundaryConfig, Cx, Engine, FaultReport, LjosObject, ObjectId, QtObject, Value,
+    fault_kind, ljos_impl,
 };
 use ljos_runtime::{Clock, Fault, Intensity, JobPoll, Restart};
 use support::{Harness, engine};
 
 /// A native type whose methods fail the way a bug in one would.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Faults", name = "Bomb", extends = QtObject)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Faults", name = "Bomb", extends = QtObject)]
 struct Bomb {
-    #[qml(base)]
+    #[ljos(base)]
     base: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     armed: bool,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Bomb {
-    #[qml(signal)]
+    #[ljos(signal)]
     fn tick();
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn explode(&self) {
         panic!("boom");
     }
 
     /// Panics after it has written: what a panic leaves half done.
-    #[qml(invokable, name = "armThenExplode")]
+    #[ljos(invokable, name = "armThenExplode")]
     fn arm_then_explode(cx: &Cx) {
         cx.set(Bomb::ARMED, true).unwrap();
         panic!("armed and gone");
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn fine(&self) -> f64 {
         7.0
     }
 }
 
 /// A boundary whose content is one `Bomb`.
-#[derive(Debug, QmlObject)]
-#[qml(module = "Faults", name = "Guard", extends = QtObject)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "Faults", name = "Guard", extends = QtObject)]
 struct Guard {
-    #[qml(base)]
+    #[ljos(base)]
     base: QtObject,
-    #[qml(skip)]
+    #[ljos(skip)]
     restart: Restart,
-    #[qml(skip)]
+    #[ljos(skip)]
     max_restarts: u32,
-    #[qml(skip)]
+    #[ljos(skip)]
     catch_exceptions: bool,
     /// The next start fails with this.
-    #[qml(skip)]
+    #[ljos(skip)]
     refuse: Option<String>,
 }
 
@@ -882,10 +882,10 @@ thread_local! {
 /// A native type whose making panics, as a bug in a constructor would. It
 /// stands in for `Text` so the compiler, which knows only the types it
 /// was built with, takes the file.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick", name = "Text", extends = QtObject)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick", name = "Text", extends = QtObject)]
 struct Dud {
-    #[qml(base)]
+    #[ljos(base)]
     base: QtObject,
 }
 

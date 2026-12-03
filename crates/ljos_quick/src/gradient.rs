@@ -15,7 +15,7 @@
 //!   shows.
 
 use ljos_engine::{
-    Color, Cx, Engine, EngineError, ObjectId, QmlList, QmlObject, QtObject, Value, qml_impl,
+    Color, Cx, Engine, EngineError, LjosList, LjosObject, ObjectId, QtObject, Value, ljos_impl,
 };
 use ljos_render::{GradientStop as RenderStop, LinearGradient, Paint, kurbo};
 
@@ -42,10 +42,10 @@ pub(crate) fn gradient_enums() -> EnumTable {
 ///
 /// Neither property has a change signal in Qt; what changes when they do
 /// is told by the gradient's `updated`.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick", name = "GradientStop", extends = QtObject)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick", name = "GradientStop", extends = QtObject)]
 pub struct GradientStop {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
     pub position: f64,
     pub color: Color,
@@ -62,8 +62,8 @@ impl Default for GradientStop {
 }
 
 /// `Gradient` (QtQuick): a list of stops and the direction they run in.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "Gradient",
     extends = QtObject,
@@ -71,11 +71,11 @@ impl Default for GradientStop {
     enums = gradient_enums
 )]
 pub struct Gradient {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(list, append = stop_append)]
-    pub stops: QmlList,
-    #[qml(notify, enumeration = "Orientation")]
+    #[ljos(list, append = stop_append)]
+    pub stops: LjosList,
+    #[ljos(notify, enumeration = "Orientation")]
     pub orientation: i32,
 }
 
@@ -83,20 +83,20 @@ impl Default for Gradient {
     fn default() -> Self {
         Self {
             object: QtObject::default(),
-            stops: QmlList::new(),
+            stops: LjosList::new(),
             orientation: VERTICAL,
         }
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Gradient {
     /// What the gradient paints has changed: a stop's position or colour,
     /// the stops themselves, or the orientation.
-    #[qml(signal)]
+    #[ljos(signal)]
     fn updated();
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let obj = cx.this;
         // The first run only learns what to follow: a gradient that was

@@ -810,7 +810,7 @@ fn a_delegate_of_ljos_ui_reads_its_row_as_model_data_and_one_of_qt_does_not() {
     let object = OBJECT.get_or_init(|| {
         ljos_engine::MetaBuilder::new("Object")
             .module("Ljos.Core")
-            .face(<ljos_engine::QtObject as ljos_engine::QmlType>::static_meta())
+            .face(<ljos_engine::QtObject as ljos_engine::LjosType>::static_meta())
             .build()
     });
     h.engine.register_type(

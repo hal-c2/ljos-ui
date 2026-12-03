@@ -144,7 +144,7 @@ fn a_file_removed_leaves_the_files_that_used_it_lowered_again() {
 fn a_selectors_variant_is_lowered_in_the_place_of_its_file_and_gives_it_back() {
     const VARIANT: &str = "import QtQuick\nRectangle { color: \"green\" }\n";
     let mut project = Project::new(Runtime::new());
-    project.set_controls_style(Some(qml_front::project::ControlsStyle {
+    project.set_controls_style(Some(ljos_front::project::ControlsStyle {
         name: "Material".to_owned(),
         fallback: None,
     }));
@@ -174,7 +174,7 @@ fn a_selectors_variant_is_lowered_in_the_place_of_its_file_and_gives_it_back() {
 
 #[test]
 fn a_style_chosen_while_lowering_lowers_the_controls_again() {
-    use qml_front::project::ControlsStyle;
+    use ljos_front::project::ControlsStyle;
     let style = |name: &str| {
         Some(ControlsStyle {
             name: name.to_owned(),
@@ -468,7 +468,7 @@ fn lowered_in(
 /// files have nothing beside them, and the style it is given.
 #[test]
 fn a_file_of_a_root_with_nothing_in_it_has_nothing_beside_it() {
-    use qml_front::project::ControlsStyle;
+    use ljos_front::project::ControlsStyle;
     let empty = |name: &str| {
         let mut project = Project::new(Runtime::new());
         project.set_controls_style(Some(ControlsStyle {

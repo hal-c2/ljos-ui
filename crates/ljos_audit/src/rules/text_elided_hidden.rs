@@ -8,7 +8,7 @@
 //! that reaches a screen reader only.
 
 use ljos_controls::{ToolTip, ToolTipAttached};
-use ljos_engine::{Engine, MetaRef, ObjectId, PropIndex, QmlType};
+use ljos_engine::{Engine, LjosType, MetaRef, ObjectId, PropIndex};
 use ljos_quick::{Accessible, AccessibleAttached, Text};
 
 use crate::cx::{Cx, ancestors, is_a, shown_items, shown_opacity};

@@ -18,8 +18,8 @@
 use std::cell::{Cell, RefCell};
 
 use ljos_engine::{
-    Component, ConnectionId, Cx, Engine, EngineError, MetaRef, ObjectId, QmlList, QmlObject,
-    QmlType, QtObject, SignalIndex, qml_impl,
+    Component, ConnectionId, Cx, Engine, EngineError, LjosList, LjosObject, LjosType, MetaRef,
+    ObjectId, QtObject, SignalIndex, ljos_impl,
 };
 use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
@@ -27,37 +27,37 @@ use smallvec::SmallVec;
 use crate::item::{Item, is_item};
 
 /// `Controller` (Ljos.Core).
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Ljos.Core", name = "Controller", extends = QtObject, default = "data")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Ljos.Core", name = "Controller", extends = QtObject, default = "data")]
 pub struct Controller {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
     /// The item it is declared in, or the host of the Controller it is
     /// declared in, or the item a popup it is declared in keeps its
     /// content in, which changes as the popup's content item is replaced
     /// ([`adopt`]). Unset outside all of them.
-    #[qml(notify, readonly, holds = "Item")]
+    #[ljos(notify, readonly, holds = "Item")]
     pub host: Option<ObjectId>,
     /// What is declared in it: other Controllers, gestures, objects of
     /// its own. Those that act on an item act on its host.
-    #[qml(list)]
-    pub data: QmlList,
+    #[ljos(list)]
+    pub data: LjosList,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Controller {
     /// The host is complete, or the Controller was put into one that is.
-    #[qml(signal)]
+    #[ljos(signal)]
     fn attached(host: Option<ObjectId>);
     /// The Controller is going, with its host or alone.
-    #[qml(signal)]
+    #[ljos(signal)]
     fn detached();
     /// Once after `attached`, then once a frame in which a property of
     /// the host changed.
-    #[qml(signal)]
+    #[ljos(signal)]
     fn updated();
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         // Adopted before it was complete: put into a popup that is.
@@ -205,7 +205,7 @@ const UPDATED: &str = "updated";
 fn signal(name: &str) -> SignalIndex {
     Controller::static_meta()
         .signal_index(name)
-        .expect("declared by #[qml_impl]")
+        .expect("declared by #[ljos_impl]")
 }
 
 /// Whether anything is told of the Controller's lifecycle.

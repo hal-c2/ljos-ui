@@ -3,7 +3,7 @@
 //! - [`Value`], the 16-byte dynamic value, with ECMAScript coercions;
 //!   strings are [`Atom`]s.
 //! - [`MetaObject`], the type description, built by
-//!   `#[derive(QmlObject)]` / `#[qml_impl]` for native types and by
+//!   `#[derive(LjosObject)]` / `#[ljos_impl]` for native types and by
 //!   [`MetaBuilder`] for types declared in QML.
 //! - [`Engine`]: the object store, reactive properties on
 //!   [`ljos_reactive::Graph`], signals, contexts and the type registry.
@@ -12,18 +12,18 @@
 //! compiler talks to it through `ljos_ir`, natives through the macros.
 //!
 //! ```
-//! use ljos_engine::{Engine, QmlObject, qml_impl};
+//! use ljos_engine::{Engine, LjosObject, ljos_impl};
 //!
-//! #[derive(Default, QmlObject)]
-//! #[qml(module = "Example", name = "Counter")]
+//! #[derive(Default, LjosObject)]
+//! #[ljos(module = "Example", name = "Counter")]
 //! pub struct Counter {
-//!     #[qml(notify)]
+//!     #[ljos(notify)]
 //!     count: i32,
 //! }
 //!
-//! #[qml_impl]
+//! #[ljos_impl]
 //! impl Counter {
-//!     #[qml(invokable)]
+//!     #[ljos(invokable)]
 //!     fn increment(cx: &ljos_engine::Cx) -> Result<(), ljos_engine::EngineError> {
 //!         let n = cx.get(Counter::COUNT)?;
 //!         cx.set(Counter::COUNT, n + 1)
@@ -149,12 +149,12 @@ pub use foreign::{ForeignBinding, ForeignKeeper, ForeignMember, ForeignValue};
 pub use hooks::{Interception, Interceptor};
 pub use ids::{ConnectionId, ContextId, MethodIndex, ObjectId, PropIndex, PropKey, SignalIndex};
 pub use incubate::Incubator;
-pub use incubator::dynamic::{QmlText, QmlTextCompiler, QmlTextError};
+pub use incubator::dynamic::{ComponentText, ComponentTextCompiler, ComponentTextError};
 pub use incubator::initial::Settled;
 pub use incubator::reload::{Migrate, ReloadError, ReloadFault, ReloadOutcome};
 pub use incubator::request::{Allocated, By, Request};
 pub use incubator::singletons::{
-    QmlSingleton, ScopedEvent, ScopedSingleton, SingletonScope, WindowScope,
+    LjosSingleton, ScopedEvent, ScopedSingleton, SingletonScope, WindowScope,
 };
 pub use incubator::tier1::Tier1Stats;
 pub use incubator::{CreationHandle, CreationJob, Initial, SharedCreation};
@@ -162,7 +162,7 @@ pub use instantiator::Instantiator;
 pub use introspect::{BindingTier, ObjectReport, PropertyReport, SourcePlace};
 pub use item_selection::{ItemSelectionModel, invalid_model_index, model_index};
 pub use journal::{Journal, JournalEntry, JournalKind, MAX_JOURNAL_RUNS};
-pub use list::QmlList;
+pub use list::LjosList;
 pub use listmodel::{CarriedCell, CarriedRows, ListElement, ListModel};
 pub use ljos_js::{JsClock, Timing as JsTiming};
 pub use loader::{
@@ -175,19 +175,19 @@ pub use lookups::lookups;
 pub use memory::{CompiledMemory, OwnerMemory, ScriptHolder, ScriptHolders, TypeMemory};
 pub use meta::{
     AttachedTypeId, BlockInfo, ChangeHook, CompleteThunk, Declared, EnumInfo, Getter, GivenHook,
-    GroupGet, GroupGetMut, ImplInfo, ListAppend, ListField, ListInsert, ListRemove, MetaBuilder,
-    MetaObject, MetaRef, MethodDecl, MethodInfo, MethodThunk, Prop, PropertyAccess, PropertyFlags,
-    PropertyInfo, QmlImplInfo, Reset, ResetApply, ResetValue, Setter, SignalDecl, SignalInfo,
+    GroupGet, GroupGetMut, ImplInfo, ListAppend, ListField, ListInsert, ListRemove, LjosImplInfo,
+    MetaBuilder, MetaObject, MetaRef, MethodDecl, MethodInfo, MethodThunk, Prop, PropertyAccess,
+    PropertyFlags, PropertyInfo, Reset, ResetApply, ResetValue, Setter, SignalDecl, SignalInfo,
     WriteFilter,
 };
 pub use model::{DelegateGone, DelegateMade, DelegateRows, DelegateSource, ObjectRows};
 pub use model::{ItemModel, ModelChange, ModelListener, ModelListeners, RowKey};
-pub use model::{ModelSeen, ModelSignals, QmlListModel, list_model};
+pub use model::{LjosListModel, ModelSeen, ModelSignals, list_model};
 pub use number::{number_to_string, string_to_number, to_int32};
 pub use number_slot::NumberSlot;
 pub use object::{
-    ObjectFlags, QmlObject, QmlType, ScriptMethod, downcast_chain, downcast_chain_mut, find_native,
-    find_native_mut,
+    LjosObject, LjosType, ObjectFlags, ScriptMethod, downcast_chain, downcast_chain_mut,
+    find_native, find_native_mut,
 };
 pub use profile::{BindingLoopSeen, HotCause, HotEntry, HotKind, HotRun, MAX_RUNS, Profile};
 pub use property_map::PropertyMap;
@@ -215,13 +215,13 @@ pub use turns::{
     KEPT_TURNS, Phase, PhaseGuard, RecordedHandler, RecordedTurn, TurnCause, TurnGuard,
     TurnInProgress, TurnMarker, TurnRecord, WATCHDOG_VARIABLE, watchdog_threshold,
 };
-pub use types::{ConvertError, Copied, QmlValue, TypeTag, Url};
+pub use types::{ConvertError, Copied, LjosValue, TypeTag, Url};
 pub use value::{Color, EnumValue, Font, JsHandle, Point, Rect, Size, Unwritten, Value};
 pub use value_types::{
     IntPoint, Quaternion, Vector2d, Vector3d, Vector4d, general as number_to_general,
 };
 
-pub use ljos_macros::{QmlObject, qml_impl, qml_singleton};
+pub use ljos_macros::{LjosObject, ljos_impl, ljos_singleton};
 pub use ljos_reactive::{NodeId, OverrideId, Provenance, RestoreMode, ScopeId, WriteKind};
 
 /// Paths for generated code. Not a public API.
@@ -237,7 +237,7 @@ pub mod __private {
 
     pub use crate::meta::{ImplFallback, ImplViaTrait, Probe};
 
-    /// Which of the two setter forms a `#[qml(write = ..)]` path is: the
+    /// Which of the two setter forms a `#[ljos(write = ..)]` path is: the
     /// derive passes trampolines for both, and the method's signature
     /// picks one (the marker `M` is inferred).
     #[diagnostic::on_unimplemented(
@@ -254,7 +254,7 @@ pub mod __private {
     #[derive(Debug)]
     pub struct ByCx;
     type NativeWrite =
-        fn(&dyn QmlObject, &crate::Value) -> Result<Option<crate::Value>, crate::ConvertError>;
+        fn(&dyn LjosObject, &crate::Value) -> Result<Option<crate::Value>, crate::ConvertError>;
     type CxWrite = crate::meta::CxWrite;
 
     impl<S, T, F: Fn(&S, T) -> Option<T>> WriteFn<S, T, ByRef> for F {
@@ -281,17 +281,17 @@ pub mod __private {
         }
     }
 
-    use crate::object::QmlObject;
+    use crate::object::LjosObject;
 
     /// The struct a generated accessor was registered for. The engine has
     /// already matched the type id, so failure is a bug in the derive.
-    pub fn downcast<T: QmlObject>(o: &dyn QmlObject) -> &T {
+    pub fn downcast<T: LjosObject>(o: &dyn LjosObject) -> &T {
         o.as_any()
             .downcast_ref::<T>()
             .expect("ljos_engine: accessor called on the wrong native type")
     }
 
-    pub fn downcast_mut<T: QmlObject>(o: &mut dyn QmlObject) -> &mut T {
+    pub fn downcast_mut<T: LjosObject>(o: &mut dyn LjosObject) -> &mut T {
         o.as_any_mut()
             .downcast_mut::<T>()
             .expect("ljos_engine: accessor called on the wrong native type")
@@ -303,7 +303,7 @@ pub mod __private {
         args.get(i).unwrap_or(&UNDEFINED)
     }
 
-    /// `#[qml(object = "T")]`: an object the member takes or gives is a `T`,
+    /// `#[ljos(object = "T")]`: an object the member takes or gives is a `T`,
     /// so the checker types what a script reads from it.
     pub fn narrow(tag: crate::TypeTag, object: Option<&str>) -> crate::TypeTag {
         match (tag, object) {

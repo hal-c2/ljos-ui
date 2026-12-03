@@ -8,8 +8,8 @@
 //! and its neighbours.
 
 use ljos_engine::{
-    Atom, Cx, Engine, EngineError, ObjectFlags, ObjectId, PropIndex, QmlList, QmlObject, Value,
-    WriteKind, qml_impl,
+    Atom, Cx, Engine, EngineError, LjosList, LjosObject, ObjectFlags, ObjectId, PropIndex, Value,
+    WriteKind, ljos_impl,
 };
 use ljos_quick::{
     Item, defer_states, is_item, list_put_before, set_parent_item, set_parent_item_before,
@@ -207,23 +207,23 @@ pub(crate) fn content_size(engine: &Engine, obj: ObjectId, host: Host, size: Pro
 // ----------------------------------------------------------------- Pane
 
 /// `Pane`.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick.Templates",
     name = "Pane",
     extends = Control,
     default = "contentData"
 )]
 pub struct Pane {
-    #[qml(base)]
+    #[ljos(base)]
     pub control: Control,
-    #[qml(notify, list, append = pane_append, insert = pane_insert)]
-    pub content_data: QmlList,
-    #[qml(notify, list)]
-    pub content_children: QmlList,
-    #[qml(notify, reset = CONTENT_ASKED)]
+    #[ljos(notify, list, append = pane_append, insert = pane_insert)]
+    pub content_data: LjosList,
+    #[ljos(notify, list)]
+    pub content_children: LjosList,
+    #[ljos(notify, reset = CONTENT_ASKED)]
     pub content_width: f64,
-    #[qml(notify, reset = CONTENT_ASKED)]
+    #[ljos(notify, reset = CONTENT_ASKED)]
     pub content_height: f64,
 }
 
@@ -255,9 +255,9 @@ fn pane_insert(cx: &Cx, child: ObjectId, anchor: ObjectId) -> Result<(), EngineE
     host_insert(cx, child, anchor, PANE)
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Pane {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, obj) = (cx.engine, cx.this);
         crate::scroll_view::prepare(e, obj)?;
@@ -280,28 +280,28 @@ impl Pane {
 }
 
 /// `Frame`: a pane with a border.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick.Templates", name = "Frame", extends = Pane)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick.Templates", name = "Frame", extends = Pane)]
 pub struct Frame {
-    #[qml(base)]
+    #[ljos(base)]
     pub pane: Pane,
 }
 
 // ------------------------------------------------------------- GroupBox
 
 /// `GroupBox`: a frame with a title.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick.Templates", name = "GroupBox", extends = Frame)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick.Templates", name = "GroupBox", extends = Frame)]
 pub struct GroupBox {
-    #[qml(base)]
+    #[ljos(base)]
     pub frame: Frame,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub title: Atom,
-    #[qml(notify, holds = "Item")]
+    #[ljos(notify, holds = "Item")]
     pub label: Option<ObjectId>,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub implicit_label_width: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub implicit_label_height: f64,
 }
 
@@ -327,9 +327,9 @@ fn part_shows(engine: &Engine, part: ObjectId) -> bool {
     flag(engine, part, Item::VISIBLE.index)
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl GroupBox {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, obj) = (cx.engine, cx.this);
         let label = GroupBox::LABEL.index;
@@ -358,49 +358,49 @@ fn tool_bar_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 }
 
 /// `ToolBar`.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick.Templates",
     name = "ToolBar",
     extends = Pane,
     enums = tool_bar_enums
 )]
 pub struct ToolBar {
-    #[qml(base)]
+    #[ljos(base)]
     pub pane: Pane,
     /// `ToolBar.Header` or `ToolBar.Footer`: where the bar is, for a
     /// style that draws the two differently.
-    #[qml(notify, enumeration = "Position")]
+    #[ljos(notify, enumeration = "Position")]
     pub position: i32,
 }
 
 // ----------------------------------------------------------------- Page
 
 /// `Page`: a pane with a header above its content and a footer below.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick.Templates", name = "Page", extends = Pane)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick.Templates", name = "Page", extends = Pane)]
 pub struct Page {
-    #[qml(base)]
+    #[ljos(base)]
     pub pane: Pane,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub title: Atom,
-    #[qml(notify, holds = "Item")]
+    #[ljos(notify, holds = "Item")]
     pub header: Option<ObjectId>,
-    #[qml(notify, holds = "Item")]
+    #[ljos(notify, holds = "Item")]
     pub footer: Option<ObjectId>,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub implicit_header_width: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub implicit_header_height: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub implicit_footer_width: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub implicit_footer_height: f64,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Page {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, obj) = (cx.engine, cx.this);
         for (prop, part, size) in [

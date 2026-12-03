@@ -7,26 +7,26 @@ order: 3
 
 # Singletons and Multiple Windows
 
-After reading this page, you will be able to register native Rust singletons and QML singletons, run multiple windows on a single `Engine`, and isolate per-window state with `#[qml_singleton(scope = "window")]`.
+After reading this page, you will be able to register native Rust singletons and QML singletons, run multiple windows on a single `Engine`, and isolate per-window state with `#[ljos_singleton(scope = "window")]`.
 
 ## Engine-wide singletons
 
 By default, a singleton in Ljós belongs to the `Engine` and is shared across every window. It is instantiated lazily the first time QML or Rust reads it.
 
-To define a native singleton in Rust, add `#[qml_singleton]` below `#[derive(QmlObject)]` and register it with `Engine::register_singleton`:
+To define a native singleton in Rust, add `#[ljos_singleton]` below `#[derive(LjosObject)]` and register it with `Engine::register_singleton`:
 
 ```rust
 use ljos::Engine;
 use ljos::prelude::*;
 
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "io.qt.filenameprovider", name = "FileNameProvider")]
-#[qml_singleton]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "io.qt.filenameprovider", name = "FileNameProvider")]
+#[ljos_singleton]
 pub struct FileNameProvider {}
 
-#[qml_impl]
+#[ljos_impl]
 impl FileNameProvider {
-    #[qml(invokable, name = "getFileName")]
+    #[ljos(invokable, name = "getFileName")]
     fn get_file_name(_cx: &Cx, path: Atom) -> Atom {
         Atom::from(path.rsplit('/').next().unwrap_or_default())
     }
@@ -58,10 +58,10 @@ How singleton creation and context state work:
 ```rust
 use ljos::prelude::*;
 
-#[derive(Default, QmlObject)]
-#[qml(module = "Example", name = "Backend")]
+#[derive(Default, LjosObject)]
+#[ljos(module = "Example", name = "Backend")]
 pub struct Backend {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub ready: bool,
 }
 
@@ -86,16 +86,16 @@ At the same time, each `Window` is an independent root with its own supervision 
 
 ## Window-scoped singletons
 
-To give each window its own instance of a document or window-controller singleton, keep one `Engine` and mark those per-window types with `#[qml_singleton(scope = "window")]`:
+To give each window its own instance of a document or window-controller singleton, keep one `Engine` and mark those per-window types with `#[ljos_singleton(scope = "window")]`:
 
 ```rust
 use ljos::prelude::*;
 
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Example", name = "Document")]
-#[qml_singleton(scope = "window")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Example", name = "Document")]
+#[ljos_singleton(scope = "window")]
 pub struct Document {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub title: String,
 }
 

@@ -10,7 +10,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use ljos_engine::{
-    Atom, Cx, Engine, EngineError, ObjectId, QmlObject, QtObject, SignalIndex, Value, qml_impl,
+    Atom, Cx, Engine, EngineError, LjosObject, ObjectId, QtObject, SignalIndex, Value, ljos_impl,
 };
 
 use super::registry::Registry;
@@ -40,8 +40,8 @@ fn contribution_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 static MADE: AtomicU64 = AtomicU64::new(0);
 
 /// `Contribution` (Ljos.Blocks).
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "Ljos.Blocks",
     name = "Contribution",
     extends = QtObject,
@@ -49,21 +49,21 @@ static MADE: AtomicU64 = AtomicU64::new(0);
     enums = contribution_enums
 )]
 pub struct Contribution {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
     /// The name of the Slots it shows in.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub slot: Atom,
     /// [`contribution_mode`].
-    #[qml(notify, enumeration = "Mode")]
+    #[ljos(notify, enumeration = "Mode")]
     pub mode: i32,
     /// What each Slot makes one item of.
-    #[qml(notify, object = "Component")]
+    #[ljos(notify, object = "Component")]
     pub delegate: Option<ObjectId>,
     /// Lower first; contributions of one order in the order they were made.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub order: i32,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(super) made: u64,
 }
 
@@ -91,9 +91,9 @@ pub(super) fn text(v: &Value) -> String {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Contribution {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         let registry = Registry::of(e);

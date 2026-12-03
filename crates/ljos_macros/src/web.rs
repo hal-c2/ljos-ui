@@ -12,7 +12,7 @@ use syn::{
 
 use crate::camel;
 use crate::derive::{boxed_inner, container_attrs, field_attrs, self_to};
-use crate::qml_impl::{BodylessFn, Kind, Shape, call, result_ok, shape, take_member};
+use crate::ljos_impl::{BodylessFn, Kind, Shape, call, result_ok, shape, take_member};
 
 /// The path to `ljos_web` as the crate being compiled reaches it. Only with
 /// the feature on and through the facade: a crate of the engine's own has no
@@ -125,7 +125,7 @@ pub(crate) fn derive(input: &DeriveInput, w: &TokenStream2) -> Result<TokenStrea
     let wrapper = wrapper_of(ty);
     let holder = format_ident!("__ljos_web_{}", ty);
     let qml_name = c.name.clone().unwrap_or_else(|| ty.to_string());
-    // The wasm-bindgen class goes by the Rust name, the one `#[qml_impl]` can
+    // The wasm-bindgen class goes by the Rust name, the one `#[ljos_impl]` can
     // see too; the face gives it its QML name.
     let rust_name = ty.to_string();
     let prv = quote!(#w::__private);
@@ -257,7 +257,7 @@ pub(crate) fn derive(input: &DeriveInput, w: &TokenStream2) -> Result<TokenStrea
             }
         });
         let told = (!a.constant).then(|| {
-            quote! { #prv::tell(cx.this, #at, #w::QmlValue::to_js(&told)); }
+            quote! { #prv::tell(cx.this, #at, #w::LjosValue::to_js(&told)); }
         });
         let change = a.change.as_ref().map(|path| {
             let path = self_to(path, ty);
@@ -274,7 +274,7 @@ pub(crate) fn derive(input: &DeriveInput, w: &TokenStream2) -> Result<TokenStrea
                 #filter
                 let told = ::core::clone::Clone::clone(&value);
                 let changed = cx.with_mut::<Self, _>(|this| {
-                    let changed = !#w::QmlValue::same(&this.#ident, &value);
+                    let changed = !#w::LjosValue::same(&this.#ident, &value);
                     if changed {
                         this.#ident = value;
                     }
@@ -289,9 +289,9 @@ pub(crate) fn derive(input: &DeriveInput, w: &TokenStream2) -> Result<TokenStrea
         });
         methods.push(quote! {
             #[wasm_bindgen(getter = #name)]
-            pub fn #getter(&self) -> ::core::result::Result<<#fty as #w::QmlValue>::Wire, #js> {
+            pub fn #getter(&self) -> ::core::result::Result<<#fty as #w::LjosValue>::Wire, #js> {
                 let value = <#ty>::#get(&#w::Cx::new(&#w::ENGINE, self.id))?;
-                ::core::result::Result::Ok(#w::QmlValue::into_wire(value))
+                ::core::result::Result::Ok(#w::LjosValue::into_wire(value))
             }
         });
         if !a.readonly {
@@ -303,11 +303,11 @@ pub(crate) fn derive(input: &DeriveInput, w: &TokenStream2) -> Result<TokenStrea
                 #[wasm_bindgen(setter = #name)]
                 pub fn #setter(
                     &self,
-                    value: <#fty as #w::QmlValue>::Wire,
+                    value: <#fty as #w::LjosValue>::Wire,
                 ) -> ::core::result::Result<(), #js> {
                     let _call = #prv::Call::enter();
                     let cx = #w::Cx::new(&#w::ENGINE, self.id);
-                    let value = <#fty as #w::QmlValue>::from_wire(value)
+                    let value = <#fty as #w::LjosValue>::from_wire(value)
                         .map_err(#w::EngineError::from)?;
                     <#ty>::#set(&cx, value)?;
                     #given
@@ -315,14 +315,14 @@ pub(crate) fn derive(input: &DeriveInput, w: &TokenStream2) -> Result<TokenStrea
                 }
             });
         }
-        reads.push(quote!(#at => #w::QmlValue::to_js(&self.#ident),));
+        reads.push(quote!(#at => #w::LjosValue::to_js(&self.#ident),));
         fields_get.push(
-            quote!(#name => ::core::option::Option::Some(#w::QmlValue::to_js(&self.#ident)),),
+            quote!(#name => ::core::option::Option::Some(#w::LjosValue::to_js(&self.#ident)),),
         );
         fields_set.push(quote! {
             #name => {
-                let value = <#fty as #w::QmlValue>::from_js(value)?;
-                let changed = !#w::QmlValue::same(&self.#ident, &value);
+                let value = <#fty as #w::LjosValue>::from_js(value)?;
+                let changed = !#w::LjosValue::same(&self.#ident, &value);
                 if changed {
                     self.#ident = value;
                 }
@@ -333,7 +333,7 @@ pub(crate) fn derive(input: &DeriveInput, w: &TokenStream2) -> Result<TokenStrea
             let _ = #prv::js_sys::Reflect::set(
                 &all,
                 &#js::from_str(#name),
-                &#w::QmlValue::to_js(&self.#ident),
+                &#w::LjosValue::to_js(&self.#ident),
             );
         });
         props.push(format!(
@@ -398,7 +398,7 @@ pub(crate) fn derive(input: &DeriveInput, w: &TokenStream2) -> Result<TokenStrea
                     #(#list_names)*
                     _ => return ::core::result::Result::Ok(()),
                 };
-                let item = <#w::ObjectId as #w::QmlValue>::from_js(&item)
+                let item = <#w::ObjectId as #w::LjosValue>::from_js(&item)
                     .map_err(#w::EngineError::from)?;
                 #w::ENGINE.list_append(self.id, #w::PropIndex(index), item)?;
                 ::core::result::Result::Ok(())
@@ -499,7 +499,7 @@ pub(crate) fn derive(input: &DeriveInput, w: &TokenStream2) -> Result<TokenStrea
             #(#members)*
         }
 
-        impl #w::QmlType for #ty {
+        impl #w::LjosType for #ty {
             const NAME: &'static str = #qml_name;
             fn web_read(&self, index: u32) -> #js {
                 match index {
@@ -507,13 +507,13 @@ pub(crate) fn derive(input: &DeriveInput, w: &TokenStream2) -> Result<TokenStrea
                     _ => #js::UNDEFINED,
                 }
             }
-            fn web_list(&self, index: u32) -> ::core::option::Option<&#w::QmlList> {
+            fn web_list(&self, index: u32) -> ::core::option::Option<&#w::LjosList> {
                 match index {
                     #(#list_ref)*
                     _ => ::core::option::Option::None,
                 }
             }
-            fn web_list_mut(&mut self, index: u32) -> ::core::option::Option<&mut #w::QmlList> {
+            fn web_list_mut(&mut self, index: u32) -> ::core::option::Option<&mut #w::LjosList> {
                 match index {
                     #(#list_mut)*
                     _ => ::core::option::Option::None,
@@ -569,7 +569,7 @@ pub(crate) fn singleton(name: &Ident, which: &TokenStream2, w: &TokenStream2) ->
     ));
     quote! {
         #line
-        impl #w::QmlSingleton for #name {
+        impl #w::LjosSingleton for #name {
             const SCOPE: #w::SingletonScope = #w::SingletonScope::#which;
         }
     }
@@ -584,12 +584,12 @@ fn parameters(s: &Shape) -> String {
     each.join(",")
 }
 
-pub(crate) fn qml_impl(mut item: ItemImpl, w: &TokenStream2) -> Result<TokenStream2> {
+pub(crate) fn ljos_impl(mut item: ItemImpl, w: &TokenStream2) -> Result<TokenStream2> {
     let self_ty = item.self_ty.clone();
     let Type::Path(self_path) = &*self_ty else {
         return Err(Error::new(
             Span::call_site(),
-            "#[qml_impl] needs a named type",
+            "#[ljos_impl] needs a named type",
         ));
     };
     let mut wrapper = self_path.path.clone();
@@ -637,7 +637,7 @@ pub(crate) fn qml_impl(mut item: ItemImpl, w: &TokenStream2) -> Result<TokenStre
                     cx: &#w::Cx<'_>,
                     #(#idents: #tys),*
                 ) -> ::core::result::Result<(), #w::EngineError> {
-                    #prv::emit(cx, #qml_name, &[#(#w::QmlValue::to_js(&#idents)),*])
+                    #prv::emit(cx, #qml_name, &[#(#w::LjosValue::to_js(&#idents)),*])
                 }
             });
             continue;
@@ -694,7 +694,7 @@ pub(crate) fn qml_impl(mut item: ItemImpl, w: &TokenStream2) -> Result<TokenStre
         ));
         let converted = idents.iter().zip(&tys).map(|(id, t)| {
             quote! {
-                let #id = <#t as #w::QmlValue>::from_wire(#id).map_err(#w::EngineError::from)?;
+                let #id = <#t as #w::LjosValue>::from_wire(#id).map_err(#w::EngineError::from)?;
             }
         });
         on_wrapper.push(quote! {
@@ -702,12 +702,12 @@ pub(crate) fn qml_impl(mut item: ItemImpl, w: &TokenStream2) -> Result<TokenStre
             #[allow(clippy::too_many_arguments)]
             pub fn #shim(
                 &self,
-                #(#idents: <#tys as #w::QmlValue>::Wire),*
-            ) -> ::core::result::Result<<#value_ty as #w::QmlValue>::Wire, #js> {
+                #(#idents: <#tys as #w::LjosValue>::Wire),*
+            ) -> ::core::result::Result<<#value_ty as #w::LjosValue>::Wire, #js> {
                 let _call = #prv::Call::enter();
                 #(#converted)*
                 let r = <#self_ty>::#thunk(&#w::Cx::new(&#w::ENGINE, self.id) #(, #idents)*)?;
-                ::core::result::Result::Ok(#w::QmlValue::into_wire(r))
+                ::core::result::Result::Ok(#w::LjosValue::into_wire(r))
             }
         });
     }
@@ -744,13 +744,13 @@ mod tests {
 
     fn counter() -> DeriveInput {
         syn::parse_quote! {
-            #[qml(module = "Example", name = "Counter")]
+            #[ljos(module = "Example", name = "Counter")]
             struct Counter {
-                #[qml(notify)]
+                #[ljos(notify)]
                 count: i32,
-                #[qml(readonly)]
+                #[ljos(readonly)]
                 done: bool,
-                #[qml(skip)]
+                #[ljos(skip)]
                 secret: String,
             }
         }
@@ -789,7 +789,7 @@ mod tests {
     #[test]
     fn a_constant_is_not_told() {
         let input: DeriveInput = syn::parse_quote! {
-            struct K { #[qml(constant)] a: i32, b: i32 }
+            struct K { #[ljos(constant)] a: i32, b: i32 }
         };
         let out = derive(&input, &w()).unwrap().to_string();
         assert_eq!(out.matches(":: tell").count(), 1, "{out}");
@@ -813,10 +813,10 @@ mod tests {
     #[test]
     fn a_list_is_a_field_the_engine_edits_by_number() {
         let input: DeriveInput = syn::parse_quote! {
-            #[qml(default = "marks")]
+            #[ljos(default = "marks")]
             struct L {
-                #[qml(notify)] scale: f64,
-                #[qml(notify, list, append = Self::added)] marks: QmlList,
+                #[ljos(notify)] scale: f64,
+                #[ljos(notify, list, append = Self::added)] marks: LjosList,
             }
         };
         let out = compact(&derive(&input, &w()).unwrap());
@@ -844,8 +844,8 @@ mod tests {
     #[test]
     fn a_base_must_be_one_the_web_has() {
         let input: DeriveInput = syn::parse_quote! {
-            #[qml(extends = Item)]
-            struct G { #[qml(base)] item: Item, #[qml(notify)] value: f64 }
+            #[ljos(extends = Item)]
+            struct G { #[ljos(base)] item: Item, #[ljos(notify)] value: f64 }
         };
         let out = compact(&derive(&input, &w()).unwrap());
         assert!(out.contains("is_a_base::<Item>"), "{out}");
@@ -854,7 +854,7 @@ mod tests {
     #[test]
     fn a_group_is_of_the_one_struct() {
         let input: DeriveInput = syn::parse_quote! {
-            struct H { #[qml(group)] border: Border }
+            struct H { #[ljos(group)] border: Border }
         };
         let out = compact(&derive(&input, &w()).unwrap());
         assert!(out.contains("WebFields::web_get(group,member)"), "{out}");
@@ -865,14 +865,14 @@ mod tests {
     fn an_invokable_and_a_signal_cross() {
         let item: ItemImpl = syn::parse_quote! {
             impl Counter {
-                #[qml(signal)]
+                #[ljos(signal)]
                 fn bumped(value: i32);
-                #[qml(invokable)]
+                #[ljos(invokable)]
                 fn increment(cx: &Cx) {}
                 fn private(&self) {}
             }
         };
-        let out = compact(&qml_impl(item, &w()).unwrap());
+        let out = compact(&ljos_impl(item, &w()).unwrap());
         assert!(out.contains("pubfnemit_bumped"), "{out}");
         assert!(out.contains("js_name=\"increment\""), "{out}");
         assert!(out.contains("impl__LjosWeb_Counter"), "{out}");

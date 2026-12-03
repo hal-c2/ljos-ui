@@ -88,8 +88,8 @@ fn in_context(text: &str, scoped: bool) -> String {
     let mut edits = analysis.edits.clone();
     let through = |name: &str| {
         scoped
-            && qml_front::names::global(name).is_none()
-            && !qml_front::names::CORE_GLOBALS.contains(&name)
+            && ljos_front::names::global(name).is_none()
+            && !ljos_front::names::CORE_GLOBALS.contains(&name)
             && !name.starts_with("__ljos")
     };
     let value_bases: HashSet<u32> = analysis
@@ -344,7 +344,7 @@ fn module_key(name: &str) -> String {
 /// `.import "file.js" as Name` the object of that script, which the runtime
 /// hands the script in the order of `imports`.
 fn with_imports(source: &str, text: &str, key: &str, imports: &mut Vec<ScriptImport>) -> String {
-    let directory = qml_front::project::directory(key);
+    let directory = ljos_front::project::directory(key);
     source
         .split_inclusive('\n')
         .zip(text.split_inclusive('\n'))
@@ -357,7 +357,7 @@ fn with_imports(source: &str, text: &str, key: &str, imports: &mut Vec<ScriptImp
                 let index = imports.len();
                 imports.push(ScriptImport {
                     path: path.to_string(),
-                    key: qml_front::project::join(directory, path),
+                    key: ljos_front::project::join(directory, path),
                 });
                 return format!("const {alias} = __ljos_imports[{index}];{end}");
             }
@@ -406,7 +406,7 @@ fn script_path(module: &str) -> Option<&str> {
     module
         .strip_prefix('"')
         .and_then(|m| m.strip_suffix('"'))
-        .filter(|p| qml_front::project::is_script(p))
+        .filter(|p| ljos_front::project::is_script(p))
 }
 
 /// Where and why a script does not parse: 1-based line and column (in
@@ -415,7 +415,7 @@ fn script_path(module: &str) -> Option<&str> {
 /// or a script.
 pub(crate) fn syntax_error(source: &str, key: &str) -> Option<(u32, u32, String)> {
     if module::is_lts(key) {
-        let desugared = qml_syntax::desugar(source);
+        let desugared = ljos_syntax::desugar(source);
         let error = desugared.diagnostics.first()?;
         let (line, column) = error.position(source);
         return Some((line as u32, column as u32, error.message.clone()));
@@ -432,7 +432,7 @@ pub(crate) fn syntax_error(source: &str, key: &str) -> Option<(u32, u32, String)
     let parsed = Parser::new(&allocator, &text, kind).parse();
     let error = parsed.diagnostics.first()?;
     let offset = error.labels.first().map_or(0, |label| label.offset());
-    let (line, column) = qml_syntax::position(&text, offset);
+    let (line, column) = ljos_syntax::position(&text, offset);
     Some((
         u32::try_from(line).unwrap_or(u32::MAX),
         u32::try_from(column).unwrap_or(u32::MAX),

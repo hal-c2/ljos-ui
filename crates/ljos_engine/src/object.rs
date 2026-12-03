@@ -1,4 +1,4 @@
-//! The native side of an object ([`QmlObject`]) and the engine's per-object
+//! The native side of an object ([`LjosObject`]) and the engine's per-object
 //! record ([`ObjectHeader`], ARCHITECTURE.md §6.1).
 
 use std::any::{Any, TypeId};
@@ -16,43 +16,43 @@ use crate::meta::{AttachedTypeId, MetaObject, MetaRef};
 use crate::value::Value;
 
 /// The typed Rust fields of an object. Implemented by
-/// `#[derive(QmlObject)]`.
+/// `#[derive(LjosObject)]`.
 ///
-/// A native type that extends another holds it as a field (`#[qml(base)]`)
-/// and returns it from [`QmlObject::base`]; the engine walks that chain to
+/// A native type that extends another holds it as a field (`#[ljos(base)]`)
+/// and returns it from [`LjosObject::base`]; the engine walks that chain to
 /// find the struct that declares a property.
-pub trait QmlObject: Any {
+pub trait LjosObject: Any {
     /// The description of the Rust type (not of a QML type built on it).
     fn meta(&self) -> &'static MetaObject;
     fn as_any(&self) -> &dyn Any;
     fn as_any_mut(&mut self) -> &mut dyn Any;
     /// The base type's part of this object.
-    fn base(&self) -> Option<&dyn QmlObject> {
+    fn base(&self) -> Option<&dyn LjosObject> {
         None
     }
-    fn base_mut(&mut self) -> Option<&mut dyn QmlObject> {
+    fn base_mut(&mut self) -> Option<&mut dyn LjosObject> {
         None
     }
     /// The part of this object's native chain that is a `ty`, or `None`
     /// to have [`find_native`] ask each part its type and its base. The
     /// derive answers itself, in one call where the walk makes two a part:
     /// every read of a native field looks for its part.
-    fn part(&self, _ty: TypeId) -> Option<Option<&dyn QmlObject>> {
+    fn part(&self, _ty: TypeId) -> Option<Option<&dyn LjosObject>> {
         None
     }
-    /// Whether [`QmlObject::part_mut`] answers. Asked first: a mutable
+    /// Whether [`LjosObject::part_mut`] answers. Asked first: a mutable
     /// borrow handed back from one arm cannot be walked in the other.
     fn answers_parts(&self) -> bool {
         false
     }
-    /// Mutable [`QmlObject::part`]; read when [`QmlObject::answers_parts`].
-    fn part_mut(&mut self, _ty: TypeId) -> Option<&mut dyn QmlObject> {
+    /// Mutable [`LjosObject::part`]; read when [`LjosObject::answers_parts`].
+    fn part_mut(&mut self, _ty: TypeId) -> Option<&mut dyn LjosObject> {
         None
     }
 }
 
 /// Static facts about a native type, for generated code.
-pub trait QmlType: QmlObject + Sized {
+pub trait LjosType: LjosObject + Sized {
     /// Length of the flattened property table. A constant, so derived types
     /// can number their own properties at compile time.
     const PROPERTY_COUNT: u32;
@@ -60,7 +60,7 @@ pub trait QmlType: QmlObject + Sized {
 }
 
 /// The part of `root`'s native chain that is a `ty`.
-pub fn find_native(root: &dyn QmlObject, ty: TypeId) -> Option<&dyn QmlObject> {
+pub fn find_native(root: &dyn LjosObject, ty: TypeId) -> Option<&dyn LjosObject> {
     if let Some(found) = root.part(ty) {
         return found;
     }
@@ -75,7 +75,7 @@ pub fn find_native(root: &dyn QmlObject, ty: TypeId) -> Option<&dyn QmlObject> {
 }
 
 /// Mutable [`find_native`].
-pub fn find_native_mut(root: &mut dyn QmlObject, ty: TypeId) -> Option<&mut dyn QmlObject> {
+pub fn find_native_mut(root: &mut dyn LjosObject, ty: TypeId) -> Option<&mut dyn LjosObject> {
     if root.answers_parts() {
         return root.part_mut(ty);
     }
@@ -86,14 +86,14 @@ pub fn find_native_mut(root: &mut dyn QmlObject, ty: TypeId) -> Option<&mut dyn 
 }
 
 /// The `T` in `root`'s native chain.
-pub fn downcast_chain<T: QmlObject>(root: &dyn QmlObject) -> Option<&T> {
+pub fn downcast_chain<T: LjosObject>(root: &dyn LjosObject) -> Option<&T> {
     find_native(root, TypeId::of::<T>())?
         .as_any()
         .downcast_ref()
 }
 
 /// Mutable [`downcast_chain`].
-pub fn downcast_chain_mut<T: QmlObject>(root: &mut dyn QmlObject) -> Option<&mut T> {
+pub fn downcast_chain_mut<T: LjosObject>(root: &mut dyn LjosObject) -> Option<&mut T> {
     find_native_mut(root, TypeId::of::<T>())?
         .as_any_mut()
         .downcast_mut()
@@ -127,7 +127,7 @@ bitflags::bitflags! {
 /// engine's API is the way in.
 pub struct ObjectHeader {
     pub(crate) meta: MetaRef,
-    pub(crate) native: Box<dyn QmlObject>,
+    pub(crate) native: Box<dyn LjosObject>,
     /// QML-declared properties, by slot.
     pub(crate) dynamic: Box<[Value]>,
     /// The QObject parent: destroying it destroys this.
@@ -416,11 +416,11 @@ fn set_bit(words: &mut [u64], prop: PropIndex) {
 /// native to everything that looks at it: the chain walks to its
 /// `QtObject` part as to a base field.
 struct ImpliedBase {
-    native: Box<dyn QmlObject>,
+    native: Box<dyn LjosObject>,
     base: crate::QtObject,
 }
 
-impl QmlObject for ImpliedBase {
+impl LjosObject for ImpliedBase {
     fn meta(&self) -> &'static MetaObject {
         self.native.meta()
     }
@@ -430,17 +430,17 @@ impl QmlObject for ImpliedBase {
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self.native.as_any_mut()
     }
-    fn base(&self) -> Option<&dyn QmlObject> {
+    fn base(&self) -> Option<&dyn LjosObject> {
         Some(&self.base)
     }
-    fn base_mut(&mut self) -> Option<&mut dyn QmlObject> {
+    fn base_mut(&mut self) -> Option<&mut dyn LjosObject> {
         Some(&mut self.base)
     }
 }
 
 /// `native`, with its `QtObject` part when its type has one only by the
 /// derive's implied base.
-fn with_implied_base(native: Box<dyn QmlObject>) -> Box<dyn QmlObject> {
+fn with_implied_base(native: Box<dyn LjosObject>) -> Box<dyn LjosObject> {
     let qt_object = TypeId::of::<crate::QtObject>();
     let implied = native.base().is_none()
         && native.as_any().type_id() != qt_object
@@ -507,7 +507,7 @@ impl ObjectHeader {
         }
     }
 
-    pub(crate) fn new(meta: MetaRef, native: Box<dyn QmlObject>, context: ContextId) -> Self {
+    pub(crate) fn new(meta: MetaRef, native: Box<dyn LjosObject>, context: ContextId) -> Self {
         let native = with_implied_base(native);
         // Declared properties come after the native ones they build on:
         // from the end, the walk stops once every slot has its default,

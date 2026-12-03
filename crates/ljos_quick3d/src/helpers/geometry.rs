@@ -29,7 +29,7 @@ pub(super) const ERROR: i32 = 3;
 
 /// What a generated geometry shares: where its `Geometry` and its
 /// "complete" flag are, and how it makes its mesh from its properties.
-pub(super) trait Generated: QmlType + 'static {
+pub(super) trait Generated: LjosType + 'static {
     /// `None` for a geometry that has no `status`.
     const STATUS: Option<Prop<i32>>;
     /// Whether an empty mesh is what was asked for (`Ready`) rather than
@@ -86,9 +86,9 @@ macro_rules! generated {
             }
         }
 
-        #[qml_impl]
+        #[ljos_impl]
         impl $ty {
-            #[qml(on_complete)]
+            #[ljos(on_complete)]
             fn completed(cx: &Cx) {
                 complete::<$ty>(cx);
             }
@@ -97,33 +97,33 @@ macro_rules! generated {
 }
 
 /// `CuboidGeometry`: a box centred on the origin.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick3D.Helpers",
     name = "CuboidGeometry",
     extends = Geometry,
     enums = status_enums
 )]
 pub struct CuboidGeometry {
-    #[qml(base)]
+    #[ljos(base)]
     geometry: Geometry,
-    #[qml(skip)]
+    #[ljos(skip)]
     complete: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     asynchronous: bool,
-    #[qml(notify, readonly, enumeration = "Status")]
+    #[ljos(notify, readonly, enumeration = "Status")]
     status: i32,
-    #[qml(notify, change = changed::<CuboidGeometry>)]
+    #[ljos(notify, change = changed::<CuboidGeometry>)]
     x_extent: f64,
-    #[qml(notify, change = changed::<CuboidGeometry>)]
+    #[ljos(notify, change = changed::<CuboidGeometry>)]
     y_extent: f64,
-    #[qml(notify, change = changed::<CuboidGeometry>)]
+    #[ljos(notify, change = changed::<CuboidGeometry>)]
     z_extent: f64,
-    #[qml(notify, change = changed::<CuboidGeometry>)]
+    #[ljos(notify, change = changed::<CuboidGeometry>)]
     xy_mesh_resolution: Size,
-    #[qml(notify, change = changed::<CuboidGeometry>)]
+    #[ljos(notify, change = changed::<CuboidGeometry>)]
     xz_mesh_resolution: Size,
-    #[qml(notify, change = changed::<CuboidGeometry>)]
+    #[ljos(notify, change = changed::<CuboidGeometry>)]
     yz_mesh_resolution: Size,
 }
 
@@ -167,27 +167,27 @@ generated!(CuboidGeometry, Some(CuboidGeometry::STATUS), |cx| {
 });
 
 /// `SphereGeometry`.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick3D.Helpers",
     name = "SphereGeometry",
     extends = Geometry,
     enums = status_enums
 )]
 pub struct SphereGeometry {
-    #[qml(base)]
+    #[ljos(base)]
     geometry: Geometry,
-    #[qml(skip)]
+    #[ljos(skip)]
     complete: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     asynchronous: bool,
-    #[qml(notify, readonly, enumeration = "Status")]
+    #[ljos(notify, readonly, enumeration = "Status")]
     status: i32,
-    #[qml(notify, change = changed::<SphereGeometry>)]
+    #[ljos(notify, change = changed::<SphereGeometry>)]
     radius: f64,
-    #[qml(notify, change = changed::<SphereGeometry>)]
+    #[ljos(notify, change = changed::<SphereGeometry>)]
     rings: i32,
-    #[qml(notify, change = changed::<SphereGeometry>)]
+    #[ljos(notify, change = changed::<SphereGeometry>)]
     segments: i32,
 }
 
@@ -214,29 +214,29 @@ generated!(SphereGeometry, Some(SphereGeometry::STATUS), |cx| {
 });
 
 /// `CylinderGeometry`: along the Y axis, centred on the origin.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick3D.Helpers",
     name = "CylinderGeometry",
     extends = Geometry,
     enums = status_enums
 )]
 pub struct CylinderGeometry {
-    #[qml(base)]
+    #[ljos(base)]
     geometry: Geometry,
-    #[qml(skip)]
+    #[ljos(skip)]
     complete: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     asynchronous: bool,
-    #[qml(notify, readonly, enumeration = "Status")]
+    #[ljos(notify, readonly, enumeration = "Status")]
     status: i32,
-    #[qml(notify, change = changed::<CylinderGeometry>)]
+    #[ljos(notify, change = changed::<CylinderGeometry>)]
     radius: f64,
-    #[qml(notify, change = changed::<CylinderGeometry>)]
+    #[ljos(notify, change = changed::<CylinderGeometry>)]
     length: f64,
-    #[qml(notify, change = changed::<CylinderGeometry>)]
+    #[ljos(notify, change = changed::<CylinderGeometry>)]
     rings: i32,
-    #[qml(notify, change = changed::<CylinderGeometry>)]
+    #[ljos(notify, change = changed::<CylinderGeometry>)]
     segments: i32,
 }
 
@@ -268,31 +268,31 @@ generated!(CylinderGeometry, Some(CylinderGeometry::STATUS), |cx| {
 
 /// `ConeGeometry`: a cone, or with a top radius a truncated one, along the
 /// Y axis.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick3D.Helpers",
     name = "ConeGeometry",
     extends = Geometry,
     enums = status_enums
 )]
 pub struct ConeGeometry {
-    #[qml(base)]
+    #[ljos(base)]
     geometry: Geometry,
-    #[qml(skip)]
+    #[ljos(skip)]
     complete: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     asynchronous: bool,
-    #[qml(notify, readonly, enumeration = "Status")]
+    #[ljos(notify, readonly, enumeration = "Status")]
     status: i32,
-    #[qml(notify, change = changed::<ConeGeometry>)]
+    #[ljos(notify, change = changed::<ConeGeometry>)]
     top_radius: f64,
-    #[qml(notify, change = changed::<ConeGeometry>)]
+    #[ljos(notify, change = changed::<ConeGeometry>)]
     bottom_radius: f64,
-    #[qml(notify, change = changed::<ConeGeometry>)]
+    #[ljos(notify, change = changed::<ConeGeometry>)]
     length: f64,
-    #[qml(notify, change = changed::<ConeGeometry>)]
+    #[ljos(notify, change = changed::<ConeGeometry>)]
     rings: i32,
-    #[qml(notify, change = changed::<ConeGeometry>)]
+    #[ljos(notify, change = changed::<ConeGeometry>)]
     segments: i32,
 }
 
@@ -329,33 +329,33 @@ fn plane_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 }
 
 /// `PlaneGeometry`.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick3D.Helpers",
     name = "PlaneGeometry",
     extends = Geometry,
     enums = plane_enums
 )]
 pub struct PlaneGeometry {
-    #[qml(base)]
+    #[ljos(base)]
     geometry: Geometry,
-    #[qml(skip)]
+    #[ljos(skip)]
     complete: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     asynchronous: bool,
-    #[qml(notify, readonly, enumeration = "Status")]
+    #[ljos(notify, readonly, enumeration = "Status")]
     status: i32,
-    #[qml(notify, change = changed::<PlaneGeometry>)]
+    #[ljos(notify, change = changed::<PlaneGeometry>)]
     width: f64,
-    #[qml(notify, change = changed::<PlaneGeometry>)]
+    #[ljos(notify, change = changed::<PlaneGeometry>)]
     height: f64,
-    #[qml(notify, change = changed::<PlaneGeometry>)]
+    #[ljos(notify, change = changed::<PlaneGeometry>)]
     mesh_resolution: Size,
-    #[qml(notify, enumeration = "Plane", change = changed::<PlaneGeometry>)]
+    #[ljos(notify, enumeration = "Plane", change = changed::<PlaneGeometry>)]
     plane: i32,
-    #[qml(notify, change = changed::<PlaneGeometry>)]
+    #[ljos(notify, change = changed::<PlaneGeometry>)]
     reversed: bool,
-    #[qml(notify, change = changed::<PlaneGeometry>)]
+    #[ljos(notify, change = changed::<PlaneGeometry>)]
     mirrored: bool,
 }
 
@@ -396,29 +396,29 @@ generated!(PlaneGeometry, Some(PlaneGeometry::STATUS), |cx| {
 });
 
 /// `TorusGeometry`.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick3D.Helpers",
     name = "TorusGeometry",
     extends = Geometry,
     enums = status_enums
 )]
 pub struct TorusGeometry {
-    #[qml(base)]
+    #[ljos(base)]
     geometry: Geometry,
-    #[qml(skip)]
+    #[ljos(skip)]
     complete: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     asynchronous: bool,
-    #[qml(notify, readonly, enumeration = "Status")]
+    #[ljos(notify, readonly, enumeration = "Status")]
     status: i32,
-    #[qml(notify, change = changed::<TorusGeometry>)]
+    #[ljos(notify, change = changed::<TorusGeometry>)]
     radius: f64,
-    #[qml(notify, change = changed::<TorusGeometry>)]
+    #[ljos(notify, change = changed::<TorusGeometry>)]
     tube_radius: f64,
-    #[qml(notify, change = changed::<TorusGeometry>)]
+    #[ljos(notify, change = changed::<TorusGeometry>)]
     rings: i32,
-    #[qml(notify, change = changed::<TorusGeometry>)]
+    #[ljos(notify, change = changed::<TorusGeometry>)]
     segments: i32,
 }
 
@@ -456,37 +456,37 @@ fn capsule_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 }
 
 /// `CapsuleGeometry`: along the X axis.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick3D.Helpers",
     name = "CapsuleGeometry",
     extends = Geometry,
     enums = capsule_enums
 )]
 pub struct CapsuleGeometry {
-    #[qml(base)]
+    #[ljos(base)]
     geometry: Geometry,
-    #[qml(skip)]
+    #[ljos(skip)]
     complete: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     asynchronous: bool,
-    #[qml(notify, readonly, enumeration = "Status")]
+    #[ljos(notify, readonly, enumeration = "Status")]
     status: i32,
-    #[qml(notify, change = changed::<CapsuleGeometry>)]
+    #[ljos(notify, change = changed::<CapsuleGeometry>)]
     height: f64,
-    #[qml(notify, change = changed::<CapsuleGeometry>)]
+    #[ljos(notify, change = changed::<CapsuleGeometry>)]
     diameter: f64,
-    #[qml(notify, change = changed::<CapsuleGeometry>)]
+    #[ljos(notify, change = changed::<CapsuleGeometry>)]
     latitudes: i32,
-    #[qml(notify, change = changed::<CapsuleGeometry>)]
+    #[ljos(notify, change = changed::<CapsuleGeometry>)]
     longitudes: i32,
-    #[qml(notify, change = changed::<CapsuleGeometry>)]
+    #[ljos(notify, change = changed::<CapsuleGeometry>)]
     rings: i32,
-    #[qml(notify, change = changed::<CapsuleGeometry>)]
+    #[ljos(notify, change = changed::<CapsuleGeometry>)]
     enable_normals: bool,
-    #[qml(notify, change = changed::<CapsuleGeometry>)]
+    #[ljos(notify, change = changed::<CapsuleGeometry>)]
     enable_u_v: bool,
-    #[qml(notify, enumeration = "UVProfile", change = changed::<CapsuleGeometry>)]
+    #[ljos(notify, enumeration = "UVProfile", change = changed::<CapsuleGeometry>)]
     uv_profile: i32,
 }
 
@@ -529,20 +529,20 @@ generated!(CapsuleGeometry, Some(CapsuleGeometry::STATUS), |cx| {
 });
 
 /// `GridGeometry`: line segments, in the XY plane, centred on the origin.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick3D.Helpers", name = "GridGeometry", extends = Geometry)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick3D.Helpers", name = "GridGeometry", extends = Geometry)]
 pub struct GridGeometry {
-    #[qml(base)]
+    #[ljos(base)]
     geometry: Geometry,
-    #[qml(skip)]
+    #[ljos(skip)]
     complete: bool,
-    #[qml(notify, change = changed::<GridGeometry>)]
+    #[ljos(notify, change = changed::<GridGeometry>)]
     horizontal_lines: i32,
-    #[qml(notify, change = changed::<GridGeometry>)]
+    #[ljos(notify, change = changed::<GridGeometry>)]
     horizontal_step: f64,
-    #[qml(notify, change = changed::<GridGeometry>)]
+    #[ljos(notify, change = changed::<GridGeometry>)]
     vertical_lines: i32,
-    #[qml(notify, change = changed::<GridGeometry>)]
+    #[ljos(notify, change = changed::<GridGeometry>)]
     vertical_step: f64,
 }
 

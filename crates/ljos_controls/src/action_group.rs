@@ -17,16 +17,16 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use ljos_engine::{
-    Cx, Engine, EngineError, ObjectId, OverrideContent, OverrideId, Provenance, QmlList, QmlObject,
-    QtObject, RestoreMode, Value, WriteKind, qml_impl,
+    Cx, Engine, EngineError, LjosList, LjosObject, ObjectId, OverrideContent, OverrideId,
+    Provenance, QtObject, RestoreMode, Value, WriteKind, ljos_impl,
 };
 
 use crate::action::Action;
 use crate::util::{check, flag, is_a, object, set_computed};
 
 /// `ActionGroup`.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick.Templates",
     name = "ActionGroup",
     extends = QtObject,
@@ -34,19 +34,19 @@ use crate::util::{check, flag, is_a, object, set_computed};
     default = "actions"
 )]
 pub struct ActionGroup {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify, list, append = group_append)]
-    pub actions: QmlList,
-    #[qml(notify)]
+    #[ljos(notify, list, append = group_append)]
+    pub actions: LjosList,
+    #[ljos(notify)]
     pub checked_action: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub exclusive: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub enabled: bool,
     /// The checked action as the group last settled it, so that a change
     /// of `checkedAction` knows which action to uncheck.
-    #[qml(skip)]
+    #[ljos(skip)]
     current: Option<ObjectId>,
 }
 
@@ -54,7 +54,7 @@ impl Default for ActionGroup {
     fn default() -> Self {
         Self {
             object: QtObject::default(),
-            actions: QmlList::default(),
+            actions: LjosList::default(),
             checked_action: None,
             exclusive: true,
             enabled: true,
@@ -64,10 +64,10 @@ impl Default for ActionGroup {
 }
 
 /// What `ActionGroup.group: someGroup` attaches to an action.
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "ActionGroupAttached")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "ActionGroupAttached")]
 pub struct ActionGroupAttached {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub group: Option<ObjectId>,
 }
 
@@ -90,13 +90,13 @@ fn group_append(cx: &Cx, action: ObjectId) -> Result<(), EngineError> {
     add(cx.engine, cx.this, action)
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl ActionGroup {
     /// An action of the group was triggered.
-    #[qml(signal)]
+    #[ljos(signal)]
     fn triggered(action: Option<ObjectId>);
 
-    #[qml(invokable, name = "addAction")]
+    #[ljos(invokable, name = "addAction")]
     fn add_action(cx: &Cx, action: Option<ObjectId>) -> Result<(), EngineError> {
         match action {
             Some(a) => add(cx.engine, cx.this, a),
@@ -104,7 +104,7 @@ impl ActionGroup {
         }
     }
 
-    #[qml(invokable, name = "removeAction")]
+    #[ljos(invokable, name = "removeAction")]
     fn remove_action(cx: &Cx, action: Option<ObjectId>) -> Result<(), EngineError> {
         match action {
             Some(a) => remove(cx.engine, cx.this, a),
@@ -112,7 +112,7 @@ impl ActionGroup {
         }
     }
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, group) = (cx.engine, cx.this);
         let wanted = e.untrack(|| object(e, group, ActionGroup::CHECKED_ACTION.index));

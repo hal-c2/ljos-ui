@@ -15,32 +15,32 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use ljos_engine::{Cx, Engine, EngineError, ObjectId, QmlObject, Value, WriteKind, qml_impl};
+use ljos_engine::{Cx, Engine, EngineError, LjosObject, ObjectId, Value, WriteKind, ljos_impl};
 use ljos_quick::{Item, set_parent_item};
 
 use super::{WINDOWED, Window, WindowSystem, adopt_loose, put, state_of};
 use crate::util::{check, is_a, num, object, set_computed};
 
 /// `WindowContainer`.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick", name = "WindowContainer", extends = Item)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick", name = "WindowContainer", extends = Item)]
 pub struct WindowContainer {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
     /// The window shown in the container.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub window: Option<ObjectId>,
     /// The window the container took, to give back when it is another.
-    #[qml(skip)]
+    #[ljos(skip)]
     held: Rc<Cell<Option<ObjectId>>>,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl WindowContainer {
-    #[qml(signal, name = "containedWindowChanged")]
+    #[ljos(signal, name = "containedWindowChanged")]
     fn contained_window_changed(window: Option<ObjectId>);
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         init(cx.engine, cx.this)
     }

@@ -17,8 +17,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use ljos_engine::{
-    Cx, Engine, EngineError, ItemSelectionModel, MetaRef, NodeId, ObjectId, QmlObject, QmlType,
-    Value, Version, qml_impl,
+    Cx, Engine, EngineError, ItemSelectionModel, LjosObject, LjosType, MetaRef, NodeId, ObjectId,
+    Value, Version, ljos_impl,
 };
 use ljos_quick::{
     CellBlock, CellSelector, Item, TableView, cell_block_rect, flickable, select_by,
@@ -52,8 +52,8 @@ pub(crate) struct RectState {
 }
 
 /// `SelectionRectangle`.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick.Templates",
     name = "SelectionRectangle",
     extends = Control,
@@ -61,21 +61,21 @@ pub(crate) struct RectState {
     attached = SelectionRectangleAttached
 )]
 pub struct SelectionRectangle {
-    #[qml(base)]
+    #[ljos(base)]
     pub control: Control,
-    #[qml(notify, enumeration = "SelectionMode")]
+    #[ljos(notify, enumeration = "SelectionMode")]
     pub selection_mode: i32,
-    #[qml(notify, object = "Item")]
+    #[ljos(notify, object = "Item")]
     pub target: Option<ObjectId>,
-    #[qml(notify, object = "Component")]
+    #[ljos(notify, object = "Component")]
     pub top_left_handle: Option<ObjectId>,
-    #[qml(notify, object = "Component")]
+    #[ljos(notify, object = "Component")]
     pub bottom_right_handle: Option<ObjectId>,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub active: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub dragging: bool,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) state: Rc<RectState>,
 }
 
@@ -95,18 +95,18 @@ impl Default for SelectionRectangle {
 }
 
 /// What `SelectionRectangle.` reads on a handle.
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "SelectionRectangleAttached")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "SelectionRectangleAttached")]
 pub struct SelectionRectangleAttached {
-    #[qml(notify, readonly, object = "SelectionRectangle")]
+    #[ljos(notify, readonly, object = "SelectionRectangle")]
     pub control: Option<ObjectId>,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub dragging: bool,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl SelectionRectangle {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         start(cx.engine, cx.this)
     }

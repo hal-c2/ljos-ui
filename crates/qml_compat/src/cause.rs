@@ -120,7 +120,7 @@ pub enum Cause {
     /// `grabPermissions`, which Ljós's API has as a gesture's `takeOver`.
     GrabPermissions,
     /// `createQmlObject` read off something other than the global `Qt`.
-    QmlText,
+    ComponentText,
     /// An attached object read off a non-item `on`.
     AttachedOffNoItem {
         name: String,
@@ -636,7 +636,7 @@ impl fmt::Display for Cause {
             Cause::GrabPermissions => f.write_str(
                 "`grabPermissions` is a gesture's `takeOver` in Ljós's API only as `PointerHandler.CanTakeOverFromAnything`, set on a gesture that has one",
             ),
-            Cause::QmlText => {
+            Cause::ComponentText => {
                 f.write_str("it makes objects from QML text through an object other than `Qt`, which the pass cannot follow")
             }
             Cause::AttachedOffNoItem { name, on } => write!(

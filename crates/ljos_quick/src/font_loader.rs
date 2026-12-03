@@ -8,8 +8,8 @@
 use std::sync::Arc;
 
 use ljos_engine::{
-    Atom, Cx, Engine, EngineError, Font, LogLevel, ObjectId, PropIndex, QmlObject, QtObject, Url,
-    Value, qml_impl,
+    Atom, Cx, Engine, EngineError, Font, LjosObject, LogLevel, ObjectId, PropIndex, QtObject, Url,
+    Value, ljos_impl,
 };
 use ljos_platform::{FetchError, Platform, is_remote};
 
@@ -35,29 +35,29 @@ pub(crate) fn font_loader_enums() -> EnumTable {
 ///
 /// Clearing `source` makes the loader `Null` again; Qt 6.11 says `Loading`
 /// then, which nothing documents.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "FontLoader",
     extends = QtObject,
     enums = font_loader_enums
 )]
 pub struct FontLoader {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub source: Url,
     /// The family of the first face in the file.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub name: Atom,
     /// [`crate::enums::loader_status`].
-    #[qml(notify, readonly, enumeration = "Status")]
+    #[ljos(notify, readonly, enumeration = "Status")]
     pub status: i32,
     /// The first face: its family at its own weight and slant.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub font: Font,
     /// Bumped by every load, so that an answer to an older one is dropped.
-    #[qml(skip)]
+    #[ljos(skip)]
     generation: u64,
 }
 
@@ -74,9 +74,9 @@ impl Default for FontLoader {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl FontLoader {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         e.watch(me, FontLoader::SOURCE.index, move |e, _| load(e, me))?;
@@ -197,13 +197,13 @@ fn loaded(e: &Engine, me: ObjectId, url: &str, bytes: Result<Vec<u8>, String>) {
 }
 
 /// What `Qt.fontFamilies()` asks; one per engine, made when scripts start.
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "FontFamilies", uncreatable)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "FontFamilies", uncreatable)]
 pub struct FontFamilies {}
 
-#[qml_impl]
+#[ljos_impl]
 impl FontFamilies {
-    #[qml(invokable, name = "families")]
+    #[ljos(invokable, name = "families")]
     fn families(_cx: &Cx) -> Value {
         let names = font_families();
         Value::List(

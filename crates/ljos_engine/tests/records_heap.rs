@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use ljos_compiler::{Project, compile_file};
 use ljos_engine::{Atom, Engine, MapSource, ObjectId, PropertyMap, QtObject, Value};
-use qml_front::QtTypeOracle;
+use ljos_front::QtTypeOracle;
 
 const MAIN: &str = r#"import QtQml
 QtObject {

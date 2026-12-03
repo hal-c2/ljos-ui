@@ -35,23 +35,23 @@ use crate::model::{
     ItemModel, ModelChange, ModelListener, ModelListeners, ModelRow, RowKey, RowKind, RowShape,
     row_shape,
 };
-use crate::object::QmlType;
+use crate::object::LjosType;
 use crate::types::Copied;
 use crate::value::Value;
-use crate::{QmlObject, WriteKind, qml_impl};
+use crate::{LjosObject, WriteKind, ljos_impl};
 
 /// `ListModel`.
-#[derive(QmlObject)]
-#[qml(module = "QtQml.Models", name = "ListModel", extends = QtObject)]
+#[derive(LjosObject)]
+#[ljos(module = "QtQml.Models", name = "ListModel", extends = QtObject)]
 pub struct ListModel {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub count: i32,
     /// Whether roles may change type and rows may have sparse roles.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub dynamic_roles: bool,
-    #[qml(skip)]
+    #[ljos(skip)]
     state: Rc<ListState>,
 }
 
@@ -75,10 +75,10 @@ impl std::fmt::Debug for ListModel {
 }
 
 /// `ListElement`: a row of the `ListModel` it is written in.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQml.Models", name = "ListElement", extends = QtObject)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQml.Models", name = "ListElement", extends = QtObject)]
 pub struct ListElement {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
 }
 
@@ -137,7 +137,7 @@ impl RoleKind {
 fn is_list_model(engine: &Engine, obj: ObjectId) -> bool {
     engine
         .meta_of(obj)
-        .is_some_and(|m| m.inherits(<ListModel as QmlType>::static_meta()))
+        .is_some_and(|m| m.inherits(<ListModel as LjosType>::static_meta()))
 }
 
 #[derive(Debug)]
@@ -415,7 +415,7 @@ impl ListState {
         let Some(me) = self.me.get().filter(|me| engine.any_connection(*me)) else {
             return;
         };
-        let Some(s) = <ListModel as QmlType>::static_meta().signal_index(name) else {
+        let Some(s) = <ListModel as LjosType>::static_meta().signal_index(name) else {
             return;
         };
         if engine.signal_connected(me, s) {
@@ -921,39 +921,39 @@ pub(crate) fn nested_model<K: Deref<Target = str>, E: IntoIterator<Item = (K, Va
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl ListModel {
-    #[qml(signal, name = "dataChanged")]
+    #[ljos(signal, name = "dataChanged")]
     fn data_changed(top_left: Value, bottom_right: Value, roles: Value);
 
-    #[qml(signal, name = "headerDataChanged")]
+    #[ljos(signal, name = "headerDataChanged")]
     fn header_data_changed(orientation: i32, first: i32, last: i32);
 
-    #[qml(signal, name = "layoutAboutToBeChanged")]
+    #[ljos(signal, name = "layoutAboutToBeChanged")]
     fn layout_about_to_be_changed(parents: Value, hint: i32);
 
-    #[qml(signal, name = "layoutChanged")]
+    #[ljos(signal, name = "layoutChanged")]
     fn layout_changed(parents: Value, hint: i32);
 
-    #[qml(signal, name = "modelAboutToBeReset")]
+    #[ljos(signal, name = "modelAboutToBeReset")]
     fn model_about_to_be_reset();
 
-    #[qml(signal, name = "modelReset")]
+    #[ljos(signal, name = "modelReset")]
     fn model_reset();
 
-    #[qml(signal, name = "rowsAboutToBeInserted")]
+    #[ljos(signal, name = "rowsAboutToBeInserted")]
     fn rows_about_to_be_inserted(parent: Value, first: i32, last: i32);
 
-    #[qml(signal, name = "rowsInserted")]
+    #[ljos(signal, name = "rowsInserted")]
     fn rows_inserted(parent: Value, first: i32, last: i32);
 
-    #[qml(signal, name = "rowsAboutToBeRemoved")]
+    #[ljos(signal, name = "rowsAboutToBeRemoved")]
     fn rows_about_to_be_removed(parent: Value, first: i32, last: i32);
 
-    #[qml(signal, name = "rowsRemoved")]
+    #[ljos(signal, name = "rowsRemoved")]
     fn rows_removed(parent: Value, first: i32, last: i32);
 
-    #[qml(signal, name = "rowsAboutToBeMoved")]
+    #[ljos(signal, name = "rowsAboutToBeMoved")]
     fn rows_about_to_be_moved(
         source_parent: Value,
         source_start: i32,
@@ -962,7 +962,7 @@ impl ListModel {
         destination_row: i32,
     );
 
-    #[qml(signal, name = "rowsMoved")]
+    #[ljos(signal, name = "rowsMoved")]
     fn rows_moved(
         source_parent: Value,
         source_start: i32,
@@ -971,19 +971,19 @@ impl ListModel {
         destination_row: i32,
     );
 
-    #[qml(signal, name = "columnsAboutToBeInserted")]
+    #[ljos(signal, name = "columnsAboutToBeInserted")]
     fn columns_about_to_be_inserted(parent: Value, first: i32, last: i32);
 
-    #[qml(signal, name = "columnsInserted")]
+    #[ljos(signal, name = "columnsInserted")]
     fn columns_inserted(parent: Value, first: i32, last: i32);
 
-    #[qml(signal, name = "columnsAboutToBeRemoved")]
+    #[ljos(signal, name = "columnsAboutToBeRemoved")]
     fn columns_about_to_be_removed(parent: Value, first: i32, last: i32);
 
-    #[qml(signal, name = "columnsRemoved")]
+    #[ljos(signal, name = "columnsRemoved")]
     fn columns_removed(parent: Value, first: i32, last: i32);
 
-    #[qml(signal, name = "columnsAboutToBeMoved")]
+    #[ljos(signal, name = "columnsAboutToBeMoved")]
     fn columns_about_to_be_moved(
         source_parent: Value,
         source_start: i32,
@@ -992,7 +992,7 @@ impl ListModel {
         destination_column: i32,
     );
 
-    #[qml(signal, name = "columnsMoved")]
+    #[ljos(signal, name = "columnsMoved")]
     fn columns_moved(
         source_parent: Value,
         source_start: i32,
@@ -1003,13 +1003,13 @@ impl ListModel {
 
     /// The model index of the row: what a selection model or a view is
     /// handed; the invalid index out of range.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn index(cx: &Cx, row: Value, column: Value) -> Value {
         crate::item_selection::list_index(cx.engine, cx.this, &row, &column)
     }
 
     /// The row at `index` as a live object; `undefined` out of range.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn get(cx: &Cx, index: Value) -> Value {
         let Some(state) = ListState::of(cx.engine, cx.this) else {
             return Value::Undefined;
@@ -1021,7 +1021,7 @@ impl ListModel {
     }
 
     /// Adds a row from a JS object, or one per object of an array.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn append(cx: &Cx, item: Copied) {
         let Some(state) = ListState::of(cx.engine, cx.this) else {
             return;
@@ -1032,7 +1032,7 @@ impl ListModel {
         }
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn insert(cx: &Cx, index: Value, item: Copied) {
         let Some(state) = ListState::of(cx.engine, cx.this) else {
             return;
@@ -1049,7 +1049,7 @@ impl ListModel {
     }
 
     /// Removes `count` rows (one when not given) from `index`.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn remove(cx: &Cx, index: Value, count: Value) {
         let Some(state) = ListState::of(cx.engine, cx.this) else {
             return;
@@ -1075,7 +1075,7 @@ impl ListModel {
 
     /// Moves `count` rows from `from` so that the first of them ends up
     /// at `to`.
-    #[qml(invokable, name = "move")]
+    #[ljos(invokable, name = "move")]
     fn move_rows(cx: &Cx, from: Value, to: Value, count: Value) {
         let Some(state) = ListState::of(cx.engine, cx.this) else {
             return;
@@ -1098,7 +1098,7 @@ impl ListModel {
 
     /// Changes the roles of the row at `index` that `item` names. At
     /// `count` it appends.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn set(cx: &Cx, index: Value, item: Copied) {
         let Some(state) = ListState::of(cx.engine, cx.this) else {
             return;
@@ -1119,7 +1119,7 @@ impl ListModel {
         }
     }
 
-    #[qml(invokable, name = "setProperty")]
+    #[ljos(invokable, name = "setProperty")]
     fn set_property(cx: &Cx, index: Value, property: Value, value: Value) {
         let Some(state) = ListState::of(cx.engine, cx.this) else {
             return;
@@ -1138,7 +1138,7 @@ impl ListModel {
         );
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn clear(cx: &Cx) {
         if let Some(state) = ListState::of(cx.engine, cx.this) {
             state.clear(cx.engine);
@@ -1147,9 +1147,9 @@ impl ListModel {
 
     /// The `ListElement`s were read from the IR; the objects made for
     /// them have nothing left to do.
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
-        let element = <ListElement as QmlType>::static_meta();
+        let element = <ListElement as LjosType>::static_meta();
         for c in cx.engine.children(cx.this) {
             if cx.engine.meta_of(c).is_some_and(|m| m.inherits(element)) {
                 cx.engine.destroy(c);

@@ -8,8 +8,8 @@
 
 use ljos_a11y::ColorScheme;
 use ljos_engine::{
-    Color, Cx, Engine, EngineError, LogLevel, ObjectId, PropIndex, QmlObject, QtObject, Value,
-    qml_impl,
+    Color, Cx, Engine, EngineError, LjosObject, LogLevel, ObjectId, PropIndex, QtObject, Value,
+    ljos_impl,
 };
 
 use crate::enums::EnumTable;
@@ -34,50 +34,50 @@ pub(crate) fn system_palette_enums() -> EnumTable {
 }
 
 /// `SystemPalette` (QtQuick).
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "SystemPalette",
     extends = QtObject,
     enums = system_palette_enums
 )]
 pub struct SystemPalette {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
     /// [`color_group`].
-    #[qml(notify, enumeration = "ColorGroup")]
+    #[ljos(notify, enumeration = "ColorGroup")]
     pub color_group: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub window: Color,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub window_text: Color,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub base: Color,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub text: Color,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub alternate_base: Color,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub button: Color,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub button_text: Color,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub light: Color,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub midlight: Color,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub dark: Color,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub mid: Color,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub shadow: Color,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub highlight: Color,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub highlighted_text: Color,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub placeholder_text: Color,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub accent: Color,
 }
 
@@ -164,12 +164,12 @@ fn colours(scheme: ColorScheme, group: i32) -> [Color; 16] {
     table.map(rgb)
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl SystemPalette {
-    #[qml(signal, name = "paletteChanged")]
+    #[ljos(signal, name = "paletteChanged")]
     fn palette_changed();
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let me = cx.this;
         // Tracked: the scheme and the group, so a change of either runs it

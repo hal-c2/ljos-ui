@@ -22,8 +22,8 @@ use std::rc::Rc;
 use ljos_a11y::accesskit::Role as AkRole;
 use ljos_a11y::{NodeData, Role};
 use ljos_engine::{
-    Cx, Engine, EngineError, MetaRef, ObjectId, QmlObject, QmlType, Rect, Value, WriteKind,
-    qml_impl,
+    Cx, Engine, EngineError, LjosObject, LjosType, MetaRef, ObjectId, Rect, Value, WriteKind,
+    ljos_impl,
 };
 use ljos_quick::keys::{KeyItem, key, register_key_item};
 use ljos_quick::{AccessibleAction, AccessibleItem, register_accessible_item};
@@ -38,16 +38,16 @@ use crate::text_area::TextArea;
 use crate::util::{flag, is_a, is_unset, num, object};
 
 /// `ScrollView`.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick.Templates", name = "ScrollView", extends = Pane)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick.Templates", name = "ScrollView", extends = Pane)]
 pub struct ScrollView {
-    #[qml(base)]
+    #[ljos(base)]
     pub pane: Pane,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub effective_scroll_bar_width: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub effective_scroll_bar_height: f64,
-    #[qml(skip)]
+    #[ljos(skip)]
     state: Rc<ViewState>,
 }
 
@@ -166,9 +166,9 @@ fn has_content(engine: &Engine, view: ObjectId) -> bool {
     matches!(engine.read(view, Pane::CONTENT_DATA.index), Value::List(l) if !l.is_empty())
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl ScrollView {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, obj) = (cx.engine, cx.this);
         let st = e.with(obj, |v: &ScrollView| v.state.clone())?;

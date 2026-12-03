@@ -15,7 +15,7 @@ use std::cell::RefCell;
 use std::fmt;
 use std::rc::Rc;
 
-use ljos_engine::{Engine, LogLevel, ObjectId, QmlObject, QtObject, Value, qml_impl};
+use ljos_engine::{Engine, LjosObject, LogLevel, ObjectId, QtObject, Value, ljos_impl};
 use regex_automata::hybrid::dfa::{Cache, DFA};
 use regex_automata::util::syntax;
 use regex_automata::{Anchored, Input, MatchKind};
@@ -37,17 +37,17 @@ pub enum Validation {
 }
 
 /// `IntValidator` (QtQuick).
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick", name = "IntValidator", extends = QtObject)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick", name = "IntValidator", extends = QtObject)]
 pub struct IntValidator {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub bottom: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub top: i32,
     /// Kept; numbers are read in the C locale.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub locale: String,
 }
 
@@ -62,7 +62,7 @@ impl Default for IntValidator {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl IntValidator {}
 
 /// `DoubleValidator.notation`.
@@ -82,28 +82,28 @@ fn double_enums() -> EnumTable {
 }
 
 /// `DoubleValidator` (QtQuick).
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "DoubleValidator",
     extends = QtObject,
     enums = double_enums
 )]
 pub struct DoubleValidator {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub bottom: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub top: f64,
     /// The most digits after the decimal point.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub decimals: i32,
     /// One of [`notation`].
-    #[qml(notify, enumeration = "Notation")]
+    #[ljos(notify, enumeration = "Notation")]
     pub notation: i32,
     /// Kept; numbers are read in the C locale.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub locale: String,
 }
 
@@ -120,7 +120,7 @@ impl Default for DoubleValidator {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl DoubleValidator {}
 
 /// A pattern made into something that judges texts.
@@ -163,19 +163,19 @@ impl fmt::Debug for Compiled {
 /// pattern with those parts loosened runs as a DFA beside it to say when a
 /// text can never match. Where a look-ahead would decide only on text not
 /// yet typed, that leaves the text intermediate.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "RegularExpressionValidator",
     extends = QtObject
 )]
 pub struct RegularExpressionValidator {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
     /// A JavaScript regular expression (`/[a-z]+/`).
-    #[qml(notify)]
+    #[ljos(notify)]
     pub regular_expression: Value,
-    #[qml(skip)]
+    #[ljos(skip)]
     compiled: Rc<RefCell<Option<Compiled>>>,
 }
 
@@ -189,7 +189,7 @@ impl Default for RegularExpressionValidator {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl RegularExpressionValidator {}
 
 /// What `validator` says of `text`. Reads the validator's properties

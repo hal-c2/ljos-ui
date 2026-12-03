@@ -18,20 +18,20 @@ use ljos::prelude::*;
 /// What it shows is typed text, one character to a cell, wrapping at the
 /// last column; it is not a property, so the grid asks to be painted again
 /// itself when it changes.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Example", name = "CellGrid", extends = Item)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Example", name = "CellGrid", extends = Item)]
 pub struct CellGrid {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub font: Font,
     /// How many cells fit across, from the font and the width.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub columns: i32,
     /// How many cells fit down, from the font and the height.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub rows: i32,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub cells: Rc<RefCell<Cells>>,
 }
 
@@ -51,9 +51,9 @@ pub struct Cells {
     pub focus_lost: Option<ConnectionId>,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl CellGrid {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         let cells = cells_of(e, me);

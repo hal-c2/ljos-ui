@@ -116,7 +116,7 @@ mod tests {
     /// As with every other per-type registry, a later registration wins.
     #[test]
     fn the_last_tint_registered_wins() {
-        use ljos_engine::QmlType;
+        use ljos_engine::LjosType;
 
         let e = Engine::new();
         crate::register(&e);

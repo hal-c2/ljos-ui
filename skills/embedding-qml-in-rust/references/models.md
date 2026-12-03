@@ -2,19 +2,19 @@
 
 ## Contents
 
-- Implementing `QmlListModel`
+- Implementing `LjosListModel`
 - Reporting changes with `ModelSignals`
 - Editable delegates and stable row keys
 - How views stay fast on long lists
 - See also
 
-After reading this page, you will be able to expose Rust list data to QML views with `QmlListModel`, notify views when rows are inserted, removed, moved, modified or reset, and understand how Ljós keeps large lists cheap.
+After reading this page, you will be able to expose Rust list data to QML views with `LjosListModel`, notify views when rows are inserted, removed, moved, modified or reset, and understand how Ljós keeps large lists cheap.
 
-## Implementing `QmlListModel`
+## Implementing `LjosListModel`
 
-To back a QML view with Rust list data, implement the `QmlListModel` trait and attach your model to an object on the `Engine` with `Engine::set_list_model`.
+To back a QML view with Rust list data, implement the `LjosListModel` trait and attach your model to an object on the `Engine` with `Engine::set_list_model`.
 
-`QmlListModel` requires three methods: `row_count`, `role_names` and `data`:
+`LjosListModel` requires three methods: `row_count`, `role_names` and `data`:
 
 ```rust
 use std::cell::RefCell;
@@ -26,7 +26,7 @@ struct Titles {
     rows: RefCell<Vec<String>>,
 }
 
-impl QmlListModel for Titles {
+impl LjosListModel for Titles {
     fn row_count(&self) -> usize {
         self.rows.borrow().len()
     }
@@ -48,7 +48,7 @@ fn main() {
     let titles = Rc::new(Titles::default());
     let holder = engine.create_native(QtObject::default(), None).unwrap();
     let signals = engine
-        .set_list_model(holder, Rc::clone(&titles) as Rc<dyn QmlListModel>)
+        .set_list_model(holder, Rc::clone(&titles) as Rc<dyn LjosListModel>)
         .unwrap();
 
     let at = titles.rows.borrow().len();
@@ -85,7 +85,7 @@ Item {
 }
 ```
 
-Under the hood, views read through the lower-level `ItemModel` trait (and `Engine::set_object_model`); `Engine::set_list_model` adapts your `QmlListModel` implementation to `ItemModel`.
+Under the hood, views read through the lower-level `ItemModel` trait (and `Engine::set_object_model`); `Engine::set_list_model` adapts your `LjosListModel` implementation to `ItemModel`.
 
 ## Reporting changes with `ModelSignals`
 
@@ -100,7 +100,7 @@ Under the hood, views read through the lower-level `ItemModel` trait (and `Engin
 
 ## Editable delegates and stable row keys
 
-`QmlListModel` provides two optional methods with defaults:
+`LjosListModel` provides two optional methods with defaults:
 
 - **`set_data`**: defaults to refusing writes from QML delegates. Override `set_data` if delegates in your view assign back to model roles.
 - **`row_key`**: defaults to returning the row's current index. If your model reorders or moves rows, override `row_key` to return a stable identifier for each row so views preserve delegate state across moves.
@@ -141,7 +141,7 @@ Even with 10,000 rows in the model, at most 14 delegates exist at once for a 300
 
 - **Viewport-only instantiation and lazy bindings.** Delegates are created only near the viewport. Any binding on a delegate that feeds only rendering is evaluated lazily when painted, and cache delegates outside the visible area are incubated in time slices of at most 3 ms per frame at 60 Hz.
 - **Linked component and row plans.** What every instance of a delegate component shares (native property indexes, meta-objects, attached types and ID slots) is linked once on first use into a *component plan*, and a view links a *row plan* for the role values handed to each delegate per row. Instantiating a new delegate as the user scrolls is then a set of indexed writes and indexed binding installs without repeated string lookups.
-- **Inspecting models at runtime.** In `ljos observe` (or through the MCP inspector's `app_objects` and `app_set_property` tools), you can list every live model—including `QmlListModel` instances, `ListModel`, `ObjectModel`, `DelegateModel`, arrays and numbers—page through its rows with `offset` and `limit`, watch its change count, and edit individual cells.
+- **Inspecting models at runtime.** In `ljos observe` (or through the MCP inspector's `app_objects` and `app_set_property` tools), you can list every live model—including `LjosListModel` instances, `ListModel`, `ObjectModel`, `DelegateModel`, arrays and numbers—page through its rows with `offset` and `limit`, watch its change count, and edit individual cells.
 
 ## See also
 

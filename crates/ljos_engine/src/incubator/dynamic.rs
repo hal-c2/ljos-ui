@@ -9,7 +9,7 @@
 //!
 //! `Qt.createQmlObject` takes QML as text. A shipped program has no
 //! compiler (it runs compiled files only), so the text goes to whoever the
-//! host installed with [`Engine::set_qml_text_compiler`]: a development
+//! host installed with [`Engine::set_component_text_compiler`]: a development
 //! host. Without one the call is an error the script can catch.
 
 use std::cell::{Cell, RefCell};
@@ -28,7 +28,7 @@ use crate::ids::{ContextId, ObjectId};
 use crate::js::{JsState, obj_to_u64, u64_to_obj};
 use crate::loader::{LoadedFile, join_url};
 use crate::meta::MetaRef;
-use crate::object::QmlType;
+use crate::object::LjosType;
 use crate::qtqml::Component;
 use crate::types::{TypeTag, Url};
 use crate::value::Value;
@@ -40,9 +40,9 @@ pub(crate) const AT_EXPORT: &str = "__ljos_at";
 /// The name Qt gives text that was handed over without one.
 const UNNAMED: &str = "inline";
 
-/// QML a script holds as text, for [`QmlTextCompiler`].
+/// QML a script holds as text, for [`ComponentTextCompiler`].
 #[derive(Debug, Clone, Copy)]
-pub struct QmlText<'a> {
+pub struct ComponentText<'a> {
     /// The key the text is compiled under: the types it names are looked
     /// for as a file of this key would find them.
     pub key: &'a str,
@@ -55,19 +55,20 @@ pub struct QmlText<'a> {
 
 /// What was wrong with a text, and where in it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct QmlTextError {
+pub struct ComponentTextError {
     pub line: u32,
     pub column: u32,
     pub message: String,
 }
 
 /// Compiles the text of `Qt.createQmlObject`. A development host installs
-/// one ([`Engine::set_qml_text_compiler`]); a shipped program has none.
-pub type QmlTextCompiler = Rc<dyn Fn(QmlText<'_>) -> Result<CompiledFile, Vec<QmlTextError>>>;
+/// one ([`Engine::set_component_text_compiler`]); a shipped program has none.
+pub type ComponentTextCompiler =
+    Rc<dyn Fn(ComponentText<'_>) -> Result<CompiledFile, Vec<ComponentTextError>>>;
 
 #[derive(Default)]
 struct Dynamic {
-    compiler: RefCell<Option<QmlTextCompiler>>,
+    compiler: RefCell<Option<ComponentTextCompiler>>,
     /// Texts made so far: each is a module of its own.
     texts: Cell<u64>,
     /// While a text is made: the properties it names that no type has.
@@ -109,14 +110,14 @@ enum TextFault {
     /// The call itself was wrong.
     Call(String),
     /// The text was: (address, error).
-    Text(Vec<(String, QmlTextError)>),
+    Text(Vec<(String, ComponentTextError)>),
 }
 
 impl Engine {
     /// Gives `Qt.createQmlObject` its compiler, or takes it away. The
     /// compiler is given the text and the key to compile it under, and is
     /// to compile it against the files the program was compiled from.
-    pub fn set_qml_text_compiler(&self, compiler: Option<QmlTextCompiler>) {
+    pub fn set_component_text_compiler(&self, compiler: Option<ComponentTextCompiler>) {
         *self.extension::<Dynamic>().compiler.borrow_mut() = compiler;
     }
 
@@ -320,7 +321,7 @@ impl Engine {
         owner: Option<ObjectId>,
     ) -> Result<ObjectId, EngineError> {
         let c = self.create(
-            MetaRef::Static(<Component as QmlType>::static_meta()),
+            MetaRef::Static(<Component as LjosType>::static_meta()),
             owner,
         )?;
         self.with_mut::<Component, _>(c, |comp| {
@@ -351,7 +352,7 @@ impl Engine {
             Err(e) => return Some(Err(format!("{url}: {e}"))),
         };
         Some(
-            compiler(QmlText {
+            compiler(ComponentText {
                 key,
                 url,
                 text: &text,
@@ -387,17 +388,17 @@ impl Engine {
         };
         let url = join_url(base, place.filter(|p| !p.is_empty()).unwrap_or(UNNAMED));
         let key = self.url_key(&url);
-        let at = |errors: Vec<QmlTextError>| {
+        let at = |errors: Vec<ComponentTextError>| {
             TextFault::Text(errors.into_iter().map(|e| (url.clone(), e)).collect())
         };
         let plain = |message: String| {
-            at(vec![QmlTextError {
+            at(vec![ComponentTextError {
                 line: 0,
                 column: 0,
                 message,
             }])
         };
-        let ir = compiler(QmlText {
+        let ir = compiler(ComponentText {
             key: &key,
             url: &url,
             text,
@@ -598,7 +599,7 @@ impl Engine {
 
 /// An error of the engine's as one of a text: `url:line:col: message` is
 /// taken apart again, so that a script reads the place as numbers.
-fn located(url: &str, message: String) -> QmlTextError {
+fn located(url: &str, message: String) -> ComponentTextError {
     let parsed = message
         .strip_prefix(url)
         .and_then(|rest| rest.strip_prefix(':'))
@@ -609,12 +610,12 @@ fn located(url: &str, message: String) -> QmlTextError {
             Some((line, column, parts.next()?.trim_start().to_owned()))
         });
     match parsed {
-        Some((line, column, message)) => QmlTextError {
+        Some((line, column, message)) => ComponentTextError {
             line,
             column,
             message,
         },
-        None => QmlTextError {
+        None => ComponentTextError {
             line: 0,
             column: 0,
             message,

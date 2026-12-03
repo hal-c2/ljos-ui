@@ -11,7 +11,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use ljos_engine::{Engine, ObjectId, Point, QmlObject, QmlType, QtObject, Value, qml_impl};
+use ljos_engine::{Engine, LjosObject, LjosType, ObjectId, Point, QtObject, Value, ljos_impl};
 use ljos_render::kurbo;
 
 use crate::enums::EnumTable;
@@ -42,30 +42,30 @@ fn pinch_enums() -> EnumTable {
 
 /// The `pinch` group of a `PinchArea` (`Pinch` in Qt). The limits are
 /// qml6's: a target is neither scaled nor turned until they are opened.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick", name = "Pinch", enums = pinch_enums)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick", name = "Pinch", enums = pinch_enums)]
 pub struct Pinch {
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub target: Option<ObjectId>,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub active: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub minimum_scale: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub maximum_scale: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub minimum_rotation: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub maximum_rotation: f64,
-    #[qml(notify, enumeration = "Axis")]
+    #[ljos(notify, enumeration = "Axis")]
     pub drag_axis: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub minimum_x: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub maximum_x: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub minimum_y: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub maximum_y: f64,
 }
 
@@ -90,36 +90,36 @@ impl Default for Pinch {
 
 /// The `pinch` parameter of a PinchArea's signals (`PinchEvent` in Qt,
 /// which no file names). Points are in the area's space.
-#[derive(Debug, QmlObject)]
-#[qml(name = "PinchEvent", extends = QtObject, uncreatable)]
+#[derive(Debug, LjosObject)]
+#[ljos(name = "PinchEvent", extends = QtObject, uncreatable)]
 pub struct PinchEvent {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub center: Point,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub start_center: Point,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub previous_center: Point,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub scale: f64,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub previous_scale: f64,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub angle: f64,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub previous_angle: f64,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub rotation: f64,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub point1: Point,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub point2: Point,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub start_point1: Point,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub start_point2: Point,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub point_count: i32,
     pub accepted: bool,
 }
@@ -147,27 +147,27 @@ impl Default for PinchEvent {
 }
 
 /// `PinchArea` (QtQuick).
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick", name = "PinchArea", extends = Item)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick", name = "PinchArea", extends = Item)]
 pub struct PinchArea {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
-    #[qml(group)]
+    #[ljos(group)]
     pub pinch: Pinch,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) state: Rc<PinchAreaState>,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl PinchArea {
-    #[qml(signal, name = "pinchStarted")]
+    #[ljos(signal, name = "pinchStarted")]
     fn pinch_started(pinch: ObjectId);
-    #[qml(signal, name = "pinchUpdated")]
+    #[ljos(signal, name = "pinchUpdated")]
     fn pinch_updated(pinch: ObjectId);
-    #[qml(signal, name = "pinchFinished")]
+    #[ljos(signal, name = "pinchFinished")]
     fn pinch_finished(pinch: ObjectId);
     /// Never sent: no platform here tells a smart zoom.
-    #[qml(signal, name = "smartZoom")]
+    #[ljos(signal, name = "smartZoom")]
     fn smart_zoom(pinch: ObjectId);
 }
 

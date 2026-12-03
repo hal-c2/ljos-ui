@@ -1,4 +1,4 @@
-//! `#[derive(QmlObject)]`: a Rust struct as a QML type.
+//! `#[derive(LjosObject)]`: a Rust struct as a QML type.
 
 use proc_macro2::TokenStream as TokenStream2;
 use quote::{format_ident, quote};
@@ -233,19 +233,19 @@ pub(crate) fn derive(input: &DeriveInput) -> Result<TokenStream2> {
     if !input.generics.params.is_empty() || input.generics.where_clause.is_some() {
         return Err(Error::new(
             input.generics.span(),
-            "#[derive(QmlObject)] does not support generic types",
+            "#[derive(LjosObject)] does not support generic types",
         ));
     }
     let Data::Struct(data) = &input.data else {
         return Err(Error::new(
             input.ident.span(),
-            "#[derive(QmlObject)] needs a struct with named fields",
+            "#[derive(LjosObject)] needs a struct with named fields",
         ));
     };
     let Fields::Named(fields) = &data.fields else {
         return Err(Error::new(
             input.ident.span(),
-            "#[derive(QmlObject)] needs a struct with named fields",
+            "#[derive(LjosObject)] needs a struct with named fields",
         ));
     };
     let c = container_attrs(&input.attrs)?;
@@ -263,12 +263,12 @@ pub(crate) fn derive(input: &DeriveInput) -> Result<TokenStream2> {
         }
         let ident = field.ident.clone().expect("named field");
         if base.is_some() {
-            return Err(Error::new(ident.span(), "only one #[qml(base)] field"));
+            return Err(Error::new(ident.span(), "only one #[ljos(base)] field"));
         }
         if a.group || a.notify || a.readonly || a.rename.is_some() {
             return Err(Error::new(
                 ident.span(),
-                "#[qml(base)] takes no other attributes",
+                "#[ljos(base)] takes no other attributes",
             ));
         }
         base = Some((ident, field.ty.clone()));
@@ -281,8 +281,8 @@ pub(crate) fn derive(input: &DeriveInput) -> Result<TokenStream2> {
         && !c.uncreatable
         && qml_name != "QtObject";
     let base_count = match &base {
-        Some((_, b)) => quote!(<#b as #e::QmlType>::PROPERTY_COUNT),
-        None if implied_base => quote!(<#e::QtObject as #e::QmlType>::PROPERTY_COUNT),
+        Some((_, b)) => quote!(<#b as #e::LjosType>::PROPERTY_COUNT),
+        None if implied_base => quote!(<#e::QtObject as #e::LjosType>::PROPERTY_COUNT),
         None => quote!(0u32),
     };
 
@@ -391,14 +391,14 @@ pub(crate) fn derive(input: &DeriveInput) -> Result<TokenStream2> {
                     None => quote!(<#inner as ::std::default::Default>::default),
                 };
                 accessors.push(quote! {
-                    fn #get(o: &dyn #e::QmlObject) -> &dyn #e::QmlObject {
+                    fn #get(o: &dyn #e::LjosObject) -> &dyn #e::LjosObject {
                         static UNSET: ::std::sync::OnceLock<#inner> = ::std::sync::OnceLock::new();
                         match &#p::downcast::<#ty>(o).#ident {
                             ::std::option::Option::Some(g) => &**g,
                             ::std::option::Option::None => UNSET.get_or_init(#unset),
                         }
                     }
-                    fn #get_mut(o: &mut dyn #e::QmlObject) -> &mut dyn #e::QmlObject {
+                    fn #get_mut(o: &mut dyn #e::LjosObject) -> &mut dyn #e::LjosObject {
                         &mut **#p::downcast_mut::<#ty>(o).#ident.get_or_insert_with(
                             || #p::Box::new(#unset()),
                         )
@@ -407,10 +407,10 @@ pub(crate) fn derive(input: &DeriveInput) -> Result<TokenStream2> {
                 inner
             } else {
                 accessors.push(quote! {
-                    fn #get(o: &dyn #e::QmlObject) -> &dyn #e::QmlObject {
+                    fn #get(o: &dyn #e::LjosObject) -> &dyn #e::LjosObject {
                         &#p::downcast::<#ty>(o).#ident
                     }
-                    fn #get_mut(o: &mut dyn #e::QmlObject) -> &mut dyn #e::QmlObject {
+                    fn #get_mut(o: &mut dyn #e::LjosObject) -> &mut dyn #e::LjosObject {
                         &mut #p::downcast_mut::<#ty>(o).#ident
                     }
                 });
@@ -418,7 +418,7 @@ pub(crate) fn derive(input: &DeriveInput) -> Result<TokenStream2> {
             };
             let fty = &fty;
             builder.push(quote! {
-                .group(#name, <#fty as #e::QmlType>::static_meta(), #flags, #get, #get_mut)
+                .group(#name, <#fty as #e::LjosType>::static_meta(), #flags, #get, #get_mut)
             });
             if a.reset.is_some() {
                 builder.push(quote!(.whole_group(#name)));
@@ -433,9 +433,9 @@ pub(crate) fn derive(input: &DeriveInput) -> Result<TokenStream2> {
             consts.push(quote! {
                 #[doc = #doc]
                 pub const #cname: #e::Prop<#fty> =
-                    #e::Prop::new(#index, <#ty as #e::QmlType>::static_meta);
+                    #e::Prop::new(#index, <#ty as #e::LjosType>::static_meta);
             });
-            count.push(quote!((1 + <#fty as #e::QmlType>::PROPERTY_COUNT)));
+            count.push(quote!((1 + <#fty as #e::LjosType>::PROPERTY_COUNT)));
             continue;
         }
 
@@ -453,22 +453,22 @@ pub(crate) fn derive(input: &DeriveInput) -> Result<TokenStream2> {
                     n,
                     n >= 0
                         || *SIGNED.get_or_init(|| {
-                            <#ty as #e::QmlType>::static_meta().enum_signed(#enumeration)
+                            <#ty as #e::LjosType>::static_meta().enum_signed(#enumeration)
                         }),
                 )
             }}
         } else {
-            quote!(#e::QmlValue::to_value(&#p::downcast::<#ty>(o).#ident))
+            quote!(#e::LjosValue::to_value(&#p::downcast::<#ty>(o).#ident))
         };
         accessors.push(quote! {
-            fn #get(o: &dyn #e::QmlObject) -> #e::Value {
+            fn #get(o: &dyn #e::LjosObject) -> #e::Value {
                 #read
             }
             fn #set(
-                o: &mut dyn #e::QmlObject,
+                o: &mut dyn #e::LjosObject,
                 v: &#e::Value,
             ) -> #p::Result<(), #e::ConvertError> {
-                #p::downcast_mut::<#ty>(o).#ident = <#fty as #e::QmlValue>::from_value(v)?;
+                #p::downcast_mut::<#ty>(o).#ident = <#fty as #e::LjosValue>::from_value(v)?;
                 #p::Result::Ok(())
             }
         });
@@ -502,7 +502,7 @@ pub(crate) fn derive(input: &DeriveInput) -> Result<TokenStream2> {
                 Some(object) => {
                     quote!(#e::TypeTag::Object(#p::Option::Some(#e::Atom::intern(#object))))
                 }
-                None => quote!(<#fty as #e::QmlValue>::type_tag()),
+                None => quote!(<#fty as #e::LjosValue>::type_tag()),
             },
         };
         builder.push(quote! {
@@ -536,25 +536,25 @@ pub(crate) fn derive(input: &DeriveInput) -> Result<TokenStream2> {
             // Both forms are generated; the method's signature picks one.
             accessors.push(quote! {
                 fn #write(
-                    o: &dyn #e::QmlObject,
+                    o: &dyn #e::LjosObject,
                     v: &#e::Value,
                 ) -> #p::Result<#p::Option<#e::Value>, #e::ConvertError> {
-                    let wanted = <#fty as #e::QmlValue>::from_value(v)?;
+                    let wanted = <#fty as #e::LjosValue>::from_value(v)?;
                     let kept: #p::Option<#fty> = #p::WriteFn::<#ty, #fty, _>::on_native(
                         &#path,
                         #p::downcast::<#ty>(o),
                         wanted,
                     );
-                    #p::Result::Ok(kept.map(|k| #e::QmlValue::to_value(&k)))
+                    #p::Result::Ok(kept.map(|k| #e::LjosValue::to_value(&k)))
                 }
                 fn #write_cx(
                     cx: &#e::Cx<'_>,
                     v: &#e::Value,
                 ) -> #p::Result<#p::Option<#e::Value>, #e::ConvertError> {
-                    let wanted = <#fty as #e::QmlValue>::from_value(v)?;
+                    let wanted = <#fty as #e::LjosValue>::from_value(v)?;
                     let kept: #p::Option<#fty> =
                         #p::WriteFn::<#ty, #fty, _>::on_cx(&#path, cx, wanted);
-                    #p::Result::Ok(kept.map(|k| #e::QmlValue::to_value(&k)))
+                    #p::Result::Ok(kept.map(|k| #e::LjosValue::to_value(&k)))
                 }
             });
             builder.push(
@@ -579,7 +579,7 @@ pub(crate) fn derive(input: &DeriveInput) -> Result<TokenStream2> {
             // a child does not cost more the more children there are.
             let list = format_ident!("__qml_list_{}", ident);
             accessors.push(quote! {
-                fn #list(o: &mut dyn #e::QmlObject) -> &mut #e::QmlList {
+                fn #list(o: &mut dyn #e::LjosObject) -> &mut #e::LjosList {
                     &mut #p::downcast_mut::<#ty>(o).#ident
                 }
             });
@@ -593,7 +593,7 @@ pub(crate) fn derive(input: &DeriveInput) -> Result<TokenStream2> {
         consts.push(quote! {
             #[doc = #doc]
             pub const #cname: #e::Prop<#fty> =
-                #e::Prop::new(#index, <#ty as #e::QmlType>::static_meta);
+                #e::Prop::new(#index, <#ty as #e::LjosType>::static_meta);
         });
         count.push(quote!(1));
     }
@@ -606,7 +606,7 @@ pub(crate) fn derive(input: &DeriveInput) -> Result<TokenStream2> {
                 return Err(Error::new(
                     ext.span(),
                     format!(
-                        "`extends = {}` but the #[qml(base)] field is a `{}`",
+                        "`extends = {}` but the #[ljos(base)] field is a `{}`",
                         type_key(ext),
                         type_key(fty)
                     ),
@@ -617,7 +617,7 @@ pub(crate) fn derive(input: &DeriveInput) -> Result<TokenStream2> {
         (Some(ext), None) => {
             return Err(Error::new(
                 ext.span(),
-                "`extends` needs a #[qml(base)] field holding the base type",
+                "`extends` needs a #[ljos(base)] field holding the base type",
             ));
         }
         (None, Some((_, fty))) => Some(fty.clone()),
@@ -627,23 +627,23 @@ pub(crate) fn derive(input: &DeriveInput) -> Result<TokenStream2> {
 
     let base_methods = match &base {
         Some((f, _)) => quote! {
-            fn base(&self) -> #p::Option<&dyn #e::QmlObject> {
+            fn base(&self) -> #p::Option<&dyn #e::LjosObject> {
                 #p::Option::Some(&self.#f)
             }
-            fn base_mut(&mut self) -> #p::Option<&mut dyn #e::QmlObject> {
+            fn base_mut(&mut self) -> #p::Option<&mut dyn #e::LjosObject> {
                 #p::Option::Some(&mut self.#f)
             }
             fn part(
                 &self,
                 ty: ::core::any::TypeId,
-            ) -> #p::Option<#p::Option<&dyn #e::QmlObject>> {
+            ) -> #p::Option<#p::Option<&dyn #e::LjosObject>> {
                 if ty == ::core::any::TypeId::of::<Self>() {
                     return #p::Option::Some(#p::Option::Some(self));
                 }
                 // The base's own, called as its type's: no call through
                 // the vtable for each part.
                 #p::Option::Some(
-                    #e::QmlObject::part(&self.#f, ty)
+                    #e::LjosObject::part(&self.#f, ty)
                         .unwrap_or_else(|| #e::find_native(&self.#f, ty)),
                 )
             }
@@ -653,12 +653,12 @@ pub(crate) fn derive(input: &DeriveInput) -> Result<TokenStream2> {
             fn part_mut(
                 &mut self,
                 ty: ::core::any::TypeId,
-            ) -> #p::Option<&mut dyn #e::QmlObject> {
+            ) -> #p::Option<&mut dyn #e::LjosObject> {
                 if ty == ::core::any::TypeId::of::<Self>() {
                     return #p::Option::Some(self);
                 }
-                if #e::QmlObject::answers_parts(&self.#f) {
-                    #e::QmlObject::part_mut(&mut self.#f, ty)
+                if #e::LjosObject::answers_parts(&self.#f) {
+                    #e::LjosObject::part_mut(&mut self.#f, ty)
                 } else {
                     #e::find_native_mut(&mut self.#f, ty)
                 }
@@ -668,9 +668,9 @@ pub(crate) fn derive(input: &DeriveInput) -> Result<TokenStream2> {
             fn part(
                 &self,
                 ty: ::core::any::TypeId,
-            ) -> #p::Option<#p::Option<&dyn #e::QmlObject>> {
+            ) -> #p::Option<#p::Option<&dyn #e::LjosObject>> {
                 #p::Option::Some(
-                    (ty == ::core::any::TypeId::of::<Self>()).then_some(self as &dyn #e::QmlObject),
+                    (ty == ::core::any::TypeId::of::<Self>()).then_some(self as &dyn #e::LjosObject),
                 )
             }
             fn answers_parts(&self) -> bool {
@@ -679,14 +679,14 @@ pub(crate) fn derive(input: &DeriveInput) -> Result<TokenStream2> {
             fn part_mut(
                 &mut self,
                 ty: ::core::any::TypeId,
-            ) -> #p::Option<&mut dyn #e::QmlObject> {
-                (ty == ::core::any::TypeId::of::<Self>()).then_some(self as &mut dyn #e::QmlObject)
+            ) -> #p::Option<&mut dyn #e::LjosObject> {
+                (ty == ::core::any::TypeId::of::<Self>()).then_some(self as &mut dyn #e::LjosObject)
             }
         },
     };
     let base_call = base_ty
         .as_ref()
-        .map(|b| quote!(.base(<#b as #e::QmlType>::static_meta())));
+        .map(|b| quote!(.base(<#b as #e::LjosType>::static_meta())));
     let module_call = c.module.as_ref().map(|m| quote!(.module(#m)));
     let default_call = c.default.as_ref().map(|d| quote!(.default_property(#d)));
     let enums_call = c.enums.as_ref().map(|f| {
@@ -701,7 +701,7 @@ pub(crate) fn derive(input: &DeriveInput) -> Result<TokenStream2> {
     let attached_call = c
         .attached
         .as_ref()
-        .map(|a| quote!(.attached(|| #e::MetaRef::Static(<#a as #e::QmlType>::static_meta()))));
+        .map(|a| quote!(.attached(|| #e::MetaRef::Static(<#a as #e::LjosType>::static_meta()))));
     let plain_call = c.plain_object.then(|| quote!(.plain_object()));
     let unseal_call = c.unseal_base.then(|| quote!(.unseal_base()));
     let block_call = c.block.then(|| {
@@ -719,9 +719,9 @@ pub(crate) fn derive(input: &DeriveInput) -> Result<TokenStream2> {
     };
 
     Ok(quote! {
-        impl #e::QmlObject for #ty {
+        impl #e::LjosObject for #ty {
             fn meta(&self) -> &'static #e::MetaObject {
-                <#ty as #e::QmlType>::static_meta()
+                <#ty as #e::LjosType>::static_meta()
             }
             fn as_any(&self) -> &dyn #p::Any {
                 self
@@ -732,7 +732,7 @@ pub(crate) fn derive(input: &DeriveInput) -> Result<TokenStream2> {
             #base_methods
         }
 
-        impl #e::QmlType for #ty {
+        impl #e::LjosType for #ty {
             const PROPERTY_COUNT: u32 = #base_count #(+ #count)*;
 
             fn static_meta() -> &'static #e::MetaObject {
@@ -753,11 +753,11 @@ pub(crate) fn derive(input: &DeriveInput) -> Result<TokenStream2> {
                         #create_call
                         #plain_call
                         #block_call
-                        .impl_info((&#p::Probe::<#ty>::new()).qml_impl_info())
+                        .impl_info((&#p::Probe::<#ty>::new()).ljos_impl_info())
                         .build();
                     debug_assert_eq!(
                         meta.properties.len() as u32,
-                        <#ty as #e::QmlType>::PROPERTY_COUNT,
+                        <#ty as #e::LjosType>::PROPERTY_COUNT,
                         "ljos_engine: property count of {} disagrees with its table",
                         #qml_name,
                     );

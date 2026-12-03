@@ -4,7 +4,7 @@
 
 use std::rc::Rc;
 
-use ljos_egui::QmlView;
+use ljos_egui::LjosView;
 use ljos_engine::{Engine, LogLevel, ObjectId};
 use ljos_quick::roots::RootSwaps;
 
@@ -12,7 +12,7 @@ use crate::ShellApp;
 
 /// Shows `new` in `view` where its root was: false when the view cannot
 /// show it, and the root stays.
-fn put(view: &mut QmlView, engine: &Engine, new: ObjectId) -> bool {
+fn put(view: &mut LjosView, engine: &Engine, new: ObjectId) -> bool {
     match view.scene_mut().replace_root(engine, new) {
         Ok(()) => true,
         Err(e) => {
@@ -35,7 +35,7 @@ fn put(view: &mut QmlView, engine: &Engine, new: ObjectId) -> bool {
 /// application that compiles its own files reloads (`dev` brings
 /// `user-qml`).
 #[cfg(feature = "user-qml")]
-pub(crate) fn show_root(view: &mut QmlView, engine: &Engine, new: ObjectId) -> bool {
+pub(crate) fn show_root(view: &mut LjosView, engine: &Engine, new: ObjectId) -> bool {
     let old = view.scene().root();
     if let Some(old) = old {
         ljos_quick::roots::adopt(engine, old, new);

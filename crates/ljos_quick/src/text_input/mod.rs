@@ -46,7 +46,7 @@ mod validator;
 
 use std::rc::Rc;
 
-use ljos_engine::{Engine, MetaRef, QmlType, Version};
+use ljos_engine::{Engine, LjosType, MetaRef, Version};
 
 use crate::enums::{EnumTable, align, keys, wrap_mode};
 use crate::keys::{KeyItem, register_key_item, register_text_input_client};

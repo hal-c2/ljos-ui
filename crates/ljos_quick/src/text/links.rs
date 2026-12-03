@@ -13,7 +13,7 @@ use std::any::TypeId;
 use std::sync::Arc;
 
 use ljos_a11y::accesskit::Role as AkRole;
-use ljos_engine::{Atom, Engine, MetaRef, ObjectId, QmlType, Value};
+use ljos_engine::{Atom, Engine, LjosType, MetaRef, ObjectId, Value};
 use ljos_render::kurbo;
 
 use super::{Text, rich};

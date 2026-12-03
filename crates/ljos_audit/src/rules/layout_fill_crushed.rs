@@ -11,7 +11,7 @@
 //! found by their own rules far from the cause; this finding names it.
 
 use ljos_controls::{AbstractButton, Control};
-use ljos_engine::{Engine, MetaRef, ObjectId, Provenance, QmlType};
+use ljos_engine::{Engine, LjosType, MetaRef, ObjectId, Provenance};
 use ljos_quick::{
     Column, ColumnLayout, Flow, Grid, GridLayout, Layout, LayoutAttached, Repeater, Row, RowLayout,
     StackLayout,

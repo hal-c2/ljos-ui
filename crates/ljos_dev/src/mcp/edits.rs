@@ -11,13 +11,13 @@
 
 use std::collections::HashMap;
 
-use ljos_engine::{ObjectId, OverrideId, Value as QmlValue};
+use ljos_engine::{ObjectId, OverrideId, Value as LjosValue};
 
 /// One property devtools changed.
 #[derive(Debug)]
 pub(crate) struct Edit {
     /// What it held before devtools first changed it.
-    pub(crate) before: QmlValue,
+    pub(crate) before: LjosValue,
     /// The layer that covers its binding, for an edit that kept it.
     pub(crate) cover: Option<OverrideId>,
     /// The expression devtools bound it to, while that binding is what the

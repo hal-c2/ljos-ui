@@ -31,8 +31,8 @@ use std::sync::OnceLock;
 
 use ljos_a11y::{NodeData, Range, Role};
 use ljos_engine::{
-    Atom, Cx, Engine, EngineError, MetaRef, ObjectId, OverrideContent, OverrideId, PropIndex,
-    QmlObject, QmlType, RestoreMode, Value, WriteKind, qml_impl,
+    Atom, Cx, Engine, EngineError, LjosObject, LjosType, MetaRef, ObjectId, OverrideContent,
+    OverrideId, PropIndex, RestoreMode, Value, WriteKind, ljos_impl,
 };
 use ljos_quick::flickable::{WheelItem, register_wheel_item};
 use ljos_quick::focus::{FocusReason, force_active_focus, register_focus_scope};
@@ -68,62 +68,62 @@ fn slider_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 }
 
 /// `Slider`.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick.Templates",
     name = "Slider",
     extends = Control,
     enums = slider_enums
 )]
 pub struct Slider {
-    #[qml(base)]
+    #[ljos(base)]
     pub control: Control,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub from: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub to: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub value: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub step_size: f64,
     /// One of `SnapMode`.
-    #[qml(notify, enumeration = "SnapMode")]
+    #[ljos(notify, enumeration = "SnapMode")]
     pub snap_mode: i32,
     /// Whether the value follows the handle while it is dragged, or only
     /// once it is let go.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub live: bool,
     /// A `Qt.Orientation`.
-    #[qml(notify, enumeration = "Qt.Orientation")]
+    #[ljos(notify, enumeration = "Qt.Orientation")]
     pub orientation: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub horizontal: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub vertical: bool,
     /// The value as a share of the way from `from` to `to`.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub position: f64,
     /// The position as it shows: from the left, or from the top.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub visual_position: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub pressed: bool,
-    #[qml(notify, holds = "Item")]
+    #[ljos(notify, holds = "Item")]
     pub handle: Option<ObjectId>,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub implicit_handle_width: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub implicit_handle_height: f64,
     /// How far a touch goes before it is a drag; below nought, the
     /// platform's distance. Kept: a touch here is a press like any other.
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub touch_drag_threshold: f64,
     /// Whether the keys go as WAI-ARIA's slider pattern has them: both
     /// arrow pairs step, the page keys go a tenth of the way, and Home
     /// and End go to the ends. Ljós's own; Qt has no such property.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub full_keyboard: bool,
-    #[qml(skip)]
+    #[ljos(skip)]
     state: Rc<Held>,
 }
 
@@ -157,64 +157,64 @@ impl Default for Slider {
 }
 
 /// One end of a `RangeSlider`: `first` or `second`.
-#[derive(Clone, Debug, Default, QmlObject)]
-#[qml(name = "RangeSliderNode", uncreatable)]
+#[derive(Clone, Debug, Default, LjosObject)]
+#[ljos(name = "RangeSliderNode", uncreatable)]
 pub struct RangeSliderNode {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub value: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub position: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub visual_position: f64,
-    #[qml(notify, holds = "Item")]
+    #[ljos(notify, holds = "Item")]
     pub handle: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub pressed: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub hovered: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub implicit_handle_width: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub implicit_handle_height: f64,
 }
 
 /// `RangeSlider`.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick.Templates",
     name = "RangeSlider",
     extends = Control,
     enums = slider_enums
 )]
 pub struct RangeSlider {
-    #[qml(base)]
+    #[ljos(base)]
     pub control: Control,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub from: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub to: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub step_size: f64,
-    #[qml(notify, enumeration = "SnapMode")]
+    #[ljos(notify, enumeration = "SnapMode")]
     pub snap_mode: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub live: bool,
-    #[qml(notify, enumeration = "Qt.Orientation")]
+    #[ljos(notify, enumeration = "Qt.Orientation")]
     pub orientation: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub horizontal: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub vertical: bool,
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub touch_drag_threshold: f64,
     /// As `Slider`'s, for the handle with the keyboard. Ljós's own; Qt has no such property.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub full_keyboard: bool,
-    #[qml(group)]
+    #[ljos(group)]
     pub first: RangeSliderNode,
-    #[qml(group)]
+    #[ljos(group)]
     pub second: RangeSliderNode,
-    #[qml(skip)]
+    #[ljos(skip)]
     state: Rc<Held>,
 }
 
@@ -601,27 +601,27 @@ fn init(engine: &Engine, obj: ObjectId, kind: Kind) -> Result<(), EngineError> {
     Ok(())
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Slider {
     /// The user moved the handle: with the pointer, a key or the wheel.
-    #[qml(signal)]
+    #[ljos(signal)]
     fn moved();
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let kind = kind_of(cx.engine, cx.this).expect("a slider");
         init(cx.engine, cx.this, kind)
     }
 
     /// `increase()`: one step towards `to`. Not a move by the user.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn increase(cx: &Cx) {
         if let Some(kind) = kind_of(cx.engine, cx.this) {
             step(cx.engine, cx.this, kind, 0, true);
         }
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn decrease(cx: &Cx) {
         if let Some(kind) = kind_of(cx.engine, cx.this) {
             step(cx.engine, cx.this, kind, 0, false);
@@ -629,15 +629,15 @@ impl Slider {
     }
 
     /// `valueAt(position)`: the value at a share of the track.
-    #[qml(invokable, name = "valueAt")]
+    #[ljos(invokable, name = "valueAt")]
     fn value_at(cx: &Cx, position: f64) -> f64 {
         stepped_value_at(cx.engine, cx.this, SLIDER_TRACK, position)
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl RangeSlider {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, obj) = (cx.engine, cx.this);
         let kind = kind_of(e, obj).expect("a range slider");
@@ -689,7 +689,7 @@ impl RangeSlider {
 
     /// `setValues(firstValue, secondValue)`: both at once, so that neither
     /// is held back by where the other was.
-    #[qml(invokable, name = "setValues")]
+    #[ljos(invokable, name = "setValues")]
     fn set_values(cx: &Cx, first: f64, second: f64) {
         let (e, obj) = (cx.engine, cx.this);
         let knobs = range_knobs();
@@ -705,7 +705,7 @@ impl RangeSlider {
         put(e, obj, knobs[1].value, Value::Real(b));
     }
 
-    #[qml(invokable, name = "valueAt")]
+    #[ljos(invokable, name = "valueAt")]
     fn value_at(cx: &Cx, position: f64) -> f64 {
         stepped_value_at(cx.engine, cx.this, RANGE_TRACK, position)
     }

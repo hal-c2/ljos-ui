@@ -16,7 +16,9 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use ljos_engine::{Atom, Cx, Engine, EngineError, ObjectId, QmlObject, Value, WriteKind, qml_impl};
+use ljos_engine::{
+    Atom, Cx, Engine, EngineError, LjosObject, ObjectId, Value, WriteKind, ljos_impl,
+};
 use ljos_quick::{Animation, Item, NumberAnimation, PropertyAnimation};
 
 use crate::button::{AbstractButton, Button, set_checked};
@@ -39,17 +41,17 @@ pub(crate) struct Delay {
 }
 
 /// `DelayButton`.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick.Templates", name = "DelayButton", extends = AbstractButton)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick.Templates", name = "DelayButton", extends = AbstractButton)]
 pub struct DelayButton {
-    #[qml(base)]
+    #[ljos(base)]
     pub button: AbstractButton,
     /// Milliseconds a press has to last.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub delay: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub progress: f64,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) state: Rc<Delay>,
 }
 
@@ -67,12 +69,12 @@ impl Default for DelayButton {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl DelayButton {
-    #[qml(signal)]
+    #[ljos(signal)]
     fn activated();
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         init_delay(cx.engine, cx.this)
     }
@@ -233,12 +235,12 @@ fn run_to(engine: &Engine, obj: ObjectId, to: f64) {
 
 /// `RoundButton`: a button whose `radius` is half its shorter side until
 /// it is given one.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick.Templates", name = "RoundButton", extends = Button)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick.Templates", name = "RoundButton", extends = Button)]
 pub struct RoundButton {
-    #[qml(base)]
+    #[ljos(base)]
     pub button: Button,
-    #[qml(notify, reset = HALF_SIDE)]
+    #[ljos(notify, reset = HALF_SIDE)]
     pub radius: f64,
 }
 
@@ -249,9 +251,9 @@ fn half_side(e: &Engine, obj: ObjectId, _: ljos_engine::PropIndex) -> Value {
     Value::Real(num(e, obj, Item::WIDTH.index).min(num(e, obj, Item::HEIGHT.index)) / 2.0)
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl RoundButton {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let obj = cx.this;
         bind_default(cx.engine, obj, RoundButton::RADIUS.index, move |e| {

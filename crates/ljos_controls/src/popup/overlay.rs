@@ -15,7 +15,7 @@
 //! pinned by `features/controls/overlay.feature`, `overlay-window.feature`,
 //! `popup-close-policy.feature` and `popup-pointer.feature`.
 
-use ljos_engine::{Engine, EngineError, MetaRef, ObjectId, QmlObject, QmlType, Value, WriteKind};
+use ljos_engine::{Engine, EngineError, LjosObject, LjosType, MetaRef, ObjectId, Value, WriteKind};
 use ljos_quick::{
     Item, LayerHooks, PointerEvent, child_items, contains_point, is_item, scene_transform,
     set_parent_item,
@@ -36,8 +36,8 @@ const OVERLAY_Z: f64 = 1_000_001.0;
 
 /// `Overlay` (QtQuick.Controls): only ever used attached, as
 /// `Overlay.overlay` on an item and `Overlay.modal` on a popup.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick.Templates",
     name = "Overlay",
     attached = OverlayAttached,
@@ -46,40 +46,40 @@ const OVERLAY_Z: f64 = 1_000_001.0;
 pub struct Overlay {}
 
 /// What `Overlay.` attaches to an item or a popup.
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "OverlayAttached")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "OverlayAttached")]
 pub struct OverlayAttached {
     /// The overlay of the window the item is in, an item.
-    #[qml(notify, readonly, holds = "Item")]
+    #[ljos(notify, readonly, holds = "Item")]
     pub overlay: Option<ObjectId>,
     /// The component of the shade behind the popup while it is modal.
-    #[qml(notify, object = "Component")]
+    #[ljos(notify, object = "Component")]
     pub modal: Option<ObjectId>,
     /// The same for a popup that dims without being modal.
-    #[qml(notify, object = "Component")]
+    #[ljos(notify, object = "Component")]
     pub modeless: Option<ObjectId>,
 }
 
 /// The overlay itself. QML reaches it as `Overlay.overlay`.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick.Templates", name = "OverlayItem", extends = Item)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick.Templates", name = "OverlayItem", extends = Item)]
 pub struct OverlayItem {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
     /// Where the pointer was last pressed or released, in the window.
-    #[qml(skip)]
+    #[ljos(skip)]
     pointer: Cell<Option<(f64, f64)>>,
     /// Who gets the keyboard when a popup that has it goes.
-    #[qml(skip)]
+    #[ljos(skip)]
     keyboard: RefCell<Ledger<ObjectId>>,
     /// The shown popups, the lowest first, kept as they are shown and
     /// hidden: a press, a release and the pointer filter read it, and
     /// rebuilding it from the children each time made them cost as much
     /// as the overlay is full.
-    #[qml(skip)]
+    #[ljos(skip)]
     shown: RefCell<Rc<Vec<Shown>>>,
     /// The order of the next popup shown, which breaks a tie in `z`.
-    #[qml(skip)]
+    #[ljos(skip)]
     next: Cell<u64>,
 }
 

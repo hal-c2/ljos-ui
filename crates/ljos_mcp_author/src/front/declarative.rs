@@ -11,21 +11,21 @@
 
 use std::collections::{HashMap, HashSet};
 
-use oxc_ast_visit::{Visit, walk};
-use oxc_syntax::scope::ScopeFlags;
-use qml_front::{
+use ljos_front::{
     QtType,
     types::{Kind, Member},
 };
-use qml_syntax::{
+use ljos_syntax::{
     GetSpan,
-    ast::{QmlBinding, QmlBindingValue, QmlMember, QmlObject},
+    ast::{LjosBinding, LjosBindingValue, LjosMember, LjosObject},
     js::{
         ArrowFunctionBody, AssignmentExpression, AssignmentOperator, AssignmentTarget,
         BindingIdentifier, CallExpression, Expression, Function, IdentifierReference,
         SimpleAssignmentTarget, Statement, StaticMemberExpression, UnaryOperator, UpdateExpression,
     },
 };
+use oxc_ast_visit::{Visit, walk};
+use oxc_syntax::scope::ScopeFlags;
 
 use super::{
     design::{children, class},
@@ -60,7 +60,7 @@ fn is_lifecycle(name: &str) -> bool {
 const WINDOW: &[&str] = &["QQuickWindow", "QQuickWindowQmlImpl", "QtQuick.Window"];
 const CONNECTIONS: &[&str] = &["QQmlConnections", "QtQml.Connections"];
 
-pub(super) fn run<'a>(cx: &Cx<'_, 'a>, root: &QmlObject<'a>, out: &mut Vec<Diagnostic>) {
+pub(super) fn run<'a>(cx: &Cx<'_, 'a>, root: &LjosObject<'a>, out: &mut Vec<Diagnostic>) {
     let mut file = File {
         cx,
         objects: HashMap::new(),
@@ -69,7 +69,7 @@ pub(super) fn run<'a>(cx: &Cx<'_, 'a>, root: &QmlObject<'a>, out: &mut Vec<Diagn
     };
     file.walk(root, None);
     for member in &root.members {
-        if let QmlMember::InlineComponent(inline) = member {
+        if let LjosMember::InlineComponent(inline) = member {
             file.walk(&inline.object, None);
         }
     }
@@ -316,13 +316,13 @@ type Key = (usize, String);
 
 struct File<'f, 'c, 'n, 'a> {
     cx: &'f Cx<'c, 'a>,
-    objects: HashMap<usize, &'n QmlObject<'a>>,
+    objects: HashMap<usize, &'n LjosObject<'a>>,
     parents: HashMap<usize, usize>,
     sites: Vec<Site<'n, 'a>>,
 }
 
 impl<'n, 'a> File<'_, '_, 'n, 'a> {
-    fn walk(&mut self, object: &'n QmlObject<'a>, parent: Option<usize>) {
+    fn walk(&mut self, object: &'n LjosObject<'a>, parent: Option<usize>) {
         let Some(index) = self.cx.tree.index_of(object) else {
             return;
         };
@@ -336,17 +336,17 @@ impl<'n, 'a> File<'_, '_, 'n, 'a> {
         }
     }
 
-    fn members(&mut self, object: &'n QmlObject<'a>, owner: usize, group: &str) {
+    fn members(&mut self, object: &'n LjosObject<'a>, owner: usize, group: &str) {
         for member in &object.members {
             match member {
-                QmlMember::Binding(QmlBinding { name, value, .. }) => {
+                LjosMember::Binding(LjosBinding { name, value, .. }) => {
                     let last = name.parts.last().copied().unwrap_or_default();
                     let is_handler = last.len() > 2
                         && last.starts_with("on")
                         && last[2..].starts_with(char::is_uppercase);
                     let body = match value {
-                        QmlBindingValue::Expression(e) => Body::Expression(e),
-                        QmlBindingValue::Statement(s) => Body::Statement(s),
+                        LjosBindingValue::Expression(e) => Body::Expression(e),
+                        LjosBindingValue::Statement(s) => Body::Statement(s),
                         _ => continue,
                     };
                     if is_handler {
@@ -359,7 +359,7 @@ impl<'n, 'a> File<'_, '_, 'n, 'a> {
                         });
                     }
                 }
-                QmlMember::Function(function) => {
+                LjosMember::Function(function) => {
                     let name = function
                         .id
                         .as_ref()
@@ -376,7 +376,7 @@ impl<'n, 'a> File<'_, '_, 'n, 'a> {
                         handler,
                     });
                 }
-                QmlMember::Object(child) if qml_front::scope::is_group(child) => {
+                LjosMember::Object(child) if ljos_front::scope::is_group(child) => {
                     let group = format!("{group}{}.", child.type_name.parts.join("."));
                     self.members(child, owner, &group);
                 }
@@ -493,7 +493,7 @@ impl<'n, 'a> File<'_, '_, 'n, 'a> {
     }
 
     fn line(&self, at: u32) -> usize {
-        qml_syntax::position(self.cx.source, at).0
+        ljos_syntax::position(self.cx.source, at).0
     }
 
     fn text(&self, e: &Expression<'_>) -> &str {
@@ -525,7 +525,7 @@ impl<'n, 'a> File<'_, '_, 'n, 'a> {
                 continue;
             }
             for member in &object.members {
-                let QmlMember::Binding(QmlBinding { name, .. }) = member else {
+                let LjosMember::Binding(LjosBinding { name, .. }) = member else {
                     continue;
                 };
                 match name.parts.as_slice() {
@@ -534,7 +534,7 @@ impl<'n, 'a> File<'_, '_, 'n, 'a> {
                             out.insert((target, (*property).to_owned()));
                         }
                     }
-                    [property] if !qml_front::scope::CHANGES.contains(property) => {
+                    [property] if !ljos_front::scope::CHANGES.contains(property) => {
                         if let Some(target) = target {
                             out.insert((target, (*property).to_owned()));
                         }
@@ -552,16 +552,16 @@ impl<'n, 'a> File<'_, '_, 'n, 'a> {
         let object = self.objects.get(&key.0)?;
         for member in &object.members {
             let value = match member {
-                QmlMember::Binding(QmlBinding { name, value, .. })
+                LjosMember::Binding(LjosBinding { name, value, .. })
                     if name.parts.len() == 1 && name.parts[0] == key.1 =>
                 {
                     value
                 }
-                QmlMember::Property(p) if p.name.name.as_str() == key.1 => p.value.as_ref()?,
+                LjosMember::Property(p) if p.name.name.as_str() == key.1 => p.value.as_ref()?,
                 _ => continue,
             };
             return Some(match value {
-                QmlBindingValue::Expression(e) => constant(self.cx.source, e),
+                LjosBindingValue::Expression(e) => constant(self.cx.source, e),
                 _ => None,
             });
         }

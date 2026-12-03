@@ -13,7 +13,7 @@ use std::fmt::Write as _;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
-use ljos_engine::{Engine, ItemModel, ModelChange, ObjectId, Value as QmlValue};
+use ljos_engine::{Engine, ItemModel, ModelChange, ObjectId, Value as LjosValue};
 use ljos_mcp_core::{SurfaceError, ToolReply};
 use serde_json::{Value, json};
 
@@ -54,10 +54,10 @@ fn type_of(engine: &Engine, f: &Found) -> String {
             .map_or_else(|| "object".to_owned(), |m| m.name.to_string());
     }
     match engine.read_by_name(f.owner, "model") {
-        QmlValue::Int(_) | QmlValue::Real(_) => "number",
-        QmlValue::List(_) => "array",
-        QmlValue::String(_) => "string",
-        QmlValue::Object(_) => "objects",
+        LjosValue::Int(_) | LjosValue::Real(_) => "number",
+        LjosValue::List(_) => "array",
+        LjosValue::String(_) => "string",
+        LjosValue::Object(_) => "objects",
         _ => "value",
     }
     .to_owned()
@@ -118,7 +118,7 @@ pub(crate) fn model_at(
         return Some((m, obj, true));
     }
     let shown = engine.shown_model(obj)?;
-    if let QmlValue::Object(o) = engine.untrack(|| engine.read_by_name(obj, "model"))
+    if let LjosValue::Object(o) = engine.untrack(|| engine.read_by_name(obj, "model"))
         && engine.is_alive(o)
         && ljos_quick::model_of_object(engine, o).is_some_and(|m| data_ptr(&m) == data_ptr(&shown))
     {
@@ -263,7 +263,7 @@ fn row_values(engine: &Engine, model: &Rc<dyn ItemModel>, names: &[String], row:
     if names.is_empty() {
         let data = model
             .model_data(engine, row)
-            .unwrap_or(QmlValue::Int(i32::try_from(row).unwrap_or(i32::MAX)));
+            .unwrap_or(LjosValue::Int(i32::try_from(row).unwrap_or(i32::MAX)));
         values.insert("modelData".to_owned(), to_json(engine, &data, 0));
     }
     let mut out = json!({ "index": row, "values": values });
@@ -348,7 +348,7 @@ pub(crate) fn write_cell(
     what: &str,
     row: usize,
     role: &str,
-    value: &QmlValue,
+    value: &LjosValue,
 ) -> Result<(Value, Value), SurfaceError> {
     let Some((model, _, _)) = model_at(engine, obj) else {
         return Err(SurfaceError::invalid_argument(format!(
@@ -469,8 +469,8 @@ mod tests {
         fn role_names(&self) -> Vec<Atom> {
             vec![Atom::intern("name")]
         }
-        fn data(&self, _: &Engine, _: usize, _: &str) -> QmlValue {
-            QmlValue::Undefined
+        fn data(&self, _: &Engine, _: usize, _: &str) -> LjosValue {
+            LjosValue::Undefined
         }
         fn subscribe(&self, listener: ModelListener) -> u64 {
             self.0.add(listener)

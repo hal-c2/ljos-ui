@@ -35,10 +35,10 @@ use std::rc::Rc;
 
 use ljos_compiler::{Project, compile_file};
 use ljos_engine::{
-    Cx, Engine, EngineError, MapSource, ObjectId, PropIndex, QmlList, QmlObject, QmlType, QtObject,
-    SignalIndex, Value,
+    Cx, Engine, EngineError, LjosList, LjosObject, LjosType, MapSource, ObjectId, PropIndex,
+    QtObject, SignalIndex, Value,
 };
-use qml_front::QtTypeOracle;
+use ljos_front::QtTypeOracle;
 
 pub const WORLD: &str = include_str!("../qml/World.qml");
 pub const SHELL: &str = include_str!("../qml/Shell.qml");
@@ -47,19 +47,19 @@ pub const SWAP: &str = include_str!("../qml/Swap.qml");
 
 /// `Item` as the engine's own tests stand it in: the real one lives in
 /// `ljos_quick`, which would bring a renderer the cases do not need.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick", name = "Item", extends = QtObject, default = "data")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick", name = "Item", extends = QtObject, default = "data")]
 pub struct Item {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub width: f64,
-    #[qml(list, append = item_data_append)]
-    pub data: QmlList,
-    #[qml(list)]
-    pub children: QmlList,
-    #[qml(list)]
-    pub resources: QmlList,
+    #[ljos(list, append = item_data_append)]
+    pub data: LjosList,
+    #[ljos(list)]
+    pub children: LjosList,
+    #[ljos(list)]
+    pub resources: LjosList,
 }
 
 fn item_data_append(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {

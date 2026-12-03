@@ -197,7 +197,7 @@ impl Live {
     /// and no compiler of its own. Only what `user-qml` brings compiles.
     fn ship(&mut self) {
         ljos_platform::Platform::of(&self.engine).set_env(ljos_platform::PathEnv::default());
-        self.engine.set_qml_text_compiler(None);
+        self.engine.set_component_text_compiler(None);
     }
 
     /// Runs `entry` of the scenario's files built ahead into a pack, as

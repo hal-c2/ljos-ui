@@ -4,7 +4,7 @@
 use std::time::{Duration, Instant};
 
 use ljos_controls::WindowSpec;
-use ljos_egui::QmlView;
+use ljos_egui::LjosView;
 use ljos_engine::ObjectId;
 use ljos_host::WindowState;
 
@@ -24,7 +24,7 @@ pub(super) struct Slot {
     pub(super) window: Option<ObjectId>,
     pub(super) ctx: egui::Context,
     /// `None` for the root's window: its view is the application's.
-    pub(super) view: Option<QmlView>,
+    pub(super) view: Option<LjosView>,
     pub(super) surface: Option<Surface>,
     pub(super) painter: Option<Painter>,
     /// What the platform's window was last made to be.
@@ -138,7 +138,7 @@ impl Slot {
         key: u64,
         window: Option<ObjectId>,
         ctx: egui::Context,
-        view: Option<QmlView>,
+        view: Option<LjosView>,
     ) -> Self {
         Self {
             key,
@@ -256,7 +256,7 @@ impl Slot {
     /// A pass changed nothing to draw; the scene wants the next in
     /// `wake`. Drawn passes are paced by the display, which this one did
     /// not wait for: the next waits for the scene
-    /// (`QmlView::wakes_in`). One that comes at once is let through (what
+    /// (`LjosView::wakes_in`). One that comes at once is let through (what
     /// the pass changed is laid out and shown by the next), and from the
     /// second in a row they wait a frame, so that a scene
     /// whose animations show nothing does not spin. A scene that asks for
@@ -431,7 +431,7 @@ impl Slot {
 /// draws at the display's frame (`frame` apart) and is held until `held`.
 /// The next frame of an animation or a fling, nearer than the frame after
 /// the next, is woken for half a frame early, the tolerance the view takes
-/// a pass early by (`QmlView::wakes_in`), so that the display's frame
+/// a pass early by (`LjosView::wakes_in`), so that the display's frame
 /// before its time runs it. Woken at its time, a pass that began late put
 /// the next one a frame and that much after it: the passes came 17.1 ms
 /// apart where the display drew every 16.2, and one frame in eighteen

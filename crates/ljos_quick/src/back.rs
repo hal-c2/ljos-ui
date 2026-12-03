@@ -19,29 +19,29 @@
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use ljos_engine::qml_impl;
-use ljos_engine::{Cx, Engine, EngineError, ObjectId, QmlObject, QtObject, Value, WriteKind};
+use ljos_engine::ljos_impl;
+use ljos_engine::{Cx, Engine, EngineError, LjosObject, ObjectId, QtObject, Value, WriteKind};
 
 use crate::item::{Item, is_item};
 
 /// `Back` (Ljos).
-#[derive(Debug, QmlObject)]
-#[qml(module = "Ljos", name = "Back", extends = QtObject)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "Ljos", name = "Back", extends = QtObject)]
 pub struct Back {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
     /// Whether it takes Back now. A handler that has nowhere to go back to
     /// says so here, so that Back is the platform's.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub enabled: bool,
     /// A swipe for this handler is under way.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub active: bool,
     /// How far the swipe has come, from 0 to 1; 0 when there is none.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub progress: f64,
     /// When it was made, among every `Back`: the router's order.
-    #[qml(skip)]
+    #[ljos(skip)]
     made: u64,
 }
 
@@ -63,22 +63,22 @@ impl Default for Back {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Back {
     /// A swipe started; `progress` is 0.
-    #[qml(signal)]
+    #[ljos(signal)]
     fn started();
     /// The swipe moved; `progress` says how far it has come.
-    #[qml(signal)]
+    #[ljos(signal)]
     fn progressed();
     /// The swipe was let go short: nothing goes back.
-    #[qml(signal)]
+    #[ljos(signal)]
     fn cancelled();
     /// Go back.
-    #[qml(signal)]
+    #[ljos(signal)]
     fn invoked();
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let made = cx.engine.with_mut(cx.this, |b: &mut Back| b.made)?;
         let router = cx.engine.extension::<Router>();

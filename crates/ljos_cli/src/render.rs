@@ -20,7 +20,7 @@ use clap::Args;
 use ljos::dev::{EngineOracle, EngineType};
 use ljos_compiler::{Severity, compile_roots_compat};
 use ljos_engine::{Engine, LogLevel, MapSource};
-use qml_front::TypeOracle;
+use ljos_front::TypeOracle;
 use serde_json::{Value, json};
 
 /// The size of a root that says none, in logical pixels.
@@ -879,10 +879,10 @@ mod tests {
 
     /// A backend type of the kind a gallery example registers: in no
     /// table of types, known only from its description.
-    #[derive(Debug, Default, ljos_engine::QmlObject)]
-    #[qml(module = "Backends", name = "Gauge")]
+    #[derive(Debug, Default, ljos_engine::LjosObject)]
+    #[ljos(module = "Backends", name = "Gauge")]
     pub struct Gauge {
-        #[qml(notify)]
+        #[ljos(notify)]
         pub level: i32,
     }
 

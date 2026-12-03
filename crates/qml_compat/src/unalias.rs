@@ -16,15 +16,15 @@
 
 use std::ops::Range;
 
+use ljos_edit::Change;
+use ljos_syntax::ast::{
+    LjosBindingValue, LjosDocument, LjosImportSource, LjosMember, LjosObject, LjosQualifiedName,
+    LjosTypeName,
+};
 use oxc_ast::ast::{
     Expression, IdentifierReference, StaticMemberExpression, TSQualifiedName, TSTypeName,
 };
 use oxc_ast_visit::{Visit, walk};
-use qml_edit::Change;
-use qml_syntax::ast::{
-    QmlBindingValue, QmlDocument, QmlImportSource, QmlMember, QmlObject, QmlQualifiedName,
-    QmlTypeName,
-};
 use qt_types::{Module, Type};
 
 use crate::{
@@ -100,17 +100,20 @@ const GLOBALS: &[&str] = &[
 /// `source` without the names of its imports of Qt's modules: none when it
 /// imports none of them under a name, or when this build does not describe
 /// one, and the pass says so of the import as written.
-pub(crate) fn unalias(source: &str, document: &QmlDocument<'_>) -> Option<Result<Unaliased, Kept>> {
+pub(crate) fn unalias(
+    source: &str,
+    document: &LjosDocument<'_>,
+) -> Option<Result<Unaliased, Kept>> {
     let mut qualifiers: Vec<Qualifier> = Vec::new();
     let mut others: Vec<(String, String)> = Vec::new();
     let mut plain: Vec<&'static Module> = Vec::new();
     let mut deletions = Vec::new();
     for import in &document.imports {
         let uri = match &import.source {
-            QmlImportSource::Module(name) => name.to_string(),
-            QmlImportSource::Path(path) => (*path).to_owned(),
+            LjosImportSource::Module(name) => name.to_string(),
+            LjosImportSource::Path(path) => (*path).to_owned(),
         };
-        let row = matches!(import.source, QmlImportSource::Module(_))
+        let row = matches!(import.source, LjosImportSource::Module(_))
             .then(|| modules::row(&uri))
             .flatten()
             .filter(|row| row.under_name == modules::UnderName::Drops);
@@ -195,7 +198,7 @@ struct Walk<'w> {
 }
 
 impl Walk<'_> {
-    fn document(&mut self, document: &QmlDocument<'_>) -> Result<(), Kept> {
+    fn document(&mut self, document: &LjosDocument<'_>) -> Result<(), Kept> {
         self.object(&document.root)?;
         for (range, name, qualifier, _) in &self.named {
             if self.inline.contains(name) {
@@ -227,7 +230,7 @@ impl Walk<'_> {
                 replacement: String::new(),
             })
             .collect();
-        let text = qml_edit::splice(self.source, &changes);
+        let text = ljos_edit::splice(self.source, &changes);
         let mut unaliased = Unaliased {
             text,
             deletions: self.deletions,
@@ -268,7 +271,7 @@ impl Walk<'_> {
     }
 
     /// A type's name as written, `Q.Name` or `Name`.
-    fn type_name(&mut self, name: &QmlQualifiedName<'_>) -> Result<(), Kept> {
+    fn type_name(&mut self, name: &LjosQualifiedName<'_>) -> Result<(), Kept> {
         let at = name.span.start as usize;
         let first = name.parts[0];
         if let Some(qualifier) = self.qualifier(first) {
@@ -320,20 +323,20 @@ impl Walk<'_> {
         Ok(())
     }
 
-    fn type_of(&mut self, type_name: &QmlTypeName<'_>) -> Result<(), Kept> {
+    fn type_of(&mut self, type_name: &LjosTypeName<'_>) -> Result<(), Kept> {
         self.type_name(&type_name.name)
     }
 
-    fn object(&mut self, object: &QmlObject<'_>) -> Result<(), Kept> {
+    fn object(&mut self, object: &LjosObject<'_>) -> Result<(), Kept> {
         self.type_name(&object.type_name)?;
         for member in &object.members {
             match member {
-                QmlMember::Object(child) => self.object(child)?,
-                QmlMember::Binding(binding) => {
+                LjosMember::Object(child) => self.object(child)?,
+                LjosMember::Binding(binding) => {
                     self.binding_name(&binding.name)?;
                     self.value(&binding.value)?;
                 }
-                QmlMember::Property(property) => {
+                LjosMember::Property(property) => {
                     if let Some(type_name) = &property.type_name {
                         self.type_of(type_name)?;
                     }
@@ -341,24 +344,24 @@ impl Walk<'_> {
                         self.value(value)?;
                     }
                 }
-                QmlMember::Signal(signal) => {
+                LjosMember::Signal(signal) => {
                     for param in &signal.params {
                         if let Some(type_name) = &param.type_name {
                             self.type_of(type_name)?;
                         }
                     }
                 }
-                QmlMember::Function(function) => {
+                LjosMember::Function(function) => {
                     if let Some(id) = &function.id {
                         self.functions.push(id.name.to_string());
                     }
                     self.script(Node::Function(function))?;
                 }
-                QmlMember::InlineComponent(component) => {
+                LjosMember::InlineComponent(component) => {
                     self.inline.push(component.name.name.to_string());
                     self.object(&component.object)?;
                 }
-                QmlMember::Enum(_) => {}
+                LjosMember::Enum(_) => {}
             }
         }
         Ok(())
@@ -366,7 +369,7 @@ impl Walk<'_> {
 
     /// A binding's name: an attached group's or a signal's of a type is
     /// `Q.Keys.onPressed`, `Q.Component.onCompleted`.
-    fn binding_name(&mut self, name: &QmlQualifiedName<'_>) -> Result<(), Kept> {
+    fn binding_name(&mut self, name: &LjosQualifiedName<'_>) -> Result<(), Kept> {
         if name.parts.len() < 2 {
             return Ok(());
         }
@@ -406,12 +409,12 @@ impl Walk<'_> {
         Ok(())
     }
 
-    fn value(&mut self, value: &QmlBindingValue<'_>) -> Result<(), Kept> {
+    fn value(&mut self, value: &LjosBindingValue<'_>) -> Result<(), Kept> {
         match value {
-            QmlBindingValue::Expression(expression) => self.script(Node::Expression(expression)),
-            QmlBindingValue::Statement(statement) => self.script(Node::Statement(statement)),
-            QmlBindingValue::Object(object) => self.object(object),
-            QmlBindingValue::Objects(objects) => {
+            LjosBindingValue::Expression(expression) => self.script(Node::Expression(expression)),
+            LjosBindingValue::Statement(statement) => self.script(Node::Statement(statement)),
+            LjosBindingValue::Object(object) => self.object(object),
+            LjosBindingValue::Objects(objects) => {
                 objects.iter().try_for_each(|object| self.object(object))
             }
         }

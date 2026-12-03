@@ -22,7 +22,7 @@
 
 use std::rc::Rc;
 
-use ljos_engine::{Color, Cx, Engine, ObjectId, QmlObject, Size, Value, qml_impl};
+use ljos_engine::{Color, Cx, Engine, LjosObject, ObjectId, Size, Value, ljos_impl};
 use ljos_render::{DisplayListBuilder, kurbo};
 use ljos_text::TextEngine;
 
@@ -60,8 +60,8 @@ fn painted_item_enums() -> EnumTable {
 
 /// What Qt's painted item has. Uncreatable: it is the base of types that
 /// paint, such as `LottieAnimation`.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "PaintedItem",
     extends = Item,
@@ -69,23 +69,23 @@ fn painted_item_enums() -> EnumTable {
     enums = painted_item_enums
 )]
 pub struct PaintedItem {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
     /// How much is painted beyond the item, before `contentsScale`, in
     /// whole pixels.
-    #[qml(notify, write = whole_size)]
+    #[ljos(notify, write = whole_size)]
     pub contents_size: Size,
     /// What the painted area is filled with, behind what is painted.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub fill_color: Color,
     /// How many times as large what is painted is drawn.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub contents_scale: f64,
     /// One of [`render_target`]. Kept and not applied.
-    #[qml(notify, enumeration = "RenderTarget")]
+    #[ljos(notify, enumeration = "RenderTarget")]
     pub render_target: i32,
     /// The picture's size in pixels, in whole pixels. Kept and not applied.
-    #[qml(notify, write = whole_size)]
+    #[ljos(notify, write = whole_size)]
     pub texture_size: Size,
 }
 
@@ -107,7 +107,7 @@ impl Default for PaintedItem {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl PaintedItem {}
 
 /// Qt's sizes here are whole pixels: what is written is rounded, as Qt

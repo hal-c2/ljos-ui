@@ -1,9 +1,8 @@
 //! The checker's half that reads scripts: the type of each expression,
 //! what statements bind and narrow, functions, arrows and annotations.
 
-use oxc_ast_visit::Visit;
-use qml_front::{TypeOracle, names::Target, types::Kind as QKind};
-use qml_syntax::{
+use ljos_front::{TypeOracle, names::Target, types::Kind as QKind};
+use ljos_syntax::{
     GetSpan, Span,
     js::{
         Argument, ArrayExpressionElement, ArrowFunctionBody, AssignmentOperator, AssignmentTarget,
@@ -15,6 +14,7 @@ use qml_syntax::{
         VariableDeclaration, VariableDeclarationKind,
     },
 };
+use oxc_ast_visit::Visit;
 
 use super::module::{Space, listed};
 use super::shadow::{Between, Shadows};
@@ -447,7 +447,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         }
         // DECISION: `fetch` and its classes are the page's, so a name of
         // the file's own, a function `fetch` or a type `Headers`, is that
-        // one, as qml_front resolves it for the program (§4.19).
+        // one, as ljos_front resolves it for the program (§4.19).
         let web = super::web::global(name);
         let web_or_untyped = |checker: &mut Self| match web {
             Some(global) => checker.arena.intern(Kind::Global(global)),
@@ -461,7 +461,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         let Some(resolution) = self.c.lookup(name, id.span.start) else {
             return web_or_untyped(self);
         };
-        if let Some(Target::Global(qml_front::names::Global::Js)) = resolution.target
+        if let Some(Target::Global(ljos_front::names::Global::Js)) = resolution.target
             && web.is_some()
         {
             return web_or_untyped(self);
@@ -493,7 +493,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     self.arena.intern(Kind::Type(o))
                 }
             }
-            Some(Target::Namespace(qml_front::project::Source::Path(path)))
+            Some(Target::Namespace(ljos_front::project::Source::Path(path)))
                 if crate::script::is_module(&path) =>
             {
                 let key = self.c.project.front().import_dir(self.c.key, &path);
@@ -505,14 +505,14 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     None => Ty::ERROR,
                 }
             }
-            Some(Target::Namespace(qml_front::project::Source::Path(path)))
+            Some(Target::Namespace(ljos_front::project::Source::Path(path)))
                 if crate::script::module::is_javascript(&path) =>
             {
                 let key = self.c.project.front().import_dir(self.c.key, &path);
                 self.javascript_value(&key)
             }
             Some(Target::Namespace(_)) => self.arena.intern(Kind::Namespace(name.into())),
-            Some(Target::Global(qml_front::names::Global::Core)) => self.core_global(name),
+            Some(Target::Global(ljos_front::names::Global::Core)) => self.core_global(name),
             _ => Ty::ERROR,
         }
     }
@@ -535,7 +535,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         let resolution = self.c.lookup(name, id.span.start)?;
         if !matches!(
             resolution.target,
-            Some(Target::Global(qml_front::names::Global::Core))
+            Some(Target::Global(ljos_front::names::Global::Core))
         ) || !resolution.roles.is_empty()
         {
             return None;
@@ -590,7 +590,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 .module_type("QtQml", ty)
                 .or_else(|| oracle.module_type("QtQuick", ty))
             {
-                Some(ty) => checker.object_ty(&qml_front::types::Kind::Builtin(ty)),
+                Some(ty) => checker.object_ty(&ljos_front::types::Kind::Builtin(ty)),
                 None => Ty::ERROR,
             }
         };
@@ -1188,7 +1188,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     fn member_at(
         &mut self,
         receiver: Ty,
-        property: &qml_syntax::js::IdentifierName<'a>,
+        property: &ljos_syntax::js::IdentifierName<'a>,
         object: &Expression<'a>,
     ) -> Ty {
         let name = property.name.as_str();
@@ -1330,8 +1330,8 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     // name the file imports it under.
                     let core = matches!(
                         self.c.types.namespace(&namespace),
-                        Some(qml_front::project::Source::Module(uri))
-                            if uri == qml_front::names::CORE
+                        Some(ljos_front::project::Source::Module(uri))
+                            if uri == ljos_front::names::CORE
                     );
                     return (core && crate::compile::expressions::qualified_core(name))
                         .then(|| self.core_global(name));
@@ -3392,7 +3392,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     fn symbol_member(
         &self,
         object: &Expression<'a>,
-        property: &qml_syntax::js::IdentifierName<'a>,
+        property: &ljos_syntax::js::IdentifierName<'a>,
     ) -> Option<&'a str> {
         match object.without_parentheses() {
             Expression::Identifier(id) if id.name == "Symbol" && self.local("Symbol").is_none() => {
@@ -4615,7 +4615,8 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                             self.expr(expression, None);
                         }
                         None => {
-                            if let qml_syntax::js::ForStatementInit::VariableDeclaration(d) = init {
+                            if let ljos_syntax::js::ForStatementInit::VariableDeclaration(d) = init
+                            {
                                 self.declaration(d);
                             }
                         }
@@ -4873,13 +4874,13 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
 
     fn each(
         &mut self,
-        left: &qml_syntax::js::ForStatementLeft<'a>,
+        left: &ljos_syntax::js::ForStatementLeft<'a>,
         elem: Ty,
         right: Span,
         body: &Statement<'a>,
     ) {
         let locals = self.locals.len();
-        if let qml_syntax::js::ForStatementLeft::VariableDeclaration(declaration) = left {
+        if let ljos_syntax::js::ForStatementLeft::VariableDeclaration(declaration) = left {
             if declaration.kind == VariableDeclarationKind::Var {
                 let start = declaration.span.start;
                 self.report(

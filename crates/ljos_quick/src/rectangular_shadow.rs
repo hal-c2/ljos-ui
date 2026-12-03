@@ -13,7 +13,7 @@
 
 use std::rc::Rc;
 
-use ljos_engine::{Color, Engine, MetaRef, ObjectId, QmlObject, QmlType, Vector2d, qml_impl};
+use ljos_engine::{Color, Engine, LjosObject, LjosType, MetaRef, ObjectId, Vector2d, ljos_impl};
 use ljos_render::{DisplayListBuilder, kurbo};
 use ljos_text::TextEngine;
 
@@ -21,30 +21,30 @@ use crate::item::Item;
 use crate::paint_item::{ItemPaint, register_paint_item};
 use crate::rectangle::to_rgba;
 
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick.Effects", name = "RectangularShadow", extends = Item)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick.Effects", name = "RectangularShadow", extends = Item)]
 pub struct RectangularShadow {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
     /// How far the edges fade, in pixels, to either side of them.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub blur: f64,
     /// How much the rectangle grows on every side before it is blurred.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub spread: f64,
     /// The radius of its corners, before `spread`.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub radius: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub color: Color,
     /// Where the shadow is drawn from the item's own place.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub offset: Vector2d,
     /// Kept; there is no picture to cache.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub cached: bool,
     /// Kept and not applied.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub material: Option<ObjectId>,
 }
 
@@ -64,7 +64,7 @@ impl Default for RectangularShadow {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl RectangularShadow {}
 
 #[derive(Debug)]

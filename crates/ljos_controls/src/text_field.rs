@@ -9,7 +9,7 @@
 use std::rc::Rc;
 use std::sync::OnceLock;
 
-use ljos_engine::{Atom, Color, Cx, EngineError, ObjectId, QmlObject, qml_impl};
+use ljos_engine::{Atom, Color, Cx, EngineError, LjosObject, ObjectId, ljos_impl};
 use ljos_quick::TextInput;
 use ljos_quick::focus::FocusReason;
 
@@ -17,45 +17,45 @@ use crate::inherit::{InheritState, Kind};
 use crate::text_control::{self, FieldState, Props};
 
 /// `TextField`.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick.Templates", name = "TextField", extends = TextInput)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick.Templates", name = "TextField", extends = TextInput)]
 pub struct TextField {
-    #[qml(base)]
+    #[ljos(base)]
     pub input: TextInput,
-    #[qml(notify, holds = "Item")]
+    #[ljos(notify, holds = "Item")]
     pub background: Option<ObjectId>,
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub top_inset: f64,
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub left_inset: f64,
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub right_inset: f64,
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub bottom_inset: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub implicit_background_width: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub implicit_background_height: f64,
     /// Shown by the style while the field is empty.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub placeholder_text: Atom,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub placeholder_text_color: Color,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub hovered: bool,
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub hover_enabled: bool,
     /// Why the field last got or lost the keyboard (`Qt.FocusReason`).
-    #[qml(notify, readonly, enumeration = "Qt.FocusReason")]
+    #[ljos(notify, readonly, enumeration = "Qt.FocusReason")]
     pub focus_reason: i32,
     /// How the field takes the keyboard (`Qt.FocusPolicy`). Nothing is
     /// written here to begin with: Tab stops at the field because
     /// `activeFocusOnTab` is true, which reads back as `Qt.TabFocus`.
-    #[qml(notify, enumeration = "Qt.FocusPolicy")]
+    #[ljos(notify, enumeration = "Qt.FocusPolicy")]
     pub focus_policy: i32,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) inherit: Rc<InheritState>,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) state: Rc<FieldState>,
 }
 
@@ -110,20 +110,20 @@ impl TextField {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl TextField {
     /// A press landed on the field; `event` is a `MouseEvent`.
-    #[qml(signal, name = "pressed")]
+    #[ljos(signal, name = "pressed")]
     fn press_signal(event: Option<ObjectId>);
 
-    #[qml(signal)]
+    #[ljos(signal)]
     fn released(event: Option<ObjectId>);
 
     /// The press stayed where it was for the platform's hold time.
-    #[qml(signal, name = "pressAndHold")]
+    #[ljos(signal, name = "pressAndHold")]
     fn press_and_hold(event: Option<ObjectId>);
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         text_control::completed(cx.engine, cx.this, Self::props())
     }

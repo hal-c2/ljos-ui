@@ -6,8 +6,8 @@
 //! [`crate::QuickScene::pointer_event`].
 
 use ljos_engine::{
-    Cx, Engine, EngineError, IntPoint, ObjectId, Point, PropIndex, QmlObject, QmlType, QtObject,
-    Value, Vector2d, WriteKind, qml_impl,
+    Cx, Engine, EngineError, IntPoint, LjosObject, LjosType, ObjectId, Point, PropIndex, QtObject,
+    Value, Vector2d, WriteKind, ljos_impl,
 };
 use ljos_render::kurbo;
 use ljos_runtime::Time;
@@ -236,24 +236,24 @@ impl PointerEvent {
 
 /// The `mouse` parameter of MouseArea's signals (`MouseEvent` in Qt).
 /// Coordinates are in the MouseArea's space.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick", name = "MouseEvent", extends = QtObject, uncreatable)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick", name = "MouseEvent", extends = QtObject, uncreatable)]
 pub struct MouseEvent {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub x: f64,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub y: f64,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub button: i32,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub buttons: i32,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub modifiers: i32,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub was_held: bool,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub is_click: bool,
     pub accepted: bool,
 }
@@ -275,46 +275,46 @@ impl Default for MouseEvent {
 }
 
 /// `MouseArea` (QtQuick).
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick", name = "MouseArea", extends = Item)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick", name = "MouseArea", extends = Item)]
 pub struct MouseArea {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub hover_enabled: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub contains_mouse: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub pressed: bool,
     /// `pressed` while the pointer is inside the area.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub contains_press: bool,
-    #[qml(notify, readonly, flags = "Qt.MouseButtons")]
+    #[ljos(notify, readonly, flags = "Qt.MouseButtons")]
     pub pressed_buttons: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub mouse_x: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub mouse_y: f64,
-    #[qml(notify, flags = "Qt.MouseButtons")]
+    #[ljos(notify, flags = "Qt.MouseButtons")]
     pub accepted_buttons: i32,
     /// Stored; nothing in M0 steals a grab (no Flickable yet), so it has no
     /// effect beyond being readable.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub prevent_stealing: bool,
     /// Moving an item by dragging the area (`crate::mouse_drag`).
-    #[qml(group)]
+    #[ljos(group)]
     pub drag: crate::drag::Drag,
     /// The shape the cursor takes over the area. Kept as Qt keeps it:
     /// the arrow (0) until given, and `undefined` takes a given shape
     /// back to it. Disabling or hiding the area leaves it as it was; the
     /// scene shows it while the pointer is over the area (`cursor_for`).
-    #[qml(notify, reset, enumeration = "Qt.CursorShape", change = crate::scene::cursor_shape_changed)]
+    #[ljos(notify, reset, enumeration = "Qt.CursorShape", change = crate::scene::cursor_shape_changed)]
     pub cursor_shape: i32,
     /// Milliseconds a press is held before it says `pressAndHold`. A
     /// negative value reads as the system's (`crate::press_and_hold`).
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub press_and_hold_interval: i32,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) hold: std::rc::Rc<crate::press_and_hold::Hold>,
 }
 
@@ -339,69 +339,69 @@ impl Default for MouseArea {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl MouseArea {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         crate::press_and_hold::completed(cx.engine, cx.this);
         Ok(())
     }
 
     /// The press was held for `pressAndHoldInterval`.
-    #[qml(signal, name = "pressAndHold")]
+    #[ljos(signal, name = "pressAndHold")]
     fn press_and_hold(mouse: Option<ObjectId>);
-    #[qml(signal, name = "pressed")]
+    #[ljos(signal, name = "pressed")]
     fn press_signal(mouse: Option<ObjectId>);
-    #[qml(signal)]
+    #[ljos(signal)]
     fn released(mouse: Option<ObjectId>);
-    #[qml(signal)]
+    #[ljos(signal)]
     fn clicked(mouse: Option<ObjectId>);
-    #[qml(signal, name = "doubleClicked")]
+    #[ljos(signal, name = "doubleClicked")]
     fn double_clicked(mouse: Option<ObjectId>);
-    #[qml(signal, name = "positionChanged")]
+    #[ljos(signal, name = "positionChanged")]
     fn position_changed(mouse: Option<ObjectId>);
-    #[qml(signal)]
+    #[ljos(signal)]
     fn entered();
-    #[qml(signal)]
+    #[ljos(signal)]
     fn exited();
-    #[qml(signal)]
+    #[ljos(signal)]
     fn canceled();
     /// The wheel turned over the area. Only an area with a handler for it
     /// takes the wheel ([`crate::wheel`]).
-    #[qml(signal)]
+    #[ljos(signal)]
     fn wheel(wheel: Option<ObjectId>);
 }
 
 /// The `wheel` parameter of `MouseArea.wheel` and `WheelHandler.wheel`
 /// (`WheelEvent` in Qt). The position is in the space of the area, or of
 /// the handler's item.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick", name = "WheelEvent", extends = QtObject, uncreatable)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick", name = "WheelEvent", extends = QtObject, uncreatable)]
 pub struct WheelEventObject {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub x: f64,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub y: f64,
     /// In eighths of a degree. A device that only scrolls by the pixel
     /// tells none; Ljós then says what a wheel would have turned to
     /// scroll as far, so that a handler that reads only this still works.
     /// Whole numbers, as Qt's are: they print `QPoint(0, 120)`.
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub angle_delta: IntPoint,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub pixel_delta: IntPoint,
-    #[qml(readonly, flags = "Qt.MouseButtons")]
+    #[ljos(readonly, flags = "Qt.MouseButtons")]
     pub buttons: i32,
-    #[qml(readonly, flags = "Qt.KeyboardModifiers")]
+    #[ljos(readonly, flags = "Qt.KeyboardModifiers")]
     pub modifiers: i32,
     /// Always false: no host of Ljós tells that the system turns the
     /// deltas around.
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub inverted: bool,
     /// A `Qt.ScrollPhase`.
-    #[qml(readonly, enumeration = "Qt.ScrollPhase")]
+    #[ljos(readonly, enumeration = "Qt.ScrollPhase")]
     pub phase: i32,
     pub accepted: bool,
 }
@@ -426,35 +426,35 @@ impl Default for WheelEventObject {
 /// The `point` group of a pointer handler (`handlerPoint` in Qt): where
 /// the pointer that presses it is. Empty, with `id` -1, while nothing
 /// presses the handler.
-#[derive(Debug, QmlObject)]
-#[qml(name = "HandlerPoint", uncreatable)]
+#[derive(Debug, LjosObject)]
+#[ljos(name = "HandlerPoint", uncreatable)]
 pub struct HandlerPoint {
     /// In the handler's item.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub position: Point,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub scene_position: Point,
     /// Where the pointer went down, in the handler's item.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub press_position: Point,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub scene_press_position: Point,
-    #[qml(notify, readonly, flags = "Qt.MouseButtons")]
+    #[ljos(notify, readonly, flags = "Qt.MouseButtons")]
     pub pressed_buttons: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub id: i32,
     /// Pixels per second, smoothed over the last moves. Zero where the
     /// handler does not measure it.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub velocity: Vector2d,
     /// What the pointer came from: a plain object with the `type`,
     /// `pointerType` and `name` of Qt's `PointerDevice`
     /// ([`crate::handlers::device_value`]). The mouse while nothing
     /// presses the handler.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub device: Value,
     /// The modifiers held as the pointer last did something.
-    #[qml(notify, readonly, flags = "Qt.KeyboardModifiers")]
+    #[ljos(notify, readonly, flags = "Qt.KeyboardModifiers")]
     pub modifiers: i32,
 }
 
@@ -477,62 +477,62 @@ impl Default for HandlerPoint {
 /// `TapHandler` (QtQuick). Its parent item is its host, the item it is
 /// declared in or the host of the Controller it is declared in, and it
 /// lives in that item's `resources`.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "TapHandler",
     extends = Controller,
     enums = crate::enums::tap_handler_enums
 )]
 pub struct TapHandler {
-    #[qml(base)]
+    #[ljos(base)]
     pub controller: Controller,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub enabled: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub pressed: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub tap_count: i32,
     /// [`crate::enums::gesture_policy`].
-    #[qml(notify, enumeration = "GesturePolicy")]
+    #[ljos(notify, enumeration = "GesturePolicy")]
     pub gesture_policy: i32,
-    #[qml(notify, flags = "Qt.MouseButtons")]
+    #[ljos(notify, flags = "Qt.MouseButtons")]
     pub accepted_buttons: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub parent: Option<ObjectId>,
     /// The pointer that presses the handler. Qt has more in it than the
     /// six values here (`velocity`, `pressure`, `sceneGrabPosition` …).
-    #[qml(group)]
+    #[ljos(group)]
     pub point: HandlerPoint,
     /// The properties every pointer handler has (`crate::handlers`).
     /// `acceptedDevices`, `acceptedPointerTypes` and `acceptedModifiers`
     /// choose the presses it takes ([`TAP_ACCEPTED`]).
-    #[qml(notify)]
+    #[ljos(notify)]
     pub target: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub margin: f64,
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub drag_threshold: i32,
-    #[qml(flags = "GrabPermissions")]
+    #[ljos(flags = "GrabPermissions")]
     pub grab_permissions: i32,
-    #[qml(notify, flags = "DeviceTypes")]
+    #[ljos(notify, flags = "DeviceTypes")]
     pub accepted_devices: i32,
-    #[qml(notify, flags = "PointerTypes")]
+    #[ljos(notify, flags = "PointerTypes")]
     pub accepted_pointer_types: i32,
-    #[qml(notify, flags = "Qt.KeyboardModifiers")]
+    #[ljos(notify, flags = "Qt.KeyboardModifiers")]
     pub accepted_modifiers: i32,
-    #[qml(notify, reset, enumeration = "Qt.CursorShape")]
+    #[ljos(notify, reset, enumeration = "Qt.CursorShape")]
     pub cursor_shape: i32,
     /// Seconds; 0 turns long presses off. Unset or negative, it is the
     /// system's press-and-hold interval (`crate::long_press`).
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub long_press_threshold: f64,
     /// Seconds the press has been held; -1 while nothing is pressed. While
     /// it is held it is brought up to date once for each frame
     /// (`crate::long_press::tick`).
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub time_held: f64,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) long_press: std::rc::Rc<crate::long_press::LongPress>,
 }
 
@@ -569,37 +569,37 @@ impl Default for TapHandler {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl TapHandler {
     /// Something in `point` changed. The values of the group signal on
     /// their own as well, which Qt's do not.
-    #[qml(signal, name = "pointChanged")]
+    #[ljos(signal, name = "pointChanged")]
     fn point_changed();
 
     /// `tapped(eventPoint, button)`: `eventPoint` is where the button came
     /// up ([`tap_event_point`]). The button has no name, as in Qt: a
     /// handler that does not declare it is not given it, and `button` is
     /// whatever the document calls so.
-    #[qml(signal)]
+    #[ljos(signal)]
     fn tapped(event_point: Value, _: i32);
-    #[qml(signal, name = "singleTapped")]
+    #[ljos(signal, name = "singleTapped")]
     fn single_tapped(event_point: Value, _: i32);
-    #[qml(signal, name = "doubleTapped")]
+    #[ljos(signal, name = "doubleTapped")]
     fn double_tapped(event_point: Value, _: i32);
     /// `canceled(point)`: Qt names it `point`, not `eventPoint`.
-    #[qml(signal)]
+    #[ljos(signal)]
     fn canceled(point: Value);
     /// The press was held for `longPressThreshold`.
-    #[qml(signal, name = "longPressed")]
+    #[ljos(signal, name = "longPressed")]
     fn long_pressed();
     /// `grabChanged(transition, point)`, as every pointer handler has: the
     /// handler took the point at the press, passively with the
     /// `DragThreshold` policy and on its own with the others, or let go
     /// of it ([`tap_grab_point`]).
-    #[qml(signal, name = "grabChanged")]
+    #[ljos(signal, name = "grabChanged")]
     fn grab_changed(transition: i32, point: Value);
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let owner =
             crate::controller::host(cx.engine, cx.this).or_else(|| cx.engine.owner(cx.this));

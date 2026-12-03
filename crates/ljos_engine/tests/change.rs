@@ -4,7 +4,7 @@
 
 use std::cell::RefCell;
 
-use ljos_engine::{Cx, Engine, ObjectId, PropIndex, QmlObject, Value, WriteKind};
+use ljos_engine::{Cx, Engine, LjosObject, ObjectId, PropIndex, Value, WriteKind};
 
 thread_local! {
     static TOLD: RefCell<Vec<(ObjectId, PropIndex)>> = const { RefCell::new(Vec::new()) };
@@ -18,21 +18,21 @@ fn told() -> Vec<(ObjectId, PropIndex)> {
     TOLD.with(|t| std::mem::take(&mut *t.borrow_mut()))
 }
 
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "PlaceGroup", uncreatable)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "PlaceGroup", uncreatable)]
 pub struct Place {
-    #[qml(notify, change = noted)]
+    #[ljos(notify, change = noted)]
     pub at: f64,
 }
 
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Test", name = "Placed")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Test", name = "Placed")]
 pub struct Placed {
-    #[qml(notify, change = noted)]
+    #[ljos(notify, change = noted)]
     pub x: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub source: f64,
-    #[qml(group)]
+    #[ljos(group)]
     pub place: Place,
 }
 

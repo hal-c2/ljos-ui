@@ -3,13 +3,13 @@
 
 use std::collections::{HashMap, HashSet};
 
-use ljos_ir::*;
-use qml_front::{
+use ljos_front::{
     TypeOracle,
     names::{Global, Resolution, Target},
     types::{Found, Origin},
 };
-use qml_syntax::Span;
+use ljos_ir::*;
+use ljos_syntax::Span;
 
 use super::{
     ATTACHED, CHAIN_LINK, CHAIN_THIS, Compiler, HELD, OPTIONAL, OPTIONAL_CALL, OPTIONAL_CALL_WAITS,
@@ -35,7 +35,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
         let id = ExprId(self.exprs.len() as u32);
         let js_fn = FnIndex(self.functions.len() as u32);
         let export = format!("f{}", js_fn.0);
-        let text = qml_syntax::text(self.source, span);
+        let text = ljos_syntax::text(self.source, span);
         let scope_index = self.tree.scope_at(span.start);
         let scope = self.place[scope_index];
         let source_span = self.span(span);
@@ -129,7 +129,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
     /// document's, not a message or a form of the message around it, so
     /// what is inside it is read on its own.
     fn shadowed_macros(&self, text: &str, at: u32) -> Vec<&'static str> {
-        if !self.types.imports(qml_front::names::CORE) {
+        if !self.types.imports(ljos_front::names::CORE) {
             return Vec::new();
         }
         crate::i18n::message::MACROS
@@ -252,8 +252,8 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             // A global of a name `Ljos.Core` gives, in a file that imports
             // it, is that one: no global of QML's or JavaScript's has it.
             if matches!(r.resolved, Resolved::Global { .. })
-                && qml_front::names::CORE_GLOBALS.contains(&free.name.as_str())
-                && self.types.imports(qml_front::names::CORE)
+                && ljos_front::names::CORE_GLOBALS.contains(&free.name.as_str())
+                && self.types.imports(ljos_front::names::CORE)
             {
                 self.cores.insert(free.name.clone());
                 core_names.insert(free.name.clone());
@@ -737,7 +737,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
         let mut made = None;
         if resolution.aimed.is_none()
             && let Some(Target::Context { context, .. }) = resolution.target
-            && !qml_front::names::GIVEN.contains(&name)
+            && !ljos_front::names::GIVEN.contains(&name)
             && self.project.dynamic_names().contains(name)
         {
             resolution.roles.push(context);
@@ -885,7 +885,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                 // `LjosCore.rgba(…)`: what the module gives, read through
                 // the name a file imports it under, is what it gives bare.
                 // A file whose own name hides the bare one reaches it so.
-                if matches!(source, qml_front::project::Source::Module(uri) if uri == qml_front::names::CORE)
+                if matches!(source, ljos_front::project::Source::Module(uri) if uri == ljos_front::names::CORE)
                     && let Some(member) = chain.first().filter(|m| qualified_core(m))
                 {
                     return Plan {
@@ -1402,6 +1402,6 @@ pub(super) const QUALIFIED_CORE: &str = "$core_";
 /// A member of `Ljos.Core` a script reads through the module's name. What
 /// translates is lowered where it is called, so it is read bare only.
 pub(super) fn qualified_core(name: &str) -> bool {
-    qml_front::names::CORE_GLOBALS.contains(&name)
+    ljos_front::names::CORE_GLOBALS.contains(&name)
         && !matches!(name, "t" | "msg" | "plural" | "select" | "selectOrdinal")
 }

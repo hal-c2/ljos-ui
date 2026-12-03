@@ -2,8 +2,8 @@
 //! that asks for ids (ARCHITECTURE.md §12.1).
 
 use ljos_compiler::{CompileFault, ReloadSession, reload_lint};
+use ljos_front::QtTypeOracle;
 use ljos_ir::{KeySeg, ObjectKey, ReloadOp, ReloadPatch};
-use qml_front::QtTypeOracle;
 
 fn session(files: &[(&str, &str)]) -> ReloadSession<QtTypeOracle> {
     let mut s = ReloadSession::in_memory(QtTypeOracle);
@@ -641,7 +641,7 @@ fn a_saved_file_of_a_selectors_directory_compiles_as_the_file_it_replaces() {
         "import QtQuick\nItem { property int n: 2 }\n",
     );
     let mut s = ReloadSession::in_memory(QtTypeOracle);
-    s.set_controls_style(Some(qml_front::project::ControlsStyle {
+    s.set_controls_style(Some(ljos_front::project::ControlsStyle {
         name: "Material".to_owned(),
         fallback: None,
     }));

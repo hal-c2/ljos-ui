@@ -60,8 +60,8 @@ use std::time::Duration;
 
 use ljos_engine::backoff::{Backoff, seconds};
 use ljos_engine::{
-    Atom, Boundary, BoundaryConfig, Cx, Engine, EngineError, FaultReport, LogLevel, ObjectId,
-    PropIndex, QmlObject, Request, SignalIndex, Url, Value, WriteKind, qml_impl,
+    Atom, Boundary, BoundaryConfig, Cx, Engine, EngineError, FaultReport, LjosObject, LogLevel,
+    ObjectId, PropIndex, Request, SignalIndex, Url, Value, WriteKind, ljos_impl,
 };
 use ljos_runtime::{Fault, Intensity, Restart, TimerId};
 
@@ -103,35 +103,35 @@ fn shell_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 }
 
 /// `ShellLoader` (Ljos.Blocks).
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "Ljos.Blocks",
     name = "ShellLoader",
     extends = Item,
     enums = shell_enums
 )]
 pub struct ShellLoader {
-    #[qml(base)]
+    #[ljos(base)]
     pub item_base: Item,
     /// The shell to show.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub source: Url,
     /// The shell shown when the source's does not work.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub fallback: Url,
     /// Why the source's shell is not shown: `file:line: message`. Empty
     /// while it is, but through the first read of one tried again from
     /// the fallback.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub error: Atom,
     /// The shell shown.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub item: Option<ObjectId>,
     /// [`shell_status`]. Ready, with the `error` there was, through the
     /// first read of a shell tried again from the fallback.
-    #[qml(notify, readonly, enumeration = "Status")]
+    #[ljos(notify, readonly, enumeration = "Status")]
     pub status: i32,
-    #[qml(skip)]
+    #[ljos(skip)]
     run: Run,
 }
 
@@ -179,9 +179,9 @@ struct Held {
     n: u64,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl ShellLoader {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         for p in [ShellLoader::SOURCE.index, ShellLoader::FALLBACK.index] {
@@ -204,7 +204,7 @@ impl ShellLoader {
     }
 
     /// Reads the files again and tries the source again ([`Rereads`]).
-    #[qml(invokable, name = "reload")]
+    #[ljos(invokable, name = "reload")]
     fn reload(cx: &Cx) {
         let (e, me) = (cx.engine, cx.this);
         // A host that reads the files applies what changed by making the

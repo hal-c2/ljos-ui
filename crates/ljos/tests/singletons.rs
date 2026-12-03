@@ -4,20 +4,20 @@ use ljos::prelude::*;
 
 /// One object the engine owns that QML reads but may not write as
 /// `Store {}`.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Example", name = "Store", uncreatable)]
-#[qml_singleton]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Example", name = "Store", uncreatable)]
+#[ljos_singleton]
 pub struct Store {
-    #[qml(constant, readonly)]
+    #[ljos(constant, readonly)]
     pub n: i32,
 }
 
 /// The same without `uncreatable`.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Example", name = "Plain")]
-#[qml_singleton]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Example", name = "Plain")]
+#[ljos_singleton]
 pub struct Plain {
-    #[qml(constant, readonly)]
+    #[ljos(constant, readonly)]
     pub n: i32,
 }
 
@@ -69,11 +69,11 @@ fn qml_cannot_make_an_uncreatable_singleton() {
 }
 
 /// A singleton handed what it depends on, which `Default` cannot give.
-#[derive(Debug, QmlObject)]
-#[qml(module = "Example", name = "Library", uncreatable)]
-#[qml_singleton]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "Example", name = "Library", uncreatable)]
+#[ljos_singleton]
 pub struct Library {
-    #[qml(constant, readonly)]
+    #[ljos(constant, readonly)]
     pub books: i32,
 }
 
@@ -106,11 +106,11 @@ fn a_singleton_is_made_by_the_factory_it_was_registered_with() {
 }
 
 /// One for each window: every root the application makes has its own.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Example", name = "Document")]
-#[qml_singleton(scope = "window")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Example", name = "Document")]
+#[ljos_singleton(scope = "window")]
 pub struct Document {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub title: String,
 }
 
@@ -153,11 +153,11 @@ fn each_window_reads_its_own_singleton_through_both_tiers() {
 }
 
 /// One for each window, which a host makes before the window's QML.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Example", name = "Bridge", uncreatable)]
-#[qml_singleton(scope = "window")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Example", name = "Bridge", uncreatable)]
+#[ljos_singleton(scope = "window")]
 pub struct WindowBridge {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub title: Atom,
 }
 
@@ -243,11 +243,11 @@ fn a_window_takes_one_object_of_a_type() {
 }
 
 /// One for each window, whose first making goes wrong.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Late", name = "Bridge", uncreatable)]
-#[qml_singleton(scope = "window")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Late", name = "Bridge", uncreatable)]
+#[ljos_singleton(scope = "window")]
 pub struct LateBridge {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub title: Atom,
 }
 

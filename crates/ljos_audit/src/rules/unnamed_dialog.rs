@@ -8,7 +8,7 @@
 use ljos_a11y::Role;
 use ljos_controls::{Dialog, Drawer, item_popup};
 
-use ljos_engine::{MetaRef, ObjectId, QmlType};
+use ljos_engine::{LjosType, MetaRef, ObjectId};
 use ljos_quick::{Accessible, AccessibleAttached};
 
 use crate::cx::{Cx, is_a, place_of};

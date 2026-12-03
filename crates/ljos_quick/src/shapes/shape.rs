@@ -11,7 +11,7 @@
 //! - with `Shape.FillContains`, `contains()` and the pointer take a point
 //!   only where a path encloses it.
 
-use ljos_engine::{Cx, Engine, EngineError, ObjectId, Point, QmlObject, Rect, Value, qml_impl};
+use ljos_engine::{Cx, Engine, EngineError, LjosObject, ObjectId, Point, Rect, Value, ljos_impl};
 use ljos_render::kurbo;
 use ljos_render::{DisplayListBuilder, ShaderTexture, ShapeStyle};
 
@@ -68,32 +68,32 @@ pub(crate) fn shape_enums() -> EnumTable {
 }
 
 /// `Shape` (QtQuick.Shapes).
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick.Shapes", name = "Shape", extends = Item, enums = shape_enums)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick.Shapes", name = "Shape", extends = Item, enums = shape_enums)]
 pub struct Shape {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
     /// Which of Qt's renderers paints the Shape. None of them does: the
     /// render backend chooses how, and this says the one whose results are
     /// the nearest, so that code which asks does not take the Shape to be
     /// unpainted.
-    #[qml(notify, readonly, enumeration = "RendererType")]
+    #[ljos(notify, readonly, enumeration = "RendererType")]
     pub renderer_type: i32,
     /// Accepted; paths are worked out when they are needed.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub asynchronous: bool,
     /// Accepted; there are no vendor extensions.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub vendor_extensions_enabled: bool,
     /// Accepted; the render backend chooses.
-    #[qml(notify, enumeration = "RendererType")]
+    #[ljos(notify, enumeration = "RendererType")]
     pub preferred_renderer_type: i32,
-    #[qml(notify, readonly, enumeration = "Status")]
+    #[ljos(notify, readonly, enumeration = "Status")]
     pub status: i32,
-    #[qml(notify, enumeration = "ContainsMode")]
+    #[ljos(notify, enumeration = "ContainsMode")]
     pub contains_mode: i32,
     /// Where the paths lie, strokes counted.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub bounding_rect: Rect,
 }
 
@@ -112,9 +112,9 @@ impl Default for Shape {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Shape {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (engine, obj) = (cx.engine, cx.this);
         engine.bind_initial(obj, Shape::BOUNDING_RECT.index, move |e| {
@@ -142,7 +142,7 @@ impl Shape {
 
     /// `contains(point)`: whether a point in the Shape's coordinates is
     /// inside it, by `containsMode`.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn contains(cx: &Cx, point: Point) -> bool {
         let (engine, obj) = (cx.engine, cx.this);
         if fills_contain(engine, obj) {

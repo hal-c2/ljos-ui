@@ -77,7 +77,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use ljos_engine::{Color, Cx, Engine, EngineError, ObjectId, QmlObject, Rect, Value, qml_impl};
+use ljos_engine::{Color, Cx, Engine, EngineError, LjosObject, ObjectId, Rect, Value, ljos_impl};
 use ljos_render::{
     DisplayListBuilder, DrawOp, ImageHandle, RasterConfig, RenderTree, VelloCpuReference,
     WeakImage, kurbo,
@@ -89,100 +89,100 @@ use crate::item::{Item, is_a};
 use crate::rectangle::{Rectangle, RectanglePaint, to_rgba};
 
 /// `MultiEffect` (`QtQuick.Effects`).
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick.Effects", name = "MultiEffect", extends = Item)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick.Effects", name = "MultiEffect", extends = Item)]
 pub struct MultiEffect {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
     /// The item drawn with the effect applied.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub source: Option<ObjectId>,
     /// Pads `itemRect` by `blurMax * (1 + blurMultiplier)` when blur or shadow is enabled.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub auto_padding_enabled: bool,
     /// Additional manual padding `(left = x, top = y, right = width, bottom = height)`.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub padding_rect: Rect,
     /// Brightness shift in `-1.0..=1.0`.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub brightness: f64,
     /// Contrast adjustment in `-1.0..=1.0`.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub contrast: f64,
     /// Saturation adjustment (`-1.0` = greyscale, `0.0` = unchanged, `> 0.0` = boosted).
-    #[qml(notify)]
+    #[ljos(notify)]
     pub saturation: f64,
     /// Colorization blend factor in `0.0..=1.0`.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub colorization: f64,
     /// Target colour for `colorization` (default `#ff0000`).
-    #[qml(notify)]
+    #[ljos(notify)]
     pub colorization_color: Color,
     /// Enables the foreground Gaussian blur.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub blur_enabled: bool,
     /// Normalized blur strength in `0.0..=1.0`.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub blur: f64,
     /// Maximum blur radius in pixels when `blur == 1.0` (default `32`).
-    #[qml(notify)]
+    #[ljos(notify)]
     pub blur_max: i32,
     /// Multiplier applied as `1.0 + blurMultiplier` to the blur radius and auto-padding.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub blur_multiplier: f64,
     /// Enables the drop shadow under the source.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub shadow_enabled: bool,
     /// Opacity multiplier for the drop shadow in `0.0..=1.0`.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub shadow_opacity: f64,
     /// Normalized blur strength for the drop shadow in `0.0..=1.0` (default `1.0`).
-    #[qml(notify)]
+    #[ljos(notify)]
     pub shadow_blur: f64,
     /// Horizontal offset of the drop shadow in pixels.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub shadow_horizontal_offset: f64,
     /// Vertical offset of the drop shadow in pixels.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub shadow_vertical_offset: f64,
     /// Colour of the drop shadow (default `#000000`).
-    #[qml(notify)]
+    #[ljos(notify)]
     pub shadow_color: Color,
     /// Scale factor of the drop shadow around the item centre (default `1.0`).
-    #[qml(notify)]
+    #[ljos(notify)]
     pub shadow_scale: f64,
     /// Applies the alpha mask from `maskSource`.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub mask_enabled: bool,
     /// The item whose alpha channel masks the source.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub mask_source: Option<ObjectId>,
     /// Mask alphas below this threshold mask the source away.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub mask_threshold_min: f64,
     /// Softness of the mask edge at the minimum threshold.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub mask_spread_at_min: f64,
     /// Mask alphas above this threshold mask the source away.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub mask_threshold_max: f64,
     /// Softness of the mask edge at the maximum threshold.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub mask_spread_at_max: f64,
     /// Masks away between the thresholds instead of outside them.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub mask_inverted: bool,
     /// Padded geometry of the effect relative to this item.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub item_rect: Rect,
     /// Diagnostic fragment shader name (matches `qml6`'s default `"multieffect_c0"`).
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub fragment_shader: String,
     /// Diagnostic vertex shader name (matches `qml6`'s default `"multieffect_c"`).
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub vertex_shader: String,
     /// False: source items are sampled directly without an intermediate proxy item.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub has_proxy_source: bool,
 }
 
@@ -224,13 +224,13 @@ impl Default for MultiEffect {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl MultiEffect {
     /// Emitted when the diagnostic shader name changes.
-    #[qml(signal)]
+    #[ljos(signal)]
     fn shader_changed();
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let obj = cx.this;
         cx.engine
@@ -1754,7 +1754,7 @@ mod tests {
         assert_eq!(shadows.len(), 0, "a shadow no picture uses is not kept");
     }
 
-    fn item<T: ljos_engine::QmlType + Default>(e: &Engine, parent: Option<ObjectId>) -> ObjectId {
+    fn item<T: ljos_engine::LjosType + Default>(e: &Engine, parent: Option<ObjectId>) -> ObjectId {
         let o = e.create_native(T::default(), parent).unwrap();
         if let Some(p) = parent {
             crate::add_data(e, p, o).unwrap();

@@ -22,8 +22,8 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use ljos_engine::{
-    DelegateHost, Delegates, Engine, EngineError, Keyed, KeyedSource, LogLevel, ObjectId,
-    PropIndex, QmlObject, RemovalOrder, Value, WriteKind, qml_impl,
+    DelegateHost, Delegates, Engine, EngineError, Keyed, KeyedSource, LjosObject, LogLevel,
+    ObjectId, PropIndex, RemovalOrder, Value, WriteKind, ljos_impl,
 };
 
 use crate::animation::{Passage, Transition, run_passage_beside};
@@ -32,37 +32,37 @@ use crate::item::{Item, is_item};
 use crate::tree;
 
 /// `Repeater` (QtQuick).
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick", name = "Repeater", extends = Item, default = "delegate")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick", name = "Repeater", extends = Item, default = "delegate")]
 pub struct Repeater {
-    #[qml(base)]
+    #[ljos(base)]
     pub item_base: Item,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub model: Value,
-    #[qml(notify, object = "Component")]
+    #[ljos(notify, object = "Component")]
     pub delegate: Option<ObjectId>,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub count: i32,
     /// The field of a row of a list that names it: a new list keeps the
     /// items of the rows it names again.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub key: String,
     /// Played on the item of a row the list gained once the Repeater has
     /// its items, when it is keyed: a model it does not key has no row
     /// that is new.
-    #[qml(notify, object = "Transition")]
+    #[ljos(notify, object = "Transition")]
     pub enter: Option<ObjectId>,
     /// Played on the item of a row the list lost, when it is keyed; the
     /// item goes when it ends.
-    #[qml(notify, object = "Transition")]
+    #[ljos(notify, object = "Transition")]
     pub exit: Option<ObjectId>,
-    #[qml(skip)]
+    #[ljos(skip)]
     delegates: Option<Delegates>,
-    #[qml(skip)]
+    #[ljos(skip)]
     keyed: Rc<KeyedSource>,
     /// The next parent change hands the items over instead of making
     /// them again.
-    #[qml(skip)]
+    #[ljos(skip)]
     carried: bool,
 }
 
@@ -273,17 +273,17 @@ fn reorder(
     e.write_internal(parent, p, Value::list(new), WriteKind::Initial)
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Repeater {
-    #[qml(signal, name = "itemAdded")]
+    #[ljos(signal, name = "itemAdded")]
     fn item_added(index: i32, item: Option<ObjectId>);
 
-    #[qml(signal, name = "itemRemoved")]
+    #[ljos(signal, name = "itemRemoved")]
     fn item_removed(index: i32, item: Option<ObjectId>);
 
     /// The item for row `index`; `null` when there is none. A binding
     /// that calls it runs again when the Repeater's items change.
-    #[qml(invokable, name = "itemAt")]
+    #[ljos(invokable, name = "itemAt")]
     fn item_at(cx: &ljos_engine::Cx, index: Value) -> Value {
         let Ok(Some(delegates)) = cx.with::<Repeater, _>(|r| r.delegates.clone()) else {
             return Value::Null;
@@ -300,7 +300,7 @@ impl Repeater {
     /// `model`, `delegate` or the Repeater's parent changes, except that a
     /// keyed Repeater given a new list keeps the items of the rows it
     /// names again.
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &ljos_engine::Cx) -> Result<(), EngineError> {
         let me = cx.this;
         let host = Rc::new(Host {

@@ -10,7 +10,7 @@
 
 use ljos_a11y::{NodeData, Range};
 use ljos_engine::{
-    Cx, Engine, EngineError, MetaRef, ObjectId, QmlObject, QmlType, Value, qml_impl,
+    Cx, Engine, EngineError, LjosObject, LjosType, MetaRef, ObjectId, Value, ljos_impl,
 };
 use ljos_quick::{AccessibleItem, register_accessible_item};
 
@@ -20,22 +20,22 @@ use crate::slider::Span;
 use crate::util::{check, flag, num};
 
 /// `ProgressBar`.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick.Templates", name = "ProgressBar", extends = Control)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick.Templates", name = "ProgressBar", extends = Control)]
 pub struct ProgressBar {
-    #[qml(base)]
+    #[ljos(base)]
     pub control: Control,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub from: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub to: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub value: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub position: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub visual_position: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub indeterminate: bool,
 }
 
@@ -71,9 +71,9 @@ fn keep_value(e: &Engine, obj: ObjectId) {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl ProgressBar {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, obj) = (cx.engine, cx.this);
         keep_value(e, obj);
@@ -100,12 +100,12 @@ impl ProgressBar {
 }
 
 /// `BusyIndicator`.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick.Templates", name = "BusyIndicator", extends = Control)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick.Templates", name = "BusyIndicator", extends = Control)]
 pub struct BusyIndicator {
-    #[qml(base)]
+    #[ljos(base)]
     pub control: Control,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub running: bool,
 }
 
@@ -119,16 +119,16 @@ impl Default for BusyIndicator {
 }
 
 /// `ToolSeparator`.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick.Templates", name = "ToolSeparator", extends = Control)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick.Templates", name = "ToolSeparator", extends = Control)]
 pub struct ToolSeparator {
-    #[qml(base)]
+    #[ljos(base)]
     pub control: Control,
-    #[qml(notify, enumeration = "Qt.Orientation")]
+    #[ljos(notify, enumeration = "Qt.Orientation")]
     pub orientation: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub horizontal: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub vertical: bool,
 }
 
@@ -143,9 +143,9 @@ impl Default for ToolSeparator {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl ToolSeparator {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, obj) = (cx.engine, cx.this);
         let along = move |e: &Engine| {

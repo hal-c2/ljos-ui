@@ -21,11 +21,12 @@ use std::time::SystemTime;
 
 use ljos_compiler::{Project, compile_file, compile_text};
 use ljos_engine::{
-    ComponentSource, Engine, MapSource, QmlText, QmlTextCompiler, QmlTextError, WeakEngine,
+    ComponentSource, ComponentText, ComponentTextCompiler, ComponentTextError, Engine, MapSource,
+    WeakEngine,
 };
+use ljos_front::TypeOracle;
 use ljos_ir::CompiledFile;
 use ljos_js::Bytecode;
-use qml_front::TypeOracle;
 
 use crate::compile::EngineOracle;
 
@@ -111,7 +112,7 @@ impl DiskTexts {
             state: Rc::clone(&self.state),
         });
         let state = self.state;
-        let compiler: QmlTextCompiler = Rc::new(move |text: QmlText<'_>| {
+        let compiler: ComponentTextCompiler = Rc::new(move |text: ComponentText<'_>| {
             // Described with the state let go: describing a type loads
             // files, and nothing it reaches may find the state held.
             let later = match &state.borrow().oracle {
@@ -127,7 +128,7 @@ impl DiskTexts {
             }
             state.borrow_mut().compile(text)
         });
-        engine.set_qml_text_compiler(Some(compiler));
+        engine.set_component_text_compiler(Some(compiler));
     }
 }
 
@@ -172,8 +173,8 @@ fn directories(root: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-pub(crate) fn plain(message: String) -> Vec<QmlTextError> {
-    vec![QmlTextError {
+pub(crate) fn plain(message: String) -> Vec<ComponentTextError> {
+    vec![ComponentTextError {
         line: 0,
         column: 0,
         message,
@@ -181,10 +182,10 @@ pub(crate) fn plain(message: String) -> Vec<QmlTextError> {
 }
 
 /// `text` compiled in `project`, or the errors found in it.
-pub(crate) fn compile_qml_text<O: TypeOracle>(
+pub(crate) fn compile_component_text<O: TypeOracle>(
     project: &mut Project<O>,
-    text: QmlText<'_>,
-) -> Result<CompiledFile, Vec<QmlTextError>> {
+    text: ComponentText<'_>,
+) -> Result<CompiledFile, Vec<ComponentTextError>> {
     match compile_text(project, text.key, text.text) {
         Ok(compiled) if !compiled.has_errors() => Ok(compiled.file),
         Ok(compiled) => Err(text_errors(compiled.all_diagnostics())),
@@ -261,10 +262,13 @@ impl State {
         self.made.clear();
     }
 
-    fn compile(&mut self, text: QmlText<'_>) -> Result<CompiledFile, Vec<QmlTextError>> {
+    fn compile(
+        &mut self,
+        text: ComponentText<'_>,
+    ) -> Result<CompiledFile, Vec<ComponentTextError>> {
         self.fresh().map_err(plain)?;
         self.place(text.key, text.url);
-        compile_qml_text(self.project.as_mut().expect("read above"), text)
+        compile_component_text(self.project.as_mut().expect("read above"), text)
     }
 
     fn load(&mut self, key: &str) -> Option<Arc<CompiledFile>> {
@@ -325,7 +329,7 @@ fn add_beside(
                 project.add_as(&key, dialect, text);
                 urls.insert(key, ljos_engine::file_url(&path));
             }
-        } else if qml_front::project::is_script(name) {
+        } else if ljos_front::project::is_script(name) {
             project.add_script(&format!("{prefix}/{name}"), text);
         }
     }
@@ -395,12 +399,12 @@ impl ComponentSource for Fallback {
 /// module's key), as a text's errors ([`ljos_compiler::text_error`]).
 pub(crate) fn text_errors<'a>(
     diagnostics: impl Iterator<Item = (Option<&'a str>, &'a ljos_compiler::Diagnostic)>,
-) -> Vec<QmlTextError> {
+) -> Vec<ComponentTextError> {
     diagnostics
         .filter(|(_, d)| d.severity == ljos_compiler::Severity::Error)
         .map(|(module, d)| {
             let (line, column, message) = ljos_compiler::text_error(module, d);
-            QmlTextError {
+            ComponentTextError {
                 line,
                 column,
                 message,

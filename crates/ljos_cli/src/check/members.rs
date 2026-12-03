@@ -18,7 +18,7 @@
 
 use std::path::Path;
 
-use ljos_mcp_author::QmlFrontEnd;
+use ljos_mcp_author::LjosFrontEnd;
 
 /// What of the front end's findings is reported.
 pub const CODES: [&str; 2] = ["unknown-property", "unknown-signal"];
@@ -31,7 +31,7 @@ pub const CODES: [&str; 2] = ["unknown-property", "unknown-signal"];
 pub fn project(dir: &Path, label: &str, keys: &[String]) -> anyhow::Result<Vec<String>> {
     let (files, names) = super::project_files(dir, label, keys);
     // The compiler's findings are `ljos check`'s own already.
-    let found = QmlFrontEnd::new(dir).front_findings(&files, false);
+    let found = LjosFrontEnd::new(dir).front_findings(&files, false);
     Ok(found
         .into_iter()
         .filter(|d| CODES.contains(&d.code.as_str()))

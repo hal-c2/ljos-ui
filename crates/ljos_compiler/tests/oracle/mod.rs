@@ -1,7 +1,7 @@
 //! A small, hand-written runtime for the tests: enough types to compile the
 //! files they write, the same with or without a local Qt.
 
-use qml_front::{Property, Special, TypeOracle};
+use ljos_front::{Property, Special, TypeOracle};
 
 #[derive(Default)]
 struct Ty {

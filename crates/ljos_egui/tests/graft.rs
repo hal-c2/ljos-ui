@@ -10,8 +10,8 @@ use egui::accesskit::{Action, ActionRequest, NodeId, Role, TreeId, TreeUpdate, U
 use egui::{Pos2, Rect, Vec2};
 use egui_kittest::kittest::{AccessKitNode, State};
 use ljos_a11y::Role as QtRole;
-use ljos_egui::QmlView;
-use ljos_engine::{Engine, MetaRef, ObjectId, QmlType, Value};
+use ljos_egui::LjosView;
+use ljos_engine::{Engine, LjosType, MetaRef, ObjectId, Value};
 use ljos_quick::{Accessible, Item, MouseArea, Rectangle};
 
 mod common;
@@ -66,7 +66,7 @@ const AT: Pos2 = Pos2::new(40.0, 20.0);
 /// was told.
 struct Host {
     ctx: egui::Context,
-    view: QmlView,
+    view: LjosView,
     told: bool,
     adapter: Option<State>,
     /// The updates of the last pass, as they were sent.
@@ -79,7 +79,7 @@ struct Host {
 
 impl Host {
     fn new(s: &Scene) -> Self {
-        let view = QmlView::new(Rc::clone(&s.engine), s.root)
+        let view = LjosView::new(Rc::clone(&s.engine), s.root)
             .unwrap()
             .with_accessibility_graft(SUB);
         let ctx = egui::Context::default();
@@ -319,7 +319,7 @@ fn the_focus_leaves_the_graft_while_the_window_s_focus_changes() {
 }
 
 /// Up to accesskit_consumer 0.38 this panicked ("is not in the node
-/// list"), which is why [`QmlView::release_graft_focus`] is there. The
+/// list"), which is why [`LjosView::release_graft_focus`] is there. The
 /// adapters of egui 0.37 take it; a host that still releases the focus
 /// first only sends one update more.
 #[test]
@@ -396,7 +396,7 @@ fn an_adapter_that_starts_anew_is_told_everything() {
 #[test]
 fn without_a_listener_there_is_no_graft_and_no_tree() {
     let s = scene();
-    let mut view = QmlView::new(Rc::clone(&s.engine), s.root)
+    let mut view = LjosView::new(Rc::clone(&s.engine), s.root)
         .unwrap()
         .with_accessibility_graft(SUB);
     let ctx = egui::Context::default();

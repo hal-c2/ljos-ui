@@ -15,7 +15,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use ljos_engine::{
-    Atom, Cx, Engine, EngineError, ObjectId, QmlObject, QtObject, Url, Value, WriteKind, qml_impl,
+    Atom, Cx, Engine, EngineError, LjosObject, ObjectId, QtObject, Url, Value, WriteKind, ljos_impl,
 };
 use ljos_render::kurbo;
 
@@ -36,49 +36,49 @@ pub const LINK_ACTION: i32 = 4;
 pub use ljos_platform::{DragActions, DragData, DropAction, DropActions};
 
 /// The `drag` group of a `DropArea`: the drag over it.
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "DropAreaDrag", uncreatable)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "DropAreaDrag", uncreatable)]
 pub struct DropAreaDrag {
     /// Where the drag is, in the area.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub x: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub y: f64,
     /// What is dragged; none from outside the window.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub source: Option<ObjectId>,
 }
 
 /// `DropArea` (QtQuick).
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick", name = "DropArea", extends = Item)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick", name = "DropArea", extends = Item)]
 pub struct DropArea {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
     /// A drag the area took is over it.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub contains_drag: bool,
     /// The area takes only drags with one of these keys; any when empty.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub keys: Vec<Value>,
-    #[qml(group)]
+    #[ljos(group)]
     pub drag: DropAreaDrag,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl DropArea {
-    #[qml(signal)]
+    #[ljos(signal)]
     fn entered(drag: Option<ObjectId>);
-    #[qml(signal)]
+    #[ljos(signal)]
     fn exited();
-    #[qml(signal, name = "positionChanged")]
+    #[ljos(signal, name = "positionChanged")]
     fn position_changed(drag: Option<ObjectId>);
-    #[qml(signal)]
+    #[ljos(signal)]
     fn dropped(drop: Option<ObjectId>);
-    #[qml(signal, name = "sourceChanged")]
+    #[ljos(signal, name = "sourceChanged")]
     fn source_changed();
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         {
             let reg = cx.engine.extension::<Areas>();
@@ -106,51 +106,51 @@ fn proposed_action(engine: &Engine, ev: ObjectId, _: ljos_engine::PropIndex) -> 
 
 /// The `drag` and `drop` parameters of a DropArea's signals
 /// (`DragEvent` in Qt). Valid while the signal runs.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick", name = "DragEvent", extends = QtObject, uncreatable)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick", name = "DragEvent", extends = QtObject, uncreatable)]
 pub struct DragEvent {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
     /// In the area.
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub x: f64,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub y: f64,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub source: Option<ObjectId>,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub keys: Vec<Value>,
-    #[qml(readonly, flags = "Qt.DropActions")]
+    #[ljos(readonly, flags = "Qt.DropActions")]
     pub supported_actions: i32,
-    #[qml(readonly, flags = "Qt.DropActions")]
+    #[ljos(readonly, flags = "Qt.DropActions")]
     pub proposed_action: i32,
     /// What the area does with the drop; the proposed action unless it
     /// says otherwise.
-    #[qml(
+    #[ljos(
         enumeration = "Qt.DropAction",
         reset = ljos_engine::Reset::Follow(proposed_action)
     )]
     pub action: i32,
     pub accepted: bool,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub has_color: bool,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub has_html: bool,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub has_text: bool,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub has_urls: bool,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub color_data: Value,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub html: String,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub text: String,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub urls: Vec<Value>,
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub formats: Vec<Value>,
-    #[qml(skip)]
+    #[ljos(skip)]
     data: Rc<DragData>,
 }
 
@@ -180,10 +180,10 @@ impl Default for DragEvent {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl DragEvent {
     /// The data of MIME type `format`, as text.
-    #[qml(invokable, name = "getDataAsString")]
+    #[ljos(invokable, name = "getDataAsString")]
     fn get_data_as_string(cx: &Cx, format: Value) -> String {
         let format = format.to_js_string().as_str().to_string();
         cx.engine
@@ -194,7 +194,7 @@ impl DragEvent {
     }
 
     /// Deviation: the data as text, not an `ArrayBuffer`.
-    #[qml(invokable, name = "getDataAsArrayBuffer")]
+    #[ljos(invokable, name = "getDataAsArrayBuffer")]
     fn get_data_as_array_buffer(cx: &Cx, format: Value) -> Value {
         let format = format.to_js_string().as_str().to_string();
         cx.engine
@@ -204,7 +204,7 @@ impl DragEvent {
             .map_or(Value::Undefined, |s| Value::String(Atom::new(&s)))
     }
 
-    #[qml(invokable, name = "acceptProposedAction")]
+    #[ljos(invokable, name = "acceptProposedAction")]
     fn accept_proposed_action(cx: &Cx) {
         let (e, me) = (cx.engine, cx.this);
         let proposed = e.read(me, DragEvent::PROPOSED_ACTION.index);
@@ -218,7 +218,7 @@ impl DragEvent {
     }
 
     /// `accept()` or `accept(action)`.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn accept(cx: &Cx, action: Value) {
         let (e, me) = (cx.engine, cx.this);
         if !matches!(action, Value::Undefined | Value::Null) {

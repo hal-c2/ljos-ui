@@ -236,7 +236,7 @@ When `ljos check --port` reports a missing type or member, you have five options
 
 1. **Check what you actually use**: Many QML files set properties that have no visual effect in their context (such as `smooth: true` on a solid-colour `Rectangle`). Remove the unused assignment or mark it `supported` in your project ledger if it is benign for your app.
 2. **Replace Qt 5 compatibility modules**: Modules such as `Qt5Compat.GraphicalEffects` (`ColorOverlay`, `DropShadow`, `LinearGradient`) can often be replaced with plain `Rectangle` gradients, opacity, or `QtQuick.Shapes`.
-3. **Provide the type in your application**: Drop a `.qml` file of the same name into your QML directory, or register a native Rust type with `#[derive(QmlObject)]`, and add a `supported` row to your ledger.
+3. **Provide the type in your application**: Drop a `.qml` file of the same name into your QML directory, or register a native Rust type with `#[derive(LjosObject)]`, and add a `supported` row to your ledger.
 4. **Let non-goal 3D or timeline modules stand in as empty items**: When an application imports a module that Ljós does not draw—such as `QtQuick3D` or `QtQuick.Timeline`—its types automatically stand in as empty `Item`s. Their geometry, `id`s, children, and custom properties, signals, and functions remain intact, Ljós logs a single warning per module, and the rest of the window loads and runs around them.
 5. **Drop or defer the feature**: If you remove the feature from your QML, record `status = "dropped"` with a `reason` in your ledger so future runs explain why; if the feature is waiting on Ljós support, record `status = "unsupported"` with a `reason` so the gap is tracked in one place.
 
@@ -282,9 +282,9 @@ Native types are written in Rust. Where a Qt application reaches for C++ API, Lj
 
 | In Qt | In Ljós |
 |---|---|
-| A `Q_PROPERTY` with a `WRITE` function | `#[qml(write = Self::name)]` ([Native types in Rust](../rust/native-types.md)) |
-| `QAbstractListModel` | The `QmlListModel` trait and `Engine::set_list_model` ([Models for views](../rust/models.md)) |
-| A `QQmlEngine` per window, for per-window singletons | One `Engine` and `#[qml_singleton(scope = "window")]` ([Singletons and multiple windows](../rust/singletons-and-windows.md)) |
+| A `Q_PROPERTY` with a `WRITE` function | `#[ljos(write = Self::name)]` ([Native types in Rust](../rust/native-types.md)) |
+| `QAbstractListModel` | The `LjosListModel` trait and `Engine::set_list_model` ([Models for views](../rust/models.md)) |
+| A `QQmlEngine` per window, for per-window singletons | One `Engine` and `#[ljos_singleton(scope = "window")]` ([Singletons and multiple windows](../rust/singletons-and-windows.md)) |
 | `qmlRegisterSingletonInstance` | A window scope opened ahead of time ([Singletons and multiple windows](../rust/singletons-and-windows.md)) |
 
 An application that also runs on Qt can keep `Ljos.Design`'s tokens as plain QML files with `ljos design export <dir>` (see [Design guardrails](../quality/design-guardrails.md)).

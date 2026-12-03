@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use egui::Vec2;
 use egui_kittest::Harness;
-use ljos_egui::QmlView;
+use ljos_egui::LjosView;
 use ljos_engine::{Engine, ObjectId};
 
 const HANDLER: &str = r#"
@@ -22,7 +22,7 @@ fn load(source: &str) -> (Rc<Engine>, ObjectId) {
     use ljos_compiler::{Project, compile_file};
     let e = Rc::new(Engine::new());
     ljos_quick::register(&e);
-    let mut project = Project::new(qml_front::QtTypeOracle);
+    let mut project = Project::new(ljos_front::QtTypeOracle);
     project.add("Main", source);
     let c = compile_file(&project, "Main").unwrap_or_else(|d| panic!("{d:?}"));
     assert!(!c.has_errors(), "{:?}", c.diagnostics);
@@ -34,7 +34,7 @@ fn load(source: &str) -> (Rc<Engine>, ObjectId) {
 }
 
 struct State {
-    view: QmlView,
+    view: LjosView,
     engine: Rc<Engine>,
     /// Whether the JS host had started when each pass ended.
     started: Vec<bool>,
@@ -43,7 +43,7 @@ struct State {
 #[test]
 fn the_scripts_are_prepared_in_the_pass_after_the_first_frame_once() {
     let (e, root) = load(HANDLER);
-    let view = QmlView::new(Rc::clone(&e), root).unwrap();
+    let view = LjosView::new(Rc::clone(&e), root).unwrap();
     let state = State {
         view,
         engine: Rc::clone(&e),

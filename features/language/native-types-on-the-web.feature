@@ -1,6 +1,6 @@
 # Sources:
 #   docs/ARCHITECTURE.md (the web facade: one Rust source for the desktop and wasm32)
-#   docs/MIGRATION.md (native types: #[qml(list)], default properties, models from Rust)
+#   docs/MIGRATION.md (native types: #[ljos(list)], default properties, models from Rust)
 #   https://doc.qt.io/qt-6/qtqml-syntax-objectattributes.html#default-properties
 
 # The runner has no web surface yet: these scenarios run on wasm32 in ljos-web's

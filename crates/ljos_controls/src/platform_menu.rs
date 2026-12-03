@@ -10,54 +10,54 @@
 //! `platform-menu-bar-windows.feature`.
 
 use ljos_engine::{
-    Atom, Cx, Engine, EngineError, ObjectId, QmlList, QmlObject, QtObject, Value, qml_impl,
+    Atom, Cx, Engine, EngineError, LjosList, LjosObject, ObjectId, QtObject, Value, ljos_impl,
 };
 
 /// `MenuBar` (Qt.labs.platform).
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "Qt.labs.platform",
     name = "MenuBar",
     extends = QtObject,
     default = "menus"
 )]
 pub struct PlatformMenuBar {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify, list)]
-    pub menus: QmlList,
+    #[ljos(notify, list)]
+    pub menus: LjosList,
     /// The window whose bar this is; unset, the window it is declared in.
-    #[qml(notify, object = "Window")]
+    #[ljos(notify, object = "Window")]
     pub window: Option<ObjectId>,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl PlatformMenuBar {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         crate::system_menu::adopt_platform(cx.engine, cx.this)
     }
 }
 
 /// `Menu` (Qt.labs.platform): in a bar, or in another menu as a sub-menu.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "Qt.labs.platform",
     name = "Menu",
     extends = QtObject,
     default = "items"
 )]
 pub struct PlatformMenu {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
     /// `MenuItem`s, `MenuSeparator`s and sub-menus, in order.
-    #[qml(notify, list)]
-    pub items: QmlList,
-    #[qml(notify)]
+    #[ljos(notify, list)]
+    pub items: LjosList,
+    #[ljos(notify)]
     pub title: Atom,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub enabled: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub visible: bool,
 }
 
@@ -65,7 +65,7 @@ impl Default for PlatformMenu {
     fn default() -> Self {
         Self {
             object: QtObject::default(),
-            items: QmlList::default(),
+            items: LjosList::default(),
             title: Atom::EMPTY,
             enabled: true,
             visible: true,
@@ -104,37 +104,37 @@ fn menu_item_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 }
 
 /// `MenuItem` (Qt.labs.platform).
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "Qt.labs.platform",
     name = "MenuItem",
     extends = QtObject,
     enums = menu_item_enums
 )]
 pub struct PlatformMenuItem {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub text: Atom,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub enabled: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub visible: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub checkable: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub checked: bool,
     /// A `MenuSeparator` is an item that is a separator.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub separator: bool,
     /// A sequence (`"Ctrl+N"`, `Ctrl` being Command on macOS) or a
     /// `StandardKey`.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub shortcut: Value,
     /// Where the system puts the item: `MenuItem.TextHeuristicRole` (its
     /// text says), `AboutRole`, `PreferencesRole` and `QuitRole` (the
     /// application menu), or `NoRole` (its own menu).
-    #[qml(notify, enumeration = "MenuRole")]
+    #[ljos(notify, enumeration = "MenuRole")]
     pub role: i32,
 }
 
@@ -154,13 +154,13 @@ impl Default for PlatformMenuItem {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl PlatformMenuItem {
     /// The user chose the item.
-    #[qml(signal)]
+    #[ljos(signal)]
     fn triggered();
     /// Turns a checkable item's `checked` over.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn toggle(cx: &Cx) -> Result<(), EngineError> {
         let e = cx.engine;
         if e.untrack(|| cx.get(PlatformMenuItem::CHECKABLE))? {
@@ -172,14 +172,14 @@ impl PlatformMenuItem {
 }
 
 /// `MenuSeparator` (Qt.labs.platform): an item that is a separator.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "Qt.labs.platform",
     name = "MenuSeparator",
     extends = PlatformMenuItem
 )]
 pub struct PlatformMenuSeparator {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: PlatformMenuItem,
 }
 

@@ -7,19 +7,19 @@
 use ljos::prelude::*;
 
 /// A native type with a property, a signal and an invokable method.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Example", name = "Counter")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Example", name = "Counter")]
 pub struct Counter {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub count: i32,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Counter {
-    #[qml(signal)]
+    #[ljos(signal)]
     fn bumped();
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn increment(cx: &Cx) -> Result<(), EngineError> {
         let n = cx.get(Counter::COUNT)?;
         cx.set(Counter::COUNT, n + 1)?;
@@ -28,10 +28,10 @@ impl Counter {
 }
 
 /// A native type whose `suggestions` Rust sets to a list of records.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Example", name = "Offers")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Example", name = "Offers")]
 pub struct Offers {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub suggestions: Value,
 }
 

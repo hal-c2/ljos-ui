@@ -57,7 +57,7 @@ use crate::error::EngineError;
 use crate::ids::{ContextId, ObjectId, PropIndex};
 use crate::loader::{ComponentSource, LoadedFile};
 use crate::meta::{MetaObject, MetaRef, PropertyFlags};
-use crate::object::QmlType;
+use crate::object::LjosType;
 use crate::types::TypeTag;
 use crate::value::Value;
 use crate::{Provenance, WriteKind};
@@ -72,14 +72,14 @@ use crate::{Provenance, WriteKind};
 /// register it with [`Engine::register_migrate`].
 ///
 /// ```
-/// use ljos_engine::{Engine, Migrate, ObjectId, QmlObject, QtObject};
+/// use ljos_engine::{Engine, Migrate, ObjectId, LjosObject, QtObject};
 ///
-/// #[derive(Debug, Default, QmlObject)]
-/// #[qml(module = "Example", name = "Tally", extends = QtObject)]
+/// #[derive(Debug, Default, LjosObject)]
+/// #[ljos(module = "Example", name = "Tally", extends = QtObject)]
 /// pub struct Tally {
-///     #[qml(base)]
+///     #[ljos(base)]
 ///     object: QtObject,
-///     #[qml(skip)]
+///     #[ljos(skip)]
 ///     marks: Vec<u32>,
 /// }
 ///
@@ -101,7 +101,7 @@ use crate::{Provenance, WriteKind};
 /// let engine = Engine::new();
 /// engine.register_migrate::<Tally>();
 /// ```
-pub trait Migrate: QmlType {
+pub trait Migrate: LjosType {
     /// Bumped when [`Migrate::State`] changes its meaning. `migrate` is
     /// told the version the state was taken at.
     const VERSION: u32;
@@ -1543,8 +1543,8 @@ impl Engine {
     /// model its rows (a `ListElement`), holding no state of its own.
     fn reload_template(&self, obj: ObjectId) -> bool {
         self.meta_of(obj).is_some_and(|m| {
-            m.inherits(<crate::qtqml::Component as QmlType>::static_meta())
-                || m.inherits(<crate::listmodel::ListElement as QmlType>::static_meta())
+            m.inherits(<crate::qtqml::Component as LjosType>::static_meta())
+                || m.inherits(<crate::listmodel::ListElement as LjosType>::static_meta())
         })
     }
 

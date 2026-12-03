@@ -5,39 +5,39 @@
 //! pinned by `features/controls/button-group.feature`.
 
 use ljos_engine::{
-    Cx, Engine, EngineError, ObjectId, QmlList, QmlObject, QtObject, Value, qml_impl,
+    Cx, Engine, EngineError, LjosList, LjosObject, ObjectId, QtObject, Value, ljos_impl,
 };
 
 use crate::button::{AbstractButton, check_state, set_checked};
 use crate::util::{check, flag, is_a, object, set_computed};
 
 /// `ButtonGroup`.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick.Templates",
     name = "ButtonGroup",
     extends = QtObject,
     attached = ButtonGroupAttached
 )]
 pub struct ButtonGroup {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify, list, append = group_append)]
-    pub buttons: QmlList,
-    #[qml(notify)]
+    #[ljos(notify, list, append = group_append)]
+    pub buttons: LjosList,
+    #[ljos(notify)]
     pub checked_button: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub exclusive: bool,
     /// A `Qt.CheckState`: none, some or all of the buttons are checked.
-    #[qml(notify, enumeration = "Qt.CheckState")]
+    #[ljos(notify, enumeration = "Qt.CheckState")]
     pub check_state: i32,
     /// The checked button as the group last settled it, so that a change
     /// of `checkedButton` knows which button to uncheck.
-    #[qml(skip)]
+    #[ljos(skip)]
     current: Option<ObjectId>,
     /// The `checkState` the group computed, so that an assignment to the
     /// property can be told from the group's own update.
-    #[qml(skip)]
+    #[ljos(skip)]
     computed_state: i32,
 }
 
@@ -45,7 +45,7 @@ impl Default for ButtonGroup {
     fn default() -> Self {
         Self {
             object: QtObject::default(),
-            buttons: QmlList::default(),
+            buttons: LjosList::default(),
             checked_button: None,
             exclusive: true,
             check_state: check_state::UNCHECKED,
@@ -56,10 +56,10 @@ impl Default for ButtonGroup {
 }
 
 /// What `ButtonGroup.group: someGroup` attaches to a button.
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "ButtonGroupAttached")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "ButtonGroupAttached")]
 pub struct ButtonGroupAttached {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub group: Option<ObjectId>,
 }
 
@@ -67,13 +67,13 @@ fn group_append(cx: &Cx, button: ObjectId) -> Result<(), EngineError> {
     add(cx.engine, cx.this, button)
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl ButtonGroup {
     /// A button of the group was clicked.
-    #[qml(signal)]
+    #[ljos(signal)]
     fn clicked(button: Option<ObjectId>);
 
-    #[qml(invokable, name = "addButton")]
+    #[ljos(invokable, name = "addButton")]
     fn add_button(cx: &Cx, button: Option<ObjectId>) -> Result<(), EngineError> {
         match button {
             Some(b) => add(cx.engine, cx.this, b),
@@ -81,7 +81,7 @@ impl ButtonGroup {
         }
     }
 
-    #[qml(invokable, name = "removeButton")]
+    #[ljos(invokable, name = "removeButton")]
     fn remove_button(cx: &Cx, button: Option<ObjectId>) -> Result<(), EngineError> {
         match button {
             Some(b) => remove(cx.engine, cx.this, b),
@@ -89,7 +89,7 @@ impl ButtonGroup {
         }
     }
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, group) = (cx.engine, cx.this);
         let wanted = e.untrack(|| object(e, group, ButtonGroup::CHECKED_BUTTON.index));

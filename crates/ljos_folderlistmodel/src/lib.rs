@@ -161,7 +161,7 @@ struct Shared {
 
 struct Rows(Rc<RefCell<Shared>>);
 
-impl QmlListModel for Rows {
+impl LjosListModel for Rows {
     fn row_count(&self) -> usize {
         self.0.borrow().rows.len()
     }
@@ -181,61 +181,61 @@ impl QmlListModel for Rows {
 
 /// `FolderListModel` (Qt.labs.folderlistmodel): the files and folders
 /// in `folder`, one row each.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "Qt.labs.folderlistmodel",
     name = "FolderListModel",
     extends = QtObject,
     enums = enums
 )]
 pub struct FolderListModel {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
     /// The folder whose files are the rows.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub folder: Url,
     /// A folder the application treats as the top.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub root_folder: Url,
     /// The folder `folder` is in; empty at the top of the file system.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub parent_folder: Url,
     /// Patterns a file's name must match one of (`*.png`).
-    #[qml(notify)]
+    #[ljos(notify)]
     pub name_filters: Vec<Value>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub show_dirs: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub show_dirs_first: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub show_dot_and_dot_dot: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub show_files: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub show_hidden: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub show_only_readable: bool,
     /// Whether the name filters tell case apart.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub case_sensitive: bool,
     /// Whether sorting by name tells case apart.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub sort_case_sensitive: bool,
-    #[qml(notify, enumeration = "SortField")]
+    #[ljos(notify, enumeration = "SortField")]
     pub sort_field: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub sort_reversed: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub count: i32,
-    #[qml(notify, readonly, enumeration = "Status")]
+    #[ljos(notify, readonly, enumeration = "Status")]
     pub status: i32,
     /// Bumped by every load, so an answer to an older one is dropped.
-    #[qml(skip)]
+    #[ljos(skip)]
     generation: u64,
     /// Whether the model has completed and loaded once.
-    #[qml(skip)]
+    #[ljos(skip)]
     started: bool,
-    #[qml(skip)]
+    #[ljos(skip)]
     shared: Rc<RefCell<Shared>>,
 }
 
@@ -299,9 +299,9 @@ const LISTED_BY: [PropIndex; 12] = [
     FolderListModel::SORT_REVERSED.index,
 ];
 
-#[qml_impl]
+#[ljos_impl]
 impl FolderListModel {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         attach(e, me)?;
@@ -316,7 +316,7 @@ impl FolderListModel {
 
     /// The value of `role` (`"fileName"`) in row `index`; `undefined`
     /// for a row or role there is not.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn get(&self, index: Value, role: Value) -> Value {
         let Some(i) = row_index(&index) else {
             return Value::Undefined;
@@ -329,7 +329,7 @@ impl FolderListModel {
     }
 
     /// The row of the file at `url`, or -1.
-    #[qml(invokable, name = "indexOf")]
+    #[ljos(invokable, name = "indexOf")]
     fn index_of(&self, url: Value) -> i32 {
         let url = url.to_js_string();
         self.shared
@@ -341,7 +341,7 @@ impl FolderListModel {
     }
 
     /// Whether row `index` is a folder.
-    #[qml(invokable, name = "isFolder")]
+    #[ljos(invokable, name = "isFolder")]
     fn is_folder(&self, index: Value) -> bool {
         row_index(&index)
             .and_then(|i| self.shared.borrow().rows.get(i).map(|r| r.is_dir))

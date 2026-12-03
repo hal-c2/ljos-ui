@@ -8,7 +8,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use ljos::ljos_engine::{ModelSignals, QmlListModel, Vector4d};
+use ljos::ljos_engine::{LjosListModel, ModelSignals, Vector4d};
 use ljos::prelude::*;
 
 use crate::instancing::{self, Entry};
@@ -34,7 +34,7 @@ pub(crate) struct Shared {
 
 struct Rows(Rc<RefCell<Shared>>);
 
-impl QmlListModel for Rows {
+impl LjosListModel for Rows {
     fn row_count(&self) -> usize {
         self.0.borrow().rows.len()
     }
@@ -109,23 +109,23 @@ fn show(e: &Engine, shared: &RefCell<Shared>, rows: Vec<Entry>) -> bool {
 
 /// `InstanceModel` (QtQuick3D.Helpers): a row for each copy of
 /// `instancingTable`.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick3D.Helpers", name = "InstanceModel", extends = Object3D)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick3D.Helpers", name = "InstanceModel", extends = Object3D)]
 pub struct InstanceModel {
-    #[qml(base)]
+    #[ljos(base)]
     pub object3d: Object3D,
-    #[qml(notify, object = "Instancing")]
+    #[ljos(notify, object = "Instancing")]
     pub instancing_table: Option<ObjectId>,
-    #[qml(skip)]
+    #[ljos(skip)]
     shared: Rc<RefCell<Shared>>,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl InstanceModel {
     /// A view that completed first resolved this object to no rows and
     /// tracked it; giving it its model face here makes that view look
     /// again.
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         let shared = e.with(me, |m: &InstanceModel| Rc::clone(&m.shared))?;
@@ -148,28 +148,28 @@ fn table_rows(e: &Engine, me: ObjectId, table: Prop<Option<ObjectId>>) -> Vec<En
 /// `InstanceRepeater` (QtQuick3D.Helpers): a `Repeater3D` whose model is
 /// the copies of `instancingTable`; each delegate is moved, turned and
 /// scaled as its copy is.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick3D.Helpers",
     name = "InstanceRepeater",
     extends = Repeater3D,
     default = "delegate"
 )]
 pub struct InstanceRepeater {
-    #[qml(base)]
+    #[ljos(base)]
     pub repeater: Repeater3D,
-    #[qml(notify, object = "Instancing")]
+    #[ljos(notify, object = "Instancing")]
     pub instancing_table: Option<ObjectId>,
-    #[qml(skip)]
+    #[ljos(skip)]
     shared: Rc<RefCell<Shared>>,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl InstanceRepeater {
     /// Runs after `Repeater3D`'s completion, so its delegates exist to be
     /// given this object as their model. The rows are read before that,
     /// so the first delegates are placed as they are made.
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         let shared = e.with(me, |m: &InstanceRepeater| Rc::clone(&m.shared))?;

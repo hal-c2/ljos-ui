@@ -14,7 +14,7 @@ use accesskit_android::jni::errors::{Error, Result};
 use accesskit_android::jni::objects::{JClass, JObject, JString, WeakRef};
 use accesskit_android::jni::{JNIEnv, JavaVM};
 use egui::accesskit::{ActionHandler, ActionRequest, ActivationHandler, TreeUpdate};
-use ljos_egui::QmlView;
+use ljos_egui::LjosView;
 
 /// What the system's services asked for since the last pass.
 #[derive(Default)]
@@ -58,7 +58,7 @@ pub(crate) struct Accessibility {
     wake: Wake,
     /// The adapter and the view it is on, once an activity had one.
     on: Option<(WeakRef, InjectingAdapter)>,
-    /// The adapter was told the scene's tree (`QmlView::graft_updates`).
+    /// The adapter was told the scene's tree (`LjosView::graft_updates`).
     told: bool,
     /// egui's tree as last sent, which egui sends again unchanged.
     sent_root: Option<TreeUpdate>,
@@ -197,7 +197,7 @@ impl Accessibility {
     /// After a pass: what egui said of its tree, `root`, and the scene's
     /// tree under it. Whether another pass is wanted to say where the
     /// focus is.
-    pub(crate) fn tell(&mut self, root: Option<TreeUpdate>, view: &mut QmlView) -> bool {
+    pub(crate) fn tell(&mut self, root: Option<TreeUpdate>, view: &mut LjosView) -> bool {
         let (Some(root), Some((_, adapter))) = (root, self.on.as_mut()) else {
             return false;
         };

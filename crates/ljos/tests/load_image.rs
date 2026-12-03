@@ -18,14 +18,14 @@ use ljos::prelude::*;
 use ljos_quick::{ImageStore, QuickScene};
 use ljos_runtime::{Clock as _, VirtualClock};
 
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Example", name = "Photo", extends = Item)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Example", name = "Photo", extends = Item)]
 pub struct Photo {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
     /// How many pictures arrived, read by the paint so that one that
     /// arrives repaints the item.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub arrived: i32,
 }
 

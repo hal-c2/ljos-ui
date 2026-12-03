@@ -29,8 +29,8 @@ use std::rc::Rc;
 
 use ljos_a11y::{NodeData, Range};
 use ljos_engine::{
-    Cx, Engine, EngineError, ItemModel, MetaRef, ModelChange, ObjectId, OverrideContent,
-    OverrideId, PropIndex, QmlObject, QmlType, RestoreMode, Value, WriteKind, qml_impl,
+    Cx, Engine, EngineError, ItemModel, LjosObject, LjosType, MetaRef, ModelChange, ObjectId,
+    OverrideContent, OverrideId, PropIndex, RestoreMode, Value, WriteKind, ljos_impl,
 };
 use ljos_quick::flickable::{WheelItem, register_wheel_item};
 use ljos_quick::keys::{KeyItem, key, register_key_item};
@@ -119,8 +119,8 @@ impl std::fmt::Debug for TumblerState {
 }
 
 /// `Tumbler`.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick.Templates",
     name = "Tumbler",
     extends = Control,
@@ -128,27 +128,27 @@ impl std::fmt::Debug for TumblerState {
     enums = tumbler_enums
 )]
 pub struct Tumbler {
-    #[qml(base)]
+    #[ljos(base)]
     pub control: Control,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub model: Value,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub count: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub current_index: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub current_item: Option<ObjectId>,
-    #[qml(notify, object = "Component")]
+    #[ljos(notify, object = "Component")]
     pub delegate: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub visible_item_count: i32,
-    #[qml(notify, reset = ljos_engine::Reset::Follow(wraps_by_default))]
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(wraps_by_default))]
     pub wrap: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub moving: bool,
-    #[qml(notify, reset = ljos_engine::Reset::Follow(deceleration_of_view))]
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(deceleration_of_view))]
     pub flick_deceleration: f64,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) state: Rc<TumblerState>,
 }
 
@@ -175,12 +175,12 @@ impl Default for Tumbler {
 
 /// What `Tumbler.` attaches to a delegate: the tumbler it is in and how
 /// far from the middle it is.
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "TumblerAttached")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "TumblerAttached")]
 pub struct TumblerAttached {
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub tumbler: Option<ObjectId>,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub displacement: f64,
 }
 
@@ -242,9 +242,9 @@ fn home_of(e: &Engine, view: ObjectId) -> ObjectId {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Tumbler {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         // The reset follows these too, but only once it was asked for.
@@ -279,7 +279,7 @@ impl Tumbler {
 
     /// Brings the row at `index` to `mode` of the view; the middle makes
     /// it the current one.
-    #[qml(invokable, name = "positionViewAtIndex")]
+    #[ljos(invokable, name = "positionViewAtIndex")]
     fn position_view_at_index(cx: &Cx, index: Value, mode: Value) {
         let (e, me) = (cx.engine, cx.this);
         let Some(view) = e.untrack(|| view_of(e, me)) else {

@@ -9,7 +9,7 @@
 use std::rc::Rc;
 
 use ljos_engine::{
-    Cx, Engine, EngineError, Interception, ObjectId, QmlObject, QtObject, Value, qml_impl,
+    Cx, Engine, EngineError, Interception, LjosObject, ObjectId, QtObject, Value, ljos_impl,
 };
 use ljos_reactive::WriteKind;
 use ljos_runtime::Time;
@@ -21,64 +21,64 @@ use super::driver;
 const SMOOTHING: f64 = 0.9;
 
 /// `FrameAnimation` (QtQuick).
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick", name = "FrameAnimation", extends = QtObject)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick", name = "FrameAnimation", extends = QtObject)]
 pub struct FrameAnimation {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub running: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub paused: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub current_frame: i32,
     /// Seconds since the frame before.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub frame_time: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub smooth_frame_time: f64,
     /// Seconds it has run since it was started, pauses included.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub elapsed_time: f64,
     /// The frame time it was last brought to.
-    #[qml(skip)]
+    #[ljos(skip)]
     last: Option<Time>,
     /// Started and not stopped since: what `running` says once a write
     /// or a binding's value has been carried out.
-    #[qml(skip)]
+    #[ljos(skip)]
     going: bool,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl FrameAnimation {
-    #[qml(signal)]
+    #[ljos(signal)]
     fn triggered();
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn start(cx: &Cx) -> Result<(), EngineError> {
         start(cx.engine, cx.this);
         Ok(())
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn stop(cx: &Cx) -> Result<(), EngineError> {
         stop(cx.engine, cx.this);
         Ok(())
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn pause(cx: &Cx) -> Result<(), EngineError> {
         set_paused(cx.engine, cx.this, true);
         Ok(())
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn resume(cx: &Cx) -> Result<(), EngineError> {
         set_paused(cx.engine, cx.this, false);
         Ok(())
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn restart(cx: &Cx) -> Result<(), EngineError> {
         stop(cx.engine, cx.this);
         start(cx.engine, cx.this);
@@ -86,7 +86,7 @@ impl FrameAnimation {
     }
 
     /// Back to frame 0 and no time run; what the last frame took stays.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn reset(cx: &Cx) -> Result<(), EngineError> {
         show(
             cx.engine,
@@ -105,7 +105,7 @@ impl FrameAnimation {
 
     /// From here on `running` and `paused` do what the methods do,
     /// whoever sets them.
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let me = cx.this;
         let engine = cx.engine;

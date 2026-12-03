@@ -30,7 +30,7 @@ use crate::ids::ObjectId;
 use crate::model::{ItemModel, ModelChange};
 use crate::tree::{ItemTree, TreeChange};
 use crate::value::Value;
-use crate::{QmlObject, qml_impl};
+use crate::{LjosObject, ljos_impl};
 
 /// The keys of `ItemSelectionModel.SelectionFlag`.
 mod flag {
@@ -68,30 +68,30 @@ type Place = Vec<(i32, i32)>;
 const DEPTH: usize = 256;
 
 /// `ItemSelectionModel`.
-#[derive(QmlObject)]
-#[qml(
+#[derive(LjosObject)]
+#[ljos(
     module = "QtQml.Models",
     name = "ItemSelectionModel",
     extends = QtObject,
     enums = selection_enums
 )]
 pub struct ItemSelectionModel {
-    #[qml(base)]
+    #[ljos(base)]
     pub base: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub model: Value,
-    #[qml(notify, readonly, rename = "hasSelection")]
+    #[ljos(notify, readonly, rename = "hasSelection")]
     pub has_selection: bool,
-    #[qml(notify, readonly, rename = "currentIndex")]
+    #[ljos(notify, readonly, rename = "currentIndex")]
     pub current_index: Value,
-    #[qml(notify, readonly, rename = "selectedIndexes")]
+    #[ljos(notify, readonly, rename = "selectedIndexes")]
     pub selected_indexes: Vec<Value>,
     /// One range per selected item. Its change is told by the declared
     /// `selectionChanged(selected, deselected)`, as Qt's is: a notify of its
     /// own would declare a second `selectionChanged` without the arguments.
-    #[qml(readonly)]
+    #[ljos(readonly)]
     pub selection: Vec<Value>,
-    #[qml(skip)]
+    #[ljos(skip)]
     state: Rc<RefCell<Selection>>,
 }
 
@@ -280,21 +280,21 @@ fn merge(a: &[Range], b: &[Range], command: i64) -> Vec<Range> {
     out
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl ItemSelectionModel {
-    #[qml(signal, name = "selectionChanged")]
+    #[ljos(signal, name = "selectionChanged")]
     fn selection_changed(selected: Value, deselected: Value);
 
-    #[qml(signal, name = "currentChanged")]
+    #[ljos(signal, name = "currentChanged")]
     fn current_changed(current: Value, previous: Value);
 
-    #[qml(signal, name = "currentRowChanged")]
+    #[ljos(signal, name = "currentRowChanged")]
     fn current_row_changed(current: Value, previous: Value);
 
-    #[qml(signal, name = "currentColumnChanged")]
+    #[ljos(signal, name = "currentColumnChanged")]
     fn current_column_changed(current: Value, previous: Value);
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), crate::EngineError> {
         let current = invalid_index(cx.engine);
         cx.engine
@@ -317,14 +317,14 @@ impl ItemSelectionModel {
 
     /// `select(index, command)`, or `select(selection, command)` with the
     /// ranges of a selection.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn select(cx: &Cx, what: Value, command: Value) {
         let command = flags(&command);
         let ranges = ranges_in(cx, &what, command);
         apply(cx, ranges, command);
     }
 
-    #[qml(invokable, name = "setCurrentIndex")]
+    #[ljos(invokable, name = "setCurrentIndex")]
     fn set_current_index(cx: &Cx, index: Value, command: Value) {
         let command = flags(&command);
         let place = place_in(cx, &index);
@@ -334,14 +334,14 @@ impl ItemSelectionModel {
     }
 
     /// The selection and the current item go, and both are told.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn clear(cx: &Cx) {
         apply(cx, Vec::new(), flag::CLEAR);
         make_current(cx, None);
     }
 
     /// The selection and the current item go, and nothing is told.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn reset(cx: &Cx) {
         let Some(state) = state_of(cx) else { return };
         forget(&mut state.borrow_mut());
@@ -351,17 +351,17 @@ impl ItemSelectionModel {
             .set_internal(cx.this, Self::CURRENT_INDEX, invalid_index(cx.engine));
     }
 
-    #[qml(invokable, name = "clearSelection")]
+    #[ljos(invokable, name = "clearSelection")]
     fn clear_selection(cx: &Cx) {
         apply(cx, Vec::new(), flag::CLEAR);
     }
 
-    #[qml(invokable, name = "clearCurrentIndex")]
+    #[ljos(invokable, name = "clearCurrentIndex")]
     fn clear_current_index(cx: &Cx) {
         make_current(cx, None);
     }
 
-    #[qml(invokable, name = "isSelected")]
+    #[ljos(invokable, name = "isSelected")]
     fn is_selected(cx: &Cx, index: Value) -> bool {
         let Some(place) = place_in(cx, &index) else {
             return false;
@@ -370,7 +370,7 @@ impl ItemSelectionModel {
     }
 
     /// Whether every column of the row is selected.
-    #[qml(invokable, name = "isRowSelected")]
+    #[ljos(invokable, name = "isRowSelected")]
     fn is_row_selected(cx: &Cx, row: Value, parent: Value) -> bool {
         let Some(line) = line(cx, &parent, Line::Row(int(&row))) else {
             return false;
@@ -379,7 +379,7 @@ impl ItemSelectionModel {
     }
 
     /// Whether every row of the column is selected.
-    #[qml(invokable, name = "isColumnSelected")]
+    #[ljos(invokable, name = "isColumnSelected")]
     fn is_column_selected(cx: &Cx, column: Value, parent: Value) -> bool {
         let Some(line) = line(cx, &parent, Line::Column(int(&column))) else {
             return false;
@@ -387,7 +387,7 @@ impl ItemSelectionModel {
         selected_all(cx, &line)
     }
 
-    #[qml(invokable, name = "rowIntersectsSelection")]
+    #[ljos(invokable, name = "rowIntersectsSelection")]
     fn row_intersects_selection(cx: &Cx, row: Value, parent: Value) -> bool {
         let Some(line) = line(cx, &parent, Line::Row(int(&row))) else {
             return false;
@@ -395,7 +395,7 @@ impl ItemSelectionModel {
         selected_any(cx, &line)
     }
 
-    #[qml(invokable, name = "columnIntersectsSelection")]
+    #[ljos(invokable, name = "columnIntersectsSelection")]
     fn column_intersects_selection(cx: &Cx, column: Value, parent: Value) -> bool {
         let Some(line) = line(cx, &parent, Line::Column(int(&column))) else {
             return false;
@@ -405,14 +405,14 @@ impl ItemSelectionModel {
 
     /// The rows all of whose columns are selected, each as its index in
     /// `column`.
-    #[qml(invokable, name = "selectedRows")]
+    #[ljos(invokable, name = "selectedRows")]
     fn selected_rows(cx: &Cx, column: Value) -> Value {
         whole_lines(cx, true, int_or(&column, 0))
     }
 
     /// The columns all of whose rows are selected, each as its index in
     /// `row`.
-    #[qml(invokable, name = "selectedColumns")]
+    #[ljos(invokable, name = "selectedColumns")]
     fn selected_columns(cx: &Cx, row: Value) -> Value {
         whole_lines(cx, false, int_or(&row, 0))
     }

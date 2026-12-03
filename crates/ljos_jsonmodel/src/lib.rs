@@ -122,7 +122,7 @@ struct Kept {
 }
 
 /// The rows a model shows, shared between the QML object and the
-/// `QmlListModel` a view reads.
+/// `LjosListModel` a view reads.
 #[derive(Debug, Default)]
 struct Shared {
     role_names: Vec<Atom>,
@@ -143,7 +143,7 @@ impl Shared {
 
 struct Rows(Rc<RefCell<Shared>>);
 
-impl QmlListModel for Rows {
+impl LjosListModel for Rows {
     fn row_count(&self) -> usize {
         self.0.borrow().rows.len()
     }
@@ -207,41 +207,41 @@ fn object(fields: &[(Box<str>, Node)]) -> Value {
 
 /// `JsonListModel` (Ljos.Models): a list model of the array of
 /// objects in `json` or at `source`.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "Ljos.Models",
     name = "JsonListModel",
     extends = QtObject,
     enums = json_enums
 )]
 pub struct JsonListModel {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
     /// The rows as JSON text; `source` wins when it is set too.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub json: Atom,
     /// The file or URL to read the rows from, relative to the QML file.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub source: Url,
     /// The number of rows.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub count: i32,
     /// The role names: the keys of the rows, in first-seen order.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub roles: Value,
     /// [`status`]: Null, Ready, Loading or Error.
-    #[qml(notify, readonly, enumeration = "Status")]
+    #[ljos(notify, readonly, enumeration = "Status")]
     pub status: i32,
     /// Why the last read failed; empty when it did not.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub error: Atom,
     /// Bumped by every read, so an answer to an older one is dropped.
-    #[qml(skip)]
+    #[ljos(skip)]
     generation: u64,
     /// The file being followed, so that reading it again does not ask again.
-    #[qml(skip)]
+    #[ljos(skip)]
     following: Option<PathBuf>,
-    #[qml(skip)]
+    #[ljos(skip)]
     shared: Rc<RefCell<Shared>>,
 }
 
@@ -278,9 +278,9 @@ fn attach(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
     Ok(())
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl JsonListModel {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         attach(e, me)?;
@@ -295,13 +295,13 @@ impl JsonListModel {
     }
 
     /// Reads `source` again, or `json` when there is no source.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn reload(cx: &Cx) {
         read(cx.engine, cx.this, Show::Loading);
     }
 
     /// The row at `index` as a plain object; `undefined` beyond the rows.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn get(&self, index: Value) -> Value {
         let Some(i) = index
             .as_number()
@@ -318,7 +318,7 @@ impl JsonListModel {
     }
 
     /// Adds a row from an object, or one per object of an array.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn append(cx: &Cx, item: Copied) {
         let (e, me) = (cx.engine, cx.this);
         let Some(shared) = handle(e, me) else { return };
@@ -331,7 +331,7 @@ impl JsonListModel {
         }
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn insert(cx: &Cx, index: Value, item: Copied) {
         let (e, me) = (cx.engine, cx.this);
         let Some(shared) = handle(e, me) else { return };
@@ -347,7 +347,7 @@ impl JsonListModel {
     }
 
     /// Removes `count` rows (one when not given) from `index`.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn remove(cx: &Cx, index: Value, count: Value) {
         let (e, me) = (cx.engine, cx.this);
         let Some(shared) = handle(e, me) else { return };
@@ -372,7 +372,7 @@ impl JsonListModel {
 
     /// Moves `count` rows from `from` so that the first of them ends up at
     /// `to`.
-    #[qml(invokable, name = "move")]
+    #[ljos(invokable, name = "move")]
     fn move_rows(cx: &Cx, from: Value, to: Value, count: Value) {
         let (e, me) = (cx.engine, cx.this);
         let Some(shared) = handle(e, me) else { return };
@@ -394,7 +394,7 @@ impl JsonListModel {
 
     /// Changes the roles of the row at `index` that `item` names. At `count`
     /// it appends.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn set(cx: &Cx, index: Value, item: Copied) {
         let (e, me) = (cx.engine, cx.this);
         let Some(shared) = handle(e, me) else { return };
@@ -416,7 +416,7 @@ impl JsonListModel {
         }
     }
 
-    #[qml(invokable, name = "setProperty")]
+    #[ljos(invokable, name = "setProperty")]
     fn set_property(cx: &Cx, index: Value, property: Value, value: Copied) {
         let (e, me) = (cx.engine, cx.this);
         let Some(shared) = handle(e, me) else { return };
@@ -435,7 +435,7 @@ impl JsonListModel {
         );
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn clear(cx: &Cx) {
         let (e, me) = (cx.engine, cx.this);
         let Some(shared) = handle(e, me) else { return };
@@ -445,7 +445,7 @@ impl JsonListModel {
         }
     }
 
-    #[qml(signal, name = "rowsAboutToBeMoved")]
+    #[ljos(signal, name = "rowsAboutToBeMoved")]
     fn rows_about_to_be_moved(
         source_parent: Value,
         source_start: i32,
@@ -454,7 +454,7 @@ impl JsonListModel {
         destination_row: i32,
     );
 
-    #[qml(signal, name = "rowsMoved")]
+    #[ljos(signal, name = "rowsMoved")]
     fn rows_moved(
         source_parent: Value,
         source_start: i32,
@@ -463,25 +463,25 @@ impl JsonListModel {
         destination_row: i32,
     );
 
-    #[qml(signal, name = "dataChanged")]
+    #[ljos(signal, name = "dataChanged")]
     fn data_changed(top_left: Value, bottom_right: Value, roles: Value);
 
-    #[qml(signal, name = "modelAboutToBeReset")]
+    #[ljos(signal, name = "modelAboutToBeReset")]
     fn model_about_to_be_reset();
 
-    #[qml(signal, name = "modelReset")]
+    #[ljos(signal, name = "modelReset")]
     fn model_reset();
 
-    #[qml(signal, name = "rowsAboutToBeInserted")]
+    #[ljos(signal, name = "rowsAboutToBeInserted")]
     fn rows_about_to_be_inserted(parent: Value, first: i32, last: i32);
 
-    #[qml(signal, name = "rowsInserted")]
+    #[ljos(signal, name = "rowsInserted")]
     fn rows_inserted(parent: Value, first: i32, last: i32);
 
-    #[qml(signal, name = "rowsAboutToBeRemoved")]
+    #[ljos(signal, name = "rowsAboutToBeRemoved")]
     fn rows_about_to_be_removed(parent: Value, first: i32, last: i32);
 
-    #[qml(signal, name = "rowsRemoved")]
+    #[ljos(signal, name = "rowsRemoved")]
     fn rows_removed(parent: Value, first: i32, last: i32);
 }
 

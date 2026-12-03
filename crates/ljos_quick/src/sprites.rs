@@ -23,8 +23,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use ljos_engine::{
-    Atom, Cx, Engine, EngineError, LogLevel, ObjectId, PropIndex, QmlList, QmlObject, QtObject,
-    Rect, Url, Value, WriteKind, qml_impl,
+    Atom, Cx, Engine, EngineError, LjosList, LjosObject, LogLevel, ObjectId, PropIndex, QtObject,
+    Rect, Url, Value, WriteKind, ljos_impl,
 };
 use ljos_render::ImageHandle;
 use ljos_runtime::{Time, TimerId};
@@ -40,50 +40,50 @@ const TURN: Duration = Duration::from_millis(16);
 
 /// `Sprite` (QtQuick): which frames of an image, for how long, and where
 /// to go after.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick", name = "Sprite", extends = QtObject)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick", name = "Sprite", extends = QtObject)]
 pub struct Sprite {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub name: Atom,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub source: Url,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub reverse: bool,
     /// Accepted; a frame lasts as its duration says.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub frame_sync: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub frame_count: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub frame_height: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub frame_width: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub frame_x: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub frame_y: i32,
     /// Frames a second; below 0 is not set, and `frameDuration` is used.
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub frame_rate: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub frame_rate_variation: f64,
     /// Milliseconds a frame; below 0 is not set, and `duration` is used.
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub frame_duration: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub frame_duration_variation: i32,
     /// Milliseconds for all the frames; below 0 is for ever.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub duration: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub duration_variation: i32,
     /// Starts at a frame chosen by chance instead of the first.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub random_start: bool,
     /// The sprites this one may go to, each with a weight.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub to: Value,
 }
 
@@ -112,27 +112,27 @@ impl Default for Sprite {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Sprite {}
 
 /// `SpriteSequence` (QtQuick): plays its sprites, one at a time.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick", name = "SpriteSequence", extends = Item, default = "sprites")]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick", name = "SpriteSequence", extends = Item, default = "sprites")]
 pub struct SpriteSequence {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
-    #[qml(list, append = sprite_append)]
-    pub sprites: QmlList,
-    #[qml(notify)]
+    #[ljos(list, append = sprite_append)]
+    pub sprites: LjosList,
+    #[ljos(notify)]
     pub running: bool,
     /// Accepted; one frame is shown at a time, not blended into the next.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub interpolate: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub goal_sprite: Atom,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub current_sprite: Atom,
-    #[qml(skip)]
+    #[ljos(skip)]
     run: Rc<RefCell<Run>>,
 }
 
@@ -140,7 +140,7 @@ impl Default for SpriteSequence {
     fn default() -> Self {
         Self {
             item: Item::default(),
-            sprites: QmlList::default(),
+            sprites: LjosList::default(),
             running: true,
             interpolate: true,
             goal_sprite: Atom::default(),
@@ -204,9 +204,9 @@ impl Run {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl SpriteSequence {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         let picture = e.create_native_incomplete(Image::default(), Some(me))?;
@@ -238,7 +238,7 @@ impl SpriteSequence {
         Ok(())
     }
 
-    #[qml(invokable, name = "jumpTo")]
+    #[ljos(invokable, name = "jumpTo")]
     fn jump_to(cx: &Cx, sprite: Atom) {
         let (e, me) = (cx.engine, cx.this);
         if with_run(e, me, |r| r.started) != Some(true) {
@@ -251,7 +251,7 @@ impl SpriteSequence {
         }
     }
 
-    #[qml(invokable, name = "setGoalSprite")]
+    #[ljos(invokable, name = "setGoalSprite")]
     fn set_goal_sprite(cx: &Cx, sprite: Atom) -> Result<(), EngineError> {
         cx.engine.write(
             cx.this,

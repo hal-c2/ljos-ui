@@ -21,7 +21,7 @@
 use std::sync::Arc;
 
 use ljos_engine::{
-    Color, Cx, Engine, EngineError, LogLevel, ObjectId, QmlObject, Value, WriteKind, qml_impl,
+    Color, Cx, Engine, EngineError, LjosObject, LogLevel, ObjectId, Value, WriteKind, ljos_impl,
 };
 use ljos_render::kurbo::{Affine, BezPath, Cap, Join, Stroke};
 use ljos_render::{Brush, FillRule, ImageBrush, ShaderTexture};
@@ -92,51 +92,51 @@ pub(crate) fn shape_path_enums() -> EnumTable {
 }
 
 /// `ShapePath` (QtQuick.Shapes).
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick.Shapes",
     name = "ShapePath",
     extends = Path,
     enums = shape_path_enums
 )]
 pub struct ShapePath {
-    #[qml(base)]
+    #[ljos(base)]
     pub path: Path,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub stroke_color: Color,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub stroke_width: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub fill_color: Color,
-    #[qml(notify, enumeration = "FillRule")]
+    #[ljos(notify, enumeration = "FillRule")]
     pub fill_rule: i32,
-    #[qml(notify, enumeration = "JoinStyle")]
+    #[ljos(notify, enumeration = "JoinStyle")]
     pub join_style: i32,
     /// How far a miter join may reach, in stroke widths, as SVG counts it.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub miter_limit: i32,
-    #[qml(notify, enumeration = "CapStyle")]
+    #[ljos(notify, enumeration = "CapStyle")]
     pub cap_style: i32,
-    #[qml(notify, enumeration = "StrokeStyle")]
+    #[ljos(notify, enumeration = "StrokeStyle")]
     pub stroke_style: i32,
     /// Where in the pattern the stroke starts, in stroke widths.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub dash_offset: f64,
     /// Dash, gap, dash, gap, each in stroke widths.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub dash_pattern: Vec<Value>,
     /// A `LinearGradient`, `RadialGradient` or `ConicalGradient` to fill
     /// with instead of `fillColor`.
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub fill_gradient: Option<ObjectId>,
     /// An Image, a ShaderEffectSource or an item with a layer whose
     /// picture fills the path instead of `fillColor`. Qt gives it no reset,
     /// unlike `fillGradient`: it is cleared by assigning `null`.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub fill_item: Option<ObjectId>,
     /// A `matrix4x4` from the fill's picture or gradient to the Shape; the
     /// identity until one is given.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub fill_transform: Value,
 }
 
@@ -161,9 +161,9 @@ impl Default for ShapePath {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl ShapePath {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let obj = cx.this;
         // A matrix is a script value, which a default cannot be.

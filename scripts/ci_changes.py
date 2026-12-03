@@ -105,10 +105,10 @@ READERS = {
         "ljos_mcp_author",
         "ljos_shader",
         "qml_compare",
-        "qml_fmt",
-        "qml_syntax",
+        "ljos_fmt",
+        "ljos_syntax",
     ),
-    "bench/": ("ljos_bench", "ljos_cli", "ljos_compiler", "qml_edit"),
+    "bench/": ("ljos_bench", "ljos_cli", "ljos_compiler", "ljos_edit"),
     "features/README.md": ("ljos_mcp_author",),
     "features/multimedia/media/": ("ljos", "ljos_media"),
     "features/quick3d/models/": ("ljos_3d",),
@@ -116,9 +116,9 @@ READERS = {
 }
 
 # Tests that read the QML files of the whole tree, wherever they are: the formatter's and
-# the editor's round trips and the compiler's keys (qml_fmt, qml_edit and ljos_compiler's
+# the editor's round trips and the compiler's keys (ljos_fmt, ljos_edit and ljos_compiler's
 # tests/corpus.rs and tests/keys.rs). A .qml file anywhere tests them too.
-QML_READERS = ("ljos_compiler", "qml_edit", "qml_fmt")
+QML_READERS = ("ljos_compiler", "ljos_edit", "ljos_fmt")
 
 # The feature files a path outside crates/ selects, besides its own directory's.
 FEATURE_READERS = {

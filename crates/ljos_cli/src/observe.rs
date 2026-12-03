@@ -164,54 +164,54 @@ fn register(engine: &Engine) {
 /// names. `call` sends one call and returns its serial at once; the
 /// answer comes as `answered`, on the Engine thread, with the tool's
 /// result as JSON text (`structuredContent`, `content`, `isError`).
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Ljos.Observer", name = "InspectorClient", extends = QtObject)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Ljos.Observer", name = "InspectorClient", extends = QtObject)]
 pub struct InspectorClient {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
     /// Read again for every call, so that a target started again under a
     /// new port and token is found.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub token_file: String,
     /// The name the client gives itself in each call's `_meta`, so that
     /// the inspector can tell the window's own requests from others'.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub client_name: String,
     /// The address the last call went to.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub url: String,
     /// Whether the last call reached the inspector.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub connected: bool,
     /// Why the last call did not reach it; empty when it did.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub error: String,
     /// Calls sent and not answered yet.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub pending: i32,
-    #[qml(skip)]
+    #[ljos(skip)]
     serial: Cell<i32>,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl InspectorClient {
     /// The answer to call `serial`: `ok` when the tool answered without
     /// an error, `result` the tool's result or the reason there is none.
-    #[qml(signal)]
+    #[ljos(signal)]
     fn answered(serial: i32, tool: String, ok: bool, result: String);
 
     /// The areas of the design rules the audit checks, comma separated, in
     /// the order of the rules' table: what the Audit page offers to keep
     /// the findings of. They come from the table, not from a list the
     /// window keeps, so a rule added there is offered here.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn audit_areas(_cx: &Cx) -> String {
         audit_areas().join(",")
     }
 
     /// Where a rule's guide (`docs/design/<page>#<code>`, as the audit
     /// gives it) can be read in a browser.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn guide_url(_cx: &Cx, guide: String) -> String {
         format!(
             "{}/blob/main/{guide}",
@@ -220,7 +220,7 @@ impl InspectorClient {
     }
 
     /// Calls `tool` with `arguments`, a JSON object as text.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn call(cx: &Cx, tool: String, arguments: String) -> Result<i32, EngineError> {
         let serial = cx.with::<InspectorClient, _>(|c| {
             let n = c.serial.get() + 1;

@@ -11,15 +11,15 @@ mod store;
 mod text;
 mod value;
 
-pub use list::{ListAppend, ListHooks, ListInsert, ListRemove, QmlList};
+pub use list::{ListAppend, ListHooks, ListInsert, ListRemove, LjosList};
 pub use model::{ItemModel, ModelChange, ModelListener, ModelListeners, RowKey};
 pub use store::{
-    Atom, ConvertError, Cx, ENGINE, Engine, EngineError, ModuleDef, ObjectId, Prop, PropIndex,
-    QmlSingleton, QmlType, SignalIndex, SingletonScope, Version, WebBase,
+    Atom, ConvertError, Cx, ENGINE, Engine, EngineError, LjosSingleton, LjosType, ModuleDef,
+    ObjectId, Prop, PropIndex, SignalIndex, SingletonScope, Version, WebBase,
 };
-pub use value::{QmlValue, Value};
+pub use value::{LjosValue, Value};
 
-pub use ljos_macros::{QmlObject, qml_impl, qml_singleton};
+pub use ljos_macros::{LjosObject, ljos_impl, ljos_singleton};
 pub use ljos_render::{kurbo, peniko};
 pub use wasm_bindgen;
 
@@ -41,9 +41,9 @@ impl QtObject {
 pub mod prelude {
     pub use super::item::Item;
     pub use super::{
-        Atom, ConvertError, Cx, Engine, EngineError, ItemModel, ModelChange, ModelListener,
-        ModelListeners, ObjectId, Prop, PropIndex, QmlList, QmlObject, QmlType, QmlValue, QtObject,
-        RowKey, SignalIndex, Value, Version, qml_impl, qml_singleton,
+        Atom, ConvertError, Cx, Engine, EngineError, ItemModel, LjosList, LjosObject, LjosType,
+        LjosValue, ModelChange, ModelListener, ModelListeners, ObjectId, Prop, PropIndex, QtObject,
+        RowKey, SignalIndex, Value, Version, ljos_impl, ljos_singleton,
     };
 }
 
@@ -55,7 +55,7 @@ macro_rules! module {
         $crate::ModuleDef::new(
             $uri,
             stringify!($version),
-            &[$(<$ty as $crate::QmlType>::NAME),*],
+            &[$(<$ty as $crate::LjosType>::NAME),*],
         )
     };
 }

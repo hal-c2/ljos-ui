@@ -22,12 +22,12 @@ use std::{
 use ljos_a11y::NodeKey;
 use ljos_compiler::{Project, compile_file, failure_reason};
 use ljos_drive::{Advance, Chord, DriveError, DriveState, Driver, Host, Wheel, parse_modifiers};
-use ljos_engine::{Engine, EngineError, MapSource, ObjectId, Value as QmlValue};
+use ljos_engine::{Engine, EngineError, MapSource, ObjectId, Value as LjosValue};
+use ljos_front::project::{ControlsStyle, is_script};
 use ljos_quick::{Modifiers, MouseButtons, PointerEvent, PointerId, QuickScene, WheelEvent};
 use ljos_render::RasterConfig;
 use ljos_render::kurbo::{self, Point};
 use ljos_runtime::{Clock as _, VirtualClock};
-use qml_front::project::{ControlsStyle, is_script};
 use serde_json::{Map, Number, Value, json};
 
 use super::fake_platform::{self, FakePlatform};
@@ -638,7 +638,7 @@ impl LjosBackend {
                 .create_by_name("QtQml", "QtObject", None)
                 .map_err(failed)?;
             e.set_object_tree(obj, Rc::new(tree)).map_err(failed)?;
-            e.set_context_property(e.root_context(), &name, QmlValue::Object(obj));
+            e.set_context_property(e.root_context(), &name, LjosValue::Object(obj));
         }
         for (name, model) in self.paged_models.drain(..) {
             let e = &live.engine;
@@ -647,7 +647,7 @@ impl LjosBackend {
                 .map_err(failed)?;
             e.set_object_model(obj, Some(Rc::new(model)))
                 .map_err(failed)?;
-            e.set_context_property(e.root_context(), &name, QmlValue::Object(obj));
+            e.set_context_property(e.root_context(), &name, LjosValue::Object(obj));
         }
         let images = ljos_quick::ImageStore::of(&live.engine);
         for (url, bytes) in self.resources.drain(..) {
@@ -879,13 +879,13 @@ impl Live {
                 // from it again next time, and refused again.
                 Err(_) if kept && self.engine.last_reload_error().is_some() => {
                     self.engine
-                        .set_qml_text_compiler(Some(text::compiler(&wanted)));
+                        .set_component_text_compiler(Some(text::compiler(&wanted)));
                     return Ok(());
                 }
                 Err(e) => return Err(e),
             }
             self.engine
-                .set_qml_text_compiler(Some(text::compiler(&wanted)));
+                .set_component_text_compiler(Some(text::compiler(&wanted)));
             self.compiled_from = wanted;
             if self.ahead {
                 let names: Vec<&str> = files.iter().map(|f| f.name.as_str()).collect();
@@ -1002,7 +1002,7 @@ impl Live {
                 continue;
             }
             match self.engine.read_by_name(obj, head) {
-                QmlValue::List(items) => {
+                LjosValue::List(items) => {
                     let (index, after) = tail.split_once('.')?;
                     let next = items.get(index.parse::<usize>().ok()?)?.as_object()?;
                     return Some((next, after));
@@ -1020,7 +1020,7 @@ impl Live {
     /// A write to a member of a value type (`font.pixelSize`) as the write
     /// of the whole value with that member changed, which is what QML does.
     /// Anything else comes back as it was.
-    fn member_write(&self, owner: ObjectId, prop: String, v: QmlValue) -> (String, QmlValue) {
+    fn member_write(&self, owner: ObjectId, prop: String, v: LjosValue) -> (String, LjosValue) {
         if self.engine.property_index(owner, &prop).is_ok() {
             return (prop, v);
         }
@@ -1046,16 +1046,16 @@ impl Live {
         self.engine.attached_object(obj, &attacher).ok()
     }
 
-    fn to_qml(&self, v: &Value) -> Result<QmlValue> {
+    fn to_qml(&self, v: &Value) -> Result<LjosValue> {
         Ok(match v {
-            Value::Null => QmlValue::Null,
-            Value::Bool(b) => QmlValue::Bool(*b),
+            Value::Null => LjosValue::Null,
+            Value::Bool(b) => LjosValue::Bool(*b),
             Value::Number(n) => match n.as_i64().and_then(|i| i32::try_from(i).ok()) {
-                Some(i) => QmlValue::Int(i),
-                None => QmlValue::Real(n.as_f64().unwrap_or(f64::NAN)),
+                Some(i) => LjosValue::Int(i),
+                None => LjosValue::Real(n.as_f64().unwrap_or(f64::NAN)),
             },
-            Value::String(s) => QmlValue::string(s.as_str()),
-            Value::Array(items) => QmlValue::list(
+            Value::String(s) => LjosValue::string(s.as_str()),
+            Value::Array(items) => LjosValue::list(
                 items
                     .iter()
                     .map(|i| self.to_qml(i))
@@ -1068,7 +1068,7 @@ impl Live {
 
     /// As the Qt driver's `ser`: what `JSON.stringify` would give, colours
     /// as their `#rrggbb` text.
-    fn to_json(&self, v: &QmlValue) -> Value {
+    fn to_json(&self, v: &LjosValue) -> Value {
         // Whole numbers print as integers, as `JSON.stringify` does.
         let num = |n: f64| {
             if n.fract() == 0.0 && n.abs() < 9.0e15 {
@@ -1078,44 +1078,44 @@ impl Live {
             }
         };
         match v {
-            QmlValue::Undefined | QmlValue::Null => Value::Null,
-            QmlValue::Bool(b) => Value::Bool(*b),
-            QmlValue::Int(i) => json!(i),
-            QmlValue::Real(r) => num(*r),
-            QmlValue::String(s) | QmlValue::Url(s) => Value::String(s.to_string()),
-            QmlValue::Color(c) => Value::String(c.to_string()),
-            QmlValue::Enum(e) => json!(e.value),
-            QmlValue::Point(p) => json!({"x": num(p.x), "y": num(p.y)}),
-            QmlValue::IntPoint(p) => json!({"x": p.x, "y": p.y}),
-            QmlValue::Size(s) => json!({"width": num(s.width), "height": num(s.height)}),
-            QmlValue::Rect(r) => json!({
+            LjosValue::Undefined | LjosValue::Null => Value::Null,
+            LjosValue::Bool(b) => Value::Bool(*b),
+            LjosValue::Int(i) => json!(i),
+            LjosValue::Real(r) => num(*r),
+            LjosValue::String(s) | LjosValue::Url(s) => Value::String(s.to_string()),
+            LjosValue::Color(c) => Value::String(c.to_string()),
+            LjosValue::Enum(e) => json!(e.value),
+            LjosValue::Point(p) => json!({"x": num(p.x), "y": num(p.y)}),
+            LjosValue::IntPoint(p) => json!({"x": p.x, "y": p.y}),
+            LjosValue::Size(s) => json!({"width": num(s.width), "height": num(s.height)}),
+            LjosValue::Rect(r) => json!({
                 "x": num(r.x), "y": num(r.y), "width": num(r.width), "height": num(r.height)
             }),
-            QmlValue::List(items) => Value::Array(items.iter().map(|i| self.to_json(i)).collect()),
-            QmlValue::Map(fields) => Value::Object(
+            LjosValue::List(items) => Value::Array(items.iter().map(|i| self.to_json(i)).collect()),
+            LjosValue::Map(fields) => Value::Object(
                 fields
                     .iter()
                     .map(|(k, v)| (k.to_string(), self.to_json(v)))
                     .collect(),
             ),
-            QmlValue::Font(_)
-            | QmlValue::Vector2d(_)
-            | QmlValue::Vector3d(_)
-            | QmlValue::Vector4d(_)
-            | QmlValue::Quaternion(_)
-            | QmlValue::Js(_)
-            | QmlValue::Custom(_)
-            | QmlValue::Object(_) => self.js_json(v),
+            LjosValue::Font(_)
+            | LjosValue::Vector2d(_)
+            | LjosValue::Vector3d(_)
+            | LjosValue::Vector4d(_)
+            | LjosValue::Quaternion(_)
+            | LjosValue::Js(_)
+            | LjosValue::Custom(_)
+            | LjosValue::Object(_) => self.js_json(v),
         }
     }
 
     /// Values only JavaScript can describe, through `JSON.stringify`.
-    fn js_json(&self, v: &QmlValue) -> Value {
+    fn js_json(&self, v: &LjosValue) -> Value {
         match self
             .engine
             .invoke_by_name(self.driver, "toJson", std::slice::from_ref(v))
         {
-            Ok(QmlValue::String(s)) => {
+            Ok(LjosValue::String(s)) => {
                 serde_json::from_str(s.as_str()).unwrap_or(Value::Object(Map::new()))
             }
             _ => Value::String(self.engine.to_js_string(v).to_string()),
@@ -1383,7 +1383,7 @@ impl Backend for LjosBackend {
             .invoke_by_name(
                 live.driver,
                 "bindWith",
-                &[QmlValue::Object(obj), QmlValue::string(property), maker],
+                &[LjosValue::Object(obj), LjosValue::string(property), maker],
             )
             .map_err(failed)?;
         live.settle()
@@ -1426,7 +1426,7 @@ impl Backend for LjosBackend {
             {
                 live.engine
                     .emit_by_name(obj, method, &args)
-                    .map(|()| QmlValue::Undefined)
+                    .map(|()| LjosValue::Undefined)
             }
             r => r,
         }
@@ -1474,7 +1474,7 @@ impl Backend for LjosBackend {
             let before = b.drags_out_started();
             b.live()?.pointer(step, x, y)?;
             // The window system took the press for the drag it carries now,
-            // as the shell's windows let it go (`QmlView::pointer_taken`).
+            // as the shell's windows let it go (`LjosView::pointer_taken`).
             if b.drags_out_started() != before {
                 b.live()?.pointer_taken()?;
             }
@@ -1809,7 +1809,7 @@ impl Files for LjosBackend {
         self.platform.write(name, text)?;
         if let Some(dir) = name.strip_suffix("qmldir")
             && (dir.is_empty() || dir.ends_with('/'))
-            && let Some(module) = qml_front::discover::qmldir(text)
+            && let Some(module) = ljos_front::discover::qmldir(text)
         {
             let dir = (module.address(""), format!("/{dir}"));
             match self.live.as_ref() {
@@ -2192,7 +2192,7 @@ impl Probes for LjosBackend {
                     .write(
                         driver,
                         prop,
-                        QmlValue::Real(n),
+                        LjosValue::Real(n),
                         ljos_engine::WriteKind::Layout,
                     )
                     .map_err(failed)?;

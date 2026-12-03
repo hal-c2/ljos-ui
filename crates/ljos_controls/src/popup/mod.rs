@@ -40,8 +40,8 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use ljos_engine::{
-    ConnectionId, Cx, Engine, EngineError, Font, ObjectId, Prop, QmlList, QmlObject, QtObject,
-    SignalIndex, Value, WriteKind, qml_impl,
+    ConnectionId, Cx, Engine, EngineError, Font, LjosList, LjosObject, ObjectId, Prop, QtObject,
+    SignalIndex, Value, WriteKind, ljos_impl,
 };
 use ljos_quick::focus::{FocusReason, force_active_focus};
 use ljos_quick::{Item, is_item, set_parent_item};
@@ -104,10 +104,10 @@ fn popup_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 }
 
 /// The `anchors` group of a popup: it can only be centred.
-#[derive(Clone, Debug, Default, QmlObject)]
-#[qml(name = "PopupAnchors", uncreatable)]
+#[derive(Clone, Debug, Default, LjosObject)]
+#[ljos(name = "PopupAnchors", uncreatable)]
 pub struct PopupAnchors {
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub center_in: Option<ObjectId>,
 }
 
@@ -183,8 +183,8 @@ pub(crate) fn set_flips(engine: &Engine, popup: ObjectId, flips: Flips) {
 }
 
 /// `Popup`.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick.Templates",
     name = "Popup",
     extends = QtObject,
@@ -192,138 +192,138 @@ pub(crate) fn set_flips(engine: &Engine, popup: ObjectId, flips: Flips) {
     enums = popup_enums
 )]
 pub struct Popup {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub x: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub y: f64,
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub z: f64,
-    #[qml(notify, reset = ljos_engine::Reset::Follow(implicit_size))]
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(implicit_size))]
     pub width: f64,
-    #[qml(notify, reset = ljos_engine::Reset::Follow(implicit_size))]
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(implicit_size))]
     pub height: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub implicit_width: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub implicit_height: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub content_width: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub content_height: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub available_width: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub available_height: f64,
     /// The least distance to the edges of the window; negative for none.
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub margins: f64,
-    #[qml(notify, reset = ljos_engine::Reset::Follow(all_margins))]
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(all_margins))]
     pub top_margin: f64,
-    #[qml(notify, reset = ljos_engine::Reset::Follow(all_margins))]
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(all_margins))]
     pub left_margin: f64,
-    #[qml(notify, reset = ljos_engine::Reset::Follow(all_margins))]
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(all_margins))]
     pub right_margin: f64,
-    #[qml(notify, reset = ljos_engine::Reset::Follow(all_margins))]
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(all_margins))]
     pub bottom_margin: f64,
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub padding: f64,
-    #[qml(notify, reset = WIDER_PADDING)]
+    #[ljos(notify, reset = WIDER_PADDING)]
     pub top_padding: f64,
-    #[qml(notify, reset = WIDER_PADDING)]
+    #[ljos(notify, reset = WIDER_PADDING)]
     pub left_padding: f64,
-    #[qml(notify, reset = WIDER_PADDING)]
+    #[ljos(notify, reset = WIDER_PADDING)]
     pub right_padding: f64,
-    #[qml(notify, reset = WIDER_PADDING)]
+    #[ljos(notify, reset = WIDER_PADDING)]
     pub bottom_padding: f64,
-    #[qml(notify, reset = WIDER_PADDING)]
+    #[ljos(notify, reset = WIDER_PADDING)]
     pub horizontal_padding: f64,
-    #[qml(notify, reset = WIDER_PADDING)]
+    #[ljos(notify, reset = WIDER_PADDING)]
     pub vertical_padding: f64,
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub top_inset: f64,
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub left_inset: f64,
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub right_inset: f64,
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub bottom_inset: f64,
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub spacing: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub implicit_background_width: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub implicit_background_height: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub implicit_content_width: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub implicit_content_height: f64,
-    #[qml(notify, holds = "Item")]
+    #[ljos(notify, holds = "Item")]
     pub background: Option<ObjectId>,
-    #[qml(notify, holds = "Item")]
+    #[ljos(notify, holds = "Item")]
     pub content_item: Option<ObjectId>,
-    #[qml(notify, list, append = popup_append, insert = popup_insert)]
-    pub content_data: QmlList,
-    #[qml(notify, list)]
-    pub content_children: QmlList,
+    #[ljos(notify, list, append = popup_append, insert = popup_insert)]
+    pub content_data: LjosList,
+    #[ljos(notify, list)]
+    pub content_children: LjosList,
     /// The item the popup is placed from: the one that declares it until
     /// another is given. Always an item, which the type table says so a
     /// checker reads `parent.width` as an item's.
-    #[qml(notify, holds = "Item", reset = ljos_engine::Reset::FollowFromCreation(natural_parent))]
+    #[ljos(notify, holds = "Item", reset = ljos_engine::Reset::FollowFromCreation(natural_parent))]
     pub parent: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub visible: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub opened: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub modal: bool,
-    #[qml(notify, reset = ljos_engine::Reset::Follow(natural_dim))]
+    #[ljos(notify, reset = ljos_engine::Reset::Follow(natural_dim))]
     pub dim: bool,
     /// Whether the popup takes the keyboard when it opens.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub focus: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub active_focus: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub enabled: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub clip: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub opacity: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub scale: f64,
-    #[qml(notify, enumeration = "TransformOrigin")]
+    #[ljos(notify, enumeration = "TransformOrigin")]
     pub transform_origin: i32,
-    #[qml(notify, flags = "ClosePolicy", reset)]
+    #[ljos(notify, flags = "ClosePolicy", reset)]
     pub close_policy: i32,
     /// Stored: a popup is always an item of its window here.
-    #[qml(notify, enumeration = "PopupType")]
+    #[ljos(notify, enumeration = "PopupType")]
     pub popup_type: i32,
     /// The `Transition` that brings the popup in.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub enter: Option<ObjectId>,
     /// The `Transition` that takes the popup away.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub exit: Option<ObjectId>,
-    #[qml(notify, reset = crate::inherit::FONT_RESET)]
+    #[ljos(notify, reset = crate::inherit::FONT_RESET)]
     pub font: Font,
-    #[qml(group, reset)]
+    #[ljos(group, reset)]
     pub palette: Palette,
     /// The window's until it is given one.
-    #[qml(notify, reset = crate::inherit::LOCALE_RESET)]
+    #[ljos(notify, reset = crate::inherit::LOCALE_RESET)]
     pub locale: Value,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub mirrored: bool,
-    #[qml(group)]
+    #[ljos(group)]
     pub anchors: PopupAnchors,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) state: Rc<PopupState>,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) inherit: Rc<crate::inherit::InheritState>,
     /// The colours bound on the popup that it hands down together, as
     /// bits of its palette's slots ([`crate::inherit`]).
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) handed: Cell<u128>,
 }
 
@@ -365,8 +365,8 @@ impl Default for Popup {
             implicit_content_height: 0.0,
             background: None,
             content_item: None,
-            content_data: QmlList::default(),
-            content_children: QmlList::default(),
+            content_data: LjosList::default(),
+            content_children: LjosList::default(),
             parent: None,
             visible: false,
             opened: false,
@@ -409,30 +409,30 @@ fn popup_insert(cx: &Cx, child: ObjectId, anchor: ObjectId) -> Result<(), Engine
     kind_of(cx.engine, cx.this).insert(cx, child, anchor)
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Popup {
     /// The popup is about to be shown.
-    #[qml(signal, name = "aboutToShow")]
+    #[ljos(signal, name = "aboutToShow")]
     fn about_to_show();
-    #[qml(signal, name = "aboutToHide")]
+    #[ljos(signal, name = "aboutToHide")]
     fn about_to_hide();
-    #[qml(signal, name = "opened")]
+    #[ljos(signal, name = "opened")]
     fn opened_signal();
-    #[qml(signal)]
+    #[ljos(signal)]
     fn closed();
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn open(cx: &Cx) -> Result<(), EngineError> {
         open(cx.engine, cx.this)
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn close(cx: &Cx) -> Result<(), EngineError> {
         close(cx.engine, cx.this)
     }
 
     /// Gives the popup the keyboard, as opening it with `focus` does.
-    #[qml(invokable, name = "forceActiveFocus")]
+    #[ljos(invokable, name = "forceActiveFocus")]
     fn force_active_focus(cx: &Cx, reason: Value) -> Result<(), EngineError> {
         let reason = match reason {
             Value::Undefined | Value::Null => FocusReason::Other,
@@ -444,7 +444,7 @@ impl Popup {
         Ok(())
     }
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         init_popup(cx.engine, cx.this)
     }

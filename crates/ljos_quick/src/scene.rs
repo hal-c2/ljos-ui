@@ -50,8 +50,8 @@ pub(crate) fn polishes() -> u64 {
 }
 
 use ljos_engine::{
-    Engine, EngineError, JournalKind, LogLevel, MetaObject, NodeId as GraphNode, ObjectId,
-    OverrideContent, OverrideId, PropIndex, Provenance, QmlType, RestoreMode, Value,
+    Engine, EngineError, JournalKind, LjosType, LogLevel, MetaObject, NodeId as GraphNode,
+    ObjectId, OverrideContent, OverrideId, PropIndex, Provenance, RestoreMode, Value,
 };
 use ljos_render::{
     ClipSpec, FrameSnapshot, ImageHandle, NodeId, RenderTree, hit_test, hit_test_seen, kurbo,

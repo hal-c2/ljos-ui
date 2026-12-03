@@ -34,8 +34,8 @@ pub(crate) mod hit_type {
 
 /// `PickResult`: what a pick met. A pick gives a plain value with these
 /// members; the type is there for its `HitType` enum.
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick3D",
     name = "PickResult",
     extends = QtObject,
@@ -43,7 +43,7 @@ pub(crate) mod hit_type {
     uncreatable
 )]
 pub struct PickResult {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
 }
 
@@ -176,11 +176,11 @@ fn ray_of(origin: &Value, direction: &Value) -> Option<Ray> {
     Ray::new(from_value(origin), from_value(direction))
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl View3D {
     /// What was bound to `scene` before now is told of the node by its
     /// change.
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let node = cx
             .engine
@@ -190,7 +190,7 @@ impl View3D {
     }
 
     /// The nearest pickable model under a point of the view.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn pick(cx: &Cx, x: f64, y: f64) -> Value {
         let (e, me) = (cx.engine, cx.this);
         let p = Picking::read(e, me);
@@ -199,7 +199,7 @@ impl View3D {
     }
 
     /// Every pickable model under a point of the view, nearest first.
-    #[qml(invokable, name = "pickAll")]
+    #[ljos(invokable, name = "pickAll")]
     fn pick_all(cx: &Cx, x: f64, y: f64) -> Value {
         let (e, me) = (cx.engine, cx.this);
         let p = Picking::read(e, me);
@@ -208,12 +208,12 @@ impl View3D {
     }
 
     /// The nearest pickable model on a ray from a scene position.
-    #[qml(invokable, name = "rayPick")]
+    #[ljos(invokable, name = "rayPick")]
     fn ray_pick(cx: &Cx, origin: Value, direction: Value) -> Value {
         first(Picking::read(cx.engine, cx.this).hits(ray_of(&origin, &direction)))
     }
 
-    #[qml(invokable, name = "rayPickAll")]
+    #[ljos(invokable, name = "rayPickAll")]
     fn ray_pick_all(cx: &Cx, origin: Value, direction: Value) -> Value {
         let hits = Picking::read(cx.engine, cx.this).hits(ray_of(&origin, &direction));
         Value::List(Arc::new(hits))
@@ -221,7 +221,7 @@ impl View3D {
 
     /// A scene position as a point of the view, its z the distance past
     /// the camera's near clip plane. The origin where it cannot be mapped.
-    #[qml(invokable, name = "mapFrom3DScene")]
+    #[ljos(invokable, name = "mapFrom3DScene")]
     fn map_from_3d_scene(cx: &Cx, scene: Value) -> Value {
         let (e, me) = (cx.engine, cx.this);
         let at = Picking::read(e, me)
@@ -230,7 +230,7 @@ impl View3D {
         to_value(at.unwrap_or(Vec3::ZERO))
     }
 
-    #[qml(invokable, name = "mapTo3DScene")]
+    #[ljos(invokable, name = "mapTo3DScene")]
     fn map_to_3d_scene(cx: &Cx, view: Value) -> Value {
         let (e, me) = (cx.engine, cx.this);
         let at = Picking::read(e, me)

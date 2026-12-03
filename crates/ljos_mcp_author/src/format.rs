@@ -1,4 +1,4 @@
-//! `qml_format`: the layout of `qml_fmt`, which `ljos fmt` gives too.
+//! `qml_format`: the layout of `ljos_fmt`, which `ljos fmt` gives too.
 //!
 //! Without the `fs` capability the tool shows what it would change, as a
 //! unified diff per file; with it and `write: true` it changes the files.
@@ -106,7 +106,7 @@ fn problem(line: u32, column: u32, message: impl Into<String>) -> Problem {
 }
 
 fn lay_out(source: &str) -> Laid {
-    match qml_fmt::format(source) {
+    match ljos_fmt::format(source) {
         Ok(formatted) if formatted == source => Laid {
             status: Status::Unchanged,
             formatted: Some(formatted),
@@ -117,7 +117,7 @@ fn lay_out(source: &str) -> Laid {
             formatted: Some(formatted),
             diagnostics: Vec::new(),
         },
-        Err(qml_fmt::Error::Syntax(errors)) => Laid {
+        Err(ljos_fmt::Error::Syntax(errors)) => Laid {
             status: Status::Refused,
             formatted: None,
             diagnostics: errors
@@ -125,7 +125,7 @@ fn lay_out(source: &str) -> Laid {
                 .map(|e| problem(e.line, e.column, e.message))
                 .collect(),
         },
-        Err(e @ qml_fmt::Error::Unstable(_)) => Laid {
+        Err(e @ ljos_fmt::Error::Unstable(_)) => Laid {
             status: Status::Refused,
             formatted: None,
             diagnostics: vec![problem(1, 1, e.to_string())],
@@ -135,7 +135,7 @@ fn lay_out(source: &str) -> Laid {
 
 /// The diff, cut at a line once it is over [`DIFF_BYTES`].
 fn diff(name: &str, old: &str, new: &str) -> (String, bool) {
-    let full = qml_fmt::unified_diff(name, old, new);
+    let full = ljos_fmt::unified_diff(name, old, new);
     if full.len() <= DIFF_BYTES {
         return (full, false);
     }

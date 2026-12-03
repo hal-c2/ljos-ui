@@ -3,7 +3,7 @@
 //! enum's name. What Qt 6.11.2 does (by running qml6) is in
 //! `features/language/enum-properties.feature`.
 
-use ljos_engine::{Engine, ObjectId, QmlObject, QmlType, TypeTag, Value, WriteKind};
+use ljos_engine::{Engine, LjosObject, LjosType, ObjectId, TypeTag, Value, WriteKind};
 
 fn shape_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
     vec![(
@@ -16,31 +16,31 @@ fn tile_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
     vec![("Mode", vec![("Plain", 0), ("Dotted", 1), ("Striped", 4)])]
 }
 
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Test", name = "Shape", enums = shape_enums)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Test", name = "Shape", enums = shape_enums)]
 pub struct Shape {
-    #[qml(notify, enumeration = "Corner")]
+    #[ljos(notify, enumeration = "Corner")]
     pub corner: i32,
     pub plain: i32,
 }
 
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Test", name = "Tile", extends = Shape, enums = tile_enums)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Test", name = "Tile", extends = Shape, enums = tile_enums)]
 pub struct Tile {
-    #[qml(base)]
+    #[ljos(base)]
     pub shape: Shape,
     /// A key of the enum the base type has.
-    #[qml(notify, enumeration = "Corner")]
+    #[ljos(notify, enumeration = "Corner")]
     pub fold: i32,
-    #[qml(notify, enumeration = "Mode")]
+    #[ljos(notify, enumeration = "Mode")]
     pub mode: i32,
     /// Several keys at once.
-    #[qml(notify, flags = "Mode")]
+    #[ljos(notify, flags = "Mode")]
     pub modes: i32,
     /// Enums of the `Qt` namespace, which no type lists.
-    #[qml(notify, flags = "Qt.Alignment")]
+    #[ljos(notify, flags = "Qt.Alignment")]
     pub alignment: i32,
-    #[qml(notify, enumeration = "Qt.Orientation")]
+    #[ljos(notify, enumeration = "Qt.Orientation")]
     pub orientation: i32,
 }
 

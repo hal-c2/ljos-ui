@@ -23,8 +23,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use ljos_engine::{
-    Cx, Engine, EngineError, LogLevel, MetaRef, ObjectId, Point, PropIndex, QmlList, QmlObject,
-    QmlType, Timer, Value, Version, WriteKind, qml_impl,
+    Cx, Engine, EngineError, LjosList, LjosObject, LjosType, LogLevel, MetaRef, ObjectId, Point,
+    PropIndex, Timer, Value, Version, WriteKind, ljos_impl,
 };
 
 use crate::enums::{EnumTable, keys};
@@ -104,8 +104,8 @@ fn flickable_enums() -> EnumTable {
 /// What the content does when it is let go is the engine's
 /// [`ScrollPhysics`]; with [`ScrollPhysics::Immediate`] it stops when the
 /// finger or the wheel does and never leaves its bounds.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "Flickable",
     extends = Item,
@@ -113,102 +113,102 @@ fn flickable_enums() -> EnumTable {
     enums = flickable_enums
 )]
 pub struct Flickable {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub content_x: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub content_y: f64,
     /// Negative: not given, and the content is as wide as the Flickable.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub content_width: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub content_height: f64,
     /// The item the children are on. Made when the first child arrives or
     /// at completion, whichever is first.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub content_item: Option<ObjectId>,
     /// What was declared inside the Flickable. An `Item` goes onto the
     /// content item, anything else is a resource of the Flickable.
-    #[qml(notify, list, append = flickable_append, insert = flickable_insert)]
-    pub flickable_data: QmlList,
-    #[qml(notify, list, append = flickable_append, insert = flickable_insert)]
-    pub flickable_children: QmlList,
-    #[qml(notify, readonly)]
+    #[ljos(notify, list, append = flickable_append, insert = flickable_insert)]
+    pub flickable_data: LjosList,
+    #[ljos(notify, list, append = flickable_append, insert = flickable_insert)]
+    pub flickable_children: LjosList,
+    #[ljos(notify, readonly)]
     pub origin_x: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub origin_y: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub top_margin: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub bottom_margin: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub left_margin: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub right_margin: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub interactive: bool,
     /// One of [`flickable_direction`].
-    #[qml(notify, enumeration = "FlickableDirection")]
+    #[ljos(notify, enumeration = "FlickableDirection")]
     pub flickable_direction: i32,
     /// One of [`bounds_behavior`].
-    #[qml(notify, flags = "BoundsBehavior")]
+    #[ljos(notify, flags = "BoundsBehavior")]
     pub bounds_behavior: i32,
     /// One of [`bounds_movement`].
-    #[qml(notify, enumeration = "BoundsMovement")]
+    #[ljos(notify, enumeration = "BoundsMovement")]
     pub bounds_movement: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub at_x_beginning: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub at_x_end: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub at_y_beginning: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub at_y_end: bool,
-    #[qml(notify, readonly, change = moving_changed)]
+    #[ljos(notify, readonly, change = moving_changed)]
     pub moving: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub moving_horizontally: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub moving_vertically: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub dragging: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub dragging_horizontally: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub dragging_vertically: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub flicking: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub flicking_horizontally: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub flicking_vertically: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub horizontal_velocity: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub vertical_velocity: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub horizontal_overshoot: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub vertical_overshoot: f64,
     /// Kept; a press is delivered at once.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub press_delay: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub flick_deceleration: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub maximum_flick_velocity: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub pixel_aligned: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub synchronous_drag: bool,
     /// The transition that brings the content back inside its bounds,
     /// instead of the physics' own rebound.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub rebound: Option<ObjectId>,
-    #[qml(group)]
+    #[ljos(group)]
     pub visible_area: FlickableVisibleArea,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) state: Rc<FlickState>,
 }
 
@@ -221,8 +221,8 @@ impl Default for Flickable {
             content_width: -1.0,
             content_height: -1.0,
             content_item: None,
-            flickable_data: QmlList::default(),
-            flickable_children: QmlList::default(),
+            flickable_data: LjosList::default(),
+            flickable_children: LjosList::default(),
             origin_x: 0.0,
             origin_y: 0.0,
             top_margin: 0.0,
@@ -265,16 +265,16 @@ impl Default for Flickable {
 /// The `visibleArea` group of [`Flickable`]: which share of the content is
 /// seen and where it starts, each between 0 and 1. What a scroll bar
 /// shows.
-#[derive(Debug, QmlObject)]
-#[qml(name = "FlickableVisibleArea", uncreatable)]
+#[derive(Debug, LjosObject)]
+#[ljos(name = "FlickableVisibleArea", uncreatable)]
 pub struct FlickableVisibleArea {
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub x_position: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub y_position: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub width_ratio: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub height_ratio: f64,
 }
 
@@ -772,27 +772,27 @@ fn visible_share(e: &Engine, f: ObjectId, axis: usize) -> (f64, f64) {
     ((from + lead) / total, view / total)
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Flickable {
-    #[qml(signal, name = "movementStarted")]
+    #[ljos(signal, name = "movementStarted")]
     fn movement_started();
 
-    #[qml(signal, name = "movementEnded")]
+    #[ljos(signal, name = "movementEnded")]
     fn movement_ended();
 
-    #[qml(signal, name = "flickStarted")]
+    #[ljos(signal, name = "flickStarted")]
     fn flick_started();
 
-    #[qml(signal, name = "flickEnded")]
+    #[ljos(signal, name = "flickEnded")]
     fn flick_ended();
 
-    #[qml(signal, name = "dragStarted")]
+    #[ljos(signal, name = "dragStarted")]
     fn drag_started();
 
-    #[qml(signal, name = "dragEnded")]
+    #[ljos(signal, name = "dragEnded")]
     fn drag_ended();
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         ensure_content_item(e, me)?;
@@ -854,14 +854,14 @@ impl Flickable {
     /// `returnToBounds()`: content that is outside its bounds comes back
     /// inside, with the rebound. Neither `flicking` nor `moving` shows it
     /// (measured on qml6).
-    #[qml(invokable, name = "returnToBounds")]
+    #[ljos(invokable, name = "returnToBounds")]
     fn return_to_bounds(cx: &Cx) {
         fling::return_to_bounds(cx.engine, cx.this);
     }
 
     /// `resizeContent(width, height, center)`: gives the content a new
     /// size and keeps the point `center` of it where it is in the view.
-    #[qml(invokable, name = "resizeContent")]
+    #[ljos(invokable, name = "resizeContent")]
     fn resize_content(cx: &Cx, width: f64, height: f64, center: Point) {
         let (e, me) = (cx.engine, cx.this);
         let Some(st) = state_of(e, me) else { return };
@@ -890,13 +890,13 @@ impl Flickable {
     /// `flick(xVelocity, yVelocity)`: the content is flung as a finger
     /// would fling it at that velocity. A positive velocity moves the
     /// content towards its beginning, as a finger moving that way does.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn flick(cx: &Cx, x_velocity: f64, y_velocity: f64) {
         fling::flick(cx.engine, cx.this, [-x_velocity, -y_velocity]);
     }
 
     /// `cancelFlick()`: content that moves by itself stops where it is.
-    #[qml(invokable, name = "cancelFlick")]
+    #[ljos(invokable, name = "cancelFlick")]
     fn cancel_flick(cx: &Cx) {
         fling::stop_all(cx.engine, cx.this);
     }

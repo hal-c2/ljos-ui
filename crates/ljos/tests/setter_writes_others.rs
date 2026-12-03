@@ -6,21 +6,21 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use ljos::prelude::{Atom, Cx, Engine, EngineError, ObjectId, QmlObject, Value};
+use ljos::prelude::{Atom, Cx, Engine, EngineError, LjosObject, ObjectId, Value};
 
 mod browser {
     use super::*;
 
     /// The issue's repro: any write of `rootPath`, one of the path already
     /// held included, clears the last failure.
-    #[derive(Debug, Default, QmlObject)]
-    #[qml(module = "App", name = "Browser")]
+    #[derive(Debug, Default, LjosObject)]
+    #[ljos(module = "App", name = "Browser")]
     pub struct Browser {
-        #[qml(notify, write = Self::keep_root)]
+        #[ljos(notify, write = Self::keep_root)]
         pub root_path: Atom,
-        #[qml(notify)]
+        #[ljos(notify)]
         pub error: Atom,
-        #[qml(notify, write = Self::keep_depth)]
+        #[ljos(notify, write = Self::keep_depth)]
         pub depth: i32,
     }
 

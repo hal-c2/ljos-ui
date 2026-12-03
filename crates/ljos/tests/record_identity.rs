@@ -6,16 +6,16 @@ use std::time::{Duration, Instant};
 
 use ljos::prelude::*;
 
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Example", name = "Holder")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Example", name = "Holder")]
 pub struct Holder {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub state: serde_json::Value,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub names: Vec<String>,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Holder {}
 
 const MAIN: &str = r#"

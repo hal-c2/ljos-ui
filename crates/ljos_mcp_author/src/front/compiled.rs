@@ -18,7 +18,7 @@ use std::{
 };
 
 use ljos_compiler::{Project, compile_file};
-use qml_front::{Code, QtTypeOracle};
+use ljos_front::{Code, QtTypeOracle};
 
 use crate::{Diagnostic, Severity, lint};
 

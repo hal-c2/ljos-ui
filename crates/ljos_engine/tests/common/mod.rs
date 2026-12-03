@@ -3,77 +3,77 @@
 
 #![allow(dead_code)]
 
-use ljos_engine::{Color, Cx, EngineError, QmlObject, qml_impl};
+use ljos_engine::{Color, Cx, EngineError, LjosObject, ljos_impl};
 
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Test", name = "Item", default = "data")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Test", name = "Item", default = "data")]
 pub struct Item {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub x: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub y: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub width: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub height: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub implicit_width: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub visible: bool,
     /// Not a property.
-    #[qml(skip)]
+    #[ljos(skip)]
     pub layout_passes: u32,
 }
 
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "Border", uncreatable)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "Border", uncreatable)]
 pub struct Border {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub width: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub color: Color,
 }
 
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Test", name = "Rectangle", extends = Item)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Test", name = "Rectangle", extends = Item)]
 pub struct Rectangle {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub color: Color,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub radius: f64,
-    #[qml(group)]
+    #[ljos(group)]
     pub border: Border,
-    #[qml(rename = "antialiasing")]
+    #[ljos(rename = "antialiasing")]
     pub smooth_edges: bool,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub completed_runs: u32,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Rectangle {
-    #[qml(signal)]
+    #[ljos(signal)]
     fn clicked(x: f64, y: f64);
 
-    #[qml(signal, name = "doubleClicked")]
+    #[ljos(signal, name = "doubleClicked")]
     fn double_click();
 
     /// Reads fields only: borrows the struct.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn area(&self) -> f64 {
         self.item.width * self.item.height
     }
 
     /// Goes through the engine: may run bindings and handlers.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn grow(cx: &Cx, by: f64) -> Result<f64, EngineError> {
         let r = cx.get(Rectangle::RADIUS)? + by;
         cx.set(Rectangle::RADIUS, r)?;
         Ok(r)
     }
 
-    #[qml(invokable, name = "setSize")]
+    #[ljos(invokable, name = "setSize")]
     fn set_size(cx: &Cx, w: f64, h: f64) -> Result<(), EngineError> {
         cx.engine.batch(|| {
             cx.set(Item::WIDTH, w)?;
@@ -81,17 +81,17 @@ impl Rectangle {
         })
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn fail(&self) -> Result<(), String> {
         Err("nope".into())
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn bump(&mut self) {
         self.completed_runs += 10;
     }
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(&mut self) {
         self.completed_runs += 1;
     }
@@ -104,15 +104,15 @@ impl Rectangle {
 
 /// `Keys`-like attached type. Creatable: the engine makes attached
 /// objects with the attached type's constructor.
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "KeysAttached")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "KeysAttached")]
 pub struct KeysAttached {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub enabled: bool,
 }
 
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Test", name = "Keys", attached = KeysAttached, uncreatable)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Test", name = "Keys", attached = KeysAttached, uncreatable)]
 pub struct Keys {}
 
 pub fn engine() -> ljos_engine::Engine {

@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 
 use ljos_engine::{
-    Cx, Engine, EngineError, LogLevel, ObjectId, PropIndex, QmlObject, Value, WriteKind, qml_impl,
+    Cx, Engine, EngineError, LjosObject, LogLevel, ObjectId, PropIndex, Value, WriteKind, ljos_impl,
 };
 
 use super::{Attached, H, LayoutAttached, MAX_CELLS, V, attacher};
@@ -15,15 +15,15 @@ use crate::item::{Item, is_a, is_unset, is_unset_tracked, num, write_placed};
 use crate::tree::set_parent_item;
 
 /// `LayoutItemProxy` (`QtQuick.Layouts`).
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick.Layouts", name = "LayoutItemProxy", extends = Item)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick.Layouts", name = "LayoutItemProxy", extends = Item)]
 pub struct LayoutItemProxy {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
     /// The item this proxy stands in for.
-    #[qml(notify, object = "Item")]
+    #[ljos(notify, object = "Item")]
     pub target: Option<ObjectId>,
-    #[qml(skip)]
+    #[ljos(skip)]
     state: ProxyState,
 }
 
@@ -45,9 +45,9 @@ pub(crate) struct ProxyAttachedState {
     forwarded: HashMap<PropIndex, Weak<()>>,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl LayoutItemProxy {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         init_proxy(cx.engine, cx.this)
     }

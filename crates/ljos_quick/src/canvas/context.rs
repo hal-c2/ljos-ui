@@ -14,7 +14,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use ljos_engine::{Color, Cx, Engine, ObjectId, QmlObject, QtObject, Value, qml_impl};
+use ljos_engine::{Color, Cx, Engine, LjosObject, ObjectId, QtObject, Value, ljos_impl};
 use ljos_render::kurbo::{
     self, Affine, BezPath, Cap, Ellipse, Join, PathEl, Point, Rect, Shape, Stroke, Vec2,
 };
@@ -139,16 +139,16 @@ struct Ctx {
 }
 
 /// The native half of a `getContext("2d")` object.
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "QQuickContext2D", extends = QtObject)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "QQuickContext2D", extends = QtObject)]
 pub struct Context2D {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(skip)]
+    #[ljos(skip)]
     canvas: Option<ObjectId>,
-    #[qml(skip)]
+    #[ljos(skip)]
     run: SharedRun,
-    #[qml(skip)]
+    #[ljos(skip)]
     ctx: Rc<RefCell<Ctx>>,
 }
 
@@ -174,10 +174,10 @@ fn parts(cx: &Cx) -> Option<Parts> {
         .flatten()
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Context2D {
     /// A state property.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn read(cx: &Cx, name: Value) -> Value {
         let Some((_, _, ctx)) = parts(cx) else {
             return Value::Undefined;
@@ -217,7 +217,7 @@ impl Context2D {
 
     /// Sets a state property; whether the value was taken. A value the
     /// property cannot have leaves it as it was.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn write(cx: &Cx, name: Value, value: Value) -> bool {
         let Some((canvas, run, ctx)) = parts(cx) else {
             return false;
@@ -319,7 +319,7 @@ impl Context2D {
 
     /// A method of the context: `name` with `args`. `undefined` for one
     /// that gives nothing back, which script turns into the context.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn op(cx: &Cx, name: Value, args: Value) -> Value {
         let args: Vec<Value> = match args {
             Value::List(l) => l.as_ref().clone(),
@@ -331,7 +331,7 @@ impl Context2D {
     /// `op` with its first `count` (at most six) arguments passed one by
     /// one. A list costs a script array, and reading that array back,
     /// which is more than most ops cost themselves (#633).
-    #[qml(invokable, name = "op6")]
+    #[ljos(invokable, name = "op6")]
     #[allow(clippy::too_many_arguments)]
     fn op6(
         cx: &Cx,

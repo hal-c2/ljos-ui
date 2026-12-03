@@ -6,7 +6,7 @@
 mod common;
 
 use common::*;
-use ljos_engine::{Engine, MetaRef, ObjectId, QmlType};
+use ljos_engine::{Engine, LjosType, MetaRef, ObjectId};
 use ljos_quick::roots::{RootError, RootSwaps, adopt, fit, replace_root};
 use ljos_quick::{Item, Rectangle};
 

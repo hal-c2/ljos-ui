@@ -25,8 +25,8 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use ljos_engine::{
-    Atom, Cx, Engine, EngineError, MetaRef, ObjectId, Point, PropIndex, Provenance, QmlObject,
-    QmlType, QmlValue, QtObject, Value, Vector2d, WriteKind, qml_impl,
+    Atom, Cx, Engine, EngineError, LjosObject, LjosType, LjosValue, MetaRef, ObjectId, Point,
+    PropIndex, Provenance, QtObject, Value, Vector2d, WriteKind, ljos_impl,
 };
 use ljos_render::kurbo;
 use smallvec::SmallVec;
@@ -157,8 +157,8 @@ fn pointer_device_enums() -> EnumTable {
 }
 
 /// `PointerDevice` (QtQuick).
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "PointerDevice",
     extends = QtObject,
@@ -166,21 +166,21 @@ fn pointer_device_enums() -> EnumTable {
     enums = pointer_device_enums
 )]
 pub struct PointerDevice {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify, readonly, enumeration = "DeviceType")]
+    #[ljos(notify, readonly, enumeration = "DeviceType")]
     pub device_type: i32,
-    #[qml(notify, readonly, enumeration = "PointerType")]
+    #[ljos(notify, readonly, enumeration = "PointerType")]
     pub pointer_type: i32,
-    #[qml(notify, readonly, flags = "Capabilities")]
+    #[ljos(notify, readonly, flags = "Capabilities")]
     pub capabilities: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub maximum_points: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub button_count: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub unique_id: Atom,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub name: Atom,
 }
 
@@ -237,8 +237,8 @@ pub(crate) fn device_enums() -> EnumTable {
 /// made from QML: the handlers derive from it. It is a Controller whose
 /// host is the item it acts on (docs/DIALECT.md §4.20), so a gesture
 /// declared in a Controller acts on that one's host.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "PointerHandler",
     extends = Controller,
@@ -246,45 +246,45 @@ pub(crate) fn device_enums() -> EnumTable {
     enums = grab_permission_enums
 )]
 pub struct PointerHandler {
-    #[qml(base)]
+    #[ljos(base)]
     pub controller: Controller,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub enabled: bool,
     /// The handler holds the pointer for its gesture.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub active: bool,
     /// What the gesture acts on; the parent unless one is given.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub target: Option<ObjectId>,
     /// The item the handler is in.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub parent: Option<ObjectId>,
     /// Who may take the pointer from the handler, and from whom it may
     /// take it. No change signal: Qt's is `grabPermissionChanged`.
-    #[qml(flags = "GrabPermissions")]
+    #[ljos(flags = "GrabPermissions")]
     pub grab_permissions: i32,
     /// How far around the parent a press still reaches the handler.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub margin: f64,
     /// How far a point moves, along one axis, before it is a drag.
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub drag_threshold: i32,
     /// The shape the pointer takes over the item while the handler is
     /// active or hovered, once an author gives one
     /// ([`crate::handlers::cursors`]).
-    #[qml(notify, reset, enumeration = "Qt.CursorShape", change = crate::scene::cursor_shape_changed)]
+    #[ljos(notify, reset, enumeration = "Qt.CursorShape", change = crate::scene::cursor_shape_changed)]
     pub cursor_shape: i32,
     /// The devices whose pointers the handler takes: a mouse, or a
     /// finger on a touch screen.
-    #[qml(notify, flags = "DeviceTypes")]
+    #[ljos(notify, flags = "DeviceTypes")]
     pub accepted_devices: i32,
-    #[qml(notify, flags = "PointerTypes")]
+    #[ljos(notify, flags = "PointerTypes")]
     pub accepted_pointer_types: i32,
-    #[qml(notify, flags = "Qt.MouseButtons")]
+    #[ljos(notify, flags = "Qt.MouseButtons")]
     pub accepted_buttons: i32,
     /// The modifiers that must be held, no more and no fewer;
     /// `Qt.KeyboardModifierMask` for any.
-    #[qml(notify, flags = "Qt.KeyboardModifiers")]
+    #[ljos(notify, flags = "Qt.KeyboardModifiers")]
     pub accepted_modifiers: i32,
 }
 
@@ -308,14 +308,14 @@ impl Default for PointerHandler {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl PointerHandler {
     /// `grabChanged(transition, point)`: `point` is an `eventPoint`
     /// ([`PointValues::event_point`]).
-    #[qml(signal, name = "grabChanged")]
+    #[ljos(signal, name = "grabChanged")]
     fn grab_changed(transition: i32, point: Value);
     /// The gesture was taken away. `point` as in `grabChanged`.
-    #[qml(signal)]
+    #[ljos(signal)]
     fn canceled(point: Value);
 }
 

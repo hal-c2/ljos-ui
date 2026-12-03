@@ -16,8 +16,8 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use ljos_engine::{
-    Atom, Color, Cx, Engine, EngineError, Font, LogLevel, ObjectId, QmlList, QmlObject, QmlType,
-    QtObject, Url, Value, qml_impl,
+    Atom, Color, Cx, Engine, EngineError, Font, LjosList, LjosObject, LjosType, LogLevel, ObjectId,
+    QtObject, Url, Value, ljos_impl,
 };
 
 pub use service::{
@@ -40,8 +40,8 @@ fn standard_code() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 
 /// What every dialog has (Qt's `QQuickAbstractDialog`, which QML cannot
 /// name).
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick.Dialogs",
     name = "AbstractDialog",
     extends = QtObject,
@@ -50,21 +50,21 @@ fn standard_code() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
     uncreatable
 )]
 pub struct AbstractDialog {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
-    #[qml(notify, list)]
-    pub data: QmlList,
-    #[qml(notify, reset = ljos_engine::Reset::Default)]
+    #[ljos(notify, list)]
+    pub data: LjosList,
+    #[ljos(notify, reset = ljos_engine::Reset::Default)]
     pub parent_window: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub title: Atom,
-    #[qml(notify, flags = "Qt.WindowFlags")]
+    #[ljos(notify, flags = "Qt.WindowFlags")]
     pub flags: i32,
-    #[qml(notify, enumeration = "Qt.WindowModality")]
+    #[ljos(notify, enumeration = "Qt.WindowModality")]
     pub modality: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub visible: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub result: i32,
 }
 
@@ -72,7 +72,7 @@ impl Default for AbstractDialog {
     fn default() -> Self {
         AbstractDialog {
             object: QtObject::default(),
-            data: QmlList::default(),
+            data: LjosList::default(),
             parent_window: None,
             title: Atom::EMPTY,
             // Qt.Dialog, and window-modal: what a dialog starts as in Qt.
@@ -84,21 +84,21 @@ impl Default for AbstractDialog {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl AbstractDialog {
-    #[qml(signal)]
+    #[ljos(signal)]
     fn accepted();
-    #[qml(signal)]
+    #[ljos(signal)]
     fn rejected();
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn open(cx: &Cx) -> Result<(), EngineError> {
         cx.set(AbstractDialog::VISIBLE, true)
     }
 
     /// Closing an open dialog rejects it, as Qt 6.11 does (measured: the
     /// documentation does not say); closing a closed one does nothing.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn close(cx: &Cx) -> Result<(), EngineError> {
         if cx
             .engine
@@ -110,22 +110,22 @@ impl AbstractDialog {
         }
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn accept(cx: &Cx) -> Result<(), EngineError> {
         done(cx.engine, cx.this, 1)
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn reject(cx: &Cx) -> Result<(), EngineError> {
         done(cx.engine, cx.this, 0)
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn done(cx: &Cx, result: Value) -> Result<(), EngineError> {
         done(cx.engine, cx.this, result.to_number() as i32)
     }
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let me = cx.this;
         cx.engine
@@ -179,8 +179,8 @@ fn current_folder() -> Url {
 }
 
 /// `FileDialog` (doc.qt.io/qt-6/qml-qtquick-dialogs-filedialog.html).
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick.Dialogs",
     name = "FileDialog",
     extends = AbstractDialog,
@@ -188,31 +188,31 @@ fn current_folder() -> Url {
     default = "data"
 )]
 pub struct FileDialog {
-    #[qml(base)]
+    #[ljos(base)]
     pub dialog: AbstractDialog,
-    #[qml(notify, enumeration = "FileMode")]
+    #[ljos(notify, enumeration = "FileMode")]
     pub file_mode: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub selected_file: Url,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub selected_files: Vec<Value>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub current_file: Url,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub current_files: Vec<Value>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub current_folder: Url,
-    #[qml(notify, reset = ljos_engine::Reset::Default, flags = "FileDialogOption")]
+    #[ljos(notify, reset = ljos_engine::Reset::Default, flags = "FileDialogOption")]
     pub options: i32,
-    #[qml(notify, reset = ljos_engine::Reset::Default)]
+    #[ljos(notify, reset = ljos_engine::Reset::Default)]
     pub name_filters: Vec<Value>,
-    #[qml(group)]
+    #[ljos(group)]
     pub selected_name_filter: FileNameFilter,
-    #[qml(notify, reset = ljos_engine::Reset::Default)]
+    #[ljos(notify, reset = ljos_engine::Reset::Default)]
     pub default_suffix: Atom,
-    #[qml(notify, reset = ljos_engine::Reset::Default)]
+    #[ljos(notify, reset = ljos_engine::Reset::Default)]
     pub accept_label: Atom,
-    #[qml(notify, reset = ljos_engine::Reset::Default)]
+    #[ljos(notify, reset = ljos_engine::Reset::Default)]
     pub reject_label: Atom,
 }
 
@@ -238,22 +238,22 @@ impl Default for FileDialog {
 
 /// The `selectedNameFilter` group of [`FileDialog`]: which of the
 /// `nameFilters` is in force, by `index`, and what that filter says.
-#[derive(Debug, QmlObject)]
-#[qml(name = "FileNameFilter", uncreatable)]
+#[derive(Debug, LjosObject)]
+#[ljos(name = "FileNameFilter", uncreatable)]
 pub struct FileNameFilter {
     /// -1 until one is chosen.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub index: i32,
     /// The filter's own text before its parentheses (`Images` of
     /// `Images (*.png *.jpg)`); the whole text when it has none.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub name: Atom,
     /// The extensions its patterns name: `png` and `jpg`; a pattern of
     /// just `*` stands as it is.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub extensions: Vec<Value>,
     /// The patterns themselves: `*.png` and `*.jpg`.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub globs: Vec<Value>,
 }
 
@@ -279,9 +279,9 @@ fn selected_filter(filters: &[Value], index: i32) -> Option<&Value> {
     filters.get(index as usize).or_else(|| filters.first())
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl FileDialog {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn name_filter_completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         let meta = FileDialog::static_meta();
@@ -339,8 +339,8 @@ fn folder_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 }
 
 /// `FolderDialog` (doc.qt.io/qt-6/qml-qtquick-dialogs-folderdialog.html).
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick.Dialogs",
     name = "FolderDialog",
     extends = AbstractDialog,
@@ -348,17 +348,17 @@ fn folder_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
     default = "data"
 )]
 pub struct FolderDialog {
-    #[qml(base)]
+    #[ljos(base)]
     pub dialog: AbstractDialog,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub current_folder: Url,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub selected_folder: Url,
-    #[qml(notify, reset = ljos_engine::Reset::Default, flags = "FileDialogOption")]
+    #[ljos(notify, reset = ljos_engine::Reset::Default, flags = "FileDialogOption")]
     pub options: i32,
-    #[qml(notify, reset = ljos_engine::Reset::Default)]
+    #[ljos(notify, reset = ljos_engine::Reset::Default)]
     pub accept_label: Atom,
-    #[qml(notify, reset = ljos_engine::Reset::Default)]
+    #[ljos(notify, reset = ljos_engine::Reset::Default)]
     pub reject_label: Atom,
 }
 
@@ -375,7 +375,7 @@ impl Default for FolderDialog {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl FolderDialog {}
 
 fn color_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
@@ -391,8 +391,8 @@ fn color_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 }
 
 /// `ColorDialog` (doc.qt.io/qt-6/qml-qtquick-dialogs-colordialog.html).
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick.Dialogs",
     name = "ColorDialog",
     extends = AbstractDialog,
@@ -400,11 +400,11 @@ fn color_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
     default = "data"
 )]
 pub struct ColorDialog {
-    #[qml(base)]
+    #[ljos(base)]
     pub dialog: AbstractDialog,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub selected_color: Color,
-    #[qml(notify, reset = ljos_engine::Reset::Default, flags = "ColorDialogOption")]
+    #[ljos(notify, reset = ljos_engine::Reset::Default, flags = "ColorDialogOption")]
     pub options: i32,
 }
 
@@ -418,7 +418,7 @@ impl Default for ColorDialog {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl ColorDialog {}
 
 fn font_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
@@ -436,8 +436,8 @@ fn font_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 }
 
 /// `FontDialog` (doc.qt.io/qt-6/qml-qtquick-dialogs-fontdialog.html).
-#[derive(Debug, Default, QmlObject)]
-#[qml(
+#[derive(Debug, Default, LjosObject)]
+#[ljos(
     module = "QtQuick.Dialogs",
     name = "FontDialog",
     extends = AbstractDialog,
@@ -445,17 +445,17 @@ fn font_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
     default = "data"
 )]
 pub struct FontDialog {
-    #[qml(base)]
+    #[ljos(base)]
     pub dialog: AbstractDialog,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub selected_font: Font,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub current_font: Font,
-    #[qml(notify, reset = ljos_engine::Reset::Default, flags = "FontDialogOption")]
+    #[ljos(notify, reset = ljos_engine::Reset::Default, flags = "FontDialogOption")]
     pub options: i32,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl FontDialog {}
 
 fn message_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
@@ -488,8 +488,8 @@ fn message_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 }
 
 /// `MessageDialog` (doc.qt.io/qt-6/qml-qtquick-dialogs-messagedialog.html).
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick.Dialogs",
     name = "MessageDialog",
     extends = AbstractDialog,
@@ -497,15 +497,15 @@ fn message_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
     default = "data"
 )]
 pub struct MessageDialog {
-    #[qml(base)]
+    #[ljos(base)]
     pub dialog: AbstractDialog,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub text: Atom,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub informative_text: Atom,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub detailed_text: Atom,
-    #[qml(notify, flags = "StandardButton")]
+    #[ljos(notify, flags = "StandardButton")]
     pub buttons: i32,
 }
 
@@ -521,9 +521,9 @@ impl Default for MessageDialog {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl MessageDialog {
-    #[qml(signal, name = "buttonClicked")]
+    #[ljos(signal, name = "buttonClicked")]
     fn button_clicked(button: i32, role: i32);
 }
 

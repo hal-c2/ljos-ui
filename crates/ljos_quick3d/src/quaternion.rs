@@ -7,9 +7,9 @@ use ljos::item::ljos_3d::math::{Quat, Vec3};
 use ljos::prelude::*;
 
 /// `Quaternion` (QtQuick3D).
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick3D", name = "Quaternion")]
-#[qml_singleton]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick3D", name = "Quaternion")]
+#[ljos_singleton]
 pub struct Quaternion {}
 
 fn number(v: &Value) -> f32 {
@@ -40,17 +40,17 @@ fn turn(axis: Vec3, degrees: f32) -> Quat {
     Quat::from_axis_angle(axis, degrees.to_radians())
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Quaternion {
     /// `fromEulerAngles(vector3d)` or `fromEulerAngles(x, y, z)`.
-    #[qml(invokable, name = "fromEulerAngles")]
+    #[ljos(invokable, name = "fromEulerAngles")]
     fn from_euler_angles(_cx: &Cx, x: Value, y: Value, z: Value) -> Value {
         let angles = vector(&x).unwrap_or_else(|| Vec3::new(number(&x), number(&y), number(&z)));
         quaternion(Quat::from_euler_degrees(angles))
     }
 
     /// `fromAxisAndAngle(vector3d, angle)` or `fromAxisAndAngle(x, y, z, angle)`.
-    #[qml(invokable, name = "fromAxisAndAngle")]
+    #[ljos(invokable, name = "fromAxisAndAngle")]
     fn from_axis_and_angle(_cx: &Cx, a: Value, b: Value, c: Value, d: Value) -> Value {
         quaternion(match vector(&a) {
             Some(axis) => turn(axis, number(&b)),
@@ -59,7 +59,7 @@ impl Quaternion {
     }
 
     /// Two turns or three, the first of them made first.
-    #[qml(invokable, name = "fromAxesAndAngles")]
+    #[ljos(invokable, name = "fromAxesAndAngles")]
     fn from_axes_and_angles(
         _cx: &Cx,
         axis1: Value,
@@ -81,7 +81,7 @@ impl Quaternion {
     /// The turn that points what faces `forward` from `source` at `target`.
     /// Facing straight at it or straight away there is no one line to turn
     /// about, and it is `up`.
-    #[qml(invokable, name = "lookAt")]
+    #[ljos(invokable, name = "lookAt")]
     fn look_at(_cx: &Cx, source: Value, target: Value, forward: Value, up: Value) -> Value {
         let (Some(source), Some(target)) = (vector(&source), vector(&target)) else {
             return quaternion(Quat::IDENTITY);

@@ -10,8 +10,8 @@ publish.workspace = true
 
 [dependencies]
 ljos_mcp_core = { path = "../ljos_mcp_core" }
-qml_front = { path = "../qml_front" }
-qml_syntax = { path = "../qml_syntax" }
+ljos_front = { path = "../ljos_front" }
+ljos_syntax = { path = "../ljos_syntax" }
 qt_types = { path = "../qt_types" }
 # `binding_tier_explain`: the compiler's own classification of an expression,
 # and the IR it is read from.
@@ -24,9 +24,9 @@ ljos_design = { path = "../ljos_design" }
 # files.
 ljos_blocks = { path = "../ljos_blocks", features = ["source"] }
 # `qml_format`: the layout `ljos fmt` gives too.
-qml_fmt = { path = "../qml_fmt" }
+ljos_fmt = { path = "../ljos_fmt" }
 # `qml_edit_apply`: edits that splice the author's text.
-qml_edit = { path = "../qml_edit" }
+ljos_edit = { path = "../ljos_edit" }
 # `ljos://features/steps`: the step catalogue, from the steps themselves.
 ljos_bdd = { path = "../ljos_bdd" }
 # `features_list`: scenarios as the runner reads them.

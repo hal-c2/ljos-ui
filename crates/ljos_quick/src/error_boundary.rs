@@ -46,8 +46,8 @@ use std::time::Duration;
 
 use ljos_engine::backoff::{Backoff, seconds};
 use ljos_engine::{
-    Atom, Boundary, BoundaryConfig, Cx, Engine, EngineError, FaultReport, LogLevel, ObjectId,
-    PropIndex, QmlObject, QmlType, SubtreeSnapshot, Url, Value, WriteKind, qml_impl,
+    Atom, Boundary, BoundaryConfig, Cx, Engine, EngineError, FaultReport, LjosObject, LjosType,
+    LogLevel, ObjectId, PropIndex, SubtreeSnapshot, Url, Value, WriteKind, ljos_impl,
 };
 use ljos_runtime::{Fault, Intensity, Restart, TimerId};
 
@@ -55,42 +55,42 @@ use crate::item::{Item, is_item, size_follows_implicit, write_computed};
 use crate::tree;
 
 /// `ErrorBoundary` (Ljos).
-#[derive(Debug, QmlObject)]
-#[qml(module = "Ljos", name = "ErrorBoundary", extends = Item, default = "content")]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "Ljos", name = "ErrorBoundary", extends = Item, default = "content")]
 pub struct ErrorBoundary {
-    #[qml(base)]
+    #[ljos(base)]
     pub item_base: Item,
     /// What the boundary shows and answers for.
-    #[qml(notify, object = "Component")]
+    #[ljos(notify, object = "Component")]
     pub content: Option<ObjectId>,
     /// What it shows while the content is stopped.
-    #[qml(notify, object = "Component")]
+    #[ljos(notify, object = "Component")]
     pub fallback: Option<ObjectId>,
     /// The item the boundary shows: the one made of `content`, or of
     /// `fallback` while the boundary has failed.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub item: Option<ObjectId>,
     /// The content is stopped: the fallback is shown, or the boundary gave
     /// up.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub failed: bool,
-    #[qml(group)]
+    #[ljos(group)]
     pub fault: BoundaryFault,
     /// Whether an exception in a handler or a binding of the content is a
     /// fault. Off by default: Qt logs an exception and carries on, and so
     /// does a boundary that was not asked for more.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub catch_exceptions: bool,
     /// More restarts than this within `within` and the boundary gives up.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub max_restarts: i32,
     /// Milliseconds.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub within: i32,
     /// How often the content was made again, by itself or by `retry()`.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub restarts: i32,
-    #[qml(skip)]
+    #[ljos(skip)]
     run: Run,
 }
 
@@ -116,20 +116,20 @@ impl Default for ErrorBoundary {
 /// also one it kept the content shown through (a script stopped for its
 /// time). Empty while there was none, after `retry()` and for new
 /// `content`.
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "ErrorBoundaryFault", uncreatable)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "ErrorBoundaryFault", uncreatable)]
 pub struct BoundaryFault {
     /// `"Panic"`, `"JsException"`, `"JsInterrupted"`, `"JsOutOfMemory"`,
     /// `"Startup"` or `"Internal"`.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub kind: Atom,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub message: Atom,
     /// The QML file the fault belongs to.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub file: Url,
     /// 1-based; 0 when unknown.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub line: i32,
 }
 
@@ -182,9 +182,9 @@ fn fault_props() -> &'static FaultProps {
     })
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl ErrorBoundary {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         e.watch(me, ErrorBoundary::CONTENT.index, move |e, _| {
@@ -211,7 +211,7 @@ impl ErrorBoundary {
 
     /// Makes the content again after a fault. Nothing happens while the
     /// content runs.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn retry(cx: &Cx) {
         let (e, me) = (cx.engine, cx.this);
         if !failed(e, me) {

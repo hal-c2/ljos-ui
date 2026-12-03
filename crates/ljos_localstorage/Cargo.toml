@@ -10,7 +10,7 @@ publish.workspace = true
 
 [dependencies]
 # The engine directly, as ljos_platform is written: the derive and
-# `qml_impl` name their paths through `::ljos_engine`.
+# `ljos_impl` name their paths through `::ljos_engine`.
 ljos_engine = { path = "../ljos_engine" }
 # Where the application's own data lives, and the names it goes by.
 ljos_platform = { path = "../ljos_platform" }

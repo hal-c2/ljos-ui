@@ -14,13 +14,13 @@ use ljos_compiler::Project;
 use ljos_dev::mcp::{Inspector, InspectorConfig};
 use ljos_drive::Stage;
 use ljos_engine::Engine;
+use ljos_front::QtTypeOracle;
 use ljos_mcp_core::{
     Cap, CapSet,
     glue::local::{LocalClient, LocalError, LocalWake},
 };
 use ljos_runtime::Clock as _;
 use ljos_test::script::{LoadError, MODULE, Module, PICTURES, Refusal, SUFFIX, TestHost};
-use qml_front::QtTypeOracle;
 use serde_json::{Value as Json, json};
 
 use super::Files;
@@ -108,7 +108,7 @@ impl Host {
         let engine = Engine::new();
         crate::render::register_offscreen(&engine);
         engine.set_component_source(self.source.clone());
-        engine.set_qml_text_compiler(Some(super::text_compiler(self.project.clone())));
+        engine.set_component_text_compiler(Some(super::text_compiler(self.project.clone())));
         crate::render::stage_resources(&engine, &self.root);
         // Before the root, for its timers to start on the test's clock.
         let mut stage = Stage::new(&engine, DEFAULT_SIZE.0, DEFAULT_SIZE.1);
@@ -197,7 +197,7 @@ impl TestHost for Host {
         width: Option<f64>,
         height: Option<f64>,
     ) -> Result<u32, String> {
-        let path = qml_front::project::join(qml_front::project::directory(from), app);
+        let path = ljos_front::project::join(ljos_front::project::directory(from), app);
         let key = ljos_ir::files::stem(&path).to_owned();
         if let Some(why) = (self.broken)(&key) {
             return Err(format!("{app} does not compile: {why}"));

@@ -1,0 +1,17 @@
+[package]
+name = "ljos_fmt"
+description = "A deterministic, idempotent QML formatter: the layout of `ljos fmt` and of the `qml_format` authoring tool."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+ljos_syntax = { path = "../ljos_syntax" }
+oxc_span.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

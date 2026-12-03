@@ -15,7 +15,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use ljos_mcp_author::{FrontEnd, QmlFrontEnd, lint};
+use ljos_mcp_author::{FrontEnd, LjosFrontEnd, lint};
 
 fn qml_files(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
@@ -49,7 +49,7 @@ fn main() {
         let mut counts: BTreeMap<String, (usize, usize)> = BTreeMap::new();
         let mut unreadable = 0;
         for file in &files {
-            let front = QmlFrontEnd::new(file.parent().expect("a file is in a directory"));
+            let front = LjosFrontEnd::new(file.parent().expect("a file is in a directory"));
             let Ok(found) = front.lint(std::slice::from_ref(file)) else {
                 unreadable += 1;
                 continue;

@@ -15,10 +15,10 @@ use ljos_compiler::{Alias, AliasError, Aliases, CompileFault, ReloadSession};
 use ljos_engine::{
     ComponentSource, Engine, MapSource, ObjectId, ReloadError, ReloadFault, ReloadOutcome, Value,
 };
+use ljos_front::{QtTypeOracle, TypeOracle};
 use ljos_ir::{CompiledFile, ReloadOp, ReloadPatch};
 use ljos_quick::focus::{FocusReason, active_focus_item, force_active_focus};
 use ljos_runtime::{Clock, CoalesceKey, DrainBudget, UiInbox, WakeHook};
-use qml_front::{QtTypeOracle, TypeOracle};
 
 use ljos_design::theme::Theme;
 
@@ -772,7 +772,7 @@ impl DevSession {
         reloader.watch_theme(&theme_file, Some(theme), text);
         reloader.watch_theme_candidates(candidates);
         let texts = ProjectTexts::over(&roots);
-        engine.set_qml_text_compiler(Some(texts.compiler()));
+        engine.set_component_text_compiler(Some(texts.compiler()));
         reloader.start();
         let failures: Vec<(String, usize)> = reloader
             .session()

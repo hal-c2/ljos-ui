@@ -31,35 +31,35 @@ fn view_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 
 /// `View3D`: shows the nodes declared in it, through `camera` (or the
 /// first camera in the scene), against `environment`.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick3D", name = "View3D", extends = Item, enums = view_enums)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick3D", name = "View3D", extends = Item, enums = view_enums)]
 pub struct View3D {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
-    #[qml(notify, object = "Camera")]
+    #[ljos(notify, object = "Camera")]
     pub camera: Option<ObjectId>,
-    #[qml(notify, object = "SceneEnvironment")]
+    #[ljos(notify, object = "SceneEnvironment")]
     pub environment: Option<ObjectId>,
     /// Another tree of nodes shown as well as this view's own.
-    #[qml(notify, object = "Node")]
+    #[ljos(notify, object = "Node")]
     pub import_scene: Option<ObjectId>,
     /// The root of the view's scene, which the nodes declared in the view
     /// are in, for what asks after a scene (a `PhysicsWorld`) and to make
     /// nodes in at run time. There from the view's completion on.
-    #[qml(notify, readonly, object = "Node")]
+    #[ljos(notify, readonly, object = "Node")]
     pub scene: Option<ObjectId>,
     /// Kept: every mode is drawn in paint order, as `Offscreen` is.
-    #[qml(notify, enumeration = "RenderMode")]
+    #[ljos(notify, enumeration = "RenderMode")]
     pub render_mode: i32,
     /// The numbers of how this scene is drawn, made when first read.
-    #[qml(notify, readonly, object = "RenderStats")]
+    #[ljos(notify, readonly, object = "RenderStats")]
     pub render_stats: Option<ObjectId>,
     /// The scene last painted, kept while nothing it was read from
     /// changes so that its picture is not drawn again.
-    #[qml(skip)]
+    #[ljos(skip)]
     last: RefCell<SceneSlot>,
     /// The scene, kept and patched where its objects change.
-    #[qml(skip)]
+    #[ljos(skip)]
     sync: Rc<Kept>,
 }
 

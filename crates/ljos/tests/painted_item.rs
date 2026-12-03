@@ -14,15 +14,15 @@ use ljos::item::{
 use ljos::prelude::*;
 use ljos_quick::QuickScene;
 
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Example", name = "Gauge", extends = Item)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Example", name = "Gauge", extends = Item)]
 pub struct Gauge {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
     /// How full, 0 to 1.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub value: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub label: String,
 }
 

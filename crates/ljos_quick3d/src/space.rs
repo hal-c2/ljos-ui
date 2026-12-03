@@ -274,36 +274,36 @@ fn inverse(m: Mat4) -> Mat4 {
     m.inverse().unwrap_or(Mat4::IDENTITY)
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Node {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         hold(cx.engine, cx.this)?;
         ljos::item::attach_stateless(cx.engine, cx.this);
         bind_scene_properties(cx.engine, cx.this)
     }
 
-    #[qml(invokable, name = "mapPositionToScene")]
+    #[ljos(invokable, name = "mapPositionToScene")]
     fn map_position_to_scene(cx: &Cx, local: Value) -> Value {
         let world = place(cx.engine, cx.this).world;
         to_value(world.transform_point(from_value(&local)))
     }
 
-    #[qml(invokable, name = "mapPositionFromScene")]
+    #[ljos(invokable, name = "mapPositionFromScene")]
     fn map_position_from_scene(cx: &Cx, scene: Value) -> Value {
         let world = place(cx.engine, cx.this).world;
         to_value(inverse(world).transform_point(from_value(&scene)))
     }
 
     /// Into `node`'s space; the scene's when `node` is null.
-    #[qml(invokable, name = "mapPositionToNode")]
+    #[ljos(invokable, name = "mapPositionToNode")]
     fn map_position_to_node(cx: &Cx, node: Option<ObjectId>, local: Value) -> Value {
         let e = cx.engine;
         let to = node.map_or(Mat4::IDENTITY, |n| inverse(place(e, n).world));
         to_value((to * place(e, cx.this).world).transform_point(from_value(&local)))
     }
 
-    #[qml(invokable, name = "mapPositionFromNode")]
+    #[ljos(invokable, name = "mapPositionFromNode")]
     fn map_position_from_node(cx: &Cx, node: Option<ObjectId>, position: Value) -> Value {
         let e = cx.engine;
         let from = node.map_or(Mat4::IDENTITY, |n| place(e, n).world);
@@ -313,26 +313,26 @@ impl Node {
 
     /// Turned only: a direction is not moved by a node's place or
     /// stretched by its scale, and keeps its length.
-    #[qml(invokable, name = "mapDirectionToScene")]
+    #[ljos(invokable, name = "mapDirectionToScene")]
     fn map_direction_to_scene(cx: &Cx, local: Value) -> Value {
         let turn = place(cx.engine, cx.this).rotation;
         to_value(turn.rotate(from_value(&local)))
     }
 
-    #[qml(invokable, name = "mapDirectionFromScene")]
+    #[ljos(invokable, name = "mapDirectionFromScene")]
     fn map_direction_from_scene(cx: &Cx, scene: Value) -> Value {
         let turn = place(cx.engine, cx.this).rotation;
         to_value(turn.conjugate().rotate(from_value(&scene)))
     }
 
-    #[qml(invokable, name = "mapDirectionToNode")]
+    #[ljos(invokable, name = "mapDirectionToNode")]
     fn map_direction_to_node(cx: &Cx, node: Option<ObjectId>, local: Value) -> Value {
         let e = cx.engine;
         let to = node.map_or(Quat::IDENTITY, |n| place(e, n).rotation.conjugate());
         to_value(to.rotate(place(e, cx.this).rotation.rotate(from_value(&local))))
     }
 
-    #[qml(invokable, name = "mapDirectionFromNode")]
+    #[ljos(invokable, name = "mapDirectionFromNode")]
     fn map_direction_from_node(cx: &Cx, node: Option<ObjectId>, direction: Value) -> Value {
         let e = cx.engine;
         let from = node.map_or(Quat::IDENTITY, |n| place(e, n).rotation);
@@ -342,7 +342,7 @@ impl Node {
 
     /// Adds a turn of `degrees` about `axis`, an axis of this node's own
     /// space, its parent's or the scene's.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn rotate(cx: &Cx, degrees: f64, axis: Value, space: i32) {
         let (e, me) = (cx.engine, cx.this);
         let axis = from_value(&axis);
@@ -386,12 +386,12 @@ fn viewport(e: &Engine, me: ObjectId) -> Option<Viewport> {
     Viewport::new(&camera, place(e, me).world, w, h)
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Camera {
     /// A scene position in the viewport: 0 to 1 from its top left, and the
     /// distance past the near clip plane. The origin where it cannot be
     /// mapped.
-    #[qml(invokable, name = "mapToViewport")]
+    #[ljos(invokable, name = "mapToViewport")]
     fn map_to_viewport(cx: &Cx, scene: Value) -> Value {
         let Some(v) = viewport(cx.engine, cx.this) else {
             return to_value(Vec3::ZERO);
@@ -401,7 +401,7 @@ impl Camera {
         to_value(at.map_or(Vec3::ZERO, |p| Vec3::new(p.x / w, p.y / h, p.z)))
     }
 
-    #[qml(invokable, name = "mapFromViewport")]
+    #[ljos(invokable, name = "mapFromViewport")]
     fn map_from_viewport(cx: &Cx, viewport_position: Value) -> Value {
         let Some(v) = viewport(cx.engine, cx.this) else {
             return to_value(Vec3::ZERO);
@@ -416,7 +416,7 @@ impl Camera {
 
     /// Turns the camera to look at a node or a scene position, keeping
     /// its up towards the scene's +Y.
-    #[qml(invokable, name = "lookAt")]
+    #[ljos(invokable, name = "lookAt")]
     fn look_at(cx: &Cx, target: Value) {
         let (e, me) = (cx.engine, cx.this);
         let at = match &target {

@@ -30,14 +30,14 @@ pub const MODULES: &[&str] = &[API, "Ljos.Core", "Ljos.Layout"];
 /// order of [`MODULES`]. An import under an alias counts: the file sees the
 /// module, as the checker's `is_dialect` does.
 pub fn modules_of(source: &str) -> Vec<&'static str> {
-    let allocator = qml_syntax::Allocator::default();
-    let parsed = qml_syntax::parse(&allocator, source);
+    let allocator = ljos_syntax::Allocator::default();
+    let parsed = ljos_syntax::parse(&allocator, source);
     MODULES
         .iter()
         .copied()
         .filter(|uri| {
             parsed.document.imports.iter().any(|import| {
-                matches!(&import.source, qml_syntax::ast::QmlImportSource::Module(name) if name.to_string() == *uri)
+                matches!(&import.source, ljos_syntax::ast::LjosImportSource::Module(name) if name.to_string() == *uri)
             })
         })
         .collect()

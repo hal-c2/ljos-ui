@@ -21,7 +21,7 @@ fn engine() -> Engine {
 /// Compiles the files (`Main` first) and creates `Main`.
 fn load(e: &Engine, files: &[(&str, &str)]) -> ObjectId {
     use ljos_compiler::{Project, compile_file};
-    let mut project = Project::new(qml_front::QtTypeOracle);
+    let mut project = Project::new(ljos_front::QtTypeOracle);
     for &(name, source) in files {
         project.add(name, source);
     }

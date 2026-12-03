@@ -189,8 +189,8 @@ Write the native side against the `ljos` facade alone —
 `ljos::prelude` for the types, `ljos::App` to run — not against the
 engine crates behind it. What the prelude does not re-export may
 change without notice. `use ljos::prelude::*;` is all a crate that
-derives native types needs: the derive, `qml_impl` and
-`qml_singleton` find the engine through the facade by themselves.
+derives native types needs: the derive, `ljos_impl` and
+`ljos_singleton` find the engine through the facade by themselves.
 
 The facade is the one dependency, by path or by git, and nothing else
 goes in the application's manifest (no `[patch]` section: the parser
@@ -211,26 +211,26 @@ script and its type dump file). `crates/ljos_facade_app` is the same
 native module as a crate of its own whose only dependency is `ljos`,
 as an application's is.
 
-A native type is a Rust struct with `#[derive(QmlObject)]`. Fields
-are properties (`#[qml(notify)]` gives the change signal), and a
-`#[qml_impl]` block adds signals and invokable methods:
+A native type is a Rust struct with `#[derive(LjosObject)]`. Fields
+are properties (`#[ljos(notify)]` gives the change signal), and a
+`#[ljos_impl]` block adds signals and invokable methods:
 
 ```rust
 use ljos::prelude::*;
 
-#[derive(Default, QmlObject)]
-#[qml(module = "Example", name = "Counter")]
+#[derive(Default, LjosObject)]
+#[ljos(module = "Example", name = "Counter")]
 pub struct Counter {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub count: i32,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Counter {
-    #[qml(signal)]
+    #[ljos(signal)]
     fn bumped();
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn increment(cx: &Cx) -> Result<(), EngineError> {
         let n = cx.get(Counter::COUNT)?;
         cx.set(Counter::COUNT, n + 1)
@@ -251,12 +251,12 @@ assert_eq!(engine.get(counter, Counter::COUNT), Ok(1));
 A type like this builds on `QtObject`, as every QML object does, so
 QML may give it an `objectName`; the struct needs no field for it. A
 visual type extends the toolkit's `Item` (in the prelude) instead:
-`#[qml(module = "Example", name = "Panel", extends = Item)]` with a
-`#[qml(base)] item: Item` field. It then takes `anchors`, `width` and
+`#[ljos(module = "Example", name = "Panel", extends = Item)]` with a
+`#[ljos(base)] item: Item` field. It then takes `anchors`, `width` and
 the rest as an `Item` does.
 
 A `Q_PROPERTY`'s `WRITE` function that clamps or refuses a value is a
-field's `#[qml(write = Self::name)]`: a `fn(&self, T) -> Option<T>`
+field's `#[ljos(write = Self::name)]`: a `fn(&self, T) -> Option<T>`
 every write goes through before it is stored, whether from QML, a
 binding, an animation or Rust. It returns the value to store, or `None`
 to refuse the write. It runs for every write, one of the value already
@@ -290,13 +290,13 @@ use std::rc::Rc;
 use ljos::item::{self, DisplayListBuilder, ItemPaint, Rgba, TextEngine, kurbo};
 use ljos::prelude::*;
 
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Example", name = "Gauge", extends = Item)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Example", name = "Gauge", extends = Item)]
 pub struct Gauge {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
     /// How full, 0 to 1.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub value: f64,
 }
 
@@ -324,7 +324,7 @@ pub fn register(engine: &Engine) {
 `crates/ljos_facade_app`, which depends on `ljos` alone, has the same
 gauge with its key and wheel hooks.
 
-A native singleton is the same kind of struct with `#[qml_singleton]`
+A native singleton is the same kind of struct with `#[ljos_singleton]`
 under its derive, registered with
 `engine.register_singleton::<T>("Example", Version::new(1, 0))`; the
 attribute and `Version` are in the prelude too. The engine makes its
@@ -341,11 +341,11 @@ each window has its own singletons, makes one Ljós `Engine` and marks
 those singleton types as one for each window:
 
 ```rust
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Example", name = "Document")]
-#[qml_singleton(scope = "window")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Example", name = "Document")]
+#[ljos_singleton(scope = "window")]
 pub struct Document {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub title: String,
 }
 
@@ -562,7 +562,7 @@ the `QQmlPropertyMap` counterpart: per-key reactive properties on
 an object Rust creates.
 
 For list data — Qt's `QAbstractListModel` role — implement
-`QmlListModel` (roles plus the row-signal set) and attach it to an
+`LjosListModel` (roles plus the row-signal set) and attach it to an
 object with `Engine::set_list_model`, which returns the
 `ModelSignals` the model reports its changes with
 (`rows_about_to_be_inserted`, `rows_inserted`, `rows_removed`,
@@ -578,7 +578,7 @@ struct Titles {
     rows: RefCell<Vec<String>>,
 }
 
-impl QmlListModel for Titles {
+impl LjosListModel for Titles {
     fn row_count(&self) -> usize {
         self.rows.borrow().len()
     }
@@ -598,7 +598,7 @@ impl QmlListModel for Titles {
 let titles = Rc::new(Titles::default());
 let holder = engine.create_native(QtObject::default(), None).unwrap();
 let signals = engine
-    .set_list_model(holder, Rc::clone(&titles) as Rc<dyn QmlListModel>)
+    .set_list_model(holder, Rc::clone(&titles) as Rc<dyn LjosListModel>)
     .unwrap();
 let at = titles.rows.borrow().len();
 signals.rows_about_to_be_inserted(&engine, at, 1);
@@ -608,11 +608,11 @@ signals.rows_inserted(&engine, at, 1);
 
 Giving `holder` as the `model` of a `ListView`, `GridView`,
 `Repeater` or `Instantiator` then shows its rows, and the views
-follow what `signals` reports. `QmlListModel::set_data` defaults to
+follow what `signals` reports. `LjosListModel::set_data` defaults to
 refusing writes from delegates, and `row_key` defaults to the row's
 position — override it with a stable key if rows move. The
 lower-level `ItemModel` trait and `Engine::set_object_model` are
-what views read through; `set_list_model` adapts a `QmlListModel`
+what views read through; `set_list_model` adapts a `LjosListModel`
 to them.
 
 Network access is a host service: `Platform::of(engine).fetch(url,
@@ -726,8 +726,8 @@ variant field by field adds `value` (or `..`); the same holds for
       it `unsupported` with a reason in the ledger.
 - [ ] Give types the app provides itself `supported` ledger rows.
 - [ ] Add `--deny-missing` to CI once the missing count is zero.
-- [ ] Move native controllers to `QmlObject` types and list data to
-      `QmlListModel`.
+- [ ] Move native controllers to `LjosObject` types and list data to
+      `LjosListModel`.
 - [ ] Replace a `QQmlEngine` per window with one `Engine` and
-      `#[qml_singleton(scope = "window")]` for the state of each window.
+      `#[ljos_singleton(scope = "window")]` for the state of each window.
 - [ ] Run `ljos check`, then `ljos test` on the existing `tst_*.qml`.

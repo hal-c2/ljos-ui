@@ -1,6 +1,6 @@
 //! QML `list<T>` properties of objects (contract item 1).
 //!
-//! A native type declares one with `#[qml(list)]` on a [`QmlList`] field;
+//! A native type declares one with `#[ljos(list)]` on a [`LjosList`] field;
 //! QML declares one with `property list<T> name`. Either reads as a
 //! [`Value::List`] of objects. Appends go through [`Engine::list_append`],
 //! which calls the property's append hook when it has one (`Item.data`
@@ -17,7 +17,7 @@ use crate::error::EngineError;
 use crate::ids::{ObjectId, PropIndex};
 use crate::meta::PropertyAccess;
 use crate::object::{ObjectHeader, find_native_mut};
-use crate::types::{ConvertError, QmlValue, TypeTag};
+use crate::types::{ConvertError, LjosValue, TypeTag};
 use crate::value::Value;
 
 /// The field type of a native list property: the objects, in order.
@@ -26,20 +26,20 @@ use crate::value::Value;
 /// ([`Value::List`]), so that reading it is not a copy, and so that the
 /// engine can append to it without one.
 #[derive(Clone)]
-pub struct QmlList(Arc<Vec<Value>>);
+pub struct LjosList(Arc<Vec<Value>>);
 
-impl Default for QmlList {
+impl Default for LjosList {
     /// One empty list shared by all: an item has half a dozen list
     /// properties and most stay empty. The first write makes its own.
     fn default() -> Self {
         thread_local! {
             static EMPTY: Arc<Vec<Value>> = Arc::new(Vec::new());
         }
-        QmlList(EMPTY.with(Arc::clone))
+        LjosList(EMPTY.with(Arc::clone))
     }
 }
 
-impl QmlList {
+impl LjosList {
     pub fn new() -> Self {
         Self::default()
     }
@@ -62,35 +62,35 @@ impl QmlList {
     }
 }
 
-impl From<Vec<ObjectId>> for QmlList {
+impl From<Vec<ObjectId>> for LjosList {
     fn from(objects: Vec<ObjectId>) -> Self {
-        QmlList(Arc::new(objects.into_iter().map(Value::Object).collect()))
+        LjosList(Arc::new(objects.into_iter().map(Value::Object).collect()))
     }
 }
 
-impl FromIterator<ObjectId> for QmlList {
+impl FromIterator<ObjectId> for LjosList {
     fn from_iter<I: IntoIterator<Item = ObjectId>>(objects: I) -> Self {
-        QmlList(Arc::new(objects.into_iter().map(Value::Object).collect()))
+        LjosList(Arc::new(objects.into_iter().map(Value::Object).collect()))
     }
 }
 
 // Two lists are equal when they hold the same objects, whichever
 // allocation each sits in (a `Value::List` is equal only to itself).
-impl PartialEq for QmlList {
+impl PartialEq for LjosList {
     fn eq(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.0, &other.0) || self.iter().eq(other.iter())
     }
 }
 
-impl Eq for QmlList {}
+impl Eq for LjosList {}
 
-impl std::fmt::Debug for QmlList {
+impl std::fmt::Debug for LjosList {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_list().entries(self.iter()).finish()
     }
 }
 
-impl QmlValue for QmlList {
+impl LjosValue for LjosList {
     fn type_tag() -> TypeTag {
         TypeTag::List(None)
     }
@@ -104,7 +104,7 @@ impl QmlValue for QmlList {
             // A list of objects keeps only the objects, as Qt drops what a
             // QQmlListProperty cannot hold. The usual list holds nothing
             // else and is shared as it is.
-            Value::List(l) if l.iter().all(|v| matches!(v, Value::Object(_))) => Ok(QmlList(l)),
+            Value::List(l) if l.iter().all(|v| matches!(v, Value::Object(_))) => Ok(LjosList(l)),
             Value::List(l) => Ok(l.iter().filter_map(Value::as_object).collect()),
             _ => unreachable!("coerce returns a list"),
         }
@@ -466,7 +466,7 @@ impl Engine {
 /// Where an object keeps a list property's items.
 enum ListSlot<'a> {
     /// A native field.
-    Field(&'a mut QmlList),
+    Field(&'a mut LjosList),
     /// A property declared in QML.
     Dynamic(&'a mut Value),
 }
@@ -533,12 +533,12 @@ mod tests {
     #[test]
     fn empty_lists_share_one_allocation_until_written() {
         let (Value::List(a), Value::List(b)) =
-            (QmlList::new().to_value(), QmlList::default().to_value())
+            (LjosList::new().to_value(), LjosList::default().to_value())
         else {
             panic!("a list reads as a list");
         };
         assert!(Arc::ptr_eq(&a, &b));
-        let mut c = QmlList::new();
+        let mut c = LjosList::new();
         ListSlot::Field(&mut c).edit(&|v| {
             if let Value::List(l) = v {
                 Arc::make_mut(l).push(Value::Int(1));
@@ -546,7 +546,7 @@ mod tests {
         });
         assert_eq!(c.len(), 1);
         assert!(
-            QmlList::new().is_empty(),
+            LjosList::new().is_empty(),
             "the shared empty list stays empty"
         );
     }

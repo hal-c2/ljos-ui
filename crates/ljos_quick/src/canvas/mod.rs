@@ -31,7 +31,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ljos_engine::{
-    Cx, Engine, EngineError, LogLevel, ObjectId, QmlObject, Rect, Size, Value, qml_impl,
+    Cx, Engine, EngineError, LjosObject, LogLevel, ObjectId, Rect, Size, Value, ljos_impl,
 };
 use ljos_reactive::NodeId;
 use ljos_render::kurbo;
@@ -143,8 +143,8 @@ impl Default for CanvasRun {
 
 pub(crate) type SharedRun = Rc<RefCell<CanvasRun>>;
 
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "Canvas",
     extends = Item,
@@ -152,33 +152,33 @@ pub(crate) type SharedRun = Rc<RefCell<CanvasRun>>;
     enums = canvas_enums
 )]
 pub struct Canvas {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
     /// The context can be drawn on: from the first frame the canvas is in.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub available: bool,
     /// The size of the picture; the item's size unless set.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub canvas_size: Size,
     /// Kept; the whole canvas is always painted.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub canvas_window: Rect,
     /// Kept; the canvas is one tile.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub tile_size: Size,
     /// The context `getContext` made, or the one `contextType: "2d"` asks
     /// for once the canvas is available; `undefined` until then.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub context: Value,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub context_type: String,
     /// Accepted; the picture is always an image.
-    #[qml(notify, enumeration = "RenderTarget")]
+    #[ljos(notify, enumeration = "RenderTarget")]
     pub render_target: i32,
     /// Accepted; painting always happens on the item's thread.
-    #[qml(notify, enumeration = "RenderStrategy")]
+    #[ljos(notify, enumeration = "RenderStrategy")]
     pub render_strategy: i32,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) run: SharedRun,
 }
 
@@ -199,18 +199,18 @@ impl Default for Canvas {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Canvas {
-    #[qml(signal)]
+    #[ljos(signal)]
     fn paint(region: Rect);
 
-    #[qml(signal)]
+    #[ljos(signal)]
     fn painted();
 
-    #[qml(signal, name = "imageLoaded")]
+    #[ljos(signal, name = "imageLoaded")]
     fn image_loaded();
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         let size = move |e: &Engine| {
@@ -251,7 +251,7 @@ impl Canvas {
 
     /// `getContext(contextId, ...)`: the 2D context, made the first time;
     /// `null` for any other kind.
-    #[qml(invokable, name = "getContext")]
+    #[ljos(invokable, name = "getContext")]
     fn get_context(cx: &Cx, context_id: Value) -> Value {
         let (e, me) = (cx.engine, cx.this);
         let id = context_id.to_js_string();
@@ -262,13 +262,13 @@ impl Canvas {
     }
 
     /// `requestPaint()`: paint the whole canvas in a coming frame.
-    #[qml(invokable, name = "requestPaint")]
+    #[ljos(invokable, name = "requestPaint")]
     fn request_paint(cx: &Cx) {
         request(cx.engine, cx.this, None);
     }
 
     /// `markDirty(area)`: paint again with `area` as the region.
-    #[qml(invokable, name = "markDirty")]
+    #[ljos(invokable, name = "markDirty")]
     fn mark_dirty(cx: &Cx, area: Value) {
         let region = match area {
             Value::Rect(r) => Some(kurbo::Rect::new(r.x, r.y, r.x + r.width, r.y + r.height)),
@@ -280,7 +280,7 @@ impl Canvas {
     /// `requestAnimationFrame(callback)`: call `callback` with the time
     /// before the next frame's paint. Returns a handle for
     /// `cancelRequestAnimationFrame`.
-    #[qml(invokable, name = "requestAnimationFrame")]
+    #[ljos(invokable, name = "requestAnimationFrame")]
     fn request_animation_frame(cx: &Cx, callback: Value) -> i32 {
         let (e, me) = (cx.engine, cx.this);
         let Some(run) = run_of(e, me) else { return 0 };
@@ -295,7 +295,7 @@ impl Canvas {
         id
     }
 
-    #[qml(invokable, name = "cancelRequestAnimationFrame")]
+    #[ljos(invokable, name = "cancelRequestAnimationFrame")]
     fn cancel_request_animation_frame(cx: &Cx, handle: Value) {
         if let Some(run) = run_of(cx.engine, cx.this) {
             let id = handle.to_number() as i32;
@@ -307,7 +307,7 @@ impl Canvas {
     /// `imageLoaded` follows once it is there or has failed. An image the
     /// engine has cached is loaded at once and says nothing, as in Qt
     /// (measured); a failed one is tried again.
-    #[qml(invokable, name = "loadImage")]
+    #[ljos(invokable, name = "loadImage")]
     fn load_image(cx: &Cx, url: Value) {
         let (e, me) = (cx.engine, cx.this);
         let Some(run) = run_of(e, me) else { return };
@@ -331,7 +331,7 @@ impl Canvas {
         store.request(e, key, Waiter::Canvas { item: me });
     }
 
-    #[qml(invokable, name = "unloadImage")]
+    #[ljos(invokable, name = "unloadImage")]
     fn unload_image(cx: &Cx, url: Value) {
         let (e, me) = (cx.engine, cx.this);
         if let Some(run) = run_of(e, me) {
@@ -340,23 +340,23 @@ impl Canvas {
         }
     }
 
-    #[qml(invokable, name = "isImageLoaded")]
+    #[ljos(invokable, name = "isImageLoaded")]
     fn is_image_loaded(cx: &Cx, url: Value) -> bool {
         image_state(cx, &url).is_some_and(|l| matches!(l, Loaded::Ready(_)))
     }
 
-    #[qml(invokable, name = "isImageLoading")]
+    #[ljos(invokable, name = "isImageLoading")]
     fn is_image_loading(cx: &Cx, url: Value) -> bool {
         image_state(cx, &url).is_some_and(|l| matches!(l, Loaded::Loading))
     }
 
-    #[qml(invokable, name = "isImageError")]
+    #[ljos(invokable, name = "isImageError")]
     fn is_image_error(cx: &Cx, url: Value) -> bool {
         image_state(cx, &url).is_some_and(|l| matches!(l, Loaded::Error))
     }
 
     /// `save(filename)`: writes the picture as a PNG file.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn save(cx: &Cx, filename: Value) -> bool {
         let (e, me) = (cx.engine, cx.this);
         let Some(run) = run_of(e, me) else {
@@ -386,7 +386,7 @@ impl Canvas {
 
     /// `toDataURL(mimeType)`: the picture as a `data:` URL. Only PNG is
     /// written; another type gives `"data:,"`, as for an empty canvas.
-    #[qml(invokable, name = "toDataURL")]
+    #[ljos(invokable, name = "toDataURL")]
     fn to_data_url(cx: &Cx, mime_type: Value) -> String {
         let (e, me) = (cx.engine, cx.this);
         let mime = match mime_type {

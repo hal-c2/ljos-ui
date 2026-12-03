@@ -23,8 +23,8 @@ use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
 use ljos_engine::{
-    Atom, Engine, ItemModel, MetaRef, ModelChange, ModelListener, ModelListeners, ObjectId,
-    QmlObject, QmlType, RowKey, Value,
+    Atom, Engine, ItemModel, LjosObject, LjosType, MetaRef, ModelChange, ModelListener,
+    ModelListeners, ObjectId, RowKey, Value,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -34,12 +34,12 @@ use crate::item::write_computed;
 /// One range of a `DelegateModelGroup.changed` signal: where it starts in
 /// the group and how many entries it holds. Qt hands the handler a script
 /// object with these two members; there is no type of the name.
-#[derive(Debug, Default, QmlObject)]
-#[qml(name = "DelegateModelGroupChange", uncreatable)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "DelegateModelGroupChange", uncreatable)]
 pub struct GroupChange {
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub index: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub count: i32,
 }
 

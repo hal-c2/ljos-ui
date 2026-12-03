@@ -16,8 +16,8 @@ use std::rc::Rc;
 
 use ljos_a11y::Role;
 use ljos_engine::{
-    Atom, Cx, Engine, EngineError, MetaRef, ObjectId, QmlObject, QmlType, Timer, Value, WriteKind,
-    qml_impl,
+    Atom, Cx, Engine, EngineError, LjosObject, LjosType, MetaRef, ObjectId, Timer, Value,
+    WriteKind, ljos_impl,
 };
 
 use crate::containers::Page;
@@ -40,26 +40,26 @@ pub(crate) struct TipState {
 }
 
 /// `ToolTip`.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick.Templates",
     name = "ToolTip",
     extends = Popup,
     attached = ToolTipAttached
 )]
 pub struct ToolTip {
-    #[qml(base)]
+    #[ljos(base)]
     pub popup: Popup,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub text: Atom,
     /// Milliseconds between being asked to open and showing.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub delay: i32,
     /// Milliseconds after which it closes by itself; none if not
     /// positive.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub timeout: i32,
-    #[qml(skip)]
+    #[ljos(skip)]
     pub(crate) state: Rc<TipState>,
 }
 
@@ -99,10 +99,10 @@ fn text_arg(e: &Engine, v: &Value) -> Atom {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl ToolTip {
     /// Shows `text`, for `timeout` milliseconds if that is given.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn show(cx: &Cx, text: Value, timeout: Value) -> Result<(), EngineError> {
         let (e, tip) = (cx.engine, cx.this);
         cx.set(ToolTip::TEXT, text_arg(e, &text))?;
@@ -112,12 +112,12 @@ impl ToolTip {
         popup::open(e, tip)
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn hide(cx: &Cx) -> Result<(), EngineError> {
         popup::close(cx.engine, cx.this)
     }
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         init_tooltip(cx.engine, cx.this)
     }
@@ -264,20 +264,20 @@ pub(crate) fn waiting(e: &Engine, tip: ObjectId) -> bool {
 // -------------------------------------------------------------- attached
 
 /// What `ToolTip.text: …` attaches to an item.
-#[derive(Debug, QmlObject)]
-#[qml(name = "ToolTipAttached")]
+#[derive(Debug, LjosObject)]
+#[ljos(name = "ToolTipAttached")]
 pub struct ToolTipAttached {
-    #[qml(notify)]
+    #[ljos(notify)]
     pub text: Atom,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub delay: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub timeout: i32,
     /// Whether the shared tool tip is shown for this item.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub visible: bool,
     /// The tool tip the items of the window share.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub tool_tip: Option<ObjectId>,
 }
 
@@ -293,11 +293,11 @@ impl Default for ToolTipAttached {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl ToolTipAttached {
     /// Shows `text` in the shared tool tip, at this item, for `timeout`
     /// milliseconds if that is given.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn show(cx: &Cx, text: Value, timeout: Value) -> Result<(), EngineError> {
         let e = cx.engine;
         let Some(owner) = e.owner(cx.this) else {
@@ -313,7 +313,7 @@ impl ToolTipAttached {
     }
 
     /// Hides the shared tool tip if this item shows it.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn hide(cx: &Cx) -> Result<(), EngineError> {
         let e = cx.engine;
         match e.owner(cx.this) {

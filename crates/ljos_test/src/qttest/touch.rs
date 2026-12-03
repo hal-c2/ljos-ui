@@ -5,7 +5,7 @@
 //! finger is a pointer of its own number that the scene treats as the
 //! pointer: one finger works as in Qt, two at once do not.
 
-use ljos_engine::{Cx, Engine, EngineError, ObjectId, QmlObject, QtObject, Value, qml_impl};
+use ljos_engine::{Cx, Engine, EngineError, LjosObject, ObjectId, QtObject, Value, ljos_impl};
 use ljos_quick::{Modifiers, MouseButtons, PointerEvent, PointerId, PointerSource};
 use ljos_render::kurbo::Point;
 
@@ -21,15 +21,15 @@ enum Touch {
 
 /// A sequence of touch points for one item
 /// (doc.qt.io/qt-6/qml-qttest-testcase.html#touchEvent-method).
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtTest", name = "TouchEventSequence", extends = QtObject, uncreatable)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtTest", name = "TouchEventSequence", extends = QtObject, uncreatable)]
 pub struct TouchEventSequence {
-    #[qml(base)]
+    #[ljos(base)]
     pub object: QtObject,
     /// The item points are for when a call names none.
-    #[qml(skip)]
+    #[ljos(skip)]
     item: Option<ObjectId>,
-    #[qml(skip)]
+    #[ljos(skip)]
     queued: Vec<Touch>,
 }
 
@@ -73,36 +73,36 @@ impl TouchEventSequence {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl TouchEventSequence {
     /// A finger goes down on `item` (the sequence's own when none is
     /// given), in its middle when no place is given.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn press(cx: &Cx, id: Value, item: Value, x: Value, y: Value) -> Result<Value, EngineError> {
         let (id, at) = Self::point(cx, "press", &id, &item, &x, &y)?;
         Self::queue(cx, Touch::Press(id, at))
     }
 
-    #[qml(invokable, name = "move")]
+    #[ljos(invokable, name = "move")]
     fn move_to(cx: &Cx, id: Value, item: Value, x: Value, y: Value) -> Result<Value, EngineError> {
         let (id, at) = Self::point(cx, "move", &id, &item, &x, &y)?;
         Self::queue(cx, Touch::Move(id, at))
     }
 
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn release(cx: &Cx, id: Value, item: Value, x: Value, y: Value) -> Result<Value, EngineError> {
         let (id, at) = Self::point(cx, "release", &id, &item, &x, &y)?;
         Self::queue(cx, Touch::Release(id, at))
     }
 
     /// A finger that stays where it is: nothing is sent for it.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn stationary(cx: &Cx, _id: Value) -> Value {
         Value::Object(cx.this)
     }
 
     /// Sends what was collected, in the order it was collected.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn commit(cx: &Cx) -> Result<Value, EngineError> {
         let queued = cx.with_mut::<Self, _>(|s| std::mem::take(&mut s.queued))?;
         let host = Host::of(cx.engine);

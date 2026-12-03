@@ -14,7 +14,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use ljos_engine::{Engine, EngineError, ObjectId, QmlType as _, Value};
+use ljos_engine::{Engine, EngineError, LjosType as _, ObjectId, Value};
 use ljos_quick::{Item, QuickScene, is_item};
 use ljos_render::kurbo;
 use ljos_runtime::{Clock as _, VirtualClock};

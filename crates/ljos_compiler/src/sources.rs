@@ -9,7 +9,7 @@
 
 use std::collections::BTreeMap;
 
-use qml_front::project::ControlsStyle;
+use ljos_front::project::ControlsStyle;
 
 /// What a pack's trailer begins with: a pack without sources has none.
 const MAGIC: &[u8; 6] = b"LJSRC\0";
@@ -48,7 +48,7 @@ impl PackSources {
     pub fn carries(name: &str) -> bool {
         let base = name.rsplit('/').next().unwrap_or(name);
         ljos_ir::files::is_component_file(name)
-            || qml_front::project::is_script(name)
+            || ljos_front::project::is_script(name)
             || crate::script::module::is_declarations(name)
             || base == "qmldir"
             || base == "CMakeLists.txt"

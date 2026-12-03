@@ -43,7 +43,7 @@ use crate::engine::Engine;
 use crate::fault::{FaultReport, TakenBy};
 use crate::ids::ObjectId;
 use crate::meta::MetaObject;
-use crate::object::{ObjectFlags, QmlType};
+use crate::object::{LjosType, ObjectFlags};
 
 /// How deep a search for the boundary around an object goes. Ownership
 /// has no cycles; this is for a bug that makes one.
@@ -214,7 +214,7 @@ impl ChildSpec<Engine> for Content {
 impl Engine {
     /// Makes every `T` (and what derives from it) a boundary that behaves
     /// as `behaviour` says.
-    pub fn register_boundary<T: QmlType>(&self, behaviour: Rc<dyn Boundary>) {
+    pub fn register_boundary<T: LjosType>(&self, behaviour: Rc<dyn Boundary>) {
         let meta = T::static_meta();
         let mut types = self.inner.faults.boundaries.types.borrow_mut();
         match types.iter_mut().find(|(m, _)| std::ptr::eq(*m, meta)) {

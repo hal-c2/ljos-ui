@@ -24,10 +24,10 @@ use crate::engine::Engine;
 use crate::error::EngineError;
 use crate::ids::{ObjectId, PropIndex};
 use crate::meta::{MetaBuilder, MetaRef, PropertyAccess, PropertyFlags};
-use crate::object::{ObjectFlags, QmlType, WriteHook};
+use crate::object::{LjosType, ObjectFlags, WriteHook};
 use crate::types::TypeTag;
 use crate::value::Value;
-use crate::{QmlObject, WriteKind};
+use crate::{LjosObject, WriteKind};
 
 /// Identifies a row for as long as it is in its model, whatever its
 /// position: what a view keys its delegates, selection and scroll anchor
@@ -254,7 +254,7 @@ impl ModelListeners {
 /// [`ModelSignals`] that [`Engine::set_list_model`] (or [`list_model`])
 /// returns. Every view, `Repeater` and `Instantiator` given the object as
 /// its `model` then follows it.
-pub trait QmlListModel {
+pub trait LjosListModel {
     fn row_count(&self) -> usize;
 
     /// The roles a row has, in a stable order: it may grow (say so with
@@ -286,7 +286,7 @@ pub trait QmlListModel {
     }
 }
 
-/// The row signals of a [`QmlListModel`]: the model calls one around each
+/// The row signals of a [`LjosListModel`]: the model calls one around each
 /// change, with the same meaning as the signals of Qt's item models.
 #[derive(Clone, Debug, Default)]
 pub struct ModelSignals(Rc<ModelListeners>);
@@ -353,9 +353,9 @@ impl ModelSignals {
     }
 }
 
-/// A [`QmlListModel`] as the model interface the views read.
+/// A [`LjosListModel`] as the model interface the views read.
 struct NativeModel {
-    model: Rc<dyn QmlListModel>,
+    model: Rc<dyn LjosListModel>,
     listeners: Rc<ModelListeners>,
 }
 
@@ -402,7 +402,7 @@ impl ItemModel for NativeModel {
 }
 
 /// `model` as what a view reads, and the signals it is to send.
-pub fn list_model(model: Rc<dyn QmlListModel>) -> (Rc<dyn ItemModel>, ModelSignals) {
+pub fn list_model(model: Rc<dyn LjosListModel>) -> (Rc<dyn ItemModel>, ModelSignals) {
     let listeners = Rc::new(ModelListeners::default());
     let signals = ModelSignals(listeners.clone());
     (Rc::new(NativeModel { model, listeners }), signals)
@@ -793,8 +793,8 @@ impl ItemModel for DelegateRows {
 
 /// The native part of a row object: it has no properties of its own, so
 /// a role may have any name (`objectName` too).
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQml.Models", name = "ModelRow")]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQml.Models", name = "ModelRow")]
 pub(crate) struct ModelRow {}
 
 /// The type of a row object, and where its properties are.
@@ -905,7 +905,7 @@ fn row_meta(kind: RowKind, roles: &[Atom]) -> MetaRef {
     let meta = match roles.split_last() {
         None => {
             let b = MetaBuilder::new("ModelRow")
-                .base(MetaRef::Static(<ModelRow as QmlType>::static_meta()));
+                .base(MetaRef::Static(<ModelRow as LjosType>::static_meta()));
             match kind {
                 RowKind::Delegate => RESERVED.iter().fold(b, |b, n| var(b, n)).build_shared(),
                 RowKind::Element => b.build_shared(),
@@ -1210,7 +1210,7 @@ impl Engine {
     pub fn set_list_model(
         &self,
         obj: ObjectId,
-        model: Rc<dyn QmlListModel>,
+        model: Rc<dyn LjosListModel>,
     ) -> Result<ModelSignals, EngineError> {
         let (model, signals) = list_model(model);
         self.set_object_model(obj, Some(model))?;

@@ -14,8 +14,8 @@
 use std::sync::OnceLock;
 
 use ljos_engine::{
-    ClockType, Component, Connections, Engine, InstantType, LocaleEnums, MetaBuilder, MetaObject,
-    MetaRef, QmlType, QtObject, Timer, Version,
+    ClockType, Component, Connections, Engine, InstantType, LjosType, LocaleEnums, MetaBuilder,
+    MetaObject, MetaRef, QtObject, Timer, Version,
 };
 
 use crate::Binding;
@@ -49,7 +49,7 @@ fn object() -> &'static MetaObject {
 
 #[cfg(test)]
 mod tests {
-    use ljos_engine::{MetaRef, QmlType};
+    use ljos_engine::{LjosType, MetaRef};
 
     use super::*;
 

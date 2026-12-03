@@ -12,7 +12,7 @@ use crate::{Project, tools};
 
 const PAGE: usize = 50;
 
-pub(crate) const DESCRIPTION: &str = "List the project's functional blocks (`# block` qmldir comments, `#[qml(block)]` types in ljostypes.json) with their contracts: state, inputs, actions, events and slots. Declarations that could not be read are in `errors`. Paginated.";
+pub(crate) const DESCRIPTION: &str = "List the project's functional blocks (`# block` qmldir comments, `#[ljos(block)]` types in ljostypes.json) with their contracts: state, inputs, actions, events and slots. Declarations that could not be read are in `errors`. Paginated.";
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

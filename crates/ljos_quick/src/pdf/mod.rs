@@ -12,8 +12,8 @@ use std::sync::{Arc, OnceLock};
 use hayro::hayro_syntax::object::DateTime;
 use hayro::hayro_syntax::{DecryptionError, LoadPdfError, Pdf};
 use ljos_engine::{
-    Atom, Cx, Engine, EngineError, LogLevel, ObjectId, Point, PropIndex, QmlObject, QtObject, Size,
-    Url, Value, qml_impl,
+    Atom, Cx, Engine, EngineError, LjosObject, LogLevel, ObjectId, Point, PropIndex, QtObject,
+    Size, Url, Value, ljos_impl,
 };
 use ljos_platform::Platform;
 
@@ -153,56 +153,56 @@ pub(crate) fn document_of(e: &Engine, me: ObjectId, p: PropIndex) -> Option<Obje
 }
 
 /// `PdfDocument`.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick.Pdf",
     name = "PdfDocument",
     extends = QtObject,
     enums = document_enums
 )]
 pub struct PdfDocument {
-    #[qml(base)]
+    #[ljos(base)]
     pub base: QtObject,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub source: Url,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub password: String,
-    #[qml(notify, readonly, enumeration = "Status")]
+    #[ljos(notify, readonly, enumeration = "Status")]
     pub status: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub error: String,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub page_count: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub max_page_width: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub max_page_height: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub title: String,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub subject: String,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub author: String,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub keywords: String,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub producer: String,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub creator: String,
     /// A script's `Date`, an invalid one when the document gives none.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub creation_date: Value,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub modification_date: Value,
     /// A model of a row for each page, of its label and size.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub page_model: Option<ObjectId>,
     /// Width and height of each page in points.
-    #[qml(skip)]
+    #[ljos(skip)]
     pages: Vec<(f64, f64)>,
-    #[qml(skip)]
+    #[ljos(skip)]
     data: Option<Arc<DocData>>,
-    #[qml(skip)]
+    #[ljos(skip)]
     page_rows: Rc<RefCell<PageRows>>,
 }
 
@@ -215,7 +215,7 @@ struct PageRows {
 
 struct PageModel(Rc<RefCell<PageRows>>);
 
-impl ljos_engine::QmlListModel for PageModel {
+impl ljos_engine::LjosListModel for PageModel {
     fn row_count(&self) -> usize {
         self.0.borrow().rows.len()
     }
@@ -265,14 +265,14 @@ impl Default for PdfDocument {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl PdfDocument {
     /// Emitted each time the document will not open without another
     /// password; setting `password` tries again.
-    #[qml(signal)]
+    #[ljos(signal)]
     fn password_required();
 
-    #[qml(invokable, name = "pagePointSize")]
+    #[ljos(invokable, name = "pagePointSize")]
     fn page_point_size(cx: &Cx, page: i32) -> Value {
         // A binding asking this asks again once the document is open, which
         // happens when the document's creation is complete: after it.
@@ -294,7 +294,7 @@ impl PdfDocument {
     }
 
     /// What the document calls page `page`: its label, or its number.
-    #[qml(invokable, name = "pageLabel")]
+    #[ljos(invokable, name = "pageLabel")]
     fn page_label(cx: &Cx, page: i32) -> String {
         let Some(data) = data_of(cx.engine, cx.this) else {
             return String::new();
@@ -303,7 +303,7 @@ impl PdfDocument {
     }
 
     /// The page the document calls `label`; -1 when it calls none so.
-    #[qml(invokable, name = "pageIndexForLabel")]
+    #[ljos(invokable, name = "pageIndexForLabel")]
     fn page_index_for_label(cx: &Cx, label: String) -> i32 {
         data_of(cx.engine, cx.this)
             .and_then(|d| (0..d.page_count()).position(|p| d.label(p) == label))
@@ -312,7 +312,7 @@ impl PdfDocument {
     }
 
     /// The text of `page` between two points in points from its top left.
-    #[qml(invokable, name = "getSelection")]
+    #[ljos(invokable, name = "getSelection")]
     fn get_selection(cx: &Cx, page: i32, start: Point, end: Point) -> Value {
         values::remember_platform(cx.engine);
         let Some(t) = data_of(cx.engine, cx.this).and_then(|d| d.text(page)) else {
@@ -323,7 +323,7 @@ impl PdfDocument {
     }
 
     /// Up to `max_length` characters of `page` from the `start`th.
-    #[qml(invokable, name = "getSelectionAtIndex")]
+    #[ljos(invokable, name = "getSelectionAtIndex")]
     fn get_selection_at_index(cx: &Cx, page: i32, start: i32, max_length: i32) -> Value {
         values::remember_platform(cx.engine);
         let Some(t) = data_of(cx.engine, cx.this).and_then(|d| d.text(page)) else {
@@ -337,7 +337,7 @@ impl PdfDocument {
     }
 
     /// All the text of `page`.
-    #[qml(invokable, name = "getAllText")]
+    #[ljos(invokable, name = "getAllText")]
     fn get_all_text(cx: &Cx, page: i32) -> Value {
         values::remember_platform(cx.engine);
         let Some(t) = data_of(cx.engine, cx.this).and_then(|d| d.text(page)) else {
@@ -346,7 +346,7 @@ impl PdfDocument {
         selected(&t, Some((0, t.len())))
     }
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         let holder = e.create_native(QtObject::default(), Some(me))?;
@@ -606,18 +606,18 @@ fn show(e: &Engine, me: ObjectId, pdf: Option<Pdf>, error: &str, now: i32) {
 
 /// `PdfPageImage`: an `Image` of a page of a document; `currentFrame` is the
 /// page.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick.Pdf", name = "PdfPageImage", extends = Image)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick.Pdf", name = "PdfPageImage", extends = Image)]
 pub struct PdfPageImage {
-    #[qml(base)]
+    #[ljos(base)]
     pub image: Image,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub document: Option<ObjectId>,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl PdfPageImage {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         follow(e, me);
@@ -663,24 +663,24 @@ struct Destination {
 }
 
 /// `PdfPageNavigator`: back and forward through where the reader jumped to.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick.Pdf", name = "PdfPageNavigator", extends = QtObject)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick.Pdf", name = "PdfPageNavigator", extends = QtObject)]
 pub struct PdfPageNavigator {
-    #[qml(base)]
+    #[ljos(base)]
     pub base: QtObject,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub current_page: i32,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub current_location: Point,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub current_zoom: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub back_available: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub forward_available: bool,
-    #[qml(skip)]
+    #[ljos(skip)]
     history: Vec<Destination>,
-    #[qml(skip)]
+    #[ljos(skip)]
     at: usize,
 }
 
@@ -705,15 +705,15 @@ impl Default for PdfPageNavigator {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl PdfPageNavigator {
     /// An abrupt move, from `jump`, `back` or `forward`: `current` is a
     /// `pdfLink` to where the reader is now.
-    #[qml(signal)]
+    #[ljos(signal)]
     fn jumped(current: Value);
 
     /// Forgets where the reader has been and goes back to the start.
-    #[qml(invokable, name = "clear")]
+    #[ljos(invokable, name = "clear")]
     fn clear(cx: &Cx) {
         moved(cx, false, |n| {
             n.history = vec![START];
@@ -723,7 +723,7 @@ impl PdfPageNavigator {
 
     /// Adds a destination, a `pdfLink` or a page, a location and a zoom;
     /// what could be gone forward to is forgotten.
-    #[qml(invokable, name = "jump")]
+    #[ljos(invokable, name = "jump")]
     fn jump(cx: &Cx, to: Value, location: Value, zoom: Value) {
         let there = match values::link_place(&to) {
             Some((page, location, zoom)) => Destination {
@@ -758,7 +758,7 @@ impl PdfPageNavigator {
 
     /// Changes where the reader is now, as scrolling does, adding nothing to
     /// go back to.
-    #[qml(invokable, name = "update")]
+    #[ljos(invokable, name = "update")]
     fn update(cx: &Cx, page: i32, location: Point, zoom: f64) {
         moved(cx, false, |n| {
             n.history[n.at] = Destination {
@@ -769,7 +769,7 @@ impl PdfPageNavigator {
         });
     }
 
-    #[qml(invokable, name = "back")]
+    #[ljos(invokable, name = "back")]
     fn back(cx: &Cx) {
         let can = cx
             .engine
@@ -779,7 +779,7 @@ impl PdfPageNavigator {
         }
     }
 
-    #[qml(invokable, name = "forward")]
+    #[ljos(invokable, name = "forward")]
     fn forward(cx: &Cx) {
         let can = cx.engine.with_mut(cx.this, |n: &mut PdfPageNavigator| {
             n.at + 1 < n.history.len()

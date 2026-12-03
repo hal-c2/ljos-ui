@@ -10,7 +10,7 @@
 //! doc.qt.io/qt-6/qml-qtquick-controls-checkdelegate.html, -radiodelegate
 //! and -switchdelegate.
 
-use ljos_engine::{Cx, Engine, EngineError, ObjectId, QmlObject, Value, WriteKind, qml_impl};
+use ljos_engine::{Cx, Engine, EngineError, LjosObject, ObjectId, Value, WriteKind, ljos_impl};
 
 use crate::button::{AbstractButton, check_state, set_checked, stays_checked};
 use crate::combobox::ItemDelegate;
@@ -27,17 +27,17 @@ fn checkable_row(exclusive: bool) -> ItemDelegate {
 // --------------------------------------------------------- CheckDelegate
 
 /// `CheckDelegate`.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick.Templates", name = "CheckDelegate", extends = ItemDelegate)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick.Templates", name = "CheckDelegate", extends = ItemDelegate)]
 pub struct CheckDelegate {
-    #[qml(base)]
+    #[ljos(base)]
     pub row: ItemDelegate,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub tristate: bool,
     /// A `Qt.CheckState`.
-    #[qml(notify, enumeration = "Qt.CheckState")]
+    #[ljos(notify, enumeration = "Qt.CheckState")]
     pub check_state: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub next_check_state: Value,
 }
 
@@ -52,9 +52,9 @@ impl Default for CheckDelegate {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl CheckDelegate {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         init_check(cx.engine, cx.this)
     }
@@ -139,10 +139,10 @@ pub(crate) fn advance(engine: &Engine, obj: ObjectId) {
 // --------------------------------------------------------- RadioDelegate
 
 /// `RadioDelegate`: checkable, and exclusive among the buttons beside it.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick.Templates", name = "RadioDelegate", extends = ItemDelegate)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick.Templates", name = "RadioDelegate", extends = ItemDelegate)]
 pub struct RadioDelegate {
-    #[qml(base)]
+    #[ljos(base)]
     pub row: ItemDelegate,
 }
 
@@ -158,16 +158,16 @@ impl Default for RadioDelegate {
 
 /// `SwitchDelegate`. Its handle follows `checked`, and is dragged as a
 /// `Switch`'s is (the drag is `button.rs`'s, for both).
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick.Templates", name = "SwitchDelegate", extends = ItemDelegate)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick.Templates", name = "SwitchDelegate", extends = ItemDelegate)]
 pub struct SwitchDelegate {
-    #[qml(base)]
+    #[ljos(base)]
     pub row: ItemDelegate,
     /// 0 off, 1 on.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub position: f64,
     /// `position`, from the left: the other way round when mirrored.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub visual_position: f64,
 }
 
@@ -181,9 +181,9 @@ impl Default for SwitchDelegate {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl SwitchDelegate {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (engine, obj) = (cx.engine, cx.this);
         bind_default(engine, obj, SwitchDelegate::POSITION.index, move |e| {
@@ -217,32 +217,32 @@ impl SwitchDelegate {
 /// The properties the view gives are required, as in Qt: the view
 /// writes them before the delegate's bindings run, and a delegate made
 /// without a view must be given them.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick.Templates", name = "TreeViewDelegate", extends = ItemDelegate)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick.Templates", name = "TreeViewDelegate", extends = ItemDelegate)]
 pub struct TreeViewDelegate {
-    #[qml(base)]
+    #[ljos(base)]
     pub row: ItemDelegate,
     /// How far right each level of depth moves the row.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub indentation: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub left_margin: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub right_margin: f64,
-    #[qml(notify, required, rename = "treeView", object = "TreeView")]
+    #[ljos(notify, required, rename = "treeView", object = "TreeView")]
     pub tree_view: Option<ObjectId>,
-    #[qml(notify, required)]
+    #[ljos(notify, required)]
     pub is_tree_node: bool,
-    #[qml(notify, required)]
+    #[ljos(notify, required)]
     pub has_children: bool,
-    #[qml(notify, required)]
+    #[ljos(notify, required)]
     pub expanded: bool,
-    #[qml(notify, required)]
+    #[ljos(notify, required)]
     pub depth: i32,
-    #[qml(notify, required)]
+    #[ljos(notify, required)]
     pub current: bool,
-    #[qml(notify, required)]
+    #[ljos(notify, required)]
     pub selected: bool,
-    #[qml(notify, required)]
+    #[ljos(notify, required)]
     pub editing: bool,
 }

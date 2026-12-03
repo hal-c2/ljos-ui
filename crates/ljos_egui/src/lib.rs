@@ -1,4 +1,4 @@
-//! egui integration for Ljós: [`QmlView`] hosts a [`ljos_quick::QuickScene`]
+//! egui integration for Ljós: [`LjosView`] hosts a [`ljos_quick::QuickScene`]
 //! inside any egui `Ui`.
 //!
 //! Text does not go through egui's fonts: the scene lays it out with
@@ -36,5 +36,5 @@ pub fn font_definitions() -> egui::FontDefinitions {
 }
 
 pub use view::{
-    GraftUpdates, KeyboardPolicy, QmlView, ResizeMode, ViewError, ViewStats, Waker, WindowDrag,
+    GraftUpdates, KeyboardPolicy, LjosView, ResizeMode, ViewError, ViewStats, Waker, WindowDrag,
 };

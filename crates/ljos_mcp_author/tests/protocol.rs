@@ -8,7 +8,7 @@
 
 use std::{collections::BTreeSet, fmt::Write as _, path::Path, sync::Arc};
 
-use ljos_mcp_author::{AuthorServer, FrontEnd, Project, QmlFrontEnd, StubFrontEnd};
+use ljos_mcp_author::{AuthorServer, FrontEnd, LjosFrontEnd, Project, StubFrontEnd};
 use ljos_mcp_core::{Cap, CapSet, DEFAULT_RESULT_BYTES, HARD_RESULT_BYTES, glue::RmcpServer};
 use rmcp::{
     RoleClient, ServiceExt,
@@ -83,7 +83,7 @@ fn fixture() -> Fixture {
 
 /// A server that analyses QML, as `ljos mcp` serves it.
 fn server(root: &Path) -> AuthorServer {
-    let front: Arc<dyn FrontEnd> = Arc::new(QmlFrontEnd::new(root));
+    let front: Arc<dyn FrontEnd> = Arc::new(LjosFrontEnd::new(root));
     AuthorServer::new(Project::open(root).unwrap(), front)
 }
 

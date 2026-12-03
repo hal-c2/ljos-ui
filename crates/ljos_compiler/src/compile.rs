@@ -9,23 +9,23 @@
 
 use std::collections::{HashMap, HashSet};
 
-use ljos_ir::*;
-use oxc_allocator::ArenaVec;
-use qml_front::{
+use ljos_front::{
     Special, TypeOracle,
     names::{self, Names, Resolution, Target},
     project::Source,
     scope::{Tree, alias_target, handled, is_group},
     types::{Found, Kind, Lookup, Member, Origin, Types},
 };
-use qml_syntax::{
+use ljos_ir::*;
+use ljos_syntax::{
     Allocator, GetSpan, Span,
     ast::{
-        QmlBindingValue, QmlDocument, QmlImportSource, QmlMember, QmlObject,
-        QmlPropertyDeclaration, QmlQualifiedName,
+        LjosBindingValue, LjosDocument, LjosImportSource, LjosMember, LjosObject,
+        LjosPropertyDeclaration, LjosQualifiedName,
     },
     js::{Expression, Function, ObjectPropertyKind, PropertyKind, UnaryOperator},
 };
+use oxc_allocator::ArenaVec;
 
 use crate::{
     Code, Compiled, Diagnostic, Project, Severity,
@@ -70,7 +70,7 @@ pub fn compile_file<O: TypeOracle>(
 fn extension_findings(
     dialect: Dialect,
     key: &str,
-    document: &QmlDocument<'_>,
+    document: &LjosDocument<'_>,
     uses: &[Span],
     lowered: impl Fn(Span) -> SourceSpan,
     written: impl Fn(Span) -> SourceSpan,
@@ -80,7 +80,7 @@ fn extension_findings(
     match dialect {
         Dialect::Ljos => {
             for import in &document.imports {
-                let QmlImportSource::Module(uri) = &import.source else {
+                let LjosImportSource::Module(uri) = &import.source else {
                     continue;
                 };
                 let uri = uri.to_string();
@@ -99,7 +99,7 @@ fn extension_findings(
         Dialect::Qml => {
             let rename = format!("rename `{name}.qml` to `{name}.ljos`");
             if let Some(import) = document.imports.iter().find(|import| {
-                matches!(&import.source, QmlImportSource::Module(uri)
+                matches!(&import.source, LjosImportSource::Module(uri)
                     if uri.to_string() == check::MODULE)
             }) {
                 found.push(Diagnostic::warning(
@@ -140,12 +140,12 @@ fn compile_alone<O: TypeOracle>(
     let allocator = Allocator::default();
     // `match` and `is` are compiled as the scripts they stand for, and
     // every finding is put back where the file has it.
-    let qml_syntax::Lowered {
+    let ljos_syntax::Lowered {
         text,
         mut parsed,
         map,
         uses,
-    } = qml_syntax::parse_lowered(&allocator, source);
+    } = ljos_syntax::parse_lowered(&allocator, source);
     let lines = Lines::lowered(source, map);
     // The parser's own findings are at the file's offsets already.
     let mut diagnostics: Vec<Diagnostic> = parsed
@@ -235,9 +235,9 @@ pub fn check_modules<O: TypeOracle>(
         .collect();
     let allocator = Allocator::default();
     let source = allocator.alloc_str(&source);
-    let qml_syntax::Lowered {
+    let ljos_syntax::Lowered {
         text, parsed, map, ..
-    } = qml_syntax::parse_lowered(&allocator, source);
+    } = ljos_syntax::parse_lowered(&allocator, source);
     if parsed.panicked {
         return Vec::new();
     }
@@ -255,7 +255,7 @@ pub fn check_modules<O: TypeOracle>(
 }
 
 /// Whether `document` is written in Ljós's API: it imports `Ljos.Ui`.
-pub fn is_ljos_ui(document: &QmlDocument<'_>) -> bool {
+pub fn is_ljos_ui(document: &LjosDocument<'_>) -> bool {
     check::is_dialect(document)
 }
 
@@ -266,7 +266,7 @@ pub fn is_ljos_ui(document: &QmlDocument<'_>) -> bool {
 /// checker see a template, not a name with no value.
 pub fn name_templates_in<'a>(
     allocator: &'a Allocator,
-    document: &mut QmlDocument<'a>,
+    document: &mut LjosDocument<'a>,
     named: &[Span],
 ) {
     name_templates(allocator, &mut document.root, named);
@@ -274,19 +274,19 @@ pub fn name_templates_in<'a>(
 
 /// Writes each binding of `named` (`component: Page`) as the object it
 /// stands for (`component: Page {}`), in `object` and what is in it.
-fn name_templates<'a>(allocator: &'a Allocator, object: &mut QmlObject<'a>, named: &[Span]) {
+fn name_templates<'a>(allocator: &'a Allocator, object: &mut LjosObject<'a>, named: &[Span]) {
     for member in object.members.iter_mut() {
         let (span, value) = match member {
-            QmlMember::Object(child) => {
+            LjosMember::Object(child) => {
                 name_templates(allocator, child, named);
                 continue;
             }
-            QmlMember::InlineComponent(inline) => {
+            LjosMember::InlineComponent(inline) => {
                 name_templates(allocator, &mut inline.object, named);
                 continue;
             }
-            QmlMember::Binding(binding) => (binding.span, &mut binding.value),
-            QmlMember::Property(QmlPropertyDeclaration {
+            LjosMember::Binding(binding) => (binding.span, &mut binding.value),
+            LjosMember::Property(LjosPropertyDeclaration {
                 span,
                 value: Some(value),
                 ..
@@ -294,22 +294,22 @@ fn name_templates<'a>(allocator: &'a Allocator, object: &mut QmlObject<'a>, name
             _ => continue,
         };
         match value {
-            QmlBindingValue::Object(child) => name_templates(allocator, child, named),
-            QmlBindingValue::Objects(children) => {
+            LjosBindingValue::Object(child) => name_templates(allocator, child, named),
+            LjosBindingValue::Objects(children) => {
                 for child in children.iter_mut() {
                     name_templates(allocator, child, named);
                 }
             }
-            QmlBindingValue::Expression(expression) if named.contains(&span) => {
+            LjosBindingValue::Expression(expression) if named.contains(&span) => {
                 let expression_span = expression.span();
                 let Some(path) = dotted(expression) else {
                     continue;
                 };
                 let mut parts = ArenaVec::new_in(&allocator);
                 parts.extend(path);
-                *value = QmlBindingValue::Object(QmlObject {
+                *value = LjosBindingValue::Object(LjosObject {
                     span: expression_span,
-                    type_name: QmlQualifiedName {
+                    type_name: LjosQualifiedName {
                         span: expression_span,
                         parts,
                     },
@@ -352,16 +352,16 @@ const JS_OBJECT_MEMBERS: &[&str] = &[
 struct Lines {
     starts: Vec<u32>,
     /// The lowered text's offsets to the source's.
-    map: qml_syntax::SpanMap,
+    map: ljos_syntax::SpanMap,
 }
 
 impl Lines {
     fn new(source: &str) -> Self {
-        Self::lowered(source, qml_syntax::SpanMap::identity(source.len() as u32))
+        Self::lowered(source, ljos_syntax::SpanMap::identity(source.len() as u32))
     }
 
     /// The lines of `source`, read through the text `map` lowered it to.
-    fn lowered(source: &str, map: qml_syntax::SpanMap) -> Self {
+    fn lowered(source: &str, map: ljos_syntax::SpanMap) -> Self {
         let starts = std::iter::once(0)
             .chain(
                 source
@@ -559,10 +559,10 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
 
     /// The enums the file declares, with their numbers: the front end's
     /// summary has their keys only.
-    fn collect_enums(&mut self, object: &QmlObject<'a>, inline: Option<&str>) {
+    fn collect_enums(&mut self, object: &LjosObject<'a>, inline: Option<&str>) {
         for member in &object.members {
             match member {
-                QmlMember::Enum(declaration) => self.enums.push((
+                LjosMember::Enum(declaration) => self.enums.push((
                     inline.map(str::to_string),
                     declaration.name.name.to_string(),
                     declaration
@@ -571,10 +571,10 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                         .map(|m| (m.name.name.to_string(), m.value))
                         .collect(),
                 )),
-                QmlMember::InlineComponent(component) => {
+                LjosMember::InlineComponent(component) => {
                     self.collect_enums(&component.object, Some(component.name.name.as_str()));
                 }
-                QmlMember::Object(child) => self.collect_enums(child, inline),
+                LjosMember::Object(child) => self.collect_enums(child, inline),
                 _ => {}
             }
         }
@@ -583,7 +583,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
     // ---- objects ----------------------------------------------------------
 
     /// Lowers an object and everything in it; its index in the tree.
-    fn object(&mut self, object: &QmlObject<'a>, parent: Option<usize>) -> Option<usize> {
+    fn object(&mut self, object: &LjosObject<'a>, parent: Option<usize>) -> Option<usize> {
         let index = self.tree.index_of(object)?;
         let at = self.place[index];
         let ty = self.object_type(index);
@@ -653,7 +653,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
         def.span = span;
         def.parent = parent;
         for member in &object.members {
-            if let QmlMember::Property(declaration) = member
+            if let LjosMember::Property(declaration) = member
                 && let Some(type_name) = &declaration.type_name
             {
                 self.declared.insert(
@@ -691,21 +691,21 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
         self.def_mut(at).key = key;
     }
 
-    fn members(&mut self, owner: usize, object: &QmlObject<'a>, group: &[&'a str]) {
+    fn members(&mut self, owner: usize, object: &LjosObject<'a>, group: &[&'a str]) {
         let at = self.place[owner];
         for member in &object.members {
             match member {
-                QmlMember::Object(child) if is_group(child) => {
+                LjosMember::Object(child) if is_group(child) => {
                     let mut path = group.to_vec();
                     path.extend(child.type_name.parts.iter().copied());
                     self.members(owner, child, &path);
                 }
-                QmlMember::Object(child) => {
+                LjosMember::Object(child) => {
                     if let Some(value) = self.object_value(owner, child, "default") {
                         self.def_mut(at).children.push(value);
                     }
                 }
-                QmlMember::Binding(binding) => {
+                LjosMember::Binding(binding) => {
                     let mut path = group.to_vec();
                     path.extend(binding.name.parts.iter().copied());
                     if path == ["id"] {
@@ -722,8 +722,8 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                     let (slot, name) = self.slot(&path, binding.name.span);
                     self.value(owner, slot, name, binding.name.span, &binding.value, true);
                 }
-                QmlMember::Property(declaration) => self.property(owner, declaration),
-                QmlMember::Signal(signal) => {
+                LjosMember::Property(declaration) => self.property(owner, declaration),
+                LjosMember::Signal(signal) => {
                     self.check_name(
                         Declared::Signal,
                         signal.name.name.as_ref(),
@@ -752,17 +752,17 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                     };
                     self.def_mut(at).signals.push(declaration);
                 }
-                QmlMember::Function(function) => {
+                LjosMember::Function(function) => {
                     self.method(owner, function);
                 }
-                QmlMember::InlineComponent(inline) => {
+                LjosMember::InlineComponent(inline) => {
                     if let Some(index) = self.object(&inline.object, None) {
                         let component = &mut self.components[self.place[index].component.index()];
                         component.name = inline.name.name.to_string();
                         component.id = format!("{}#{}", self.key, component.name);
                     }
                 }
-                QmlMember::Enum(declaration) => {
+                LjosMember::Enum(declaration) => {
                     let declaration = EnumDecl {
                         name: declaration.name.name.to_string(),
                         keys: declaration
@@ -873,10 +873,10 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
 
     /// The objects written for a member that is left out, as children of
     /// the object: their ids still name them.
-    fn keep_objects(&mut self, owner: usize, value: &QmlBindingValue<'a>) {
+    fn keep_objects(&mut self, owner: usize, value: &LjosBindingValue<'a>) {
         let objects = match value {
-            QmlBindingValue::Object(object) => std::slice::from_ref(object),
-            QmlBindingValue::Objects(objects) => objects.as_slice(),
+            LjosBindingValue::Object(object) => std::slice::from_ref(object),
+            LjosBindingValue::Objects(objects) => objects.as_slice(),
             _ => return,
         };
         let at = self.place[owner];
@@ -976,7 +976,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
         &mut self,
         owner: usize,
         path: &[&str],
-        value: &QmlBindingValue<'_>,
+        value: &LjosBindingValue<'_>,
         name_span: Span,
     ) -> bool {
         let [name] = path else { return false };
@@ -1004,10 +1004,10 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             return false;
         };
         let at = match value {
-            QmlBindingValue::Expression(e) => e.span(),
-            QmlBindingValue::Statement(s) => s.span(),
-            QmlBindingValue::Object(o) => o.span,
-            QmlBindingValue::Objects(_) => name_span,
+            LjosBindingValue::Expression(e) => e.span(),
+            LjosBindingValue::Statement(s) => s.span(),
+            LjosBindingValue::Object(o) => o.span,
+            LjosBindingValue::Objects(_) => name_span,
         };
         let span = self.span(at);
         self.diagnostics.push(Diagnostic::error(
@@ -1230,7 +1230,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
     fn object_value(
         &mut self,
         owner: usize,
-        child: &QmlObject<'a>,
+        child: &LjosObject<'a>,
         property: &str,
     ) -> Option<ObjectValue> {
         let index = self.object(child, Some(owner))?;
@@ -1242,7 +1242,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
         Some(ObjectValue::Component(at.component))
     }
 
-    fn property(&mut self, owner: usize, declaration: &QmlPropertyDeclaration<'a>) {
+    fn property(&mut self, owner: usize, declaration: &LjosPropertyDeclaration<'a>) {
         let at = self.place[owner];
         let name = declaration.name.name.to_string();
         let Some(type_name) = &declaration.type_name else {
@@ -1403,7 +1403,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                 if self.types.find(&path[..n]).is_none() {
                     self.diagnostics.push(Diagnostic::error(
                         Code::UnknownType,
-                        qml_front::unknown_type(self.types.oracle, &path[..n].join(".")),
+                        ljos_front::unknown_type(self.types.oracle, &path[..n].join(".")),
                         self.span(span),
                     ));
                 }
@@ -1463,7 +1463,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
         slot: Slot,
         name: String,
         name_span: Span,
-        value: &QmlBindingValue<'a>,
+        value: &LjosBindingValue<'a>,
         may_handle: bool,
     ) {
         let at = self.place[owner];
@@ -1474,11 +1474,13 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             .filter(|_| may_handle && self.member_type(owner, &slot, &name).is_none());
         let target = self.describe(owner, &slot, &name);
         match value {
-            QmlBindingValue::Expression(_) | QmlBindingValue::Statement(_) if signal.is_some() => {
+            LjosBindingValue::Expression(_) | LjosBindingValue::Statement(_)
+                if signal.is_some() =>
+            {
                 let signal = signal.unwrap_or_default();
                 let (form, span) = match value {
-                    QmlBindingValue::Expression(e) => (Form::Expression, e.span()),
-                    QmlBindingValue::Statement(s) => (Form::Statement, s.span()),
+                    LjosBindingValue::Expression(e) => (Form::Expression, e.span()),
+                    LjosBindingValue::Statement(s) => (Form::Statement, s.span()),
                     _ => unreachable!("matched above"),
                 };
                 let args = self.signal_args(owner, &slot, &signal).map(unnamed_placed);
@@ -1489,7 +1491,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                     name_span,
                 });
             }
-            QmlBindingValue::Expression(expression) => {
+            LjosBindingValue::Expression(expression) => {
                 let color = self.is_color(owner, &slot, &name);
                 let key = match self.held_enum(owner, &slot, &name) {
                     Some(held) => match self.plain_key(expression, &held) {
@@ -1558,7 +1560,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                     });
                 }
             }
-            QmlBindingValue::Statement(statement) => {
+            LjosBindingValue::Statement(statement) => {
                 let expr = self.expr(
                     BindingKind::Property,
                     Form::Statement,
@@ -1572,7 +1574,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                     name_span,
                 });
             }
-            QmlBindingValue::Object(object) => {
+            LjosBindingValue::Object(object) => {
                 let values = self
                     .object_value(owner, object, &name)
                     .into_iter()
@@ -1583,7 +1585,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                     is_list: false,
                 });
             }
-            QmlBindingValue::Objects(objects) => {
+            LjosBindingValue::Objects(objects) => {
                 let values = objects
                     .iter()
                     .filter_map(|object| self.object_value(owner, object, &name))
@@ -1799,7 +1801,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
 
     /// Reports each anchor a child of an arrangement sets: the arrangement
     /// places the child, and the anchor would never hold.
-    fn anchored(&mut self, object: &QmlObject<'a>, arrangement: &str, group: &[&'a str]) {
+    fn anchored(&mut self, object: &LjosObject<'a>, arrangement: &str, group: &[&'a str]) {
         const SIDES: &[&str] = &[
             "left",
             "right",
@@ -1813,7 +1815,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
         ];
         for member in &object.members {
             let (path, span) = match member {
-                QmlMember::Object(child) if is_group(child) => {
+                LjosMember::Object(child) if is_group(child) => {
                     let mut path = group.to_vec();
                     path.extend(child.type_name.parts.iter().copied());
                     if path.first() == Some(&"anchors") {
@@ -1821,7 +1823,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                     }
                     continue;
                 }
-                QmlMember::Binding(binding) => {
+                LjosMember::Binding(binding) => {
                     let mut path = group.to_vec();
                     path.extend(binding.name.parts.iter().copied());
                     (path, binding.name.span)
@@ -2513,13 +2515,13 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
     /// once. A script that leads to one that is not there, or back to
     /// itself, does not load, nor does the file: Qt says the script is
     /// unavailable.
-    fn scripts(&mut self, document: &QmlDocument<'a>) -> Vec<Script> {
+    fn scripts(&mut self, document: &LjosDocument<'a>) -> Vec<Script> {
         let mut scripts: Vec<Script> = Vec::new();
         for import in &document.imports {
-            let QmlImportSource::Path(path) = &import.source else {
+            let LjosImportSource::Path(path) = &import.source else {
                 continue;
             };
-            if !qml_front::project::is_script(path) {
+            if !ljos_front::project::is_script(path) {
                 continue;
             }
             let key = self.project.front().import_dir(self.key, path);
@@ -2584,7 +2586,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
         None
     }
 
-    fn finish(mut self, document: &QmlDocument<'a>) -> Compiled {
+    fn finish(mut self, document: &LjosDocument<'a>) -> Compiled {
         let mut stood_in = self.stood_in();
         let scripts = self.scripts(document);
         let tree = self.tree;
@@ -2730,22 +2732,22 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                 .iter()
                 .map(|import| Import {
                     source: match &import.source {
-                        QmlImportSource::Module(name) => ImportSource::Module(name.to_string()),
-                        QmlImportSource::Path(path) => ImportSource::Path(path.to_string()),
+                        LjosImportSource::Module(name) => ImportSource::Module(name.to_string()),
+                        LjosImportSource::Path(path) => ImportSource::Path(path.to_string()),
                     },
                     version: import.version.map(str::to_string),
                     alias: import.alias.as_ref().map(|alias| alias.name.to_string()),
                     in_project: matches!(
                         &import.source,
-                        QmlImportSource::Module(name) if self.project.front.has_module(&name.to_string())
+                        LjosImportSource::Module(name) if self.project.front.has_module(&name.to_string())
                     ),
                     stands_in: matches!(
                         &import.source,
-                        QmlImportSource::Module(name) if self.types.oracle.stands_in(&name.to_string())
+                        LjosImportSource::Module(name) if self.types.oracle.stands_in(&name.to_string())
                             && !self.project.front.has_module(&name.to_string())
                     ),
                     stood_in: match &import.source {
-                        QmlImportSource::Module(name)
+                        LjosImportSource::Module(name)
                             if self.types.oracle.stands_in(&name.to_string())
                                 && !self.project.front.has_module(&name.to_string())
                                 && self.types.oracle.builds_part_of(&name.to_string()) =>
@@ -3090,7 +3092,7 @@ fn stem(key: &str) -> &str {
 
 /// `pragma Translator: Name`: the context of the file's `qsTr` calls,
 /// instead of its name. Written as a name or as a string.
-pub(crate) fn translator<'a>(document: &QmlDocument<'a>) -> Option<&'a str> {
+pub(crate) fn translator<'a>(document: &LjosDocument<'a>) -> Option<&'a str> {
     let value = document
         .pragmas
         .iter()

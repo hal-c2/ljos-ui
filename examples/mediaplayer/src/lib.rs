@@ -31,15 +31,15 @@ const NAME_FILTERS: [&str; 7] = [
 ];
 
 /// `FileNameProvider`: what the playlist calls a file.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "io.qt.filenameprovider", name = "FileNameProvider")]
-#[qml_singleton]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "io.qt.filenameprovider", name = "FileNameProvider")]
+#[ljos_singleton]
 pub struct FileNameProvider {}
 
-#[qml_impl]
+#[ljos_impl]
 impl FileNameProvider {
     /// The last part of a path or URL; a path that ends in `/` has none.
-    #[qml(invokable, name = "getFileName")]
+    #[ljos(invokable, name = "getFileName")]
     fn get_file_name(_cx: &Cx, path: Atom) -> Atom {
         Atom::from(file_name(&path))
     }

@@ -51,7 +51,7 @@ lookup-counts = []
 proptest.workspace = true
 # Tests compile QML strings; the engine itself never links the parser.
 ljos_compiler = { path = "../ljos_compiler" }
-qml_front = { path = "../qml_front" }
+ljos_front = { path = "../ljos_front" }
 # Catalogues for tests; the engine itself links ljos_i18n without `.ts`.
 ljos_i18n = { path = "../ljos_i18n" }
 

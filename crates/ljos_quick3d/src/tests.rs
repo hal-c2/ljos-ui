@@ -463,10 +463,10 @@ fn the_new_types_start_from_the_documented_values() {
 
 /// What an application writes: a geometry type of its own, a square of
 /// `size` facing +Z, as a fan.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Test", name = "Square", extends = Geometry)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Test", name = "Square", extends = Geometry)]
 struct Square {
-    #[qml(base)]
+    #[ljos(base)]
     geometry: Geometry,
 }
 
@@ -1090,10 +1090,10 @@ View3D {
 }
 
 /// What an application writes: texture data of its own, filled from Rust.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Test", name = "Pixels", extends = TextureData)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Test", name = "Pixels", extends = TextureData)]
 struct Pixels {
-    #[qml(base)]
+    #[ljos(base)]
     data: TextureData,
 }
 

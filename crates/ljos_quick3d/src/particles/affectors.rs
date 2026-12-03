@@ -15,23 +15,23 @@ use crate::space;
 ///
 /// An application's own affector is a type that extends this one and hands
 /// what it does to [`Affector3D::set_custom`].
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick3D.Particles3D",
     name = "Affector3D",
     extends = Node,
     uncreatable
 )]
 pub struct Affector3D {
-    #[qml(base)]
+    #[ljos(base)]
     pub node: Node,
-    #[qml(notify, object = "ParticleSystem3D")]
+    #[ljos(notify, object = "ParticleSystem3D")]
     pub system: Option<ObjectId>,
-    #[qml(notify, list)]
-    pub particles: QmlList,
-    #[qml(notify)]
+    #[ljos(notify, list)]
+    pub particles: LjosList,
+    #[ljos(notify)]
     pub enabled: bool,
-    #[qml(skip)]
+    #[ljos(skip)]
     custom: Option<CustomAffect>,
 }
 
@@ -40,7 +40,7 @@ impl Default for Affector3D {
         Affector3D {
             node: Node::default(),
             system: None,
-            particles: QmlList::default(),
+            particles: LjosList::default(),
             enabled: true,
             custom: None,
         }
@@ -56,9 +56,9 @@ impl Affector3D {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Affector3D {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         system::enrol(cx.engine, cx.this, Affector3D::SYSTEM, Member::Affector)
     }
@@ -71,14 +71,14 @@ const UP: Vector3d = Vector3d {
 };
 
 /// `Gravity3D`.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick3D.Particles3D", name = "Gravity3D", extends = Affector3D)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick3D.Particles3D", name = "Gravity3D", extends = Affector3D)]
 pub struct Gravity3D {
-    #[qml(base)]
+    #[ljos(base)]
     pub affector: Affector3D,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub magnitude: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub direction: Vector3d,
 }
 
@@ -97,16 +97,16 @@ impl Default for Gravity3D {
 }
 
 /// `PointRotator3D`.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick3D.Particles3D", name = "PointRotator3D", extends = Affector3D)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick3D.Particles3D", name = "PointRotator3D", extends = Affector3D)]
 pub struct PointRotator3D {
-    #[qml(base)]
+    #[ljos(base)]
     pub affector: Affector3D,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub magnitude: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub direction: Vector3d,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub pivot_point: Vector3d,
 }
 
@@ -122,52 +122,52 @@ impl Default for PointRotator3D {
 }
 
 /// `Wander3D`.
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "QtQuick3D.Particles3D", name = "Wander3D", extends = Affector3D)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick3D.Particles3D", name = "Wander3D", extends = Affector3D)]
 pub struct Wander3D {
-    #[qml(base)]
+    #[ljos(base)]
     pub affector: Affector3D,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub global_amount: Vector3d,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub global_pace: Vector3d,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub global_pace_start: Vector3d,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub unique_amount: Vector3d,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub unique_pace: Vector3d,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub unique_amount_variation: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub unique_pace_variation: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub fade_in_duration: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub fade_out_duration: i32,
 }
 
 /// `Attractor3D`.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick3D.Particles3D", name = "Attractor3D", extends = Affector3D)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick3D.Particles3D", name = "Attractor3D", extends = Affector3D)]
 pub struct Attractor3D {
-    #[qml(base)]
+    #[ljos(base)]
     pub affector: Affector3D,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub position_variation: Vector3d,
-    #[qml(notify, object = "ParticleAbstractShape3D")]
+    #[ljos(notify, object = "ParticleAbstractShape3D")]
     pub shape: Option<ObjectId>,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub duration: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub duration_variation: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub hide_at_end: bool,
     /// Kept: a particle's place in the shape is worked out whenever it is
     /// asked for, so there is nothing to cache.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub use_cached_positions: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub positions_amount: i32,
 }
 
@@ -187,16 +187,16 @@ impl Default for Attractor3D {
 }
 
 /// `Repeller3D`.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick3D.Particles3D", name = "Repeller3D", extends = Affector3D)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick3D.Particles3D", name = "Repeller3D", extends = Affector3D)]
 pub struct Repeller3D {
-    #[qml(base)]
+    #[ljos(base)]
     pub affector: Affector3D,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub radius: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub outer_radius: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub strength: f64,
 }
 
@@ -226,25 +226,25 @@ fn scale_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 }
 
 /// `ScaleAffector3D`. `easingCurve` is kept and does nothing.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick3D.Particles3D",
     name = "ScaleAffector3D",
     extends = Affector3D,
     enums = scale_enums
 )]
 pub struct ScaleAffector3D {
-    #[qml(base)]
+    #[ljos(base)]
     pub affector: Affector3D,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub min_size: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub max_size: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub duration: i32,
-    #[qml(notify, rename = "type", enumeration = "ScalingType")]
+    #[ljos(notify, rename = "type", enumeration = "ScalingType")]
     pub scaling: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub easing_curve: Value,
 }
 

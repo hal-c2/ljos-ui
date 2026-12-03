@@ -8,19 +8,19 @@ use ljos::prelude::*;
 use crate::timeline::Timeline;
 
 /// `TimelineAnimation`.
-#[derive(Debug, QmlObject)]
-#[qml(module = "QtQuick.Timeline", name = "TimelineAnimation", extends = NumberAnimation)]
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick.Timeline", name = "TimelineAnimation", extends = NumberAnimation)]
 pub struct TimelineAnimation {
-    #[qml(base)]
+    #[ljos(base)]
     pub base: NumberAnimation,
     /// There and back again is one loop.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub ping_pong: bool,
     /// On the way back, `from` and `to` read each other's.
-    #[qml(skip)]
+    #[ljos(skip)]
     reversed: bool,
     /// The ways there and back done.
-    #[qml(skip)]
+    #[ljos(skip)]
     round: i32,
 }
 
@@ -94,9 +94,9 @@ fn stopped(e: &Engine, me: ObjectId) {
     let _ = e.with_mut(me, |a: &mut TimelineAnimation| a.round = 0);
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl TimelineAnimation {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         // Starting it stops the timeline's others.

@@ -36,8 +36,8 @@ pub use tint::{ImageTint, register_image_tint};
 pub use vector::{VectorImage, vector_fill_mode};
 
 use ljos_engine::{
-    Cx, Engine, EngineError, LogLevel, ObjectId, PropIndex, QmlObject, Rect, Size, Url, Value,
-    qml_impl,
+    Cx, Engine, EngineError, LjosObject, LogLevel, ObjectId, PropIndex, Rect, Size, Url, Value,
+    ljos_impl,
 };
 use ljos_reactive::NodeId;
 use ljos_render::{
@@ -127,8 +127,8 @@ fn image_enums() -> EnumTable {
 
 /// What `Image` and `BorderImage` share: a source, its loading, and the
 /// size of what was loaded. Not a QML type of its own.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "ImageBase",
     extends = Item,
@@ -136,31 +136,31 @@ fn image_enums() -> EnumTable {
     uncreatable
 )]
 pub struct ImageBase {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub source: Url,
     /// [`image_status`].
-    #[qml(notify, readonly, enumeration = "Status")]
+    #[ljos(notify, readonly, enumeration = "Status")]
     pub status: i32,
     /// 0 until the picture is there, then 1: a local file has no
     /// in-between.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub progress: f64,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub asynchronous: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub cache: bool,
     /// What the author asked for, or the size of the loaded picture when
     /// nothing was asked. In whole pixels, as Qt's integer size holds it.
-    #[qml(notify, reset, write = Self::whole_pixels)]
+    #[ljos(notify, reset, write = Self::whole_pixels)]
     pub source_size: Size,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub mirror: bool,
     /// Whether the picture shown stays until the next `source` is ready.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub retain_while_loading: bool,
-    #[qml(skip)]
+    #[ljos(skip)]
     run: Run,
 }
 
@@ -245,9 +245,9 @@ impl ImageBase {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl ImageBase {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         e.watch(me, ImageBase::SOURCE.index, move |e, _| reload(e, me))?;
@@ -294,42 +294,42 @@ impl ImageBase {
 /// down in one step. A network source (`http`, `https`) is fetched with
 /// the fetcher the host installed on the platform, always in the
 /// background.
-#[derive(Debug, QmlObject)]
-#[qml(
+#[derive(Debug, LjosObject)]
+#[ljos(
     module = "QtQuick",
     name = "Image",
     extends = ImageBase,
     enums = image_enums
 )]
 pub struct Image {
-    #[qml(base)]
+    #[ljos(base)]
     pub base: ImageBase,
     /// [`fill_mode`].
-    #[qml(notify, enumeration = "FillMode")]
+    #[ljos(notify, enumeration = "FillMode")]
     pub fill_mode: i32,
-    #[qml(notify, enumeration = "HAlignment")]
+    #[ljos(notify, enumeration = "HAlignment")]
     pub horizontal_alignment: i32,
-    #[qml(notify, enumeration = "VAlignment")]
+    #[ljos(notify, enumeration = "VAlignment")]
     pub vertical_alignment: i32,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub mirror_vertically: bool,
-    #[qml(notify)]
+    #[ljos(notify)]
     pub mipmap: bool,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub painted_width: f64,
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub painted_height: f64,
     /// The part of the (scaled) picture to keep; empty for all of it.
-    #[qml(notify, reset)]
+    #[ljos(notify, reset)]
     pub source_clip_rect: Rect,
     /// The page of a PDF document shown; of a still picture, always the
     /// first: there is no other.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub current_frame: i32,
     /// The pages of a PDF document, 1 for a still picture, there or
     /// failed; 0 until one of those, and left as it was by an empty source,
     /// as in Qt. An `AnimatedImage` counts its frames.
-    #[qml(notify, readonly)]
+    #[ljos(notify, readonly)]
     pub frame_count: i32,
 }
 
@@ -351,9 +351,9 @@ impl Default for Image {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Image {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         e.watch(me, Image::FILL_MODE.index, move |e, _| {

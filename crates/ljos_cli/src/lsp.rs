@@ -42,7 +42,7 @@ use ljos_compiler::{
     Project, Severity, check_modules, compile_file,
     rename::{Importer, LjosPlan, LtsPlan, Unreadable, ljos_syntax, plan_ljos_with, plan_lts_with},
 };
-use qml_front::QtTypeOracle;
+use ljos_front::QtTypeOracle;
 use serde_json::{Value, json};
 
 /// The protocol's error for a request the server has no answer to.

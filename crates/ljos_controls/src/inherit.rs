@@ -68,7 +68,7 @@ use std::sync::{Arc, OnceLock};
 
 use ljos_a11y::ColorScheme;
 use ljos_engine::{
-    Color, Engine, EngineError, Font, NodeId, ObjectId, PropIndex, Provenance, QmlType, Reset,
+    Color, Engine, EngineError, Font, LjosType, NodeId, ObjectId, PropIndex, Provenance, Reset,
     Value, WriteKind,
 };
 use ljos_quick::{Item, Text, TextEditor};
@@ -1685,7 +1685,7 @@ Item {{
 }}
 "#
         );
-        let mut project = ljos_compiler::Project::new(qml_front::QtTypeOracle);
+        let mut project = ljos_compiler::Project::new(ljos_front::QtTypeOracle);
         project.add("Main", &source);
         let c = ljos_compiler::compile_file(&project, "Main").unwrap_or_else(|d| panic!("{d:?}"));
         assert!(!c.has_errors(), "{:?}", c.diagnostics);

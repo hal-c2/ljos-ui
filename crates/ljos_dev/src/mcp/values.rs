@@ -5,7 +5,7 @@
 //! list of objects is told by how many it holds, and each object by its
 //! type and a handle any tool takes, so a click goes on to it.
 
-use ljos_engine::{Engine, Value as QmlValue};
+use ljos_engine::{Engine, Value as LjosValue};
 use serde_json::{Value, json};
 
 use super::objects::handle;
@@ -29,19 +29,19 @@ fn object_text(engine: &Engine, obj: ljos_engine::ObjectId) -> String {
     format!("{ty} {}", handle(obj))
 }
 
-pub(crate) fn shown(engine: &Engine, v: &QmlValue) -> Shown {
+pub(crate) fn shown(engine: &Engine, v: &LjosValue) -> Shown {
     match v {
-        QmlValue::Object(obj) if engine.is_alive(*obj) => Shown {
+        LjosValue::Object(obj) if engine.is_alive(*obj) => Shown {
             text: object_text(engine, *obj),
             handle: Some(handle(*obj)),
             items: None,
         },
-        QmlValue::List(list) if list.iter().any(|e| matches!(e, QmlValue::Object(_))) => {
+        LjosValue::List(list) if list.iter().any(|e| matches!(e, LjosValue::Object(_))) => {
             let n = list.len();
             let items = list
                 .iter()
                 .filter_map(|e| match e {
-                    QmlValue::Object(o) if engine.is_alive(*o) => Some(json!({
+                    LjosValue::Object(o) if engine.is_alive(*o) => Some(json!({
                         "handle": handle(*o),
                         "type": engine.meta_of(*o).map(|m| m.name.to_string()),
                     })),
@@ -55,12 +55,12 @@ pub(crate) fn shown(engine: &Engine, v: &QmlValue) -> Shown {
                 items: Some(items),
             }
         }
-        QmlValue::List(list) if list.is_empty() => Shown {
+        LjosValue::List(list) if list.is_empty() => Shown {
             text: "0 objects".to_owned(),
             handle: None,
             items: Some(Vec::new()),
         },
-        QmlValue::Map(fields) => {
+        LjosValue::Map(fields) => {
             let inner: Vec<String> = fields
                 .iter()
                 .map(|(k, f)| format!("{k}: {}", shown(engine, f).text))
@@ -94,7 +94,7 @@ pub(crate) fn shown(engine: &Engine, v: &QmlValue) -> Shown {
 /// number is an integer. What JSON has no number for (`NaN`, `Infinity`)
 /// is its text.
 pub(crate) fn number(engine: &Engine, n: f64) -> Value {
-    let text = engine.to_js_string(&QmlValue::Real(n));
+    let text = engine.to_js_string(&LjosValue::Real(n));
     text.parse::<serde_json::Number>()
         .map_or_else(|_| json!(text.to_string()), Value::Number)
 }

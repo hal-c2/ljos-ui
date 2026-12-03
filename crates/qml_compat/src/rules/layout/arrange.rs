@@ -73,11 +73,11 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ops::Range;
 
+use ljos_edit::Change;
+use ljos_syntax::ast::{LjosBinding, LjosBindingValue, LjosMember, LjosObject};
 use oxc_ast::ast::Expression;
 use oxc_span::GetSpan;
 use oxc_syntax::operator::BinaryOperator;
-use qml_edit::Change;
-use qml_syntax::ast::{QmlBinding, QmlBindingValue, QmlMember, QmlObject};
 use qt_types::Type;
 
 use crate::cause::{Differs, Layout};
@@ -125,7 +125,7 @@ impl Rule for ArrangeRule {
 
     fn object(
         &self,
-        object: &QmlObject<'_>,
+        object: &LjosObject<'_>,
         on: Ty,
         a_root: bool,
         file: &dyn File,
@@ -222,7 +222,7 @@ const POSITIONER_ONLY_NAMES: &[&str] = &["effectiveLayoutDirection", "forceLayou
 /// The edits that lower `object`, a `shape`, or why its file is kept.
 fn arrange(
     source: &str,
-    object: &QmlObject<'_>,
+    object: &LjosObject<'_>,
     shape: Shape,
     a_root: bool,
     types: &dyn File,
@@ -313,7 +313,7 @@ impl Arrange<'_, '_> {
 
     /// What the root of `child`'s file binds, for a child that is a file of
     /// the project or an inline component.
-    fn file_root(&self, child: &QmlObject<'_>) -> Option<FileRoot> {
+    fn file_root(&self, child: &LjosObject<'_>) -> Option<FileRoot> {
         let name = child.type_name.to_string();
         if let Some(known) = self.roots.borrow().get(&name) {
             return known.clone();
@@ -328,7 +328,7 @@ impl Arrange<'_, '_> {
 
     /// What `child` says of `name`: its own binding, else its file's
     /// root's, which an object of the type has as much as one it writes.
-    fn said<'o, 'a>(&self, child: &'o QmlObject<'a>, name: &str) -> Option<Said<'o, 'a>> {
+    fn said<'o, 'a>(&self, child: &'o LjosObject<'a>, name: &str) -> Option<Said<'o, 'a>> {
         if let Some((_, b)) = bindings(child).into_iter().find(|(n, _)| n == name) {
             return Some(Said::Written(b));
         }
@@ -337,7 +337,7 @@ impl Arrange<'_, '_> {
         Some(Said::Root(value))
     }
 
-    fn positioner(&mut self, object: &QmlObject<'_>) -> Result<(), Kept> {
+    fn positioner(&mut self, object: &LjosObject<'_>) -> Result<(), Kept> {
         let qt = self.shape.qt();
         for (name, binding) in bindings(object) {
             let flow = self.shape == Shape::Flow;
@@ -412,7 +412,7 @@ impl Arrange<'_, '_> {
     }
 
     /// A `Grid` positioner, past what every positioner is held to.
-    fn grid(&mut self, object: &QmlObject<'_>) -> Result<(), Kept> {
+    fn grid(&mut self, object: &LjosObject<'_>) -> Result<(), Kept> {
         let own = bindings(object);
         let find = |n: &str| own.iter().find(|(m, _)| m == n).map(|(_, b)| *b);
         if let Some(b) = find("layoutDirection") {
@@ -521,7 +521,7 @@ impl Arrange<'_, '_> {
         // it nothing (qml6); Ljós's is one line.
         if rows.is_none() && columns.is_none() {
             if let Some(b) = find("columns")
-                && let QmlBindingValue::Expression(Expression::NumericLiteral(zero)) = &b.value
+                && let LjosBindingValue::Expression(Expression::NumericLiteral(zero)) = &b.value
             {
                 self.changes.push(Change {
                     range: zero.span.start as usize..zero.span.end as usize,
@@ -541,7 +541,7 @@ impl Arrange<'_, '_> {
     fn item_alignment(
         &mut self,
         name: &str,
-        b: &QmlBinding<'_>,
+        b: &LjosBinding<'_>,
         axis: [&str; 3],
     ) -> Result<(), Kept> {
         let unread = |kept: &Self| {
@@ -552,7 +552,7 @@ impl Arrange<'_, '_> {
                 b.span.start as usize,
             )
         };
-        let QmlBindingValue::Expression(e) = &b.value else {
+        let LjosBindingValue::Expression(e) = &b.value else {
             return Err(unread(self));
         };
         let mut e: &Expression<'_> = e;
@@ -580,13 +580,13 @@ impl Arrange<'_, '_> {
 
     /// Whether a `Grid` or `GridLayout` lays its children out column after
     /// column, as far as the pass can read its `flow`.
-    fn top_to_bottom(&self, own: &[(String, &QmlBinding<'_>)]) -> Result<bool, Kept> {
+    fn top_to_bottom(&self, own: &[(String, &LjosBinding<'_>)]) -> Result<bool, Kept> {
         let Some((_, b)) = own.iter().find(|(n, _)| n == "flow") else {
             return Ok(false);
         };
         let qt = self.shape.qt();
         match &b.value {
-            QmlBindingValue::Expression(Expression::StaticMemberExpression(m)) if matches!(&m.object, Expression::Identifier(id) if id.name == qt) => {
+            LjosBindingValue::Expression(Expression::StaticMemberExpression(m)) if matches!(&m.object, Expression::Identifier(id) if id.name == qt) => {
                 match m.property.name.as_str() {
                     "LeftToRight" => Ok(false),
                     "TopToBottom" => Ok(true),
@@ -597,7 +597,7 @@ impl Arrange<'_, '_> {
         }
     }
 
-    fn unread(&self, name: &str, b: &QmlBinding<'_>) -> Kept {
+    fn unread(&self, name: &str, b: &LjosBinding<'_>) -> Kept {
         self.keep(
             Layout::GridUnread {
                 name: name.to_owned(),
@@ -608,10 +608,10 @@ impl Arrange<'_, '_> {
 
     /// How many of `object`'s children a positioner places: one with no
     /// size or not visible it leaves out.
-    fn shown(&self, object: &QmlObject<'_>) -> Shown {
+    fn shown(&self, object: &LjosObject<'_>) -> Shown {
         let (mut least, mut most) = (0, 0);
         for member in &object.members {
-            let QmlMember::Object(child) = member else {
+            let LjosMember::Object(child) = member else {
                 continue;
             };
             if is_group(child) {
@@ -671,7 +671,7 @@ impl Arrange<'_, '_> {
         )
     }
 
-    fn layout(&mut self, object: &QmlObject<'_>) -> Result<(), Kept> {
+    fn layout(&mut self, object: &LjosObject<'_>) -> Result<(), Kept> {
         let ljos = self.shape.ljos();
         let main = self.main();
         let own = bindings(object);
@@ -728,7 +728,7 @@ impl Arrange<'_, '_> {
     }
 
     /// What a `GridLayout` says that Ljós's `Grid` would read otherwise.
-    fn grid_layout(&self, own: &[(String, &QmlBinding<'_>)]) -> Result<(), Kept> {
+    fn grid_layout(&self, own: &[(String, &LjosBinding<'_>)]) -> Result<(), Kept> {
         let find = |n: &str| own.iter().find(|(m, _)| m == n).map(|(_, b)| *b);
         if let Some(b) = find("layoutDirection") {
             return Err(self.keep(
@@ -761,9 +761,9 @@ impl Arrange<'_, '_> {
     /// no child fills, which Ljós's leaves at the end.
     fn spread(
         &self,
-        object: &QmlObject<'_>,
-        own: &[(String, &QmlBinding<'_>)],
-        children: &[&QmlObject<'_>],
+        object: &LjosObject<'_>,
+        own: &[(String, &LjosBinding<'_>)],
+        children: &[&LjosObject<'_>],
         axis: usize,
     ) -> Result<(), Kept> {
         let (qt, ljos) = (self.shape.qt(), self.shape.ljos());
@@ -811,7 +811,7 @@ impl Arrange<'_, '_> {
     }
 
     /// One child of a `RowLayout`, `ColumnLayout` or `GridLayout`.
-    fn child(&mut self, child: &QmlObject<'_>) -> Result<(), Kept> {
+    fn child(&mut self, child: &LjosObject<'_>) -> Result<(), Kept> {
         let (qt, ljos) = (self.shape.qt(), self.shape.ljos());
         let name = child.type_name.to_string();
         let at = child.type_name.span.start as usize;
@@ -931,7 +931,7 @@ impl Arrange<'_, '_> {
     /// maximum, or told to fill where none of its children can grow.
     fn nested_fills(
         &self,
-        nested: &QmlObject<'_>,
+        nested: &LjosObject<'_>,
         shape: Shape,
         axis: usize,
     ) -> Result<bool, Kept> {
@@ -1019,7 +1019,7 @@ impl Arrange<'_, '_> {
     /// The size `child` asks for along `axis`, or why the file is kept.
     fn request(
         &self,
-        child: &QmlObject<'_>,
+        child: &LjosObject<'_>,
         name: &str,
         zero: bool,
         axis: usize,
@@ -1080,8 +1080,8 @@ impl Arrange<'_, '_> {
 
     /// A `RowLayout` child's own `Layout.alignment`, made to say it is
     /// centred across the row when it says nothing of that.
-    fn centre(&mut self, binding: &QmlBinding<'_>) -> Result<(), Kept> {
-        let QmlBindingValue::Expression(e) = &binding.value else {
+    fn centre(&mut self, binding: &LjosBinding<'_>) -> Result<(), Kept> {
+        let LjosBindingValue::Expression(e) = &binding.value else {
             return Err(self.keep(Layout::AlignmentNoExpression, binding.span.start as usize));
         };
         let qt = self.shape.qt();
@@ -1110,11 +1110,14 @@ impl Arrange<'_, '_> {
 
     /// The items `object` lays out: its children that are items, and for a
     /// `Repeater` among them, its delegate.
-    fn laid_out<'o, 'a>(&self, object: &'o QmlObject<'a>) -> Result<Vec<&'o QmlObject<'a>>, Kept> {
+    fn laid_out<'o, 'a>(
+        &self,
+        object: &'o LjosObject<'a>,
+    ) -> Result<Vec<&'o LjosObject<'a>>, Kept> {
         let mut out = Vec::new();
         for member in &object.members {
             match member {
-                QmlMember::Object(child) if !is_group(child) => {
+                LjosMember::Object(child) if !is_group(child) => {
                     let Some(ty) = self.types.qt_type(&child.type_name.to_string()) else {
                         if self.file_child(child)? {
                             out.push(child);
@@ -1136,7 +1139,7 @@ impl Arrange<'_, '_> {
                         out.push(child);
                     }
                 }
-                QmlMember::Binding(binding)
+                LjosMember::Binding(binding)
                     if matches!(binding.name.as_simple(), Some("children" | "data")) =>
                 {
                     return Err(self.keep(
@@ -1156,7 +1159,7 @@ impl Arrange<'_, '_> {
     /// Whether `child`, of a type of the project's files, is an item the
     /// layout arranges; the file is kept when what the layout makes of it
     /// is not known.
-    fn file_child(&self, child: &QmlObject<'_>) -> Result<bool, Kept> {
+    fn file_child(&self, child: &LjosObject<'_>) -> Result<bool, Kept> {
         if self.shape.positions() {
             // A positioner places any item the same as Ljós's arrangement
             // does; what it is does not matter.
@@ -1181,12 +1184,12 @@ impl Arrange<'_, '_> {
     /// The delegates of the Repeaters among `object`'s children whose model
     /// the file does not show to have an entry: a number of at least one,
     /// or an array that holds one. Such a Repeater may make none of them.
-    fn maybe_none<'o, 'a>(&self, object: &'o QmlObject<'a>) -> Vec<&'o QmlObject<'a>> {
+    fn maybe_none<'o, 'a>(&self, object: &'o LjosObject<'a>) -> Vec<&'o LjosObject<'a>> {
         object
             .members
             .iter()
             .filter_map(|member| match member {
-                QmlMember::Object(child)
+                LjosMember::Object(child)
                     if !is_group(child)
                         && self
                             .types
@@ -1194,7 +1197,7 @@ impl Arrange<'_, '_> {
                             .is_some_and(|ty| ty.name == "Repeater") =>
                 {
                     let some = match bound(child, "model") {
-                        Some(QmlBindingValue::Expression(Expression::ArrayExpression(a))) => {
+                        Some(LjosBindingValue::Expression(Expression::ArrayExpression(a))) => {
                             !a.elements.is_empty()
                         }
                         Some(model) => number(model).is_some_and(|n| n >= 1.0),
@@ -1207,13 +1210,13 @@ impl Arrange<'_, '_> {
             .collect()
     }
 
-    fn delegate<'o, 'a>(&self, repeater: &'o QmlObject<'a>) -> Result<&'o QmlObject<'a>, Kept> {
+    fn delegate<'o, 'a>(&self, repeater: &'o LjosObject<'a>) -> Result<&'o LjosObject<'a>, Kept> {
         let mut found = None;
         for member in &repeater.members {
             match member {
-                QmlMember::Object(o) if !is_group(o) => found = Some(o),
-                QmlMember::Binding(b) if b.name.as_simple() == Some("delegate") => {
-                    if let QmlBindingValue::Object(o) = &b.value
+                LjosMember::Object(o) if !is_group(o) => found = Some(o),
+                LjosMember::Binding(b) if b.name.as_simple() == Some("delegate") => {
+                    if let LjosBindingValue::Object(o) = &b.value
                         && o.type_name.as_simple() != Some("Component")
                     {
                         found = Some(o);
@@ -1247,7 +1250,7 @@ enum Ask {
 /// What a layout's child says of one name.
 enum Said<'o, 'a> {
     /// A binding the child writes.
-    Written(&'o QmlBinding<'a>),
+    Written(&'o LjosBinding<'a>),
     /// One the root of its file binds, with its value when that is a number
     /// or `true` or `false`.
     Root(Option<String>),
@@ -1285,7 +1288,7 @@ enum Shown {
 }
 
 /// `anchors { }`, `font { }`: a group of the object, not a child.
-pub(crate) fn is_group(object: &QmlObject<'_>) -> bool {
+pub(crate) fn is_group(object: &LjosObject<'_>) -> bool {
     object
         .type_name
         .parts
@@ -1306,12 +1309,12 @@ fn is_item(ty: &'static Type) -> bool {
 
 /// Every binding of `object` by its dotted name, with those of its groups
 /// (`anchors { left: … }` as `anchors.left`).
-fn bindings<'o, 'a>(object: &'o QmlObject<'a>) -> Vec<(String, &'o QmlBinding<'a>)> {
+fn bindings<'o, 'a>(object: &'o LjosObject<'a>) -> Vec<(String, &'o LjosBinding<'a>)> {
     let mut out = Vec::new();
     for member in &object.members {
         match member {
-            QmlMember::Binding(b) => out.push((b.name.to_string(), b)),
-            QmlMember::Object(group) if is_group(group) => {
+            LjosMember::Binding(b) => out.push((b.name.to_string(), b)),
+            LjosMember::Object(group) if is_group(group) => {
                 for (name, b) in bindings(group) {
                     out.push((format!("{}.{name}", group.type_name), b));
                 }
@@ -1323,14 +1326,14 @@ fn bindings<'o, 'a>(object: &'o QmlObject<'a>) -> Vec<(String, &'o QmlBinding<'a
 }
 
 /// The names `object` binds, as [`bindings`] has them.
-pub(crate) fn binding_names(object: &QmlObject<'_>) -> Vec<String> {
+pub(crate) fn binding_names(object: &LjosObject<'_>) -> Vec<String> {
     bindings(object).into_iter().map(|(n, _)| n).collect()
 }
 
 /// The bindings of `object` whose value is a number or a boolean, by name,
 /// with that value written out: what a layout reads of how an object of a
 /// type whose root `object` is asks to be sized.
-pub(crate) fn literal_values(object: &QmlObject<'_>) -> Vec<(String, String)> {
+pub(crate) fn literal_values(object: &LjosObject<'_>) -> Vec<(String, String)> {
     bindings(object)
         .into_iter()
         .filter_map(|(n, b)| {
@@ -1342,7 +1345,7 @@ pub(crate) fn literal_values(object: &QmlObject<'_>) -> Vec<(String, String)> {
         .collect()
 }
 
-fn bound<'o, 'a>(object: &'o QmlObject<'a>, name: &str) -> Option<&'o QmlBindingValue<'a>> {
+fn bound<'o, 'a>(object: &'o LjosObject<'a>, name: &str) -> Option<&'o LjosBindingValue<'a>> {
     bindings(object)
         .into_iter()
         .find(|(n, _)| n == name)
@@ -1351,7 +1354,7 @@ fn bound<'o, 'a>(object: &'o QmlObject<'a>, name: &str) -> Option<&'o QmlBinding
 
 /// Whether the layout is given its size along `axis` by the file, so that
 /// it can have room its children do not take.
-fn sized(own: &[(String, &QmlBinding<'_>)], axis: usize) -> bool {
+fn sized(own: &[(String, &LjosBinding<'_>)], axis: usize) -> bool {
     let has = |n: &str| own.iter().any(|(m, _)| m == n);
     let (a, b) = if axis == W {
         ("anchors.left", "anchors.right")
@@ -1361,16 +1364,16 @@ fn sized(own: &[(String, &QmlBinding<'_>)], axis: usize) -> bool {
     has(SIZE[axis]) || has("anchors.fill") || (has(a) && has(b)) || has(FILL[axis])
 }
 
-fn number(value: &QmlBindingValue<'_>) -> Option<f64> {
+fn number(value: &LjosBindingValue<'_>) -> Option<f64> {
     match value {
-        QmlBindingValue::Expression(Expression::NumericLiteral(n)) => Some(n.value),
+        LjosBindingValue::Expression(Expression::NumericLiteral(n)) => Some(n.value),
         _ => None,
     }
 }
 
-fn boolean(value: &QmlBindingValue<'_>) -> Option<bool> {
+fn boolean(value: &LjosBindingValue<'_>) -> Option<bool> {
     match value {
-        QmlBindingValue::Expression(Expression::BooleanLiteral(b)) => Some(b.value),
+        LjosBindingValue::Expression(Expression::BooleanLiteral(b)) => Some(b.value),
         _ => None,
     }
 }
@@ -1393,7 +1396,7 @@ fn flags<'a>(e: &Expression<'a>) -> Option<Vec<&'a str>> {
 }
 
 /// Just after the `{` that opens `object`'s members.
-fn after_brace(source: &str, object: &QmlObject<'_>) -> Option<usize> {
+fn after_brace(source: &str, object: &LjosObject<'_>) -> Option<usize> {
     let from = object.type_name.span.end as usize;
     let range: Range<usize> = from..object.span.end as usize;
     source.get(range)?.find('{').map(|i| from + i + 1)

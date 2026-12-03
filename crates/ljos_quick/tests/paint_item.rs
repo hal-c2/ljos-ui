@@ -7,15 +7,15 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use common::*;
-use ljos_engine::{Engine, MetaRef, ObjectId, QmlObject, QmlType};
+use ljos_engine::{Engine, LjosObject, LjosType, MetaRef, ObjectId};
 use ljos_quick::{Item, ItemPaint, TextEngine, TextStyle, register_paint_item};
 use ljos_render::{Decorations, DisplayListBuilder, DrawOp, Rgba, kurbo};
 use ljos_text::LayoutParams;
 
-#[derive(Debug, Default, QmlObject)]
-#[qml(module = "Example", name = "Painted", extends = Item)]
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Example", name = "Painted", extends = Item)]
 struct Painted {
-    #[qml(base)]
+    #[ljos(base)]
     item: Item,
 }
 

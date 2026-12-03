@@ -1,17 +1,17 @@
-//! Proc-macros for `ljos_engine`: `#[derive(QmlObject)]` and `#[qml_impl]`.
+//! Proc-macros for `ljos_engine`: `#[derive(LjosObject)]` and `#[ljos_impl]`.
 //!
 //! Generated code names everything through the engine crate: as
 //! `::ljos_engine` in a crate that depends on it, and through the `ljos`
 //! facade in one that depends on the facade alone, so an application
 //! needs only `use ljos::prelude::*;` (see `engine_path`).
 //!
-//! # `#[derive(QmlObject)]`
+//! # `#[derive(LjosObject)]`
 //!
-//! Container attributes, `#[qml(...)]`:
+//! Container attributes, `#[ljos(...)]`:
 //!
 //! - `name = "Rectangle"`: the QML type name (default: the struct name);
 //! - `module = "QtQuick"`: the exporting module, for the type dump;
-//! - `extends = Item`: the base type. It must match the `#[qml(base)]`
+//! - `extends = Item`: the base type. It must match the `#[ljos(base)]`
 //!   field, which is how the base's part of the object is stored. A type
 //!   QML can write by name (a `module` and not `uncreatable`) without a
 //!   base field builds on `QtObject`, as every QML object does: the engine
@@ -39,13 +39,13 @@
 //! Field attributes: `base`, `notify` (adds `nameChanged`), `readonly`,
 //! `required`, `constant`, `sealed` (no subtype may declare a member of
 //! its name, QML's `final`), `group` (a grouped property; the field's type
-//! derives `QmlObject` too; with a plain `reset` it is assigned and taken
+//! derives `LjosObject` too; with a plain `reset` it is assigned and taken
 //! back whole, `MetaBuilder::whole_group`), `lazy` (with `group`, on an `Option<Box<T>>`
 //! field: the group is made on its first write, and until then reads give
 //! `T::default()`, so an object that never sets the group pays for a
 //! pointer and not for the group; `lazy = path` names a `fn() -> T` to
 //! give instead, when two groups of a type start out differently), `list` (a QML `list<T>` property, on a
-//! `QmlList` field), `append = path` (with `list`: a
+//! `LjosList` field), `append = path` (with `list`: a
 //! `fn(&Cx, ObjectId) -> Result<(), EngineError>` every append goes
 //! through), `insert = path` (with `append`: a
 //! `fn(&Cx, ObjectId, ObjectId) -> Result<(), EngineError>` that puts an
@@ -100,25 +100,25 @@
 //! For each property field the derive adds a typed handle,
 //! `pub const FIELD_NAME: Prop<FieldType>`, to the struct's inherent impl.
 //!
-//! # `#[qml_impl]`
+//! # `#[ljos_impl]`
 //!
 //! On an inherent impl block:
 //!
-//! - `#[qml(signal)] fn pressed(x: f64, y: f64);` declares a signal (the
+//! - `#[ljos(signal)] fn pressed(x: f64, y: f64);` declares a signal (the
 //!   declaration has no body and is removed) and generates
 //!   `emit_pressed(cx, x, y)`. A parameter written `_` has no name: a
 //!   handler that does not declare its parameters is given the named ones
 //!   only, as Qt gives a handler only those its signal names;
-//! - `#[qml(invokable)]` exposes a method to QML and JS;
-//! - `#[qml(on_complete)]` marks the completion hook.
+//! - `#[ljos(invokable)]` exposes a method to QML and JS;
+//! - `#[ljos(on_complete)]` marks the completion hook.
 //!
 //! Exposed methods take `&self`, `&mut self`, or a `cx: &Cx` first
 //! parameter, never both a receiver and a `Cx` (see `ljos_engine::Cx`).
 //! All take `name = "..."` to override the camelCase name.
 //!
-//! # `#[qml_singleton]`
+//! # `#[ljos_singleton]`
 //!
-//! On a struct that derives `QmlObject`: the type is a singleton, one
+//! On a struct that derives `LjosObject`: the type is a singleton, one
 //! object per engine, made when a script first reads its name. It is
 //! registered with `Engine::register_singleton` (made with `Default`)
 //! or `Engine::register_singleton_with` (made by a closure, for one that
@@ -137,14 +137,14 @@ use syn::{
 };
 
 mod derive;
-mod qml_impl;
+mod ljos_impl;
 mod web;
 
 use derive::derive;
-use qml_impl::qml_impl_parts;
+use ljos_impl::ljos_impl_parts;
 
-#[proc_macro_derive(QmlObject, attributes(qml))]
-pub fn derive_qml_object(input: TokenStream) -> TokenStream {
+#[proc_macro_derive(LjosObject, attributes(qml))]
+pub fn derive_ljos_object(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
     derive(&input)
         .and_then(|native| web::beside(native, |w| web::derive(&input, w)))
@@ -153,7 +153,7 @@ pub fn derive_qml_object(input: TokenStream) -> TokenStream {
 }
 
 #[proc_macro_attribute]
-pub fn qml_singleton(attr: TokenStream, item: TokenStream) -> TokenStream {
+pub fn ljos_singleton(attr: TokenStream, item: TokenStream) -> TokenStream {
     let item2: TokenStream2 = item.clone().into();
     let input = parse_macro_input!(item as DeriveInput);
     singleton(attr.into(), &input)
@@ -177,7 +177,7 @@ fn singleton(attr: TokenStream2, input: &DeriveInput) -> Result<TokenStream2> {
             if key != "scope" {
                 return Err(Error::new(
                     key.span(),
-                    "#[qml_singleton] takes only `scope = \"engine\"` or `scope = \"window\"`",
+                    "#[ljos_singleton] takes only `scope = \"engine\"` or `scope = \"window\"`",
                 ));
             }
             input.parse::<syn::Token![=]>()?;
@@ -191,7 +191,7 @@ fn singleton(attr: TokenStream2, input: &DeriveInput) -> Result<TokenStream2> {
     if !matches!(input.data, Data::Struct(_)) {
         return Err(Error::new(
             input.ident.span(),
-            "#[qml_singleton] goes on a struct that derives QmlObject",
+            "#[ljos_singleton] goes on a struct that derives LjosObject",
         ));
     }
     let Scope(scope) = syn::parse2(attr)?;
@@ -209,7 +209,7 @@ fn singleton(attr: TokenStream2, input: &DeriveInput) -> Result<TokenStream2> {
     let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
     let e = engine_path();
     let native = quote! {
-        impl #impl_generics #e::QmlSingleton for #name #ty_generics #where_clause {
+        impl #impl_generics #e::LjosSingleton for #name #ty_generics #where_clause {
             const SCOPE: #e::SingletonScope = #e::SingletonScope::#which;
         }
     };
@@ -217,17 +217,17 @@ fn singleton(attr: TokenStream2, input: &DeriveInput) -> Result<TokenStream2> {
 }
 
 #[proc_macro_attribute]
-pub fn qml_impl(attr: TokenStream, item: TokenStream) -> TokenStream {
+pub fn ljos_impl(attr: TokenStream, item: TokenStream) -> TokenStream {
     if !attr.is_empty() {
-        return Error::new(Span::call_site(), "#[qml_impl] takes no arguments")
+        return Error::new(Span::call_site(), "#[ljos_impl] takes no arguments")
             .into_compile_error()
             .into();
     }
     let item = parse_macro_input!(item as ItemImpl);
     let original = item.clone();
-    qml_impl_parts(item)
+    ljos_impl_parts(item)
         .and_then(|(kept, native)| {
-            let generated = web::beside(native, |w| web::qml_impl(original, w))?;
+            let generated = web::beside(native, |w| web::ljos_impl(original, w))?;
             Ok(quote!(#kept #generated))
         })
         .unwrap_or_else(Error::into_compile_error)
