@@ -429,8 +429,14 @@ then updated on change:
 ## 10. Open unknowns, to measure on a Mac
 
 Each is checked by `tools/liquid-glass-reference/` (a SwiftUI app that
-shows the same scenes as `tools/liquid-glass-reference/scenes.qml`) and
-`diff.py`.
+shows the same scenes as the QML in `tools/liquid-glass-reference/scenes/`,
+with the geometry both share in `scenes.json`) and `diff.py`; its
+`README.md` says which number in §5 each measurement updates. The cited
+notes this chapter was condensed from are
+[liquid-glass-optics.md](liquid-glass-optics.md) (optics, variants,
+containers, sizes, per-control use) and
+[liquid-glass-settings.md](liquid-glass-settings.md) (every setting's read
+and notify API, per platform).
 
 1. Blur strength per size, and whether it is gaussian at all. To measure:
    the stripes scene, the width of the transition.
@@ -457,3 +463,6 @@ shows the same scenes as `tools/liquid-glass-reference/scenes.qml`) and
     decay.
 14. Whether the Clear/Tinted slider stores a value an app can read: a
     `defaults read -g` diff before and after moving it on the Mac.
+    The 26.1 release notes name no API for it, and Apple's support pages
+    call it a slider on iPhone while the 26.1 press called it a switch
+    (liquid-glass-settings.md); the Mac shows which.
