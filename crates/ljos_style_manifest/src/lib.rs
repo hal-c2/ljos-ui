@@ -11,8 +11,9 @@
 //! (docs/research/native-styles.md, "The manifest").
 //!
 //! The field names are the TOML keys, exactly as the plan shows them. A few
-//! fields the plan does not show (`since`, `description`) are optional and
-//! left out of the TOML when empty.
+//! fields the plan does not show (`since`, `description`) are optional;
+//! they and a control's empty `fallback` and `notes` are left out of the
+//! TOML, so 60 supported controls read as 60 short entries.
 
 use std::{collections::BTreeSet, fmt, path::Path};
 
@@ -74,8 +75,10 @@ pub struct Control {
     /// False when the docs say the style has none of it.
     pub supported: bool,
     /// The style to borrow it from when unsupported. Kept across a re-sync.
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub fallback: String,
     /// What the docs say of it in this style. Kept across a re-sync.
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub notes: String,
 }
 
@@ -101,6 +104,7 @@ pub struct Property {
     pub inherits: bool,
     pub readonly: bool,
     /// The Qt version the docs say it was added in; empty when unstated.
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub since: String,
     /// Whether a stored value is all it is. Kept across a re-sync.
     pub behaviour: Behaviour,
