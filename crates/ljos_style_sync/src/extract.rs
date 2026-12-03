@@ -151,7 +151,7 @@ fn summary(blocks: &[Block]) -> BTreeMap<String, String> {
 
 /// The blocks under the first heading `matches` accepts, up to the next
 /// heading at its level or above.
-fn section<'a>(blocks: &'a [Block], matches: impl Fn(&str) -> bool) -> &'a [Block] {
+fn section(blocks: &[Block], matches: impl Fn(&str) -> bool) -> &[Block] {
     let Some(start) = blocks
         .iter()
         .position(|b| b.heading().is_some_and(|(_, _, text)| matches(text)))
