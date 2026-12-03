@@ -376,7 +376,7 @@ then updated on change:
   - R, on the processor with `glass_cpu`;
   - B0, which hands a `BackdropPaint` callback to the shell's painter:
     GL on Linux, wgpu on macOS, iOS and Windows.
-- **The shaders** are `crates/ljos_render/shaders/backdrop_blur.wgsl` and
+- **The shaders** are `crates/ljos_render/src/shaders/backdrop_blur.wgsl` and
   `backdrop_glass.wgsl`. GL runs them through naga.
   - The capture is the target as painted up to the backdrop, copied over
     the sample region.

@@ -575,6 +575,24 @@ The item paints `DrawOp::Shader`: the programs, the uniform bytes, the sampler p
 - egui `Galley` for text, which has no bidi;
 - Taffy as the core layout engine.
 
+### 7.1.1 Backdrop materials
+
+A backdrop material draws what lies beneath an item, changed: Apple's Liquid Glass, Fluent's Acrylic and Mica, an application's frosted panel. It is one general primitive, not a style's; each look is a choice of numbers. docs/research/liquid-glass.md says what Apple's glass looks like, which setting changes what, and what is still to measure on a Mac; `features/items/backdrop-effect.feature` is the QML API.
+
+**The items.** `BackdropEffect` (in `Ljos.Ui`, and in `QtQuick.Effects` as a Ljós extension) is an `Item` that paints one `DrawOp::Backdrop { rect, op: Arc<BackdropOp> }`: its rounded shape, the `Material` (blur, saturation, brightness, tint, fill, lensing, edge, dispersion, rim, light angle, touch glow, grain, contrast border, fallback colour) and an optional shadow drawn only outside the shape. Its children paint over it. `BackdropGroup` paints, in its own place in the paint order, one op for all its descendant effects of the first one's material (at most `MAX_SHAPES`, 8), joined by a smooth union of twice its `spacing`, as SwiftUI's `GlassEffectContainer` is described; those effects then paint nothing, and one of another material paints alone. What is painted between a group and its effects is not in the group's picture. Materializing is done by animating `lensing`, `blur` and `fill`, never `opacity`.
+
+**Tiers.** `Material::tier` is Full, BlurOnly (no lens, dispersion, rim or glow: small devices, and a painter that cannot afford the pass) or Opaque (the fallback colour, no capture). `quality: Auto` is Opaque while the system asks for reduced transparency, read tracked from the system preferences, so the OS notification repaints it.
+
+**The backends.**
+- R draws it on the processor with `backdrop::glass_cpu`, the reference the shaders are held to: the region beneath is rasterised, blurred exactly, and shaded pixel by pixel.
+- B0 hands it to the host's painter as a `b0::BackdropPaint` paint callback when the sink says it has one (`sink.backdrops`), with the device transform, opacity and the capture rectangle; otherwise it draws the Opaque tier as a mesh. The painters run `backdrop::BLUR_WGSL` and `backdrop::GLASS_WGSL` (`crates/ljos_render/src/shaders/`): the target as painted up to the op is copied over `BackdropOp::sample_region`, blurred by the dual filter (`blur_plan` picks the levels for the deviation), and one pass does lens, dispersion, colour, rim, glow, border, coverage and shadow from the signed distance of the merged shapes, read from `GlassUniforms`. The wgpu painter (macOS, iOS, Windows) uses the shaders as they are; the GL painter on Linux runs naga's GLSL ES translation of them. `tests/backdrop_shaders.rs` validates both with naga and checks the uniform sizes. The capture is always from the current target in paint order, never last frame's, so glass over glass never reads a stale picture.
+
+**Idle cost.** Nothing animates by itself. A backdrop is drawn again only when what lies beneath it changes (the damage spread in `damage.rs` grows a change beneath it to the backdrop's bounds), when its op changes (an `Arc` that is the same while its geometry, material and settings are), or when the device scale does. `contentLuminance` and `contentIsDark` (CIE L* of what lies beneath, with a hysteresis of 0.1 around the middle) are measured after a frame whose picture changed, from the display lists beneath (`lightness_beneath`), not from pixels, so there is no GPU read-back: only where `beneath_fingerprint` changed, and written only when the answer changes. A group measures once for all its effects.
+
+**Settings.** Reduced transparency, increased contrast (the border), reduced motion, the colour scheme, the accent and, where the platform draws Liquid Glass itself, Clear or Tinted come from `SystemPrefs`, which each host fills from its OS notifications. The native styles read them (`Materials` in `Ljos.Design`) and choose the numbers.
+
+**Rejected: native glass.** Placing `NSGlassEffectView` or `UIVisualEffectView(effect: UIGlassEffect)` under the Metal layer. That glass sees only what the window server composites beneath the window, not Ljós's own content in the same layer, which is what it sits on; it cannot interleave with content above it; it exists only on Apple's platforms; and its picture cannot be compared with R's. The look is imitated instead and compared side by side with Apple's (`tools/liquid-glass-reference/`).
+
 ### 7.2 Frame pipeline
 
 This is the canonical order, merging 01 §3.5, 02 §3.2 and 03 §3.3. It runs on the UI thread.
