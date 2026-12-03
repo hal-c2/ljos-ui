@@ -152,12 +152,12 @@ Feature: Liquid Glass in the macOS and iOS styles
         import Ljos.Controls.iOS
         Column {
           Button { objectName: "save"; text: "Save"; primary: true }
-          Button { objectName: "more"; text: "More" }
+          Button { objectName: "share"; text: "Share" }
           Button { objectName: "plain"; text: "Plain"; subtle: true }
         }
         """
       Then the property "background.glassy" of "save" is true
-      And the property "background.glassy" of "more" is true
+      And the property "background.glassy" of "share" is true
       And the property "background.glassy" of "plain" is false
 
     Scenario: A slider's thumb is glass only while it is held
