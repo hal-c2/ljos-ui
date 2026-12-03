@@ -32,6 +32,7 @@ Rectangle {
     }
 
     Rectangle {
+        objectName: "dot"
         anchors.centerIn: parent
         width: parent.width * 0.36
         height: width
@@ -49,6 +50,7 @@ Rectangle {
     }
 
     FocusRing {
+        objectName: "focusRing"
         cornerRadius: indicator.radius
         shown: indicator.control ? indicator.control.visualFocus : false
     }
