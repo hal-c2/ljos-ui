@@ -211,7 +211,11 @@ QtObject {
             alternatingContentBackground: palette.alternateBase,
             control: palette.button,
             controlText: palette.buttonText,
-            controlPressed: pressed(palette.button, dark),
+            // A held plate takes the palette's `mid` in light appearance,
+            // the shade Qt's palettes keep for a pressed button, so a
+            // palette an app sets restyles it; in dark `mid` is darker than
+            // the plate, and a held plate lightens.
+            controlPressed: dark ? pressed(palette.button, dark) : palette.mid,
             disabledControlText: alpha(palette.buttonText, 0.25),
             separator: alpha(label, 0.1),
             grid: mix(palette.base, label, 0.1),

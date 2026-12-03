@@ -69,7 +69,7 @@ literal colour in a control file, except `"transparent"`.
 | `controlBackground` | a text field's, a list's, a table's ground | #ffffff | #1e1e1e |
 | `alternatingContentBackground` | every other row | #f4f5f5 | #262626 |
 | `control`, `controlText` | a push button's plate and text | #ffffff, label | #656565, label |
-| `controlPressed` | the plate held down | `Aqua.pressed(control)` | |
+| `controlPressed` | the plate held down | `palette.mid` | `Aqua.pressed(control)` |
 | `disabledControlText` | a disabled control's text | black 25 % | white 25 % |
 | `separator`, `grid` | a separator line, a table's grid | black 10 %, #e6e6e6 | white 10 %, #1a1a1a |
 | `bezelStroke`, `bezelShadow`, `bezelHighlight` | a plate's hairline edge, the shadow 0.5 below it, a dark plate's top light | black 14 %, black 8 %, none | none, black 30 %, white 8 % |
