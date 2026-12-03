@@ -1,0 +1,241 @@
+// The macOS style of Ljós (CLEAN_ROOM.md): the measures and colour roles
+// every control of QtQuick.Controls.macOS and Ljos.Controls.macOS draws
+// with. Sources: https://doc.qt.io/qt-6/qtquickcontrols-macos.html (its
+// light and dark screenshots) and Apple's Human Interface Guidelines
+// (developer.apple.com/design/human-interface-guidelines: "Color", "Dark
+// Mode", "Buttons", "Toggles", "Sliders", "Steppers", "Pop-up buttons",
+// "Text fields", "Progress indicators", "Segmented controls", "Scroll
+// views", "Boxes", "Menus", "Focus and selection").
+//
+// DECISION: the look is the one the Qt docs' screenshots show, macOS 11
+// (Big Sur) to 15: flat Aqua, rounded push buttons, the default button
+// filled with the accent, no gradients, no Liquid Glass. Qt draws the
+// style with the platform's own frameworks and so follows the running
+// system; Ljós draws it in QML on every platform.
+//
+// A part draws with a `look`: an object with the role names below. The
+// compat controls make one from their palette with `roles(palette)`, so
+// a palette an app sets restyles them as in Qt; Ljos.Controls.macOS
+// passes its MacOSTheme singleton, which has the same names.
+//
+// Measures are in points, which Ljós draws as logical pixels. The HIG
+// names four control sizes (mini, small, regular, large); `metrics(size)`
+// gives each its measures. The controls use the regular one.
+pragma Singleton
+import QtQuick
+
+QtObject {
+    id: aqua
+
+    // Control sizes, as AppKit names them.
+    readonly property int mini: 0
+    readonly property int small: 1
+    readonly property int regular: 2
+    readonly property int large: 3
+
+    // The system font's sizes: 13 for a control's text, 11 small, 9 mini
+    // (HIG "Typography", macOS built-in text styles: body 13, callout 12,
+    // subheadline/footnote 10–11).
+    readonly property int fontSize: 13
+    readonly property int fontSizeSmall: 11
+    readonly property int fontSizeMini: 9
+
+    // The ring the keyboard focus draws round a control's shape, outside
+    // it (HIG "Focus and selection"): three points wide, in the accent,
+    // half see-through so the control shows through it.
+    readonly property real focusRingWidth: 3
+    readonly property real focusRingAlpha: 0.5
+
+    // One size's measures. Each control reads the ones it needs.
+    function metrics(size: int): var {
+        switch (size) {
+        case aqua.mini:
+            return {
+                buttonHeight: 15, buttonRadius: 4, buttonPadding: 6, buttonMinWidth: 40,
+                fieldHeight: 16, fieldRadius: 4,
+                checkBox: 10, checkRadius: 2, radio: 10,
+                switchWidth: 26, switchHeight: 15,
+                sliderTrack: 3, sliderKnob: 12, tickLength: 3,
+                stepperWidth: 9, stepperHeight: 15,
+                progressTrack: 4, spinner: 10,
+                segmentHeight: 15, fontSize: aqua.fontSizeMini, iconSize: 12
+            }
+        case aqua.small:
+            return {
+                buttonHeight: 17, buttonRadius: 5, buttonPadding: 8, buttonMinWidth: 48,
+                fieldHeight: 19, fieldRadius: 5,
+                checkBox: 12, checkRadius: 3, radio: 12,
+                switchWidth: 32, switchHeight: 18,
+                sliderTrack: 4, sliderKnob: 15, tickLength: 4,
+                stepperWidth: 11, stepperHeight: 19,
+                progressTrack: 4, spinner: 16,
+                segmentHeight: 18, fontSize: aqua.fontSizeSmall, iconSize: 14
+            }
+        case aqua.large:
+            return {
+                buttonHeight: 28, buttonRadius: 7, buttonPadding: 14, buttonMinWidth: 80,
+                fieldHeight: 28, fieldRadius: 7,
+                checkBox: 16, checkRadius: 4, radio: 16,
+                switchWidth: 38, switchHeight: 22,
+                sliderTrack: 5, sliderKnob: 24, tickLength: 6,
+                stepperWidth: 15, stepperHeight: 26,
+                progressTrack: 6, spinner: 32,
+                segmentHeight: 28, fontSize: aqua.fontSize, iconSize: 20
+            }
+        default:
+            return {
+                buttonHeight: 21, buttonRadius: 6, buttonPadding: 12, buttonMinWidth: 64,
+                fieldHeight: 22, fieldRadius: 6,
+                checkBox: 14, checkRadius: 3.5, radio: 14,
+                switchWidth: 38, switchHeight: 22,
+                sliderTrack: 4, sliderKnob: 20, tickLength: 5,
+                stepperWidth: 13, stepperHeight: 22,
+                progressTrack: 6, spinner: 32,
+                segmentHeight: 22, fontSize: aqua.fontSize, iconSize: 16
+            }
+        }
+    }
+
+    // Whether the system asks for reduced motion: then a part moves to
+    // where it goes at once, and fades stay short (the same test as
+    // Ljos.Design's Motion.reduced, which compat files do not import).
+    readonly property bool reducedMotion: Qt.styleHints.accessibility !== undefined
+                                          && Qt.styleHints.accessibility.motionPreference === 1
+    // Durations, Ljos.Design's: a small part that moves often, a press,
+    // a popup or menu coming in and going.
+    readonly property int moveDuration: 100
+    readonly property int pressDuration: 100
+    readonly property int enterDuration: 150
+    readonly property int exitDuration: 100
+
+    // Spacing between controls, as the HIG lays a window out: eight
+    // points between related controls, twenty at a window's edge.
+    readonly property int spacing: 8
+    readonly property int spacingSmall: 4
+    readonly property int windowMargin: 20
+
+    // Radii of what is not a control: a menu's panel, the highlight of
+    // its row, a popover, a sheet or alert, a group box, a tooltip.
+    readonly property real menuRadius: 6
+    readonly property real menuItemRadius: 4
+    readonly property real menuInset: 5
+    readonly property int menuItemHeight: 22
+    readonly property real popoverRadius: 10
+    readonly property real sheetRadius: 10
+    readonly property real boxRadius: 5
+    readonly property real toolTipRadius: 4
+
+    // Scroll bars (HIG "Scroll views"): an overlay scroller is a thin
+    // knob over the content that shows while scrolling and widens under
+    // the pointer; a legacy one keeps a track, always shown.
+    readonly property real scrollerKnob: 7
+    readonly property real scrollerKnobHover: 11
+    readonly property real scrollerTrack: 15
+    readonly property int scrollerFadeDelay: 1000
+    readonly property int scrollerFade: 300
+
+    // The system colours of the HIG's "Color" page, light then dark.
+    readonly property color systemBlue: "#007aff"
+    readonly property color systemBlueDark: "#0a84ff"
+    readonly property color systemRed: "#ff3b30"
+    readonly property color systemRedDark: "#ff453a"
+    readonly property color systemGreen: "#28cd41"
+    readonly property color systemGreenDark: "#32d74b"
+    readonly property color systemOrange: "#ff9500"
+    readonly property color systemOrangeDark: "#ff9f0a"
+    readonly property color systemYellow: "#ffcc00"
+    readonly property color systemYellowDark: "#ffd60a"
+    readonly property color systemGray: "#8e8e93"
+    readonly property color systemGrayDark: "#98989d"
+
+    // `c` with its alpha multiplied by `a`.
+    function alpha(c: color, a: real): color {
+        return Qt.rgba(c.r, c.g, c.b, c.a * a)
+    }
+
+    // `a` moved `t` of the way to `b`, opaque.
+    function mix(a: color, b: color, t: real): color {
+        return Qt.rgba(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t,
+                       a.a + (b.a - a.a) * t)
+    }
+
+    // `top` drawn over `under`, as one opaque colour.
+    function over(top: color, under: color): color {
+        const t = top.a
+        return Qt.rgba(under.r + (top.r - under.r) * t, under.g + (top.g - under.g) * t,
+                       under.b + (top.b - under.b) * t, 1)
+    }
+
+    function luminance(c: color): real {
+        function lin(x) {
+            return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b)
+    }
+
+    // White on a dark fill, black on a light one; on the accent, white
+    // unless the accent is very light (a yellow, a graphite in dark).
+    function on(c: color): color {
+        return luminance(c) > 0.45 ? Qt.rgba(0, 0, 0, 0.85) : Qt.rgba(1, 1, 1, 1)
+    }
+
+    // A pressed fill: darker in light appearance, lighter in dark, as a
+    // pressed push button is (HIG "Buttons").
+    function pressed(c: color, dark: bool): color {
+        return dark ? Qt.lighter(c, 1.18) : Qt.darker(c, 1.15)
+    }
+
+    // The roles drawn from a Qt palette. The names are AppKit's system
+    // colours (HIG "Color", "Dark Mode"), so a compat control and a
+    // Ljos.Controls.macOS one read the same names.
+    function roles(palette: var): var {
+        const dark = luminance(palette.window) < luminance(palette.windowText)
+        const accent = palette.accent
+        const label = palette.windowText
+        return {
+            dark: dark,
+            highContrast: false,
+            accent: accent,
+            accentText: on(accent),
+            accentPressed: pressed(accent, dark),
+            label: alpha(label, 0.85),
+            secondaryLabel: alpha(label, dark ? 0.55 : 0.5),
+            tertiaryLabel: alpha(label, dark ? 0.25 : 0.26),
+            quaternaryLabel: alpha(label, 0.1),
+            text: palette.text,
+            placeholderText: palette.placeholderText,
+            link: palette.link,
+            windowBackground: palette.window,
+            underPageBackground: mix(palette.window, label, dark ? -0.04 : 0.04),
+            controlBackground: palette.base,
+            alternatingContentBackground: palette.alternateBase,
+            control: palette.button,
+            controlText: palette.buttonText,
+            controlPressed: pressed(palette.button, dark),
+            disabledControlText: alpha(palette.buttonText, 0.25),
+            separator: alpha(label, 0.1),
+            grid: mix(palette.base, label, 0.1),
+            bezelStroke: alpha(label, dark ? 0.0 : 0.14),
+            bezelShadow: alpha(Qt.rgba(0, 0, 0, 1), dark ? 0.3 : 0.08),
+            bezelHighlight: alpha(Qt.rgba(1, 1, 1, 1), dark ? 0.08 : 0.0),
+            fieldStroke: alpha(label, dark ? 0.12 : 0.18),
+            well: alpha(label, dark ? 0.1 : 0.06),
+            knob: dark ? Qt.rgba(0.85, 0.85, 0.85, 1) : Qt.rgba(1, 1, 1, 1),
+            selectedContentBackground: palette.highlight,
+            unemphasizedSelectedContentBackground: mix(palette.window, label, dark ? 0.12 : 0.1),
+            selectedText: palette.highlightedText,
+            selectedTextBackground: alpha(palette.highlight, 0.35),
+            keyboardFocusIndicator: alpha(accent, focusRingAlpha),
+            menuBackground: alpha(mix(palette.window, Qt.rgba(dark ? 0 : 1, dark ? 0 : 1, dark ? 0 : 1, 1), 0.3), 0.96),
+            menuStroke: alpha(label, dark ? 0.2 : 0.12),
+            toolTipBackground: palette.toolTipBase,
+            toolTipText: palette.toolTipText,
+            scrollerKnob: alpha(label, 0.5),
+            scrollerTrack: alpha(palette.base, 0.9),
+            destructive: dark ? systemRedDark : systemRed,
+            success: dark ? systemGreenDark : systemGreen,
+            warning: dark ? systemOrangeDark : systemOrange,
+            shadow: Qt.rgba(0, 0, 0, dark ? 0.5 : 0.2)
+        }
+    }
+}
