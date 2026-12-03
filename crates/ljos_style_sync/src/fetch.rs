@@ -17,7 +17,7 @@ impl Source {
             Source::Web { base } => {
                 let url = format!("{base}{page}");
                 // A plain client name: nothing about who runs the sync.
-                let mut response = ureq::get(&url)
+                let mut response = ureq::get(url.as_str())
                     .header("User-Agent", "ljos-style-sync")
                     .call()
                     .with_context(|| format!("fetching {url}"))?;
