@@ -7241,6 +7241,7 @@ module QtQuick.Controls.Material
 		prop elevation QtQml.int named reset
 		prop roundedScale RoundedScale reset
 		prop containerStyle ContainerStyle reset
+		prop variant Variant readonly
 		prop primaryColor QtQuick.color named readonly
 		prop accentColor QtQuick.color named readonly
 		prop backgroundColor QtQuick.color named readonly
@@ -7251,6 +7252,14 @@ module QtQuick.Controls.Material
 		prop frameColor QtQuick.color named readonly
 		prop dialogColor QtQuick.color named readonly
 		prop toolBarColor QtQuick.color named readonly
+		prop onPrimaryColor QtQuick.color named readonly
+		prop onAccentColor QtQuick.color named readonly
+		prop outlineColor QtQuick.color named readonly
+		prop outlineVariantColor QtQuick.color named readonly
+		prop surfaceContainerLowColor QtQuick.color named readonly
+		prop surfaceContainerColor QtQuick.color named readonly
+		prop surfaceContainerHighColor QtQuick.color named readonly
+		prop surfaceContainerHighestColor QtQuick.color named readonly
 		prop touchTarget QtQml.int named readonly
 		prop buttonHeight QtQml.int named readonly
 		prop delegateHeight QtQml.int named readonly
@@ -7263,6 +7272,7 @@ module QtQuick.Controls.Material
 		signal elevationChanged
 		signal roundedScaleChanged
 		signal containerStyleChanged
+		signal variantChanged
 		signal primaryColorChanged
 		signal accentColorChanged
 		signal backgroundColorChanged
@@ -7273,7 +7283,22 @@ module QtQuick.Controls.Material
 		signal frameColorChanged
 		signal dialogColorChanged
 		signal toolBarColorChanged
+		signal onPrimaryColorChanged
+		signal onAccentColorChanged
+		signal outlineColorChanged
+		signal outlineVariantColorChanged
+		signal surfaceContainerLowColorChanged
+		signal surfaceContainerColorChanged
+		signal surfaceContainerHighColorChanged
+		signal surfaceContainerHighestColorChanged
+		signal touchTargetChanged
+		signal buttonHeightChanged
+		signal delegateHeightChanged
+		signal textFieldHeightChanged
 		method color
+		method shade
+		method roundedRadius returns:real
+		method tonalSurfaceColor
 		method buttonColor
 
 module QtQuick.Controls.Universal
