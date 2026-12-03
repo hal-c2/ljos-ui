@@ -1,7 +1,7 @@
 # The theme file
 
 A theme file sets the roles of `Ljos.Design` (`Colors`, `Spacing`,
-`Typography`, `Motion`) without a change to the QML and without Rust. This
+`Shape`, `Typography`, `Motion`) without a change to the QML and without Rust. This
 page is the contract: every runtime that reads a theme (the desktop runner,
 `ljos render`, `ljos audit`, the dev host, ljos-web) finds the same file and
 reads it the same way. How the native runner applies it, and how a running
@@ -44,6 +44,7 @@ module's value.
     "scrim": "#80000000"
   },
   "Spacing": { "md": 20 },
+  "Shape": { "medium": 10, "large": 16 },
   "Typography": { "bodySize": 15 },
   "Motion": { "press": 90, "easeOut": [0.2, 0, 0, 1, 1, 1] }
 }
@@ -54,6 +55,7 @@ module's value.
 | `Colors` | `seedHue` | a number, the hue the palette is made from |
 | `Colors` | the colour roles below | a colour, or an object with any of `light`, `dark`, `lightHigh`, `darkHigh`, each a colour |
 | `Spacing` | `unit`, `none`, `xxs`, `xs`, `sm`, `md`, `lg`, `xl`, `xxl`, `xxxl` | a whole number of pixels, at least 0 |
+| `Shape` | `small`, `medium`, `large`, `full` | a whole number of pixels, at least 0 |
 | `Typography` | `{step}Size`, `{step}LineHeight` | a whole number of pixels, at least 0 |
 | `Typography` | `{step}Weight` | a whole number, 1 to 1000 |
 | `Motion` | the durations, and `press` | a whole number of milliseconds, at least 0 |
@@ -68,6 +70,14 @@ unit (a theme, devtools, an edit of the exported module), so none wraps or
 is negative. `Typography`'s line heights do not follow
 `unit`: they are on a baseline grid of their own, 4 px, and a theme changes
 one with its `{step}LineHeight`.
+
+`Shape`'s roles are corner radii: `small` (4) for what sits inside
+something else, `medium` (8) for a control, `large` (12) for a surface and
+`full` (9999) for a pill, which a `Rectangle` takes as half its shorter
+side whatever its size. They do not follow `unit`; a theme sets each on its
+own. `Ljos.Controls`' `Theme.radius` is `Shape.medium`, and its small and
+large corners are `Shape.small` and `Shape.large`, so a theme that rounds
+the module rounds the controls too.
 
 A `pressScale` the theme gives is the scale a control takes while it is
 pressed. With reduced motion it is 1 whatever the theme gives, as the
@@ -120,6 +130,38 @@ had.
   `Colors.text on canvas is 1.61:1 in light; text needs 4.5:1`. A ground
   (`canvas`, `surface`, …) the theme gives must be opaque. A theme that
   gives no colour is not checked.
+
+## Design Tokens
+
+A design tool reads and writes Design Tokens, the JSON format of the W3C
+Design Tokens Community Group (2025.10), not theme files.
+`ljos design tokens export [theme.json] [--out FILE]` writes a theme's roles
+as tokens and `ljos design tokens import FILE [--out theme.json]` reads them
+back (`ljos_design::dtcg`). It is a door for design tools only: no runtime
+reads Design Tokens.
+
+The groups are the singletons and the tokens their roles:
+
+| Role | Token |
+|---|---|
+| a colour | `color`, in sRGB with its `hex`; a group of `light`, `dark`, `lightHigh` and `darkHigh` tokens when the variants differ |
+| `seedHue`, `enterScale`, `pressScale`, the gestures | `number` |
+| `Spacing`, `Shape`, `Typography`'s sizes and line heights | `dimension` in `px` |
+| `Typography`'s weights | `fontWeight` |
+| `Motion`'s durations | `duration` in `ms` |
+| `Motion`'s curves | `cubicBezier`; a curve of more than one segment is kept whole under `$extensions."dev.ljos".bezierCurve` |
+
+Import reads what design tools write: a group's `$type`, references
+(`"{palette.purple}"`) to any token of the file, a colour in another space
+by its `hex` fallback, a duration in `s`, a dimension written `"20px"`. A
+group that is not a singleton is read only as what a role refers to. A
+token Ljós cannot read (a `rem`, a colour with no sRGB value, a reference
+that names no token or comes back to itself) or a value the theme file
+would refuse is told as the theme file tells it, `file:line:column:
+message`, and nothing is written. A colour that breaks the contrast is told
+as a warning and the theme written, for the author to change before an
+application takes it. A theme taken to Design Tokens and back is the theme
+it was.
 
 ## What a runtime does with it
 

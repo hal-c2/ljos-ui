@@ -10,6 +10,7 @@
 //!     "scrim": "#80000000"
 //!   },
 //!   "Spacing": { "md": 20 },
+//!   "Shape": { "medium": 10, "large": 16 },
 //!   "Typography": { "bodySize": 15 },
 //!   "Motion": { "enterSmall": 120 }
 //! }
@@ -26,6 +27,9 @@
 //! [`Theme::check_contrast`] holds the colours to the pairs the palette
 //! promises ([`palette::check_pairs`]): a theme cannot make text too
 //! faint to read.
+//!
+//! [`write`] writes a theme back as this text, and [`crate::dtcg`] reads
+//! and writes the same roles as Design Tokens (DTCG) for design tools.
 
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -58,7 +62,7 @@ pub enum Kind {
 /// One property a theme may set.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RoleSpec {
-    /// `Colors`, `Spacing`, `Typography` or `Motion`.
+    /// `Colors`, `Spacing`, `Shape`, `Typography` or `Motion`.
     pub singleton: &'static str,
     /// The property's name in the singleton: `textOnAccent`, `md`.
     pub name: String,
@@ -93,6 +97,9 @@ pub fn roles() -> Vec<RoleSpec> {
     for step in scale::spacing() {
         add("Spacing", step.name.to_owned(), PIXELS);
     }
+    for corner in scale::shape() {
+        add("Shape", corner.name.to_owned(), PIXELS);
+    }
     for step in scale::type_scale() {
         add("Typography", format!("{}Size", step.name), PIXELS);
         add("Typography", format!("{}LineHeight", step.name), PIXELS);
@@ -124,7 +131,7 @@ pub fn roles() -> Vec<RoleSpec> {
 
 /// The properties of the singletons that are not roles, and why a theme
 /// leaves them alone.
-const NOT_ROLES: [(&str, &str, &str); 5] = [
+pub(crate) const NOT_ROLES: [(&str, &str, &str); 5] = [
     (
         "Colors",
         "dark",
@@ -270,8 +277,8 @@ pub fn parse(file: &str, text: &str) -> Result<Theme, Vec<ThemeError>> {
     let Json::Object(sections) = doc.value else {
         return Err(vec![error(
             doc.at,
-            "a theme is an object of the singletons it sets: Colors, Motion, Spacing or \
-             Typography"
+            "a theme is an object of the singletons it sets: Colors, Motion, Shape, Spacing \
+             or Typography"
                 .to_owned(),
         )]);
     };
@@ -287,7 +294,7 @@ pub fn parse(file: &str, text: &str) -> Result<Theme, Vec<ThemeError>> {
                 at,
                 format!(
                     "Ljos.Design has no singleton \"{section}\"; a theme sets Colors, Motion, \
-                     Spacing or Typography"
+                     Shape, Spacing or Typography"
                 ),
             ));
             continue;
@@ -336,7 +343,7 @@ pub fn parse(file: &str, text: &str) -> Result<Theme, Vec<ThemeError>> {
 }
 
 /// What `value` gives the role `spec`.
-fn setting(spec: &RoleSpec, value: Spanned) -> Result<Setting, (Pos, String)> {
+pub(crate) fn setting(spec: &RoleSpec, value: Spanned) -> Result<Setting, (Pos, String)> {
     let role = format!("{}.{}", spec.singleton, spec.name);
     match spec.kind {
         Kind::Color => color_setting(&role, value),
@@ -578,6 +585,90 @@ impl Theme {
     }
 }
 
+/// The theme as the text [`parse`] reads: a section for each singleton in
+/// the order the theme first sets one, and each role in the order it was
+/// read. A colour the same in light and dark and with no high-contrast
+/// variant is one string, as a theme would write it.
+pub fn write(theme: &Theme) -> String {
+    let mut sections: Vec<(&str, Vec<&Entry>)> = Vec::new();
+    for e in &theme.entries {
+        match sections.iter_mut().find(|(s, _)| *s == e.singleton) {
+            Some((_, entries)) => entries.push(e),
+            None => sections.push((e.singleton, vec![e])),
+        }
+    }
+    if sections.is_empty() {
+        return "{}\n".to_owned();
+    }
+    let mut out = "{\n".to_owned();
+    for (i, (singleton, entries)) in sections.iter().enumerate() {
+        out.push_str(&format!("  {}: {{\n", json_string(singleton)));
+        for (j, e) in entries.iter().enumerate() {
+            let value = match &e.value {
+                Setting::Int(n) => n.to_string(),
+                Setting::Real(n) => json_number(*n),
+                Setting::Curve(c) => {
+                    let items: Vec<String> = c.iter().map(|n| json_number(*n)).collect();
+                    format!("[{}]", items.join(", "))
+                }
+                Setting::Color(v) => match v {
+                    Variants {
+                        light: Some(l),
+                        dark: Some(d),
+                        light_high: None,
+                        dark_high: None,
+                    } if l == d => json_string(l),
+                    _ => {
+                        let parts: Vec<String> = [
+                            ("light", &v.light),
+                            ("dark", &v.dark),
+                            ("lightHigh", &v.light_high),
+                            ("darkHigh", &v.dark_high),
+                        ]
+                        .into_iter()
+                        .filter_map(|(k, c)| {
+                            Some(format!("{}: {}", json_string(k), json_string(c.as_deref()?)))
+                        })
+                        .collect();
+                        format!("{{ {} }}", parts.join(", "))
+                    }
+                },
+            };
+            let comma = if j + 1 < entries.len() { "," } else { "" };
+            out.push_str(&format!("    {}: {value}{comma}\n", json_string(&e.name)));
+        }
+        let comma = if i + 1 < sections.len() { "," } else { "" };
+        out.push_str(&format!("  }}{comma}\n"));
+    }
+    out.push_str("}\n");
+    out
+}
+
+/// A number as JSON writes it: the shortest text that reads back as the
+/// same number, with no exponent.
+pub(crate) fn json_number(n: f64) -> String {
+    format!("{n}")
+}
+
+/// A string in JSON's quotes, escaped.
+pub(crate) fn json_string(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
 impl fmt::Display for Pos {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}:{}", self.line, self.column)
@@ -586,8 +677,8 @@ impl fmt::Display for Pos {
 
 /// JSON as read, each value with where it starts. An object keeps its
 /// members in order and with where each key is.
-#[derive(Debug)]
-enum Json {
+#[derive(Clone, Debug)]
+pub(crate) enum Json {
     Null,
     /// A theme takes no truth values, so which one it was does not matter.
     Bool,
@@ -597,29 +688,29 @@ enum Json {
     Object(Vec<(String, Pos, Spanned)>),
 }
 
-#[derive(Debug)]
-struct Spanned {
-    at: Pos,
-    value: Json,
+#[derive(Clone, Debug)]
+pub(crate) struct Spanned {
+    pub(crate) at: Pos,
+    pub(crate) value: Json,
 }
 
 /// A JSON reader (RFC 8259) that knows where it is: `serde_json` tells
 /// where an error is, but not where a key that reads well was.
-struct Reader<'a> {
+pub(crate) struct Reader<'a> {
     text: &'a str,
     i: usize,
     line: u32,
     column: u32,
 }
 
-type Read<T> = Result<T, (Pos, String)>;
+pub(crate) type Read<T> = Result<T, (Pos, String)>;
 
 /// Deeper than any theme; a file nested further is refused rather than
 /// read on the stack.
 const DEPTH: usize = 32;
 
 impl<'a> Reader<'a> {
-    fn new(text: &'a str) -> Self {
+    pub(crate) fn new(text: &'a str) -> Self {
         Self {
             text,
             i: 0,
@@ -657,7 +748,7 @@ impl<'a> Reader<'a> {
         }
     }
 
-    fn document(mut self) -> Read<Spanned> {
+    pub(crate) fn document(mut self) -> Read<Spanned> {
         // A byte-order mark is no part of the text.
         if self.peek() == Some('\u{feff}') {
             self.i += '\u{feff}'.len_utf8();
@@ -1085,5 +1176,47 @@ mod tests {
             .unwrap()
             .check_contrast(Some(10.0))
             .unwrap();
+    }
+
+    #[test]
+    fn a_theme_sets_the_corners_of_the_shape_scale() {
+        let t = read("{ \"Shape\": { \"medium\": 10, \"full\": 9999 } }").unwrap();
+        let names: Vec<_> = t.entries.iter().map(|e| (e.singleton, e.name.as_str())).collect();
+        assert_eq!(names, [("Shape", "medium"), ("Shape", "full")]);
+        assert_eq!(t.entries[0].value, Setting::Int(10));
+        let e = one_error("{ \"Shape\": { \"medium\": -1 } }");
+        assert_eq!(e.message, "Shape.medium is a whole number at least 0, not -1");
+        let e = one_error("{ \"Shape\": { \"round\": 4 } }");
+        assert_eq!(e.message, "Shape has no role \"round\"");
+    }
+
+    #[test]
+    fn a_theme_written_reads_back_as_itself() {
+        let text = r##"{
+  "Colors": {
+    "accent": { "light": "#6A1B9A", "dark": "#ce93d8", "darkHigh": "#f3e5f5" },
+    "scrim": "#80000000",
+    "seedHue": 30.5
+  },
+  "Shape": { "small": 2, "full": 9999 },
+  "Motion": { "pressScale": 0.97, "easeOut": [0.2, 0, 0, 1, 1, 1] },
+  "Spacing": { "unit": 5 }
+}"##;
+        let t = read(text).unwrap();
+        let written = write(&t);
+        let back = read(&written).unwrap_or_else(|e| panic!("{e:?}\n{written}"));
+        let strip = |t: &Theme| -> Vec<(&str, String, Setting)> {
+            t.entries
+                .iter()
+                .map(|e| (e.singleton, e.name.clone(), e.value.clone()))
+                .collect()
+        };
+        assert_eq!(strip(&back), strip(&t));
+        // The sections keep the order the theme gave them.
+        let at = |s: &str| written.find(s).unwrap();
+        assert!(at("\"Colors\"") < at("\"Shape\"") && at("\"Motion\"") < at("\"Spacing\""));
+        // A colour the same in light and dark is one string again.
+        assert!(written.contains("\"scrim\": \"#80000000\""), "{written}");
+        assert_eq!(write(&read("{}").unwrap()), "{}\n");
     }
 }

@@ -1,4 +1,4 @@
-//! The spacing scale and the type scale.
+//! The spacing scale, the shape scale and the type scale.
 //!
 //! Spacing comes in steps of [`limits::SPACING_UNIT_PX`], so margins and
 //! gaps line up and `layout-spacing-scale` can tell a step from a stray
@@ -55,6 +55,37 @@ pub fn spacing() -> Vec<Space> {
 pub fn on_spacing_scale(px: f32) -> bool {
     let units = px / limits::SPACING_UNIT_PX;
     (units - units.round()).abs() < 1e-3
+}
+
+/// One corner radius of the shape scale.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct Corner {
+    /// What the module names it: `Shape.medium`.
+    pub name: &'static str,
+    /// Logical pixels (`Rectangle.radius`).
+    pub px: u32,
+}
+
+/// The corner radii, smallest first. `small` rounds what sits inside
+/// something else (a chip, a tooltip, a field's inner part), `medium` a
+/// control (a button, a field), `large` a surface (a card, a popup, a
+/// sheet), and `full` a pill or a circle: Rectangle takes at most half its
+/// shorter side, so a radius past any size there is makes the ends round
+/// whatever the size. Each is its own number, not a multiple of the
+/// spacing unit: a theme that loosens the rhythm keeps its corners, and
+/// one that rounds its corners keeps its rhythm.
+pub const SHAPE_RADII: [(&str, u32); 4] = [
+    ("small", 4),
+    ("medium", 8),
+    ("large", 12),
+    ("full", 9999),
+];
+
+pub fn shape() -> Vec<Corner> {
+    SHAPE_RADII
+        .iter()
+        .map(|&(name, px)| Corner { name, px })
+        .collect()
 }
 
 /// One size of the type scale.
@@ -124,6 +155,18 @@ mod tests {
         assert_eq!(s.iter().find(|s| s.name == "md").unwrap().px, 16.0);
         assert!(!on_spacing_scale(5.0));
         assert!(on_spacing_scale(12.0));
+    }
+
+    #[test]
+    fn corners_grow_and_full_rounds_any_size() {
+        let s = shape();
+        assert_eq!(
+            s.iter().map(|c| c.name).collect::<Vec<_>>(),
+            ["small", "medium", "large", "full"]
+        );
+        assert!(s.windows(2).all(|w| w[0].px < w[1].px));
+        // Half of any window's shorter side is below it.
+        assert!(s.last().unwrap().px >= 4096);
     }
 
     #[test]

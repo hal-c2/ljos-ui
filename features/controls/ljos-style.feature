@@ -932,6 +932,78 @@ Feature: Ljós's own style: the controls of Ljos.Controls
         """
       Then the property "tip.background.radius" of "root" is 0
 
+  Rule: The corners are Ljos.Design's shape roles
+
+    # A control is rounded by Shape.medium, what sits inside one by
+    # Shape.small and a surface by Shape.large, so a theme.json rounds
+    # every control at once; a tab's corner is between the small and the
+    # control's.
+    Scenario: Shape.medium is a radius every block reads
+      Given the theme file "theme.json" is:
+        """json
+        { "Shape": { "small": 2, "medium": 6, "large": 10 } }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls
+        Item {
+          objectName: "root"
+          width: 300; height: 200
+          Button { id: b; text: "Save" }
+          Card { id: c; y: 40; width: 120; height: 80 }
+          readonly property real control: Theme.radius
+          readonly property real inner: Theme.radiusSmall
+          readonly property real tab: Theme.radiusMedium
+          readonly property real surface: Theme.radiusLarge
+          readonly property real button: b.background.radius
+          readonly property real card: c.background.radius
+        }
+        """
+      Then the property "control" of "root" is 6
+      And the property "inner" of "root" is 2
+      And the property "tab" of "root" is 4
+      And the property "surface" of "root" is 10
+      And the property "button" of "root" is 6
+      And the property "card" of "root" is 10
+      And there is no reload error
+
+    Scenario: With no theme the corners are the module's own
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls
+        Item {
+          objectName: "root"
+          readonly property real control: Theme.radius
+          readonly property real inner: Theme.radiusSmall
+          readonly property real tab: Theme.radiusMedium
+          readonly property real surface: Theme.radiusLarge
+        }
+        """
+      Then the property "control" of "root" is 8
+      And the property "inner" of "root" is 4
+      And the property "tab" of "root" is 6
+      And the property "surface" of "root" is 12
+
+    Scenario: An app that sets its own radius keeps the others in proportion
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls
+        Item {
+          objectName: "root"
+          readonly property real inner: Theme.radiusSmall
+          readonly property real tab: Theme.radiusMedium
+          readonly property real surface: Theme.radiusLarge
+          function round() { Theme.radius = 16 }
+        }
+        """
+      When the method "round" of "root" is called
+      Then the property "inner" of "root" is 8
+      And the property "tab" of "root" is 12
+      And the property "surface" of "root" is 24
+
   Rule: Ljos.Controls has every control Ljos.Controls.Basic has
 
     Scenario: A file finds each control and the dialogs, drawn or borrowed

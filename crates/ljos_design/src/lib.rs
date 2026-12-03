@@ -13,6 +13,7 @@
 use serde::Serialize;
 
 pub mod color;
+pub mod dtcg;
 pub mod fixture;
 pub mod limits;
 pub mod module;

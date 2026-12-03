@@ -131,7 +131,8 @@ enum Command {
         #[command(subcommand)]
         command: android::AndroidCommand,
     },
-    /// The module Ljos.Design: `export` writes it as QML files.
+    /// The module Ljos.Design: `export` writes it as QML files, `tokens`
+    /// takes a theme file to Design Tokens for a design tool and back.
     Design {
         #[command(subcommand)]
         command: design::DesignCommand,
@@ -205,7 +206,10 @@ fn run() -> anyhow::Result<()> {
             Ok(())
         }
         Command::I18n { command } => i18n::run(command),
-        Command::Design { command } => design::run(command),
+        Command::Design { command } => match design::run(command)? {
+            0 => Ok(()),
+            status => exit(status),
+        },
         Command::Android { command } => android::run(command),
         Command::Check(check) => check.run(),
         Command::Types(types) => types.run(),

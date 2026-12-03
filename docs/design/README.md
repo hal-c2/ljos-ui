@@ -96,7 +96,7 @@ These surfaces are being built in wave 11; this is how ARCHITECTURE.md §14 stat
 | `design_contrast` | Foreground, background, optional size and weight and the layers between → ratio, AA/AAA, APCA advice, and the nearest passing foreground of the same hue. |
 | `design_motion` | Kind, frequency, size → duration, easing, spring, reduced-motion fallback and a QML snippet. |
 | `design_rules` | Lists or explains rule codes with severity, check, fix and guide link. |
-| Token module (planned name `Ljos.Design`) | Singletons for colour roles, motion, spacing and type; ready enter/exit transitions for popups. `ljos design export <dir>` writes it out as plain files for Qt. |
+| Token module (planned name `Ljos.Design`) | Singletons for colour roles, motion, spacing, corner radii and type; ready enter/exit transitions for popups. `ljos design export <dir>` writes it out as plain files for Qt. |
 
 ## Pre-flight: answer before you write a component
 
