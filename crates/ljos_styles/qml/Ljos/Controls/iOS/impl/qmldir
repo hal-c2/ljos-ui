@@ -1,0 +1,3 @@
+module Ljos.Controls.iOS.impl
+PopupEnter 1.0 PopupEnter.qml
+PopupShade 1.0 PopupShade.qml
