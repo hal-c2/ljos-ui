@@ -43,10 +43,14 @@ supported = true
 [[controls]]
 name = "Control"
 supported = true
+fallback = "Basic"
+notes = "The docs give it no Material look of its own: Basic's file draws it, coloured by the palette Material sets."
 
 [[controls]]
 name = "DayOfWeekRow"
 supported = true
+fallback = "Basic"
+notes = "The docs give it no Material look of its own: Basic's file draws it, coloured by the palette Material sets."
 
 [[controls]]
 name = "DelayButton"
@@ -119,6 +123,8 @@ supported = true
 [[controls]]
 name = "MonthGrid"
 supported = true
+fallback = "Basic"
+notes = "The docs give it no Material look of its own: Basic's file draws it, coloured by the palette Material sets."
 
 [[controls]]
 name = "Page"
@@ -215,6 +221,8 @@ supported = true
 [[controls]]
 name = "TableViewDelegate"
 supported = true
+fallback = "Basic"
+notes = "The docs give it no Material look of its own: Basic's file draws it, coloured by the palette Material sets."
 
 [[controls]]
 name = "TextArea"
@@ -261,6 +269,8 @@ supported = true
 [[controls]]
 name = "WeekNumberColumn"
 supported = true
+fallback = "Basic"
+notes = "The docs give it no Material look of its own: Basic's file draws it, coloured by the palette Material sets."
 
 [[attached]]
 name = "Material"
