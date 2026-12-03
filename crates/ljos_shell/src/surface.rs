@@ -253,8 +253,10 @@ impl Painter {
     /// callback.
     pub(crate) fn draws_backdrop_materials(&self) -> bool {
         match self {
-            // DECISION: off until `ljos_egui::backdrop_wgpu` lands.
-            Painter::Wgpu(_) => false,
+            // DECISION: on. `crate::backdrop_wgpu` draws the frame up to
+            // each backdrop into a canvas before egui-wgpu's window pass,
+            // on every target this painter serves (desktop and iOS).
+            Painter::Wgpu(_) => true,
             Painter::Cpu(_) => false,
             // DECISION: off until `gl_backdrop` lands.
             #[cfg(gl_painter)]
@@ -404,13 +406,25 @@ impl Painter {
                 crate::layer_color_space::tag(window, color_space);
                 let started = std::time::Instant::now();
                 WGPU_DROPPED.set(false);
+                // A frame with backdrop materials is drawn up to its last
+                // one beforehand, and its time counts as drawing; one
+                // without is handed over untouched.
+                let clear = clear.to_normalized_gamma_f32();
+                let split = crate::backdrop_wgpu::draw_beneath(
+                    painter,
+                    window,
+                    pixels_per_point,
+                    clear,
+                    primitives,
+                );
+                let primitives = split.as_deref().unwrap_or(primitives);
                 // egui-wgpu draws and presents in one call, and times only
                 // the waits inside it: for the surface's next texture, the
                 // submit and the present.
                 let waited = painter.paint_and_update_textures(
                     ViewportId::ROOT,
                     pixels_per_point,
-                    clear.to_normalized_gamma_f32(),
+                    clear,
                     primitives,
                     pending,
                     Vec::new(),

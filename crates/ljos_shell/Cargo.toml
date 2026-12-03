@@ -14,7 +14,8 @@ ljos_controls = { path = "../ljos_controls" }
 # The native-look styles, registered over the controls. The platform's own
 # is on for its target (below); the facade's `styles-*` add others.
 ljos_styles = { path = "../ljos_styles" }
-ljos_egui = { path = "../ljos_egui" }
+# `wgpu`: backdrop materials on the wgpu painter (src/backdrop_wgpu.rs).
+ljos_egui = { path = "../ljos_egui", features = ["wgpu"] }
 # B0's shader callbacks, which the GL painter runs (src/gl_shader.rs).
 # R draws a window on the processor, with threads (src/cpu.rs).
 ljos_render = { path = "../ljos_render", features = ["b0", "threads"] }

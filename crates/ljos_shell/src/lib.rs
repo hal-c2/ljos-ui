@@ -50,6 +50,7 @@ mod appkit_drag_out;
 #[cfg(target_os = "macos")]
 mod appkit_menu;
 mod back_told;
+mod backdrop_wgpu;
 mod badge;
 mod color_space;
 mod cpu;
