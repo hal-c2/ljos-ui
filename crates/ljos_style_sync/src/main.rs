@@ -76,7 +76,8 @@ fn main() -> ExitCode {
     }
 }
 
-/// Whether the manifests match the docs (always true when not checking).
+/// Whether the manifests match the docs and are valid. Writing, it is
+/// false only when a manifest failed validation and was not written.
 fn run(args: Args) -> Result<bool> {
     let version = args.qt_docs_version.as_deref();
     if let Some(v) = version
@@ -178,7 +179,7 @@ fn run(args: Args) -> Result<bool> {
     if args.check && clean {
         println!("styles:sync: the manifests match the docs");
     }
-    Ok(clean || !args.check)
+    Ok(clean)
 }
 
 /// The committed manifest, read as it is: an invalid one still compares.
