@@ -12,7 +12,8 @@
 // DECISION: the press layer is the measured one (#10000000 over the fill,
 // in over 100 ms, out within a second), not StateLayer's 0.10 plus a
 // Ripple: material-press.feature reads the pixel it leaves (#c9caca). The
-// StateLayer draws only hover and a key's focus.
+// StateLayer draws only a key's focus: no hover either, which the
+// feature's resting pointer would see.
 import QtQuick
 import QtQuick.Controls.impl
 import QtQuick.Controls.Material
@@ -89,14 +90,15 @@ T.Button {
                            : control.down || control.hovered ? 3 : 1
             }
 
-            // Hover and a key's focus.
+            // A key's focus. No hover layer: Qt 6.11's button shows none
+            // under a pointer that rests on it after a press
+            // (features/controls/material-press.feature reads the fill).
             StateLayer {
                 width: parent.width
                 height: parent.height
                 radius: parent.radius
                 ink: control.highlighted && !control.flat ? M3.on(control.Material.accent)
                      : control.flat ? control.Material.accent : control.Material.foreground
-                hovered: control.enabled && control.hovered
                 focused: control.enabled && control.visualFocus
             }
 

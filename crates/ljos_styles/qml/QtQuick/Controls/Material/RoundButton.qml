@@ -75,13 +75,15 @@ T.RoundButton {
                            : control.down || control.hovered ? 3 : 1
             }
 
+            // A key's focus. No hover layer: Qt 6.11's round button shows
+            // none under a pointer that rests on it after a press
+            // (features/controls/material-press.feature reads the fill).
             StateLayer {
                 width: parent.width
                 height: parent.height
                 radius: parent.radius
                 ink: control.highlighted && !control.flat ? M3.on(control.Material.accent)
                      : control.flat ? control.Material.accent : control.Material.foreground
-                hovered: control.enabled && control.hovered
                 focused: control.enabled && control.visualFocus
             }
 
