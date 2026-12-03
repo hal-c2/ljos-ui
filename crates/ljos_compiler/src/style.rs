@@ -1,7 +1,38 @@
 //! The Controls style a program gets when it is started, as Qt chooses it
 //! at run time from the environment, a configuration file and the platform.
 
+use std::sync::{PoisonError, RwLock};
+
 use ljos_front::project::ControlsStyle;
+
+/// The styles of a crate of further styles the program links
+/// (`ljos_styles`), by Qt's names: a platform's own default is chosen only
+/// when the program has it ([`platform_style_among`]).
+static LINKED_STYLES: RwLock<Vec<&'static str>> = RwLock::new(Vec::new());
+
+/// Tells the choice of a platform's default style that the program has
+/// these styles (Qt's names, `iOS`, `Windows`), as a crate of further
+/// styles brings them. A program that links `ljos_styles` calls this with
+/// its `style_names()` before it compiles, so a program that chooses no
+/// style gets the platform's as Qt would; without it the fallback stays.
+// DECISION: process-wide, as the platform is: the styles a program links
+// do not change while it runs, and every caller of `controls_style` (the
+// project loader among them) then agrees without each being handed them.
+pub fn add_linked_styles(names: impl IntoIterator<Item = &'static str>) {
+    let mut linked = LINKED_STYLES.write().unwrap_or_else(PoisonError::into_inner);
+    for name in names {
+        if !linked.contains(&name) {
+            linked.push(name);
+        }
+    }
+}
+
+fn is_linked(name: &str) -> bool {
+    LINKED_STYLES
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .contains(&name)
+}
 
 /// The style Qt's run-time selection gives a program started with these
 /// variables on this system: `QT_QUICK_CONTROLS_STYLE`, else `Style` of
@@ -19,13 +50,11 @@ pub fn controls_style(
 }
 
 /// The style a program that chooses none has on `os` (as
-/// `std::env::consts::OS` names it), as Qt documents the default of each
-/// platform: Fusion on Linux, Material on Android. `None` is Basic, which
-/// is also where Qt has a style of the platform's own that Ljós does not
-/// have (Windows, iOS). On macOS Qt's default is its macOS style; Ljós
-/// has `QtQuick.Controls.macOS`, but it draws only `Button` so far, so a
-/// program that chooses no style keeps Basic there until it draws more
-/// (`docs/site/controls/styles.md`).
+/// `std::env::consts::OS` names it) with only the styles `ljos_controls`
+/// has: Fusion on Linux, Material on Android, as Qt documents them. `None`
+/// is Basic, which is also where Qt's default is a style only `ljos_styles`
+/// has (Windows, iOS, macOS: `ljos_controls`' macOS draws only `Button`).
+/// [`platform_style_among`] chooses with those too.
 // DECISION: the platform is that of the machine that compiles; a program
 // compiled for another names its style.
 pub fn platform_style(os: &str) -> Option<&'static str> {
@@ -33,6 +62,34 @@ pub fn platform_style(os: &str) -> Option<&'static str> {
         "linux" => Some("Fusion"),
         "android" => Some("Material"),
         _ => None,
+    }
+}
+
+/// The default style Qt's docs give `os`
+/// (<https://doc.qt.io/qt-6/qtquickcontrols-styles.html>): Fusion on
+/// Linux, Material on Android, iOS on iOS, macOS on macOS, Windows on
+/// Windows; `None` is Basic, every other platform's.
+// DECISION: Windows on Windows, as the docs' table has it, though
+// FluentWinUI3 is the style designed for Windows 11: the style is chosen
+// as the program compiles, for the platform, not for a release of it.
+pub fn qt_platform_style(os: &str) -> Option<&'static str> {
+    match os {
+        "linux" => Some("Fusion"),
+        "android" => Some("Material"),
+        "ios" => Some("iOS"),
+        "macos" => Some("macOS"),
+        "windows" => Some("Windows"),
+        _ => None,
+    }
+}
+
+/// The style a program that chooses none has on `os`: Qt's default there
+/// ([`qt_platform_style`]) when `has` says the program has it, else the
+/// one it has without further styles ([`platform_style`]).
+pub fn platform_style_among(os: &str, has: impl Fn(&str) -> bool) -> Option<&'static str> {
+    match qt_platform_style(os) {
+        Some(style) if has(style) => Some(style),
+        _ => platform_style(os),
     }
 }
 
@@ -48,7 +105,7 @@ pub fn controls_style_on(
     let from_conf = |key: &str| given(conf.as_deref().and_then(|text| ini_value(text, key)));
     let name = given(var("QT_QUICK_CONTROLS_STYLE"))
         .or_else(|| from_conf("Style"))
-        .or_else(|| platform_style(os).map(str::to_owned))?;
+        .or_else(|| platform_style_among(os, is_linked).map(str::to_owned))?;
     let fallback =
         given(var("QT_QUICK_CONTROLS_FALLBACK_STYLE")).or_else(|| from_conf("FallbackStyle"));
     Some(ControlsStyle { name, fallback })
@@ -158,5 +215,22 @@ mod tests {
             controls_style_on("linux", var, read),
             named("Universal", None)
         );
+    }
+
+    /// With `ljos_styles`' styles linked, each platform has the default Qt
+    /// documents for it; a style not linked leaves today's fallback.
+    #[test]
+    fn a_linked_style_is_the_platforms_default_where_qt_makes_it_so() {
+        let all = |_: &str| true;
+        assert_eq!(platform_style_among("ios", all), Some("iOS"));
+        assert_eq!(platform_style_among("macos", all), Some("macOS"));
+        assert_eq!(platform_style_among("windows", all), Some("Windows"));
+        assert_eq!(platform_style_among("linux", all), Some("Fusion"));
+        assert_eq!(platform_style_among("android", all), Some("Material"));
+        assert_eq!(platform_style_among("freebsd", all), None);
+        let only_material = |s: &str| s == "Material";
+        assert_eq!(platform_style_among("ios", only_material), None);
+        assert_eq!(platform_style_among("windows", only_material), None);
+        assert_eq!(platform_style_among("linux", only_material), Some("Fusion"));
     }
 }
