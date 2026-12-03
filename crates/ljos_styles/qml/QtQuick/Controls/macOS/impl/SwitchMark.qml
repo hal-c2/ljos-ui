@@ -7,8 +7,13 @@
 // A capsule, the accent when on and a well when off, with a round white
 // knob that slides to the side that is on. With reduced motion the knob
 // moves at once.
+//
+// With Liquid Glass on (macOS 26; docs/research/liquid-glass.md §4, §5)
+// the knob held down or dragged turns to glass over the track, and is
+// white again when let go.
 import QtQuick
 import QtQuick.Controls.macOS.impl
+import Ljos.Controls.LiquidGlass
 
 Item {
     id: track
@@ -21,6 +26,8 @@ Item {
     property bool mirrored: false
     // 0 to 1, how far the knob is toward the on side; a drag moves it.
     property real position: checked ? 1 : 0
+    property bool glass: look ? look.glass === true : false
+    readonly property bool glassy: glass && down
 
     implicitWidth: 38
     implicitHeight: 22
@@ -51,8 +58,8 @@ Item {
         radius: height / 2
         y: inset
         x: inset + (track.mirrored ? 1 - track.position : track.position) * travel
-        color: track.look ? track.look.knob : "white"
-        border.width: 0.5
+        color: track.glassy ? "transparent" : track.look ? track.look.knob : "white"
+        border.width: track.glassy ? 0 : 0.5
         border.color: track.look ? track.look.fieldStroke : "transparent"
         Behavior on x {
             enabled: !Aqua.reducedMotion
@@ -61,6 +68,24 @@ Item {
         Behavior on width {
             enabled: !Aqua.reducedMotion
             NumberAnimation { duration: Aqua.pressDuration }
+        }
+
+        Glass {
+            id: knobGlass
+            anchors.fill: parent
+            // Kept while it materializes out after a release.
+            visible: track.glass && (track.down || knobGlass.presence > 0)
+            shown: track.down
+            size: LiquidGlass.small
+            schemeDark: track.look ? track.look.dark === true : false
+            highContrast: track.look ? track.look.glassContrast === true : false
+            borders: track.look ? track.look.glassBorders === true : false
+            reducedMotion: Aqua.reducedMotion
+            glassLook: track.look && track.look.glassLook !== undefined ? track.look.glassLook
+                                                                         : LiquidGlass.clearLook
+            interactive: true
+            pressed: track.down
+            radius: knob.radius
         }
     }
 

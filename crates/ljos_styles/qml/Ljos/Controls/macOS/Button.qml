@@ -173,6 +173,11 @@ T.Button {
                 borderless: control.subtle
                 hovered: control.hovered
                 focusShown: control.visualFocus
+                // Liquid Glass draws a large button as a capsule, smaller
+                // ones as rounded rectangles (docs/research/liquid-glass.md §5).
+                capsule: MacOSTheme.controlSize === Aqua.large
+                pressX: control.pressX
+                pressY: control.pressY
             }
         }
     }

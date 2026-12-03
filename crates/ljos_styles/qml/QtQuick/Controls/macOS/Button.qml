@@ -16,6 +16,7 @@ import QtQuick
 import QtQuick.Controls.impl
 import QtQuick.Controls.macOS.impl
 import QtQuick.Templates as T
+import Ljos.Controls.LiquidGlass
 
 T.Button {
     id: control
@@ -58,15 +59,18 @@ T.Button {
             // A flat button has a plate only while held down, checked or
             // highlighted; its focus ring shows without one, on the window.
             readonly property bool shown: !control.flat || control.down || control.filled
+            // Liquid Glass (macOS 26; docs/research/liquid-glass.md §5): the
+            // plate is glass instead, a flat button's stays bare.
+            readonly property bool glassy: control.look.glass && (!control.flat || control.filled)
             implicitWidth: control.metrics.buttonMinWidth
             implicitHeight: control.metrics.buttonHeight
             radius: control.metrics.buttonRadius
             visible: shown || control.visualFocus
-            color: !shown ? "transparent"
+            color: !shown || glassy ? "transparent"
                  : control.filled ? (control.down ? control.look.accentPressed : control.look.accent)
                  : control.flat ? control.look.quaternaryLabel
                  : control.down ? control.look.controlPressed : control.look.control
-            border.width: shown && !control.filled && !control.flat ? 0.5 : 0
+            border.width: shown && !glassy && !control.filled && !control.flat ? 0.5 : 0
             border.color: control.look.bezelStroke
             opacity: control.enabled ? 1 : 0.5
 
@@ -78,7 +82,26 @@ T.Button {
                 height: parent.height
                 radius: parent.radius
                 color: control.look.bezelShadow
-                visible: plate.shown && !control.flat
+                visible: plate.shown && !control.flat && !plate.glassy
+            }
+
+            Glass {
+                width: parent.width
+                height: parent.height
+                visible: plate.glassy
+                size: LiquidGlass.small
+                schemeDark: control.look.dark
+                highContrast: control.look.glassContrast
+                borders: control.look.glassBorders
+                reducedMotion: Aqua.reducedMotion
+                glassLook: control.look.glassLook
+                prominent: control.filled
+                tint: control.look.accent
+                interactive: true
+                pressed: control.down
+                pressX: control.pressX
+                pressY: control.pressY
+                radius: plate.radius
             }
 
             FocusRing {

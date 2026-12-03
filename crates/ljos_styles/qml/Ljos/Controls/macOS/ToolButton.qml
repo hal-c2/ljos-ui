@@ -17,6 +17,7 @@ T.ToolButton {
 
     property string iconName: ""
     readonly property color ink: !enabled ? MacOSTheme.disabledControlText
+                                 : MacOSTheme.glass && highlighted ? MacOSTheme.accentText
                                  : checked ? MacOSTheme.accent
                                  : MacOSTheme.secondaryLabel
 
@@ -76,7 +77,9 @@ T.ToolButton {
                 display: parent.glyphShown ? T.AbstractButton.TextOnly : control.display
                 text: control.text
                 font: control.font
-                color: control.enabled ? MacOSTheme.label : MacOSTheme.disabledControlText
+                color: !control.enabled ? MacOSTheme.disabledControlText
+                     : MacOSTheme.glass && control.highlighted ? MacOSTheme.accentText
+                     : MacOSTheme.label
             }
         }
     }
@@ -90,15 +93,26 @@ T.ToolButton {
                 anchors.fill: parent
                 radius: MacOSTheme.metrics.buttonRadius
                 color: MacOSTheme.quaternaryLabel
-                visible: control.hovered || control.checked || control.highlighted
-                         || control.down
+                visible: (control.hovered || control.checked || control.highlighted
+                          || control.down) && !MacOSTheme.glass
             }
+            // DECISION: with Liquid Glass on, a toolbar item is always on
+            // glass (docs/research/liquid-glass.md §6): icon items share
+            // their toolbar's, an item with text has its own, as does a
+            // highlighted (prominent) one, tinted with the accent.
             Bezel {
                 anchors.fill: parent
                 look: MacOSTheme
                 radius: MacOSTheme.metrics.buttonRadius
                 down: control.down
-                borderless: true
+                borderless: !MacOSTheme.glass
+                filled: MacOSTheme.glass && control.highlighted
+                ownGlass: control.highlighted
+                          || (control.text.length > 0
+                              && (control.display !== T.AbstractButton.IconOnly
+                                  || control.iconName.length === 0))
+                pressX: control.pressX
+                pressY: control.pressY
                 hovered: control.hovered
                 focusShown: control.visualFocus
             }

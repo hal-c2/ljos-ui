@@ -52,14 +52,21 @@ T.ToolButton {
                 radius: 5
                 color: control.look.quaternaryLabel
                 visible: (control.hovered || control.checked) && !control.down && control.enabled
+                         && !control.look.glass
             }
 
+            // DECISION: with Liquid Glass on, a toolbar item is always on
+            // glass (docs/research/liquid-glass.md §6): icon items share
+            // their toolbar's, an item with text has its own.
             Bezel {
                 width: parent.width
                 height: parent.height
                 look: control.look
                 radius: 5
-                borderless: true
+                borderless: !control.look.glass
+                ownGlass: control.display !== IconLabel.IconOnly && control.text.length > 0
+                pressX: control.pressX
+                pressY: control.pressY
                 down: control.down
                 hovered: control.hovered
                 focusShown: control.visualFocus

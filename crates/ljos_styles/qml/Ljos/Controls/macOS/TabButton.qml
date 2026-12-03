@@ -108,6 +108,8 @@ T.TabButton {
             look: MacOSTheme
             selected: control.checked
             down: control.down
+            pressX: control.pressX
+            pressY: control.pressY
             focusShown: control.visualFocus
             radius: MacOSTheme.boxRadius
             mirrored: control.mirrored
