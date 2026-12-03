@@ -24,6 +24,9 @@ T.Popup {
         Platter {
             radius: IOSTheme.radiusMenu
             color: IOSTheme.elevatedBackground
+            // Liquid Glass follows the app's IOSTheme, not only the system.
+            glass: IOSTheme.glass
+            glassLook: IOSTheme.glassLook
         }
     }
 }

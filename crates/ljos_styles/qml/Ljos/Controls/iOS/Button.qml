@@ -9,6 +9,7 @@ import QtQuick
 import QtQuick.Controls.impl
 import QtQuick.Templates as T
 import QtQuick.Controls.iOS.impl
+import Ljos.Controls.LiquidGlass
 
 T.Button {
     id: control
@@ -168,15 +169,38 @@ T.Button {
 
     background: Component {
         Item {
+            id: face
             implicitWidth: IOSTheme.controlHeight
             implicitHeight: IOSTheme.controlHeight
+            // Liquid Glass (iOS 26; docs/research/liquid-glass.md §5): a
+            // button with a plate is a capsule of glass, tinted, or filled
+            // with the accent when it is the filled one; a plain one stays
+            // plain. It brightens where it is pressed.
+            readonly property bool glassy: IOSTheme.glass && (control.filled || !control.subtle)
 
+            Glass {
+                width: parent.width
+                height: parent.height
+                visible: face.glassy
+                size: LiquidGlass.small
+                schemeDark: IOSTheme.dark
+                highContrast: IOSTheme.highContrast
+                borders: IOSStyle.glassBorders
+                reducedMotion: IOSTheme.reducedMotion
+                glassLook: IOSTheme.glassLook
+                prominent: control.filled
+                tint: control.accent
+                interactive: true
+                pressed: control.down
+                pressX: control.pressX - face.x
+                pressY: control.pressY - face.y
+            }
             Rectangle {
                 id: plate
                 width: parent.width
                 height: parent.height
-                radius: IOSTheme.radius
-                color: control.fill
+                radius: face.glassy ? height / 2 : IOSTheme.radius
+                color: face.glassy ? "transparent" : control.fill
                 Behavior on color {
                     ColorAnimation { duration: IOSTheme.quick; easing.type: Easing.OutCubic }
                 }
@@ -199,7 +223,7 @@ T.Button {
             // Outside the plate, in the tint, where a key brought the focus.
             FocusRing {
                 objectName: "focusRing"
-                cornerRadius: IOSTheme.radius
+                cornerRadius: face.glassy ? height / 2 : IOSTheme.radius
                 tint: control.accent
                 shown: control.visualFocus
             }
