@@ -86,8 +86,8 @@ Feature: A declared padding is the file's, not the Column's
   Rule: A Ljós Column's padding stays its own under a declared name
 
     Background:
-      Given the file "Field.qml":
-        """qml
+      Given the file "Field.ljos":
+        """ljos
         import Ljos.Ui
         import Ljos.Layout
         Column {

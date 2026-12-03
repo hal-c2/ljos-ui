@@ -78,7 +78,6 @@ Feature: Transitions of Ljós's arrangement
       Given the QML:
         """qml
         import QtQuick
-        import Ljos.Ui
         import Ljos.Layout
         Item {
           id: root

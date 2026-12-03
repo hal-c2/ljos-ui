@@ -276,8 +276,8 @@ Feature: Ljós's API as TypeScript declarations, and its scripts checked by Type
       Then TypeScript reports nothing
 
     Scenario: A file whose scripts are still JavaScript is not given to TypeScript
-      Given the file "Gauge.qml":
-        """qml
+      Given the file "Gauge.ljos":
+        """ljos
         pragma Scripts: JavaScript; import Ljos.Ui
         Item {
           property real level: 0
