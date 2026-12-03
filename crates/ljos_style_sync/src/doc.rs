@@ -17,12 +17,19 @@ pub struct Page {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Block {
-    Heading { level: u8, id: String, text: String },
+    Heading {
+        level: u8,
+        id: String,
+        text: String,
+    },
     /// A paragraph or a list item.
     Text(Text),
     Table(Table),
     /// A QML signature in a property or method's documentation.
-    Proto { text: String, method: bool },
+    Proto {
+        text: String,
+        method: bool,
+    },
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -128,7 +135,10 @@ pub fn parse(html: &str) -> Page {
 pub fn version_in(title: &str) -> Option<String> {
     let at = title.rfind("Qt ")?;
     let rest = &title[at + 3..];
-    let digits: String = rest.chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
+    let digits: String = rest
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == '.')
+        .collect();
     let mut parts = digits.split('.').filter(|p| !p.is_empty());
     let (major, minor) = (parts.next()?, parts.next()?);
     Some(format!("{major}.{minor}"))
@@ -139,7 +149,9 @@ pub fn version_in(title: &str) -> Option<String> {
 fn inside_block(el: ElementRef) -> bool {
     el.ancestors().any(|n| match n.value() {
         Node::Element(e) => {
-            e.name() == "table" || e.name() == "li" || (e.name() == "div" && e.classes().any(|c| c == "qmlproto"))
+            e.name() == "table"
+                || e.name() == "li"
+                || (e.name() == "div" && e.classes().any(|c| c == "qmlproto"))
         }
         _ => false,
     })
@@ -162,7 +174,10 @@ pub fn normalise(text: &str) -> String {
 }
 
 fn codes_of(el: ElementRef) -> Vec<String> {
-    el.select(&selector("code")).map(text_of).filter(|c| !c.is_empty()).collect()
+    el.select(&selector("code"))
+        .map(text_of)
+        .filter(|c| !c.is_empty())
+        .collect()
 }
 
 fn links_of(el: ElementRef) -> Vec<Link> {
@@ -214,8 +229,14 @@ mod tests {
 
     #[test]
     fn reads_the_version_from_the_title() {
-        assert_eq!(version_in("iOS Style | Qt Quick Controls | Qt 6.12.1").as_deref(), Some("6.12"));
-        assert_eq!(version_in("Material Style | Qt 6.11").as_deref(), Some("6.11"));
+        assert_eq!(
+            version_in("iOS Style | Qt Quick Controls | Qt 6.12.1").as_deref(),
+            Some("6.12")
+        );
+        assert_eq!(
+            version_in("Material Style | Qt 6.11").as_deref(),
+            Some("6.11")
+        );
         assert_eq!(version_in("Styles"), None);
     }
 
@@ -249,10 +270,14 @@ mod tests {
             })
             .collect();
         assert_eq!(kinds, ["h", "p", "table", "li", "proto"]);
-        let Block::Table(t) = &page.blocks[2] else { panic!() };
+        let Block::Table(t) = &page.blocks[2] else {
+            panic!()
+        };
         assert_eq!(t.header, ["Constant", "Description"]);
         assert_eq!(t.rows[0][0].codes, ["Material.Light"]);
-        let Block::Proto { text, method } = &page.blocks[4] else { panic!() };
+        let Block::Proto { text, method } = &page.blocks[4] else {
+            panic!()
+        };
         assert_eq!(text, "Material.accent : color");
         assert!(!method);
     }

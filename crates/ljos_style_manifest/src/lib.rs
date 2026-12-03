@@ -220,7 +220,11 @@ pub struct Invalid {
 
 impl fmt::Display for Invalid {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let style = if self.style.is_empty() { "manifest" } else { &self.style };
+        let style = if self.style.is_empty() {
+            "manifest"
+        } else {
+            &self.style
+        };
         write!(f, "{style} manifest: {}", self.problems.join("; "))
     }
 }
@@ -265,7 +269,9 @@ impl Manifest {
     }
 
     pub fn enumeration(&self, owner: &str, name: &str) -> Option<&Enum> {
-        self.enums.iter().find(|e| e.owner == owner && e.name == name)
+        self.enums
+            .iter()
+            .find(|e| e.owner == owner && e.name == name)
     }
 
     /// Checks what serde cannot: names are unique, every fallback names a
@@ -281,10 +287,16 @@ impl Manifest {
             problem("`module` is empty".into());
         }
         if !is_version(&self.qt_version) {
-            problem(format!("`qt_version` {:?} is not major.minor", self.qt_version));
+            problem(format!(
+                "`qt_version` {:?} is not major.minor",
+                self.qt_version
+            ));
         }
         if !self.fallback_style.is_empty() && !is_style(&self.fallback_style) {
-            problem(format!("`fallback_style` {:?} names no style", self.fallback_style));
+            problem(format!(
+                "`fallback_style` {:?} names no style",
+                self.fallback_style
+            ));
         }
         for p in &self.platforms {
             if !KNOWN_PLATFORMS.contains(&p.as_str()) {
@@ -306,7 +318,10 @@ impl Manifest {
             }
             if !c.fallback.is_empty() {
                 if !is_style(&c.fallback) {
-                    problem(format!("{}: fallback {:?} names no style", c.name, c.fallback));
+                    problem(format!(
+                        "{}: fallback {:?} names no style",
+                        c.name, c.fallback
+                    ));
                 } else if c.fallback == self.style {
                     problem(format!("{}: falls back to its own style", c.name));
                 }
@@ -328,10 +343,17 @@ impl Manifest {
                     problem(format!("{}: a property has no name or type", a.name));
                 }
                 if !p.since.is_empty() && !is_version(&p.since) {
-                    problem(format!("{}.{}: `since` {:?} is not major.minor", a.name, p.name, p.since));
+                    problem(format!(
+                        "{}.{}: `since` {:?} is not major.minor",
+                        a.name, p.name, p.since
+                    ));
                 }
             }
-            for sig in duplicates(a.methods.iter().map(|m| format!("{} {}", m.name, m.signature))) {
+            for sig in duplicates(
+                a.methods
+                    .iter()
+                    .map(|m| format!("{} {}", m.name, m.signature)),
+            ) {
                 problem(format!("{}: method {sig} is listed twice", a.name));
             }
         }
@@ -368,7 +390,8 @@ fn is_style(name: &str) -> bool {
 
 fn is_version(v: &str) -> bool {
     let mut parts = v.split('.');
-    let ok = |p: Option<&str>| p.is_some_and(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
+    let ok =
+        |p: Option<&str>| p.is_some_and(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
     ok(parts.next()) && ok(parts.next()) && parts.next().is_none()
 }
 
@@ -464,7 +487,10 @@ values = "Light, Dark, System"
     #[test]
     fn an_unknown_key_is_an_error() {
         // A misspelt hand field would otherwise vanish on the next sync.
-        assert!(parse("style = \"iOS\"\n[[controls]]\nname = \"Button\"\nfallbak = \"Basic\"\n").is_err());
+        assert!(
+            parse("style = \"iOS\"\n[[controls]]\nname = \"Button\"\nfallbak = \"Basic\"\n")
+                .is_err()
+        );
     }
 
     #[test]
@@ -493,7 +519,10 @@ values = "Light, Dark, System"
         let text = err.to_string();
         assert!(text.contains("Button is listed twice"), "{text}");
         assert!(text.contains("\"Cupertino\" names no style"), "{text}");
-        assert!(text.contains("Dial is unsupported and names no fallback"), "{text}");
+        assert!(
+            text.contains("Dial is unsupported and names no fallback"),
+            "{text}"
+        );
         assert!(text.contains("not major.minor"), "{text}");
     }
 }

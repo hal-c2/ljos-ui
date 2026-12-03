@@ -1004,7 +1004,12 @@ impl Default for MaterialAttached {
             container_high,
             container_highest,
         ] = material_derived(0, primary, accent, bg);
-        let [touch_target, button_height, delegate_height, text_field_height] = material_sizes(0);
+        let [
+            touch_target,
+            button_height,
+            delegate_height,
+            text_field_height,
+        ] = material_sizes(0);
         Self {
             theme: 0,
             primary: Value::Color(primary),
@@ -1840,7 +1845,12 @@ fn sync_material(engine: &Engine, att: ObjectId) {
     // The style epoch read above is bumped by `set_material_defaults`, so
     // this runs again when the variant changes.
     let variant = material_defaults(engine).variant();
-    write_if_changed(engine, att, MaterialAttached::VARIANT.index, Value::Int(variant));
+    write_if_changed(
+        engine,
+        att,
+        MaterialAttached::VARIANT.index,
+        Value::Int(variant),
+    );
     for (prop, size) in MATERIAL_SIZES.into_iter().zip(material_sizes(variant)) {
         write_if_changed(engine, att, prop, Value::Int(size));
     }
@@ -2955,10 +2965,19 @@ mod tests {
         let m = MaterialAttached::default();
         // By enum, and by any shade of the row given as a colour.
         assert_eq!(m.shade(Value::Int(0), Value::Int(2)), rgb(0xef9a9a));
-        assert_eq!(m.shade(Value::Color(rgb(0xf44336)), Value::Int(9)), rgb(0xb71c1c));
-        assert_eq!(m.shade(Value::Color(rgb(0xb71c1c)), Value::Int(13)), rgb(0xd50000));
+        assert_eq!(
+            m.shade(Value::Color(rgb(0xf44336)), Value::Int(9)),
+            rgb(0xb71c1c)
+        );
+        assert_eq!(
+            m.shade(Value::Color(rgb(0xb71c1c)), Value::Int(13)),
+            rgb(0xd50000)
+        );
         // The shade is 500 when it is left out.
-        assert_eq!(m.shade(Value::Color(rgb(0x4caf50)), Value::Undefined), rgb(0x4caf50));
+        assert_eq!(
+            m.shade(Value::Color(rgb(0x4caf50)), Value::Undefined),
+            rgb(0x4caf50)
+        );
     }
 
     #[test]
@@ -3019,8 +3038,16 @@ mod tests {
         assert_eq!(tonal_surface(bg, primary, -3), bg);
         assert_eq!(tonal_surface(bg, primary, 2), blend(bg, primary, 0.05));
         assert_eq!(tonal_surface(bg, primary, 24), blend(bg, primary, 0.14));
-        let [on_primary, on_accent, outline, outline_variant, low, mid, high, highest] =
-            material_derived(0, primary, rgb(0xe91e63), bg);
+        let [
+            on_primary,
+            on_accent,
+            outline,
+            outline_variant,
+            low,
+            mid,
+            high,
+            highest,
+        ] = material_derived(0, primary, rgb(0xe91e63), bg);
         assert_eq!(on_primary, rgb(0xffffff));
         assert_eq!(on_accent, rgb(0xffffff));
         assert_eq!((outline, outline_variant), (rgb(0x79747e), rgb(0xcac4d0)));
@@ -3047,9 +3074,7 @@ mod tests {
         set_material_defaults(
             &engine,
             MaterialDefaults::from_vars(
-                |name| {
-                    (name == "QT_QUICK_CONTROLS_MATERIAL_VARIANT").then(|| "Dense".to_owned())
-                },
+                |name| (name == "QT_QUICK_CONTROLS_MATERIAL_VARIANT").then(|| "Dense".to_owned()),
                 |_| None,
             ),
         );
@@ -3082,10 +3107,19 @@ Item {
         let mut scene = ljos_quick::QuickScene::new(ljos_render::kurbo::Size::new(100.0, 100.0));
         scene.set_root(&engine, root).unwrap();
         ljos_drive::settle_at(&engine, &mut scene, ljos_runtime::Time::ZERO).unwrap();
-        assert_eq!(engine.read_by_name(root, "variant"), Value::Int(DENSE_VARIANT));
+        assert_eq!(
+            engine.read_by_name(root, "variant"),
+            Value::Int(DENSE_VARIANT)
+        );
         assert_eq!(engine.read_by_name(root, "buttonHeight"), Value::Int(32));
-        assert_eq!(engine.read_by_name(root, "outline"), Value::Color(rgb(0x938f99)));
-        assert_eq!(engine.read_by_name(root, "shade"), Value::Color(rgb(0xef9a9a)));
+        assert_eq!(
+            engine.read_by_name(root, "outline"),
+            Value::Color(rgb(0x938f99))
+        );
+        assert_eq!(
+            engine.read_by_name(root, "shade"),
+            Value::Color(rgb(0xef9a9a))
+        );
         assert_eq!(engine.read_by_name(root, "radius"), Value::Real(20.0));
         assert_eq!(
             engine.read_by_name(root, "container"),

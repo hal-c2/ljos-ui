@@ -264,7 +264,11 @@ fn manifest_source(enabled: &[&Def], manifests: &[Manifest]) -> String {
         let _ = writeln!(s, "        style: {:?},", def.style);
         let _ = writeln!(s, "        module: {module:?},");
         let _ = writeln!(s, "        dialect_module: {dialect_module:?},");
-        let _ = writeln!(s, "        directory: {:?},", format!("QtQuick/Controls/{}", def.style));
+        let _ = writeln!(
+            s,
+            "        directory: {:?},",
+            format!("QtQuick/Controls/{}", def.style)
+        );
         let _ = writeln!(
             s,
             "        dialect_directory: {:?},",

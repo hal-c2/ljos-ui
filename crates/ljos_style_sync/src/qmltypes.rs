@@ -47,7 +47,11 @@ pub fn cross_check(manifest: &Manifest, qml: &Path) -> Vec<String> {
             .iter()
             .find(|c| c.exports.iter().any(|e| e.starts_with(&export)))
         else {
-            out.push(format!("{}: no type exported as {}", manifest.style, export.trim()));
+            out.push(format!(
+                "{}: no type exported as {}",
+                manifest.style,
+                export.trim()
+            ));
             continue;
         };
         for p in &c.properties {
@@ -57,20 +61,32 @@ pub fn cross_check(manifest: &Manifest, qml: &Path) -> Vec<String> {
         }
         for p in &a.properties {
             if !c.properties.contains(&p.name) {
-                out.push(format!("{}.{}: in the docs, not in .qmltypes", a.name, p.name));
+                out.push(format!(
+                    "{}.{}: in the docs, not in .qmltypes",
+                    a.name, p.name
+                ));
             }
         }
         for m in &a.methods {
             if !c.methods.contains(&m.name) {
-                out.push(format!("{}.{}(): in the docs, not in .qmltypes", a.name, m.name));
+                out.push(format!(
+                    "{}.{}(): in the docs, not in .qmltypes",
+                    a.name, m.name
+                ));
             }
         }
         for (name, values) in &c.enums {
             match manifest.enumeration(&a.name, name) {
-                None => out.push(format!("enum {}.{name}: in .qmltypes, not in the docs", a.name)),
+                None => out.push(format!(
+                    "enum {}.{name}: in .qmltypes, not in the docs",
+                    a.name
+                )),
                 Some(e) => {
                     for v in values.iter().filter(|v| !e.values.contains(v)) {
-                        out.push(format!("enum {}.{name}.{v}: in .qmltypes, not in the docs", a.name));
+                        out.push(format!(
+                            "enum {}.{name}.{v}: in .qmltypes, not in the docs",
+                            a.name
+                        ));
                     }
                 }
             }
@@ -81,7 +97,9 @@ pub fn cross_check(manifest: &Manifest, qml: &Path) -> Vec<String> {
 
 fn files(dir: &Path) -> Vec<PathBuf> {
     let mut found = Vec::new();
-    let Ok(entries) = fs::read_dir(dir) else { return found };
+    let Ok(entries) = fs::read_dir(dir) else {
+        return found;
+    };
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
@@ -185,7 +203,10 @@ impl Object {
     }
 
     fn first(&self, key: &str) -> String {
-        self.value(key).and_then(|v| v.first()).cloned().unwrap_or_default()
+        self.value(key)
+            .and_then(|v| v.first())
+            .cloned()
+            .unwrap_or_default()
     }
 }
 
@@ -221,7 +242,12 @@ fn collect(objects: &[Object], out: &mut Vec<Component>) {
                     .children
                     .iter()
                     .filter(|c| c.kind == "Enum")
-                    .map(|c| (c.first("name"), c.value("values").cloned().unwrap_or_default()))
+                    .map(|c| {
+                        (
+                            c.first("name"),
+                            c.value("values").cloned().unwrap_or_default(),
+                        )
+                    })
                     .collect(),
             });
         }
@@ -341,7 +367,13 @@ Module {
         assert_eq!(c.exports[0], "QtQuick.Controls.Sample/Sample 2.0");
         assert_eq!(c.properties, ["accent", "theme"]);
         assert_eq!(c.methods, ["color"]);
-        assert_eq!(c.enums, [("Theme".to_owned(), vec!["Light".into(), "Dark".into(), "System".into()])]);
+        assert_eq!(
+            c.enums,
+            [(
+                "Theme".to_owned(),
+                vec!["Light".into(), "Dark".into(), "System".into()]
+            )]
+        );
     }
 
     #[test]

@@ -17,7 +17,9 @@ pub fn keep_hand_fields(fresh: Manifest, old: &Manifest) -> Manifest {
         }
     }
     for a in &mut merged.attached {
-        let Some(old_a) = old.attached(&a.name) else { continue };
+        let Some(old_a) = old.attached(&a.name) else {
+            continue;
+        };
         for p in &mut a.properties {
             if let Some(o) = old_a.properties.iter().find(|o| o.name == p.name) {
                 p.behaviour = o.behaviour;
@@ -44,7 +46,12 @@ mod tests {
     #[test]
     fn hand_fields_survive_and_new_entries_come_in() {
         let old = Manifest {
-            controls: vec![control("Tumbler", false, "Basic", "drawn by Basic until the iOS wheel exists")],
+            controls: vec![control(
+                "Tumbler",
+                false,
+                "Basic",
+                "drawn by Basic until the iOS wheel exists",
+            )],
             attached: vec![Attached {
                 name: "Material".into(),
                 properties: vec![Property {
@@ -57,7 +64,10 @@ mod tests {
             ..Manifest::default()
         };
         let fresh = Manifest {
-            controls: vec![control("Tumbler", false, "Fusion", ""), control("Calendar", true, "", "")],
+            controls: vec![
+                control("Tumbler", false, "Fusion", ""),
+                control("Calendar", true, "", ""),
+            ],
             attached: vec![Attached {
                 name: "Material".into(),
                 properties: vec![
@@ -77,7 +87,15 @@ mod tests {
             ..Manifest::default()
         };
         let m = keep_hand_fields(fresh, &old);
-        assert_eq!(m.controls[0], control("Tumbler", false, "Basic", "drawn by Basic until the iOS wheel exists"));
+        assert_eq!(
+            m.controls[0],
+            control(
+                "Tumbler",
+                false,
+                "Basic",
+                "drawn by Basic until the iOS wheel exists"
+            )
+        );
         assert_eq!(m.controls[1].name, "Calendar");
         let props = &m.attached[0].properties;
         assert_eq!(props[0].behaviour, Behaviour::Hand);

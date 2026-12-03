@@ -4,7 +4,7 @@
 //! Compared as data, not as text, so a manifest reformatted by hand is not
 //! drift.
 
-use ljos_style_manifest::{Attached, ConfKey, Control, EnvVar, Enum, Manifest, Method, Property};
+use ljos_style_manifest::{Attached, ConfKey, Control, Enum, EnvVar, Manifest, Method, Property};
 
 pub fn diff(old: &Manifest, new: &Manifest) -> Vec<String> {
     let mut out = Vec::new();
@@ -15,15 +15,38 @@ pub fn diff(old: &Manifest, new: &Manifest) -> Vec<String> {
     };
     field("style", old.style.clone(), new.style.clone());
     field("module", old.module.clone(), new.module.clone());
-    field("dialect_module", old.dialect_module.clone(), new.dialect_module.clone());
+    field(
+        "dialect_module",
+        old.dialect_module.clone(),
+        new.dialect_module.clone(),
+    );
     field("qt_version", old.qt_version.clone(), new.qt_version.clone());
     field("since", old.since.clone(), new.since.clone());
     field("sources", old.sources.join(", "), new.sources.join(", "));
-    field("platforms", old.platforms.join(", "), new.platforms.join(", "));
-    field("default_on", old.default_on.join(", "), new.default_on.join(", "));
-    field("fallback_style", old.fallback_style.clone(), new.fallback_style.clone());
+    field(
+        "platforms",
+        old.platforms.join(", "),
+        new.platforms.join(", "),
+    );
+    field(
+        "default_on",
+        old.default_on.join(", "),
+        new.default_on.join(", "),
+    );
+    field(
+        "fallback_style",
+        old.fallback_style.clone(),
+        new.fallback_style.clone(),
+    );
 
-    keyed(&mut out, "control", &old.controls, &new.controls, |c| c.name.clone(), show_control);
+    keyed(
+        &mut out,
+        "control",
+        &old.controls,
+        &new.controls,
+        |c| c.name.clone(),
+        show_control,
+    );
     for a in &new.attached {
         match old.attached(&a.name) {
             None => out.push(format!("+ attached {}", a.name)),
@@ -35,17 +58,52 @@ pub fn diff(old: &Manifest, new: &Manifest) -> Vec<String> {
             out.push(format!("- attached {}", a.name));
         }
     }
-    keyed(&mut out, "enum", &old.enums, &new.enums, |e| format!("{}.{}", e.owner, e.name), show_enum);
-    keyed(&mut out, "environment", &old.environment, &new.environment, |e| e.name.clone(), show_env);
-    keyed(&mut out, "conf", &old.conf, &new.conf, |c| format!("[{}] {}", c.group, c.key), show_conf);
+    keyed(
+        &mut out,
+        "enum",
+        &old.enums,
+        &new.enums,
+        |e| format!("{}.{}", e.owner, e.name),
+        show_enum,
+    );
+    keyed(
+        &mut out,
+        "environment",
+        &old.environment,
+        &new.environment,
+        |e| e.name.clone(),
+        show_env,
+    );
+    keyed(
+        &mut out,
+        "conf",
+        &old.conf,
+        &new.conf,
+        |c| format!("[{}] {}", c.group, c.key),
+        show_conf,
+    );
     out
 }
 
 fn attached(out: &mut Vec<String>, old: &Attached, new: &Attached) {
     let prop_key = |p: &Property| format!("{}.{}", new.name, p.name);
-    keyed(out, "property", &old.properties, &new.properties, prop_key, show_property);
+    keyed(
+        out,
+        "property",
+        &old.properties,
+        &new.properties,
+        prop_key,
+        show_property,
+    );
     let method_key = |m: &Method| format!("{}.{}", new.name, m.signature);
-    keyed(out, "method", &old.methods, &new.methods, method_key, |_| String::new());
+    keyed(
+        out,
+        "method",
+        &old.methods,
+        &new.methods,
+        method_key,
+        |_| String::new(),
+    );
 }
 
 /// Lists compared by a key: `+` for a new entry, `-` for a gone one, `~`
