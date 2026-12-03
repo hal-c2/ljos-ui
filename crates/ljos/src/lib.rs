@@ -430,6 +430,14 @@ pub fn reduced_motion(engine: &Engine) -> bool {
     ljos_quick::reduced_motion(engine)
 }
 
+/// Whether the user asked for solid backgrounds in place of translucent
+/// ones (`Qt.styleHints.accessibility.reducedTransparency`). Tracked, as
+/// [`reduced_motion`] is.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn reduced_transparency(engine: &Engine) -> bool {
+    ljos_quick::reduced_transparency(engine)
+}
+
 /// Makes `font` the application font while the application runs, or the
 /// default again for `None`: every control, label and window that
 /// inherits its font takes it, keeping what it or an object above it set,

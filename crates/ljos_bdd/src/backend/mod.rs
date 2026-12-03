@@ -206,6 +206,14 @@ pub enum SystemSetting {
     FontScale(f64),
     /// Whether an assistive technology reads the application.
     ScreenReader(bool),
+    /// Solid backgrounds in place of translucent ones.
+    ReducedTransparency(bool),
+    DifferentiateWithoutColor(bool),
+    /// Shapes around controls (iOS's Show Borders).
+    ShowBorders(bool),
+    /// Whether the platform itself draws Liquid Glass.
+    LiquidGlass(bool),
+    GlassLook(ljos_a11y::GlassLook),
     /// How far, in pixels, a pointer goes before a press is a drag: what a
     /// platform such as Android says its touch slop is.
     DragDistance(i32),

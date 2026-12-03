@@ -171,7 +171,9 @@ pub use live_input::{
     Input, InputOrigin, InputWatch, PostInputError, WatchedInput, post_input, send_input,
     unwatch_input, watch_input,
 };
-pub use ljos_a11y::{ColorScheme, Contrast, DesktopSettings, HostPrefs, SettingValue, SystemPrefs};
+pub use ljos_a11y::{
+    ColorScheme, Contrast, DesktopSettings, GlassLook, HostPrefs, SettingValue, SystemPrefs,
+};
 pub use loader::Loader;
 #[allow(deprecated)]
 pub use metrics::{FontInfo, FontMetrics, TextMetrics};
@@ -209,10 +211,11 @@ pub use states::{
 pub use system_palette::{SystemPalette, color_group};
 pub use system_prefs::{
     AccessibilityHints, HeldPrefs, PRESS_AND_HOLD_INTERVAL, START_DRAG_DISTANCE, StyleHints,
-    color_scheme, contrast, font_scale, hold_system_prefs, press_and_hold_interval, reduced_motion,
-    report_system_prefs, restore_system_prefs, screen_reader_active, screen_reader_told,
-    set_screen_reader_from_platform, set_start_drag_distance, set_system_prefs,
-    start_drag_distance, style_hints, system_prefs, update_system_prefs,
+    color_scheme, contrast, font_scale, glass_look, hold_system_prefs, liquid_glass,
+    press_and_hold_interval, reduced_motion, reduced_transparency, report_system_prefs,
+    restore_system_prefs, screen_reader_active, screen_reader_told, set_screen_reader_from_platform,
+    set_start_drag_distance, set_system_prefs, show_borders, start_drag_distance, style_hints,
+    system_prefs, update_system_prefs,
 };
 pub use text::{
     DEFAULT_PIXEL_SIZE, SharedTextEngine, Text, TextInputs, fixed_font_family, font_families,

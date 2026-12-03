@@ -10,6 +10,11 @@
 //! it with the tracked getters here. Nothing polls: a value changes when a
 //! host says so, and what read it runs again.
 //!
+//! The Liquid Glass settings (`reducedTransparency`,
+//! `differentiateWithoutColor`, `showBorders`, `liquidGlass`, `glassLook`)
+//! follow the same path; docs/research/liquid-glass.md §7 says what each
+//! does to a material.
+//!
 //! The colour scheme is the one value an application may set
 //! (`Qt.styleHints.colorScheme = Qt.ColorScheme.Dark`). What it asked for
 //! stays while the system's scheme changes underneath, until it asks for
@@ -20,7 +25,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use ljos_a11y::{ColorScheme, Contrast, HostPrefs, SystemPrefs};
+use ljos_a11y::{ColorScheme, Contrast, GlassLook, HostPrefs, SystemPrefs};
 use ljos_engine::{Engine, Interception, LjosObject, ObjectId, Value};
 use ljos_reactive::WriteKind;
 
@@ -93,6 +98,15 @@ pub struct StyleHints {
     pub use_hover_effects: bool,
     #[ljos(notify)]
     pub mouse_quick_selection_threshold: i32,
+    /// Ours: the platform itself draws Liquid Glass (macOS 26, iOS 26 and
+    /// later), so a style that imitates it should.
+    #[ljos(notify, readonly)]
+    pub liquid_glass: bool,
+    /// Ours: 0 for Clear Liquid Glass, 1 for Tinted. No platform says
+    /// which the user chose (docs/research/liquid-glass.md §7), so it is
+    /// Clear unless an application or `LJOS_GLASS_LOOK` says otherwise.
+    #[ljos(notify, readonly)]
+    pub glass_look: i32,
 }
 
 /// `startDragDistance` until a host says otherwise: Qt's own default, what
@@ -102,8 +116,9 @@ pub struct StyleHints {
 pub const START_DRAG_DISTANCE: i32 = 10;
 
 /// `Qt.styleHints.accessibility`. `contrastPreference` is Qt's (6.10),
-/// `motionPreference` is documented for Qt 6.12; `fontScale` and
-/// `screenReaderActive` are ours.
+/// `motionPreference` is documented for Qt 6.12; `fontScale`,
+/// `screenReaderActive`, `reducedTransparency`,
+/// `differentiateWithoutColor` and `showBorders` are ours.
 #[derive(Debug, Default, LjosObject)]
 #[ljos(name = "AccessibilityHints", uncreatable)]
 pub struct AccessibilityHints {
@@ -118,6 +133,15 @@ pub struct AccessibilityHints {
     pub font_scale: f64,
     #[ljos(notify, readonly)]
     pub screen_reader_active: bool,
+    /// Solid backgrounds in place of translucent ones.
+    #[ljos(notify, readonly)]
+    pub reduced_transparency: bool,
+    /// Nothing told by colour alone.
+    #[ljos(notify, readonly)]
+    pub differentiate_without_color: bool,
+    /// Shapes around controls (iOS's Show Borders).
+    #[ljos(notify, readonly)]
+    pub show_borders: bool,
 }
 
 /// Per engine.
@@ -183,6 +207,9 @@ fn objects(engine: &Engine) -> Option<(ObjectId, ObjectId)> {
                 motion_preference: i32::from(p.reduced_motion),
                 font_scale: p.font_scale,
                 screen_reader_active: p.screen_reader_active,
+                reduced_transparency: p.reduced_transparency,
+                differentiate_without_color: p.differentiate_without_color,
+                show_borders: p.show_borders,
             },
             None,
         )
@@ -218,6 +245,8 @@ fn objects(engine: &Engine) -> Option<(ObjectId, ObjectId)> {
                 context_menu_trigger: 0,
                 use_hover_effects: true,
                 mouse_quick_selection_threshold: 10,
+                liquid_glass: p.liquid_glass,
+                glass_look: p.glass_look.qml_value(),
             },
             None,
         )
@@ -294,6 +323,31 @@ fn show(engine: &Engine, s: &State, p: SystemPrefs) {
             AccessibilityHints::SCREEN_READER_ACTIVE.index,
             Value::Bool(p.screen_reader_active),
         );
+        set(
+            a11y,
+            AccessibilityHints::REDUCED_TRANSPARENCY.index,
+            Value::Bool(p.reduced_transparency),
+        );
+        set(
+            a11y,
+            AccessibilityHints::DIFFERENTIATE_WITHOUT_COLOR.index,
+            Value::Bool(p.differentiate_without_color),
+        );
+        set(
+            a11y,
+            AccessibilityHints::SHOW_BORDERS.index,
+            Value::Bool(p.show_borders),
+        );
+        set(
+            hints,
+            StyleHints::LIQUID_GLASS.index,
+            Value::Bool(p.liquid_glass),
+        );
+        set(
+            hints,
+            StyleHints::GLASS_LOOK.index,
+            Value::Int(p.glass_look.qml_value()),
+        );
     });
 }
 
@@ -305,6 +359,11 @@ struct Pinned {
     reduced_motion: bool,
     font_scale: bool,
     screen_reader_active: bool,
+    reduced_transparency: bool,
+    differentiate_without_color: bool,
+    show_borders: bool,
+    liquid_glass: bool,
+    glass_look: bool,
 }
 
 impl Pinned {
@@ -316,6 +375,12 @@ impl Pinned {
             reduced_motion: set.reduced_motion != host.reduced_motion,
             font_scale: set.font_scale != host.font_scale,
             screen_reader_active: set.screen_reader_active != host.screen_reader_active,
+            reduced_transparency: set.reduced_transparency != host.reduced_transparency,
+            differentiate_without_color: set.differentiate_without_color
+                != host.differentiate_without_color,
+            show_borders: set.show_borders != host.show_borders,
+            liquid_glass: set.liquid_glass != host.liquid_glass,
+            glass_look: set.glass_look != host.glass_look,
         }
     }
 
@@ -328,6 +393,12 @@ impl Pinned {
             reduced_motion: pick(self.reduced_motion).reduced_motion,
             font_scale: pick(self.font_scale).font_scale,
             screen_reader_active: pick(self.screen_reader_active).screen_reader_active,
+            reduced_transparency: pick(self.reduced_transparency).reduced_transparency,
+            differentiate_without_color: pick(self.differentiate_without_color)
+                .differentiate_without_color,
+            show_borders: pick(self.show_borders).show_borders,
+            liquid_glass: pick(self.liquid_glass).liquid_glass,
+            glass_look: pick(self.glass_look).glass_look,
         }
     }
 }
@@ -490,6 +561,58 @@ pub fn screen_reader_active(engine: &Engine) -> bool {
             .read(a11y, AccessibilityHints::SCREEN_READER_ACTIVE.index)
             .to_boolean(),
         None => system_prefs(engine).screen_reader_active,
+    }
+}
+
+/// Whether the user asked for solid backgrounds in place of translucent
+/// ones. Tracked: a material's `quality: Auto` reads it in its binding
+/// and turns opaque when it changes.
+pub fn reduced_transparency(engine: &Engine) -> bool {
+    match objects(engine) {
+        Some((_, a11y)) => engine
+            .read(a11y, AccessibilityHints::REDUCED_TRANSPARENCY.index)
+            .to_boolean(),
+        None => system_prefs(engine).reduced_transparency,
+    }
+}
+
+/// Whether shapes are to be outlined: the user asked for borders, or that
+/// nothing be told by colour alone (`Materials.borders`; Apple draws the
+/// same border for both). Tracked.
+pub fn show_borders(engine: &Engine) -> bool {
+    match objects(engine) {
+        Some((_, a11y)) => {
+            engine
+                .read(a11y, AccessibilityHints::SHOW_BORDERS.index)
+                .to_boolean()
+                || engine
+                    .read(a11y, AccessibilityHints::DIFFERENTIATE_WITHOUT_COLOR.index)
+                    .to_boolean()
+        }
+        None => {
+            let p = system_prefs(engine);
+            p.show_borders || p.differentiate_without_color
+        }
+    }
+}
+
+/// Whether the platform itself draws Liquid Glass. Tracked.
+pub fn liquid_glass(engine: &Engine) -> bool {
+    match objects(engine) {
+        Some((hints, _)) => engine
+            .read(hints, StyleHints::LIQUID_GLASS.index)
+            .to_boolean(),
+        None => system_prefs(engine).liquid_glass,
+    }
+}
+
+/// Clear or Tinted Liquid Glass. Tracked.
+pub fn glass_look(engine: &Engine) -> GlassLook {
+    match objects(engine) {
+        Some((hints, _)) => {
+            GlassLook::from_qml(engine.read(hints, StyleHints::GLASS_LOOK.index).to_number() as i32)
+        }
+        None => system_prefs(engine).glass_look,
     }
 }
 

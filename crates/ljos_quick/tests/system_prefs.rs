@@ -8,7 +8,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use common::*;
-use ljos_a11y::{ColorScheme, Contrast, HostPrefs, SystemPrefs};
+use ljos_a11y::{ColorScheme, Contrast, GlassLook, HostPrefs, SystemPrefs};
 use ljos_quick::{report_system_prefs, set_system_prefs, system_prefs, update_system_prefs};
 use ljos_runtime::Time;
 
@@ -229,4 +229,58 @@ fn what_a_test_sets_stays_over_the_hosts_reports_until_it_is_the_hosts_again() {
     update_system_prefs(&e, |p| p.reduced_motion = true);
     report_system_prefs(&e, calm(false));
     assert_eq!(num(&e, root, "motion"), 0.0);
+}
+
+const GLASS: &str = r#"
+import QtQuick
+Item {
+    objectName: "root"
+    property bool solid: Qt.styleHints.accessibility.reducedTransparency
+    property bool plain: Qt.styleHints.accessibility.differentiateWithoutColor
+    property bool shapes: Qt.styleHints.accessibility.showBorders
+    property bool glass: Qt.styleHints.liquidGlass
+    property int look: Qt.styleHints.glassLook
+}
+"#;
+
+#[test]
+fn the_glass_settings_reach_qml_and_follow_the_host() {
+    let e = engine();
+    let root = load(&e, GLASS);
+    for name in ["solid", "plain", "shapes", "glass", "look"] {
+        assert_eq!(num(&e, root, name), 0.0, "{name}");
+    }
+    assert!(!ljos_quick::reduced_transparency(&e));
+    assert_eq!(ljos_quick::glass_look(&e), GlassLook::Clear);
+
+    report_system_prefs(
+        &e,
+        HostPrefs {
+            reduced_transparency: Some(true),
+            differentiate_without_color: Some(true),
+            liquid_glass: Some(true),
+            glass_look: Some(GlassLook::Tinted),
+            ..HostPrefs::default()
+        },
+    );
+    for name in ["solid", "plain", "glass", "look"] {
+        assert_eq!(num(&e, root, name), 1.0, "{name}");
+    }
+    assert_eq!(num(&e, root, "shapes"), 0.0);
+    assert!(ljos_quick::reduced_transparency(&e));
+    assert!(ljos_quick::liquid_glass(&e));
+    assert_eq!(ljos_quick::glass_look(&e), GlassLook::Tinted);
+    // Apple draws the same border for either wish.
+    assert!(ljos_quick::show_borders(&e));
+
+    // What a test sets stays over the host's reports.
+    update_system_prefs(&e, |p| p.reduced_transparency = false);
+    report_system_prefs(
+        &e,
+        HostPrefs {
+            reduced_transparency: Some(true),
+            ..HostPrefs::default()
+        },
+    );
+    assert_eq!(num(&e, root, "solid"), 0.0);
 }
