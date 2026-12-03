@@ -438,11 +438,10 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
         // `{ n = 1 }` is an object whose error is said only at the end of
         // the script, unless it turns out to be a pattern assigned to.
         let assigns = self.state.cover_initialized_name.keys().any(|at| *at >= open.start);
-        if self.fatal_error.is_none()
-            && self.errors.len() == errors
-            && !assigns
-            && (self.at(Kind::Semicolon) || self.at(Kind::RCurly))
-        {
+        // One that reads cleanly is an object whatever follows it: what
+        // is wrong with `{ a: 1 } default:` is the `;` the clause's end
+        // says is missing, not a block.
+        if self.fatal_error.is_none() && self.errors.len() == errors && !assigns {
             return Some(value);
         }
         self.rewind(checkpoint);
