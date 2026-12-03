@@ -22,7 +22,7 @@ fn errors(source: &'static str) -> Vec<(Code, String)> {
     // process.
     thread::spawn(move || {
         let mut project = Project::new(Runtime::new());
-        project.add("Main", source);
+        project.add_ljos("Main", source);
         let diagnostics = match compile_file(&project, "Main") {
             Ok(compiled) => compiled.diagnostics,
             Err(diagnostics) => diagnostics,

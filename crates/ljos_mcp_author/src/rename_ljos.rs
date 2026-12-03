@@ -1,5 +1,6 @@
-//! `file_rename_ljos`: the rename `qml-ljos-syntax` names. A `.qml` file
-//! written in Ljós's API (it imports `Ljos.Ui`, or uses `match` or `is`)
+//! `file_rename_ljos`: the fix of `qml-ljos-syntax`, an error. A `.qml`
+//! file written for Ljós (it imports `Ljos.Ui`, or uses `match`, `is` or
+//! `|>`) does not run, since only a `.ljos` file is read in Ljós's API; it
 //! becomes a `.ljos` file, and every place of the project that names it by
 //! its file name (a `qmldir` entry, a `QML_FILES` entry, a whole-string
 //! path such as a `Loader`'s `source`) names the new file, as `ljos
@@ -18,7 +19,7 @@ use serde_json::json;
 
 use crate::{Project, rename_lts::not_written};
 
-pub(crate) const DESCRIPTION: &str = "Rename a `.qml` file in Ljós's API to `.ljos`, with what names it by file name: `qmldir`, `QML_FILES` and whole-string paths such as a `Loader`'s `source`. The fix `qml-ljos-syntax` names. Answers the rename; `write: true` makes it and needs `fs`.";
+pub(crate) const DESCRIPTION: &str = "Rename a `.qml` file in Ljós's API to `.ljos`, with what names it by file name: `qmldir`, `QML_FILES` and whole-string paths such as a `Loader`'s `source`. The fix of the error `qml-ljos-syntax`. Answers the rename; `write: true` makes it and needs `fs`.";
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -67,7 +68,7 @@ pub(crate) fn handler(project: &Arc<Project>) -> ToolHandler {
         if !ljos_syntax(&text) {
             // Renamed, Qt's QML would be read as Ljós's API.
             return Err(SurfaceError::invalid_argument(format!(
-                "`{}` is Qt's QML (it does not import `Ljos.Ui` or use `match` or `is`), which \
+                "`{}` is Qt's QML (it does not import `Ljos.Ui` or use `match`, `is` or `|>`), which \
                  runs in compat mode as it is; it stays `.qml`",
                 args.path
             )));

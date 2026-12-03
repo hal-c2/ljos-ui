@@ -28,7 +28,7 @@ pub const MODULES: &[&str] = &[API, "Ljos.Core", "Ljos.Layout"];
 
 /// The modules of Ljós's API `source` imports, by their own names, in the
 /// order of [`MODULES`]. An import under an alias counts: the file sees the
-/// module, as the checker's `is_dialect` does.
+/// module, as `qml-ljos-syntax`'s look for `Ljos.Ui` does.
 pub fn modules_of(source: &str) -> Vec<&'static str> {
     let allocator = ljos_syntax::Allocator::default();
     let parsed = ljos_syntax::parse(&allocator, source);

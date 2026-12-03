@@ -7,10 +7,22 @@ mod oracle;
 use ljos_compiler::{Code, Project, Severity, compile_file};
 use oracle::Runtime;
 
+/// What the checker finds in `source` as `Main.ljos`.
 fn found(source: &str) -> Vec<(Code, Severity, String)> {
     let mut project = Project::new(Runtime::new());
+    project.add_ljos("Main", source);
+    check(&project)
+}
+
+/// What the checker finds in `source` as `Main.qml`, Qt's QML.
+fn found_in_qml(source: &str) -> Vec<(Code, Severity, String)> {
+    let mut project = Project::new(Runtime::new());
     project.add("Main", source);
-    let diagnostics = match compile_file(&project, "Main") {
+    check(&project)
+}
+
+fn check(project: &Project<Runtime>) -> Vec<(Code, Severity, String)> {
+    let diagnostics = match compile_file(project, "Main") {
         Ok(compiled) => compiled.diagnostics,
         Err(diagnostics) => diagnostics,
     };
@@ -62,7 +74,7 @@ fn a_local_named_qs_tr_is_the_script_s() {
 
 #[test]
 fn qt_s_qml_keeps_qs_tr() {
-    let found = found("import QtQuick\nItem {\n    property string a: qsTr(\"Open\")\n}\n");
+    let found = found_in_qml("import QtQuick\nItem {\n    property string a: qsTr(\"Open\")\n}\n");
     assert!(
         !found.iter().any(|(code, ..)| *code == Code::QtTr),
         "{found:?}"

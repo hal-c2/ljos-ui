@@ -86,7 +86,10 @@ fn compile(root: &Path, files: &[PathBuf]) -> Vec<Vec<Diagnostic>> {
             // directories out; a file that is named is checked wherever
             // it is.
             if project.source(&key) != Some(text.as_str()) {
-                project.add(&key, text);
+                // Its extension says its mode (docs/DIALECT.md §4.23).
+                let dialect =
+                    ljos_ir::Dialect::of(&path.to_string_lossy()).unwrap_or(ljos_ir::Dialect::Qml);
+                project.add_as(&key, dialect, text);
             }
             Some(key)
         })

@@ -9,7 +9,7 @@ expression: value
     "open_world": false,
     "read_only": false
   },
-  "description": "Rename a `.qml` file in Ljós's API to `.ljos`, with what names it by file name: `qmldir`, `QML_FILES` and whole-string paths such as a `Loader`'s `source`. The fix `qml-ljos-syntax` names. Answers the rename; `write: true` makes it and needs `fs`.",
+  "description": "Rename a `.qml` file in Ljós's API to `.ljos`, with what names it by file name: `qmldir`, `QML_FILES` and whole-string paths such as a `Loader`'s `source`. The fix of the error `qml-ljos-syntax`. Answers the rename; `write: true` makes it and needs `fs`.",
   "inputSchema": {
     "additionalProperties": false,
     "properties": {

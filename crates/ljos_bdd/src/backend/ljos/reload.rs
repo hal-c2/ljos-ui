@@ -47,6 +47,15 @@ impl Rig {
     }
 }
 
+/// Saves the scenario's file `name`: its extension says its API, as the
+/// file on disk would (docs/DIALECT.md §4.23).
+fn save(reloader: &mut Reloader<ljos::dev::EngineOracle>, name: &str, text: Option<String>) {
+    match ljos_ir::files::split(name) {
+        Some((key, dialect)) => reloader.save_as(key, dialect, text),
+        None => reloader.save(key_of(name), text),
+    }
+}
+
 fn not_watching() -> super::BackendError {
     failed("the files of this scenario are not watched")
 }
@@ -65,12 +74,12 @@ impl Live {
         // module is not watched.
         for (name, source) in wanted {
             if super::qmldir_of(name).is_none() {
-                rig.reloader.save(key_of(name), Some(source.clone()));
+                save(&mut rig.reloader, name, Some(source.clone()));
             }
         }
         for name in self.compiled_from.keys() {
             if !wanted.contains_key(name) {
-                rig.reloader.save(key_of(name), None);
+                save(&mut rig.reloader, name, None);
             }
         }
         if rig.started {
@@ -96,7 +105,7 @@ impl Live {
     pub(super) fn change_file(&mut self, name: &str, source: Option<&str>) -> Result<()> {
         let now = self.clock.now();
         let rig = self.reloads.as_mut().ok_or_else(not_watching)?;
-        rig.reloader.save(key_of(name), source.map(str::to_owned));
+        save(&mut rig.reloader, name, source.map(str::to_owned));
         rig.quiet.touch(now);
         Ok(())
     }
@@ -316,7 +325,12 @@ impl Live {
                 let session = rig.reloader.session();
                 self.compiled_from = session
                     .files()
-                    .filter_map(|key| Some((format!("{key}.qml"), session.source(key)?.to_owned())))
+                    .filter_map(|key| {
+                        Some((
+                            session.dialect(key).file_name(key),
+                            session.source(key)?.to_owned(),
+                        ))
+                    })
                     .chain(session.scripts().map(|(k, v)| (k.to_owned(), v.to_owned())))
                     .collect();
                 self.settle()

@@ -532,7 +532,9 @@ fn findings_typed<O: TypeOracle>(
             };
             project.add_script(&path, text.clone());
         }
-        project.add(
+        // It is written as a `.ljos` file, and only that name puts it in
+        // Ljós's API (docs/DIALECT.md §4.23).
+        project.add_ljos(
             &in_project,
             qml_compat::migrated(written, &done.text, false),
         );
