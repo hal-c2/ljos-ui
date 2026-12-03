@@ -69,17 +69,24 @@ Feature: Where a router is never tells an agent a secret
 
   Scenario: The history keeps a secret masked after the inspector forgets it
     The inspector keeps a bounded book of the secrets it has seen and
-    forgets the oldest once a field holds more than it keeps. The router
-    keeps its history longer: a location Back goes through stays masked.
+    forgets the oldest once the fields hold more than it keeps: forty
+    long ones fill it after the field lets the secret go, and a line
+    saying the secret is no longer masked. The router keeps its history
+    longer: a location Back goes through stays masked.
     Given the QML:
       """qml
       import QtQuick
       import Ljos
       Item {
         objectName: "root"; width: 300; height: 200
+        property bool long: false
         TextInput {
-          objectName: "pw"; width: 120; height: 20
-          echoMode: TextInput.Password; text: "swordfish"
+          objectName: "pw"; width: 120; height: 20; echoMode: TextInput.Password
+          text: parent.long ? "" : "swordfish"
+        }
+        Repeater {
+          model: parent.long ? 40 : 0
+          TextInput { echoMode: TextInput.Password; visible: false; text: index + "x".repeat(30000) }
         }
         Router {
           objectName: "router"; y: 30; width: 300; height: 170
@@ -89,20 +96,25 @@ Feature: Where a router is never tells an agent a secret
         }
       }
       """
-    And the inspector is connected with the capabilities "inspect, input, eval"
+    And the inspector is connected with the capabilities "inspect, input, mutate, eval"
     And the agent has requested a snapshot
     When the agent calls the tool "app_navigate" with:
       """json
       {"to": "/home"}
       """
+    And the agent calls the tool "app_set_property" with:
+      """json
+      {"target": "#root", "property": "long", "value": true}
+      """
     And the agent calls the tool "app_eval" with:
       """json
-      {"target": "#pw", "source": "text = 'x'.repeat(1100000), 0"}
+      {"target": "#root", "source": "console.log('forgotten: ' + 'sword' + 'fish'), 0"}
       """
-    And the agent calls the tool "app_routes"
+    And the agent calls the tool "app_logs"
+    Then the answer's text contains "forgotten: swordfish"
+    When the agent calls the tool "app_routes"
     Then the answer's "/routers/0/history/0" is "/sign-in?token=<redacted>"
     And the answer does not contain "swordfish"
-
 
   Scenario: Two secret names in a search are both kept, masked
     Given the QML:
@@ -211,8 +223,9 @@ Feature: Where a router is never tells an agent a secret
     And the answer does not contain "swordfish"
 
   Scenario: A refusal quoting a location Back goes through keeps it masked after the inspector forgets the secret
-    The field lets the secret go and fills the inspector's book with what
-    it holds now, so only what the router's strings were masked as is left.
+    The field lets the secret go and forty long fields fill the
+    inspector's book, so it forgets it, and a line saying it is no longer
+    masked: only what the router's strings were masked as is left.
     Given the file "guard.ts":
       """ts
       export function refuse(): void { throw new Error("start again from /sign-in?token=swordfish") }
@@ -226,9 +239,12 @@ Feature: Where a router is never tells an agent a secret
         objectName: "root"; width: 300; height: 200
         property bool long: false
         TextInput {
-          objectName: "pw"; width: 120; height: 20
-          echoMode: TextInput.Password
-          text: parent.long ? "x".repeat(1100000) : "swordfish"
+          objectName: "pw"; width: 120; height: 20; echoMode: TextInput.Password
+          text: parent.long ? "" : "swordfish"
+        }
+        Repeater {
+          model: parent.long ? 40 : 0
+          TextInput { echoMode: TextInput.Password; visible: false; text: index + "x".repeat(30000) }
         }
         Router {
           objectName: "router"; y: 30; width: 300; height: 170
@@ -238,13 +254,19 @@ Feature: Where a router is never tells an agent a secret
         }
       }
       """
-    And the inspector is connected with the capabilities "inspect, input, mutate"
+    And the inspector is connected with the capabilities "inspect, input, mutate, eval"
     And the agent has requested a snapshot
     When the agent calls the tool "app_set_property" with:
       """json
       {"target": "#root", "property": "long", "value": true}
       """
-    And the agent calls the tool "app_navigate" with:
+    And the agent calls the tool "app_eval" with:
+      """json
+      {"target": "#root", "source": "console.log('forgotten: ' + 'sword' + 'fish'), 0"}
+      """
+    And the agent calls the tool "app_logs"
+    Then the answer's text contains "forgotten: swordfish"
+    When the agent calls the tool "app_navigate" with:
       """json
       {"to": "/go"}
       """
