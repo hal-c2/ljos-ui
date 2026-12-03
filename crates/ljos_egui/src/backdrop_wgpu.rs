@@ -47,8 +47,8 @@ use egui_wgpu::{CallbackResources, CallbackTrait, RenderState, ScreenDescriptor,
 use ljos_render::b0::BackdropPaint;
 use ljos_render::kurbo::{Affine, Rect};
 use ljos_render::{
-    BLUR_PASS_SIZE, BLUR_WGSL, BackdropOp, BlurPlan, GLASS_WGSL, GlassUniforms, NodeId,
-    QUAD_SIZE, blur_pass_uniforms, quad_uniforms,
+    BLUR_PASS_SIZE, BLUR_WGSL, BackdropOp, BlurPlan, GLASS_WGSL, GlassUniforms, NodeId, QUAD_SIZE,
+    blur_pass_uniforms, quad_uniforms,
 };
 
 /// How many painters hold a canvas or a backdrop's textures. While none
@@ -128,10 +128,7 @@ pub fn draw_backdrops(
     };
     let mut guard = state.renderer.write();
     let renderer: &mut egui_wgpu::Renderer = &mut guard;
-    if !renderer
-        .callback_resources
-        .contains::<BackdropResources>()
-    {
+    if !renderer.callback_resources.contains::<BackdropResources>() {
         renderer
             .callback_resources
             .insert(BackdropResources::new(device, state.target_format));
@@ -769,9 +766,7 @@ impl BackdropResources {
                         },
                         wgpu::BindGroupEntry {
                             binding: 1,
-                            resource: wgpu::BindingResource::TextureView(
-                                &levels_tex[source].view,
-                            ),
+                            resource: wgpu::BindingResource::TextureView(&levels_tex[source].view),
                         },
                         wgpu::BindGroupEntry {
                             binding: 2,

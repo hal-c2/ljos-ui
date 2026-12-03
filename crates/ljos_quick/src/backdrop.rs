@@ -30,7 +30,7 @@ use ljos_engine::{
 use ljos_render::kurbo::{self, Affine, Rect, Vec2};
 use ljos_render::{
     BackdropOp, BackdropShadow, BackdropShape, DisplayListBuilder, DrawOp, FrameSnapshot,
-    MAX_SHAPES, NodeId, Material, Rgba, Tier, beneath_fingerprint, is_dark, lightness_beneath,
+    MAX_SHAPES, Material, NodeId, Rgba, Tier, beneath_fingerprint, is_dark, lightness_beneath,
     resident_mean,
 };
 use ljos_text::TextEngine;
@@ -325,8 +325,7 @@ fn group_of(e: &Engine, obj: ObjectId) -> Option<ObjectId> {
 fn members(e: &Engine, group: ObjectId) -> Vec<(ObjectId, Affine)> {
     fn walk(e: &Engine, parent: ObjectId, at: Affine, out: &mut Vec<(ObjectId, Affine)>) {
         for child in crate::tree::child_items(e, parent) {
-            if !e.read(child, Item::VISIBLE.index).to_boolean() || is_a::<BackdropGroup>(e, child)
-            {
+            if !e.read(child, Item::VISIBLE.index).to_boolean() || is_a::<BackdropGroup>(e, child) {
                 continue;
             }
             let here = at * local_transform(e, child);
@@ -459,8 +458,16 @@ fn read_group(e: &Engine, group: ObjectId) -> Rc<dyn ItemPaint> {
 }
 
 pub(crate) fn register_paint(engine: &Engine) {
-    register_paint_item(engine, MetaRef::Static(BackdropEffect::static_meta()), read_effect);
-    register_paint_item(engine, MetaRef::Static(BackdropGroup::static_meta()), read_group);
+    register_paint_item(
+        engine,
+        MetaRef::Static(BackdropEffect::static_meta()),
+        read_effect,
+    );
+    register_paint_item(
+        engine,
+        MetaRef::Static(BackdropGroup::static_meta()),
+        read_group,
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -557,8 +564,12 @@ pub(crate) fn measure(
         }
         let was = engine.untrack(|| {
             (
-                engine.read(obj, BackdropEffect::CONTENT_LUMINANCE.index).to_number(),
-                engine.read(obj, BackdropEffect::CONTENT_IS_DARK.index).to_boolean(),
+                engine
+                    .read(obj, BackdropEffect::CONTENT_LUMINANCE.index)
+                    .to_number(),
+                engine
+                    .read(obj, BackdropEffect::CONTENT_IS_DARK.index)
+                    .to_boolean(),
             )
         });
         if was.0 != l {

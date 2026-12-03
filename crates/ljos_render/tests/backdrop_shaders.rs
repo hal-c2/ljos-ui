@@ -76,7 +76,15 @@ fn the_backdrop_shaders_translate_to_glsl_es() {
     translates(
         "blur",
         BLUR_WGSL,
-        &[(Vertex, "vs_main"), (Fragment, "fs_down"), (Fragment, "fs_up")],
+        &[
+            (Vertex, "vs_main"),
+            (Fragment, "fs_down"),
+            (Fragment, "fs_up"),
+        ],
     );
-    translates("glass", GLASS_WGSL, &[(Vertex, "vs_main"), (Fragment, "fs_main")]);
+    translates(
+        "glass",
+        GLASS_WGSL,
+        &[(Vertex, "vs_main"), (Fragment, "fs_main")],
+    );
 }

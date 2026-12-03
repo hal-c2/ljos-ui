@@ -213,9 +213,9 @@ pub use system_prefs::{
     AccessibilityHints, HeldPrefs, PRESS_AND_HOLD_INTERVAL, START_DRAG_DISTANCE, StyleHints,
     color_scheme, contrast, font_scale, glass_look, hold_system_prefs, liquid_glass,
     press_and_hold_interval, reduced_motion, reduced_transparency, report_system_prefs,
-    restore_system_prefs, screen_reader_active, screen_reader_told, set_screen_reader_from_platform,
-    set_start_drag_distance, set_system_prefs, show_borders, start_drag_distance, style_hints,
-    system_prefs, update_system_prefs,
+    restore_system_prefs, screen_reader_active, screen_reader_told,
+    set_screen_reader_from_platform, set_start_drag_distance, set_system_prefs, show_borders,
+    start_drag_distance, style_hints, system_prefs, update_system_prefs,
 };
 pub use text::{
     DEFAULT_PIXEL_SIZE, SharedTextEngine, Text, TextInputs, fixed_font_family, font_families,

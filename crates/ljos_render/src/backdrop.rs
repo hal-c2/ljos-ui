@@ -246,8 +246,7 @@ impl BackdropOp {
             Some(s) => {
                 let reach = f64::from(s.blur.max(0.0));
                 b.union(
-                    (self.shape_bounds() + s.offset)
-                        .inflate(reach + AA_REACH, reach + AA_REACH),
+                    (self.shape_bounds() + s.offset).inflate(reach + AA_REACH, reach + AA_REACH),
                 )
             }
             None => b,
@@ -262,7 +261,8 @@ impl BackdropOp {
         }
         let blur = 3.0 * f64::from(m.blur.max(0.0));
         let lens = if m.tier == Tier::Full {
-            f64::from(m.lensing.max(0.0)) * (1.0 + f64::from(m.dispersion.clamp(0.0, 1.0)) * DISPERSION)
+            f64::from(m.lensing.max(0.0))
+                * (1.0 + f64::from(m.dispersion.clamp(0.0, 1.0)) * DISPERSION)
         } else {
             0.0
         };
@@ -652,7 +652,7 @@ impl Plane {
             .pixels
             .chunks_exact(4)
             .take(w * h)
-            .map(|p| p.map(|v| f32::from(v) / 255.0))
+            .map(|p| [p[0], p[1], p[2], p[3]].map(|v| f32::from(v) / 255.0))
             .collect();
         Self { w, h, px }
     }
@@ -828,7 +828,11 @@ pub fn colour(m: &Material, c: [f32; 3]) -> [f32; 3] {
     let mut c = c.map(|v| l + (v - l) * m.saturation);
     c = c.map(|v| (v + m.brightness).clamp(0.0, 1.0));
     if m.tint.a > 0.0 {
-        let t = [m.tint.r / m.tint.a, m.tint.g / m.tint.a, m.tint.b / m.tint.a];
+        let t = [
+            m.tint.r / m.tint.a,
+            m.tint.g / m.tint.a,
+            m.tint.b / m.tint.a,
+        ];
         // The tint's hue at the colour's own luma: a colour blend that
         // keeps light parts light and dark parts dark.
         let shift = luma(c) - luma(t);
@@ -857,7 +861,9 @@ pub fn glass_cpu(
         let [a, b, c, d, _, _] = place.to_device.as_coeffs();
         Affine::new([a, b, c, d, 0.0, 0.0])
     };
-    let blurred = m.samples().then(|| Blurred::new(beneath, m.blur.max(0.0) * scale as f32));
+    let blurred = m
+        .samples()
+        .then(|| Blurred::new(beneath, m.blur.max(0.0) * scale as f32));
     let (lx, ly) = light_direction(m.light_angle);
     let lens_px = f64::from(m.lensing.max(0.0)) * scale;
     let edge_px = f64::from(m.edge.max(0.0)) * scale;
@@ -898,7 +904,8 @@ pub fn glass_cpu(
             if coverage < 1.0
                 && let Some(s) = &op.shadow
             {
-                let a = shadow_alpha(&field, local - s.offset, f64::from(s.blur)) * (1.0 - coverage);
+                let a =
+                    shadow_alpha(&field, local - s.offset, f64::from(s.blur)) * (1.0 - coverage);
                 let c = s.color.with_opacity(a * place.opacity);
                 px = over(px, c);
             }
@@ -1072,7 +1079,12 @@ pub fn lightness_beneath(
     image_mean: &mut dyn FnMut(&crate::image::ImageHandle) -> Option<Rgba>,
 ) -> f32 {
     if region.width() <= 0.0 || region.height() <= 0.0 {
-        return lightness(straight([background.r, background.g, background.b, background.a]));
+        return lightness(straight([
+            background.r,
+            background.g,
+            background.b,
+            background.a,
+        ]));
     }
     let candidates: Vec<usize> = snap.items[..index.min(snap.items.len())]
         .iter()
@@ -1119,11 +1131,14 @@ fn op_colour_at(
     p: Point,
     image_mean: &mut dyn FnMut(&crate::image::ImageHandle) -> Option<Rgba>,
 ) -> Option<Rgba> {
-    let paint = |paint: &Paint, image_mean: &mut dyn FnMut(&crate::image::ImageHandle) -> Option<Rgba>| match paint {
-        Paint::Solid(c) => *c,
-        Paint::LinearGradient(g) => g.color_at(g.param(p)),
-        Paint::Image(i) => image_mean(i).unwrap_or(MID_GREY),
-    };
+    let paint =
+        |paint: &Paint, image_mean: &mut dyn FnMut(&crate::image::ImageHandle) -> Option<Rgba>| {
+            match paint {
+                Paint::Solid(c) => *c,
+                Paint::LinearGradient(g) => g.color_at(g.param(p)),
+                Paint::Image(i) => image_mean(i).unwrap_or(MID_GREY),
+            }
+        };
     match op {
         DrawOp::Rect {
             rect,
@@ -1161,7 +1176,11 @@ fn op_colour_at(
             // Ink covers about a quarter of a line of text.
             Some(c.with_opacity(0.25))
         }
-        DrawOp::Path { path, style, paint: pt } => {
+        DrawOp::Path {
+            path,
+            style,
+            paint: pt,
+        } => {
             let filled = !matches!(style, crate::display_list::PathStyle::Stroke { .. });
             (filled && path.contains(p)).then(|| paint(pt, image_mean))
         }
@@ -1194,7 +1213,12 @@ fn op_colour_at(
 /// coordinates): equal while what lies beneath is the same, so its
 /// lightness need not be measured again, and a painter's picture of it
 /// may be kept.
-pub fn beneath_fingerprint(snap: &FrameSnapshot, index: usize, region: Rect, background: Rgba) -> u64 {
+pub fn beneath_fingerprint(
+    snap: &FrameSnapshot,
+    index: usize,
+    region: Rect,
+    background: Rgba,
+) -> u64 {
     let mut h = FxHasher::default();
     for c in [background.r, background.g, background.b, background.a] {
         c.to_bits().hash(&mut h);
@@ -1243,7 +1267,12 @@ pub fn resident_mean(image: &crate::image::ImageHandle) -> Option<Rgba> {
         }
     }
     let n = (N * N) as f32;
-    Some(Rgba::from_premul(acc[0] / n, acc[1] / n, acc[2] / n, acc[3] / n))
+    Some(Rgba::from_premul(
+        acc[0] / n,
+        acc[1] / n,
+        acc[2] / n,
+        acc[3] / n,
+    ))
 }
 
 /// An op that nothing reads beneath and that fills its shapes with one

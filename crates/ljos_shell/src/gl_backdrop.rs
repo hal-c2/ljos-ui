@@ -377,13 +377,12 @@ unsafe fn draw(
                 .unwrap_or_default();
             let plan = paint.blur_plan();
             let size = [captured.width() as i32, captured.height() as i32];
-            let ok = fit_levels(gl, &mut levels, &level_sizes(size, plan.levels))
-                && {
-                    gl.bind_framebuffer(glow::READ_FRAMEBUFFER, drawn_into);
-                    capture(gl, &levels[0], captured, px[1] as i32);
-                    blur(gl, linked, &levels, plan.offset);
-                    true
-                };
+            let ok = fit_levels(gl, &mut levels, &level_sizes(size, plan.levels)) && {
+                gl.bind_framebuffer(glow::READ_FRAMEBUFFER, drawn_into);
+                capture(gl, &levels[0], captured, px[1] as i32);
+                blur(gl, linked, &levels, plan.offset);
+                true
+            };
             if !ok {
                 delete_levels(gl, &levels);
                 levels.clear();
@@ -730,7 +729,14 @@ fn bound(
 /// Both draw into the blur's pictures, so both are flipped.
 fn blur_text(es: bool) -> Result<[Text; 2], String> {
     let (module, info) = parse(ljos_render::BLUR_WGSL)?;
-    let (vertex, vr) = write(&module, &info, naga::ShaderStage::Vertex, "vs_main", es, true)?;
+    let (vertex, vr) = write(
+        &module,
+        &info,
+        naga::ShaderStage::Vertex,
+        "vs_main",
+        es,
+        true,
+    )?;
     let program = |entry: &str| -> Result<Text, String> {
         let (fragment, fr) = write(&module, &info, naga::ShaderStage::Fragment, entry, es, true)?;
         let (blocks, samplers) = bound(&module, &[&vr, &fr], &[0])?;
@@ -749,8 +755,22 @@ fn blur_text(es: bool) -> Result<[Text; 2], String> {
 /// and `quad` 1.
 fn glass_text(es: bool) -> Result<Text, String> {
     let (module, info) = parse(ljos_render::GLASS_WGSL)?;
-    let (vertex, vr) = write(&module, &info, naga::ShaderStage::Vertex, "vs_main", es, false)?;
-    let (fragment, fr) = write(&module, &info, naga::ShaderStage::Fragment, "fs_main", es, false)?;
+    let (vertex, vr) = write(
+        &module,
+        &info,
+        naga::ShaderStage::Vertex,
+        "vs_main",
+        es,
+        false,
+    )?;
+    let (fragment, fr) = write(
+        &module,
+        &info,
+        naga::ShaderStage::Fragment,
+        "fs_main",
+        es,
+        false,
+    )?;
     let (blocks, samplers) = bound(&module, &[&vr, &fr], &[0, 3])?;
     Ok(Text {
         vertex,
@@ -766,7 +786,8 @@ const TARGET_HEIGHT: &str = "ljos_target_height";
 /// `fragment` with `gl_FragCoord` counted from the target's top, as WGSL's
 /// `@builtin(position)` is: pixel centres, so `height - y` is exact.
 fn from_top(fragment: &str) -> String {
-    let flipped = format!("vec4(gl_FragCoord.x, {TARGET_HEIGHT} - gl_FragCoord.y, gl_FragCoord.zw)");
+    let flipped =
+        format!("vec4(gl_FragCoord.x, {TARGET_HEIGHT} - gl_FragCoord.y, gl_FragCoord.zw)");
     let body = fragment.replace("gl_FragCoord", &flipped);
     // `highp` is allowed by GLSL 3.30 and needed before ES's default
     // precision is declared.
@@ -918,9 +939,15 @@ mod tests {
         assert!(!key.holds_for(&finer, c));
         let mut faded = paint(1);
         faded.opacity = 0.5;
-        assert!(key.holds_for(&faded, c), "opacity is the glass's, not the blur's");
+        assert!(
+            key.holds_for(&faded, c),
+            "opacity is the glass's, not the blur's"
+        );
         let smaller = Rect::new(c.x0, c.y0, c.x1 - 1.0, c.y1);
-        assert!(!key.holds_for(&p, smaller), "the window was resized under it");
+        assert!(
+            !key.holds_for(&p, smaller),
+            "the window was resized under it"
+        );
     }
 
     #[test]
@@ -947,7 +974,9 @@ mod tests {
     fn the_glass_counts_rows_from_the_top() {
         let es = "#version 300 es\n\nprecision highp float;\nprecision highp int;\n\nstruct V { vec4 position; };\nvoid main() {\n    V v = V(gl_FragCoord);\n}\n";
         let out = from_top(es);
-        let declared = out.find("uniform highp float ljos_target_height;").expect("declared");
+        let declared = out
+            .find("uniform highp float ljos_target_height;")
+            .expect("declared");
         assert!(declared > out.find("precision highp int;").expect("kept"));
         assert!(declared < out.find("struct V").expect("kept"));
         assert!(out.contains(
@@ -972,7 +1001,11 @@ mod tests {
             assert_eq!(slots, vec![0, 1], "{:?}", g.blocks);
             assert_eq!(g.samplers.len(), 1, "{:?}", g.samplers);
             assert!(g.fragment.contains(TARGET_HEIGHT));
-            let head = if es { "#version 300 es" } else { "#version 330" };
+            let head = if es {
+                "#version 300 es"
+            } else {
+                "#version 330"
+            };
             assert!(g.vertex.starts_with(head) && g.fragment.starts_with(head));
             // Drawn onto the window as B0 placed it: not flipped.
             assert!(!g.vertex.contains("gl_Position.yz = vec2(-gl_Position.y"));

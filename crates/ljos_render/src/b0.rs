@@ -64,7 +64,7 @@ use slotmap::SecondaryMap;
 use vello_cpu::kurbo::{Affine, PathEl, Point, Rect, Vec2};
 
 use crate::b0_shape::{ShapeCache, ShapeCmd, ShapeSeg};
-use crate::backdrop::{BackdropOp, BlurPlan, Placement, blur_plan, glass_uniforms};
+use crate::backdrop::{BackdropOp, BlurPlan, blur_plan, glass_uniforms};
 use crate::backend::{EncodeStats, FrameView, MemoryPressure, RenderBackend, RgbaImage};
 use crate::compose::bbox_of;
 use crate::display_list::{
@@ -800,10 +800,7 @@ fn move_segs(segs: &mut [WorldSeg], by: Vec2, to_screen: Affine, clip: ERect, pp
     if segs.iter().any(|s| {
         matches!(
             s,
-            WorldSeg::Shape(_)
-                | WorldSeg::Shader(_)
-                | WorldSeg::View3d(_)
-                | WorldSeg::Backdrop(_)
+            WorldSeg::Shape(_) | WorldSeg::Shader(_) | WorldSeg::View3d(_) | WorldSeg::Backdrop(_)
         )
     }) {
         return false;
@@ -1045,7 +1042,9 @@ impl BackdropPaint {
     /// The device pixels the material reads, whole pixels, before they
     /// are cut to the target.
     pub fn sample_px(&self) -> Rect {
-        let r = self.to_device().transform_rect_bbox(self.op.sample_region());
+        let r = self
+            .to_device()
+            .transform_rect_bbox(self.op.sample_region());
         Rect::new(r.x0.floor(), r.y0.floor(), r.x1.ceil(), r.y1.ceil())
     }
 
@@ -1066,7 +1065,7 @@ impl BackdropPaint {
     pub fn uniforms(&self, captured: Rect) -> Vec<u8> {
         glass_uniforms(
             &self.op,
-            &Placement {
+            &crate::backdrop::Placement {
                 to_device: self.to_device(),
                 captured,
                 opacity: self.opacity,
@@ -2156,7 +2155,11 @@ impl EpaintBackend {
                         segs.push(LocalSeg::Mesh(Arc::new(std::mem::take(&mut cur))));
                     }
                     let fallback = opaque_backdrop_mesh(&mut self.aa, op);
-                    segs.push(LocalSeg::Backdrop(*rect, Arc::clone(op), Arc::new(fallback)));
+                    segs.push(LocalSeg::Backdrop(
+                        *rect,
+                        Arc::clone(op),
+                        Arc::new(fallback),
+                    ));
                 }
                 DrawOp::Embed { .. } => warn("Embed surfaces are not drawn by the shape encoder"),
             }
