@@ -1,4 +1,9 @@
-//! The system parameters and the Accessibility key (`crate::settings`).
+//! The system parameters, the Accessibility key and Personalization's
+//! transparency effects (`crate::settings`).
+//!
+//! Sources: Microsoft's SystemParametersInfoW, RegGetValueW,
+//! RegNotifyChangeKeyValue and WM_SETTINGCHANGE references
+//! (learn.microsoft.com); docs/research/liquid-glass.md §7.
 
 use std::cell::Cell;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -113,6 +118,7 @@ fn read(accessibility: HKEY) -> HostPrefs {
     };
     HostPrefs {
         reduced_motion: animated.then_some(animate == 0),
+        reduced_transparency: transparency_off(),
         contrast: contrasted.then_some(if contrast.dwFlags & HCF_HIGHCONTRASTON != 0 {
             Contrast::High
         } else {
@@ -126,6 +132,33 @@ fn read(accessibility: HKEY) -> HostPrefs {
         }),
         ..HostPrefs::default()
     }
+}
+
+/// Whether Personalization's transparency effects are off; without the
+/// value Windows draws them.
+// DECISION: the registry value, not WinRT's UISettings.AdvancedEffectsEnabled
+// (docs/research/liquid-glass.md §7): it is the same switch, windows-sys
+// reads it without COM, and the window's WM_SETTINGCHANGE (Windows sends
+// "ImmersiveColorSet" when it flips) already has it read again.
+fn transparency_off() -> Option<bool> {
+    let key = wide("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize");
+    let value = wide("EnableTransparency");
+    let mut enabled: u32 = 1;
+    let mut size = std::mem::size_of::<u32>() as u32;
+    // SAFETY: the call writes only the DWORD it is given, of the size it
+    // says.
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            key.as_ptr(),
+            value.as_ptr(),
+            RRF_RT_REG_DWORD,
+            std::ptr::null_mut(),
+            (&raw mut enabled).cast(),
+            &mut size,
+        )
+    };
+    Some(status == 0 && enabled == 0)
 }
 
 fn hear(post: &Post, held: &Mutex<Held>) {

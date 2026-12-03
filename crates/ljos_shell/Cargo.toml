@@ -144,6 +144,11 @@ wgpu = { workspace = true, optional = true, features = ["gles"] }
 # The platform's own style, as Qt's default there.
 [target.'cfg(target_os = "ios")'.dependencies]
 ljos_styles = { path = "../ljos_styles", features = ["ios"] }
+# UIAccessibility's settings (`settings/uikit.rs`).
+objc2.workspace = true
+objc2-foundation = { workspace = true, features = ["NSNotification", "NSOperation", "block2", "NSProcessInfo"] }
+objc2-ui-kit = { workspace = true, features = ["UIAccessibility"] }
+block2.workspace = true
 
 # arboard and rfd have no Android side: a phone's clipboard and pickers
 # are the system's, reached through Java.
