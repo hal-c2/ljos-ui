@@ -10,9 +10,11 @@ Feature: A button of the macOS style
   style. A flat, icon-only button is the shape of a toolbar item: no
   plate of its own, its text its tooltip and accessible name. A name
   in `icon.name` asks for a system symbol; Ljós has no icon theme and
-  no SF Symbols, so a name shows nothing, as in every style. A control
-  the style does not draw yet is Basic's, where Qt falls back to
-  Fusion for the controls its macOS style does not support.
+  no SF Symbols, so a name shows nothing, as in every style. A
+  control the macOS style does not support (a switch) is Fusion's, as
+  Qt's docs say. A highlighted or checked button is filled with the
+  accent, the window's default button of Apple's guidelines, and darker
+  while held.
 
   Rule: A toolbar button
 
@@ -37,9 +39,13 @@ Feature: A button of the macOS style
             icon.source: "red.png"
             icon.width: 20
             icon.height: 20
+            // The plate's children: its shadow, then its focus ring.
+            readonly property var ring: background.children[1]
+            readonly property bool ringShown: ring.visible
+            readonly property real ringWidth: ring.border.width
           }
           Button { objectName: "plain"; y: 60 }
-          CheckBox { objectName: "box"; y: 120; text: "On" }
+          Switch { objectName: "box"; y: 120; text: "On" }
         }
         """
 
@@ -69,12 +75,17 @@ Feature: A button of the macOS style
         | ToolTip.text     |
 
     @api-QtQuick.Controls.Control.visualFocus
+    # The ring is drawn wholly outside the button, 3 points wide as the
+    # HIG's is, and the plate's own edge is left alone
+    # (styles/macos.feature): a flat button's has no stroke.
     Scenario: Tab shows a flat button's focus ring without a plate
       When the user presses "Tab"
       Then the property "visualFocus" of "toolbar" is true
       And the property "background.visible" of "toolbar" is true
-      And the property "background.border.width" of "toolbar" is 2
+      And the property "background.border.width" of "toolbar" is 0
       And the property "background.color" of "toolbar" is "#00000000"
+      And the property "ringShown" of "toolbar" is true
+      And the property "ringWidth" of "toolbar" is 3
 
     Scenario Outline: A button without text has the size of its background
       Then the property "<property>" of "plain" is <value>
@@ -88,7 +99,7 @@ Feature: A button of the macOS style
         | background.radius        | 6     |
         | background.visible       | true  |
 
-    Scenario: A control the style does not draw yet still resolves
+    Scenario: A control the style does not support still resolves
       Then the property "text" of "box" is "On"
       And the log has no warnings
 
@@ -122,12 +133,13 @@ Feature: A button of the macOS style
       Then the property "down" of "held" is true
       And the property "background.color" of "held" is "<colour>"
 
+      # #2a7aac is Qt.darker of the palette's accent, #308cc6, by 1.15.
       Examples:
         | state                         | colour  |
         | text: "OK"                    | #bdbdbd |
-        | highlighted: true             | #797a7a |
-        | checked: true                 | #797a7a |
-        | flat: true; highlighted: true | #797a7a |
+        | highlighted: true             | #2a7aac |
+        | checked: true                 | #2a7aac |
+        | flat: true; highlighted: true | #2a7aac |
 
   Rule: The style by name
 
