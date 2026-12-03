@@ -30,7 +30,6 @@ Feature: The FluentWinUI3 style
   name Ljos.Controls has, with the same members, so a file changes look
   by its import alone, and FluentTheme for the style's colours and sizes.
 
-  @qt-parity
   Scenario: The style is chosen by importing it
     Given the QML:
       """qml
@@ -45,7 +44,6 @@ Feature: The FluentWinUI3 style
     Then the property "implicitHeight" of "button" is 32
     And the property "implicitHeight" of "field" is 32
 
-  @qt-parity
   Scenario: The style is chosen by name when the application starts
     Given the application starts with the controls style "FluentWinUI3"
     And the QML:
@@ -57,7 +55,6 @@ Feature: The FluentWinUI3 style
     When 100 milliseconds pass
     Then the property "implicitHeight" of "button" is 32
 
-  @qt-parity
   Scenario: The style is chosen by the environment
     Given the application starts with "QT_QUICK_CONTROLS_STYLE" set to "FluentWinUI3"
     And the QML:
@@ -69,7 +66,6 @@ Feature: The FluentWinUI3 style
     When 100 milliseconds pass
     Then the property "implicitHeight" of "button" is 32
 
-  @qt-parity
   Scenario: The style is chosen by the configuration file
     Given the application starts with the controls configuration:
       """
@@ -85,7 +81,6 @@ Feature: The FluentWinUI3 style
     When 100 milliseconds pass
     Then the property "implicitHeight" of "button" is 32
 
-  @qt-parity
   Scenario: The palette's accent is the accent the style draws with
     Given the QML:
       """qml
