@@ -229,8 +229,7 @@ impl EngineOracle {
                     // that says `pragma Singleton` (a style's `IOSTheme`) is
                     // one object too, so `Theme.member` reads that object
                     // rather than an attached or static member of a type.
-                    let singleton =
-                        ty.singleton || engine.is_singleton_type(&module.uri, &ty.name);
+                    let singleton = ty.singleton || engine.is_singleton_type(&module.uri, &ty.name);
                     natives.push(NativeType::from_meta(&meta, module.uri.clone(), singleton));
                 }
             }
