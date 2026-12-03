@@ -22,6 +22,10 @@ Rectangle {
     property color disabledMarkColor: "#fffbfe"
     // The state layer's ink while unchecked (onSurface).
     property color ink: "#000000"
+    // Whether the control is enabled, given by the control: the part sits
+    // in a Component the control creates, so its own `enabled` does not
+    // follow the control's.
+    property bool active: true
     property bool hovered: false
     property bool focused: false
     property bool pressed: false
@@ -30,14 +34,14 @@ Rectangle {
     property real pressY: height / 2
 
     readonly property bool on: checkState !== Qt.Unchecked
-    readonly property color fill: !enabled ? disabledColor : accent
+    readonly property color fill: !active ? disabledColor : accent
 
     implicitWidth: 18
     implicitHeight: 18
     radius: 2
     color: on ? fill : "transparent"
     border.width: 2
-    border.color: !enabled ? disabledColor : on ? accent : offColor
+    border.color: !active ? disabledColor : on ? accent : offColor
 
     Behavior on color {
         ColorAnimation { duration: M3.short2 }
@@ -49,7 +53,7 @@ Rectangle {
         width: 40
         height: 40
         radius: 20
-        visible: part.enabled
+        visible: part.active
         ink: part.on ? part.accent : part.ink
         hovered: part.hovered
         focused: part.focused
@@ -63,7 +67,7 @@ Rectangle {
         width: 40
         height: 40
         clipRadius: 20
-        visible: part.enabled
+        visible: part.active
         ink: part.on ? part.accent : part.ink
         pressed: part.pressed
         pressX: part.pressX - x
@@ -76,7 +80,7 @@ Rectangle {
         height: 18
         visible: part.checkState === Qt.Checked
         ShapePath {
-            strokeColor: part.enabled ? part.markColor : part.disabledMarkColor
+            strokeColor: part.active ? part.markColor : part.disabledMarkColor
             strokeWidth: 2
             fillColor: "transparent"
             capStyle: ShapePath.FlatCap
@@ -91,7 +95,7 @@ Rectangle {
         y: (parent.height - height) / 2
         width: 10
         height: 2
-        color: part.enabled ? part.markColor : part.disabledMarkColor
+        color: part.active ? part.markColor : part.disabledMarkColor
         visible: part.checkState === Qt.PartiallyChecked
     }
 }

@@ -23,6 +23,10 @@ Rectangle {
     property color accent: "#e91e63"
     // Material.background: the disabled handle.
     property color surface: "#fffbfe"
+    // Whether the control is enabled, given by the control: the part sits
+    // in a Component the control creates, so its own `enabled` does not
+    // follow the control's.
+    property bool active: true
     property bool hovered: false
     property bool focused: false
     property bool pressed: down
@@ -40,11 +44,11 @@ Rectangle {
     width: 52
     height: 32
     radius: 16
-    color: !enabled ? (dark ? "#1ee6e1e5" : "#1e1c1b1f")
+    color: !active ? (dark ? "#1ee6e1e5" : "#1e1c1b1f")
          : checked ? onTrack
          : dark ? "transparent" : "#e7e0ec"
     border.width: 2
-    border.color: !enabled ? color : checked ? onTrack : offLine
+    border.color: !active ? color : checked ? onTrack : offLine
 
     Behavior on color {
         ColorAnimation { duration: M3.short4 }
@@ -57,7 +61,7 @@ Rectangle {
         width: 40
         height: 40
         radius: 20
-        visible: part.enabled
+        visible: part.active
         ink: part.layerInk
         hovered: part.hovered
         focused: part.focused
@@ -70,7 +74,7 @@ Rectangle {
         width: 40
         height: 40
         clipRadius: 20
-        visible: part.enabled
+        visible: part.active
         ink: part.layerInk
         pressed: part.pressed
     }
@@ -84,7 +88,7 @@ Rectangle {
         height: 28
         radius: 14
         scale: part.down ? 1 : part.checked ? 24 / 28 : 16 / 28
-        color: !part.enabled ? part.surface
+        color: !part.active ? part.surface
              : part.checked ? (part.dark ? Qt.darker(part.accent, 1.4) : "#ffffff")
              : part.offLine
 

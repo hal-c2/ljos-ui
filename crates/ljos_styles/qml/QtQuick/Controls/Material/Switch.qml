@@ -32,10 +32,14 @@ T.Switch {
             y: control.topPadding + (control.availableHeight - height) / 2
             checked: control.checked
             down: control.down
-            position: control.visualPosition
+            // At rest the handle is where `checked` puts it, which is settled when
+            // the part is made; `visualPosition` is followed only under a drag.
+            position: control.down ? control.visualPosition
+                    : control.checked !== control.mirrored ? 1 : 0
             dark: control.Material.theme === Material.Dark
             accent: control.Material.accent
             surface: control.Material.background
+            active: control.enabled
             hovered: control.hovered
             focused: control.visualFocus
         }
