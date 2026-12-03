@@ -16,7 +16,7 @@ import ci_changes as cc  # noqa: E402
 ROOT = "/w"
 
 
-def package(name, deps=(), tests=1, doctest=True, path=None):
+def package(name, deps=(), tests=1, doctest=True, path=None, test_features=None):
     """`deps` are names, or (name, kind) pairs, or ("path", dir) for a path outside members."""
     dependencies = []
     for d in deps:
@@ -33,6 +33,7 @@ def package(name, deps=(), tests=1, doctest=True, path=None):
         "manifest_path": f"{ROOT}/{path or 'crates/' + name}/Cargo.toml",
         "dependencies": dependencies,
         "targets": targets,
+        "metadata": {"ci": {"test-features": test_features}} if test_features else None,
     }
 
 
@@ -69,7 +70,11 @@ def run(*paths, mode="pr", features=FEATURES):
 
 
 def tested(out):
-    return {p.removeprefix("-p ") for s in out["tests"] for p in s["packages"].split(" -p ")}
+    return {
+        p.removeprefix("-p ").split(" --features ")[0]
+        for s in out["tests"]
+        for p in s["packages"].split(" -p ")
+    }
 
 
 def feature_files(out):
@@ -239,6 +244,22 @@ class Plans(unittest.TestCase):
         out, _ = cc.plan("full", [], cc.Workspace.from_metadata({"workspace_root": ROOT, "packages": []}), FEATURES)
         self.assertEqual(out["tests"], [{"name": "1/1", "packages": "--workspace", "doc": "--workspace"}])
 
+
+    def test_a_package_tests_with_the_features_its_tests_need(self):
+        meta = json.loads(json.dumps(META))
+        meta["packages"].append(package("ljos_looks", deps=["ljos_engine"], test_features=["all"]))
+        out, _ = cc.plan("pr", ["crates/ljos_looks/src/lib.rs"], cc.Workspace.from_metadata(meta), FEATURES)
+        self.assertEqual(
+            out["tests"],
+            [{"name": "1/1", "packages": "-p ljos_looks --features ljos_looks/all",
+              "doc": "-p ljos_looks --features ljos_looks/all"}],
+        )
+        # The shard that tests it with others turns on only its features.
+        out, _ = cc.plan("full", [], cc.Workspace.from_metadata(meta), FEATURES)
+        shard = next(s for s in out["tests"] if "-p ljos_looks" in s["packages"])
+        self.assertTrue(shard["packages"].endswith("--features ljos_looks/all"))
+        others = [s for s in out["tests"] if s is not shard]
+        self.assertFalse(any("--features" in s["packages"] for s in others))
 
     def test_qml_anywhere_tests_the_tree_wide_qml_readers(self):
         meta = json.loads(json.dumps(META))
