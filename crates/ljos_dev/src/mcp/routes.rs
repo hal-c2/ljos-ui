@@ -88,9 +88,22 @@ impl RouteMasks {
     }
 
     /// `s` as it was masked, then masked with what the inspector knows now.
+    /// A text that quotes a router's string, as a refusal's reason may,
+    /// has each one it quotes masked as it was told: the longest first, so
+    /// one that holds another is masked whole.
     pub(crate) fn mask(&self, s: &mut String, secrets: &[String]) {
         if let Some(was) = self.told.get(s.as_str()) {
             s.clone_from(was);
+        } else {
+            let mut quoted: Vec<(&String, &String)> = self
+                .told
+                .iter()
+                .filter(|(raw, _)| s.contains(raw.as_str()))
+                .collect();
+            quoted.sort_by_key(|(raw, _)| std::cmp::Reverse(raw.len()));
+            for (raw, masked) in quoted {
+                *s = s.replace(raw.as_str(), masked);
+            }
         }
         super::redact::mask_text(s, secrets);
     }
@@ -168,9 +181,10 @@ fn name(r: &ljos_quick::RouterInfo) -> &str {
     }
 }
 
-/// Sends a router to `to`: the location it is at then, masked by `mask`
-/// as `app_routes` masks it. A guard may have built that location from
-/// what no field holds any more, which the act's own captures miss.
+/// Sends a router to `to`: the location it is at then, or why it went
+/// nowhere, masked by `mask` as `app_routes` masks it. A guard may have
+/// built that location, or the reason it threw, from what no field holds
+/// any more, which the act's own captures miss.
 pub(crate) fn navigate(
     engine: &Engine,
     a: &NavigateArgs,
@@ -178,14 +192,18 @@ pub(crate) fn navigate(
 ) -> Result<(String, Value), SurfaceError> {
     // A target nothing takes is not found; one a router took and turned
     // down was well formed, so asking again in other words will not help.
-    let (router, at) = ljos_quick::navigate_to(engine, &a.to).map_err(|why| match why {
-        ljos_quick::NavigateError::NoRouter(why) => {
-            SurfaceError::not_found(format!("`app_navigate`: {why}"))
-        }
-        ljos_quick::NavigateError::Refused(why) => SurfaceError::new(
-            ErrorCode::NotActionable,
-            format!("`app_navigate`: the router refused `{}`: {why}", a.to),
-        ),
+    let (router, at) = ljos_quick::navigate_to(engine, &a.to).map_err(|why| {
+        let (code, mut message) = match why {
+            ljos_quick::NavigateError::NoRouter(why) => {
+                (ErrorCode::NotFound, format!("`app_navigate`: {why}"))
+            }
+            ljos_quick::NavigateError::Refused(why) => (
+                ErrorCode::NotActionable,
+                format!("`app_navigate`: the router refused `{}`: {why}", a.to),
+            ),
+        };
+        mask(&mut message);
+        SurfaceError::new(code, message)
     })?;
     let mut at = at;
     mask(&mut at);
@@ -203,6 +221,22 @@ pub(crate) fn navigate(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_text_quoting_router_strings_masks_each_as_it_was_told() {
+        let masks = RouteMasks {
+            told: HashMap::from([
+                ("/a?t=swordfish".to_owned(), "/a?t=<redacted>".to_owned()),
+                (
+                    "/a?t=swordfish&u=marlin".to_owned(),
+                    "/a?t=<redacted>&u=<redacted>".to_owned(),
+                ),
+            ]),
+        };
+        let mut s = "from /a?t=swordfish&u=marlin, then /a?t=swordfish".to_owned();
+        masks.mask(&mut s, &[]);
+        assert_eq!(s, "from /a?t=<redacted>&u=<redacted>, then /a?t=<redacted>");
+    }
 
     #[test]
     fn names_masked_alike_keep_every_entry() {
