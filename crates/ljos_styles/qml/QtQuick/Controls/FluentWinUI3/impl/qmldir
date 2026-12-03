@@ -1,0 +1,14 @@
+module QtQuick.Controls.FluentWinUI3.impl
+singleton Tokens 1.0 Tokens.qml
+ControlBackground 1.0 ControlBackground.qml
+BottomStroke 1.0 BottomStroke.qml
+FocusFrame 1.0 FocusFrame.qml
+SubtleBackground 1.0 SubtleBackground.qml
+CheckIndicator 1.0 CheckIndicator.qml
+RadioIndicator 1.0 RadioIndicator.qml
+SwitchIndicator 1.0 SwitchIndicator.qml
+SliderHandle 1.0 SliderHandle.qml
+SliderGroove 1.0 SliderGroove.qml
+TextFieldBackground 1.0 TextFieldBackground.qml
+PopupBackground 1.0 PopupBackground.qml
+Chevron 1.0 Chevron.qml
