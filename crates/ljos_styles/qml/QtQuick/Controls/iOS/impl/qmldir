@@ -1,0 +1,14 @@
+module QtQuick.Controls.iOS.impl
+singleton IOSStyle 1.0 IOSStyle.qml
+ActivitySpokes 1.0 ActivitySpokes.qml
+CheckIndicator 1.0 CheckIndicator.qml
+Checkmark 1.0 Checkmark.qml
+Chevron 1.0 Chevron.qml
+FocusRing 1.0 FocusRing.qml
+Platter 1.0 Platter.qml
+RadioIndicator 1.0 RadioIndicator.qml
+RowBackground 1.0 RowBackground.qml
+SliderHandle 1.0 SliderHandle.qml
+SliderTrack 1.0 SliderTrack.qml
+SoftShadow 1.0 SoftShadow.qml
+SwitchIndicator 1.0 SwitchIndicator.qml
