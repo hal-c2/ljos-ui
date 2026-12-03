@@ -39,9 +39,12 @@ struct Def {
     feature: &'static str,
     /// Qt's name, as `QtQuick.Controls.<style>` and a manifest's `style`.
     style: &'static str,
-    /// The name of its dialect module, `Ljos.Controls.<dialect>`, and of
-    /// its theme singleton, `<dialect>Theme`.
+    /// The name of its dialect module, `Ljos.Controls.<dialect>`.
     dialect: &'static str,
+    /// Its theme singleton in that module. Not always `<dialect>Theme`: a
+    /// QML type name starts with a capital, so iOS's is `IOSTheme` and
+    /// macOS's `MacOSTheme`.
+    theme: &'static str,
 }
 
 /// The styles, by the names docs/research/native-styles.md gives them.
@@ -52,26 +55,31 @@ const DEFS: &[Def] = &[
         feature: "MATERIAL",
         style: "Material",
         dialect: "Material",
+        theme: "MaterialTheme",
     },
     Def {
         feature: "MACOS",
         style: "macOS",
         dialect: "macOS",
+        theme: "MacOSTheme",
     },
     Def {
         feature: "IOS",
         style: "iOS",
         dialect: "iOS",
+        theme: "IOSTheme",
     },
     Def {
         feature: "WINDOWS",
         style: "Windows",
         dialect: "Windows",
+        theme: "WindowsTheme",
     },
     Def {
         feature: "FLUENTWINUI3",
         style: "FluentWinUI3",
         dialect: "Fluent",
+        theme: "FluentTheme",
     },
 ];
 
@@ -274,7 +282,7 @@ fn manifest_source(enabled: &[&Def], manifests: &[Manifest]) -> String {
             "        dialect_directory: {:?},",
             format!("Ljos/Controls/{}", def.dialect)
         );
-        let _ = writeln!(s, "        theme: {:?},", format!("{}Theme", def.dialect));
+        let _ = writeln!(s, "        theme: {:?},", def.theme);
         let _ = writeln!(s, "        qt_version: {:?},", m.qt_version);
         let _ = writeln!(s, "        platforms: &{:?},", m.platforms);
         let _ = writeln!(s, "        default_on: &{:?},", m.default_on);
@@ -416,7 +424,7 @@ fn color(text: &str) -> Option<u32> {
     match hex.len() {
         3 => {
             let (r, g, b) = ((v >> 8) & 0xf, (v >> 4) & 0xf, v & 0xf);
-            Some(0xff00_0000 | (r * 0x11) << 16 | (g * 0x11) << 8 | b * 0x11)
+            Some(0xff00_0000 | ((r * 0x11) << 16) | ((g * 0x11) << 8) | (b * 0x11))
         }
         6 => Some(0xff00_0000 | v),
         8 => Some(v),
