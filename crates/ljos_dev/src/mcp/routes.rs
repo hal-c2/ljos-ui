@@ -79,33 +79,48 @@ impl RouteMasks {
         let held: HashSet<&String> = all.iter().flat_map(strings).collect();
         self.told.retain(|raw, _| held.contains(raw));
         for raw in held {
-            let mut masked = self.told.get(raw).unwrap_or(raw).clone();
-            super::redact::mask_text(&mut masked, secrets);
-            if masked != *raw {
-                self.told.insert(raw.clone(), masked);
-            }
+            self.remember(raw, secrets);
+        }
+    }
+
+    /// Keeps what `raw` is masked as with `secrets`, if that changes it.
+    /// A string quoting another the routers hold, as a refusal may quote a
+    /// location Back goes through, is first masked as that one was told:
+    /// the inspector may have forgotten its secret since, and the copy kept
+    /// here is told whole, never less masked than the string it quotes.
+    fn remember(&mut self, raw: &str, secrets: &[&str]) {
+        let mut masked = self.told.get(raw).map_or(raw, String::as_str).to_owned();
+        self.mask_quoted(&mut masked, raw);
+        super::redact::mask_text(&mut masked, secrets);
+        if masked != raw {
+            self.told.insert(raw.to_owned(), masked);
         }
     }
 
     /// `s` as it was masked, then masked with what the inspector knows now.
     /// A text that quotes a router's string, as a refusal's reason may,
-    /// has each one it quotes masked as it was told: the longest first, so
-    /// one that holds another is masked whole.
+    /// has each one it quotes masked as it was told, kept copy or not.
     pub(crate) fn mask(&self, s: &mut String, secrets: &[String]) {
-        if let Some(was) = self.told.get(s.as_str()) {
+        let own = s.clone();
+        if let Some(was) = self.told.get(&own) {
             s.clone_from(was);
-        } else {
-            let mut quoted: Vec<(&String, &String)> = self
-                .told
-                .iter()
-                .filter(|(raw, _)| s.contains(raw.as_str()))
-                .collect();
-            quoted.sort_by_key(|(raw, _)| std::cmp::Reverse(raw.len()));
-            for (raw, masked) in quoted {
-                *s = s.replace(raw.as_str(), masked);
-            }
         }
+        self.mask_quoted(s, &own);
         super::redact::mask_text(s, secrets);
+    }
+
+    /// Masks each string other than `own` that `s` quotes as it was told:
+    /// the longest first, so one that holds another is masked whole.
+    fn mask_quoted(&self, s: &mut String, own: &str) {
+        let mut quoted: Vec<(&String, &String)> = self
+            .told
+            .iter()
+            .filter(|(raw, _)| raw.as_str() != own && s.contains(raw.as_str()))
+            .collect();
+        quoted.sort_by_key(|(raw, _)| std::cmp::Reverse(raw.len()));
+        for (raw, masked) in quoted {
+            *s = s.replace(raw.as_str(), masked);
+        }
     }
 
     fn mask_info(&self, info: &mut ljos_quick::RouterInfo, secrets: &[String]) {
@@ -236,6 +251,26 @@ mod tests {
         let mut s = "from /a?t=swordfish&u=marlin, then /a?t=swordfish".to_owned();
         masks.mask(&mut s, &[]);
         assert_eq!(s, "from /a?t=<redacted>&u=<redacted>, then /a?t=<redacted>");
+    }
+
+    #[test]
+    fn a_kept_string_quoting_a_told_location_never_shows_it_less_masked() {
+        // The book forgot `swordfish`; the refusal quoting the location was
+        // kept when a later secret, `marlin`, was learned.
+        let mut masks = RouteMasks {
+            told: HashMap::from([(
+                "/sign-in?token=swordfish".to_owned(),
+                "/sign-in?token=<redacted>".to_owned(),
+            )]),
+        };
+        let refusal = "start again from /sign-in?token=swordfish, ask marlin";
+        masks.remember(refusal, &["marlin"]);
+        let mut s = refusal.to_owned();
+        masks.mask(&mut s, &["marlin".to_owned()]);
+        assert_eq!(
+            s,
+            "start again from /sign-in?token=<redacted>, ask <redacted>"
+        );
     }
 
     #[test]
