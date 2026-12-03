@@ -2,7 +2,8 @@
 // "Toggles" (developer.apple.com/design/human-interface-guidelines/toggles),
 // and the screenshots on https://doc.qt.io/qt-6/qtquickcontrols-ios.html.
 //
-// UISwitch: 51 by 31, green when on, the thumb springs.
+// UISwitch: 51 by 31, green when on, the thumb springs, in a target 44
+// points tall (HIG "Accessibility": anything touched is at least 44).
 import QtQuick
 import QtQuick.Templates as T
 import QtQuick.Controls.iOS.impl
@@ -17,6 +18,7 @@ T.Switch {
                              implicitIndicatorHeight + topPadding + bottomPadding)
 
     padding: 6
+    verticalPadding: (IOSStyle.minimumTarget - IOSStyle.switchHeight) / 2
     spacing: 10
 
     indicator: Component {
