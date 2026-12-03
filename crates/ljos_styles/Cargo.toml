@@ -44,5 +44,12 @@ windows = []
 fluentwinui3 = []
 all = ["material", "macos", "ios", "windows", "fluentwinui3"]
 
+# The tests check each enabled style, so with the default features they
+# check none and pass having checked nothing. CI tests the crate with every
+# style on (scripts/ci_changes.py); locally, `cargo test -p ljos_styles
+# --features all`.
+[package.metadata.ci]
+test-features = ["all"]
+
 [lints]
 workspace = true

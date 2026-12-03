@@ -9,7 +9,9 @@
                 and the Android host and shell are checked for each ABI
     phone       "true" when the @android scenarios run on an emulator: a path that
                 names Android, one of PHONE, or one that builds everything
-    tests       a JSON list of test shards, each {"name", "packages", "doc"}
+    tests       a JSON list of test shards, each {"name", "packages", "doc"}: cargo's
+                arguments for nextest and for the doctests, a `-p` for each package
+                and a `--features` for those whose tests need some
     lint        "true" when features:lint runs
     features    a JSON list of feature shards, each {"name", "files"}
     acceptance  "true" when the acceptance suites run
@@ -27,6 +29,9 @@ the change between `--base` and `--head` can reach:
 - A changed feature file runs; a changed fixture under features/<area>/ runs that area.
   A crate the features runner links runs every feature file, unless it is one of the
   crates in CONFINED, which serve QML modules that only some files import.
+- A package whose tests check only what its cargo features turn on says which features its
+  tests need, as `test-features` under `[package.metadata.ci]` in its Cargo.toml; its shard
+  turns them on. Without them such tests would pass having checked nothing.
 - Everything a path list here does not name runs everything. Each list names what is known
   to be safe to leave out, so a path no one thought of tests it all.
 
@@ -199,12 +204,16 @@ class Workspace:
     # a file a package's code embeds with include_str!/include_bytes! from outside its
     # own directory -> (package, "src"|"tests") pairs; see `scan_includes`
     includes: dict[str, set[tuple[str, str]]] = field(default_factory=dict)
+    # package name -> the features its tests need, as `package/feature`, from
+    # `[package.metadata.ci] test-features` in its Cargo.toml
+    test_features: dict[str, list[str]] = field(default_factory=dict)
 
     @classmethod
     def from_metadata(cls, meta: dict) -> Workspace:
         root = PurePosixPath(meta["workspace_root"])
         members = {p["name"]: p for p in meta["packages"]}
         dirs, deps, path_deps, test_targets, doctests = {}, {}, {}, {}, set()
+        test_features = {}
         for name, p in members.items():
             dirs[name] = str(PurePosixPath(p["manifest_path"]).parent.relative_to(root))
             deps[name] = set()
@@ -218,7 +227,10 @@ class Workspace:
             test_targets[name] = sum(1 for t in p["targets"] if t.get("test", False))
             if any("lib" in t["kind"] and t.get("doctest", False) for t in p["targets"]):
                 doctests.add(name)
-        return cls(root, dirs, deps, path_deps, test_targets, doctests)
+            wanted = ((p.get("metadata") or {}).get("ci") or {}).get("test-features") or []
+            if wanted:
+                test_features[name] = [f"{name}/{f}" for f in wanted]
+        return cls(root, dirs, deps, path_deps, test_targets, doctests, test_features=test_features)
 
     def scan_includes(self, root: Path) -> None:
         """Finds the files each package's code names outside its own directory.
@@ -473,6 +485,15 @@ def split(weights: dict[str, int], shards: int) -> list[list[str]]:
     return [sorted(items) for _, _, items in bins if items]
 
 
+def cargo_args(packages: list[str], ws: Workspace) -> str:
+    """`-p` for each package, then `--features` for those whose tests need features on."""
+    args = [f"-p {p}" for p in packages]
+    features = sorted(f for p in packages for f in ws.test_features.get(p, ()))
+    if features:
+        args.append("--features " + ",".join(features))
+    return " ".join(args)
+
+
 def shard_count(total: int, per_shard: int, most: int) -> int:
     return max(1, min(most, math.ceil(total / per_shard)))
 
@@ -511,8 +532,8 @@ def plan(mode: str, paths: list[str], ws: Workspace, features: dict[str, str]) -
         for i, group in enumerate(groups, 1):
             test_shards.append({
                 "name": f"{i}/{len(groups)}",
-                "packages": " ".join(f"-p {p}" for p in group),
-                "doc": " ".join(f"-p {p}" for p in group if p in ws.doctests),
+                "packages": cargo_args(group, ws),
+                "doc": cargo_args([p for p in group if p in ws.doctests], ws),
             })
 
     feature_shards = []
