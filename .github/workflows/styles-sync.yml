@@ -67,6 +67,8 @@ jobs:
             # the run's log has the rest.
             echo '```diff'
             head -c 50000 "$RUNNER_TEMP/drift.txt"
+            # The cut can fall mid-line; the fence has to start its own.
+            echo
             echo '```'
             if [ "$(wc -c < "$RUNNER_TEMP/drift.txt")" -gt 50000 ]; then
               echo
