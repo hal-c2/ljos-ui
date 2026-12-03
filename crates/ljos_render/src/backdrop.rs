@@ -25,7 +25,8 @@
 //! Mica, and an application's own frosted panel are each a choice of the
 //! numbers in [`Material`]. Nothing here names egui or a GPU API: B0 hands
 //! the op to a host painter as `b0::BackdropPaint`; the shaders
-//! that host runs are `shaders/backdrop_*.wgsl`, which follow
+//! that host runs are [`BLUR_WGSL`] and [`GLASS_WGSL`]
+//! (`src/shaders/backdrop_*.wgsl`), which follow
 //! [`GlassUniforms`] field for field; R draws the same picture on the
 //! processor with [`glass_cpu`], the reference the shaders are held to.
 //!
@@ -452,6 +453,50 @@ impl GlassUniforms {
 
     /// How many bytes the buffer is: fixed, whatever the shape count.
     pub const SIZE: usize = (HEAD_VEC4S + 2 * MAX_SHAPES) * 16;
+}
+
+/// The dual-filter blur: `vs_main`, then `fs_down` for each halving and
+/// `fs_up` for each doubling, with [`blur_pass_uniforms`] at binding 0.
+pub const BLUR_WGSL: &str = include_str!("shaders/backdrop_blur.wgsl");
+
+/// The composite: `vs_main` and `fs_main`, with [`glass_uniforms`] at
+/// binding 0, the blurred picture at 1, its sampler at 2 and
+/// [`quad_uniforms`] at 3. Blend premultiplied source-over.
+pub const GLASS_WGSL: &str = include_str!("shaders/backdrop_glass.wgsl");
+
+/// Bytes of [`blur_pass_uniforms`].
+pub const BLUR_PASS_SIZE: usize = 16;
+
+/// The uniforms of one blur pass that draws a `target_w` × `target_h`
+/// picture: half a target pixel in texture coordinates, then the offset.
+/// The same half pixel serves both ways, as the source is twice the target
+/// going down and half of it going up.
+pub fn blur_pass_uniforms(target_w: u32, target_h: u32, offset: f32) -> [f32; 4] {
+    [
+        0.5 / target_w.max(1) as f32,
+        0.5 / target_h.max(1) as f32,
+        offset,
+        0.0,
+    ]
+}
+
+/// Bytes of [`quad_uniforms`].
+pub const QUAD_SIZE: usize = 32;
+
+/// The composite's quad: `device` is where the op paints (its
+/// [`BackdropOp::bounds`] taken to device pixels), `viewport` the target's
+/// size in device pixels.
+pub fn quad_uniforms(device: Rect, viewport: (u32, u32)) -> [f32; 8] {
+    [
+        device.x0 as f32,
+        device.y0 as f32,
+        device.x1 as f32,
+        device.y1 as f32,
+        viewport.0.max(1) as f32,
+        viewport.1.max(1) as f32,
+        0.0,
+        0.0,
+    ]
 }
 
 /// Where a painter draws one op, in device pixels.

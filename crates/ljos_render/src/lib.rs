@@ -33,10 +33,10 @@ mod glyph_atlas;
 mod image_atlas;
 
 pub use backdrop::{
-    BackdropOp, BackdropShadow, BackdropShape, BlurPlan, Captured, Field, GlassUniforms,
-    HYSTERESIS, LEVEL_SIGMA, MAX_LEVELS, MAX_SHAPES, Material, Placement, Tier,
-    beneath_fingerprint, blur_plan, glass_cpu, glass_uniforms, is_dark, lightness,
-    lightness_beneath, resident_mean,
+    BLUR_PASS_SIZE, BLUR_WGSL, BackdropOp, BackdropShadow, BackdropShape, BlurPlan, Captured,
+    Field, GLASS_WGSL, GlassUniforms, HYSTERESIS, LEVEL_SIGMA, MAX_LEVELS, MAX_SHAPES, Material,
+    Placement, QUAD_SIZE, Tier, beneath_fingerprint, blur_pass_uniforms, blur_plan, glass_cpu,
+    glass_uniforms, is_dark, lightness, lightness_beneath, quad_uniforms, resident_mean,
 };
 pub use backend::{
     BackendMemory, EncodeStats, FrameView, MemoryPressure, RenderBackend, RenderError, RgbaImage,

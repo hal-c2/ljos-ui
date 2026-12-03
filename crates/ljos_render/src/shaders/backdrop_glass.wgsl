@@ -1,0 +1,298 @@
+// The glass of a BackdropEffect (ARCHITECTURE.md section 7.1.1): the
+// composite pass that reads the blurred picture of what lies beneath and
+// draws the material over the target.
+//
+// Sources, for what it should look like (no implementation of it was read):
+// Apple's Human Interface Guidelines, "Materials"; the SwiftUI
+// `glassEffect(_:in:)` and `GlassEffectContainer` pages; WWDC25 sessions 219
+// and 323 (their prose on lensing, highlights and merging); Microsoft's
+// "Acrylic material" page (grain); the signed distance of a rounded box and
+// the polynomial smooth minimum as standard geometry.
+//
+// It is `glass_cpu` and `shade` in crates/ljos_render/src/backdrop.rs, step
+// for step: that is the reference this is held to, and a change to one is
+// a change to the other. `Glass` is `glass_uniforms`, member for member.
+//
+// Bindings:
+//   0: `Glass`, from `backdrop::glass_uniforms`;
+//   1: the blurred picture of what lies beneath, premultiplied, covering
+//      `Glass::captured` (any 1×1 texture for the opaque tier);
+//   2: a linear sampler that clamps at the edges;
+//   3: `Quad`, from `backdrop::quad_uniforms`: where to draw.
+// Blend premultiplied source-over: one, one minus source alpha. Draw six
+// vertices, no buffers.
+
+struct Glass {
+    // Device pixel to the item's coordinates: x = dot(xyz, (px, py, 1)).
+    to_local_x: vec4<f32>,
+    to_local_y: vec4<f32>,
+    // The item's directions on the screen: (a, c, b, d) of the linear part.
+    to_device_linear: vec4<f32>,
+    // The captured picture: x, y, width, height, device pixels.
+    captured: vec4<f32>,
+    // smooth (item units), device pixels per item unit, shape count, tier
+    // (0 full, 1 blur only, 2 opaque).
+    params0: vec4<f32>,
+    // blur (device px), saturation, brightness, noise.
+    params1: vec4<f32>,
+    // lensing (device px), edge (device px), dispersion, rim.
+    params2: vec4<f32>,
+    // light direction x, y, highlight, opacity.
+    params3: vec4<f32>,
+    // highlight centre x, y (item units), its radius (item units), border
+    // width (device px).
+    highlight: vec4<f32>,
+    // Premultiplied colours.
+    tint: vec4<f32>,
+    fill: vec4<f32>,
+    opaque: vec4<f32>,
+    border_color: vec4<f32>,
+    // offset x, y and blur, item units.
+    shadow: vec4<f32>,
+    shadow_color: vec4<f32>,
+    // Per shape: rect (x0, y0, x1, y1), then radii (tl, tr, br, bl).
+    shapes: array<vec4<f32>, 16>,
+}
+
+struct Quad {
+    // Device pixels: x0, y0, x1, y1.
+    rect: vec4<f32>,
+    // The target's width and height in device pixels.
+    viewport: vec4<f32>,
+}
+
+@group(0) @binding(0) var<uniform> glass: Glass;
+@group(0) @binding(1) var beneath: texture_2d<f32>;
+@group(0) @binding(2) var beneath_sampler: sampler;
+@group(0) @binding(3) var<uniform> quad: Quad;
+
+// How much further red reads than green at full dispersion:
+// `backdrop::DISPERSION`.
+const DISPERSION: f32 = 0.35;
+
+struct Varyings {
+    @builtin(position) position: vec4<f32>,
+}
+
+@vertex
+fn vs_main(@builtin(vertex_index) i: u32) -> Varyings {
+    // Two triangles: 0 1 2, 2 1 3 of the corners (x0,y0) (x1,y0) (x0,y1)
+    // (x1,y1).
+    var corners = array<vec2<f32>, 6>(
+        vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 0.0), vec2<f32>(0.0, 1.0),
+        vec2<f32>(0.0, 1.0), vec2<f32>(1.0, 0.0), vec2<f32>(1.0, 1.0),
+    );
+    let t = corners[i];
+    let p = mix(quad.rect.xy, quad.rect.zw, t);
+    var out: Varyings;
+    out.position = vec4<f32>(
+        p.x / quad.viewport.x * 2.0 - 1.0,
+        1.0 - p.y / quad.viewport.y * 2.0,
+        0.0,
+        1.0,
+    );
+    return out;
+}
+
+// ---------------------------------------------------------------------------
+// The shape.
+
+fn rounded_box_distance(p: vec2<f32>, rect: vec4<f32>, radii: vec4<f32>) -> f32 {
+    let c = (rect.xy + rect.zw) * 0.5;
+    let half_size = (rect.zw - rect.xy) * 0.5;
+    let q = p - c;
+    // tl, tr, br, bl by the quadrant q lies in.
+    var radius: f32;
+    if (q.x >= 0.0) {
+        radius = select(radii.y, radii.z, q.y >= 0.0);
+    } else {
+        radius = select(radii.x, radii.w, q.y >= 0.0);
+    }
+    radius = clamp(radius, 0.0, max(min(half_size.x, half_size.y), 0.0));
+    let d = abs(q) - half_size + vec2<f32>(radius);
+    let outside = length(max(d, vec2<f32>(0.0)));
+    let inside = min(max(d.x, d.y), 0.0);
+    return outside + inside - radius;
+}
+
+fn smooth_min(a: f32, b: f32, k: f32) -> f32 {
+    if (k <= 0.0) {
+        return min(a, b);
+    }
+    let h = max(k - abs(a - b), 0.0) / k;
+    return min(a, b) - h * h * k * 0.25;
+}
+
+fn field_distance(p: vec2<f32>) -> f32 {
+    let count = u32(glass.params0.z);
+    let k = glass.params0.x;
+    var d = 1e30;
+    for (var i = 0u; i < count; i++) {
+        let sd = rounded_box_distance(p, glass.shapes[2u * i], glass.shapes[2u * i + 1u]);
+        d = select(smooth_min(d, sd, k), sd, i == 0u);
+    }
+    return d;
+}
+
+fn field_normal(p: vec2<f32>) -> vec2<f32> {
+    let h = 0.5;
+    let n = vec2<f32>(
+        field_distance(p + vec2<f32>(h, 0.0)) - field_distance(p - vec2<f32>(h, 0.0)),
+        field_distance(p + vec2<f32>(0.0, h)) - field_distance(p - vec2<f32>(0.0, h)),
+    );
+    let len = length(n);
+    return select(vec2<f32>(0.0), n / len, len > 1e-9);
+}
+
+// ---------------------------------------------------------------------------
+// Colour.
+
+fn luma(c: vec3<f32>) -> f32 {
+    return dot(c, vec3<f32>(0.299, 0.587, 0.114));
+}
+
+fn straight(p: vec4<f32>) -> vec3<f32> {
+    return select(vec3<f32>(0.0), p.rgb / p.a, p.a > 0.0);
+}
+
+// `src` over `dst`, both premultiplied.
+fn over(dst: vec4<f32>, src: vec4<f32>) -> vec4<f32> {
+    return src + dst * (1.0 - src.a);
+}
+
+fn colour(c_in: vec3<f32>) -> vec3<f32> {
+    let saturation = glass.params1.y;
+    let brightness = glass.params1.z;
+    let l = luma(c_in);
+    var c = vec3<f32>(l) + (c_in - vec3<f32>(l)) * saturation;
+    c = clamp(c + vec3<f32>(brightness), vec3<f32>(0.0), vec3<f32>(1.0));
+    let tint = glass.tint;
+    if (tint.a > 0.0) {
+        let t = tint.rgb / tint.a;
+        let shift = luma(c) - luma(t);
+        let tinted = clamp(t + vec3<f32>(shift), vec3<f32>(0.0), vec3<f32>(1.0));
+        c = c + (tinted - c) * tint.a;
+    }
+    return c;
+}
+
+// The blurred picture at a device point.
+fn beneath_at(dev: vec2<f32>) -> vec4<f32> {
+    let uv = (dev - glass.captured.xy) / glass.captured.zw;
+    return textureSampleLevel(beneath, beneath_sampler, uv, 0.0);
+}
+
+// `backdrop::grain`: the same hash, so R and the GPU draw the same grain.
+fn grain(x: i32, y: i32) -> f32 {
+    var h = (bitcast<u32>(x) * 0x8da6b343u) ^ (bitcast<u32>(y) * 0xd8163841u);
+    h ^= h >> 13u;
+    h *= 0x5bd1e995u;
+    h ^= h >> 15u;
+    return f32(h & 0xffffu) / 65535.0 - 0.5;
+}
+
+// ---------------------------------------------------------------------------
+
+fn shade(local: vec2<f32>, dev: vec2<f32>, d_px: f32) -> vec4<f32> {
+    let tier = glass.params0.w;
+    let full = tier < 0.5;
+    let opaque_tier = tier > 1.5;
+    let lens_px = glass.params2.x;
+    let edge_px = glass.params2.y;
+    let dispersion = glass.params2.z;
+    let rim = glass.params2.w;
+    let light = glass.params3.xy;
+    let noise = glass.params1.w;
+
+    var e = 0.0;
+    if (edge_px > 0.0) {
+        e = clamp(1.0 + d_px / edge_px, 0.0, 1.0);
+    }
+    var normal = vec2<f32>(0.0);
+    if (full && e > 0.0) {
+        let n = field_normal(local);
+        let m = glass.to_device_linear;
+        let on_screen = vec2<f32>(m.x * n.x + m.y * n.y, m.z * n.x + m.w * n.y);
+        let len = length(on_screen);
+        normal = select(vec2<f32>(0.0), on_screen / len, len > 1e-9);
+    }
+
+    var c: vec3<f32>;
+    if (opaque_tier) {
+        c = glass.opaque.rgb;
+    } else {
+        let bend = lens_px * e * e;
+        if (bend > 0.0 && dispersion > 0.0) {
+            let spread = clamp(dispersion, 0.0, 1.0) * DISPERSION;
+            let r = straight(beneath_at(dev + normal * (bend * (1.0 + spread))));
+            let g = straight(beneath_at(dev + normal * bend));
+            let b = straight(beneath_at(dev + normal * (bend * (1.0 - spread))));
+            c = vec3<f32>(r.r, g.g, b.b);
+        } else {
+            c = straight(beneath_at(dev + normal * bend));
+        }
+        c = colour(c);
+    }
+
+    var p = over(vec4<f32>(c, 1.0), glass.fill);
+    if (noise > 0.0 && !opaque_tier) {
+        let n = grain(i32(floor(dev.x)), i32(floor(dev.y))) * noise;
+        p = vec4<f32>(clamp(p.rgb + vec3<f32>(n), vec3<f32>(0.0), vec3<f32>(1.0)), p.a);
+    }
+    if (full && rim > 0.0 && e > 0.0) {
+        let facing = dot(normal, light);
+        // Products, not pow: pow of 0 is not defined in WGSL.
+        let toward = max(facing, 0.0);
+        let away = max(-facing, 0.0);
+        let lit = toward * toward + 0.35 * away * away;
+        let e2 = e * e;
+        // A thin bright line at the rim and a softer sheen inside it.
+        let spec = clamp(rim * (e2 * e2 * e2 * (0.25 + lit) + 0.4 * e2 * lit), 0.0, 1.0);
+        p = vec4<f32>(p.rgb + (vec3<f32>(1.0) - p.rgb) * spec, p.a);
+    }
+    let highlight = glass.params3.z;
+    if (full && highlight > 0.0) {
+        let dist = length(local - glass.highlight.xy) / glass.highlight.z;
+        let glow = highlight * exp(-(dist * dist) * 2.0) * 0.35;
+        p = vec4<f32>(p.rgb + (vec3<f32>(1.0) - p.rgb) * glow, p.a);
+    }
+    let border_w = glass.highlight.w;
+    if (border_w > 0.0) {
+        let inner = clamp(d_px + border_w + 0.5, 0.0, 1.0);
+        p = over(p, glass.border_color * inner);
+    }
+    return p;
+}
+
+// The shadow's strength at `p`, item units, moved back by its offset.
+fn shadow_alpha(p: vec2<f32>, blur: f32) -> f32 {
+    let d = field_distance(p);
+    if (blur <= 0.0) {
+        return clamp(0.5 - d, 0.0, 1.0);
+    }
+    let t = clamp((d + blur) / (2.0 * blur), 0.0, 1.0);
+    return 1.0 - t * t * (3.0 - 2.0 * t);
+}
+
+@fragment
+fn fs_main(in: Varyings) -> @location(0) vec4<f32> {
+    // The pixel's centre, device pixels from the target's top left.
+    let dev = in.position.xy;
+    let local = vec2<f32>(
+        dot(glass.to_local_x.xyz, vec3<f32>(dev, 1.0)),
+        dot(glass.to_local_y.xyz, vec3<f32>(dev, 1.0)),
+    );
+    let scale = glass.params0.y;
+    let opacity = glass.params3.w;
+    let d_px = field_distance(local) * scale;
+    let coverage = clamp(0.5 - d_px, 0.0, 1.0);
+    var px = vec4<f32>(0.0);
+    if (coverage > 0.0) {
+        px = shade(local, dev, d_px) * (coverage * opacity);
+    }
+    if (coverage < 1.0 && glass.shadow_color.a > 0.0) {
+        let a = shadow_alpha(local - glass.shadow.xy, glass.shadow.z) * (1.0 - coverage);
+        px = over(px, glass.shadow_color * (a * opacity));
+    }
+    return clamp(px, vec4<f32>(0.0), vec4<f32>(1.0));
+}
