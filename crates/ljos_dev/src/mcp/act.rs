@@ -11,6 +11,7 @@
 //! Every act answers once the frame has settled, with what changed: the
 //! difference between the outline before the act and the one after it.
 
+use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -231,12 +232,6 @@ pub(crate) fn to_json(engine: &Engine, v: &QmlValue, depth: u8) -> Value {
     }
 }
 
-/// The secrets of every capture given, longest first. An act may have
-/// changed or cleared a field, so what it held before is a secret too.
-fn secrets_of_all(captures: &[&Capture]) -> Vec<String> {
-    longest_first(captures.iter().flat_map(|c| &c.secrets))
-}
-
 /// Masks what a script, a method or a set answered, keys and all: it is
 /// the application's, not the answer's own (a step of a batch too).
 fn mask_answered(fields: &mut Map<String, Value>, secrets: &[String]) {
@@ -288,6 +283,12 @@ struct Hands<'a> {
     redact_all: bool,
     /// The scene as it was after the last act; replaced by [`refresh`](Self::refresh).
     capture: Rc<Capture>,
+    /// What every capture of this act held, between the steps of a batch
+    /// too: a step may copy what a field holds somewhere the field's next
+    /// step lets go of, so neither the scene before the act nor after it
+    /// knows the secret any more. An act may also change or clear a field,
+    /// so what it held before is a secret too.
+    seen: HashSet<String>,
     per_copy: usize,
     drive: DriveState,
     unsettled: bool,
@@ -343,6 +344,7 @@ impl Hands<'_> {
             self.redact_all,
             pointer,
         ));
+        self.seen.extend(self.capture.secrets.iter().cloned());
     }
 
     fn look(&mut self) -> Look<'_> {
@@ -1073,6 +1075,7 @@ impl Inspector {
             refs: &mut self.refs,
             edits: &mut self.edits,
             redact_all: self.cfg.redact_all,
+            seen: capture.secrets.clone(),
             capture,
             per_copy,
             drive: DriveState::default(),
@@ -1086,11 +1089,17 @@ impl Inspector {
             capture: after,
             unsettled,
             scene,
+            seen,
             ..
         } = hands;
         // The host paints what the act did.
         scene.request_frame();
-        let secrets = secrets_of_all(&[&before, &after]);
+        // What a field held only between two steps may stay in what the
+        // application keeps, a router's history say: the inspector learns
+        // it as it learns what the field holds now.
+        self.learn(engine, &seen);
+        self.traces.borrow_mut().learn(&seen);
+        let secrets = longest_first(&seen);
         let done = match body {
             Ok(done) => done,
             Err(mut e) => {
