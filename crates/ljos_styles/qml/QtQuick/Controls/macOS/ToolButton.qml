@@ -1,0 +1,69 @@
+// The macOS style of Ljós (CLEAN_ROOM.md), written from the Qt Quick
+// Controls documentation (https://doc.qt.io/qt-6/qtquickcontrols-macos.html
+// and the page of this control) and Apple's Human Interface Guidelines
+// ("Toolbars"; "Buttons": toolbar items). The look is the spec in impl/README.md.
+import QtQuick
+import QtQuick.Controls.impl
+import QtQuick.Controls.macOS.impl
+import QtQuick.Templates as T
+
+T.ToolButton {
+    id: control
+
+    readonly property var look: Aqua.roles(control.palette)
+    readonly property var metrics: Aqua.metrics(Aqua.regular)
+
+    implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
+                            implicitContentWidth + leftPadding + rightPadding)
+    implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
+                             implicitContentHeight + topPadding + bottomPadding)
+
+    horizontalPadding: 6
+    verticalPadding: 4
+    spacing: 6
+
+    icon.width: metrics.iconSize
+    icon.height: metrics.iconSize
+
+    // Icons are secondary; a checked item is in the accent.
+    contentItem: Component {
+        IconLabel {
+            spacing: control.spacing
+            mirrored: control.mirrored
+            display: control.display
+            text: control.text
+            font: control.font
+            color: !control.enabled ? control.look.disabledControlText
+                 : control.checked ? control.look.accent
+                 : control.display === IconLabel.IconOnly ? control.look.secondaryLabel
+                 : control.look.label
+        }
+    }
+
+    // No plate until the pointer is over it, it is held down or checked.
+    background: Component {
+        Item {
+            implicitWidth: 28
+            implicitHeight: 24
+
+            Rectangle {
+                width: parent.width
+                height: parent.height
+                radius: 5
+                color: control.look.quaternaryLabel
+                visible: (control.hovered || control.checked) && !control.down && control.enabled
+            }
+
+            Bezel {
+                width: parent.width
+                height: parent.height
+                look: control.look
+                radius: 5
+                borderless: true
+                down: control.down
+                hovered: control.hovered
+                focusShown: control.visualFocus
+            }
+        }
+    }
+}
