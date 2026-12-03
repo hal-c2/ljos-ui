@@ -568,6 +568,9 @@ fn sources_of(dirs: &[&Path]) -> PackSources {
     for dir in dirs {
         walk(dir, dir, &mut files);
     }
+    // The style a program that chooses none gets is its platform's when
+    // the styles this build links have it.
+    ljos_compiler::add_linked_styles(ljos_styles::style_names());
     PackSources {
         files,
         style: ljos_compiler::controls_style(

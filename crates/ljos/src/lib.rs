@@ -350,13 +350,19 @@ pub use ljos_engine::{ComponentSource, Engine, MapSource, ObjectId, ReloadError}
 pub use ljos_runtime::stderr::flush as flush_log_to_stderr;
 
 /// An Engine with the standard modules registered (QtQml, QtQuick,
-/// QtQuick.Controls, with `media` QtMultimedia, and what they pull in), ready for an application's
-/// own `register` functions and its root component.
+/// QtQuick.Controls, with `media` QtMultimedia, with `styles-*` those
+/// styles, and what they pull in), ready for an application's own
+/// `register` functions and its root component.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn engine() -> Engine {
     let engine = Engine::new();
     ljos_quick::register(&engine);
     ljos_controls::register(&engine);
+    ljos_styles::register(&engine);
+    // QML compiled in this process chooses the platform's own style when
+    // the program has it, as Qt does.
+    #[cfg(any(feature = "dev-qml", feature = "user-qml"))]
+    ljos_compiler::add_linked_styles(ljos_styles::style_names());
     #[cfg(feature = "media")]
     ljos_media::register(&engine);
     #[cfg(feature = "webengine")]

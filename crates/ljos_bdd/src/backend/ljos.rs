@@ -457,6 +457,8 @@ impl LjosBackend {
         engine.set_eager_bindings(true);
         ljos_quick::register(&engine);
         ljos_controls::register(&engine);
+        ljos_styles::register(&engine);
+        ljos_compiler::add_linked_styles(ljos_styles::style_names());
         // Opt-in modules a scenario may import (QtQml.XmlListModel,
         // Qt.labs.folderlistmodel, Qt.labs.lottieqt, QtPositioning,
         // QtMultimedia, QtQuick.LocalStorage, QtWebEngine).
@@ -691,6 +693,7 @@ pub(super) fn oracle() -> ljos::dev::EngineOracle {
                 let snapshot = Engine::new();
                 ljos_quick::register(&snapshot);
                 ljos_controls::register(&snapshot);
+                ljos_styles::register(&snapshot);
                 ljos_xml::register(&snapshot);
                 ljos_jsonmodel::register(&snapshot);
                 ljos_lottie::register(&snapshot);

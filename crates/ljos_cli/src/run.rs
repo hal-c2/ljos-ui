@@ -427,6 +427,7 @@ pub(crate) fn oracle_for_types((dump, label): &(TypeDump, String)) -> anyhow::Re
     let engine = Engine::new();
     ljos_quick::register(&engine);
     ljos_controls::register(&engine);
+    ljos_styles::register(&engine);
     ljos_media::register(&engine);
     crate::render::register_modules(&engine);
     EngineOracle::from_dump(dump, &engine).with_context(|| label.clone())

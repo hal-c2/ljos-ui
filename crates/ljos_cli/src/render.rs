@@ -411,6 +411,7 @@ pub(crate) fn register_modules(engine: &Engine) {
 pub(crate) fn register_offscreen(engine: &Engine) {
     ljos_quick::register(engine);
     ljos_controls::register(engine);
+    ljos_styles::register(engine);
     ljos_media::register(engine);
     ljos_media::use_null_audio(engine);
     register_modules(engine);
@@ -454,6 +455,7 @@ pub(crate) fn oracle_for_modules() -> EngineOracle {
         let engine = Engine::new();
         ljos_quick::register(&engine);
         ljos_controls::register(&engine);
+        ljos_styles::register(&engine);
         ljos_webengine::register(&engine);
         EngineOracle::from_engine(&engine)
     }
@@ -476,6 +478,7 @@ pub(crate) fn oracle_for_example(id: &str) -> EngineOracle {
     let engine = Engine::new();
     ljos_quick::register(&engine);
     ljos_controls::register(&engine);
+    ljos_styles::register(&engine);
     ljos_media::register(&engine);
     register_modules(&engine);
     register_example(&engine, Some(id));
