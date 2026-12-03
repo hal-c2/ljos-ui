@@ -188,12 +188,10 @@ T.Button {
             implicitHeight: FluentTheme.controlHeight
             control: host
             theme: FluentTheme.tokens
+            accent: host.filled || host.checked
             subtle: host.subtle && !host.filled && !host.checked
-            color: host.destructive ? (host.enabled ? host.fill : FluentTheme.accentDisabled)
-                 : defaultColor
-
-            // ControlBackground's own fill, for every kind but destructive.
-            readonly property color defaultColor: fillFor(accent, subtle)
+            // Destructive: the accent plate in the critical colour.
+            tint: host.destructive ? FluentTheme.danger : "transparent"
 
             FocusFrame {
                 objectName: "focusRing"
