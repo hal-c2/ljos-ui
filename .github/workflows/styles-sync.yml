@@ -1,0 +1,79 @@
+name: styles-sync
+
+# The native-look styles' manifests (crates/ljos_styles/manifests) say what doc.qt.io says of
+# each style. Once a week this reads the docs again; when a new Qt changed them, it opens one
+# issue labelled `styles-sync` with the difference, or updates the one already open, so the
+# change is looked at instead of found later as a gap. It writes nothing to the repository:
+# `mise run styles:sync` on a branch does that, and a person reviews it.
+on:
+  schedule:
+    - cron: "41 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: styles-sync
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      issues: write
+    env:
+      LJOS_QT_TYPES: none
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          submodules: false
+      - uses: jdx/mise-action@v3
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: styles-sync
+      - name: Compare the manifests with doc.qt.io
+        id: sync
+        run: |
+          set +e
+          mise run styles:sync --check > "$RUNNER_TEMP/drift.txt" 2>&1
+          status=$?
+          set -e
+          cat "$RUNNER_TEMP/drift.txt"
+          # 1 is drift; anything else is the tool failing, which fails the job instead.
+          case "$status" in
+            0) echo "drift=false" >> "$GITHUB_OUTPUT" ;;
+            1) echo "drift=true" >> "$GITHUB_OUTPUT" ;;
+            *) exit "$status" ;;
+          esac
+      - name: Open or update the styles-sync issue
+        if: steps.sync.outputs.drift == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          body="$RUNNER_TEMP/issue.md"
+          {
+            echo "doc.qt.io no longer says what the native-look styles' manifests say."
+            echo "Run \`mise run styles:sync\` on a branch, check what it changed, and set the hand"
+            echo "fields (a control's \`fallback\` and \`notes\`, a property's \`behaviour\`) of anything new."
+            echo
+            echo '```diff'
+            cat "$RUNNER_TEMP/drift.txt"
+            echo '```'
+            echo
+            echo "Found by $RUN_URL"
+          } > "$body"
+          gh label create styles-sync --color c5def5 \
+            --description "doc.qt.io changed what a style manifest records" 2>/dev/null || true
+          number="$(gh issue list --label styles-sync --state open --limit 1 --json number --jq '.[0].number // empty')"
+          if [ -n "$number" ]; then
+            gh issue edit "$number" --body-file "$body"
+          else
+            gh issue create --label styles-sync \
+              --title "styles: doc.qt.io changed a native-look style's manifest" --body-file "$body"
+          fi
