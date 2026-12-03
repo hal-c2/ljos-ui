@@ -301,6 +301,8 @@ def main() -> int:
         print("\n".join(changed))
     if args.check:
         return 1 if changed else 0
+    if args.files:
+        return 0
     print(f"rename-qml: {len(changed)} paths changed", file=sys.stderr)
     if changed:
         relock(root)
