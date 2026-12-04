@@ -430,13 +430,15 @@ impl VelloCpuReference {
                 };
                 let sample = pixel_box(bbox_of(to_device, backdrop.sample_region()), picture);
                 let mut beneath = None;
-                if let Some(sample) = sample.filter(|_| backdrop.material.samples()) {
-                    let (Ok(w), Ok(h)) = (
+                // A region wider or taller than a pixmap can be is not read:
+                // the material then falls back to its opaque colour below,
+                // as with nothing beneath, rather than not being drawn.
+                if let Some(sample) = sample.filter(|_| backdrop.material.samples())
+                    && let (Ok(w), Ok(h)) = (
                         u16::try_from(sample.width() as u32),
                         u16::try_from(sample.height() as u32),
-                    ) else {
-                        continue;
-                    };
+                    )
+                {
                     let before = FrameSnapshot {
                         frame: snap.frame,
                         viewport: snap.viewport,
