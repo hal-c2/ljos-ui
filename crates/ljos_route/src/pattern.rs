@@ -114,6 +114,18 @@ impl Pattern {
                 if i + 1 != parts.len() {
                     return Err(PatternError::SplatNotLast(path.to_owned()));
                 }
+                // The rest a `*` matches is the parameter `splat`: with a
+                // `:splat` above it, one name would hold two values, and
+                // `fill` could give them only one.
+                if segments
+                    .iter()
+                    .any(|s| matches!(s, Segment::Param(n) if n == crate::SPLAT))
+                {
+                    return Err(PatternError::Twice {
+                        path: path.to_owned(),
+                        name: crate::SPLAT.to_owned(),
+                    });
+                }
                 Segment::Splat
             } else if let Some(name) = part.strip_prefix(':') {
                 let ok = !name.is_empty()
@@ -277,12 +289,23 @@ impl std::fmt::Display for Pattern {
         for seg in &self.segments {
             f.write_str("/")?;
             match seg {
-                Segment::Literal(l) => f.write_str(&encode_segment(l))?,
+                Segment::Literal(l) => f.write_str(&literal_text(l))?,
                 Segment::Param(n) => write!(f, ":{n}")?,
                 Segment::Splat => f.write_str("*")?,
             }
         }
         Ok(())
+    }
+}
+
+/// A literal segment as a pattern writes it. A segment keeps `:` and `*`
+/// as they are, but here a leading `:` would read back as a parameter and
+/// a lone `*` as the rest of the path, so those are escaped.
+fn literal_text(l: &str) -> String {
+    match l.strip_prefix(':') {
+        Some(rest) => format!("%3A{}", encode_segment(rest)),
+        None if l == "*" => "%2A".to_owned(),
+        None => encode_segment(l),
     }
 }
 
@@ -319,6 +342,43 @@ mod tests {
         ));
         let splat = Pattern::parse("/files/*").unwrap();
         assert!(matches!(splat.join("x"), Err(PatternError::AfterSplat(_))));
+    }
+
+    #[test]
+    fn a_star_is_refused_where_splat_is_already_a_parameter() {
+        assert!(matches!(
+            Pattern::parse("/groups/:splat/*"),
+            Err(PatternError::Twice { ref name, .. }) if name == "splat"
+        ));
+        let team = Pattern::parse("/teams/:splat").unwrap();
+        assert!(matches!(
+            team.join("*"),
+            Err(PatternError::Twice { ref name, .. }) if name == "splat"
+        ));
+        // Another name, or a `:splat` with no `*`, names it once.
+        assert!(Pattern::parse("/teams/:team/*").is_ok());
+        assert!(team.join(":id").is_ok());
+    }
+
+    #[test]
+    fn a_literal_colon_or_star_reads_back_as_a_literal() {
+        let colon = Pattern::parse("/docs/%3Aid").unwrap();
+        assert_eq!(colon.segments()[1], Segment::Literal(":id".into()));
+        assert_eq!(colon.to_string(), "/docs/%3Aid");
+        let star = Pattern::parse("/docs/%2A").unwrap();
+        assert_eq!(star.to_string(), "/docs/%2A");
+        // What reads as a literal already is told as it is.
+        for path in [
+            "/docs/%3Aid",
+            "/docs/%2A",
+            "/a/b:c",
+            "/x/*y",
+            "/users/:id/*",
+        ] {
+            let p = Pattern::parse(path).unwrap();
+            assert_eq!(Pattern::parse(&p.to_string()).unwrap(), p, "{path}");
+        }
+        assert_eq!(Pattern::parse("/a/b:c").unwrap().to_string(), "/a/b:c");
     }
 
     #[test]
