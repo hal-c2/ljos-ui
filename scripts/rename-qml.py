@@ -117,6 +117,7 @@ SKIP_PREFIXES = (
     "vendor/ACCESSKIT.md",
     "crates/ljos_cli/link/",  # mangled symbols: rewritten by mangled(), not as words
     "scripts/rename-qml.py",
+    "scripts/rename_qml_test.py",  # its fixture holds old names on purpose
     "Cargo.lock",  # cargo writes it again from the moved crates: see relock()
 )
 
