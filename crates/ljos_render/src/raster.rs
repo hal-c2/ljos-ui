@@ -428,17 +428,30 @@ impl VelloCpuReference {
                 let Some(paint) = pixel_box(bbox_of(to_device, backdrop.bounds()), within) else {
                     continue;
                 };
+                // A paint box past a pixmap's sides is narrowed to the
+                // canvas, which is a pixmap's size already: what lies
+                // outside the canvas is never seen.
+                let fits = |r: Rect| {
+                    u16::try_from(r.width() as u32).is_ok()
+                        && u16::try_from(r.height() as u32).is_ok()
+                };
+                let paint = if fits(paint) {
+                    paint
+                } else {
+                    let Some(seen) = pixel_box(paint, canvas) else {
+                        continue;
+                    };
+                    seen
+                };
                 let sample = pixel_box(bbox_of(to_device, backdrop.sample_region()), picture);
                 let mut beneath = None;
                 // A region wider or taller than a pixmap can be is not read:
                 // the material then falls back to its opaque colour below,
                 // as with nothing beneath, rather than not being drawn.
                 if let Some(sample) = sample.filter(|_| backdrop.material.samples())
-                    && let (Ok(w), Ok(h)) = (
-                        u16::try_from(sample.width() as u32),
-                        u16::try_from(sample.height() as u32),
-                    )
+                    && fits(sample)
                 {
+                    let (w, h) = (sample.width() as u16, sample.height() as u16);
                     let before = FrameSnapshot {
                         frame: snap.frame,
                         viewport: snap.viewport,
