@@ -101,7 +101,8 @@ pub fn engine() -> Harness {
 }
 
 impl Harness {
-    /// Compiles `files` (`("Main", source)`) and makes them loadable.
+    /// Compiles `files` (`("Main", source)`, or `("Main.ljos", source)` for
+    /// one in Ljós's API) and makes them loadable.
     pub fn files(&self, files: &[(&str, &str)]) {
         self.engine.set_component_source(compile(files));
     }
@@ -112,6 +113,14 @@ impl Harness {
         self.engine
             .create_from_url("Main", None, Vec::new())
             .expect("Main.qml creates")
+    }
+
+    /// Compiles `source` as `Main.ljos`, in Ljós's API, and creates it.
+    pub fn load_ljos(&self, source: &str) -> ObjectId {
+        self.files(&[("Main.ljos", source)]);
+        self.engine
+            .create_from_url("Main", None, Vec::new())
+            .expect("Main.ljos creates")
     }
 
     /// The first object (depth first from `root`) whose objectName is
@@ -188,16 +197,29 @@ pub fn find(engine: &Engine, root: ObjectId, name: &str) -> Option<ObjectId> {
     None
 }
 
+/// Compiles each of `files`: a key without an extension is a `.qml` file,
+/// one that ends in `.ljos` is in Ljós's API. The extension alone says which
+/// (docs/DIALECT.md §4.23), and the file loads by its key without it.
 pub fn compile(files: &[(&str, &str)]) -> MapSource {
     let mut project = Project::new(QtTypeOracle);
-    for (k, s) in files {
-        project.add(k, *s);
-    }
+    let keys: Vec<&str> = files
+        .iter()
+        .map(|(k, s)| match k.strip_suffix(".ljos") {
+            Some(key) => {
+                project.add_ljos(key, *s);
+                key
+            }
+            None => {
+                project.add(k, *s);
+                *k
+            }
+        })
+        .collect();
     let mut source = MapSource::new();
-    for (k, _) in files {
+    for k in keys {
         let c = compile_file(&project, k).unwrap_or_else(|d| panic!("{k}: {d:?}"));
         assert!(!c.has_errors(), "{k}: {:?}", c.diagnostics);
-        source.insert(*k, c.file);
+        source.insert(k, c.file);
     }
     source
 }

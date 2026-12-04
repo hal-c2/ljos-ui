@@ -16,6 +16,7 @@ use std::cell::Cell;
 use std::time::Instant;
 
 use ljos_engine::{NodeId, ObjectId, Value};
+use ljos_ir::Dialect;
 use proptest::prelude::*;
 use proptest::test_runner::{Config, TestCaseError, TestRunner};
 use support::{Harness, engine};
@@ -90,14 +91,44 @@ struct Seen {
 impl World {
     /// `root`: more members of the root. `child`: members of its child.
     fn new(root: &str, child: &str) -> World {
+        World::written(Dialect::Qml, root, child)
+    }
+
+    /// As [`new`](Self::new), in a `.qml` file or in a `.ljos` one, whose
+    /// scripts are JavaScript as the `.qml` file's are.
+    fn written(dialect: Dialect, root: &str, child: &str) -> World {
+        let (head, members) = match dialect {
+            Dialect::Qml => ("import QtQuick", MEMBERS.to_owned()),
+            // A file in Ljós's API has no `Qt` global: the members made
+            // with it are declared without a value, so every name the
+            // dependencies are told by is still there.
+            Dialect::Ljos => (
+                "pragma Scripts: JavaScript\nimport Ljos.Ui",
+                MEMBERS
+                    .lines()
+                    .map(|line| match line.split_once(": Qt.") {
+                        Some((declared, _)) => format!("{declared}\n"),
+                        None => format!("{line}\n"),
+                    })
+                    .collect(),
+            ),
+        };
         let source = format!(
-            "import QtQuick\nRectangle {{\n    id: root\n{MEMBERS}\n{root}\n    Item {{\n        id: child\n        objectName: \"child\"\n        x: 5\n        y: 6\n        width: 50\n        height: 25\n        property int depth: 1\n{child}\n    }}\n}}\n"
+            "{head}\nRectangle {{\n    id: root\n{members}\n{root}\n    Item {{\n        id: child\n        objectName: \"child\"\n        x: 5\n        y: 6\n        width: 50\n        height: 25\n        property int depth: 1\n{child}\n    }}\n}}\n"
         );
         let h = engine();
         // Whatever the environment says: these tests set the tier.
         h.engine.set_tier1(true);
         h.engine.set_tier1_check(false);
-        let root = h.load(&source);
+        let root = match dialect {
+            Dialect::Qml => h.load(&source),
+            Dialect::Ljos => {
+                h.engine.register_module(ljos_engine::module!(
+                    "Ljos.Ui" 1.0 => [support::Item, support::Rectangle]
+                ));
+                h.load_ljos(&source)
+            }
+        };
         let child = h.find(root, "child");
         // A dependency is a graph source only once the property has a
         // node; a read of one that never changed makes none.
@@ -114,11 +145,16 @@ impl World {
 
     /// The root with `property var o<n>: <expression>` for each.
     fn with(expressions: &[impl AsRef<str>]) -> World {
+        World::with_in(Dialect::Qml, expressions)
+    }
+
+    /// As [`with`](Self::with), in a file of `dialect`.
+    fn with_in(dialect: Dialect, expressions: &[impl AsRef<str>]) -> World {
         let mut members = String::new();
         for (n, e) in expressions.iter().enumerate() {
             members.push_str(&format!("    property var o{n}: {}\n", e.as_ref()));
         }
-        World::new(&members, "")
+        World::written(dialect, &members, "")
     }
 
     /// The graph nodes a read of a property depends on: its own, and for
@@ -257,7 +293,12 @@ impl World {
 /// Every expression agrees between the tiers. Gives back which of them
 /// tier 1 completed.
 fn agree(expressions: &[&str]) -> Vec<bool> {
-    let w = World::with(expressions);
+    agree_in(Dialect::Qml, expressions)
+}
+
+/// As [`agree`], in a file of `dialect`.
+fn agree_in(dialect: Dialect, expressions: &[&str]) -> Vec<bool> {
+    let w = World::with_in(dialect, expressions);
     let mut failures = Vec::new();
     let mut ran = Vec::new();
     for (n, expression) in expressions.iter().enumerate() {
@@ -276,7 +317,12 @@ fn agree(expressions: &[&str]) -> Vec<bool> {
 /// Every expression agrees between the tiers and tier 1 runs it to the
 /// end.
 fn exact(expressions: &[&str]) {
-    let ran = agree(expressions);
+    exact_in(Dialect::Qml, expressions);
+}
+
+/// As [`exact`], in a file of `dialect`.
+fn exact_in(dialect: Dialect, expressions: &[&str]) {
+    let ran = agree_in(dialect, expressions);
     let left: Vec<&str> = expressions
         .iter()
         .zip(ran)
@@ -288,7 +334,12 @@ fn exact(expressions: &[&str]) {
 
 /// The value of one expression, with tier 1 on, and what it read.
 fn value_and_deps(expression: &str) -> (Value, Vec<String>) {
-    let w = World::with(&[expression]);
+    value_and_deps_in(Dialect::Qml, expression)
+}
+
+/// As [`value_and_deps`], in a file of `dialect`.
+fn value_and_deps_in(dialect: Dialect, expression: &str) -> (Value, Vec<String>) {
+    let w = World::with_in(dialect, &[expression]);
     let ran = w
         .compare(w.root, "o0")
         .unwrap_or_else(|why| panic!("`{expression}`: {why}"));
@@ -946,18 +997,25 @@ fn a_binding_block_runs_its_statements() {
 #[test]
 fn a_pipe_runs_in_place() {
     // The desugar makes an arrow called where it is written: tier 1 runs
-    // its body as part of the expression.
-    exact(&[
-        "i |> % + 1",
-        "i - j |> Math.max(%, 0) / r * 100 |> Math.round(%)",
-        "r |> (% + 1 |> % * 10) + %",
-        "s |> `${%}!` |> % + %",
-        "i |> twice(%) |> pick(yes, %, s)",
-        "{ const t = i |> % * 2; return t |> % + 1 }",
-        "{ if (yes) return i |> % + 1; return 0 }",
-        "i |> (yes ? % : -%)",
-    ]);
-    assert_eq!(value_and_deps("no |> (% ? i : r)").1, ["no", "r"]);
+    // its body as part of the expression. The pipe is Ljós syntax, which
+    // only a `.ljos` file has.
+    exact_in(
+        Dialect::Ljos,
+        &[
+            "i |> % + 1",
+            "i - j |> Math.max(%, 0) / r * 100 |> Math.round(%)",
+            "r |> (% + 1 |> % * 10) + %",
+            "s |> `${%}!` |> % + %",
+            "i |> twice(%) |> pick(yes, %, s)",
+            "{ const t = i |> % * 2; return t |> % + 1 }",
+            "{ if (yes) return i |> % + 1; return 0 }",
+            "i |> (yes ? % : -%)",
+        ],
+    );
+    assert_eq!(
+        value_and_deps_in(Dialect::Ljos, "no |> (% ? i : r)").1,
+        ["no", "r"]
+    );
 }
 
 #[test]
