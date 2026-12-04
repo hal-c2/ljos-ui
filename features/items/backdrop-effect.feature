@@ -27,7 +27,7 @@ Feature: BackdropEffect
 
     Scenario Outline: Defaults
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Item {
           width: 200; height: 200
@@ -63,7 +63,7 @@ Feature: BackdropEffect
 
     Scenario: With nothing set it shows what lies beneath unchanged
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Rectangle {
           width: 200; height: 200; fill: "#3366cc"
@@ -77,7 +77,7 @@ Feature: BackdropEffect
       # Stripes of 4 pixels, black and white, under a blur of 20: the
       # middle is their mean, half white.
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Rectangle {
           width: 200; height: 200; fill: "#000000"
@@ -96,7 +96,7 @@ Feature: BackdropEffect
     Scenario: Saturation 0 shows what lies beneath in grey
       # Red's luma: 0.299 × 255 = 76.
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Rectangle {
           width: 200; height: 200; fill: "#ff0000"
@@ -110,7 +110,7 @@ Feature: BackdropEffect
     Scenario: The fill lies over what it shows
       # Half white over black: 0.5 × 255.
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Rectangle {
           width: 200; height: 200; fill: "#000000"
@@ -122,7 +122,7 @@ Feature: BackdropEffect
 
     Scenario: Outside its rounded corners what lies beneath shows untouched
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Rectangle {
           width: 200; height: 200; fill: "#ff0000"
@@ -141,7 +141,7 @@ Feature: BackdropEffect
       # pixels the rim inside the shape bends it in, so the pixel 2 inside
       # the left edge is light though what lies beneath it is black.
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Rectangle {
           width: 200; height: 200; fill: "#000000"
@@ -161,7 +161,7 @@ Feature: BackdropEffect
       # inside, so depths 0.5 and 1.5 read 11.8 and 10.5, inside the
       # stripe from 10 to 14, and depth 5.5 reads 8.0, short of it.
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Rectangle {
           width: 200; height: 200; fill: "#000000"
@@ -185,7 +185,7 @@ Feature: BackdropEffect
       # 0.6125² = 0.188 of white, 48 levels; 20.5 in, 30; 30.5 in, 7;
       # 50.5 in, none.
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Rectangle {
           width: 200; height: 200; fill: "#000000"
@@ -210,7 +210,7 @@ Feature: BackdropEffect
       # in, it adds 0.25 × rim_profile(0.5) = 0.25 × 0.747 of white, 48
       # levels; a pixel further in, 0.25 × 0.15, 10 levels.
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Rectangle {
           width: 200; height: 200; fill: "#000000"
@@ -232,7 +232,7 @@ Feature: BackdropEffect
       # (0.25) is under it and stays; #c0c0c0 (0.753) is over it and comes
       # out 0.5 + 0.253 × 0.5 = 0.627, 160 levels.
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Rectangle {
           width: 200; height: 200; fill: "#404040"
@@ -256,7 +256,7 @@ Feature: BackdropEffect
       # have pulled the blue down to 186. #cccc66 is (244, 244, 102), luma
       # 228, to 172: × 0.754 is (184, 184, 77).
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Rectangle {
           width: 200; height: 200; fill: "#6666cc"
@@ -273,7 +273,7 @@ Feature: BackdropEffect
 
     Scenario: Items it covers that are drawn after it are not in its picture
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Rectangle {
           width: 200; height: 200; fill: "#000000"
@@ -287,7 +287,7 @@ Feature: BackdropEffect
 
     Scenario: It follows what lies beneath when that changes
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Rectangle {
           objectName: "back"
@@ -305,7 +305,7 @@ Feature: BackdropEffect
     Scenario: It draws its fallback colour, opaque
       Given the system setting "reduced transparency" is true
       And the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Rectangle {
           width: 200; height: 200; fill: "#ff0000"
@@ -320,7 +320,7 @@ Feature: BackdropEffect
 
     Scenario: It turns opaque while the application runs
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Rectangle {
           width: 200; height: 200; fill: "#ff0000"
@@ -338,7 +338,7 @@ Feature: BackdropEffect
     Scenario: A chosen quality is kept over the setting
       Given the system setting "reduced transparency" is true
       And the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Rectangle {
           width: 200; height: 200; fill: "#ff0000"
@@ -355,7 +355,7 @@ Feature: BackdropEffect
 
     Scenario Outline: It measures what lies beneath
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Rectangle {
           width: 200; height: 200; fill: "<back>"
@@ -376,7 +376,7 @@ Feature: BackdropEffect
       # A little past the middle and back does not flip it: the answer
       # holds until the luminance passes the middle by 0.1 either way.
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Rectangle {
           objectName: "back"
@@ -399,7 +399,7 @@ Feature: BackdropEffect
       # in by spacing / 4 where the capsules are equally near, so the gap's
       # middle lies 5 - 7.5 = 2.5 inside the bridge.
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Rectangle {
           width: 200; height: 200; fill: "#ff0000"
@@ -421,7 +421,7 @@ Feature: BackdropEffect
       # and 10 above it, where the caps curve away 6.3 and 7.2 pixels, it
       # pulls in 4.5 and leaves 1.7 open.
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Rectangle {
           width: 200; height: 200; fill: "#ff0000"
@@ -439,7 +439,7 @@ Feature: BackdropEffect
 
     Scenario: Effects further apart than its spacing stay apart
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Rectangle {
           width: 200; height: 200; fill: "#ff0000"
@@ -463,7 +463,7 @@ Feature: BackdropEffect
     @desktop
     Scenario: A still window with glass sleeps
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Rectangle {
           width: 200; height: 200; fill: "#3366cc"
@@ -486,7 +486,7 @@ Feature: BackdropEffect
     # draws only where the frame changed.
     Scenario: Something changing away from it leaves its picture as it was
       Given the QML:
-        """qml
+        """ljos
         import Ljos.Ui
         Rectangle {
           width: 200; height: 200; fill: "#000000"
