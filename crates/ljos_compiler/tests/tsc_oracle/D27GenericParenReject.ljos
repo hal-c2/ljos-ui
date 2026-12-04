@@ -1,0 +1,8 @@
+// expect: reject-type 7 TS2322
+// A generic function in parentheses is called as it is declared.
+import Ljos.Ui
+import "D13Generic.ts" as M
+Item {
+    property string label: ""
+    function pick(): void { label = (M.first)([1, 2]) ?? "none" }
+}

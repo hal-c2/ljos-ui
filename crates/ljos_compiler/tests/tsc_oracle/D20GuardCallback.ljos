@@ -1,0 +1,13 @@
+// expect: accept
+// What a generic guard narrows to is what its arguments make of `T`, a function given in place among them.
+import Ljos.Ui
+import "D20GuardCallback.ts" as M
+Item {
+    function read(v: unknown): string {
+        if (M.probe(v, s => s)) {
+            const text: string = v
+            return text
+        }
+        return ""
+    }
+}

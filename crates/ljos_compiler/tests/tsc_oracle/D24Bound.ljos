@@ -1,0 +1,7 @@
+// expect: accept
+// A type parameter that extends another takes what the other was found to be.
+import Ljos.Ui
+import "D24Bound.ts" as M
+Item {
+    function both(): void { M.pair(1, 2) }
+}

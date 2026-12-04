@@ -1,0 +1,7 @@
+// expect: reject-type 6 TS2558
+// A call writes as many type arguments as the function declares type parameters.
+import Ljos.Ui
+import "D13Generic.ts" as M
+Item {
+    readonly property real a: M.first<number, string>([1, 2]) ?? 0
+}

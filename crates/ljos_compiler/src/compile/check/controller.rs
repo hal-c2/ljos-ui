@@ -173,6 +173,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             written: None,
         };
         self.arena.function(Sig {
+            generics: Box::new([]),
             params: Box::new([param("host", host), param("self", me)]),
             rest: None,
             ret: Ty::ERROR,

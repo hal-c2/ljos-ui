@@ -1,0 +1,7 @@
+// expect: reject-type 6 TS2322
+// A generic function the component declares returns what its argument makes of `T`, not what its body reads `T` as.
+import Ljos.Ui
+Item {
+    function same<T>(x: T): T { return x }
+    readonly property string label: same(1)
+}
