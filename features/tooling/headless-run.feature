@@ -286,6 +286,11 @@ Feature: An application run with no window
         """
       Then the answer's "/value" is 100
 
+    # Start-up ends with work of its own after the first frame: what it
+    # freed is given back a while later. The wakes are counted once the
+    # application says nothing of its own is due, not after a time that a
+    # slow start-up outlasts. A wake that is counted is told with what the
+    # application says woke it.
     Scenario: An application at rest sleeps
       Given the file "Main.qml":
         """qml
@@ -296,11 +301,36 @@ Feature: An application run with no window
         }
         """
       When the author starts "ljos run Main.qml --headless --watch --mcp=inspect"
-      And 1500 milliseconds pass
-      And the wakes of the application's threads are counted
+      And the agent calls the tool "app_watch" with:
+        """json
+        {"until_asleep": true}
+        """
+      Then the answer's "/rest/asleep" is true
+      When the wakes of the application's threads are counted
       And 2000 milliseconds pass
       Then the window's thread woke at most 0 times since the wakes were counted
       And no thread but the window's woke since they were counted
+
+    # The freed memory given back is the last thing start-up does by
+    # itself: once it is done, only input or a message wakes the thread.
+    Scenario: What woke the window's thread last is told
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Rectangle {
+            width: 200; height: 100; color: "white"
+            Text { text: "at rest" }
+        }
+        """
+      When the author starts "ljos run Main.qml --headless --mcp=inspect"
+      And the agent calls the tool "app_watch" with:
+        """json
+        {"until_asleep": true}
+        """
+      Then the answer's "/rest/asleep" is true
+      And the answer's "/rest/wake_in_ms" is null
+      And the answer's "/woke/0/by" is "heap_trim"
+      And the answer's text contains "it last woke"
 
   Rule: A run nobody looks at runs until the application quits
 

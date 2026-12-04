@@ -252,6 +252,7 @@ impl Rig {
             errors,
             _desktop: None,
             wakes_from: None,
+            wakes_counted_at: None,
             token_file: PathBuf::new(),
             burst: None,
         });
