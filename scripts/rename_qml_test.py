@@ -31,7 +31,10 @@ class Run(unittest.TestCase):
         ]
         subprocess.run(git + ["init", "-q"], cwd=self.root, env=env, check=True)
         (self.root / "lib.rs").write_text(BEFORE)
-        subprocess.run(git + ["add", "lib.rs"], cwd=self.root, env=env, check=True)
+        # The tests live in the tree the script renames, under their own path.
+        (self.root / "scripts").mkdir()
+        (self.root / "scripts" / "rename_qml_test.py").write_text(Path(__file__).read_text())
+        subprocess.run(git + ["add", "lib.rs", "scripts"], cwd=self.root, env=env, check=True)
         subprocess.run(git + ["commit", "-qm", "x"], cwd=self.root, env=env, check=True)
         # The script relocks through `mise exec … cargo` and formats through
         # `mise run fmt`: a stand-in mise notes each call, so a dry run that
@@ -59,6 +62,8 @@ class Run(unittest.TestCase):
     def mise_calls(self):
         return self.calls.read_text().splitlines() if self.calls.exists() else []
 
+    # BEFORE holds a live rename target: were this file rewritten, a rerun of
+    # the migration would leave these tests with nothing to rename.
     def test_files_lists_and_changes_nothing(self):
         out = self.run_script("--files")
         self.assertEqual(out.returncode, 0, out.stderr)
