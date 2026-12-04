@@ -16,7 +16,7 @@ Rectangle {
     id: track
 
     property T.AbstractButton control
-    property var theme: Tokens.of(control.palette)
+    property var theme: Tokens.of(control ? control.palette : null)
     // Where the knob is, 0 off to 1 on, in the reading direction.
     property real position: control.visualPosition !== undefined ? control.visualPosition
                                                                  : (control.checked ? 1 : 0)

@@ -275,8 +275,12 @@ QtObject {
         return t
     }
 
-    // The tokens a control with this palette draws with.
+    // The tokens a control with this palette draws with. A part is created
+    // before its control is set, so with no palette yet it draws the light
+    // theme in Windows' default accent until the control arrives.
     function of(palette: var): var {
+        if (!palette)
+            return make(false, "#0078d4", null, false)
         return make(isDark(palette.window), palette.accent, palette.windowText, false)
     }
 }
