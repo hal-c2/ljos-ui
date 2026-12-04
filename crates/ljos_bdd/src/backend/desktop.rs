@@ -33,8 +33,8 @@ use serde_json::{Value, json};
 use super::attached::{Running, SEEN};
 use super::inspector::{Ask, Seen};
 use super::{
-    A11yNode, Backend, BackendError, Files, Input, LogEntry, LogLevel, PointerStep, Probes,
-    QmlFile, Reload, Result, Tooling,
+    A11yNode, Backend, BackendError, Files, Input, LogEntry, LogLevel, Platform, PointerStep,
+    Probes, QmlFile, Reload, Result, Tooling,
 };
 
 /// Names the file with the sandbox's sockets; set when one runs.
@@ -142,6 +142,9 @@ pub struct DesktopBackend {
     watch: bool,
     /// What turns the application's calls away, held or let go since.
     turning_away: Option<crate::author::rate::Refusals>,
+    /// What `ljos run` is told its scripts may read and write, as its
+    /// `--allow-read=` and `--allow-write=` arguments.
+    allowed: Vec<String>,
 }
 
 impl Drop for DesktopBackend {
@@ -283,6 +286,7 @@ impl DesktopBackend {
             .current_dir(dir)
             .args(["run", entry, "--mcp=inspect,input,mutate,eval"])
             .args(self.watch.then_some("--watch"))
+            .args(&self.allowed)
             // A Wayland client of the sandbox's compositor, not an X11 one
             // of its XWayland, unless the scenario says so, and nothing of
             // the developer's session.
@@ -795,6 +799,27 @@ impl Backend for DesktopBackend {
     fn as_tooling(&mut self) -> Option<&mut dyn Tooling> {
         Some(self)
     }
+
+    fn as_platform(&mut self) -> Option<&mut dyn Platform> {
+        Some(self)
+    }
+}
+
+/// What `ljos run` itself is told of the system's services: what an
+/// application on the desktop is let do is said on its command line.
+impl Platform for DesktopBackend {
+    fn xhr_local_read(&mut self) -> Result<()> {
+        self.env
+            .push(("QML_XHR_ALLOW_FILE_READ".to_owned(), "1".to_owned()));
+        Ok(())
+    }
+
+    fn allow_files(&mut self, write: bool, dir: &str) -> Result<()> {
+        // Relative to the scenario's directory, where the run starts.
+        let access = if write { "write" } else { "read" };
+        self.allowed.push(format!("--allow-{access}={dir}"));
+        Ok(())
+    }
 }
 
 impl Input for DesktopBackend {
@@ -879,6 +904,9 @@ impl Input for DesktopBackend {
 impl Files for DesktopBackend {
     fn resource(&mut self, name: &str, bytes: &[u8]) -> Result<()> {
         let path = self.dir()?.join(name);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
         std::fs::write(path, bytes)?;
         Ok(())
     }

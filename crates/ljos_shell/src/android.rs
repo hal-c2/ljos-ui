@@ -347,6 +347,7 @@ where
             tree: Some(SCENE_TREE),
             changed: None,
             wake,
+            answers: None,
             display: Display::Other,
             screens: Vec::new(),
         };
