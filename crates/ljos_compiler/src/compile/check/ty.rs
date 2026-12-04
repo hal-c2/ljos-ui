@@ -261,6 +261,17 @@ pub(crate) enum Kind {
         object: u32,
         name: Box<str>,
     },
+    /// A type parameter of a function's signature, `T` of `given<T>`: `id`
+    /// tells it from every other, `index` is its place in the list it is
+    /// declared in, and `constraint` what it `extends` (`unknown` where
+    /// nothing is written). A call puts what its arguments make of it in
+    /// its place; elsewhere it is let by, as an error is.
+    Param {
+        id: u32,
+        index: u32,
+        name: Box<str>,
+        constraint: Ty,
+    },
 }
 
 /// Every type the checker has made for one file.
@@ -269,6 +280,10 @@ pub(crate) struct Arena {
     /// Each type by itself, so that a lone type's members are a slice.
     alone: Vec<Ty>,
     index: HashMap<Kind, Ty>,
+    /// Whether each type has a type parameter in it.
+    generic: Vec<bool>,
+    /// The type parameters made so far, for the next one's `id`.
+    params: u32,
 }
 
 impl Arena {
@@ -277,6 +292,8 @@ impl Arena {
             kinds: Vec::new(),
             alone: Vec::new(),
             index: HashMap::new(),
+            generic: Vec::new(),
+            params: 0,
         };
         for kind in [
             Kind::Error,
@@ -308,10 +325,154 @@ impl Arena {
             return *ty;
         }
         let ty = Ty(self.kinds.len() as u32);
+        let generic = self.has_param(&kind);
         self.kinds.push(kind.clone());
         self.alone.push(ty);
+        self.generic.push(generic);
         self.index.insert(kind, ty);
         ty
+    }
+
+    fn has_param(&self, kind: &Kind) -> bool {
+        let of = |ty: &Ty| self.generic[ty.0 as usize];
+        match kind {
+            Kind::Param { .. } => true,
+            Kind::Union(parts) => parts.iter().any(of),
+            Kind::Record(fields) => fields.iter().any(|f| of(&f.ty)),
+            Kind::Array { elem, .. } => of(elem),
+            Kind::Map { key, value } => of(key) || of(value),
+            Kind::Promise(value) => of(value),
+            Kind::Function(sig) => {
+                sig.params.iter().any(|p| of(&p.ty))
+                    || sig.rest.as_ref().is_some_and(of)
+                    || of(&sig.ret)
+                    || sig.guard.as_ref().is_some_and(|g| of(&g.ty))
+            }
+            _ => false,
+        }
+    }
+
+    /// A type parameter not made before: `name`, at `index` of the list it
+    /// is declared in, that `extends` `constraint`.
+    pub(crate) fn param(&mut self, name: &str, index: u32, constraint: Ty) -> Ty {
+        let id = self.params;
+        self.params += 1;
+        self.intern(Kind::Param {
+            id,
+            index,
+            name: name.into(),
+            constraint,
+        })
+    }
+
+    /// Whether `ty` has a type parameter in it.
+    pub(crate) fn is_generic(&self, ty: Ty) -> bool {
+        self.generic[ty.0 as usize]
+    }
+
+    /// The type parameters in `ty`, each once, in the order they are met.
+    pub(crate) fn params_in(&self, ty: Ty, found: &mut Vec<Ty>) {
+        if !self.is_generic(ty) {
+            return;
+        }
+        let inner: Vec<Ty> = match self.kind(ty) {
+            Kind::Param { .. } => {
+                if !found.contains(&ty) {
+                    found.push(ty);
+                }
+                return;
+            }
+            Kind::Union(parts) => parts.to_vec(),
+            Kind::Record(fields) => fields.iter().map(|f| f.ty).collect(),
+            Kind::Array { elem, .. } => vec![*elem],
+            Kind::Map { key, value } => vec![*key, *value],
+            Kind::Promise(value) => vec![*value],
+            Kind::Function(sig) => sig
+                .params
+                .iter()
+                .map(|p| p.ty)
+                .chain(sig.rest)
+                .chain([sig.ret])
+                .chain(sig.guard.map(|g| g.ty))
+                .collect(),
+            _ => return,
+        };
+        for ty in inner {
+            self.params_in(ty, found);
+        }
+    }
+
+    /// `ty` with each type parameter in it put as `with` says: what it
+    /// gives for one, or the parameter itself where it gives nothing.
+    pub(crate) fn substitute(&mut self, ty: Ty, with: &impl Fn(Ty) -> Option<Ty>) -> Ty {
+        if !self.is_generic(ty) {
+            return ty;
+        }
+        match self.kind(ty).clone() {
+            Kind::Param { .. } => with(ty).unwrap_or(ty),
+            Kind::Union(parts) => {
+                let parts: Vec<Ty> = parts.iter().map(|p| self.substitute(*p, with)).collect();
+                self.union(parts)
+            }
+            Kind::Record(fields) => {
+                let fields: Vec<Field> = fields
+                    .into_vec()
+                    .into_iter()
+                    .map(|f| Field {
+                        ty: self.substitute(f.ty, with),
+                        ..f
+                    })
+                    .collect();
+                self.intern(Kind::Record(fields.into_boxed_slice()))
+            }
+            Kind::Array { elem, readonly } => {
+                let elem = self.substitute(elem, with);
+                self.array(elem, readonly)
+            }
+            Kind::Map { key, value } => {
+                let (key, value) = (self.substitute(key, with), self.substitute(value, with));
+                self.intern(Kind::Map { key, value })
+            }
+            Kind::Promise(value) => {
+                let value = self.substitute(value, with);
+                self.intern(Kind::Promise(value))
+            }
+            Kind::Function(sig) => {
+                let Sig {
+                    params,
+                    rest,
+                    ret,
+                    guard,
+                } = *sig;
+                let params: Vec<Param> = params
+                    .into_vec()
+                    .into_iter()
+                    .map(|p| Param {
+                        ty: self.substitute(p.ty, with),
+                        ..p
+                    })
+                    .collect();
+                let rest = rest.map(|rest| self.substitute(rest, with));
+                let ret = self.substitute(ret, with);
+                let guard = guard.map(|g| Guard {
+                    ty: self.substitute(g.ty, with),
+                    ..g
+                });
+                self.function(Sig {
+                    params: params.into_boxed_slice(),
+                    rest,
+                    ret,
+                    guard,
+                })
+            }
+            _ => ty,
+        }
+    }
+
+    /// `ty` with each type parameter in it let by, as an error is: what a
+    /// generic function is where it is not called.
+    pub(crate) fn erase(&mut self, ty: Ty) -> Ty {
+        self.substitute(ty, &|_| Some(Ty::ERROR))
     }
 
     pub(crate) fn num(&mut self, value: f64) -> Ty {
@@ -646,6 +807,7 @@ impl Arena {
                 }
             }
             Kind::Key { object: o, key } => format!("{}.{key}", object(*o)),
+            Kind::Param { name, .. } => name.to_string(),
             Kind::Method(_, method) => match method {
                 Method::Primitive(name)
                 | Method::Array(name)
@@ -694,6 +856,7 @@ impl Arena {
                 | Kind::Global(Global::Uri(_)) => "a function".into(),
                 Kind::Global(Global::Class(web)) => format!("the class {}", web.name()),
                 Kind::Global(global) => global.name().into(),
+                Kind::Param { name, .. } => format!("a `{name}`"),
                 Kind::Union(_) => unreachable!("a union's parts are not unions"),
             };
             if !words.contains(&word) {

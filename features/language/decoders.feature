@@ -284,6 +284,37 @@ Feature: Decoders: what is unknown is narrowed before it is used
         ljos: 5 errors
         """
 
+    Scenario: A generic guard narrows what it is given to the type it is called with
+      Given the file "maybe.ts":
+        """ts
+        export interface Box { readonly size: number }
+        export type MaybeBox = Box | undefined
+        export function given<T extends object>(value: T | undefined): value is T {
+          return value !== undefined
+        }
+        export function first<T>(rows: readonly T[]): T | undefined { return rows[0] }
+        """
+      And the file "Show.ljos":
+        """ljos
+        import Ljos.Ui
+        import "maybe.ts" as Maybe
+        Item {
+          property Maybe.MaybeBox box
+          property real shown: Maybe.given(box) ? box.size : 0
+          property real head: Maybe.first([1, 2]) ?? 0
+          property real missed: Maybe.given(box) ? 0 : box.size
+          property string wrong: Maybe.first([1, 2]) ?? "none"
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Show.ljos:7:56: error: `box` may be undefined: compare it with `undefined` first [ts-assign-type]
+        Show.ljos:8:34: error: `wrong` is a string; this gives it a number or a string [ts-assign-type]
+        2 files, 2 errors, 0 warnings
+        ljos: 2 errors
+        """
+
     Scenario: An assertion function the component declares narrows nothing, as TypeScript says
       Given the file "Show.ljos":
         """ljos
