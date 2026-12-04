@@ -122,10 +122,7 @@ impl Message {
     /// When the text is not a message this module formats: a brace that is
     /// not closed, a form without `other`, an unknown argument type.
     pub fn parse(text: &str) -> Result<Self, MessageError> {
-        let mut parser = Parser {
-            chars: text.chars().collect(),
-            at: 0,
-        };
+        let mut parser = Parser::new(text);
         let parts = parser.message(false, false)?;
         Ok(Self { parts })
     }
@@ -154,6 +151,21 @@ impl Message {
         let mut out = BTreeSet::new();
         walk(&self.parts, &mut out);
         out
+    }
+
+    /// What renaming arguments turns `before` into this message, when
+    /// that is all that differs: each old name with its new one, in the
+    /// order first written. `None` when the text, the forms or the kinds
+    /// of argument differ too, when two names would become one or one two,
+    /// or when nothing differs.
+    #[must_use]
+    pub fn renames(&self, before: &Self) -> Option<Vec<(String, String)>> {
+        let mut pairs = Vec::new();
+        if !same_shape(&before.parts, &self.parts, &mut pairs) {
+            return None;
+        }
+        pairs.retain(|(old, new)| old != new);
+        (!pairs.is_empty()).then_some(pairs)
     }
 
     /// Writes the message with `values`, choosing plural forms by `rules`
@@ -256,6 +268,8 @@ impl Context<'_, '_> {
 struct Parser {
     chars: Vec<char>,
     at: usize,
+    /// Where each argument's name is written, in the order written.
+    names: Vec<(usize, usize)>,
 }
 
 /// The characters a name or a select key cannot have.
@@ -264,6 +278,14 @@ fn is_syntax(c: char) -> bool {
 }
 
 impl Parser {
+    fn new(text: &str) -> Self {
+        Self {
+            chars: text.chars().collect(),
+            at: 0,
+            names: Vec::new(),
+        }
+    }
+
     fn peek(&self) -> Option<char> {
         self.chars.get(self.at).copied()
     }
@@ -365,7 +387,9 @@ impl Parser {
     fn argument(&mut self, plural: bool) -> Result<Part, MessageError> {
         self.expect('{')?;
         self.space();
+        let start = self.at;
         let name = self.word();
+        self.names.push((start, self.at));
         if name.is_empty() {
             return self.error("an argument has no name");
         }
@@ -485,6 +509,88 @@ impl Parser {
     }
 }
 
+/// `text` with each argument name that `to` gives a new name for renamed,
+/// and the rest as written: quotes, spaces and forms stay the translator's.
+///
+/// # Errors
+/// When `text` is not a message this module formats.
+pub fn rename_arguments<'a>(
+    text: &str,
+    to: impl Fn(&str) -> Option<&'a str>,
+) -> Result<String, MessageError> {
+    let mut parser = Parser::new(text);
+    parser.message(false, false)?;
+    let mut out = String::with_capacity(text.len());
+    let mut from = 0;
+    for &(start, end) in &parser.names {
+        let name: String = parser.chars[start..end].iter().collect();
+        if let Some(new) = to(&name) {
+            out.extend(&parser.chars[from..start]);
+            out.push_str(new);
+            from = end;
+        }
+    }
+    out.extend(&parser.chars[from..]);
+    Ok(out)
+}
+
+/// Whether `before` and `now` are the same message but for the names of
+/// their arguments, pairing each old name with its new one in `pairs`.
+fn same_shape(before: &[Part], now: &[Part], pairs: &mut Vec<(String, String)>) -> bool {
+    before.len() == now.len()
+        && before.iter().zip(now).all(|parts| match parts {
+            (Part::Text(a), Part::Text(b)) => a == b,
+            (Part::Pound, Part::Pound) => true,
+            (Part::Arg(a), Part::Arg(b)) | (Part::Number(a), Part::Number(b)) => pair(a, b, pairs),
+            (
+                Part::Plural {
+                    arg: a,
+                    ordinal: was,
+                    forms: before,
+                },
+                Part::Plural {
+                    arg: b,
+                    ordinal: is,
+                    forms: now,
+                },
+            ) => {
+                was == is
+                    && pair(a, b, pairs)
+                    && before.len() == now.len()
+                    && before
+                        .iter()
+                        .zip(now)
+                        .all(|((x, f), (y, g))| x == y && same_shape(f, g, pairs))
+            }
+            (
+                Part::Select {
+                    arg: a,
+                    forms: before,
+                },
+                Part::Select { arg: b, forms: now },
+            ) => {
+                pair(a, b, pairs)
+                    && before.len() == now.len()
+                    && before
+                        .iter()
+                        .zip(now)
+                        .all(|((x, f), (y, g))| x == y && same_shape(f, g, pairs))
+            }
+            _ => false,
+        })
+}
+
+/// Pairs `old` with `new`, unless either is paired with another already.
+fn pair(old: &str, new: &str, pairs: &mut Vec<(String, String)>) -> bool {
+    match pairs.iter().find(|(o, n)| o == old || n == new) {
+        Some((o, n)) => o == old && n == new,
+        None => {
+            pairs.push((old.to_owned(), new.to_owned()));
+            true
+        }
+    }
+}
+
 /// Writes text so that a message reads it back as that text, as ICU
 /// quotes: one quote from the first `{` or `}` (or, where it would be a
 /// plural's value, `#`) to the last, its apostrophes doubled, and an
@@ -585,6 +691,57 @@ impl Plurals {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn renames(before: &str, now: &str) -> Option<Vec<(String, String)>> {
+        Message::parse(now)
+            .unwrap()
+            .renames(&Message::parse(before).unwrap())
+    }
+
+    #[test]
+    fn a_rename_is_all_that_differs() {
+        assert_eq!(
+            renames(
+                "Hi {who}, {n, plural, one {# file} other {# files}}",
+                "Hi {name}, {count, plural, one {# file} other {# files}}"
+            ),
+            Some(vec![
+                ("who".into(), "name".into()),
+                ("n".into(), "count".into())
+            ])
+        );
+        assert_eq!(renames("Hi {who}", "Hi {who}"), None, "nothing differs");
+        assert_eq!(
+            renames("Hi {who}", "Hello {name}"),
+            None,
+            "the text differs"
+        );
+        assert_eq!(
+            renames("{a} and {b}", "{c} and {c}"),
+            None,
+            "two become one"
+        );
+        assert_eq!(
+            renames("{a} and {a}", "{b} and {c}"),
+            None,
+            "one becomes two"
+        );
+        assert_eq!(renames("{n}", "{n, number}"), None, "the kind differs");
+    }
+
+    #[test]
+    fn a_translation_follows_the_names_where_it_puts_them() {
+        let to = |name: &str| match name {
+            "a" => Some("b"),
+            "b" => Some("a"),
+            _ => None,
+        };
+        assert_eq!(
+            rename_arguments("{b} '{a}' { a, select, x {{b}} other {''}}", to).unwrap(),
+            "{a} '{a}' { b, select, x {{a}} other {''}}"
+        );
+        assert!(rename_arguments("{a", to).is_err());
+    }
 
     fn say(message: &str, language: &str, values: &[(&str, Value)]) -> String {
         let m = Message::parse(message).unwrap();
