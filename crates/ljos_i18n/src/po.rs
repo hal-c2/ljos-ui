@@ -904,6 +904,120 @@ msgstr "Tvær\nlínur"
         assert_eq!(again.write(Some("is")), once);
     }
 
+    fn translated(id: &str, translation: &str) -> PoEntry {
+        PoEntry {
+            id: id.to_owned(),
+            translation: translation.to_owned(),
+            ..PoEntry::default()
+        }
+    }
+
+    fn file(entries: Vec<PoEntry>) -> PoFile {
+        PoFile {
+            entries,
+            ..PoFile::default()
+        }
+    }
+
+    fn translation<'p>(po: &'p PoFile, id: &str) -> &'p str {
+        &po.entries
+            .iter()
+            .find(|e| e.id == id && !e.obsolete)
+            .unwrap()
+            .translation
+    }
+
+    #[test]
+    fn a_renamed_argument_carries_its_translation_and_what_a_translator_wrote() {
+        let mut before = translated("Hello {name}", "Halló {name}");
+        before.translator_comments = vec!["Checked by Jón".to_owned()];
+        let mut po = file(vec![before]);
+        let report = po.merge([found("Hello {who}", None, "Main.qml:5")]);
+        assert_eq!(
+            report.renamed,
+            [("Hello {name}".to_owned(), "Hello {who}".to_owned())]
+        );
+        assert_eq!((report.new, report.obsolete), (0, 0));
+        assert_eq!(translation(&po, "Hello {who}"), "Halló {who}");
+        let now = po.entries.iter().find(|e| e.id == "Hello {who}").unwrap();
+        assert_eq!(now.translator_comments, ["Checked by Jón"]);
+        assert!(po.entries.iter().all(|e| e.id != "Hello {name}"));
+    }
+
+    #[test]
+    fn a_message_the_sources_still_have_keeps_its_translation() {
+        let mut po = file(vec![translated("Hello {name}", "Halló {name}")]);
+        let report = po.merge([
+            found("Hello {name}", None, "Main.qml:5"),
+            found("Hello {who}", None, "Main.qml:6"),
+        ]);
+        assert!(report.renamed.is_empty());
+        assert_eq!(report.new, 1);
+        assert_eq!(translation(&po, "Hello {name}"), "Halló {name}");
+        assert_eq!(translation(&po, "Hello {who}"), "");
+    }
+
+    #[test]
+    fn of_several_old_messages_the_first_by_key_is_carried() {
+        // A map's order differs from one to the next, so each of these
+        // files is read in an order of its own.
+        for _ in 0..8 {
+            let mut po = file(vec![
+                translated("Hi {b}", "Sæl {b}"),
+                translated("Hi {a}", "Hæ {a}"),
+                translated("Hi {c}", "Halló {c}"),
+            ]);
+            let report = po.merge([found("Hi {d}", None, "Main.qml:1")]);
+            assert_eq!(report.renamed, [("Hi {a}".to_owned(), "Hi {d}".to_owned())]);
+            assert_eq!(translation(&po, "Hi {d}"), "Hæ {d}");
+            assert_eq!(report.obsolete, 2);
+        }
+    }
+
+    #[test]
+    fn an_untranslated_old_message_is_not_carried() {
+        let mut po = file(vec![translated("Hello {name}", "")]);
+        let report = po.merge([found("Hello {who}", None, "Main.qml:5")]);
+        assert!(report.renamed.is_empty());
+        assert_eq!(report.new, 1);
+        assert_eq!(translation(&po, "Hello {who}"), "");
+    }
+
+    #[test]
+    fn an_explicit_id_is_not_a_message_whose_arguments_rename() {
+        let mut old = translated("Hello {name}", "Halló {name}");
+        old.explicit_id = true;
+        let mut po = file(vec![old]);
+        let report = po.merge([found("Hello {who}", None, "Main.qml:5")]);
+        assert!(report.renamed.is_empty());
+
+        let mut po = file(vec![translated("Hello {name}", "Halló {name}")]);
+        let mut now = found("Hello {who}", None, "Main.qml:5");
+        now.explicit_id = true;
+        let report = po.merge([now]);
+        assert!(report.renamed.is_empty());
+        assert_eq!(report.new, 1);
+    }
+
+    #[test]
+    fn a_rename_keeps_to_its_context() {
+        let mut old = translated("Hello {name}", "Halló {name}");
+        old.context = Some("menu".to_owned());
+        let mut po = file(vec![old]);
+        let report = po.merge([found("Hello {who}", None, "Main.qml:5")]);
+        assert!(report.renamed.is_empty());
+        assert_eq!(report.new, 1);
+    }
+
+    #[test]
+    fn a_translation_that_does_not_read_is_not_carried() {
+        let mut po = file(vec![translated("Hello {name}", "Halló {name")]);
+        let report = po.merge([found("Hello {who}", None, "Main.qml:5")]);
+        assert!(report.renamed.is_empty());
+        assert_eq!(report.new, 1);
+        assert_eq!(translation(&po, "Hello {who}"), "");
+    }
+
     #[test]
     fn a_template_has_no_language() {
         let written = PoFile::default().write(None);

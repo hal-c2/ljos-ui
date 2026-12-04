@@ -12,6 +12,10 @@
 //! A property or a signal handler of a name its type does not have is
 //! reported too (`members`), as a warning: the compiler leaves it to the
 //! run. The types are Qt's and Ljós's own (`Ljos`, `QtTest`) alike.
+//!
+//! A `.po` catalogue in the project's `i18n` that lacks messages the
+//! sources have is a warning too (`catalogues`): a run does not read the
+//! sources to find that out.
 
 use std::{
     collections::HashMap,
@@ -28,6 +32,7 @@ use ljos_compiler::{
 
 use crate::stdout::{out, outln};
 
+mod catalogues;
 mod generated;
 mod lint;
 mod members;
@@ -408,6 +413,11 @@ impl Checked {
             self.errors += linted.errors;
             self.warnings += linted.warnings;
             self.diagnostics.extend(linted.lines);
+            // A catalogue behind the sources is a lint of the project's
+            // text, not of a file of it.
+            let behind = catalogues::project(dir, label);
+            self.warnings += behind.len();
+            self.diagnostics.extend(behind);
         }
         Ok(())
     }
