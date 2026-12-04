@@ -828,8 +828,31 @@ unsafe fn link_all(gl: &glow::Context) -> Result<Linked, String> {
             gl.delete_program(up);
         })?;
         let target_height = gl.get_uniform_location(glass_p, TARGET_HEIGHT);
-        let vao = gl.create_vertex_array()?;
-        let sampler = gl.create_sampler()?;
+        // A failed link is never tried again (`Linking::Failed`), so what
+        // was made before a failure is deleted here or held for the
+        // context's life: glow's handles free nothing when dropped.
+        let forget = |vao: Option<glow::VertexArray>,
+                      sampler: Option<glow::Sampler>,
+                      ubos: &[glow::Buffer]| {
+            for &b in ubos {
+                gl.delete_buffer(b);
+            }
+            if let Some(s) = sampler {
+                gl.delete_sampler(s);
+            }
+            if let Some(v) = vao {
+                gl.delete_vertex_array(v);
+            }
+            for p in [down, up, glass_p] {
+                gl.delete_program(p);
+            }
+        };
+        let vao = gl
+            .create_vertex_array()
+            .inspect_err(|_| forget(None, None, &[]))?;
+        let sampler = gl
+            .create_sampler()
+            .inspect_err(|_| forget(Some(vao), None, &[]))?;
         for (what, how) in [
             (glow::TEXTURE_MIN_FILTER, glow::LINEAR),
             (glow::TEXTURE_MAG_FILTER, glow::LINEAR),
@@ -838,11 +861,16 @@ unsafe fn link_all(gl: &glow::Context) -> Result<Linked, String> {
         ] {
             gl.sampler_parameter_i32(sampler, what, how as i32);
         }
-        let ubos = [
-            gl.create_buffer()?,
-            gl.create_buffer()?,
-            gl.create_buffer()?,
-        ];
+        let b0 = gl
+            .create_buffer()
+            .inspect_err(|_| forget(Some(vao), Some(sampler), &[]))?;
+        let b1 = gl
+            .create_buffer()
+            .inspect_err(|_| forget(Some(vao), Some(sampler), &[b0]))?;
+        let b2 = gl
+            .create_buffer()
+            .inspect_err(|_| forget(Some(vao), Some(sampler), &[b0, b1]))?;
+        let ubos = [b0, b1, b2];
         Ok(Linked {
             down,
             up,
