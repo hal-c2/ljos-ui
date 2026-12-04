@@ -5,8 +5,9 @@
 
 A SwiftUI app that draws Apple's Liquid Glass in nine fixed scenes, the same
 nine scenes in Ljós, and a script that puts the two side by side and measures
-the open unknowns of `docs/research/liquid-glass.md` §10. **All of it is written
-and none of it has been run**: see "What to expect to break" at the end.
+the open unknowns of `docs/research/liquid-glass.md` §10. It has run on macOS 27
+with Xcode 27 (PR #942, the `shots/pr-942-mac` branch); "What is left" at the
+end names what it still cannot do.
 
 | File | What |
 |---|---|
@@ -45,18 +46,16 @@ its own opaque backdrop, because glass composites what is behind it):
 2. **Build Ljós.** From the repository root: `mise run build --release`.
 3. **Allow screen capture, once.** The app takes its own picture with ScreenCaptureKit, which needs the permission. Run one snapshot by hand: `swift run glass-reference --scene stripes --snapshot /tmp/s.png`. macOS asks; allow your terminal under *System Settings → Privacy & Security → Screen & System Audio Recording*, then **quit the terminal and open it again**. Open `/tmp/s.png`: the scene, with glass in the middle, no desktop behind it.
 4. **Look at it first.** `swift run glass-reference --scene variants` (no `--snapshot`) stays open. `--appearance light|dark|system` picks the look. The same scene in Ljós: `ljos run scenes/VariantsScene.qml` from this directory. Press the interactive rectangle in Apple's window: that is §10.13, for a person.
-5. **The normal run.** `./run.sh`. It flips System Settings to Light, takes every scene in both apps, flips to Dark, does it again, puts the setting back, and writes `out/default/report.md` (also printed). The pictures are in `out/default/{apple,ljos,diff}/`. Each diff picture is three panels: Apple | Ljós | ΔE × 8. The first time the script flips the appearance, macOS asks to let the terminal control System Events: allow it, or run with `FLIP_SYSTEM=0` and flip by hand (`FLIP_SYSTEM=0 LABEL=light ./run.sh`, then again with dark and `LABEL=dark`).
-6. **The settings runs.** Each flips one thing in System Settings and runs again into its own directory with `TAG`. Use `FLIP_SYSTEM=0` and `LABEL=light` (a settings run is one appearance; do a second with dark if the first shows a difference). Put every setting back afterwards. Both apps read the Mac's own setting, so there is nothing to tell Ljós.
+5. **The normal run.** `./run.sh`. It takes every scene in both apps, light then dark, and writes `out/default/report.md` (also printed). The pictures are in `out/default/{apple,ljos,diff}/`. Each diff picture is three panels: Apple | Ljós | ΔE × 8. Nothing on the Mac changes and no window takes focus: Apple's app is told the appearance (`--appearance`) and draws its active look without being activated, and Ljós renders a copy of the scenes with `dark: true`. `TINT=1 TAG=tinted ./run.sh` is the Liquid Glass slider at Tinted (`-NSGlassTintAmount 1`, for Apple's app alone; 0, the default, is Clear).
+6. **The settings runs.** The accessibility settings have no per-app switch: each flips one thing in System Settings by hand and runs again into its own directory with `TAG` and one appearance (`LOOKS=light`). Put every setting back afterwards. `ljos render` reads none of them, so its pictures stay the plain glass.
 
    | Run | Flip in System Settings | Command | Settles |
    |---|---|---|---|
-   | Reduce transparency | Accessibility → Display → **Reduce transparency** on | `TAG=reduce-transparency FLIP_SYSTEM=0 LABEL=light ./run.sh` | §10.10: the solid colour (the "mean RGB inside" rows; the stripes' contrast should be 0) |
-   | Increase contrast | Accessibility → Display → **Increase contrast** on | `TAG=increase-contrast FLIP_SYSTEM=0 LABEL=light ./run.sh` | §10.11: open `stripes-light.png` of Apple's, zoom to the glass's edge, read the border's width and colour with Digital Color Meter |
-   | Reduce motion | Accessibility → Display → **Reduce motion** on | `TAG=reduce-motion FLIP_SYSTEM=0 LABEL=light ./run.sh` | nothing in a picture; this run is for §10.13 by eye: press the interactive rectangle |
-   | Clear | Appearance → Liquid Glass → **Clear** | `TAG=clear FLIP_SYSTEM=0 LABEL=light ./run.sh` | §10.5 Clear: the `ramp` offset and gain, the `stripes` contrast |
-   | Tinted | Appearance → Liquid Glass → **Tinted** (and move its slider to a known end; write down which) | `TAG=tinted FLIP_SYSTEM=0 LABEL=light ./run.sh` | §10.5 Tinted, and §7's "adds 0.20 to the fill alpha" |
+   | Reduce transparency | Accessibility → Display → **Reduce transparency** on | `TAG=reduce-transparency LOOKS=light ./run.sh` | §10.10: the solid colour (the "mean RGB inside" rows; the stripes' contrast should be 0) |
+   | Increase contrast | Accessibility → Display → **Increase contrast** on | `TAG=increase-contrast LOOKS=light ./run.sh` | §10.11: open `stripes-light.png` of Apple's, zoom to the glass's edge, read the border's width and colour with Digital Color Meter |
+   | Reduce motion | Accessibility → Display → **Reduce motion** on | `TAG=reduce-motion LOOKS=light ./run.sh` | nothing in a picture; this run is for §10.13 by eye: press the interactive rectangle |
 
-   `LJOS_LIQUID_GLASS=0|1` and `LJOS_GLASS_LOOK=tinted` are read by Ljós too; set them on the command line when Ljós does not follow the system by itself.
+   Clear and Tinted need no settings run: see `TINT` in step 5.
 7. **§10.14, by hand.** `defaults read -g > /tmp/before.txt`, move the Clear/Tinted slider in System Settings, `defaults read -g > /tmp/after.txt`, then `diff /tmp/before.txt /tmp/after.txt`. A changed key is the answer; no change means an app cannot read it. Do the same with `defaults read com.apple.universalaccess` and `defaults read com.apple.WindowManager`.
 8. **The control heights, §10.12.** `out/default/report.md` is not where they are: `run.sh` prints the `SIZE button.glass controlSize=… W H` lines of both apps after the scenes. Apple's give the five sizes of macOS 26; Ljós's has the regular one for now.
 
@@ -111,16 +110,16 @@ Take Apple's numbers from the report, change the spec, then change `Glass.qml` a
 - **ΔE is CIE76** (plain Lab distance), luminance is Y' = 0.299 R + 0.587 G + 0.114 B.
 - **Pillow only** beyond the standard library; no numpy: the loops are small.
 - `Glass.qml` **copies the §5 numbers** instead of reading `MacOSTheme.glass`, so the primitive is measured; `controls` is the scene that draws the style. Change both together.
-- The system appearance is flipped through **System Events** so both apps see the same thing.
+- The appearance is **told to each app** (`--appearance`, a dark copy of the scenes), never flipped in System Settings: the run leaves the Mac as it was.
 - The tint is blue at **alpha 0.35** in Ljós (Apple publishes none); Apple's is `.tint(.blue)`.
 
-## What to expect to break
+## What is left
 
-Least sure first:
+Found on the first run (macOS 27, Xcode 27), and how the kit deals with each:
 
-1. `ControlsScene.qml` and `HeightsScene.qml` name controls as the dialect doc lists them (`TabBar` for the segmented picker, `ComboBox` for the menu, `highlighted` for the prominent button). If the macOS style names them differently, `ljos render` says so in `out/default/ljos/controls-light.log`; fix the name, not the diff.
-2. Whether `ljos render` follows the system's light/dark (the macOS style reading it) when it has no window. If every dark Ljós picture looks light, the style is not reading it: run the dark pass with the dark palette set in the scene, or tell the lead.
-3. `Glass.qml`'s `palette.window.hslLightness`, `match` inside bindings, and `rgba(…)` as the dialect doc spells them. `BackdropEffect` and `BackdropGroup` do not exist until the lead's branch has them.
-4. `Package.swift` with `.macOS("26.0")` and Swift 6.2, `SCStreamConfiguration.colorSpaceName` and `ignoreShadowsSingleWindow`; `Glass.regular.tint(.blue).interactive()` and `.extraLarge` as Xcode 26 spells them. A compile error names the line.
-5. The stripes' σ stops at about 4 px (above that, the stripes are gone): the larger tiers' blur may need the `edge` scene instead.
-6. `diff.py` was exercised only on synthetic pictures made on Linux (a gaussian blur with Pillow), where it read the stripes' σ, the ramp's line and the flip back correctly; the SwiftUI app, `run.sh` and the QML have never run.
+1. **Glass in a window that is not active is drawn flat**: no lens, no rim, `.tint` turned grey, and stock controls lose the accent. A background launch is never activated (macOS 14's cooperative activation), and activating would take the user's keyboard, so `SceneWindow` and `SceneApplication` say they are key, main and active through AppKit's private hooks. Checked once against a truly active window: within 2 levels.
+2. **The Liquid Glass slider is readable**: `defaults read -g NSGlassTintAmount` (a number, 0 Clear to 1 Tinted); §10.14 is settled. Passing it as an argument sets it for one app.
+3. `ljos render` has no system appearance and no Liquid Glass setting: the scenes carry `dark` and `tinted` themselves, and the controls set `MacOSTheme.glass`.
+4. The committed type table (`ljos.txt`) has no `Ljos.Controls.macOS`: `--example` compiles against the engine instead. A Qt type table generated by `mise run setup` from Qt 6.11.1 makes the styles fail to build (`BackdropEffect` unknown, `ScrollBar.vertical` FINAL); build with it moved aside.
+5. Reduce Transparency, Increase Contrast and Reduce Motion still need a person to flip them (step 6), and `ljos render` reads none of them.
+6. The stripes' σ stops at about 4 px; the `colors` scene's bar edges (inside a 200×150 shape) measure the larger blur instead.

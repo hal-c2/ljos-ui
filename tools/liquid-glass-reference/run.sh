@@ -5,13 +5,16 @@
 #
 # Runs every scene in Apple's app (SwiftUI, this directory) and in Ljós
 # (`ljos render`), light and dark, then diffs the two sets of pictures.
-# On a Mac with macOS 26 only. Written, not yet run: the README names what is
-# least likely to work first time.
+# On a Mac with macOS 26 only. Run on macOS 27 with Xcode 27 (PR #942's
+# shots/pr-942-mac); the README names what is left to check.
 #
 #   ./run.sh                          every scene, light and dark
 #   SCENES="stripes edge" ./run.sh    only some
 #   TAG=reduce-transparency ./run.sh  a settings run: pictures go under out/<TAG>/
-#   FLIP_SYSTEM=0 LABEL=tinted ./run.sh   one pass in the appearance the Mac is in now
+#   LOOKS=dark ./run.sh               one appearance only (default: light dark)
+#   TINT=1 TAG=tinted ./run.sh        the Liquid Glass slider at Tinted (0 is Clear,
+#                                     the default); Apple's app alone sees it, the
+#                                     Mac's own setting is left as it is
 #   LJOS=/path/to/ljos ./run.sh       a Ljós build elsewhere (default: target/release/ljos)
 #   LJOS_LIQUID_GLASS=0 ./run.sh      any LJOS_* setting is passed to Ljós as set
 #
@@ -24,8 +27,8 @@ root="$(git -C "$here" rev-parse --show-toplevel)"
 tag="${TAG:-default}"
 out="${OUT:-$here/out/$tag}"
 scenes="${SCENES:-stripes edge ramp colors container sizes variants controls heights}"
-flip="${FLIP_SYSTEM:-1}"
-label="${LABEL:-system}"
+looks="${LOOKS:-light dark}"
+tint="${TINT:-0}"
 settle="${SETTLE_MS:-1500}"
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
@@ -75,40 +78,33 @@ for s in $scenes; do
     scene_info "$s" >/dev/null
 done
 
-# DECISION: the appearance is flipped in System Settings (through System
-# Events), not by a flag on each app, so both apps see the same thing: Apple's
-# app follows it with `--appearance system`, and Ljós's macOS style reads it as
-# a Mac app does. It is put back when the script ends.
-original_dark="$(osascript -e 'tell application "System Events" to tell appearance preferences to get dark mode' 2>/dev/null || echo false)"
-set_dark() {
-    osascript -e "tell application \"System Events\" to tell appearance preferences to set dark mode to $1" >/dev/null
-    sleep 2  # the system settles before a window is made
-}
-restore() {
-    if [[ "$flip" == "1" ]]; then
-        set_dark "$original_dark" || true
+# DECISION: nothing on the Mac is changed and no window takes focus. Apple's
+# app takes the appearance with --appearance and the Liquid Glass slider as
+# the NSUserDefaults argument -NSGlassTintAmount (both for itself alone), and
+# draws its active look without being activated (main.swift, SceneWindow).
+# `ljos render` has no system appearance at all: each pass renders a copy of
+# scenes/ with Glass.qml's `dark` and `tinted` and the controls' MacOSTheme.dark
+# written in. `--example` makes render compile against the running engine,
+# which knows the dialect styles (Ljos.Controls.macOS) the table does not.
+for look in $looks; do
+    sdir="$out/scenes-$look"
+    rm -rf "$sdir"
+    cp -R "$here/scenes" "$sdir"
+    if [[ "$look" == "dark" ]]; then
+        sed -i '' 's/readonly property bool dark: false/readonly property bool dark: true/' "$sdir/Glass.qml"
+        sed -i '' 's/MacOSTheme.dark = false/MacOSTheme.dark = true/' "$sdir"/*.qml
     fi
-}
-trap restore EXIT
-
-if [[ "$flip" == "1" ]]; then
-    passes="light dark"
-else
-    passes="$label"
-fi
-
-for look in $passes; do
-    if [[ "$flip" == "1" ]]; then
-        if [[ "$look" == "dark" ]]; then set_dark true; else set_dark false; fi
+    if [[ "$tint" == "1" ]]; then
+        sed -i '' 's/readonly property bool tinted: false/readonly property bool tinted: true/' "$sdir/Glass.qml"
     fi
     for s in $scenes; do
         read -r w h qml < <(scene_info "$s")
         echo "== $s ($look): Apple" >&2
-        "$apple" --scene "$s" --appearance system --snapshot "$out/apple/$s-$look.png" \
+        "$apple" --scene "$s" --appearance "$look" --snapshot "$out/apple/$s-$look.png" -NSGlassTintAmount "$tint" \
             >"$out/apple/$s-$look.log" 2>&1 || { echo "   Apple's $s failed; see $out/apple/$s-$look.log" >&2; }
         echo "== $s ($look): Ljós" >&2
-        "$ljos" render "$here/scenes" --entry "$qml" --size "${w}x${h}" --settle "$settle" \
-            --system-fonts --out "$out/ljos/$s-$look.png" \
+        "$ljos" render "$sdir" --entry "$qml" --size "${w}x${h}" --settle "$settle" \
+            --system-fonts --example liquid-glass-reference --out "$out/ljos/$s-$look.png" \
             >"$out/ljos/$s-$look.log" 2>&1 || { echo "   Ljós's $s failed; see $out/ljos/$s-$look.log" >&2; }
     done
 done

@@ -5,9 +5,9 @@
 import Ljos.Ui
 
 Rectangle {
-    color: "#000000"
+    fill: "#000000"
     Repeater {
         model: Math.ceil(parent.width / 8)
-        Rectangle { x: index * 8; width: 4; height: parent.height; color: "#ffffff" }
+        Rectangle { x: index * 8; width: 4; height: parent.height; fill: "#ffffff" }
     }
 }

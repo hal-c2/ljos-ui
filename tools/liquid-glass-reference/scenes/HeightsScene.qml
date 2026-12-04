@@ -6,10 +6,17 @@
 // others join when the style has them (docs/research/liquid-glass.md §5, §10.12).
 import Ljos.Ui
 import Ljos.Controls.macOS
+import QtQml
 
 Item {
     width: 400; height: 200
     BarsBackdrop { anchors.fill: parent }
+    // `ljos render` has no system: the scene turns the style's glass on itself,
+    // and run.sh's dark pass renders a copy with dark set to true.
+    Component.onCompleted: {
+        MacOSTheme.glass = true
+        MacOSTheme.dark = false
+    }
 
     Button {
         x: 20; y: 80; text: "Aa"

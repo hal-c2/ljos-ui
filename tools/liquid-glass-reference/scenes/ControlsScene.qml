@@ -7,13 +7,21 @@
 // Ljos.Controls.macOS names as the dialect doc lists them, not checked.
 import Ljos.Ui
 import Ljos.Controls.macOS
+import Ljos.Layout
+import QtQml
 
 Item {
     width: 480; height: 360
     BarsBackdrop { anchors.fill: parent }
+    // `ljos render` has no system: the scene turns the style's glass on itself,
+    // and run.sh's dark pass renders a copy with dark set to true.
+    Component.onCompleted: {
+        MacOSTheme.glass = true
+        MacOSTheme.dark = false
+    }
 
     Button { x: 30; y: 30; text: "Glass" }
-    Button { x: 130; y: 30; text: "Prominent"; highlighted: true }
+    Button { x: 130; y: 30; text: "Prominent"; primary: true }
     ComboBox { x: 260; y: 30; model: ["Menu", "One", "Two"] }
     Switch { x: 30; y: 90; text: "Toggle"; checked: true }
     Slider { x: 30; y: 140; width: 220; value: 0.4 }

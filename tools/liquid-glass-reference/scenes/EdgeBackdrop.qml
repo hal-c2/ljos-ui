@@ -5,6 +5,6 @@
 import Ljos.Ui
 
 Rectangle {
-    color: "#000000"
-    Rectangle { width: 96; height: parent.height; color: "#ffffff" }
+    fill: "#000000"
+    Rectangle { width: 96; height: parent.height; fill: "#ffffff" }
 }

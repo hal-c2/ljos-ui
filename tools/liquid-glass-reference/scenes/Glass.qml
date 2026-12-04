@@ -6,6 +6,7 @@
 // the `controls` scene is the one that draws the style itself. When diff.py
 // calibrates a number, change it in the style and here together.
 import Ljos.Ui
+import Ljos.Core
 
 BackdropEffect {
     id: glass
@@ -14,7 +15,10 @@ BackdropEffect {
     property string look: "regular"  // regular | clear
     property color tintColor: "transparent"
 
-    readonly property bool dark: palette.window.hslLightness < 0.5
+    // DECISION: `ljos render` has no system appearance (its scheme is always
+    // light), so the appearance is this line: run.sh's dark pass renders a copy
+    // of the scenes with it set to true.
+    readonly property bool dark: false
 
     readonly property real tierBlur: match (tier) {
         when "small": 3;
@@ -31,7 +35,11 @@ BackdropEffect {
         when "medium": 0.30;
         default: 0.50;
     }
+    // The user's Tinted setting (§7) makes the fill this much more opaque;
+    // run.sh's TINT=1 pass renders a copy with tinted: true.
+    readonly property bool tinted: false
     readonly property real fillAlpha: (dark ? tierFillDark : tierFillLight) * (look === "clear" ? 0.5 : 1)
+                                      + (tinted ? 0.20 : 0)
 
     blur: look === "clear" ? tierBlur / 3 : tierBlur
     saturation: dark ? 1.4 : 1.6

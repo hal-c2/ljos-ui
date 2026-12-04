@@ -33,8 +33,11 @@ func parseOptions() -> Options {
         case "--scene": o.scene = args.next()
         case "--appearance": o.appearance = args.next() ?? "light"
         case "--snapshot": o.snapshot = args.next()
+        // An NSUserDefaults argument, `-NSGlassTintAmount 0`: the Liquid Glass
+        // slider (System Settings, Appearance) for this app alone; AppKit reads it.
+        case let a where a.hasPrefix("-") && !a.hasPrefix("--"): _ = args.next()
         case "-h", "--help":
-            print("usage: glass-reference --list | --scene NAME [--appearance light|dark|system] [--snapshot FILE.png]")
+            print("usage: glass-reference --list | --scene NAME [--appearance light|dark|system] [--snapshot FILE.png] [-NSGlassTintAmount 0..1]")
             exit(0)
         default:
             FileHandle.standardError.write(Data("unknown argument \(arg)\n".utf8))
@@ -46,9 +49,22 @@ func parseOptions() -> Options {
 
 /// A borderless window cannot become key by default, and a stock control in a
 /// window that is not key draws its inactive look: the picture would be wrong.
+///
+/// DECISION: Liquid Glass in a window that is not active is drawn flat: no lens,
+/// no rim, a tint turned grey. Activating the app takes the keyboard from
+/// whoever is working (and macOS 14's cooperative activation refuses it from a
+/// background launch anyway), so the window says it has the active, key and main
+/// appearance through AppKit's own private hooks instead. Measured on macOS 27:
+/// the picture is within 2 levels of a truly active window's.
 final class SceneWindow: NSWindow {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
+    override var isKeyWindow: Bool { true }
+    override var isMainWindow: Bool { true }
+    @objc(_hasActiveAppearance) func refHasActiveAppearance() -> Bool { true }
+    @objc(_hasActiveAppearanceIgnoringKeyFocus) func refHasActiveAppearanceIgnoringKeyFocus() -> Bool { true }
+    @objc(_hasKeyAppearance) func refHasKeyAppearance() -> Bool { true }
+    @objc(_hasMainAppearance) func refHasMainAppearance() -> Bool { true }
 }
 
 @MainActor
@@ -73,16 +89,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // DECISION: borderless, so the window's pixels are exactly the scene and
         // Ljós's picture has the same size. The cost: no real NSToolbar; the
         // `controls` scene draws its toolbar from glass buttons in a container.
+        // Bottom-right of the main screen, out of the way of whoever is working.
+        let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         window = SceneWindow(
-            contentRect: NSRect(x: 160, y: 160, width: size.width, height: size.height),
+            contentRect: NSRect(x: screen.maxX - size.width - 8, y: screen.minY + 8,
+                                width: size.width, height: size.height),
             styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView = host
         window.isOpaque = true
         window.backgroundColor = .black
         window.hasShadow = false
         window.level = .floating
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate()
+        window.orderFrontRegardless()  // never activates: see SceneWindow
         if let path = options.snapshot {
             Task { @MainActor in
                 // Glass materializes with an animation; a stock Slider and Toggle
@@ -132,6 +150,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
+/// The app says it is active, for the same reason SceneWindow says it is key:
+/// stock controls draw the accent only in an active app, and activating it
+/// would take the user's keyboard.
+final class SceneApplication: NSApplication {
+    override var isActive: Bool { true }
+    @objc(_isActiveApp) func refIsActiveApp() -> Bool { true }
+}
+
 let options = parseOptions()
 if options.list {
     for spec in allScenes { print("\(spec.name)\t\(Int(spec.size.width))x\(Int(spec.size.height))\t\(spec.summary)") }
@@ -143,7 +169,7 @@ guard let name = options.scene, let spec = allScenes.first(where: { $0.name == n
 }
 
 MainActor.assumeIsolated {
-    let app = NSApplication.shared
+    let app = SceneApplication.shared
     let delegate = AppDelegate(spec: spec, options: options)
     app.delegate = delegate
     app.setActivationPolicy(.regular)
