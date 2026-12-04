@@ -3066,7 +3066,11 @@ fn a_panic_in_a_promise_job_is_a_fault_of_the_pump() {
     assert!(pumped.faults.is_empty(), "{:?}", pumped.faults);
     assert_eq!(eval_num(&host, "globalThis.later").unwrap(), 1.0);
     assert_eq!(
-        eval_num(&host, "globalThis.why === 'InternalError: panicked' ? 1 : 0").unwrap(),
+        eval_num(
+            &host,
+            "globalThis.why === 'InternalError: panicked' ? 1 : 0"
+        )
+        .unwrap(),
         1.0
     );
 }
