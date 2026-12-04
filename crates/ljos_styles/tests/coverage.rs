@@ -11,6 +11,7 @@
 use std::{fs, path::Path};
 
 use ljos_engine::Engine;
+use ljos_ir::Dialect;
 use ljos_styles::STYLES;
 
 /// This crate's QML, and `ljos_controls`', whose partial Material and
@@ -26,14 +27,17 @@ fn engine() -> Engine {
     engine
 }
 
+/// Whether `directory` of `root` has a file for `name`, in Qt's QML or
+/// Ljós's dialect.
 fn has_file(root: &str, directory: &str, name: &str) -> bool {
-    Path::new(root)
-        .join(directory)
-        .join(format!("{name}.qml"))
-        .is_file()
+    let dir = Path::new(root).join(directory);
+    [Dialect::Qml, Dialect::Ljos]
+        .into_iter()
+        .any(|dialect| dir.join(dialect.file_name(name)).is_file())
 }
 
-/// The type names of the `.qml` files directly in `directory` of `root`.
+/// The type names of the component files directly in `directory` of
+/// `root`, `.qml` and `.ljos` alike.
 fn files(root: &str, directory: &str) -> Vec<String> {
     let Ok(entries) = fs::read_dir(Path::new(root).join(directory)) else {
         return Vec::new();
@@ -41,10 +45,8 @@ fn files(root: &str, directory: &str) -> Vec<String> {
     let mut names: Vec<String> = entries
         .flatten()
         .filter_map(|e| {
-            e.file_name()
-                .to_str()?
-                .strip_suffix(".qml")
-                .map(str::to_owned)
+            let (stem, _) = ljos_ir::files::split(e.file_name().to_str()?)?;
+            Some(stem.to_owned())
         })
         .collect();
     names.sort();
