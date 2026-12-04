@@ -1,0 +1,2 @@
+light apple {'buttons row': (29, 29, 341, 55), 'switch+label': (30, 89, 134, 115), 'slider': (29, 140, 250, 158), 'segmented': (71, 189, 249, 215), 'toolbar': (29, 260, 233, 284)}
+light ljos {'buttons row': (30, 30, 340, 55), 'switch+label': (34, 94, 135, 118), 'slider': (34, 144, 246, 160), 'segmented': (30, 190, 290, 214), 'toolbar': (38, 264, 244, 289)}

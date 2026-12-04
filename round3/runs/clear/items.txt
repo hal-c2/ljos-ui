@@ -1,0 +1,24 @@
+(each cell: Apple/Ljós)
+rim: edge row minus body (logical px)        light            45/48   dark            46/48
+rim: top device pixel minus body             light            57/48   dark            58/48
+rim: logical row 1 in minus body             light            10/10   dark            10/10
+rim: logical row 2 in minus body             light              6/7   dark              6/7
+shadow: 1 px below                           light      -12.2/-11.5   dark      -18.1/-11.5
+shadow: 4 px below                           light       -10.7/-9.9   dark       -16.1/-9.9
+shadow: 8 px below                           light        -9.0/-8.2   dark       -13.2/-8.2
+shadow: 16 px below                          light        -5.3/-4.9   dark        -8.2/-4.9
+shadow: 32 px below                          light        -1.0/-0.6   dark        -1.6/-0.6
+large panel (sizes 160x180) mean grey        light          188/182   dark          122/115
+medium (sizes 168x44) mean grey              light          200/182   dark           99/108
+small (sizes 64x24) mean grey                light          198/183   dark           99/115
+stripes 200x150 mean grey                    light          187/182   dark          122/115
+container 20-left mean grey                  light          199/181   dark           97/107
+container 20-right mean grey                 light          202/183   dark          101/108
+container 4-left mean grey                   light          199/181   dark           97/107
+container 4-right mean grey                  light          202/183   dark          101/108
+container gap 20 (x 196-204) mean grey       light          139/140   dark          125/121
+colors under glass, bar #cccc66 rgb          light 233,235,124/235,231,134   dark 147,150,66/139,135,64
+colors under glass, bar #66cc66 rgb          light 143,246,142/144,245,144   dark 75,165,75/75,156,75
+colors under glass, bar #66cccc rgb          light 135,242,242/140,241,241   dark 73,158,158/69,148,149
+colors under glass, bar #6666cc rgb          light 167,171,255/166,162,255   dark 105,106,212/103,98,187
+ramp small capsules: grey = gain·b + off     light 0.57·b+106/0.61·b+106   dark 0.61·b+47/0.46·b+52
