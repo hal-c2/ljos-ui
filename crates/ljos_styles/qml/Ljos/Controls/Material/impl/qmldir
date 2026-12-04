@@ -1,4 +1,4 @@
 module Ljos.Controls.Material.impl
-FocusRing 1.0 FocusRing.qml
-PopupEnter 1.0 PopupEnter.qml
-PopupSurface 1.0 PopupSurface.qml
+FocusRing 1.0 FocusRing.ljos
+PopupEnter 1.0 PopupEnter.ljos
+PopupSurface 1.0 PopupSurface.ljos
