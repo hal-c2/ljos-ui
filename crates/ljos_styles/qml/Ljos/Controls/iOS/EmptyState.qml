@@ -48,102 +48,125 @@ T.Control {
                                     control.actionText.length > 0 || control.secondaryActionText.length > 0 ? actionsBox.width : 0)
             implicitHeight: column.implicitHeight
 
+            // Each part is centred in an item as wide as the column, where
+            // its anchor holds: a column places what it holds along it only,
+            // and an anchor rounds the centre as an alignment across it would
+            // not (docs/DIALECT.md §4.6).
             Column {
                 id: column
                 width: parent.width
                 spacing: control.spacing
 
                 Item {
-                    id: mark
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    width: 48
-                    height: 48 + IOSTheme.spacingSmall
-
-                    L.Icon {
-                        id: glyph
-                        objectName: "glyph"
-                        visible: control.status !== "loading"
+                    width: column.width
+                    height: mark.height
+                    Item {
+                        id: mark
                         anchors.horizontalCenter: parent.horizontalCenter
-                        name: control.status === "error" ? "circle-alert" : control.iconName
-                        size: 48
-                        color: control.status === "error" ? IOSTheme.systemRed : IOSTheme.secondaryLabel
-                    }
-                    // Loading is the system's activity indicator, still
-                    // while it is not shown.
-                    ActivitySpokes {
-                        objectName: "spokes"
-                        visible: control.status === "loading"
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        width: 37
-                        height: 37
-                        color: IOSTheme.systemGray
-                        running: visible && control.visible
-                    }
-                }
+                        width: 48
+                        height: 48 + IOSTheme.spacingSmall
 
-                Text {
-                    id: title
-                    objectName: "title"
-                    visible: text.length > 0
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    width: Math.min(implicitWidth, control.maximumTextWidth, column.width)
-                    text: control.title
-                    color: IOSTheme.label
-                    font.pixelSize: IOSTheme.title2Size
-                    font.weight: Font.Bold
-                    horizontalAlignment: Text.AlignHCenter
-                    elide: Text.ElideRight
-                    Accessible.role: Accessible.Heading
-                }
-
-                Text {
-                    id: description
-                    objectName: "description"
-                    visible: text.length > 0
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    width: Math.min(implicitWidth, control.maximumTextWidth, column.width)
-                    text: control.description
-                    color: IOSTheme.secondaryLabel
-                    font.family: control.font.family
-                    font.pixelSize: IOSTheme.fontSizeSmall
-                    horizontalAlignment: Text.AlignHCenter
-                    wrapMode: Text.Wrap
-                    maximumLineCount: 2
-                    elide: Text.ElideRight
+                        L.Icon {
+                            id: glyph
+                            objectName: "glyph"
+                            visible: control.status !== "loading"
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            name: control.status === "error" ? "circle-alert" : control.iconName
+                            size: 48
+                            color: control.status === "error" ? IOSTheme.systemRed : IOSTheme.secondaryLabel
+                        }
+                        // Loading is the system's activity indicator, still
+                        // while it is not shown.
+                        ActivitySpokes {
+                            objectName: "spokes"
+                            visible: control.status === "loading"
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            width: 37
+                            height: 37
+                            color: IOSTheme.systemGray
+                            running: visible && control.visible
+                        }
+                    }
                 }
 
                 Item {
-                    id: actionsBox
-                    visible: actions.visible
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    width: actions.width
-                    height: actions.height + IOSTheme.spacingSmall
+                    width: column.width
+                    height: title.height
+                    visible: title.text.length > 0
+                    Text {
+                        id: title
+                        objectName: "title"
+                        visible: text.length > 0
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: Math.min(implicitWidth, control.maximumTextWidth, column.width)
+                        text: control.title
+                        color: IOSTheme.label
+                        font.pixelSize: IOSTheme.title2Size
+                        font.weight: Font.Bold
+                        horizontalAlignment: Text.AlignHCenter
+                        elide: Text.ElideRight
+                        Accessible.role: Accessible.Heading
+                    }
+                }
 
-                    Row {
-                        id: actions
-                        y: IOSTheme.spacingSmall
-                        visible: control.actionText.length > 0 || control.secondaryActionText.length > 0
-                        spacing: IOSTheme.spacing
-                        layoutDirection: control.mirrored ? Qt.RightToLeft : Qt.LeftToRight
-                        // The direction is the control's own mirroring already: the row
-                        // mirrored again by what the control passes on would undo it.
-                        LayoutMirroring.enabled: false
+                Item {
+                    width: column.width
+                    height: description.height
+                    visible: description.text.length > 0
+                    Text {
+                        id: description
+                        objectName: "description"
+                        visible: text.length > 0
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: Math.min(implicitWidth, control.maximumTextWidth, column.width)
+                        text: control.description
+                        color: IOSTheme.secondaryLabel
+                        font.family: control.font.family
+                        font.pixelSize: IOSTheme.fontSizeSmall
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.Wrap
+                        maximumLineCount: 2
+                        elide: Text.ElideRight
+                    }
+                }
 
-                        // A plain tint button.
-                        Button {
-                            objectName: "secondaryAction"
-                            visible: control.secondaryActionText.length > 0
-                            subtle: true
-                            text: control.secondaryActionText
-                            onClicked: control.secondaryActionTriggered()
-                        }
+                Item {
+                    width: column.width
+                    height: actionsBox.height
+                    visible: control.actionText.length > 0 || control.secondaryActionText.length > 0
+                    Item {
+                        id: actionsBox
+                        visible: actions.visible
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: actions.width
+                        height: actions.height + IOSTheme.spacingSmall
 
-                        // A tinted iOS button.
-                        Button {
-                            objectName: "action"
-                            visible: control.actionText.length > 0
-                            text: control.actionText
-                            onClicked: control.actionTriggered()
+                        Row {
+                            id: actions
+                            y: IOSTheme.spacingSmall
+                            visible: control.actionText.length > 0 || control.secondaryActionText.length > 0
+                            spacing: IOSTheme.spacing
+                            layoutDirection: control.mirrored ? Qt.RightToLeft : Qt.LeftToRight
+                            // The direction is the control's own mirroring already: the row
+                            // mirrored again by what the control passes on would undo it.
+                            LayoutMirroring.enabled: false
+
+                            // A plain tint button.
+                            Button {
+                                objectName: "secondaryAction"
+                                visible: control.secondaryActionText.length > 0
+                                subtle: true
+                                text: control.secondaryActionText
+                                onClicked: control.secondaryActionTriggered()
+                            }
+
+                            // A tinted iOS button.
+                            Button {
+                                objectName: "action"
+                                visible: control.actionText.length > 0
+                                text: control.actionText
+                                onClicked: control.actionTriggered()
+                            }
                         }
                     }
                 }

@@ -52,104 +52,127 @@ T.Control {
                                     control.actionText.length > 0 || control.secondaryActionText.length > 0 ? actionsBox.width : 0)
             implicitHeight: column.implicitHeight
 
+            // Each part is centred in an item as wide as the column, where
+            // its anchor holds: a column places what it holds along it only,
+            // and an anchor rounds the centre as an alignment across it would
+            // not (docs/DIALECT.md §4.6).
             Column {
                 id: column
                 width: parent.width
                 spacing: control.spacing
 
                 Item {
-                    id: tile
-                    objectName: "tile"
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    width: 48
-                    height: 48 + MacOSTheme.spacingSmall
+                    width: column.width
+                    height: tile.height
+                    Item {
+                        id: tile
+                        objectName: "tile"
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: 48
+                        height: 48 + MacOSTheme.spacingSmall
 
-                    Icon {
-                        id: glyph
-                        objectName: "glyph"
-                        x: (parent.width - width) / 2
-                        y: (48 - height) / 2
-                        visible: control.status !== "loading"
-                        name: control.status === "error" ? "circle-alert" : control.iconName
-                        size: 40
-                        color: control.status === "error" ? MacOSTheme.warning : MacOSTheme.tertiaryLabel
+                        Icon {
+                            id: glyph
+                            objectName: "glyph"
+                            x: (parent.width - width) / 2
+                            y: (48 - height) / 2
+                            visible: control.status !== "loading"
+                            name: control.status === "error" ? "circle-alert" : control.iconName
+                            size: 40
+                            color: control.status === "error" ? MacOSTheme.warning : MacOSTheme.tertiaryLabel
+                        }
+
+                        // The spinner pulses by itself under reduced motion.
+                        Spinner {
+                            id: spinner
+                            objectName: "spinner"
+                            x: (parent.width - width) / 2
+                            y: (48 - height) / 2
+                            look: MacOSTheme
+                            size: MacOSTheme.metrics.spinner
+                            visible: control.status === "loading"
+                            running: control.status === "loading" && control.visible
+                        }
                     }
-
-                    // The spinner pulses by itself under reduced motion.
-                    Spinner {
-                        id: spinner
-                        objectName: "spinner"
-                        x: (parent.width - width) / 2
-                        y: (48 - height) / 2
-                        look: MacOSTheme
-                        size: MacOSTheme.metrics.spinner
-                        visible: control.status === "loading"
-                        running: control.status === "loading" && control.visible
-                    }
-                }
-
-                Text {
-                    id: title
-                    objectName: "title"
-                    visible: text.length > 0
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    width: Math.min(implicitWidth, control.maximumTextWidth, column.width)
-                    text: control.title
-                    color: MacOSTheme.label
-                    font.family: control.font.family
-                    font.pixelSize: MacOSTheme.fontSize
-                    font.weight: Font.DemiBold
-                    horizontalAlignment: Text.AlignHCenter
-                    elide: Text.ElideRight
-                    Accessible.role: Accessible.Heading
-                }
-
-                Text {
-                    id: description
-                    objectName: "description"
-                    visible: text.length > 0
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    width: Math.min(implicitWidth, control.maximumTextWidth, column.width)
-                    text: control.description
-                    color: MacOSTheme.secondaryLabel
-                    font.family: control.font.family
-                    font.pixelSize: MacOSTheme.fontSize - 1
-                    horizontalAlignment: Text.AlignHCenter
-                    wrapMode: Text.Wrap
-                    maximumLineCount: 2
-                    elide: Text.ElideRight
                 }
 
                 Item {
-                    id: actionsBox
-                    visible: actions.visible
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    width: actions.width
-                    height: actions.height + MacOSTheme.spacingSmall
+                    width: column.width
+                    height: title.height
+                    visible: title.text.length > 0
+                    Text {
+                        id: title
+                        objectName: "title"
+                        visible: text.length > 0
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: Math.min(implicitWidth, control.maximumTextWidth, column.width)
+                        text: control.title
+                        color: MacOSTheme.label
+                        font.family: control.font.family
+                        font.pixelSize: MacOSTheme.fontSize
+                        font.weight: Font.DemiBold
+                        horizontalAlignment: Text.AlignHCenter
+                        elide: Text.ElideRight
+                        Accessible.role: Accessible.Heading
+                    }
+                }
 
-                    Row {
-                        id: actions
-                        y: MacOSTheme.spacingSmall
-                        visible: control.actionText.length > 0 || control.secondaryActionText.length > 0
-                        spacing: MacOSTheme.spacing
-                        layoutDirection: control.mirrored ? Qt.RightToLeft : Qt.LeftToRight
-                        // The direction is the control's own mirroring already: the row
-                        // mirrored again by what the control passes on would undo it.
-                        LayoutMirroring.enabled: false
+                Item {
+                    width: column.width
+                    height: description.height
+                    visible: description.text.length > 0
+                    Text {
+                        id: description
+                        objectName: "description"
+                        visible: text.length > 0
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: Math.min(implicitWidth, control.maximumTextWidth, column.width)
+                        text: control.description
+                        color: MacOSTheme.secondaryLabel
+                        font.family: control.font.family
+                        font.pixelSize: MacOSTheme.fontSize - 1
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.Wrap
+                        maximumLineCount: 2
+                        elide: Text.ElideRight
+                    }
+                }
 
-                        Button {
-                            objectName: "action"
-                            visible: control.actionText.length > 0
-                            primary: true
-                            text: control.actionText
-                            onClicked: control.actionTriggered()
-                        }
+                Item {
+                    width: column.width
+                    height: actionsBox.height
+                    visible: control.actionText.length > 0 || control.secondaryActionText.length > 0
+                    Item {
+                        id: actionsBox
+                        visible: actions.visible
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: actions.width
+                        height: actions.height + MacOSTheme.spacingSmall
 
-                        Button {
-                            objectName: "secondaryAction"
-                            visible: control.secondaryActionText.length > 0
-                            text: control.secondaryActionText
-                            onClicked: control.secondaryActionTriggered()
+                        Row {
+                            id: actions
+                            y: MacOSTheme.spacingSmall
+                            visible: control.actionText.length > 0 || control.secondaryActionText.length > 0
+                            spacing: MacOSTheme.spacing
+                            layoutDirection: control.mirrored ? Qt.RightToLeft : Qt.LeftToRight
+                            // The direction is the control's own mirroring already: the row
+                            // mirrored again by what the control passes on would undo it.
+                            LayoutMirroring.enabled: false
+
+                            Button {
+                                objectName: "action"
+                                visible: control.actionText.length > 0
+                                primary: true
+                                text: control.actionText
+                                onClicked: control.actionTriggered()
+                            }
+
+                            Button {
+                                objectName: "secondaryAction"
+                                visible: control.secondaryActionText.length > 0
+                                text: control.secondaryActionText
+                                onClicked: control.secondaryActionTriggered()
+                            }
                         }
                     }
                 }
