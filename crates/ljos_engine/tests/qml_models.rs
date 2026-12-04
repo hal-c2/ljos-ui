@@ -818,8 +818,8 @@ fn a_delegate_of_ljos_ui_reads_its_row_as_model_data_and_one_of_qt_does_not() {
         ljos_engine::Version::new(1, 0),
         ljos_engine::MetaRef::Static(object),
     );
-    let ljos = h.load(&rows_of_several_roles(
-        "pragma Scripts: JavaScript\nimport Ljos.Ui\nimport Ljos.Core\nimport QtQml.Models",
+    let ljos = h.load_ljos(&rows_of_several_roles(
+        "pragma Scripts: JavaScript\nimport Ljos.Ui\nimport Ljos.Core\nimport Ljos.Models",
         "Object",
     ));
     let row = h.find(ljos, "z1");

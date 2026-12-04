@@ -15,17 +15,18 @@ use std::time::Duration;
 use ljos_engine::{Engine, ObjectId};
 use ljos_platform::{HttpFetcher, Platform};
 
+/// Compiles `source`, written in Ljós's API, as `Main.ljos` and creates it.
 fn load(e: &Engine, source: &str) -> ObjectId {
     use ljos_compiler::{Project, compile_file};
     let mut project = Project::new(ljos_front::QtTypeOracle);
-    project.add("Main", source);
+    project.add_ljos("Main", source);
     let c = compile_file(&project, "Main").unwrap_or_else(|d| panic!("{d:?}"));
     assert!(!c.has_errors(), "{:?}", c.diagnostics);
     let mut files = ljos_engine::MapSource::new();
     files.insert("Main", c.file);
     e.set_component_source(files);
     e.create_from_url("Main", None, Vec::new())
-        .unwrap_or_else(|err| panic!("Main.qml: {err}"))
+        .unwrap_or_else(|err| panic!("Main.ljos: {err}"))
 }
 
 /// A server on 127.0.0.1 that answers `/<name>` with the text `name`, but

@@ -19,7 +19,7 @@
 
 2. Branch on one value with `match`, not with an `if` chain or a `switch`. Each arm is `when <pattern>: <expression>;`, and `default:` takes the place of a last `else`. A `match` on a number or a string needs `default:`; the checker says so (`ts-match-exhaustive`). Keys are a `match` on `event.key`, whose `default` leaves the keys it does not handle to the item's parent:
 
-   ```qml file=Main.qml group=keys
+   ```qml file=Main.ljos group=keys
    import Ljos.Ui
    import Ljos.Core
 
@@ -92,7 +92,7 @@
    { "extends": "./.ljos/tsconfig.base.json" }
    ```
 
-   ```qml file=Main.qml group=status
+   ```qml file=Main.ljos group=status
    import Ljos.Ui
    import Ljos.Core
    import "sync.lts" as Sync
@@ -146,7 +146,7 @@
    }
    ```
 
-   ```qml file=Main.qml group=pipe
+   ```qml file=Main.ljos group=pipe
    import Ljos.Ui
    import Ljos.Core
    import "batch.ts" as Batch
