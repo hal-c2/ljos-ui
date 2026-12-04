@@ -374,6 +374,44 @@ Feature: Qt's QML lowered to Ljós's API
         3 files, 1 lowered, 2 kept
         """
 
+    # A member a file of the project declares is its type's own: `property color color` on an Item
+    # is set as written where the type is used, not taken for a Rectangle's `color`, which is `fill`.
+    @ljos-only @headless
+    Scenario: A member a component declares is set as written where it is used
+      Given the file "app/Arrow.qml":
+        """qml
+        import QtQuick
+        Item {
+          id: arrow
+          property color color: "black"
+          width: 20; height: 20
+          Rectangle { anchors.fill: parent; color: arrow.color }
+        }
+        """
+      And the file "app/Main.qml":
+        """qml
+        import QtQuick
+        Rectangle {
+          width: 100; height: 60; color: "white"
+          Arrow { x: 10; y: 10; color: "#c03030" }
+        }
+        """
+      When the author runs "ljos migrate app"
+      Then the command prints:
+        """
+        would lower app/Arrow.qml (2 edits)
+        would rename app/Arrow.qml to Arrow.ljos; files outside . were not looked in
+        would lower app/Main.qml (2 edits)
+        would rename app/Main.qml to Main.ljos; files outside . were not looked in
+        2 files, 2 lowered, 0 kept
+        """
+      When the author runs "ljos render app --out kept.png --settle 0 --compat keep"
+      And the author runs "ljos migrate --write app"
+      And the author runs "ljos check app"
+      Then the command exits with status 0
+      When the author runs "ljos render app --out migrated.png --settle 0 --compat keep"
+      Then the pictures "kept.png" and "migrated.png" have the same pixels
+
     # A directory imported by its path has no qmldir to say where it is imported from: the file that
     # imports it is found below the directory the command runs in.
     @ljos-only @headless
