@@ -140,11 +140,12 @@ fn compile(qml: &Path, stage: &Path, enabled: &[&Def]) -> Vec<(String, Vec<u8>)>
     let mut files: Vec<(String, Vec<u8>)> = Vec::new();
     let mut failed = false;
     for r in results {
+        let name = r.name();
         match r.result {
             Ok(c) => {
                 for (module, d) in c.all_diagnostics() {
                     let (_, _, message) = ljos_compiler::text_error(module, d);
-                    println!("cargo:warning={}.qml: {message}", r.key);
+                    println!("cargo:warning={name}: {message}");
                 }
                 failed |= c.has_errors();
                 let bytes = c
@@ -155,7 +156,7 @@ fn compile(qml: &Path, stage: &Path, enabled: &[&Def]) -> Vec<(String, Vec<u8>)>
             }
             Err(ds) => {
                 for d in ds {
-                    println!("cargo:warning={}.qml: {}", r.key, d.message);
+                    println!("cargo:warning={name}: {}", d.message);
                 }
                 failed = true;
             }

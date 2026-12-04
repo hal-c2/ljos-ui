@@ -197,13 +197,16 @@ impl ComponentSource for StyleLibrary {
         self.files.get(key)?.decoded().as_ref().err().cloned()
     }
 
+    /// A style's files are `.ljos` or, not yet migrated, `.qml`: the URL
+    /// names the extension the file was compiled from.
     fn url(&self, key: &str) -> String {
-        format!("{}{key}.qml", self.url_prefix)
+        let dialect = self.load(key).map_or(ljos_ir::Dialect::Qml, |file| file.dialect);
+        format!("{}{}", self.url_prefix, dialect.file_name(key))
     }
 
     fn key(&self, url: &str) -> String {
         let s = url.strip_prefix(self.url_prefix).unwrap_or(url);
-        s.strip_suffix(".qml").unwrap_or(s).to_owned()
+        ljos_ir::files::stem(s).to_owned()
     }
 
     /// A library's files name only one another: a step up is resolved as any address.
