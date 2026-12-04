@@ -111,6 +111,11 @@ impl<O: TypeOracle> qml_compat::Project for Roots<O> {
             .collect()
     }
 
+    fn described(&self, key: &str) -> bool {
+        let (_, project, in_project) = self.of(key);
+        qml_compat::Project::described(&project.around(), in_project)
+    }
+
     fn script(&self, key: &str, path: &str) -> Option<qml_compat::ProjectScript<'_>> {
         let (_, project, in_project) = self.of(key);
         let path = beside(key, in_project, path);

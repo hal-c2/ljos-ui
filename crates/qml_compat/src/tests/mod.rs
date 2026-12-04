@@ -200,6 +200,7 @@ fn alone(source: &str) -> Alone {
         outcome: lower(source, &locals),
         references: references(source),
         uses: Vec::new(),
+        described: false,
     }
 }
 

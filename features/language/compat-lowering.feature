@@ -330,6 +330,50 @@ Feature: Qt's QML lowered to Ljós's API
       When the author runs "ljos render app --out migrated.png --settle 0 --compat keep"
       Then the pictures "kept.png" and "migrated.png" have the same pixels
 
+    # A directory below a module's that a qmldir describes is a module of its own, as a style's
+    # directory below its controls' is: a file kept that imports the module above does not keep it.
+    @ljos-only @headless
+    Scenario: A module below a kept one is lowered without it
+      Given the file "app/Gauges/qmldir":
+        """
+        module Gauges
+        Dial 1.0 Dial.qml
+        """
+      And the file "app/Gauges/Dial.qml":
+        """qml
+        import QtQuick
+        Rectangle { width: 60; height: 60; color: "#203040" }
+        """
+      And the file "app/Gauges/Dark/qmldir":
+        """
+        module Gauges.Dark
+        Face 1.0 Face.qml
+        """
+      And the file "app/Gauges/Dark/Face.qml":
+        """qml
+        import QtQuick
+        Rectangle { width: 60; height: 60; color: "#101010" }
+        """
+      And the file "app/Main.qml":
+        """qml
+        import QtQuick
+        import Gauges
+        Rectangle {
+          width: 200; height: 100; color: "white"
+          function copy(q) { return q.createQmlObject("import QtQuick; Item {}", this) }
+          Dial { x: 20; y: 20; color: "#c03030" }
+        }
+        """
+      When the author runs "ljos migrate app"
+      Then the command prints:
+        """
+        would lower app/Gauges/Dark/Face.qml (2 edits)
+        would rename app/Gauges/Dark/Face.qml to Face.ljos, and what names it in app/Gauges/Dark/qmldir; files outside . were not looked in
+        kept app/Gauges/Dial.qml:1:1: it is used by `Main.qml`, which is kept: it makes objects from QML text through an object other than `Qt`, which the pass cannot follow
+        kept app/Main.qml:5:31: it makes objects from QML text through an object other than `Qt`, which the pass cannot follow
+        3 files, 1 lowered, 2 kept
+        """
+
     # A directory imported by its path has no qmldir to say where it is imported from: the file that
     # imports it is found below the directory the command runs in.
     @ljos-only @headless
