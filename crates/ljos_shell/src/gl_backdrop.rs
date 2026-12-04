@@ -890,7 +890,10 @@ unsafe fn link(gl: &glow::Context, text: &Text) -> Result<glow::Program, String>
             return Err(log);
         }
         // ES 3.00 and GLSL 3.30 have no `binding` layout: blocks and
-        // samplers are bound here.
+        // samplers are bound here. The names are the ones naga wrote into
+        // this program's text (`every_bound_block_is_in_its_programs_text`),
+        // so one the driver does not know is a block it dropped as unread,
+        // whose binding nothing reads.
         for (name, slot) in &text.blocks {
             if let Some(i) = gl.get_uniform_block_index(p, name) {
                 gl.uniform_block_binding(p, i, *slot);
@@ -972,6 +975,23 @@ mod tests {
             level_sizes([10, 3], 3),
             vec![[10, 3], [5, 1], [2, 1], [1, 1]]
         );
+    }
+
+    #[test]
+    fn every_bound_block_is_in_its_programs_text() {
+        for es in [false, true] {
+            let [down, up] = blur_text(es).expect("the blur's GLSL");
+            for text in [down, up, glass_text(es).expect("the glass's GLSL")] {
+                assert!(!text.blocks.is_empty(), "es {es}: no uniform blocks");
+                for (name, _) in &text.blocks {
+                    assert!(
+                        text.vertex.contains(name.as_str())
+                            || text.fragment.contains(name.as_str()),
+                        "es {es}: block {name} is in neither shader's text"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

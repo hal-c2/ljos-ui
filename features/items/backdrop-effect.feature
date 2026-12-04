@@ -311,7 +311,7 @@ Feature: BackdropEffect
     # Only a shell's process can be read, so this runs in the desktop sandbox.
     # It settles a whole second before counting, as rest-wakes.feature does:
     # a window collects once after it settles, and that wake is the rest's,
-    # not the glass's. Counted from 200 ms, it is the one wake seen.
+    # not the glass's. Counted after that rest, no wake is seen.
     @desktop
     Scenario: A still window with glass sleeps
       Given the QML:

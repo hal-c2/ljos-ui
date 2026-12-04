@@ -33,9 +33,18 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
     exit 1
 fi
 
-ljos="${LJOS:-$root/target/release/ljos}"
-if [[ ! -x "$ljos" ]]; then
-    ljos="$(command -v ljos || true)"
+# An LJOS that was set is used or refused, never swapped for another ljos.
+if [[ -n "${LJOS:-}" ]]; then
+    if [[ ! -x "$LJOS" ]]; then
+        echo "LJOS=$LJOS is not an executable file" >&2
+        exit 1
+    fi
+    ljos="$LJOS"
+else
+    ljos="$root/target/release/ljos"
+    if [[ ! -x "$ljos" ]]; then
+        ljos="$(command -v ljos || true)"
+    fi
 fi
 if [[ -z "$ljos" ]]; then
     echo "no ljos binary: run 'mise run build --release' (README step 2) or set LJOS=" >&2
@@ -52,10 +61,19 @@ mkdir -p "$out/apple" "$out/ljos" "$out/diff"
 scene_info() {
     python3 -c '
 import json, sys
-s = json.load(open(sys.argv[1]))[sys.argv[2]]
+scenes = {k: v for k, v in json.load(open(sys.argv[1])).items() if not k.startswith("_")}
+s = scenes.get(sys.argv[2])
+if s is None:
+    known = ", ".join(sorted(scenes))
+    sys.exit("no scene %r in scenes.json; it has: %s" % (sys.argv[2], known))
 print(s["size"][0], s["size"][1], s["qml"])
 ' "$here/scenes.json" "$1"
 }
+
+# A misspelt SCENES fails here, before anything is built.
+for s in $scenes; do
+    scene_info "$s" >/dev/null
+done
 
 # DECISION: the appearance is flipped in System Settings (through System
 # Events), not by a flag on each app, so both apps see the same thing: Apple's

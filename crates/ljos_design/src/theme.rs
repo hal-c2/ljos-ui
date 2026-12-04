@@ -297,9 +297,10 @@ pub fn parse(file: &str, text: &str) -> Result<Theme, Vec<ThemeError>> {
     let Json::Object(sections) = doc.value else {
         return Err(vec![error(
             doc.at,
-            "a theme is an object of the singletons it sets: Colors, Motion, Shape, Spacing \
-             or Typography"
-                .to_owned(),
+            format!(
+                "a theme is an object of the singletons it sets: {}",
+                singleton_list()
+            ),
         )]);
     };
     let specs = roles();
@@ -313,8 +314,8 @@ pub fn parse(file: &str, text: &str) -> Result<Theme, Vec<ThemeError>> {
             errors.push(error(
                 at,
                 format!(
-                    "Ljos.Design has no singleton \"{section}\"; a theme sets Colors, Motion, \
-                     Shape, Spacing or Typography"
+                    "Ljos.Design has no singleton \"{section}\"; a theme sets {}",
+                    singleton_list()
                 ),
             ));
             continue;
@@ -363,6 +364,17 @@ pub fn parse(file: &str, text: &str) -> Result<Theme, Vec<ThemeError>> {
 }
 
 /// What `value` gives the role `spec`.
+/// The sections a theme can set, as an error message lists them:
+/// "Colors, Materials, Motion, Shape, Spacing or Typography".
+pub(crate) fn singleton_list() -> String {
+    let names = crate::module::SINGLETONS;
+    match names.split_last() {
+        Some((last, [])) => (*last).to_owned(),
+        Some((last, rest)) => format!("{} or {last}", rest.join(", ")),
+        None => String::new(),
+    }
+}
+
 pub(crate) fn setting(spec: &RoleSpec, value: Spanned) -> Result<Setting, (Pos, String)> {
     let role = format!("{}.{}", spec.singleton, spec.name);
     match spec.kind {
@@ -1110,6 +1122,11 @@ mod tests {
         );
         let e = one_error("{ \"Colours\": {} }");
         assert!(e.message.contains("no singleton \"Colours\""), "{e}");
+        assert!(
+            e.message
+                .ends_with("a theme sets Colors, Materials, Motion, Shape, Spacing or Typography"),
+            "{e}"
+        );
         let e = one_error("{ \"Colors\": { \"accent\": 12 } }");
         assert!(e.message.starts_with("Colors.accent is a colour"), "{e}");
         let e = one_error("{ \"Colors\": { \"accent\": \"#6a1b9z\" } }");
