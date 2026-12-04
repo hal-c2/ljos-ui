@@ -17,6 +17,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use crate::Catalog;
+use crate::message::Message;
 
 const EXPLICIT_ID: &str = "js-lingui-explicit-id";
 const DEFAULT: &str = "Default: ";
@@ -377,8 +378,55 @@ impl PoFile {
     }
 }
 
+type Key = (Option<String>, String);
+
+/// The translated entry of `before`, not a message the sources still have,
+/// that `entry` is with its arguments renamed, taken out of `before` with
+/// its translation's arguments renamed the same way. Of several, the
+/// first by key, so a merge comes out the same on every run.
+fn renamed(
+    entry: &PoEntry,
+    before: &mut std::collections::HashMap<Key, PoEntry>,
+    wanted: &std::collections::HashSet<Key>,
+) -> Option<PoEntry> {
+    if entry.explicit_id {
+        return None;
+    }
+    let now = Message::parse(&entry.id).ok()?;
+    let mut found: Option<(Key, String)> = None;
+    for (k, old) in before.iter() {
+        if old.explicit_id
+            || old.translation.is_empty()
+            || old.context != entry.context
+            || wanted.contains(k)
+            || found.as_ref().is_some_and(|(first, _)| first < k)
+        {
+            continue;
+        }
+        let Some(renames) = Message::parse(&old.id)
+            .ok()
+            .and_then(|was| now.renames(&was))
+        else {
+            continue;
+        };
+        let to = |name: &str| {
+            renames
+                .iter()
+                .find(|(old, _)| old == name)
+                .map(|(_, new)| new.as_str())
+        };
+        if let Ok(translation) = crate::message::rename_arguments(&old.translation, to) {
+            found = Some((k.clone(), translation));
+        }
+    }
+    let (k, translation) = found?;
+    let mut old = before.remove(&k)?;
+    old.translation = translation;
+    Some(old)
+}
+
 /// What [`PoFile::merge`] did.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PoMerge {
     /// The messages the sources have, each once.
     pub messages: usize,
@@ -391,6 +439,11 @@ pub struct PoMerge {
     pub obsolete: usize,
     /// The messages the file had that the sources lost, translated or not.
     pub gone: usize,
+    /// The translated messages the sources now write with arguments
+    /// renamed, and nothing else changed: each old message with its new
+    /// one. Their translations follow the new names; they are not new,
+    /// gone or obsolete.
+    pub renamed: Vec<(String, String)>,
 }
 
 impl PoFile {
@@ -401,7 +454,11 @@ impl PoFile {
     /// (the comment, the places, the default of an id) is the sources'.
     /// A translated message the sources lost is kept as obsolete (`#~`),
     /// and comes back with its translation when the sources have it again;
-    /// an untranslated one goes.
+    /// an untranslated one goes. A translated message the sources now
+    /// write with its arguments renamed, and nothing else changed, keeps
+    /// its translation with the arguments renamed in it too: the id of a
+    /// message is its text, so renaming a placeholder would otherwise
+    /// leave the translation behind, unused.
     pub fn merge(&mut self, found: impl IntoIterator<Item = PoEntry>) -> PoMerge {
         let key = |entry: &PoEntry| (entry.context.clone(), entry.id.clone());
         let mut sources: Vec<PoEntry> = Vec::new();
@@ -452,6 +509,7 @@ impl PoFile {
             messages: sources.len(),
             ..PoMerge::default()
         };
+        let wanted: std::collections::HashSet<_> = sources.iter().map(key).collect();
         for mut entry in sources {
             let k = key(&entry);
             match before.remove(&k) {
@@ -463,7 +521,15 @@ impl PoFile {
                         report.new += 1;
                     }
                 }
-                None => report.new += 1,
+                None => match renamed(&entry, &mut before, &wanted) {
+                    Some(old) => {
+                        report.renamed.push((old.id, entry.id.clone()));
+                        entry.translation = old.translation;
+                        entry.translator_comments = old.translator_comments;
+                        entry.flags = old.flags;
+                    }
+                    None => report.new += 1,
+                },
             }
             entry.obsolete = false;
             entry.line = 0;
@@ -804,6 +870,7 @@ msgstr "Tvær\nlínur"
                 // translation and goes.
                 obsolete: 3,
                 gone: 4,
+                renamed: Vec::new(),
             }
         );
         let hello = po.entries.iter().find(|e| e.id == "Hello {name}").unwrap();
