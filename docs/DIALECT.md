@@ -297,7 +297,9 @@ The phase-1 slice (`crates/ljos_quick/src/ljos_ui.rs`):
   `Screen.points`, §4.3), `TextInput` and its validators, `TextEdit`,
   `TextMetrics`, `FontMetrics`, `Shortcut`, `DropArea`, `FrameAnimation`,
   `RectangularShadow`, `MultiEffect`, the enum `MotionPreference`, and the
-  attached `Keys` (with its `KeyEvent`), `Accessible` and `LayoutMirroring`. DECISION: a `Window`
+  attached `Keys` (with its `KeyEvent`), `Accessible`, `LayoutMirroring`
+  and `ViewTransition`, which tells a `Transition` of a view or an
+  arrangement the child it moves. DECISION: a `Window`
   keeps `color`: it is what is behind the window's items, not a fill, and
   Qt's `Window` is no `Rectangle`. `Window` and `Screen` come from
   `ljos_controls`, which builds them, into the same module.

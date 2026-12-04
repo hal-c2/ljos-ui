@@ -37,7 +37,7 @@ use crate::{
     ParallelAnimation, PathView, PauseAnimation, PointHandler, PropertyAction, PropertyAnimation,
     PropertyChanges, Rectangle, RegularExpressionValidator, Repeater, RotationAnimation,
     ScriptAction, SequentialAnimation, SmoothedAnimation, SpringAnimation, State, TapHandler, Text,
-    TextEdit, TextInput, TextMetrics, Transition, WheelHandler, focus, keys,
+    TextEdit, TextInput, TextMetrics, Transition, ViewTransition, WheelHandler, focus, keys,
 };
 
 /// The module's name, as a file imports it.
@@ -297,7 +297,8 @@ pub(crate) fn register(engine: &Engine) {
         LayoutMirroring, RectangularShadow, MultiEffect, focus::FocusScope, keys::StandardKey,
     ]));
     // Qt's animations, as they are (docs/DIALECT.md §4.9, M1): a `Behavior`,
-    // a `Transition` and what they run. An animation's `property` names a
+    // a `Transition` and what they run, and the `ViewTransition` a view or
+    // an arrangement tells its transition which child it moves with. An animation's `property` names a
     // member of what it moves by the name that object has, so in a file of
     // Ljós's API it is `fill` on a `Rectangle`; the compat pass renames it.
     // Those that move what Ljós does not have yet stay `QtQuick`'s:
@@ -307,8 +308,8 @@ pub(crate) fn register(engine: &Engine) {
     engine.register_module(ljos_engine::module!("Ljos.Ui" 1.0 => [
         Animation, PropertyAnimation, NumberAnimation, ColorAnimation, RotationAnimation,
         SmoothedAnimation, SpringAnimation, SequentialAnimation, ParallelAnimation,
-        PauseAnimation, ScriptAction, PropertyAction, Behavior, Transition, Easing,
-        FrameAnimation,
+        PauseAnimation, ScriptAction, PropertyAction, Behavior, Transition, ViewTransition,
+        Easing, FrameAnimation,
     ]));
     let version = Version::new(1, 0);
     for face in [
@@ -616,6 +617,10 @@ mod tests {
             ("PauseAnimation", PauseAnimation::static_meta()),
             ("ScriptAction", ScriptAction::static_meta()),
             ("PropertyAction", PropertyAction::static_meta()),
+            // What a view or an arrangement tells the transition it runs:
+            // without it a `Transition` of Ljos.Ui could not ask which
+            // child it moves, or to where.
+            ("ViewTransition", ViewTransition::static_meta()),
         ] {
             let ty = engine.lookup_type(MODULE, name).expect(name);
             assert!(MetaRef::ptr_eq(&ty, &MetaRef::Static(native)), "{name}");

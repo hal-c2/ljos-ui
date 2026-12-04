@@ -1381,6 +1381,7 @@ module Ljos.Ui
 	TransformationMode Ljos.Ui.TransformationMode
 	Transition QtQuick.Transition
 	Translate QtQuick.Translate
+	ViewTransition QtQuick.ViewTransition
 	Wheel Ljos.Ui.Wheel
 	Window QtQuick.Window
 	WindowModality Ljos.Ui.WindowModality
