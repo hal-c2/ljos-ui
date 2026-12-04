@@ -607,10 +607,24 @@ fn resolve(e: &Engine, to: &str, options: &Value) -> Result<String, String> {
                 location.search.retain(|(n, _)| *n != k);
                 continue;
             }
+            // The search is read as a record, the last pair of a name
+            // winning: so the first pair takes the value and the later
+            // ones of that name go, or the one given would be read past.
             let v = text(e, &v);
-            match location.search.iter_mut().find(|(n, _)| *n == k) {
-                Some(slot) => slot.1 = v,
-                None => location.search.push((k, v)),
+            let mut kept = false;
+            location.search.retain_mut(|(n, slot)| {
+                if *n != k {
+                    return true;
+                }
+                if kept {
+                    return false;
+                }
+                kept = true;
+                slot.clone_from(&v);
+                true
+            });
+            if !kept {
+                location.search.push((k, v));
             }
         }
     }
