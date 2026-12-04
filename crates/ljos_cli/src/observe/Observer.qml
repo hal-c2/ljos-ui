@@ -152,6 +152,7 @@ ApplicationWindow {
         case "since-mark":
         case "one-wake":
         case "audit":
+        case "navigated":
             return kind
         case "inspect":
             // A pick until it is answered, a refresh after.
