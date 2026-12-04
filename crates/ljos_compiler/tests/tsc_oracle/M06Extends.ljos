@@ -1,0 +1,13 @@
+// expect: accept
+// An interface has the members of the one it extends, beside its own.
+import Ljos.Ui
+import "M06Extends.ts" as M
+Item {
+    Repeater {
+        model: M.caps
+        Text {
+            required property M.Capability modelData
+            text: modelData.title + modelData.icon
+        }
+    }
+}

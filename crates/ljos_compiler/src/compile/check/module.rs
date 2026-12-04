@@ -17,13 +17,13 @@ use ljos_syntax::{
     ast::{LjosDocument, LjosImportSource},
     js::{
         BindingPattern, Declaration, ImportDeclarationSpecifier, ImportOrExportKind, Program,
-        Statement, VariableDeclarationKind,
+        Statement, TSInterfaceHeritage, TSType, VariableDeclarationKind,
     },
 };
 
 use oxc_span::SourceType;
 
-use super::ty::{Kind, Ty};
+use super::ty::{Field, Kind, Ty};
 use super::{Binding, Checker};
 use crate::{
     Code, Project,
@@ -693,11 +693,47 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 self.bind(alias.id.name.as_str(), ty, Binding::Type);
             }
             Declaration::TSInterfaceDeclaration(interface) => {
-                let ty = self.record(&interface.body.body);
+                let own = self.record(&interface.body.body);
+                let ty = self.extended(own, &interface.extends);
                 self.bind(interface.id.name.as_str(), ty, Binding::Type);
             }
             _ => {}
         }
+    }
+
+    /// The members of an interface whose own are `own`: those of each
+    /// interface it `extends`, and its own, which take the place of one of
+    /// the same name.
+    fn extended(&mut self, own: Ty, extends: &[TSInterfaceHeritage<'a>]) -> Ty {
+        if extends.is_empty() {
+            return own;
+        }
+        let Kind::Record(own) = self.arena.kind(own).clone() else {
+            return own;
+        };
+        let mut fields: Vec<Field> = Vec::new();
+        for heritage in extends {
+            let arguments: &[TSType<'a>] = match &heritage.type_arguments {
+                Some(arguments) => &arguments.params,
+                None => &[],
+            };
+            let base = self.reference(&heritage.type_name, arguments);
+            // DECISION: a base the checker cannot read (one declared
+            // further down, a generic one) lets the interface by, as a
+            // type it cannot read is let by, rather than say that members
+            // it may have are missing.
+            let Kind::Record(inherited) = self.arena.kind(base).clone() else {
+                return Ty::ERROR;
+            };
+            for field in inherited {
+                if !fields.iter().any(|f| f.name == field.name) {
+                    fields.push(field);
+                }
+            }
+        }
+        fields.retain(|field| !own.iter().any(|f| f.name == field.name));
+        fields.extend(own);
+        self.arena.intern(Kind::Record(fields.into_boxed_slice()))
     }
 
     /// Walks what an `export` declares. What does not erase is the
