@@ -475,6 +475,7 @@ fn lower_unaliased(
         stem,
         tables: Vec::new(),
         declared: Vec::new(),
+        built: Vec::new(),
         members: qt_members::Members::default(),
         copies: Vec::new(),
         root_at: parsed.document.root.span.start,
@@ -738,6 +739,9 @@ struct Pass<'s> {
     /// What the scope object declares: an unqualified name it declares is
     /// its own, before the root's.
     declared: Vec<String>,
+    /// What the files of the project the object's type is declare
+    /// ([`Scope::declared_by`]): a member of them set on it is its own.
+    built: Vec<String>,
     /// The members of `Qt` that `Ljos.Core` has under its own names.
     members: qt_members::Members,
     /// What rules copy into an object they make, written once the members
@@ -1300,6 +1304,11 @@ impl<'s> Pass<'s> {
         // A group's names are the object's it is a group of.
         let outer = (!matches!(ty, Ty::Plain))
             .then(|| std::mem::replace(&mut self.declared, declared(object)));
+        let built = match (ty, object.type_name.as_simple()) {
+            (Ty::Derived(_) | Ty::Native(_, false), Some(name)) => self.scope.declared_by(name),
+            _ => Vec::new(),
+        };
+        let built = std::mem::replace(&mut self.built, built);
         let aim = rules::rules_of(ty).find_map(|rule| rule.aim(object, ty, self));
         let prefix = aim
             .as_ref()
@@ -1459,6 +1468,7 @@ impl<'s> Pass<'s> {
         if let Some(outer) = outer {
             self.declared = outer;
         }
+        self.built = built;
         Ok(())
     }
 
@@ -1588,6 +1598,7 @@ impl<'s> Pass<'s> {
                     self.handler_name(first, span.start as usize..span.end as usize, at)?;
                 }
                 _ if matches!(ty, Ty::Plain) => {}
+                _ if self.built_declares(first) => {}
                 _ => self.member_name(name, ty, "the object")?,
             }
         } else if name.parts.len() > 2
@@ -1812,6 +1823,25 @@ impl<'s> Pass<'s> {
         }
         let span = value.span();
         Some(span.start as usize..span.end as usize)
+    }
+
+    /// Whether `name`, set on the object, is a member the files of the
+    /// project its type is declare, or a handler of one (`onColorChanged`
+    /// for a declared `color`).
+    fn built_declares(&self, name: &str) -> bool {
+        let declares = |n: &str| self.built.iter().any(|d| d == n);
+        if declares(name) {
+            return true;
+        }
+        let Some(signal) = name.strip_prefix("on") else {
+            return false;
+        };
+        let mut chars = signal.chars();
+        let Some(first) = chars.next().filter(char::is_ascii_uppercase) else {
+            return false;
+        };
+        let signal = format!("{}{}", first.to_ascii_lowercase(), chars.as_str());
+        declares(&signal) || signal.strip_suffix("Changed").is_some_and(declares)
     }
 
     /// `onColorChanged` on a type whose `color` is `fill`: `onFillChanged`.

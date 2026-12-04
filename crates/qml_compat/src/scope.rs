@@ -631,6 +631,33 @@ impl<'s> Scope<'s> {
         found
     }
 
+    /// What the files of the project the type `name` is declare, and those
+    /// of the files it is built on: a name of them set on an object of the
+    /// type is that member, whatever the type of Qt's under them has
+    /// (`property color color` on an `Item`, which is not a `Rectangle`'s).
+    /// Empty where `name` is no file of the project's.
+    pub(crate) fn declared_by(&self, name: &str) -> Vec<String> {
+        let mut names = Vec::new();
+        let mut found = self.local_root_home(name);
+        for _ in 0..16 {
+            let Some((root, home)) = found else {
+                break;
+            };
+            names.extend(root.declares.iter().cloned());
+            found = match home {
+                // An inline component's root is written with this file's
+                // names.
+                Home::Here if root.type_name != name => self.local_root_home(&root.type_name),
+                Home::Here => None,
+                home => match self.step_in(&home, &root, &root.type_name) {
+                    Base::File(next, home) => Some((next, home)),
+                    _ => None,
+                },
+            };
+        }
+        names
+    }
+
     /// What [`local_root`](Self::local_root) finds, with where its file
     /// is: the names its root is written with are that file's.
     pub(crate) fn local_root_home(&self, name: &str) -> Option<(Root, Home)> {

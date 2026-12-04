@@ -20,6 +20,41 @@ fn a_file_of_the_project_is_the_type_its_root_is() {
     );
 }
 
+/// `property color color` on an `Item` is the file's own `color`, not a
+/// `Rectangle`'s that Ljós calls `fill`: an object of its type, or of a
+/// file built on it, sets it as it is written.
+#[test]
+fn a_member_a_file_declares_is_its_types_own() {
+    let locals = |name: &str| match name {
+        "Arrow" => Some(Root {
+            declares: vec!["color".to_owned()],
+            ..root_of("Item", &[])
+        }),
+        "Chevron" => Some(root_of("Arrow", &[])),
+        "Blank" => Some(root_of("Item", &[])),
+        _ => None,
+    };
+    for body in [
+        "Arrow { color: \"red\" }",
+        "Chevron { color: \"red\"; onColorChanged: {} }",
+    ] {
+        let source = format!("import QtQuick\nItem {{ {body} }}\n");
+        let Outcome::Lowered(lowered) = lower(&source, &locals) else {
+            panic!("not lowered: {body}");
+        };
+        assert!(lowered.text.contains(body), "{}", lowered.text);
+    }
+    let Outcome::Kept(kept) = lower("import QtQuick\nItem { Blank { color: \"red\" } }\n", &locals)
+    else {
+        panic!("lowered");
+    };
+    assert!(
+        kept.to_string()
+            .contains("`color` is set on the object, whose type is not known"),
+        "{kept}"
+    );
+}
+
 #[test]
 fn a_file_names_the_files_of_the_project_it_may_use() {
     let refs = references(
