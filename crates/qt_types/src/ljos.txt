@@ -9491,8 +9491,8 @@ module QtQuick.Templates
 		prop snapMode SnapMode
 		prop interactive QtQml.bool named
 		prop policy Policy
-		prop horizontal QtQml.bool named readonly
-		prop vertical QtQml.bool named readonly
+		prop horizontal QtQml.bool named readonly final
+		prop vertical QtQml.bool named readonly final
 		prop minimumSize QtQml.real named
 		prop visualSize QtQml.real named readonly
 		prop visualPosition QtQml.real named readonly
@@ -9519,8 +9519,8 @@ module QtQuick.Templates
 		prop position QtQml.real named
 		prop active QtQml.bool named
 		prop orientation Qt::Orientation
-		prop horizontal QtQml.bool named readonly
-		prop vertical QtQml.bool named readonly
+		prop horizontal QtQml.bool named readonly final
+		prop vertical QtQml.bool named readonly final
 		prop minimumSize QtQml.real named
 		prop visualSize QtQml.real named readonly
 		prop visualPosition QtQml.real named readonly
