@@ -414,8 +414,9 @@ fn offset_at(
         let (i, p) = member_at(engine, scope, &s, at)?;
         (i, s.members[i].obj, p)
     };
-    let (shared, view, top) = rich::current(engine, member)?;
-    let local = shared.borrow().doc.position_at(p.x, p.y - top, &view);
+    let (shared, view, origin) = rich::current(engine, member)?;
+    let p = p - origin;
+    let local = shared.borrow().doc.position_at(p.x, p.y, &view);
     st.borrow().sel.offset_of(i as u64, local)
 }
 

@@ -32,9 +32,10 @@ pub(crate) fn link_at(engine: &Engine, obj: ObjectId, at: kurbo::Point) -> Optio
     if !shared.borrow().has_links {
         return None;
     }
-    let (shared, view, top) = rich::current(engine, obj)?;
+    let (shared, view, origin) = rich::current(engine, obj)?;
     let s = shared.borrow();
-    s.doc.link_at(at.x, at.y - top, &view).map(Arc::from)
+    let at = at - origin;
+    s.doc.link_at(at.x, at.y, &view).map(Arc::from)
 }
 
 /// The links of `obj` in reading order, as the parts of it an assistive
@@ -53,16 +54,11 @@ fn parts(engine: &Engine, obj: ObjectId) -> Vec<AccessiblePart> {
     }
     let te = super::text_engine();
     let metrics = handle.layout(&mut te.borrow_mut(), &t);
-    let width = crate::item::num(engine, obj, crate::item::Item::WIDTH.index);
-    let height = crate::item::num(engine, obj, crate::item::Item::HEIGHT.index);
-    let view = ljos_text::rich::View {
-        width,
-        align: rich::h_align(t.h_align),
-    };
-    let down = kurbo::Vec2::new(
-        0.0,
-        super::vertical_offset(t.v_align, height, metrics.content_height),
+    let size = kurbo::Size::new(
+        crate::item::num(engine, obj, crate::item::Item::WIDTH.index),
+        crate::item::num(engine, obj, crate::item::Item::HEIGHT.index),
     );
+    let (down, view) = rich::placed_in(&t, size, metrics.content_height);
     let s = handle.0.borrow();
     s.doc
         .links(&view)
