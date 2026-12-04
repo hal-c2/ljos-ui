@@ -376,12 +376,12 @@ Feature: The macOS controls' Liquid Glass measures
       Then the property "implicitHeight" of "tab" is 24
       And the property "contentItem.color" of "tab" is "#ffffff"
 
-  Rule: A pop-up button is a plain plate with one chevron
+  Rule: A pop-up button is a plain plate with up and down chevrons
 
     Background:
       Given the system setting "liquid glass" is true
 
-    Scenario: A glass pop-up button is 24 high, holds its text and points down
+    Scenario: A glass pop-up button is 24 high, holds its text and points up and down
       Given the QML:
         """qml
         import QtQuick
@@ -393,10 +393,26 @@ Feature: The macOS controls' Liquid Glass measures
       And the property "implicitWidth" of "menu" is at most 100
       And the property "leftPadding" of "menu" is 13
       And the property "rightPadding" of "menu" is 33
-      And the property "indicator.pullDown" of "menu" is true
+      And the property "indicator.pullDown" of "menu" is false
       And the property "indicator.filled" of "menu" is false
       And the property "indicator.implicitWidth" of "menu" is 12
       And the property "visible" of "popUpPlate" is true
+
+    Scenario: A held pop-up button darkens its plate to 16.5 %
+      # Apple's pop-up button held down: the label's colour at 16.5 %
+      # (42 of 255) over what is beneath, in light and dark alike.
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.macOS
+        Item {
+          width: 200; height: 100
+          ComboBox { objectName: "menu"; model: ["Menu", "One", "Two"] }
+        }
+        """
+      When the user presses the pointer at 20, 12
+      Then the property "down" of "popUpPlate" is true
+      And the property "color" of "popUpPlate" is "#2a000000"
 
     Scenario: An editable combo box stays a field
       Given the QML:
@@ -419,7 +435,7 @@ Feature: The macOS controls' Liquid Glass measures
       And the property "implicitHeight" of "menu" is 24
       And the property "leftPadding" of "menu" is 13
       And the property "rightPadding" of "menu" is 33
-      And the property "indicator.pullDown" of "menu" is true
+      And the property "indicator.pullDown" of "menu" is false
       And the property "indicator.implicitWidth" of "menu" is 12
 
   Rule: A toolbar item with text has a glass button's padding
