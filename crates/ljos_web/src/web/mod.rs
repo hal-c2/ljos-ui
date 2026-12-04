@@ -105,4 +105,35 @@ pub mod __private {
             self.map_err(Into::into)
         }
     }
+
+    /// The length of a metadata line put together from `parts`, some of
+    /// which only the compiler knows (a return's `LjosValue::KIND_JSON`).
+    pub const fn line_len(parts: &[&str]) -> usize {
+        let mut len = 0;
+        let mut i = 0;
+        while i < parts.len() {
+            len += parts[i].len();
+            i += 1;
+        }
+        len
+    }
+
+    /// `parts` joined, as the static the linker gathers into the section.
+    pub const fn line_bytes<const N: usize>(parts: &[&str]) -> [u8; N] {
+        let mut out = [0; N];
+        let mut at = 0;
+        let mut i = 0;
+        while i < parts.len() {
+            let part = parts[i].as_bytes();
+            let mut j = 0;
+            while j < part.len() {
+                out[at] = part[j];
+                at += 1;
+                j += 1;
+            }
+            i += 1;
+        }
+        assert!(at == N, "the line is as long as its parts");
+        out
+    }
 }
