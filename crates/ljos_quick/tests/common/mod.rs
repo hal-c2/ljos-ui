@@ -75,18 +75,30 @@ pub fn frame(s: &mut QuickScene, e: &Engine) -> ljos_quick::FrameOutput {
     s.frame(e, Time::ZERO)
 }
 
-/// Compiles `files` (`("Main", source)`) for `e` to load.
+/// Compiles `files` (`("Main", source)`) for `e` to load. A key ending in
+/// `.ljos` is a file in Ljós's API, the extension being what says so; any
+/// other key is a `.qml` file.
 pub fn compile(e: &Engine, files: &[(&str, &str)]) {
     use ljos_compiler::{Project, compile_file};
     let mut project = Project::new(ljos_front::QtTypeOracle);
-    for (k, s) in files {
-        project.add(k, *s);
-    }
+    let keys: Vec<&str> = files
+        .iter()
+        .map(|(k, s)| match k.strip_suffix(".ljos") {
+            Some(key) => {
+                project.add_ljos(key, *s);
+                key
+            }
+            None => {
+                project.add(k, *s);
+                *k
+            }
+        })
+        .collect();
     let mut source = ljos_engine::MapSource::new();
-    for (k, _) in files {
+    for k in keys {
         let c = compile_file(&project, k).unwrap_or_else(|d| panic!("{k}: {d:?}"));
         assert!(!c.has_errors(), "{k}: {:?}", c.diagnostics);
-        source.insert(*k, c.file);
+        source.insert(k, c.file);
     }
     e.set_component_source(source);
 }
@@ -96,6 +108,13 @@ pub fn load(e: &Engine, source: &str) -> ObjectId {
     compile(e, &[("Main", source)]);
     e.create_from_url("Main", None, Vec::new())
         .unwrap_or_else(|err| panic!("Main.qml: {err}"))
+}
+
+/// Compiles `source` as `Main.ljos`, a file in Ljós's API, and creates it.
+pub fn load_ljos(e: &Engine, source: &str) -> ObjectId {
+    compile(e, &[("Main.ljos", source)]);
+    e.create_from_url("Main", None, Vec::new())
+        .unwrap_or_else(|err| panic!("Main.ljos: {err}"))
 }
 
 /// The first object below `root` (depth first, by QObject ownership)
