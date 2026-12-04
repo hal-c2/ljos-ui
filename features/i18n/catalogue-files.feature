@@ -77,6 +77,25 @@ Feature: An application finds the catalogues beside it
     Then the command's output mentions "no catalogue is loaded"
     And the command's output mentions "shown: Open"
 
+  Scenario: A catalogue that lacks a message of the application says so, and the text shows as written
+    Given the file "Main.ljos":
+      """ljos
+      import Ljos.Ui
+      import Ljos.Core
+      Item {
+        property string who: "Ada"
+        Component.onCompleted: console.warn("shown: " + t`Hello ${who}`)
+      }
+      """
+    And the file "i18n/is.po":
+      """po
+      msgid "Hello {name}"
+      msgstr "Halló {name}"
+      """
+    When the author runs "ljos render . --out stale.png --settle 0 --language is"
+    Then the command's output mentions "ljos: i18n/is.po lacks 1 of the application's messages ("Hello {who}"); `ljos i18n extract` adds them"
+    And the command's output mentions "shown: Hello Ada"
+
   Scenario: A TypeScript module kept in i18n is not a catalogue
     Given the file "i18n/messages.ts":
       """ts

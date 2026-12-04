@@ -122,6 +122,59 @@ Feature: ljos i18n extract writes the messages to a PO catalogue
       #~ msgstr "Vista"
       """
 
+  Scenario: A renamed placeholder keeps its translation, and extracting says so
+    Given the file "is.po":
+      """po
+      msgid ""
+      msgstr ""
+      "Language: is\n"
+
+      msgid "Hello {who}"
+      msgstr "Halló {who}"
+      """
+    When the author runs "ljos i18n extract . -o is.po"
+    Then the command prints:
+      """
+      is.po: "Hello {who}" is now "Hello {name}": its translation follows the renamed placeholder
+      is.po: 2 messages, 1 new, 1 translated, 0 obsolete
+      """
+    And the file "is.po" is:
+      """po
+      msgid ""
+      msgstr ""
+      "MIME-Version: 1.0\n"
+      "Content-Type: text/plain; charset=UTF-8\n"
+      "Content-Transfer-Encoding: 8bit\n"
+      "Language: is\n"
+      "X-Generator: ljos i18n extract\n"
+
+      #: Main.ljos:5
+      msgid "Hello {name}"
+      msgstr "Halló {name}"
+
+      #. The File menu
+      #: Main.ljos:6
+      msgctxt "menu"
+      msgid "Open"
+      msgstr ""
+      """
+
+  Scenario: A message whose words changed too is not taken for a rename
+    Given the file "is.po":
+      """po
+      msgid ""
+      msgstr ""
+      "Language: is\n"
+
+      msgid "Hi {who}"
+      msgstr "Hæ {who}"
+      """
+    When the author runs "ljos i18n extract . -o is.po"
+    Then the command prints:
+      """
+      is.po: 2 messages, 2 new, 0 translated, 1 obsolete
+      """
+
   Scenario: The check fails when the catalogue is behind the sources
     Given the author has run "ljos i18n extract . -o is.po --language is"
     And the file "Main.ljos":
