@@ -1705,6 +1705,14 @@ impl<O: TypeOracle> qml_compat::Project for Around<'_, O> {
         self.front.module_files(uri).map(str::to_owned).collect()
     }
 
+    fn described(&self, key: &str) -> bool {
+        let dir = key.rsplit_once('/').map_or("", |(dir, _)| dir);
+        self.module_dirs.contains(dir)
+            || self
+                .tree
+                .is_some_and(|tree| tree.modules.iter().any(|(at, _)| at == dir))
+    }
+
     fn script(&self, _: &str, path: &str) -> Option<qml_compat::ProjectScript<'_>> {
         self.scripts
             .get_key_value(path)

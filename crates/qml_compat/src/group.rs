@@ -564,6 +564,9 @@ pub struct Alone {
     /// files are, as the project's loader finds them: a module's files may
     /// be anywhere a build or a `qmldir` says.
     pub uses: Vec<String>,
+    /// Whether a `qmldir` describes the file's directory: a module of its
+    /// own, not one of a module whose directory is above it.
+    pub described: bool,
 }
 
 /// What each file of a project is lowered to, keyed as `files` is by the
@@ -877,7 +880,9 @@ pub(crate) fn uses(files: &BTreeMap<String, Alone>) -> Vec<BTreeSet<usize>> {
     // module's name, wherever the path starts: every file below such a
     // directory may be the module's (a qmldir may name files in its
     // subdirectories), and joining one that is not only keeps it with the
-    // importer.
+    // importer. A subdirectory a qmldir describes is a module of its own
+    // (`Ljos/Controls/Material` below `Ljos/Controls`): its files are
+    // another module's, which the file uses only by importing that one.
     let dirs: Vec<Vec<&str>> = keys
         .iter()
         .map(|key| {
@@ -886,11 +891,20 @@ pub(crate) fn uses(files: &BTreeMap<String, Alone>) -> Vec<BTreeSet<usize>> {
             parts
         })
         .collect();
+    let described: BTreeSet<&[&str]> = files
+        .values()
+        .zip(&dirs)
+        .filter(|(file, _)| file.described)
+        .map(|(_, dir)| dir.as_slice())
+        .collect();
     for (at, (_, file)) in files.iter().enumerate() {
         for module in &file.references.modules {
             let name: Vec<&str> = module.split('.').collect();
             for (other, dir) in dirs.iter().enumerate() {
-                let below = (0..dir.len()).any(|end| dir[..=end].ends_with(&name));
+                let below = (0..dir.len()).any(|end| {
+                    dir[..=end].ends_with(&name)
+                        && !(end + 1..dir.len()).any(|deeper| described.contains(&dir[..=deeper]))
+                });
                 if below {
                     sets.join(at, other);
                 }

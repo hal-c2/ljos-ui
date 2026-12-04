@@ -574,6 +574,40 @@ fn a_module_the_project_does_not_have_as_files_keeps_the_file() {
     );
 }
 
+/// A file below a module's directory may be the module's, unless a
+/// `qmldir` describes the directory it is in: then it is a module of its
+/// own (`My/Controls/Material`), which `import My.Controls` does not bring.
+#[test]
+fn a_module_below_an_imported_one_is_not_of_its_group() {
+    let button = "import QtQuick\nRectangle { }\n";
+    let main = "import QtQuick\nimport My.Controls\nItem { MyButton { color: \"red\" } }\n";
+    let described = |source: &str| Alone {
+        described: true,
+        ..alone(source)
+    };
+    let files = std::collections::BTreeMap::from([
+        ("app/Main".to_string(), alone(main)),
+        ("lib/My/Controls/MyButton".to_string(), described(button)),
+        ("lib/My/Controls/Basic/Card".to_string(), alone(button)),
+        ("lib/My/Controls/Material/MyButton".to_string(), described(button)),
+        ("lib/My/Controls/Material/impl/Ink".to_string(), alone(button)),
+    ]);
+    let outcomes = group(&files);
+    for kept in ["lib/My/Controls/MyButton", "lib/My/Controls/Basic/Card"] {
+        assert!(matches!(outcomes[kept], Outcome::Kept(_)), "{kept}: {:?}", outcomes[kept]);
+    }
+    for lowered in [
+        "lib/My/Controls/Material/MyButton",
+        "lib/My/Controls/Material/impl/Ink",
+    ] {
+        assert!(
+            matches!(outcomes[lowered], Outcome::Lowered(_)),
+            "{lowered}: {:?}",
+            outcomes[lowered]
+        );
+    }
+}
+
 /// The project's loader says which files a module's import brings: they
 /// are of the importer's group wherever they are.
 #[test]
@@ -584,6 +618,7 @@ fn the_files_a_module_import_brings_are_of_the_group() {
         outcome: lower(main, &Project),
         references: references(main),
         uses: vec!["src/qml/Dial".to_string()],
+        described: false,
     };
     assert!(matches!(importer.outcome, Outcome::Kept(_)));
     let files = std::collections::BTreeMap::from([

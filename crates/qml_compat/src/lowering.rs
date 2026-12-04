@@ -30,6 +30,14 @@ pub trait Project {
     /// anywhere a build or a `qmldir` says.
     fn module_files(&self, key: &str, uri: &str) -> Vec<String>;
 
+    /// Whether a `qmldir` describes the directory the file `key` is in: a
+    /// module of its own, which a module whose directory is above it does
+    /// not have files of by where they are. Unknown is no.
+    fn described(&self, key: &str) -> bool {
+        let _ = key;
+        false
+    }
+
     /// The script the project has at `path`, where the file `key`'s rows
     /// module would go ([`rows_path`]).
     fn script(&self, key: &str, path: &str) -> Option<ProjectScript<'_>>;
@@ -302,6 +310,7 @@ impl Lowering {
             outcome,
             references,
             uses,
+            described: project.described(key),
         }
     }
 
