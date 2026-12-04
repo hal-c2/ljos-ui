@@ -131,7 +131,7 @@ pub fn roles() -> Vec<RoleSpec> {
 
 /// The properties of the singletons that are not roles, and why a theme
 /// leaves them alone.
-pub(crate) const NOT_ROLES: [(&str, &str, &str); 9] = [
+pub(crate) const NOT_ROLES: [(&str, &str, &str); 10] = [
     (
         "Colors",
         "dark",
@@ -178,6 +178,11 @@ pub(crate) const NOT_ROLES: [(&str, &str, &str); 9] = [
         "Materials",
         "glassLook",
         "is the user's to choose, as Clear or Tinted",
+    ),
+    (
+        "Materials",
+        "glassTint",
+        "is the user's to choose, as the Liquid Glass slider",
     ),
 ];
 

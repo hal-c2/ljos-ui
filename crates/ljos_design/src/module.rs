@@ -108,6 +108,10 @@ const BORDERS: &str = "Qt.styleHints.accessibility !== undefined \
                        && (Qt.styleHints.accessibility.showBorders === true \
                        || Qt.styleHints.accessibility.differentiateWithoutColor === true)";
 
+/// The Liquid Glass slider (Ljós; Qt has no such member, so Clear there).
+const GLASS_TINT: &str =
+    "typeof Qt.styleHints.glassTint === \"number\" ? Qt.styleHints.glassTint : 0";
+
 fn qmldir() -> String {
     let mut s = format!("module {URI}\n");
     for name in SINGLETONS {
@@ -260,7 +264,10 @@ fn materials() -> String {
          readonly property bool borders: {BORDERS}\n    \
          // The system draws Liquid Glass: macOS 26 or iOS 26 and later.\n    \
          readonly property bool liquidGlass: Qt.styleHints.liquidGlass === true\n    \
-         // Clear or Tinted, as Materials.Clear and Materials.Tinted.\n    \
+         // Where the Liquid Glass slider stands, from 0 (Clear) to 1 (Tinted).\n    \
+         readonly property real glassTint: {GLASS_TINT}\n    \
+         // Clear or Tinted, as Materials.Clear and Materials.Tinted: the end\n    \
+         // of the slider nearer.\n    \
          readonly property int glassLook: Qt.styleHints.glassLook === 1 ? 1 : 0"
     );
     s.push_str("}\n");
@@ -599,6 +606,7 @@ mod tests {
             );
         }
         assert!(text.contains("readonly property int glassLook: "));
+        assert!(text.contains("readonly property real glassTint: "));
         assert!(text.contains("differentiateWithoutColor === true"));
     }
 

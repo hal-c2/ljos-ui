@@ -820,10 +820,12 @@ module Ljos.Design
 		prop reducedTransparency QtQml.bool named readonly
 		prop borders QtQml.bool named readonly
 		prop liquidGlass QtQml.bool named readonly
+		prop glassTint QtQml.real named readonly
 		prop glassLook QtQml.int named readonly
 		signal reducedTransparencyChanged
 		signal bordersChanged
 		signal liquidGlassChanged
+		signal glassTintChanged
 		signal glassLookChanged
 	type Ljos/Design/Motion.qml Motion
 		prototype QtQml.QtObject named
