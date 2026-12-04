@@ -38,6 +38,7 @@ Feature: A route's parameters and search are made typed by its scripts
         id: router; objectName: "router"; initial: "/list"
         function goSecond() { router.navigate("/list", { search: { page: 2, sort: "date" } }) }
         function goUser() { router.navigate("/users/:id", { params: { id: 9 } }) }
+        function goRepeated() { router.navigate("/list?page=1&tag=a&page=3&tag=b", { search: { page: 2 } }) }
         Route {
           path: "/list"; validateSearch: R.listSearch
           component: Item {
@@ -76,6 +77,11 @@ Feature: A route's parameters and search are made typed by its scripts
   Scenario: A search given as an object is written into the location
     When the method "goSecond" of "router" is called
     Then the property "location" of "router" is "/list?page=2&sort=date"
+    And the property "page" of "list" is 2
+
+  Scenario: A search given as an object takes the place of every pair of a name it gives
+    When the method "goRepeated" of "router" is called
+    Then the property "location" of "router" is "/list?page=2&tag=a&tag=b"
     And the property "page" of "list" is 2
 
   Scenario: A page that finds the search in its context is given the new one
