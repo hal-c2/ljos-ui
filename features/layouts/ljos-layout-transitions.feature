@@ -76,8 +76,8 @@ Feature: Transitions of Ljós's arrangement
     # positioner's does: one gone takes no place in it.
     Scenario: A move's index counts only the children still there
       Given the QML:
-        """qml
-        import QtQuick
+        """ljos
+        import Ljos.Ui
         import Ljos.Layout
         Item {
           id: root
