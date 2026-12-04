@@ -20,11 +20,19 @@ class Run(unittest.TestCase):
         self.dir = tempfile.TemporaryDirectory()
         self.root = Path(self.dir.name) / "repo"
         self.root.mkdir()
-        git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "init.defaultBranch=main"]
-        subprocess.run(git + ["init", "-q"], cwd=self.root, check=True)
+        # An inherited GIT_DIR or GIT_WORK_TREE (a hook's, say) points git at
+        # another repository whatever the cwd, and a global commit.gpgSign
+        # fails the commit on a machine without the key: neither may decide
+        # what this fixture is.
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        git = [
+            "git", "-c", "user.name=t", "-c", "user.email=t@t",
+            "-c", "init.defaultBranch=main", "-c", "commit.gpgsign=false",
+        ]
+        subprocess.run(git + ["init", "-q"], cwd=self.root, env=env, check=True)
         (self.root / "lib.rs").write_text(BEFORE)
-        subprocess.run(git + ["add", "lib.rs"], cwd=self.root, check=True)
-        subprocess.run(git + ["commit", "-qm", "x"], cwd=self.root, check=True)
+        subprocess.run(git + ["add", "lib.rs"], cwd=self.root, env=env, check=True)
+        subprocess.run(git + ["commit", "-qm", "x"], cwd=self.root, env=env, check=True)
         # The script relocks through `mise exec … cargo` and formats through
         # `mise run fmt`: a stand-in mise notes each call, so a dry run that
         # reached either shows up here without touching a real lock.
@@ -34,7 +42,7 @@ class Run(unittest.TestCase):
         mise = bin_dir / "mise"
         mise.write_text(f'#!/bin/sh\necho "$*" >> "{self.calls}"\n')
         mise.chmod(mise.stat().st_mode | stat.S_IXUSR)
-        self.env = dict(os.environ, PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+        self.env = dict(env, PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
 
     def tearDown(self):
         self.dir.cleanup()
