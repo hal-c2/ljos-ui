@@ -815,14 +815,18 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         let number = |name: &str| field(name, Ty::NUMBER, true);
         let boolean = |name: &str| field(name, Ty::BOOLEAN, true);
         self.arena.intern(Kind::Record(notifying(vec![
+            // Ours: the user's accent, invalid while the system names none.
+            field("accentColor", Ty::COLOR, true),
             field("accessibility", accessibility, true),
             field("colorScheme", scheme, false),
             field("contextMenuTrigger", trigger, false),
             number("cursorFlashTime"),
             number("fontSmoothingGamma"),
             // DECISION: a number, 0 Clear and 1 Tinted, as `Materials.glassLook`
-            // is: Ljos.Ui gets no enum for a setting no system has an API for.
+            // is: Ljos.Ui gets no enum for the nearer end of a slider.
             number("glassLook"),
+            // Ours: the slider itself, from 0 (Clear) to 1 (Tinted).
+            number("glassTint"),
             number("keyboardAutoRepeatRate"),
             number("keyboardAutoRepeatRateF"),
             number("keyboardInputInterval"),

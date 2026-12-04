@@ -11,8 +11,9 @@
 //! host says so, and what read it runs again.
 //!
 //! The Liquid Glass settings (`reducedTransparency`,
-//! `differentiateWithoutColor`, `showBorders`, `liquidGlass`, `glassLook`)
-//! follow the same path; docs/research/liquid-glass.md §7 says what each
+//! `differentiateWithoutColor`, `showBorders`, `liquidGlass`, `glassTint`,
+//! `glassLook`) and the user's accent colour (`accentColor`) follow the
+//! same path; docs/research/liquid-glass.md §7 says what each
 //! does to a material.
 //!
 //! The colour scheme is the one value an application may set
@@ -25,8 +26,8 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use ljos_a11y::{ColorScheme, Contrast, GlassLook, HostPrefs, SystemPrefs};
-use ljos_engine::{Engine, Interception, LjosObject, ObjectId, Value};
+use ljos_a11y::{Accent, ColorScheme, Contrast, GlassLook, HostPrefs, SystemPrefs};
+use ljos_engine::{Color, Engine, Interception, LjosObject, ObjectId, Value};
 use ljos_reactive::WriteKind;
 
 /// `Qt.styleHints`. Of what Qt's has, the part an application adapts its
@@ -102,11 +103,20 @@ pub struct StyleHints {
     /// later), so a style that imitates it should.
     #[ljos(notify, readonly)]
     pub liquid_glass: bool,
-    /// Ours: 0 for Clear Liquid Glass, 1 for Tinted. No platform says
-    /// which the user chose (docs/research/liquid-glass.md §7), so it is
-    /// Clear unless an application or `LJOS_GLASS_LOOK` says otherwise.
+    /// Ours: where the user's Liquid Glass slider stands, from 0 (Clear)
+    /// to 1 (Tinted). macOS reports it; elsewhere it is Clear unless an
+    /// application, `LJOS_GLASS_TINT` or `LJOS_GLASS_LOOK` says otherwise.
+    #[ljos(notify, readonly)]
+    pub glass_tint: f64,
+    /// Ours: 0 for Clear Liquid Glass, 1 for Tinted: the end of the slider
+    /// `glassTint` is nearer.
     #[ljos(notify, readonly)]
     pub glass_look: i32,
+    /// Ours: the accent colour the user picked for controls, as the system
+    /// draws it in the colour scheme shown; invalid while the system names
+    /// none.
+    #[ljos(notify, readonly)]
+    pub accent_color: Color,
 }
 
 /// `startDragDistance` until a host says otherwise: Qt's own default, what
@@ -246,7 +256,9 @@ fn objects(engine: &Engine) -> Option<(ObjectId, ObjectId)> {
                 use_hover_effects: true,
                 mouse_quick_selection_threshold: 10,
                 liquid_glass: p.liquid_glass,
-                glass_look: p.glass_look.qml_value(),
+                glass_tint: p.glass_tint,
+                glass_look: p.glass_look().qml_value(),
+                accent_color: accent_color_in(p.accent, shown_scheme(&s)),
             },
             None,
         )
@@ -279,13 +291,34 @@ fn objects(engine: &Engine) -> Option<(ObjectId, ObjectId)> {
     Some((hints, a11y))
 }
 
+/// The accent as `Qt.styleHints.accentColor` reads it in `scheme`.
+fn accent_color_in(accent: Option<Accent>, scheme: ColorScheme) -> Color {
+    match accent {
+        Some(accent) => {
+            let c = accent.in_scheme(scheme);
+            Color::from_rgba8(c.r, c.g, c.b, 255)
+        }
+        None => Color::INVALID,
+    }
+}
+
+/// The scheme changed: so does the accent, which is drawn for it.
 fn show_scheme(engine: &Engine, hints: ObjectId, scheme: ColorScheme) {
-    let _ = engine.write_internal(
-        hints,
-        StyleHints::COLOR_SCHEME.index,
-        Value::Int(scheme.qt_value()),
-        WriteKind::Imperative,
-    );
+    let accent = engine.extension::<State>().system.get().accent;
+    engine.batch(|| {
+        let _ = engine.write_internal(
+            hints,
+            StyleHints::COLOR_SCHEME.index,
+            Value::Int(scheme.qt_value()),
+            WriteKind::Imperative,
+        );
+        let _ = engine.write_internal(
+            hints,
+            StyleHints::ACCENT_COLOR.index,
+            Value::Color(accent_color_in(accent, scheme)),
+            WriteKind::Imperative,
+        );
+    });
     engine.request_wake();
 }
 
@@ -345,8 +378,18 @@ fn show(engine: &Engine, s: &State, p: SystemPrefs) {
         );
         set(
             hints,
+            StyleHints::GLASS_TINT.index,
+            Value::Real(p.glass_tint),
+        );
+        set(
+            hints,
             StyleHints::GLASS_LOOK.index,
-            Value::Int(p.glass_look.qml_value()),
+            Value::Int(p.glass_look().qml_value()),
+        );
+        set(
+            hints,
+            StyleHints::ACCENT_COLOR.index,
+            Value::Color(accent_color_in(p.accent, shown_scheme(s))),
         );
     });
 }
@@ -363,7 +406,8 @@ struct Pinned {
     differentiate_without_color: bool,
     show_borders: bool,
     liquid_glass: bool,
-    glass_look: bool,
+    glass_tint: bool,
+    accent: bool,
 }
 
 impl Pinned {
@@ -380,7 +424,8 @@ impl Pinned {
                 != host.differentiate_without_color,
             show_borders: set.show_borders != host.show_borders,
             liquid_glass: set.liquid_glass != host.liquid_glass,
-            glass_look: set.glass_look != host.glass_look,
+            glass_tint: set.glass_tint != host.glass_tint,
+            accent: set.accent != host.accent,
         }
     }
 
@@ -398,7 +443,8 @@ impl Pinned {
                 .differentiate_without_color,
             show_borders: pick(self.show_borders).show_borders,
             liquid_glass: pick(self.liquid_glass).liquid_glass,
-            glass_look: pick(self.glass_look).glass_look,
+            glass_tint: pick(self.glass_tint).glass_tint,
+            accent: pick(self.accent).accent,
         }
     }
 }
@@ -406,6 +452,7 @@ impl Pinned {
 fn sane(prefs: SystemPrefs) -> SystemPrefs {
     SystemPrefs {
         font_scale: SystemPrefs::sane_font_scale(prefs.font_scale),
+        glass_tint: SystemPrefs::sane_glass_tint(prefs.glass_tint),
         ..prefs
     }
 }
@@ -612,8 +659,33 @@ pub fn glass_look(engine: &Engine) -> GlassLook {
         Some((hints, _)) => {
             GlassLook::from_qml(engine.read(hints, StyleHints::GLASS_LOOK.index).to_number() as i32)
         }
-        None => system_prefs(engine).glass_look,
+        None => system_prefs(engine).glass_look(),
     }
+}
+
+/// Where the Liquid Glass slider stands, from 0 (Clear) to 1 (Tinted).
+/// Tracked.
+pub fn glass_tint(engine: &Engine) -> f64 {
+    match objects(engine) {
+        Some((hints, _)) => engine.read(hints, StyleHints::GLASS_TINT.index).to_number(),
+        None => system_prefs(engine).glass_tint,
+    }
+}
+
+/// The user's accent colour in the colour scheme shown, or `None` while
+/// the system names none. Tracked.
+pub fn accent_color(engine: &Engine) -> Option<Color> {
+    let color = match objects(engine) {
+        Some((hints, _)) => match engine.read(hints, StyleHints::ACCENT_COLOR.index) {
+            Value::Color(c) => c,
+            _ => Color::INVALID,
+        },
+        None => {
+            let s = state(engine);
+            accent_color_in(s.system.get().accent, shown_scheme(&s))
+        }
+    };
+    color.is_valid().then_some(color)
 }
 
 /// Tells the application how far a pointer goes before a press is a drag,
