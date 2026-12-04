@@ -464,6 +464,9 @@ impl<'a> Tokens<'a> {
         let mut ty = own_type(node);
         let mut target = node;
         let mut seen: Vec<&str> = Vec::new();
+        // The type each hop has from its groups, for when no token on the
+        // way says its own.
+        let mut grouped: Vec<Option<&str>> = Vec::new();
         while let Json::String(s) = &value.value {
             let Some(path) = reference(s) else {
                 break;
@@ -482,12 +485,16 @@ impl<'a> Tokens<'a> {
                 return Err((at, format!("{role}: {{{path}}} names no token")));
             };
             // A token's own type wins; one that refers takes the type of
-            // what it refers to.
-            ty = ty.or(found_type);
+            // what it refers to, so a group an alias sits in speaks only
+            // when nothing further along has a type.
+            ty = ty.or(own_type(found));
+            grouped.push(found_type);
             target = found;
             value = v;
         }
-        let ty = ty.or(group_type);
+        let ty = ty
+            .or_else(|| grouped.iter().rev().find_map(|t| *t))
+            .or(group_type);
         if let Some(t) = ty {
             let numeric = !matches!(want, "color" | "cubicBezier");
             if t != want && !(numeric && t == "number") {
@@ -514,7 +521,9 @@ impl<'a> Tokens<'a> {
         let mut node = self.root;
         let mut ty = own_type(node);
         for (i, part) in path.split('.').enumerate() {
-            if part.starts_with('$') {
+            // A group's own token is `$root` (DTCG 2025.10); every other
+            // `$` name is about the group, not in it.
+            if part.starts_with('$') && part != "$root" {
                 return None;
             }
             node = member(node, part)?;
@@ -534,11 +543,17 @@ fn color(role: &str, value: &Spanned) -> Read<Json> {
         // A string is a hex or a name, which the theme's own check reads.
         return Ok(value.value.clone());
     };
-    let number = |key: &str| match member(value, key).map(|v| &v.value) {
-        Some(Json::Number(n)) => Some(*n),
-        _ => None,
+    // Opaque only when the alpha is left out; one that is there is a number.
+    let alpha = match member(value, "alpha").map(|v| &v.value) {
+        None => 1.0,
+        Some(Json::Number(n)) => *n,
+        Some(_) => {
+            return Err((
+                value.at,
+                format!("{role}: the alpha is a number from 0 to 1"),
+            ));
+        }
     };
-    let alpha = number("alpha").unwrap_or(1.0);
     let space = match member(value, "colorSpace").map(|v| &v.value) {
         Some(Json::String(s)) => s.as_str(),
         _ => "",
@@ -627,7 +642,17 @@ fn measured(role: &str, value: &Spanned, units: &[(&str, f64)]) -> Read<Json> {
         ));
     };
     // Seconds to milliseconds without the float's dust: 0.2 s is 200 ms.
-    Ok(Json::Number((n * scale * 1e6).round() / 1e6))
+    // Only the dust goes, so 2.0000001 px stays for the theme's check to
+    // refuse rather than coming out a whole 2.
+    let n = n * scale;
+    let whole = n.round();
+    Ok(Json::Number(
+        if (n - whole).abs() <= 1e-9 * whole.abs().max(1.0) {
+            whole
+        } else {
+            n
+        },
+    ))
 }
 
 /// A `fontWeight`: a number, or one of the names DTCG gives the common
@@ -857,6 +882,102 @@ mod tests {
             Setting::Curve(vec![0.2, 0.0, 0.0, 1.0, 1.0, 1.0])
         );
         assert_eq!(get("enterScale"), Setting::Real(0.9));
+    }
+
+    #[test]
+    fn a_reference_takes_its_type_from_where_it_ends() {
+        // The alias sits in a `number` group; the chain ends at a colour,
+        // so the colour role that refers through it is a colour.
+        let t = import(
+            "brand.tokens.json",
+            r##"{
+  "Colors": {
+    "$type": "color",
+    "accent": { "$value": "{numbers.alias}" },
+    "link": { "$value": "{brand.$root}" }
+  },
+  "numbers": { "$type": "number", "alias": { "$value": "{blue.500}" } },
+  "blue": { "500": { "$type": "color", "$value": "#1d4ed8" } },
+  "brand": { "$type": "color", "$root": { "$value": "#6a1b9a" } }
+}"##,
+        )
+        .unwrap_or_else(|e| panic!("{e:?}"));
+        let light = |name: &str| match t.entries.iter().find(|e| e.name == name).map(|e| &e.value) {
+            Some(Setting::Color(v)) => v.light.clone().unwrap(),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(light("accent"), "#1d4ed8");
+        assert_eq!(light("link"), "#6a1b9a");
+        // An alias's own `$type` still says what it is.
+        let e = import_one_error(
+            r##"{ "Colors": { "$type": "color", "accent": { "$value": "{n.alias}" } },
+  "n": { "alias": { "$type": "number", "$value": "{b.blue}" } },
+  "b": { "blue": { "$type": "color", "$value": "#1d4ed8" } } }"##,
+        );
+        assert_eq!(e.message, "Colors.accent is a color token, not number");
+        // `$root` is the only `$` name a reference may go through.
+        let e = import_one_error(
+            r##"{ "Colors": { "accent": { "$value": "{brand.$type}" } },
+  "brand": { "$type": "color", "$root": { "$value": "#6a1b9a" } } }"##,
+        );
+        assert_eq!(e.message, "Colors.accent: {brand.$type} names no token");
+    }
+
+    #[test]
+    fn an_alpha_that_is_not_a_number_is_refused() {
+        let colour = |alpha: &str| {
+            import(
+                "t.json",
+                &format!(
+                    r#"{{ "Colors": {{ "scrim": {{ "$type": "color", "$value": {{
+  "colorSpace": "srgb", "components": [0, 0, 0]{alpha} }} }} }} }}"#
+                ),
+            )
+        };
+        let light = |t: Theme| match &t.entries[0].value {
+            Setting::Color(v) => v.light.clone().unwrap(),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(light(colour("").unwrap()), "#000000");
+        assert_eq!(light(colour(r#", "alpha": 0.5"#).unwrap()), "#80000000");
+        let e = colour(r#", "alpha": "0.5""#).unwrap_err();
+        assert_eq!(
+            e[0].message,
+            "Colors.scrim: the alpha is a number from 0 to 1"
+        );
+    }
+
+    #[test]
+    fn a_whole_number_is_not_rounded_into_one() {
+        let spacing = |value: &str| {
+            import(
+                "t.json",
+                &format!(
+                    r#"{{ "Spacing": {{ "md": {{ "$type": "dimension", "$value": {value} }} }} }}"#
+                ),
+            )
+        };
+        let e = spacing(r#"{ "value": 2.0000001, "unit": "px" }"#).unwrap_err();
+        assert_eq!(
+            e[0].message,
+            "Spacing.md is a whole number at least 0, not 2.0000001"
+        );
+        let e = spacing(r#"{ "value": -0.0000001, "unit": "px" }"#).unwrap_err();
+        assert!(e[0].message.contains("at least 0"), "{e:?}");
+        // Seconds still come to whole milliseconds, without the float's dust.
+        let motion = |value: f64| {
+            import(
+                "t.json",
+                &format!(
+                    r#"{{ "Motion": {{ "enterPanel": {{ "$type": "duration", "$value": {{ "value": {value}, "unit": "s" }} }} }} }}"#
+                ),
+            )
+        };
+        for (s, ms) in [(0.2, 200), (0.15, 150), (0.07, 70), (1.1, 1100)] {
+            let t = motion(s).unwrap_or_else(|e| panic!("{s}: {e:?}"));
+            assert_eq!(t.entries[0].value, Setting::Int(ms), "{s} s");
+        }
+        assert!(motion(0.0125).is_err());
     }
 
     #[test]
