@@ -45,6 +45,28 @@ Feature: Fluent's Acrylic
       Then the pixel at 100, 100 of the window is within 8 of "#e9e9e9"
       And the pixel at 101, 100 of the window is within 8 of "#e9e9e9"
 
+    Scenario: An Acrylic popup casts its shadow
+      # Depth 16: the light theme's shadow (#24000000, 14 %) 8 px down,
+      # blurred 16 px. 4 px under the popup's bottom edge, inside the
+      # offset shadow, about 60 % of it shows: 255 × (1 − 0.14 × 0.6) is
+      # about #eaeaea. Without a shadow it would be the white beneath.
+      Given the system setting "color scheme" is "light"
+      And the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.Fluent
+        Rectangle {
+          width: 200; height: 200; color: "#ffffff"
+          Popup {
+            x: 50; y: 50; width: 100; height: 100
+            visible: true
+          }
+        }
+        """
+      When 400 milliseconds pass
+      Then the pixel at 100, 154 of the window is within 12 of "#eaeaea"
+      And the pixel at 100, 190 of the window is "#ffffff"
+
     Scenario: Under reduced transparency it is the solid colour
       Given the system setting "color scheme" is "light"
       And the system setting "reduced transparency" is true

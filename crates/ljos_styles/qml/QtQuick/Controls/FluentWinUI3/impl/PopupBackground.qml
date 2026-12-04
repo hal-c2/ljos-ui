@@ -50,6 +50,7 @@ Item {
         fallbackColor: surface.color
         shadowBlur: surface.depth
         shadowOffsetY: surface.depth / 2
+        shadowColor: surface.theme.shadow
     }
 
     Rectangle {
