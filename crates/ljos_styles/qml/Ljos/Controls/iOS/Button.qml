@@ -26,10 +26,11 @@ T.Button {
     // destructive button that is not primary is tinted red, not filled.
     readonly property bool filled: primary
     readonly property color accent: destructive ? IOSTheme.destructive : IOSTheme.tint
+    // The tinted look: a light wash of the accent.
+    readonly property color wash: destructive ? IOSTheme.destructiveTintedFill : IOSTheme.tintedFill
     // The plate's colour; transparent for a plain button.
     readonly property color fill: {
-        const base = filled ? accent
-                            : destructive ? IOSTheme.destructiveTintedFill : IOSTheme.tintedFill
+        const base = filled ? accent : wash
         if (subtle && !filled)
             return checked ? base : "transparent"
         return down ? IOSTheme.pressed(base) : base
@@ -189,7 +190,9 @@ T.Button {
                 reducedMotion: IOSTheme.reducedMotion
                 glassLook: IOSTheme.glassLook
                 prominent: control.filled
-                tint: control.accent
+                // The filled button is the accent; the default, tinted
+                // one is a wash of it over the glass, never its plate.
+                tint: control.filled ? control.accent : control.wash
                 interactive: true
                 pressed: control.down
                 pressX: control.pressX - face.x

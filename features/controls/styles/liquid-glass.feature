@@ -162,6 +162,24 @@ Feature: Liquid Glass in the macOS and iOS styles
       And the property "background.glassy" of "share" is true
       And the property "background.glassy" of "plain" is false
 
+    Scenario: A glass button is filled with the accent only when it is the filled one
+      # The default, tinted button is a 15 % wash of #007aff over the
+      # glass, times the tint's 0.95: 0.1425 of the blue over white, (219,
+      # 236, 255). The filled one is the blue at 0.8: (51, 149, 255).
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.iOS
+        Rectangle {
+          width: 300; height: 60; color: "#ffffff"
+          Button { x: 10; y: 8; width: 120; height: 44 }
+          Button { x: 160; y: 8; width: 120; height: 44; primary: true }
+        }
+        """
+      When 100 milliseconds pass
+      Then the pixel at 70, 30 of the window is within 4 of "#dbecff"
+      And the pixel at 220, 30 of the window is within 4 of "#3395ff"
+
     Scenario: A slider's thumb is glass only while it is held
       Given the QML:
         """qml
@@ -277,6 +295,35 @@ Feature: Liquid Glass in the macOS and iOS styles
         | 140   | 100    | 2.7  |
         | 200   | 150    | 7.2  |
         | 1000  | 1000   | 16   |
+
+    Scenario Outline: The lens and the light spilled in follow the shorter side
+      # Apple's capsule ends magnify: a stripe under a 44-point one moves
+      # 12 points at 0.75 in and 1.4 at 6.75, under a 24-point one 3.25 at
+      # 1.75; a band of 0.23 of the side up to 12, bending by -1.25 of it,
+      # fits both. The light beyond the edge spills 0.29 of the side in
+      # over light glass and 0.67 over dark, fitted on a 150-point glass.
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.LiquidGlass
+        Item {
+          objectName: "probe"
+          property real edge: LiquidGlass.edgeFor(<width>, <height>)
+          property real lensing: LiquidGlass.lensingFor(<width>, <height>)
+          property real spillLight: LiquidGlass.spillWidthFor(<width>, <height>, false)
+          property real spillDark: LiquidGlass.spillWidthFor(<width>, <height>, true)
+        }
+        """
+      Then the property "edge" of "probe" is within 0.01 of <edge>
+      And the property "lensing" of "probe" is within 0.01 of <lensing>
+      And the property "spillLight" of "probe" is within 0.01 of <light>
+      And the property "spillDark" of "probe" is within 0.01 of <dark>
+
+      Examples:
+        | width | height | edge  | lensing | light | dark  |
+        | 64    | 24     | 5.52  | -6.9    | 6.96  | 16.08 |
+        | 168   | 44     | 10.12 | -12.65  | 12.76 | 29.48 |
+        | 200   | 150    | 12    | -15     | 43.5  | 100.5 |
 
     Scenario: Clear glass blurs a third as much
       Given the QML:

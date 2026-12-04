@@ -11,8 +11,8 @@
 //
 // With Liquid Glass on (iOS 26; docs/research/liquid-glass.md §5) a
 // filled or tinted plate is a capsule of small glass instead, the filled
-// one prominent in the tint, the tinted one tinted by it; a plain button
-// stays bare, as glass is never put on content.
+// one prominent in the tint, the tinted one its 15 % wash over the
+// glass; a plain button stays bare, as glass is never put on content.
 import QtQuick
 import QtQuick.Templates as T
 import QtQuick.Controls.iOS.impl
@@ -62,7 +62,10 @@ Item {
         reducedMotion: IOSStyle.reducedMotion
         glassLook: plate.glassLook
         prominent: plate.kind === "filled" && plate.usable
-        tint: plate.usable && plate.kind !== "plain" ? plate.tint : "transparent"
+        tint: !plate.usable ? "transparent"
+            : plate.kind === "filled" ? plate.tint
+            : plate.kind === "tinted" ? IOSStyle.alpha(plate.tint, 0.15)
+            : "transparent"
         own: plate.ownGlass
         interactive: true
         pressed: plate.held

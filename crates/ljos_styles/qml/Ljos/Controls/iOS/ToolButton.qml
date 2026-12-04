@@ -105,7 +105,8 @@ T.ToolButton {
             // DECISION: with Liquid Glass on, a toolbar item is always on
             // glass (docs/research/liquid-glass.md §6): icon items share
             // their toolbar's, an item with text or a highlighted one has
-            // its own; checked or highlighted, it is tinted.
+            // its own. Checked, it takes a wash of the tint; highlighted,
+            // it is filled with it, as a Done button is.
             Glass {
                 width: parent.width
                 height: parent.height
@@ -116,7 +117,10 @@ T.ToolButton {
                 borders: IOSStyle.glassBorders
                 reducedMotion: IOSTheme.reducedMotion
                 glassLook: IOSTheme.glassLook
-                tint: control.checked || control.highlighted ? IOSTheme.tint : "transparent"
+                prominent: control.highlighted
+                tint: control.highlighted ? IOSTheme.tint
+                    : control.checked ? IOSTheme.tintedFill
+                    : "transparent"
                 interactive: true
                 pressed: control.down
                 pressX: control.pressX - parent.x
