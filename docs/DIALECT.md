@@ -3610,7 +3610,7 @@ cannot read says so in its name, and so does a component that Qt cannot.
   it by its type (`Gauge { }`) need nothing.
 - **`ljos migrate`.** A file migrate lowers whole is written as `.ljos`
   under its new name, with the rewrites above; a file kept stays `.qml`.
-  A `.qml` file already in Ljós's API (`qml-ljos-syntax`) is renamed the
+  A `.qml` file written for Ljós (`qml-ljos-syntax`) is renamed the
   same way, with nothing else changed but its imports of Qt's modules,
   since a `.ljos` file has none Ljós's API takes the place of
   (`ljos-qt-import`). One whose types a Ljós module has under the same
