@@ -1837,7 +1837,8 @@ renames are theirs: they follow when those types are in `Ljos.Ui`.
 | `Canvas`, `Shape` | the same | none; `QtQuick.Shapes` import lowered (§4.2) |
 | `QtQuick.Controls.Basic` | `Ljos.Controls.Basic` | mechanical, for the controls the module has (§4.16) |
 | `QtQuick.Controls` | `Ljos.Controls.Basic`; `Ljos.Controls` by hand | mechanical to `Ljos.Controls.Basic` where the program starts with Basic, so the look stays; kept with another style. A port by hand (docs, examples) takes `Ljos.Controls`, which has every control Basic has (§4.16) |
-| `QtQuick.Controls.Material`, `.Fusion`, `.Universal`, `.macOS`, `.impl`, `QtQuick.Templates` | — | DECISION: kept (a style's own API, or the parts a style is built from) |
+| `QtQuick.Controls.Material`, `.Fusion`, `.Universal`, `.macOS` | — | DECISION: kept (a style's own API) |
+| `QtQuick.Templates`, `QtQuick.Controls.impl`, a style's `.impl` | the same | DECISION: stays as written, and the file around it is lowered. They are the parts a style is built from, not a program's API, and Ljós's own styles import them as Qt's do; their types keep Qt's names (`T.Label`'s `horizontalAlignment`), under a qualifier or not, as the `.ljos` checker takes them (§4.23) |
 | `QtQuick.Dialogs` | `Ljos.Controls.Basic` | mechanical for `FileDialog` and `FolderDialog`; kept for the others (§4.16) |
 
 ### 4.15 What this changes for the engine
@@ -4464,8 +4465,12 @@ type once written without `Q.` (an inline component `Name`, or an import
 after Qt's that has it). So does a type of `QtQuick.Shapes` that
 `Ljos.Ui` doesn't have, made or read through (`` `X` is not in Ljos.Ui yet
 ``). A file kept for a module Ljós's API has nothing of yet
-(`QtQuick.Templates`, `QtQuick3D`, `QtMultimedia`, `QtQuick.Pdf`) says what
-is missing.
+(`QtQuick3D`, `QtMultimedia`, `QtQuick.Pdf`) says what is missing. The
+modules a style is built from (`QtQuick.Templates`, `QtQuick.Controls.impl`,
+a style's `.impl`) keep no file: their import stays as written, and so do
+their types' names and members, `T.Button` under the qualifier it is
+imported as or `IconLabel` bare, while the QtQuick types inside them are
+lowered (§4.14).
 
 The description is what the checker reads (`ljostypes.json`, §4.4). A
 lowered run passes its oracle's (`ljos_compiler::OracleNatives`), so a

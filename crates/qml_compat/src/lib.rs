@@ -187,6 +187,10 @@ pub struct Root {
     /// type binds Qt's names on it, as written: the type is Qt's, and Ljós
     /// reads its names as its file declares them.
     pub kept: bool,
+    /// The modules its file imports under the name the type it is written
+    /// as is qualified with (`QtQuick.Templates` for `T.Button`), in which
+    /// alone that type is looked up.
+    pub under: Vec<String>,
 }
 
 /// What the pass needs to know of the project the file is in: for a type a
@@ -614,6 +618,8 @@ fn root_in(parsed: &ljos_syntax::Parsed<'_>) -> Option<Root> {
         if !under.is_empty() && under.iter().all(keeps) {
             root.type_name = name.to_owned();
             root.imports.extend(under);
+        } else {
+            root.under = under;
         }
     }
     root.imports_a_dir = parsed.document.imports.iter().any(|import| {
@@ -652,6 +658,7 @@ impl Root {
                 })
                 .collect(),
             kept: false,
+            under: Vec::new(),
         }
     }
 }
@@ -681,6 +688,11 @@ enum Ty {
     /// ([`Root::kept`]), or one built on it: each name on it, and on what
     /// it holds, is Qt's and stays as written.
     Kept,
+    /// Of this type of a module a style is built from, whose import stays
+    /// as written (`T.Button` of `import QtQuick.Templates as T`), or one
+    /// built on it: the table says what it has, and each name on it, and
+    /// on what it holds, is Qt's and stays as written.
+    AsWritten(&'static Type),
 }
 
 struct Pass<'s> {
@@ -1126,12 +1138,19 @@ impl<'s> Pass<'s> {
     /// calls it otherwise. A grouped property (`font { }`) is no type.
     fn object_type(&mut self, object: &LjosObject<'_>) -> Result<Ty, Kept> {
         let Some(name) = object.type_name.as_simple() else {
-            return Err(self.no(
-                Cause::QualifiedType {
-                    name: object.type_name.to_string(),
-                },
-                object.type_name.span.start as usize,
-            ));
+            // `T.Button` of a module imported under `T` whose import stays
+            // as written: the name stays too.
+            let written = object.type_name.to_string();
+            let at = object.type_name.span.start as usize;
+            return match written.split_once('.') {
+                Some((qualifier, name)) if !name.contains('.') => {
+                    match self.scope.qualified_type(qualifier, name) {
+                        Some(ty) => Ok(ty),
+                        None => Err(self.no(Cause::QualifiedType { name: written }, at)),
+                    }
+                }
+                _ => Err(self.no(Cause::QualifiedType { name: written }, at)),
+            };
         };
         if name.starts_with(|c: char| c.is_ascii_lowercase()) {
             return Ok(Ty::Plain);
@@ -1185,6 +1204,12 @@ impl<'s> Pass<'s> {
                     if holds_a_delegate(base, object) {
                         self.members.delegate();
                     }
+                }
+            }
+            Ty::AsWritten(t) => {
+                self.members.object_type(t);
+                if holds_a_delegate(t, object) {
+                    self.members.delegate();
                 }
             }
             Ty::Unknown | Ty::Kept => self.members.unknown_type(&object.type_name.to_string()),
@@ -1565,6 +1590,12 @@ impl<'s> Pass<'s> {
                 _ if matches!(ty, Ty::Plain) => {}
                 _ => self.member_name(name, ty, "the object")?,
             }
+        } else if name.parts.len() > 2
+            && self.scope.qualified_type(first, name.parts[1]).is_some()
+        {
+            // `T.Overlay.modal`: an attached object of a module imported
+            // under a name, whose import stays as written or is of the
+            // program's own types, is that module's, and so are its names.
         } else if first.starts_with(|c: char| c.is_ascii_uppercase()) {
             // An attached object: `Keys.onPressed`, `Component.onCompleted`,
             // and `Drag.active`, which is `DragSource.active`.
@@ -1847,7 +1878,7 @@ impl<'s> Pass<'s> {
             return Rename::Keep;
         }
         match on {
-            Ty::Plain | Ty::Font | Ty::Kept => Rename::Keep,
+            Ty::Plain | Ty::Font | Ty::Kept | Ty::AsWritten(_) => Rename::Keep,
             Ty::Unknown => Rename::Unknown,
             Ty::Exact(ty) | Ty::Derived(ty) => match renames_of(ty) {
                 Some(renames) => match lookup_rename(renames, name) {
@@ -1966,6 +1997,7 @@ impl<'s> Pass<'s> {
             }
             match ty {
                 Ty::Exact(t) => Some(t.property(name).is_some()),
+                Ty::AsWritten(t) if t.property(name).is_some() => Some(true),
                 Ty::Plain | Ty::Font => Some(false),
                 // The program's type has it, or the toolkit type it is
                 // built on; of a file built on it, the file may too.
@@ -1987,7 +2019,7 @@ impl<'s> Pass<'s> {
                             .and_then(|n| self.type_declares(n, name, 0))
                     }
                 }
-                Ty::Derived(_) | Ty::Unknown | Ty::Kept => object
+                Ty::Derived(_) | Ty::Unknown | Ty::Kept | Ty::AsWritten(_) => object
                     .type_name
                     .as_simple()
                     .and_then(|n| self.type_declares(n, name, 0)),
@@ -2169,7 +2201,7 @@ impl rules::File for Pass<'_> {
                     }
                     break;
                 }
-                Base::Native(_) | Base::Stop => break,
+                Base::Native(_) | Base::AsWritten(_) | Base::Stop => break,
                 Base::File(..) if step == 16 => break,
                 Base::File(root, home) => (root, home),
             };
@@ -2430,7 +2462,7 @@ fn renames_of(ty: &'static Type) -> Option<&'static [(&'static str, &'static str
 fn renames_on(on: Ty) -> Option<&'static [(&'static str, &'static str)]> {
     match on {
         Ty::Exact(ty) | Ty::Derived(ty) => renames_of(ty),
-        Ty::Plain | Ty::Font | Ty::Unknown | Ty::Native(..) | Ty::Kept => None,
+        Ty::Plain | Ty::Font | Ty::Unknown | Ty::Native(..) | Ty::Kept | Ty::AsWritten(_) => None,
     }
 }
 
@@ -2703,6 +2735,14 @@ fn holds_a_delegate(ty: &'static Type, object: &LjosObject<'_>) -> bool {
 
 /// The type of the member `name` of something of type `on`.
 fn member_ty(on: Ty, name: &str) -> Ty {
+    // What a member of a type whose names stay as written holds is Qt's
+    // too, and so are the names read off it.
+    if let Ty::AsWritten(ty) = on {
+        return match ty.property(name) {
+            Some(_) => Ty::Kept,
+            None => Ty::Unknown,
+        };
+    }
     let (Ty::Exact(ty) | Ty::Derived(ty)) = on else {
         return Ty::Unknown;
     };
@@ -3082,7 +3122,7 @@ impl<'a> Visit<'a> for Script<'_, '_> {
                     },
                     it.property.span.start,
                 ),
-                Ty::Unknown | Ty::Kept => self.keep(
+                Ty::Unknown | Ty::Kept | Ty::AsWritten(_) => self.keep(
                     Cause::AttachedOffUnknown {
                         name: name.to_owned(),
                     },
@@ -3252,7 +3292,7 @@ impl<'a> Visit<'a> for Script<'_, '_> {
             Rename::Keep if self.member_ty(self.scope, name).is_known() => return,
             // What a kept type has is not known: the name may be its own,
             // Qt's and kept as written, or the root's, which Ljós renames.
-            Rename::Keep if matches!(self.scope, Ty::Kept) => {
+            Rename::Keep if matches!(self.scope, Ty::Kept | Ty::AsWritten(_)) => {
                 if !matches!(self.pass.member(name, self.root), Rename::Keep) {
                     self.keep(
                         Cause::MaybeMember {

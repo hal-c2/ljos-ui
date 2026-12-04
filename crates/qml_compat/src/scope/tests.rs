@@ -16,6 +16,7 @@ fn built_on_item() -> Root {
         properties: Vec::new(),
         declares: vec!["level".to_owned()],
         kept: false,
+        under: Vec::new(),
     }
 }
 

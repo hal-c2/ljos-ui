@@ -1,6 +1,7 @@
 use super::*;
 
 mod aliased;
+mod built;
 mod controls;
 mod core;
 mod dialogs;
@@ -252,10 +253,6 @@ fn a_file_is_kept_for_its_imports() {
 #[test]
 fn a_module_ljos_has_no_api_for_says_what_is_missing() {
     for (uri, missing) in [
-        (
-            "QtQuick.Templates",
-            "module of unstyled controls to build a style on",
-        ),
         ("QtQuick3D", "module for 3D scenes"),
         ("QtMultimedia", "module for media playback and capture"),
         ("QtQuick.Pdf", "module for PDF documents"),
