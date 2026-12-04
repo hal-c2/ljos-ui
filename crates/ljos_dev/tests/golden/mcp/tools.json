@@ -623,6 +623,11 @@
           },
           "type": "array"
         },
+        "until_asleep": {
+          "default": false,
+          "description": "Wait until the application is at rest and nothing of its own is\ndue (`rest.wake_in_ms` null), for at most `wait_ms`, whatever\n`since` and `topics` say; `rest.asleep` says whether it came. Only\ninput or a message wakes it then, so its wakes can be counted from\nhere: start-up's own work after the first frame is done.",
+          "type": "boolean"
+        },
         "until_rest": {
           "default": false,
           "description": "Wait until the application is at rest, for at most `wait_ms`,\nwhatever `since` and `topics` say; `rest.at_rest` says whether it\ncame. Input a tool sent counts at once. Input sent from outside\ndoes not until the application has seen it: wait for `rests` first.",

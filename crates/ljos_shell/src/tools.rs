@@ -301,6 +301,12 @@ impl<M> ShellApp<M> {
         }
     }
 
+    pub(crate) fn record_woke(&self, woke: ljos_dev::mcp::Woke) {
+        if let Some(inspector) = self.tools.inspector() {
+            inspector.record_woke(woke);
+        }
+    }
+
     pub(crate) fn record_rest(&mut self, rest: ljos_dev::mcp::Rest, collect_due: Option<Instant>) {
         if let Some(inspector) = self.tools.inspector_mut() {
             inspector.record_rest(self.view.engine(), rest);
