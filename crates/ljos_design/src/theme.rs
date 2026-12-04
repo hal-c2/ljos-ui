@@ -1138,7 +1138,8 @@ mod tests {
         // list does not offer it; its members are each refused with why.
         let e = one_error("{ \"Materials\": { \"reducedTransparency\": true } }");
         assert!(
-            e.message.starts_with("Materials.reducedTransparency is the user's to choose"),
+            e.message
+                .starts_with("Materials.reducedTransparency is the user's to choose"),
             "{e}"
         );
         let e = one_error("{ \"Colors\": { \"accent\": 12 } }");
