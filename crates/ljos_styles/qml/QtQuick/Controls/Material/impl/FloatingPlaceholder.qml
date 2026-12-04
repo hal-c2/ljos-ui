@@ -27,6 +27,9 @@ Text {
 
     readonly property real floatScale: restSize > 0 ? floatSize / restSize : 1
 
+    // Drawn at the size it rests at; floating scales it down.
+    font.pixelSize: restSize
+
     // The width it takes on the outline once floated, for the gap.
     readonly property real floatedWidth: Math.min(width, implicitWidth) * floatScale
 
