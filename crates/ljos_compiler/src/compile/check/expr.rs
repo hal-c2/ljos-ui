@@ -209,6 +209,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         asynchronous: bool,
         widen: bool,
     ) -> Ty {
+        // What a `match` is wanted to be, for the arrow the desugar writes
+        // it as: it types the arms' values without holding them to it, as
+        // the place the match stands checks what it gives.
+        let hint = if widen { None } else { self.arm_want.take() };
         let want = want.filter(|want| matches!(self.arena.kind(*want), Kind::Function(_)));
         let mut list = Vec::with_capacity(params.items.len());
         for (at, p) in params.items.iter().enumerate() {
@@ -318,6 +322,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             }
             checker.fns.push(FnCtx {
                 ret: declared,
+                hint,
                 returns: Vec::new(),
                 target: None,
                 asynchronous,
@@ -2315,6 +2320,15 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             Expression::StaticMemberExpression(_)
             | Expression::ComputedMemberExpression(_)
             | Expression::CallExpression(_) => {
+                // A `match` is the arrow the desugar calls at once: what is
+                // wanted of the match is wanted of each arm's value.
+                if let Expression::CallExpression(call) = e
+                    && let Expression::ArrowFunctionExpression(arrow) =
+                        call.callee.without_parentheses()
+                    && self.desugared(arrow.span.start)
+                {
+                    self.arm_want = want;
+                }
                 let mut short = false;
                 let ty = self.link(e, &mut short);
                 if short {
@@ -4673,8 +4687,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             }
             Statement::ReturnStatement(statement) => {
                 let declared = self.fns.last().and_then(|ctx| ctx.ret);
+                let want = declared.or(self.fns.last().and_then(|ctx| ctx.hint));
                 let given = match &statement.argument {
-                    Some(argument) => self.expr(argument, declared),
+                    Some(argument) => self.expr(argument, want),
                     None => Ty::UNDEFINED,
                 };
                 let given = if self.fns.last().is_some_and(|ctx| ctx.asynchronous) {
