@@ -154,6 +154,31 @@ fn a_users_file_that_is_removed_gives_the_applications_back() {
 }
 
 #[test]
+fn a_users_ljos_file_that_is_removed_gives_the_applications_qml_file_back() {
+    let files = [("Main", MAIN), ("Card", CARD)];
+    let pack = built(&files);
+    let dir = tempfile::tempdir().unwrap();
+    let (mut s, _) = seeded(dir.path(), &files, &pack);
+    // The user's file is on no disk: its name alone says its API.
+    s.set_file_as(
+        "Card",
+        ljos_ir::Dialect::Ljos,
+        "import Ljos.Ui\nRectangle { width: 30 }\n",
+    );
+    assert_eq!(s.dialect("Card"), ljos_ir::Dialect::Ljos);
+    s.remove_file("Card");
+    // The application's file is `.qml`: it is read as Qt's QML again,
+    // not in the API of the file that stood over it.
+    assert_eq!(s.dialect("Card"), ljos_ir::Dialect::Qml);
+    let patch = s
+        .build()
+        .expect("compiles")
+        .expect("the application's file again");
+    s.ack(patch.generation);
+    assert_eq!(s.live()["Card"], pack["Card"]);
+}
+
+#[test]
 fn a_path_outside_the_users_directory_is_refused_and_told() {
     let files = [("Main", MAIN), ("Card", CARD)];
     let pack = built(&files);
