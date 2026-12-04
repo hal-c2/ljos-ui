@@ -19,7 +19,7 @@
 //! watches items does the host work out where a pass changed the picture,
 //! and the items it looks at are the ones asked for in the last minute.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::fmt::Write as _;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -168,6 +168,13 @@ pub struct WatchArgs {
     /// does not until the application has seen it: wait for `rests` first.
     #[serde(default)]
     pub until_rest: bool,
+    /// Wait until the application is at rest and nothing of its own is
+    /// due (`rest.wake_in_ms` null), for at most `wait_ms`, whatever
+    /// `since` and `topics` say; `rest.asleep` says whether it came. Only
+    /// input or a message wakes it then, so its wakes can be counted from
+    /// here: start-up's own work after the first frame is done.
+    #[serde(default)]
+    pub until_asleep: bool,
 }
 
 /// How many of each thing happened since the inspector attached.
@@ -253,7 +260,67 @@ impl Rested {
     fn at_rest(self) -> bool {
         !self.stale && !self.animating && !self.rest.frame_owed
     }
+
+    /// At rest, and nothing of its own will wake it: no timer, no pass
+    /// asked for, no start-up work still to come.
+    fn asleep(self) -> bool {
+        self.at_rest() && self.rest.wake_at.is_none()
+    }
 }
+
+/// What woke the UI thread, as its host knows it: what was due when it
+/// set its own time, or who posted into its loop. A wake an application
+/// at rest has no reason for is a bug (principle 6), and this is the
+/// reason the host can name for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WokeBy {
+    /// The first passes of the run.
+    Start,
+    /// A pass the scene asked for: a timer, an animation's frame, a pass
+    /// egui wanted after its own.
+    Pass,
+    /// Memory start-up or a burst freed being given back.
+    HeapTrim,
+    /// What the scripts left behind being collected after a rest.
+    Collect,
+    /// The size an agent asked for.
+    Resize,
+    /// Another thread's waker: a message to the UI thread, a request of
+    /// the inspector, a save the watcher brought, a picture loaded.
+    Posted,
+    /// The UI context asked for a pass from another thread.
+    Context,
+    /// It woke before anything was due (a time set for later than now,
+    /// or the system's own) and slept again.
+    Early,
+}
+
+impl WokeBy {
+    pub fn name(self) -> &'static str {
+        match self {
+            WokeBy::Start => "start",
+            WokeBy::Pass => "pass",
+            WokeBy::HeapTrim => "heap_trim",
+            WokeBy::Collect => "collect",
+            WokeBy::Resize => "resize",
+            WokeBy::Posted => "posted",
+            WokeBy::Context => "context",
+            WokeBy::Early => "early",
+        }
+    }
+}
+
+/// One wake of the UI thread and what woke it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Woke {
+    pub at: Instant,
+    pub by: WokeBy,
+}
+
+/// The most wakes the feed keeps for `app_watch`'s `woke`: enough to
+/// name what woke an application that should have been at rest, which
+/// is one wake or a few.
+pub const WOKE_KEPT: usize = 16;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PointerSeen {
@@ -276,6 +343,7 @@ impl Rest {
             "frame_owed": self.frame_owed,
             "animating": told.animating,
             "at_rest": told.at_rest(),
+            "asleep": told.asleep(),
             "pointer": pointer,
         })
     }
@@ -298,6 +366,10 @@ pub(crate) struct ChangeFeed {
     /// thread after a pass.
     followed: Mutex<Vec<Followed>>,
     rest: Mutex<Rested>,
+    /// The latest wakes of the UI thread, the oldest first. Kept whether
+    /// or not a client asks: a wake nobody expected is gone by the time
+    /// someone would ask to record it.
+    woke: Mutex<VecDeque<Woke>>,
 }
 
 impl ChangeFeed {
@@ -311,7 +383,24 @@ impl ChangeFeed {
                 animating: false,
                 stale: true,
             }),
+            woke: Mutex::new(VecDeque::with_capacity(WOKE_KEPT)),
         })
+    }
+
+    /// The UI thread woke. Counts nothing: a watch waits for what a wake
+    /// led to, and the wakes are told with every answer.
+    pub(crate) fn woke(&self, woke: Woke) {
+        let mut kept = self.woke.lock().unwrap_or_else(|e| e.into_inner());
+        if kept.len() == WOKE_KEPT {
+            kept.pop_front();
+        }
+        kept.push_back(woke);
+    }
+
+    /// The wakes kept, the latest first.
+    fn wakes_kept(&self) -> Vec<Woke> {
+        let kept = self.woke.lock().unwrap_or_else(|e| e.into_inner());
+        kept.iter().rev().copied().collect()
     }
 
     fn followed(&self) -> std::sync::MutexGuard<'_, Vec<Followed>> {
@@ -473,14 +562,21 @@ pub(crate) async fn watch(feed: &ChangeFeed, args: &WatchArgs) -> ToolReply {
     let mut rx = feed.tx.subscribe();
     let mut waited = false;
     let mut settled = false;
-    if args.until_rest {
-        if !feed.rest().at_rest() {
+    if args.until_rest || args.until_asleep {
+        let came = |rested: Rested| {
+            if args.until_asleep {
+                rested.asleep()
+            } else {
+                rested.at_rest()
+            }
+        };
+        if !came(feed.rest()) {
             waited = true;
             let wait = Duration::from_millis(args.wait_ms.unwrap_or(DEFAULT_WAIT_MS));
             let waiting = async {
                 // The application being gone ends the wait too.
                 while rx.changed().await.is_ok() {
-                    if feed.rest().at_rest() {
+                    if came(feed.rest()) {
                         break;
                     }
                 }
@@ -561,11 +657,32 @@ pub(crate) async fn watch(feed: &ChangeFeed, args: &WatchArgs) -> ToolReply {
         let held = if p.pressed { ", held" } else { "" };
         let _ = write!(text, "; pointer at {}, {}{held}", p.x, p.y);
     }
-    text.push_str(if told.at_rest() {
+    text.push_str(if told.asleep() {
+        "; at rest and asleep: nothing of its own is due"
+    } else if told.at_rest() {
         "; at rest"
     } else {
         "; not at rest"
     });
+    let woke = feed.wakes_kept();
+    if let Some(last) = woke.first() {
+        let _ = write!(
+            text,
+            "; it last woke {} ms ago, by {}",
+            answered.saturating_duration_since(last.at).as_millis(),
+            last.by.name()
+        );
+    }
+    let woke: Vec<serde_json::Value> = woke
+        .iter()
+        .map(|w| {
+            json!({
+                "ago_ms": u64::try_from(answered.saturating_duration_since(w.at).as_millis())
+                    .unwrap_or(u64::MAX),
+                "by": w.by.name(),
+            })
+        })
+        .collect();
     let mut counts = json!({
         "frames": now.frames,
         "paints": now.paints,
@@ -585,6 +702,7 @@ pub(crate) async fn watch(feed: &ChangeFeed, args: &WatchArgs) -> ToolReply {
         "waited": waited,
         "settled": settled,
         "rest": rest.to_json(answered, told),
+        "woke": woke,
     }))
     .with_text(text)
 }
@@ -689,6 +807,32 @@ mod tests {
     }
 
     #[test]
+    fn the_latest_wakes_are_told_with_what_woke_them_the_latest_first() {
+        let feed = ChangeFeed::new();
+        let at = Instant::now();
+        for _ in 0..WOKE_KEPT {
+            feed.woke(Woke {
+                at,
+                by: WokeBy::Start,
+            });
+        }
+        feed.woke(Woke {
+            at,
+            by: WokeBy::HeapTrim,
+        });
+        let reply = run(watch(&feed, &WatchArgs::default()));
+        let woke = reply.structured["woke"].as_array().unwrap();
+        assert_eq!(woke.len(), WOKE_KEPT, "the oldest gave way");
+        assert_eq!(woke[0]["by"], json!("heap_trim"));
+        assert_eq!(woke[1]["by"], json!("start"));
+        assert!(woke[0]["ago_ms"].as_u64().is_some());
+        let text = reply.text.unwrap_or_default();
+        assert!(text.contains("by heap_trim"), "{text}");
+        // Nothing a watch waits for moved.
+        assert_eq!(feed.counts(), Counts::default());
+    }
+
+    #[test]
     fn a_rest_is_told_only_when_it_says_something_new() {
         let feed = ChangeFeed::new();
         let at = Instant::now() + Duration::from_secs(60);
@@ -727,9 +871,40 @@ mod tests {
                 "frame_owed": false,
                 "animating": false,
                 "at_rest": true,
+                "asleep": true,
                 "pointer": null,
             })
         );
+    }
+
+    #[test]
+    fn a_rest_with_a_wake_due_is_not_asleep_until_nothing_is_due() {
+        let feed = ChangeFeed::new();
+        let soon = Rest {
+            wake_at: Some(Instant::now() + Duration::from_secs(1)),
+            ..Rest::default()
+        };
+        feed.rested(soon, false);
+        let args = WatchArgs {
+            until_asleep: true,
+            wait_ms: Some(10),
+            ..WatchArgs::default()
+        };
+        let reply = run(watch(&feed, &args));
+        let told = &reply.structured["rest"];
+        assert_eq!(told["at_rest"], json!(true), "a timer moves nothing");
+        assert_eq!(told["asleep"], json!(false), "but it wakes the thread");
+        assert_eq!(reply.structured["waited"], json!(true));
+        feed.rested(Rest::default(), false);
+        let reply = run(watch(&feed, &args));
+        assert_eq!(reply.structured["rest"]["asleep"], json!(true));
+        assert_eq!(
+            reply.structured["waited"],
+            json!(false),
+            "it was asleep already"
+        );
+        let text = reply.text.unwrap_or_default();
+        assert!(text.contains("at rest and asleep"), "{text}");
     }
 
     fn items(handles: &[&str]) -> Vec<String> {

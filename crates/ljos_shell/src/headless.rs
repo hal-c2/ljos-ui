@@ -46,36 +46,78 @@ struct Alarm {
 
 #[derive(Debug, Default)]
 struct AlarmState {
-    due: Option<Instant>,
+    /// When, and for what: the earliest time set wins, with its reason.
+    due: Option<(Instant, Why)>,
     /// Times another thread set it since the loop last woke.
     posted: u32,
 }
 
+/// What a time the loop sleeps until is for. An application at rest
+/// wakes for none of these (principle 6), so a wake that comes anyway
+/// names which it was (`app_watch`'s `woke`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Why {
+    /// The first passes of the run.
+    Start,
+    /// A pass the scene asked for.
+    Pass,
+    /// Freed memory given back ([`HEAP_TRIM_AFTER`]).
+    HeapTrim,
+    /// The scripts' leftovers collected after a rest.
+    Collect,
+    /// A size an agent asked for.
+    #[cfg(feature = "mcp")]
+    Resize,
+    /// Another thread's waker.
+    Posted,
+    /// The egui context, asked from another thread.
+    Context,
+}
+
+impl Why {
+    fn posted(self) -> bool {
+        matches!(self, Why::Posted | Why::Context)
+    }
+}
+
+/// How the loop woke from [`Alarm::wait`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Woken {
+    /// What it was set for came due; `posted` is how many times other
+    /// threads set it meanwhile.
+    Due { why: Why, posted: u32 },
+    /// Before anything was due: another thread set a time that is still
+    /// to come, or the system woke it. It sleeps again.
+    Early,
+}
+
 impl Alarm {
-    /// Due at `at` unless due earlier already. `posted` when another
-    /// thread (or egui for one) asks, not the loop for itself.
-    fn set(&self, at: Instant, posted: bool) {
+    /// Due at `at` for `why`, unless due earlier already.
+    fn set(&self, at: Instant, why: Why) {
         let mut state = crate::lock(&self.state);
-        state.posted += u32::from(posted);
-        if state.due.is_none_or(|due| at < due) {
-            state.due = Some(at);
+        state.posted += u32::from(why.posted());
+        if state.due.is_none_or(|(due, _)| at < due) {
+            state.due = Some((at, why));
             self.rang.notify_one();
         }
     }
 
     /// Sleeps until it is due, then forgets it: what is asked from here
-    /// on is for another pass. Returns how many times other threads set
-    /// it meanwhile.
-    fn wait(&self) -> u32 {
+    /// on is for another pass. Each time the thread wakes it says why,
+    /// even when nothing is due yet, since that wake is one too.
+    fn wait(&self) -> Woken {
         let mut state = crate::lock(&self.state);
+        let mut slept = false;
         loop {
             let now = Instant::now();
             state = match state.due {
-                Some(due) if due <= now => {
+                Some((due, why)) if due <= now => {
                     state.due = None;
-                    return std::mem::take(&mut state.posted);
+                    let posted = std::mem::take(&mut state.posted);
+                    return Woken::Due { why, posted };
                 }
-                Some(due) => {
+                _ if slept => return Woken::Early,
+                Some((due, _)) => {
                     self.rang
                         .wait_timeout(state, due - now)
                         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -86,6 +128,7 @@ impl Alarm {
                     .wait(state)
                     .unwrap_or_else(std::sync::PoisonError::into_inner),
             };
+            slept = true;
         }
     }
 }
@@ -110,7 +153,7 @@ pub(crate) fn run<M: Send + 'static>(
             let alarm = Arc::clone(&alarm);
             Arc::new(move |delay| {
                 if let Some(at) = Instant::now().checked_add(delay) {
-                    alarm.set(at, true);
+                    alarm.set(at, Why::Posted);
                 }
             })
         },
@@ -171,7 +214,7 @@ fn new_context(alarm: &Arc<Alarm>) -> egui::Context {
         }
         // A delay too long to say is "not before something else happens".
         if let Some(at) = Instant::now().checked_add(info.delay) {
-            alarm.set(at, true);
+            alarm.set(at, Why::Context);
         }
     });
     ctx
@@ -206,15 +249,24 @@ impl<M: Send + 'static> Headless<M> {
     /// window to close.
     fn run(&mut self) {
         let engine = Rc::clone(self.app.engine());
-        self.alarm.set(Instant::now(), false);
+        self.alarm.set(Instant::now(), Why::Start);
         loop {
-            #[cfg_attr(not(feature = "mcp"), allow(unused_variables))]
-            let posted = self.alarm.wait();
+            let woken = self.alarm.wait();
+            #[cfg(feature = "mcp")]
+            self.app.record_woke(ljos_dev::mcp::Woke {
+                at: Instant::now(),
+                by: woke_by(woken),
+            });
+            let Woken::Due { why, posted } = woken else {
+                continue;
+            };
+            #[cfg(not(feature = "mcp"))]
+            let _ = (why, posted);
             self.pass();
             #[cfg(feature = "mcp")]
             if self.app.records_wakes() {
                 self.app.record_wake(&ljos_dev::mcp::HostWake {
-                    deadline: posted == 0,
+                    deadline: !why.posted(),
                     posted,
                     passes: 1,
                     ..ljos_dev::mcp::HostWake::default()
@@ -288,7 +340,7 @@ impl<M: Send + 'static> Headless<M> {
         self.asked = self.app.view_mut().take_asked().map(|after| began + after);
         ljos_quick::ImageStore::of(&engine).frame_drawn(&engine);
         if !std::mem::replace(&mut self.drawn_once, true) {
-            self.alarm.set(Instant::now(), false);
+            self.alarm.set(Instant::now(), Why::Start);
             self.heap_trim = Some(Instant::now() + HEAP_TRIM_AFTER);
             #[cfg(feature = "mcp")]
             self.app
@@ -319,11 +371,18 @@ impl<M: Send + 'static> Headless<M> {
         ) {
             engine.collect_if_idle();
         }
-        let next = earlier(due, self.collect.next());
+        let next = [
+            (self.asked, Why::Pass),
+            (self.heap_trim, Why::HeapTrim),
+            (self.collect.next(), Why::Collect),
+        ]
+        .into_iter()
+        .filter_map(|(at, why)| Some((at?, why)))
+        .min_by_key(|(at, _)| *at);
         #[cfg(feature = "mcp")]
         self.app.record_rest(
             ljos_dev::mcp::Rest {
-                wake_at: next,
+                wake_at: next.map(|(at, _)| at),
                 // What an agent sees is the scene itself: a frame is owed
                 // only while a pass is due.
                 frame_owed: self.asked.is_some_and(|at| at <= now),
@@ -331,8 +390,8 @@ impl<M: Send + 'static> Headless<M> {
             },
             self.collect.next(),
         );
-        if let Some(next) = next {
-            self.alarm.set(next, false);
+        if let Some((at, why)) = next {
+            self.alarm.set(at, why);
         }
     }
 
@@ -379,7 +438,25 @@ impl<M: Send + 'static> Headless<M> {
         {
             self.size = [size[0] as f32, size[1] as f32];
         }
-        self.alarm.set(Instant::now(), false);
+        self.alarm.set(Instant::now(), Why::Resize);
+    }
+}
+
+/// What `app_watch` says woke the loop.
+#[cfg(feature = "mcp")]
+fn woke_by(woken: Woken) -> ljos_dev::mcp::WokeBy {
+    use ljos_dev::mcp::WokeBy;
+    match woken {
+        Woken::Early => WokeBy::Early,
+        Woken::Due { why, .. } => match why {
+            Why::Start => WokeBy::Start,
+            Why::Pass => WokeBy::Pass,
+            Why::HeapTrim => WokeBy::HeapTrim,
+            Why::Collect => WokeBy::Collect,
+            Why::Resize => WokeBy::Resize,
+            Why::Posted => WokeBy::Posted,
+            Why::Context => WokeBy::Context,
+        },
     }
 }
 
@@ -409,11 +486,32 @@ mod tests {
     fn the_alarm_keeps_the_earliest_time_and_counts_other_threads() {
         let alarm = Alarm::default();
         let now = Instant::now();
-        alarm.set(now + Duration::from_secs(60), false);
-        alarm.set(now, true);
-        alarm.set(now + Duration::from_secs(30), true);
-        assert_eq!(alarm.wait(), 2);
+        alarm.set(now + Duration::from_secs(60), Why::HeapTrim);
+        alarm.set(now, Why::Posted);
+        alarm.set(now + Duration::from_secs(30), Why::Context);
+        assert_eq!(
+            alarm.wait(),
+            Woken::Due {
+                why: Why::Posted,
+                posted: 2
+            }
+        );
         assert_eq!(crate::lock(&alarm.state).due, None);
+    }
+
+    #[test]
+    fn the_alarm_says_what_its_time_was_for() {
+        let alarm = Alarm::default();
+        let now = Instant::now();
+        alarm.set(now, Why::HeapTrim);
+        alarm.set(now + Duration::from_secs(60), Why::Pass);
+        assert_eq!(
+            alarm.wait(),
+            Woken::Due {
+                why: Why::HeapTrim,
+                posted: 0
+            }
+        );
     }
 
     #[test]
@@ -421,9 +519,15 @@ mod tests {
         let alarm = Arc::new(Alarm::default());
         let ringer = {
             let alarm = Arc::clone(&alarm);
-            std::thread::spawn(move || alarm.set(Instant::now(), true))
+            std::thread::spawn(move || alarm.set(Instant::now(), Why::Posted))
         };
-        assert_eq!(alarm.wait(), 1);
+        assert_eq!(
+            alarm.wait(),
+            Woken::Due {
+                why: Why::Posted,
+                posted: 1
+            }
+        );
         ringer.join().unwrap();
     }
 }

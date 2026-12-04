@@ -125,7 +125,7 @@ pub use rust_heap::CountingAlloc;
 pub use script::{Cheaper, CheaperForm, ScriptAdvisor, ScriptPlace, set_script_advisor};
 pub use surface::{INBOX_CAPACITY, InspectorSurface, MAX_SNAPSHOT_JOBS};
 pub use wakes::HostWake;
-pub use watch::{PointerSeen, Rest};
+pub use watch::{PointerSeen, Rest, WOKE_KEPT, Woke, WokeBy};
 
 use args::{Act, Include as Col, Kind, Resource, SnapshotArgs};
 use capture::{Capture, Lease};
@@ -769,6 +769,12 @@ impl Inspector {
             .iter()
             .any(|(_, paused)| !paused);
         self.changes.rested(rest, animating);
+    }
+
+    /// The host's loop woke, by what: `app_watch`'s `woke` names the
+    /// latest, whether or not a client keeps wakes.
+    pub fn record_woke(&self, woke: Woke) {
+        self.changes.woke(woke);
     }
 
     /// The host's loop goes to sleep and wakes at `due` (if not sooner)
