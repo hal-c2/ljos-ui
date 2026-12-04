@@ -3,10 +3,12 @@
 #   https://developer.apple.com/design/human-interface-guidelines/accessibility
 #   https://developer.apple.com/documentation/appkit/nsworkspace
 #   https://developer.apple.com/documentation/uikit/uiaccessibility
+#   https://developer.apple.com/documentation/foundation/nsuserdefaults
 #   docs/research/liquid-glass.md (section 7, the settings)
 #   docs/ARCHITECTURE.md (section 14, SystemPrefs)
 # Qt has none of these settings: reducedTransparency,
-# differentiateWithoutColor, showBorders, liquidGlass and glassLook are ours,
+# differentiateWithoutColor, showBorders, liquidGlass, glassTint and
+# glassLook are ours,
 # and the oracle cannot change what its platform prefers, so these scenarios
 # run on Ljós only.
 
@@ -14,7 +16,9 @@
 Feature: The settings Liquid Glass follows reach the application
   Reduced transparency, differentiate without colour and button shapes are
   accessibility settings of the system; whether it draws Liquid Glass, and
-  whether that glass is Clear or Tinted, are its look. An application reads
+  how far that glass goes from Clear to Tinted, are its look. The Liquid
+  Glass setting is a slider: glassTint is where it stands, from 0 (Clear)
+  to 1 (Tinted), and glassLook is the nearer end. An application reads
   them from Qt.styleHints, or from the Materials singleton of Ljos.Design,
   and its bindings follow when one changes.
 
@@ -30,6 +34,8 @@ Feature: The settings Liquid Glass follows reach the application
         property var outlines: Qt.styleHints.accessibility.showBorders
         property var glass: Qt.styleHints.liquidGlass
         property var look: Qt.styleHints.glassLook
+        property var tint: Qt.styleHints.glassTint
+        property real amount: Materials.glassTint
         property bool solid: Materials.reducedTransparency
         property bool borders: Materials.borders
         property bool liquid: Materials.liquidGlass
@@ -51,6 +57,8 @@ Feature: The settings Liquid Glass follows reach the application
         | outlines     | false |
         | glass        | false |
         | look         | 0     |
+        | tint         | 0     |
+        | amount       | 0     |
         | solid        | false |
         | borders      | false |
         | liquid       | false |
@@ -99,6 +107,41 @@ Feature: The settings Liquid Glass follows reach the application
       And the system setting "show borders" changes to false
       Then the property "borders" of "root" is true
 
+  Rule: The tint is where the slider stands, and the look is its nearer end
+
+    Scenario Outline: A tint is read, and the look follows it
+      When the system setting "glass tint" changes to <tint>
+      Then the property "tint" of "root" is <tint>
+      And the property "amount" of "root" is <tint>
+      And the property "look" of "root" is <look>
+      And the property "material" of "root" is <look>
+
+      Examples:
+        | tint  | look |
+        | 0     | 0    |
+        | 0.387 | 0    |
+        | 0.5   | 1    |
+        | 1     | 1    |
+
+    Scenario Outline: A look is the end of the slider it names
+      When the system setting "glass tint" changes to 0.387
+      And the system setting "glass look" changes to <look>
+      Then the property "tint" of "root" is <tint>
+
+      Examples:
+        | look     | tint |
+        | "tinted" | 1    |
+        | "clear"  | 0    |
+
+    Scenario Outline: A tint outside the slider is held to it
+      When the system setting "glass tint" changes to <given>
+      Then the property "tint" of "root" is <read>
+
+      Examples:
+        | given | read |
+        | 1.5   | 1    |
+        | -0.2  | 0    |
+
   Rule: What the application sets stays over what the system says
 
     Scenario: Reduced transparency the application set stays when the system's changes
@@ -119,3 +162,9 @@ Feature: The settings Liquid Glass follows reach the application
       And the system setting "glass look" changes to "tinted"
       And the system setting "glass look" changes to "clear"
       Then the property "material" of "root" is 1
+
+    Scenario: A tint the application chose stays when the system's changes
+      When the application sets the system setting "glass tint" to 0.8
+      And the system setting "glass tint" changes to 0.387
+      Then the property "tint" of "root" is 0.8
+      And the property "look" of "root" is 1

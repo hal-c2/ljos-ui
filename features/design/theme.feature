@@ -457,6 +457,33 @@ Feature: A theme file sets the roles of Ljos.Design
       | "accent": "#6a1b9z" | Colors.accent: .#6a1b9z. is no colour |
       | "dark": true        | Colors.dark is the user's to choose   |
 
+  Scenario Outline: A setting of the user's in Materials is refused
+    Given the QML:
+      """qml
+      import QtQuick
+      import Ljos.Design
+      Item {
+        objectName: "root"
+        property real tint: Materials.glassTint
+      }
+      """
+    When the theme file "theme.json" is changed to:
+      """json
+      {
+        "Materials": { <entry> }
+      }
+      """
+    And a reload happens
+    Then the reload error matches "<error>"
+    And the reload error is in "theme.json" at line 2
+    And the property "tint" of "root" is 0
+
+    Examples:
+      | entry                       | error                                      |
+      | "glassTint": 0.8            | Materials.glassTint is the user's to choose |
+      | "glassLook": 1              | Materials.glassLook is the user's to choose |
+      | "reducedTransparency": true | Materials.reducedTransparency is the user's |
+
   Scenario: A colour that makes text too faint to read is refused
     Given the QML:
       """qml
