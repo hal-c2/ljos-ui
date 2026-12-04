@@ -10,7 +10,8 @@
     diff.py APPLE_DIR LJOS_DIR [--out DIR] [--md FILE] [--scenes scenes.json] [--only NAME ...]
 
 Both directories hold `<scene>-<appearance>.png` (run.sh makes them). Writes, under
---out, one `<scene>-<appearance>.diff.png` per pair (Apple | Ljós | |ΔE|·8) and
+--out, one `<scene>-<appearance>.diff.png` per pair (Apple | Ljós | |ΔE|·8), which a
+later run passes over even when --out is one of the two directories, and
 prints a Markdown report: ΔE inside and outside the glass, then a table of
 measurements for the open unknowns of docs/research/liquid-glass.md §10.
 
@@ -31,7 +32,10 @@ import re
 import sys
 from pathlib import Path
 
-from PIL import Image
+try:
+    from PIL import Image
+except ImportError:  # the pairing, and its test, need no pictures read
+    Image = None
 
 HERE = Path(__file__).resolve().parent
 BOX = getattr(getattr(Image, "Resampling", Image), "BOX")
@@ -497,6 +501,24 @@ def pair_name(path: Path) -> str:
     return re.sub(r"\.png$", "", path.name)
 
 
+def pairs(dirs: list[Path], scenes: dict, only: list[str] | None = None) -> list[tuple[str, str, str]]:
+    """(scene, look, name) for each `<scene>-<look>.png` in `dirs` whose scene is in
+    `scenes`. A `.diff.png` this script wrote is never a picture to compare, so an
+    --out inside an input directory adds no spurious pair on the next run."""
+    names = sorted({pair_name(p) for d in dirs for p in d.glob("*.png") if not p.name.endswith(".diff.png")})
+    found = []
+    for full in names:
+        m = re.match(r"^(?P<scene>[a-z0-9]+)-(?P<look>.+)$", full)
+        if not m or m["scene"] not in scenes:
+            continue
+        if only and m["scene"] not in only:
+            continue
+        found.append((m["scene"], m["look"], full))
+    # The ramp first: its gain turns the colours' chroma ratio into a saturation.
+    found.sort(key=lambda t: (t[0] != "ramp", t[0], t[1]))
+    return found
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("apple", type=Path, help="directory of Apple's pictures")
@@ -506,6 +528,8 @@ def main() -> int:
     ap.add_argument("--scenes", type=Path, default=HERE / "scenes.json")
     ap.add_argument("--only", nargs="*", default=None, help="only these scene names")
     args = ap.parse_args()
+    if Image is None:
+        sys.exit("diff.py needs Pillow: pip install Pillow")
 
     scenes = {k: v for k, v in json.loads(args.scenes.read_text()).items() if not k.startswith("_")}
     out_dir = args.out or (args.ljos.resolve().parent / "diff")
@@ -517,20 +541,8 @@ def main() -> int:
     w("ΔE is CIE76 in sRGB. 'inside' is the glass's own shape, 'outside' is the rest of the picture")
     w("(shadows and the rim's halo are outside). 0 is identical, about 2.3 is just noticeable.\n")
 
-    names = sorted(
-        {pair_name(p) for p in args.apple.glob("*.png")} | {pair_name(p) for p in args.ljos.glob("*.png")}
-    )
     gains: dict[tuple[str, str], float] = {}  # (app, appearance) -> ramp gain
-    results = []
-    for full in names:
-        m = re.match(r"^(?P<scene>[a-z0-9]+)-(?P<look>.+)$", full)
-        if not m or m["scene"] not in scenes:
-            continue
-        if args.only and m["scene"] not in args.only:
-            continue
-        results.append((m["scene"], m["look"], full))
-    # The ramp first: its gain turns the colours' chroma ratio into a saturation.
-    results.sort(key=lambda t: (t[0] != "ramp", t[0], t[1]))
+    results = pairs([args.apple, args.ljos], scenes, args.only)
 
     for scene_name, look, full in results:
         scene = scenes[scene_name]

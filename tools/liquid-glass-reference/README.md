@@ -14,7 +14,8 @@ end names what it still cannot do.
 | `Package.swift`, `Sources/GlassReference/` | the SwiftUI app (`swift run glass-reference`) |
 | `scenes/*.ljos` | the same scenes in Ljós's dialect; `Glass.ljos` holds the §5 tier numbers |
 | `scenes.json` | the geometry all three share (sizes, glass rectangles, the ramp's grid, the bars) |
-| `diff.py` | pairs the pictures, writes diff pictures and a Markdown report |
+| `diff.py` | pairs the pictures, writes diff pictures and a Markdown report; a `*.diff.png` it wrote is never paired, so `--out` may be an input directory |
+| `test_diff.py` | the pairing's test, no Pillow needed: `python3 -I test_diff.py` |
 | `run.sh` | runs everything on a Mac |
 
 The scenes (window sizes in logical pixels; every scene fills its window with
