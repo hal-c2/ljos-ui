@@ -38,7 +38,8 @@ except ImportError:  # the pairing, and its test, need no pictures read
     Image = None
 
 HERE = Path(__file__).resolve().parent
-BOX = getattr(getattr(Image, "Resampling", Image), "BOX")
+# Resolved only with Pillow there, so the module imports without it.
+BOX = getattr(getattr(Image, "Resampling", Image), "BOX") if Image else None
 
 # A 0..255 square wave of period 8 has this fundamental amplitude (4/π · 127.5).
 STRIPE_PERIOD = 8
