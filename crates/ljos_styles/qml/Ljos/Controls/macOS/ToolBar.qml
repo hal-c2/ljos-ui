@@ -16,21 +16,25 @@ T.ToolBar {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              contentHeight + topPadding + bottomPadding)
 
-    padding: MacOSTheme.spacingSmall
-    leftPadding: MacOSTheme.spacing
-    rightPadding: MacOSTheme.spacing
-    spacing: MacOSTheme.spacingSmall
-
     // Liquid Glass (macOS 26; docs/research/liquid-glass.md §6): the items
     // float in glass that one group joins, and the bar draws no plate or
     // edge of its own. Off, the group is a plain item.
+    // DECISION: with glass on the bar is its items: no padding and no
+    // height of its own, so items put at a point draw from it, as Apple's
+    // row of glass buttons does (PR #942's pictures, macOS 27). A bar that
+    // wants room from the window's edge sets its own padding.
+    padding: MacOSTheme.glass ? 0 : MacOSTheme.spacingSmall
+    leftPadding: MacOSTheme.glass ? 0 : MacOSTheme.spacing
+    rightPadding: MacOSTheme.glass ? 0 : MacOSTheme.spacing
+    spacing: MacOSTheme.spacingSmall
+
     contentItem: Component {
         GlassGroup {}
     }
 
     background: Component {
         Rectangle {
-            implicitHeight: 38
+            implicitHeight: MacOSTheme.glass ? 0 : 38
             color: MacOSTheme.glass ? "transparent" : MacOSTheme.windowBackground
 
             Rectangle {

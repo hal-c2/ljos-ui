@@ -403,3 +403,30 @@ Feature: The macOS controls' Liquid Glass measures
         | content           | padding |
         | text: "Back"      | 12      |
         | iconName: "share" | 8       |
+
+  Rule: A glass toolbar is its items: it pads nothing
+
+    Background:
+      Given the system setting "liquid glass" is true
+
+    Scenario: A glass toolbar's items start where the toolbar does
+      # Apple's row of glass buttons placed at 30, 260 draws from 30, 260:
+      # the bar draws no plate, so it has no edge to keep its items from.
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.macOS
+        ToolBar {
+          objectName: "bar"
+          Row {
+            spacing: 8
+            ToolButton { text: "Back" }
+            ToolButton { text: "Share" }
+          }
+        }
+        """
+      Then the property "leftPadding" of "bar" is 0
+      And the property "topPadding" of "bar" is 0
+      And the property "contentItem.x" of "bar" is 0
+      And the property "contentItem.y" of "bar" is 0
+      And the property "implicitHeight" of "bar" is 24
