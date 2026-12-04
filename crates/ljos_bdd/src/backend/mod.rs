@@ -213,7 +213,12 @@ pub enum SystemSetting {
     ShowBorders(bool),
     /// Whether the platform itself draws Liquid Glass.
     LiquidGlass(bool),
+    /// Clear or Tinted: the slider at its end.
     GlassLook(ljos_a11y::GlassLook),
+    /// Where the Liquid Glass slider stands, from 0 (Clear) to 1 (Tinted).
+    GlassTint(f64),
+    /// The accent colour the user picked, or none.
+    Accent(Option<ljos_a11y::Accent>),
     /// How far, in pixels, a pointer goes before a press is a drag: what a
     /// platform such as Android says its touch slop is.
     DragDistance(i32),
