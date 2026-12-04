@@ -7,7 +7,7 @@
 //   https://developer.apple.com/documentation/swiftui/view/controlsize(_:)
 //   features/items/backdrop-effect.feature (the stripes and edge backdrops)
 //   docs/research/liquid-glass.md §5 and §10 (what each scene measures)
-// The scenes. The geometry here is the same as scenes.json and scenes/*.qml:
+// The scenes. The geometry here is the same as scenes.json and scenes/*.ljos:
 // change one, change the three. Lengths are points (= Ljós's logical pixels).
 // Each scene fills its window with its own opaque backdrop, because glass
 // composites what is behind it, the desktop included.

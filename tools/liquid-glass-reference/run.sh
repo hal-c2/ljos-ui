@@ -69,7 +69,7 @@ s = scenes.get(sys.argv[2])
 if s is None:
     known = ", ".join(sorted(scenes))
     sys.exit("no scene %r in scenes.json; it has: %s" % (sys.argv[2], known))
-print(s["size"][0], s["size"][1], s["qml"])
+print(s["size"][0], s["size"][1], s["entry"])
 ' "$here/scenes.json" "$1"
 }
 
@@ -83,7 +83,7 @@ done
 # the NSUserDefaults argument -NSGlassTintAmount (both for itself alone), and
 # draws its active look without being activated (main.swift, SceneWindow).
 # `ljos render` has no system appearance at all: each pass renders a copy of
-# scenes/ with Glass.qml's `dark` and `tinted` and the controls' MacOSTheme.dark
+# scenes/ with Glass.ljos's `dark` and `tinted` and the controls' MacOSTheme.dark
 # written in. `--example` makes render compile against the running engine,
 # which knows the dialect styles (Ljos.Controls.macOS) the table does not.
 for look in $looks; do
@@ -91,19 +91,19 @@ for look in $looks; do
     rm -rf "$sdir"
     cp -R "$here/scenes" "$sdir"
     if [[ "$look" == "dark" ]]; then
-        sed -i '' 's/readonly property bool dark: false/readonly property bool dark: true/' "$sdir/Glass.qml"
-        sed -i '' 's/MacOSTheme.dark = false/MacOSTheme.dark = true/' "$sdir"/*.qml
+        sed -i '' 's/readonly property bool dark: false/readonly property bool dark: true/' "$sdir/Glass.ljos"
+        sed -i '' 's/MacOSTheme.dark = false/MacOSTheme.dark = true/' "$sdir"/*.ljos
     fi
     if [[ "$tint" == "1" ]]; then
-        sed -i '' 's/readonly property bool tinted: false/readonly property bool tinted: true/' "$sdir/Glass.qml"
+        sed -i '' 's/readonly property bool tinted: false/readonly property bool tinted: true/' "$sdir/Glass.ljos"
     fi
     for s in $scenes; do
-        read -r w h qml < <(scene_info "$s")
+        read -r w h entry < <(scene_info "$s")
         echo "== $s ($look): Apple" >&2
         "$apple" --scene "$s" --appearance "$look" --snapshot "$out/apple/$s-$look.png" -NSGlassTintAmount "$tint" \
             >"$out/apple/$s-$look.log" 2>&1 || { echo "   Apple's $s failed; see $out/apple/$s-$look.log" >&2; }
         echo "== $s ($look): Ljós" >&2
-        "$ljos" render "$sdir" --entry "$qml" --size "${w}x${h}" --settle "$settle" \
+        "$ljos" render "$sdir" --entry "$entry" --size "${w}x${h}" --settle "$settle" \
             --system-fonts --example liquid-glass-reference --out "$out/ljos/$s-$look.png" \
             >"$out/ljos/$s-$look.log" 2>&1 || { echo "   Ljós's $s failed; see $out/ljos/$s-$look.log" >&2; }
     done

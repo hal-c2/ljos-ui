@@ -483,7 +483,7 @@ then updated on change:
 ## 10. Open unknowns, to measure on a Mac
 
 Each is checked by `tools/liquid-glass-reference/` (a SwiftUI app that
-shows the same scenes as the QML in `tools/liquid-glass-reference/scenes/`,
+shows the same scenes as the `.ljos` files in `tools/liquid-glass-reference/scenes/`,
 with the geometry both share in `scenes.json`) and `diff.py`; its
 `README.md` says which number in §5 each measurement updates. The cited
 notes this chapter was condensed from are

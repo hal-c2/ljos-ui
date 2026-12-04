@@ -8,7 +8,6 @@
 import Ljos.Ui
 import Ljos.Controls.macOS
 import Ljos.Layout
-import QtQml
 
 Item {
     width: 480; height: 360

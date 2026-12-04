@@ -12,7 +12,7 @@ end names what it still cannot do.
 | File | What |
 |---|---|
 | `Package.swift`, `Sources/GlassReference/` | the SwiftUI app (`swift run glass-reference`) |
-| `scenes/*.qml` | the same scenes in Ljós's dialect; `Glass.qml` holds the §5 tier numbers |
+| `scenes/*.ljos` | the same scenes in Ljós's dialect; `Glass.ljos` holds the §5 tier numbers |
 | `scenes.json` | the geometry all three share (sizes, glass rectangles, the ramp's grid, the bars) |
 | `diff.py` | pairs the pictures, writes diff pictures and a Markdown report |
 | `run.sh` | runs everything on a Mac |
@@ -45,7 +45,7 @@ its own opaque backdrop, because glass composites what is behind it):
 1. **List the scenes.** `cd tools/liquid-glass-reference && swift run glass-reference --list`. The first build downloads nothing and takes a minute.
 2. **Build Ljós.** From the repository root: `mise run build --release`.
 3. **Allow screen capture, once.** The app takes its own picture with ScreenCaptureKit, which needs the permission. Run one snapshot by hand: `swift run glass-reference --scene stripes --snapshot /tmp/s.png`. macOS asks; allow your terminal under *System Settings → Privacy & Security → Screen & System Audio Recording*, then **quit the terminal and open it again**. Open `/tmp/s.png`: the scene, with glass in the middle, no desktop behind it.
-4. **Look at it first.** `swift run glass-reference --scene variants` (no `--snapshot`) stays open. `--appearance light|dark|system` picks the look. The same scene in Ljós: `ljos run scenes/VariantsScene.qml` from this directory. Press the interactive rectangle in Apple's window: that is §10.13, for a person.
+4. **Look at it first.** `swift run glass-reference --scene variants` (no `--snapshot`) stays open. `--appearance light|dark|system` picks the look. The same scene in Ljós: `ljos run scenes/VariantsScene.ljos` from this directory. Press the interactive rectangle in Apple's window: that is §10.13, for a person.
 5. **The normal run.** `./run.sh`. It takes every scene in both apps, light then dark, and writes `out/default/report.md` (also printed). The pictures are in `out/default/{apple,ljos,diff}/`. Each diff picture is three panels: Apple | Ljós | ΔE × 8. Nothing on the Mac changes and no window takes focus: Apple's app is told the appearance (`--appearance`) and draws its active look without being activated, and Ljós renders a copy of the scenes with `dark: true`. `TINT=1 TAG=tinted ./run.sh` is the Liquid Glass slider at Tinted (`-NSGlassTintAmount 1`, for Apple's app alone; 0, the default, is Clear).
 6. **The settings runs.** The accessibility settings have no per-app switch: each flips one thing in System Settings by hand and runs again into its own directory with `TAG` and one appearance (`LOOKS=light`). Put every setting back afterwards. `ljos render` reads none of them, so its pictures stay the plain glass.
 
@@ -84,7 +84,7 @@ Per scene and appearance there are two tables.
 
 ## What each scene updates in `docs/research/liquid-glass.md`
 
-Take Apple's numbers from the report, change the spec, then change `Glass.qml` and the style's tier numbers in the same commit, and run again until the ΔE falls.
+Take Apple's numbers from the report, change the spec, then change `Glass.ljos` and the style's tier numbers in the same commit, and run again until the ΔE falls.
 
 | Scene and row | §10 unknown | The number to update in §5 |
 |---|---|---|
@@ -109,7 +109,7 @@ Take Apple's numbers from the report, change the spec, then change `Glass.qml` a
 - The window is **borderless**, so pictures are exactly the scene; `controls` therefore has a toolbar of glass buttons in a `GlassEffectContainer`, not an `NSToolbar`.
 - **ΔE is CIE76** (plain Lab distance), luminance is Y' = 0.299 R + 0.587 G + 0.114 B.
 - **Pillow only** beyond the standard library; no numpy: the loops are small.
-- `Glass.qml` **copies the §5 numbers** instead of reading `MacOSTheme.glass`, so the primitive is measured; `controls` is the scene that draws the style. Change both together.
+- `Glass.ljos` **copies the §5 numbers** instead of reading `MacOSTheme.glass`, so the primitive is measured; `controls` is the scene that draws the style. Change both together.
 - The appearance is **told to each app** (`--appearance`, a dark copy of the scenes), never flipped in System Settings: the run leaves the Mac as it was.
 - The tint is laid over as the fill at **0.95** in Ljós, as Apple's `.tint(.blue)` measures on macOS 27 (§10.5). Its blue follows the appearance and is the one Apple's tinted glass draws, solved back through 0.95: `#0076e9` light, `#0a96ff` dark. systemBlue (`#007aff`, `#0a84ff`) through 0.95 misses Apple's by up to about 20 levels.
 - Labels follow the appearance (`dark`), not `contentIsDark`, in `ramp` and `variants`: Apple's macOS glass never flips them (§10.7).

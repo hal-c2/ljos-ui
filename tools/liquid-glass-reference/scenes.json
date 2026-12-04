@@ -1,16 +1,16 @@
 {
-  "_comment": "Sources: docs/research/liquid-glass.md section 5 and 10 (what each scene measures); features/items/backdrop-effect.feature (the stripes and edge backdrops). The geometry every implementation shares: Sources/GlassReference/Scenes.swift and scenes/*.qml hard-code these same numbers, diff.py reads them from here. Lengths are logical pixels. 'qml' is the entry file under scenes/. Stripes: white where x % 8 < 4, black elsewhere.",
+  "_comment": "Sources: docs/research/liquid-glass.md section 5 and 10 (what each scene measures); features/items/backdrop-effect.feature (the stripes and edge backdrops). The geometry every implementation shares: Sources/GlassReference/Scenes.swift and scenes/*.ljos hard-code these same numbers, diff.py reads them from here. Lengths are logical pixels. 'entry' is the entry file under scenes/. Stripes: white where x % 8 < 4, black elsewhere.",
   "stripes": {
-    "qml": "StripesScene.qml", "size": [400, 300], "backdrop": "stripes",
+    "entry": "StripesScene.ljos", "size": [400, 300], "backdrop": "stripes",
     "regions": [{"name": "medium", "rect": [100, 75, 200, 150], "radius": 28}]
   },
   "edge": {
-    "qml": "EdgeScene.qml", "size": [400, 300], "backdrop": "edge",
+    "entry": "EdgeScene.ljos", "size": [400, 300], "backdrop": "edge",
     "band_end": 96,
     "regions": [{"name": "medium", "rect": [100, 75, 200, 150], "radius": 28}]
   },
   "ramp": {
-    "qml": "RampScene.qml", "size": [400, 300], "backdrop": "ramp",
+    "entry": "RampScene.ljos", "size": [400, 300], "backdrop": "ramp",
     "grid": {
       "w": 30, "h": 22, "radius": 11,
       "rows": [
@@ -21,12 +21,12 @@
     "regions": []
   },
   "colors": {
-    "qml": "ColorsScene.qml", "size": [400, 300], "backdrop": "bars",
+    "entry": "ColorsScene.ljos", "size": [400, 300], "backdrop": "bars",
     "bars": ["cc6666", "cc9966", "cccc66", "66cc66", "66cccc", "6666cc", "9966cc", "cc66cc"],
     "regions": [{"name": "medium", "rect": [100, 75, 200, 150], "radius": 28}]
   },
   "container": {
-    "qml": "ContainerScene.qml", "size": [400, 300], "backdrop": "stripes",
+    "entry": "ContainerScene.ljos", "size": [400, 300], "backdrop": "stripes",
     "pairs": [
       {"name": "spacing 20 (merges)", "y": 60, "h": 44, "gap": [195, 205]},
       {"name": "spacing 4 (stays apart)", "y": 180, "h": 44, "gap": [195, 205]}
@@ -39,7 +39,7 @@
     ]
   },
   "sizes": {
-    "qml": "SizesScene.qml", "size": [640, 300], "backdrop": "stripes",
+    "entry": "SizesScene.ljos", "size": [640, 300], "backdrop": "stripes",
     "regions": [
       {"name": "small (mini button)", "rect": [40, 138, 64, 24], "radius": 8},
       {"name": "medium (toolbar group)", "rect": [184, 128, 168, 44], "radius": 22},
@@ -47,7 +47,7 @@
     ]
   },
   "variants": {
-    "qml": "VariantsScene.qml", "size": [400, 300], "backdrop": "stripes",
+    "entry": "VariantsScene.ljos", "size": [400, 300], "backdrop": "stripes",
     "regions": [
       {"name": "regular", "rect": [30, 30, 140, 100], "radius": 24},
       {"name": "clear", "rect": [230, 30, 140, 100], "radius": 24},
@@ -56,12 +56,12 @@
     ]
   },
   "controls": {
-    "qml": "ControlsScene.qml", "size": [480, 360], "backdrop": "bars",
+    "entry": "ControlsScene.ljos", "size": [480, 360], "backdrop": "bars",
     "bars": ["cc6666", "cc9966", "cccc66", "66cc66", "66cccc", "6666cc", "9966cc", "cc66cc"],
     "regions": []
   },
   "heights": {
-    "qml": "HeightsScene.qml", "size": [400, 200], "backdrop": "bars",
+    "entry": "HeightsScene.ljos", "size": [400, 200], "backdrop": "bars",
     "bars": ["cc6666", "cc9966", "cccc66", "66cc66", "66cccc", "6666cc", "9966cc", "cc66cc"],
     "regions": []
   }
