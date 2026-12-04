@@ -17,7 +17,7 @@ use std::{
         Arc, Mutex, MutexGuard, PoisonError,
         mpsc::{Receiver, RecvTimeoutError, channel},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use ljos_child::Reaped;
@@ -474,8 +474,9 @@ struct App {
     errors: Arc<Mutex<Vec<String>>>,
     /// The scenario's desktop, which lives as long as the application.
     _desktop: Option<desktop::Desktop>,
-    /// Each thread's wakes when they began to be counted.
+    /// Each thread's wakes when they began to be counted, and when.
     wakes_from: Option<BTreeMap<u32, (String, u64)>>,
+    wakes_counted_at: Option<Instant>,
     /// The token file its inspector wrote.
     token_file: PathBuf,
     /// What the last burst of calls to its inspector came to.
@@ -913,6 +914,7 @@ impl Rig {
             errors,
             _desktop: desktop,
             wakes_from: None,
+            wakes_counted_at: None,
             token_file: PathBuf::new(),
             burst: None,
         };
@@ -1646,7 +1648,45 @@ impl Slot {
     pub fn count_wakes(&mut self) -> Result<(), String> {
         let app = self.app()?;
         app.wakes_from = Some(thread_wakes(app.child.id())?);
+        app.wakes_counted_at = Some(Instant::now());
         Ok(())
+    }
+
+    /// What the application's inspector says woke its UI thread since the
+    /// wakes were counted, the earliest first, each with how long after
+    /// the counting: `app_watch`'s `woke`, which the server's thread
+    /// answers without waking the UI thread. `None` when the application
+    /// has no inspector to ask.
+    ///
+    /// # Errors
+    /// No application was started, its wakes were not counted, or its
+    /// inspector does not answer.
+    pub fn wakes_named(&mut self) -> Result<Option<Vec<(Duration, String)>>, String> {
+        let rig = self
+            .rig
+            .as_mut()
+            .ok_or_else(|| "the author has started no application".to_owned())?;
+        let counted_at = rig.app()?.wakes_counted_at.ok_or(NOT_COUNTED)?;
+        let Some(server) = rig.server.as_mut() else {
+            return Ok(None);
+        };
+        let params = json!({ "name": "app_watch", "arguments": {} });
+        let result = server
+            .request("tools/call", params)?
+            .map_err(|e| format!("the inspector refused `app_watch`: {e}"))?;
+        let answered = Instant::now();
+        let mut named: Vec<(Duration, String)> = result["structuredContent"]["woke"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|w| {
+                let at = answered.checked_sub(Duration::from_millis(w["ago_ms"].as_u64()?))?;
+                let after = at.checked_duration_since(counted_at)?;
+                Some((after, w["by"].as_str()?.to_owned()))
+            })
+            .collect();
+        named.sort();
+        Ok(Some(named))
     }
 
     /// The threads other than the main one that woke since the wakes were

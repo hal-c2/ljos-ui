@@ -118,7 +118,15 @@ fn window_woke_at_most(w: &mut LjosWorld, most: u64) -> StepResult {
     // The main thread runs the loop of an application the author started.
     if w.author().0.started() {
         let woke = w.author().0.main_wakes_counted()?;
-        return woke_at_most(woke, most).map_err(|e| e.to_string());
+        return woke_at_most(woke, most).map_err(|e| {
+            // Read only now: asking is no wake of the UI thread, but the
+            // answer is only wanted when there is a wake to explain.
+            match w.author().0.wakes_named() {
+                Ok(Some(named)) => format!("{e}; {}", said_woke(&named)),
+                Ok(None) => format!("{e}; it has no inspector to say what woke it"),
+                Err(asked) => format!("{e}; what woke it is not known: {asked}"),
+            }
+        });
     }
     w.each(|b| woke_at_most(b.probes()?.window_wakes_counted()?, most))
 }
@@ -152,6 +160,18 @@ fn all_woke_at_most(main: u64, others: &[(String, u64)], most: u64) -> Result<()
         "the application's threads woke {all} times, not at most {most}: the window's {main}, {}",
         said.join(", ")
     )))
+}
+
+/// What the application said woke its UI thread, in words.
+fn said_woke(named: &[(std::time::Duration, String)]) -> String {
+    if named.is_empty() {
+        return "the application names no wake since they were counted".to_owned();
+    }
+    let each: Vec<String> = named
+        .iter()
+        .map(|(after, by)| format!("by {by} {} ms after", after.as_millis()))
+        .collect();
+    format!("the application says it woke {}", each.join(", "))
 }
 
 fn woke_at_most(woke: u64, most: u64) -> Result<(), BackendError> {
