@@ -58,6 +58,11 @@ impl Counter {
         let n = cx.get(Counter::COUNT)?;
         cx.set(Counter::COUNT, n + 1)
     }
+
+    #[ljos(invokable)]
+    fn total(cx: &Cx) -> Result<i32, EngineError> {
+        cx.get(Counter::COUNT)
+    }
 }
 
 /// A native singleton: a file reads its members and makes none.
@@ -153,6 +158,27 @@ fn qml_compiled_against_the_dump_runs_with_the_native_types() {
         .unwrap();
     assert_eq!(engine.read_by_name(root, "seen").to_number(), 42.0);
     assert_eq!(engine.read_by_name(root, "step").to_number(), 10.0);
+}
+
+/// What a native method gives is the type the dump records for it, not
+/// `unknown`: a file in Ljós's API that takes it as that type builds, and
+/// one that takes it as another type fails the build.
+#[test]
+fn a_native_method_gives_the_type_the_dump_records() {
+    let total = |binding: &str| {
+        let dir = project(MAIN);
+        std::fs::write(
+            dir.path().join("qml/Total.ljos"),
+            format!(
+                "import Ljos.Ui\nimport Example\n\nItem {{\n    Counter {{ id: counter }}\n    property int seen: {binding}\n}}\n"
+            ),
+        )
+        .unwrap();
+        dir
+    };
+    compile(&total("counter.total() + 1")).unwrap();
+    let err = build_error(&total("counter.total().length"));
+    assert!(err.contains("length"), "{err}");
 }
 
 #[test]
