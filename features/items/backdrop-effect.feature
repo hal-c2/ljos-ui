@@ -48,7 +48,11 @@ Feature: BackdropEffect
         | edge             | 0           |
         | dispersion       | 0           |
         | rim              | 0           |
+        | rimWidth         | 1           |
         | lightAngle       | -45         |
+        | rimOpposite      | 0.35        |
+        | toneKnee         | 1           |
+        | toneSlope        | 1           |
         | highlight        | 0           |
         | fallbackColor    | "#f2f2f2"   |
         | quality          | 0           |
@@ -146,6 +150,51 @@ Feature: BackdropEffect
       When 100 milliseconds pass
       Then the pixel at 52, 100 of the window is within 60 of "#ffffff"
       And the pixel at 100, 100 of the window is within 2 of "#000000"
+
+    Scenario: The rim is a line on the edges that face the light
+      # The light from above and as bright opposite it: the top and bottom
+      # edges are lit, the sides are not. The rim line is 1 pixel wide
+      # whatever the lens band: at the edge pixel's centre, half a width
+      # in, it adds 0.25 × rim_profile(0.5) = 0.25 × 0.747 of white, 48
+      # levels; a pixel further in, 0.25 × 0.15, 10 levels.
+      Given the QML:
+        """qml
+        import Ljos.Ui
+        Rectangle {
+          width: 200; height: 200; fill: "#000000"
+          BackdropEffect {
+            x: 50; y: 50; width: 100; height: 100
+            rim: 0.25; rimWidth: 1; lightAngle: -90; rimOpposite: 1
+          }
+        }
+        """
+      When 100 milliseconds pass
+      Then the pixel at 100, 50 of the window is within 3 of "#303030"
+      And the pixel at 100, 149 of the window is within 3 of "#303030"
+      And the pixel at 100, 51 of the window is within 3 of "#0a0a0a"
+      And the pixel at 50, 100 of the window is within 1 of "#000000"
+      And the pixel at 100, 100 of the window is "#000000"
+
+    Scenario: Past the tone's knee what lies beneath is compressed
+      # Knee 0.5, slope 0.5: the curve bends between 0.4 and 0.6. #404040
+      # (0.25) is under it and stays; #c0c0c0 (0.753) is over it and comes
+      # out 0.5 + 0.253 × 0.5 = 0.627, 160 levels.
+      Given the QML:
+        """qml
+        import Ljos.Ui
+        Rectangle {
+          width: 200; height: 200; fill: "#404040"
+          Rectangle { x: 100; width: 100; height: 200; fill: "#c0c0c0" }
+          BackdropEffect {
+            x: 50; y: 50; width: 100; height: 100
+            toneKnee: 0.5; toneSlope: 0.5
+          }
+        }
+        """
+      When 100 milliseconds pass
+      Then the pixel at 75, 100 of the window is within 2 of "#404040"
+      And the pixel at 125, 100 of the window is within 2 of "#a0a0a0"
+      And the pixel at 175, 100 of the window is "#c0c0c0"
 
     Scenario: Items it covers that are drawn after it are not in its picture
       Given the QML:
@@ -270,9 +319,32 @@ Feature: BackdropEffect
 
   Rule: A group flows its effects together
 
-    Scenario: Two effects nearer than the group's spacing join
-      # The gap is 10 and the spacing 20: the bridge between the capsules
-      # covers the middle of the gap whenever the gap is under the spacing.
+    Scenario: Two effects nearer than half the group's spacing join
+      # The gap is 10 and the spacing 30: the smooth union pulls the shape
+      # in by spacing / 4 where the capsules are equally near, so the gap's
+      # middle lies 5 - 7.5 = 2.5 inside the bridge.
+      Given the QML:
+        """qml
+        import Ljos.Ui
+        Rectangle {
+          width: 200; height: 200; fill: "#ff0000"
+          BackdropGroup {
+            anchors.fill: parent
+            spacing: 30
+            BackdropEffect { x: 20; y: 80; width: 60; height: 40; radius: 20; saturation: 0 }
+            BackdropEffect { x: 90; y: 80; width: 60; height: 40; radius: 20; saturation: 0 }
+          }
+        }
+        """
+      When 100 milliseconds pass
+      Then the pixel at 85, 100 of the window is within 8 of "#4c4c4c"
+
+    Scenario: A gap of half the spacing is not bridged at rest
+      # Apple's GlassEffectContainer, measured on macOS 27, leaves a gap of
+      # half its spacing open (docs/research/liquid-glass.md §10.9). Gap 10,
+      # spacing 20: at the gap's middle the union only reaches the middle,
+      # and 10 above it, where the caps curve away 6.3 and 7.2 pixels, it
+      # pulls in 4.5 and leaves 1.7 open.
       Given the QML:
         """qml
         import Ljos.Ui
@@ -287,7 +359,8 @@ Feature: BackdropEffect
         }
         """
       When 100 milliseconds pass
-      Then the pixel at 85, 100 of the window is within 8 of "#4c4c4c"
+      Then the pixel at 85, 90 of the window is "#ff0000"
+      And the pixel at 85, 110 of the window is "#ff0000"
 
     Scenario: Effects further apart than its spacing stay apart
       Given the QML:

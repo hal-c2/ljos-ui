@@ -42,11 +42,14 @@
 //!    outward normal, by up to [`Material::lensing`], as a thick convex
 //!    lens bends light at its edge; with [`Material::dispersion`] red reads
 //!    a little further and blue a little nearer.
-//! 4. Saturation, then brightness, then [`Material::tint`] (its hue laid
-//!    over, the luminance kept), then [`Material::fill`] over it all, then
-//!    grain ([`Material::noise`]).
-//! 5. A light rim: the edge band lit where its normal faces
-//!    [`Material::light_angle`], more faintly on the opposite side.
+//! 4. Saturation, then brightness, then the tone's knee
+//!    ([`Material::tone_knee`], which keeps highlights down), then
+//!    [`Material::tint`] (its hue laid over, the luminance kept), then
+//!    [`Material::fill`] over it all, then grain ([`Material::noise`]).
+//! 5. A light rim: a line [`Material::rim_width`] wide at the shape's edge,
+//!    whatever its lens band, adding light where its normal faces
+//!    [`Material::light_angle`] and [`Material::rim_opposite`] as much on
+//!    the opposite side ([`rim_profile`]).
 //! 6. A glow where the user touches ([`Material::highlight`]).
 //! 7. The contrast border, then the shape's antialiased coverage; outside
 //!    the shape, the shadow.
@@ -138,11 +141,27 @@ pub struct Material {
     pub edge: f32,
     /// 0..1: how far apart red and blue are bent.
     pub dispersion: f32,
-    /// 0..1: the strength of the light rim.
+    /// 0..1: the light the rim adds to each channel where it is brightest,
+    /// on the edge that faces the light.
     pub rim: f32,
+    /// The rim's line: how wide it is, in logical pixels. It is a line of
+    /// its own, whatever [`Self::edge`] is: see [`rim_profile`].
+    pub rim_width: f32,
     /// Where the light comes from, in degrees, clockwise from the right
     /// with y pointing down: -90 is from above, -135 from the top left.
     pub light_angle: f32,
+    /// 0..1: how brightly the rim is lit on the edges facing away from the
+    /// light, as a share of the side facing it. 1 lights both alike, so
+    /// that [`Self::light_angle`] names an axis: -90 lights the top and
+    /// the bottom edges and leaves the sides dark.
+    pub rim_opposite: f32,
+    /// 0..1: where each channel starts to be compressed, after the
+    /// brightness: see [`tone`]. 1 with any slope, or any knee with slope
+    /// 1, leaves the colours as they are.
+    pub tone_knee: f32,
+    /// 0..1: above the knee a change in what lies beneath shows as this
+    /// much of itself, which keeps highlights down.
+    pub tone_slope: f32,
     /// 0..1: the touch glow, at [`Self::highlight_at`].
     pub highlight: f32,
     pub highlight_at: Point,
@@ -169,7 +188,11 @@ impl Default for Material {
             edge: 0.0,
             dispersion: 0.0,
             rim: 0.0,
+            rim_width: 1.0,
             light_angle: -45.0,
+            rim_opposite: 0.35,
+            tone_knee: 1.0,
+            tone_slope: 1.0,
             highlight: 0.0,
             highlight_at: Point::ZERO,
             noise: 0.0,
@@ -195,10 +218,11 @@ pub struct BackdropOp {
     /// One to [`MAX_SHAPES`] shapes, merged where they come close.
     pub shapes: Vec<BackdropShape>,
     /// The smooth union's width, in logical pixels; 0 keeps the shapes
-    /// apart. Two shapes a gap `g` apart are bridged when `smooth` is more
-    /// than `2 g`, so `BackdropGroup` sets it to twice its `spacing`: a
-    /// gap narrower than the spacing closes, as `GlassEffectContainer`'s
-    /// spacing is described.
+    /// apart. Two shapes a gap `g` apart start to lean toward each other
+    /// when `g` is under `smooth`, and are bridged when `g` is under half
+    /// of it. `BackdropGroup` sets it to its `spacing`: Apple's glass
+    /// measured on macOS 27 (docs/research/liquid-glass.md §10.9) leaves a
+    /// gap of half the spacing open at rest, touching at most at a point.
     pub smooth: f32,
     pub material: Material,
     pub shadow: Option<BackdropShadow>,
@@ -296,6 +320,7 @@ impl BackdropOp {
                 blur: m.blur * sf,
                 lensing: m.lensing * sf,
                 edge: m.edge * sf,
+                rim_width: m.rim_width * sf,
                 highlight_at: Point::new(m.highlight_at.x * s, m.highlight_at.y * s),
                 border: m.border.map(|(w, c)| (w * sf, c)),
                 ..*m
@@ -444,7 +469,7 @@ pub fn blur_plan(sigma_px: f32) -> BlurPlan {
 pub struct GlassUniforms(pub Vec<f32>);
 
 /// Members before the shapes, each four floats.
-const HEAD_VEC4S: usize = 15;
+const HEAD_VEC4S: usize = 16;
 
 impl GlassUniforms {
     /// Bytes, little-endian, as a uniform buffer takes them.
@@ -566,6 +591,14 @@ pub fn glass_uniforms(op: &BackdropOp, place: &Placement) -> GlassUniforms {
     ]);
     // params3: light direction, highlight, opacity.
     v.extend([lx, ly, m.highlight.clamp(0.0, 1.0), place.opacity]);
+    // params4: rim width (device px), the rim's opposite side, the tone's
+    // knee and slope.
+    v.extend([
+        m.rim_width.max(0.0) * scale,
+        m.rim_opposite.clamp(0.0, 1.0),
+        m.tone_knee.clamp(0.0, 1.0),
+        m.tone_slope.clamp(0.0, 1.0),
+    ]);
     // highlight: where (item units), its radius (item units), border width
     // (device px).
     v.extend([
@@ -824,12 +857,67 @@ fn over(dst: [f32; 4], src: Rgba) -> [f32; 4] {
     ]
 }
 
+/// How wide the tone's knee is: the curve bends from slope 1 to
+/// [`Material::tone_slope`] over this much of a channel, centred on
+/// [`Material::tone_knee`].
+// DECISION: a fixed width, not a property. Apple's dark glass, the one
+// curve measured (docs/research/liquid-glass.md §10.10), fits it to a
+// level, and a third number would be one more to set without a measure.
+pub const TONE_WIDTH: f32 = 0.2;
+
+/// One channel through the tone curve: unchanged up to `knee - w/2`, a
+/// line of slope `slope` through `(knee, knee)` past `knee + w/2`, and a
+/// parabola between that meets both with their slopes (`w` is
+/// [`TONE_WIDTH`]). A slope of 1 is the identity.
+pub fn tone(v: f32, knee: f32, slope: f32) -> f32 {
+    if slope >= 1.0 {
+        return v;
+    }
+    let lo = knee - TONE_WIDTH / 2.0;
+    let hi = knee + TONE_WIDTH / 2.0;
+    if v <= lo {
+        v
+    } else if v >= hi {
+        knee + (v - knee) * slope
+    } else {
+        let x = v - lo;
+        v + (slope - 1.0) * x * x / (2.0 * TONE_WIDTH)
+    }
+}
+
+/// The rim line's light at a depth `t` inside the shape, counted in
+/// [`Material::rim_width`]s, as a share of [`Material::rim`]: a core that
+/// fades over the first 1.4 widths and a faint tail out to
+/// [`RIM_REACH`] widths, 0.75 to 0.25 at the edge, where it is 1.
+///
+/// Fitted to Apple's glass on macOS 27 at 2x (docs/research/liquid-glass.md
+/// §10.8): its top edge reads +57 over light glass and +59 over dark at the
+/// edge pixel, +11 a pixel in and a few levels to 3 points in; its sides
+/// read nothing.
+pub fn rim_profile(t: f32) -> f32 {
+    // Outside the shape, where only the antialiased edge is drawn, the
+    // line is as bright as at the edge.
+    let t = t.max(0.0);
+    if t >= RIM_REACH {
+        return 0.0;
+    }
+    let x = (t / 1.4).min(1.0);
+    let core = 1.0 - x * x * (3.0 - 2.0 * x);
+    let tail = 1.0 - t / RIM_REACH;
+    0.75 * core + 0.25 * tail * tail
+}
+
+/// How deep the rim line reaches, in [`Material::rim_width`]s.
+pub const RIM_REACH: f32 = 7.0;
+
 /// What the material makes of the colour `c` (straight) read from
 /// beneath, before the rim, glow, border and coverage.
 pub fn colour(m: &Material, c: [f32; 3]) -> [f32; 3] {
     let l = luma(c);
     let mut c = c.map(|v| l + (v - l) * m.saturation);
     c = c.map(|v| (v + m.brightness).clamp(0.0, 1.0));
+    let (knee, slope) = (m.tone_knee.clamp(0.0, 1.0), m.tone_slope.clamp(0.0, 1.0));
+    c = c.map(|v| tone(v, knee, slope));
     if m.tint.a > 0.0 {
         let t = [
             m.tint.r / m.tint.a,
@@ -870,6 +958,7 @@ pub fn glass_cpu(
     let (lx, ly) = light_direction(m.light_angle);
     let lens_px = f64::from(m.lensing.max(0.0)) * scale;
     let edge_px = f64::from(m.edge.max(0.0)) * scale;
+    let rim_px = f64::from(m.rim_width.max(0.0)) * scale;
     let full = m.tier == Tier::Full;
     let hl_r = f64::from(highlight_radius(op.shape_bounds()));
     let (x0, y0, w, h) = area;
@@ -896,6 +985,7 @@ pub fn glass_cpu(
                         linear,
                         lens_px,
                         edge_px,
+                        rim_px,
                         light: (lx, ly),
                         full,
                         hl_r,
@@ -926,6 +1016,7 @@ struct Shading {
     linear: Affine,
     lens_px: f64,
     edge_px: f64,
+    rim_px: f64,
     light: (f32, f32),
     full: bool,
     hl_r: f64,
@@ -948,7 +1039,14 @@ fn shade(
     } else {
         0.0
     };
-    let normal = if s.full && e > 0.0 {
+    // How deep in the rim line, in its widths.
+    let depth = if s.rim_px > 0.0 {
+        (-d_px / s.rim_px) as f32
+    } else {
+        RIM_REACH
+    };
+    let rim_on = s.full && m.rim > 0.0 && depth < RIM_REACH;
+    let normal = if s.full && (e > 0.0 || rim_on) {
         let n = s.linear * field.normal(local).to_point();
         let n = n.to_vec2();
         let len = n.hypot();
@@ -985,13 +1083,16 @@ fn shade(
             *v = (*v + n).clamp(0.0, 1.0);
         }
     }
-    if s.full && m.rim > 0.0 && e > 0.0 {
+    if rim_on {
         let facing = (normal.x as f32) * s.light.0 + (normal.y as f32) * s.light.1;
-        let lit = facing.max(0.0).powi(2) + 0.35 * (-facing).max(0.0).powi(2);
-        // A thin bright line at the rim and a softer sheen inside it.
-        let spec = m.rim * (e.powi(6) as f32 * (0.25 + lit) + 0.4 * e.powi(2) as f32 * lit);
+        let opposite = m.rim_opposite.clamp(0.0, 1.0);
+        let lit = facing.max(0.0).powi(2) + opposite * (-facing).max(0.0).powi(2);
+        // DECISION: the line adds light rather than screening it: Apple's
+        // reads +57 over light glass and +59 over dark, one lift on two
+        // bases, where a screen would lift the dark one twice as much.
+        let lift = m.rim.clamp(0.0, 1.0) * rim_profile(depth) * lit;
         for v in &mut p[..3] {
-            *v += (1.0 - *v) * spec.clamp(0.0, 1.0);
+            *v = (*v + lift).min(1.0);
         }
     }
     if s.full && m.highlight > 0.0 {
@@ -1311,11 +1412,117 @@ mod tests {
         let b = BackdropShape::rounded(Rect::new(50.0, 0.0, 90.0, 40.0), 20.0);
         let mut op = BackdropOp::single(a, Material::default());
         op.shapes.push(b);
-        // Twice a spacing of 20 bridges a gap of 10; twice 4 does not.
-        op.smooth = 40.0;
+        // A spacing of 30 bridges a gap of 10: at its middle the union
+        // reaches 5 - 30 / 4 inside; 4 does not.
+        op.smooth = 30.0;
         assert!(op.field().distance(Point::new(45.0, 20.0)) < 0.0);
-        op.smooth = 8.0;
+        op.smooth = 4.0;
         assert!(op.field().distance(Point::new(45.0, 20.0)) > 0.0);
+    }
+
+    #[test]
+    fn a_gap_of_half_the_smoothness_touches_at_most_at_a_point() {
+        let a = BackdropShape::rounded(Rect::new(0.0, 0.0, 40.0, 40.0), 20.0);
+        let b = BackdropShape::rounded(Rect::new(50.0, 0.0, 90.0, 40.0), 20.0);
+        let mut op = BackdropOp::single(a, Material::default());
+        op.shapes.push(b);
+        op.smooth = 20.0;
+        // At the gap's middle the union only reaches the gap's middle...
+        assert!(op.field().distance(Point::new(45.0, 20.0)).abs() < 1e-9);
+        // ...and above it, where the caps curve away, stays open: each cap
+        // is 6.9 away, the union pulls in 5.
+        assert!(op.field().distance(Point::new(45.0, 10.0)) > 1.5);
+        // Twice the smoothness, the old reading of a spacing, closes it.
+        op.smooth = 40.0;
+        assert!(op.field().distance(Point::new(45.0, 10.0)) < -2.5);
+    }
+
+    #[test]
+    fn the_tone_curve_keeps_the_shadows_and_compresses_past_its_knee() {
+        for v in [0.0, 0.2, 0.47] {
+            assert_eq!(tone(v, 0.58, 0.3), v);
+        }
+        // Past the knee's width, a line of the slope through the knee.
+        assert!((tone(0.9, 0.58, 0.3) - (0.58 + 0.32 * 0.3)).abs() < 1e-6);
+        // It meets both sides without a step.
+        for edge in [0.48, 0.68] {
+            let below = tone(edge - 1e-4, 0.58, 0.3);
+            let above = tone(edge + 1e-4, 0.58, 0.3);
+            assert!((below - above).abs() < 1e-3, "{edge}: {below} {above}");
+        }
+        // A slope of 1 changes nothing, wherever the knee.
+        for v in [0.0, 0.5, 0.58, 0.7, 1.0] {
+            assert_eq!(tone(v, 0.58, 1.0), v);
+        }
+    }
+
+    #[test]
+    fn apples_dark_small_glass_comes_out_of_the_tone_curve() {
+        // docs/research/liquid-glass.md §10.10: beneath 0, 128 and 190,
+        // Apple's dark small glass reads 33, 122 and 137.
+        let m = Material {
+            brightness: 0.14,
+            tone_knee: 0.58,
+            tone_slope: 0.3,
+            fill: Rgba::from_straight(28.0 / 255.0, 28.0 / 255.0, 30.0 / 255.0, 0.24),
+            ..Material::default()
+        };
+        for (beneath, apple) in [(0.0f32, 33.0f32), (128.0, 122.0), (190.0, 137.0)] {
+            let c = colour(&m, [beneath / 255.0; 3])[1];
+            let out = (c * (1.0 - m.fill.a) + m.fill.g) * 255.0;
+            assert!((out - apple).abs() < 1.5, "{beneath}: {out}");
+        }
+    }
+
+    #[test]
+    fn the_rim_line_fades_within_a_few_widths() {
+        assert!((rim_profile(0.0) - 1.0).abs() < 1e-6);
+        assert!(rim_profile(-0.5) == rim_profile(0.0));
+        // At 1x pixel centres: 47, 10, 6 and 4 levels of a rim of 0.25.
+        let levels = |t: f32| 0.25 * rim_profile(t) * 255.0;
+        assert!((levels(0.5) - 47.5).abs() < 1.0);
+        assert!((levels(1.5) - 9.6).abs() < 1.0);
+        assert!((levels(2.5) - 6.4).abs() < 1.0);
+        assert!((levels(3.5) - 3.9).abs() < 1.0);
+        assert_eq!(rim_profile(RIM_REACH), 0.0);
+    }
+
+    #[test]
+    fn the_rim_lights_the_edges_that_face_the_light_and_not_the_sides() {
+        let op = BackdropOp::single(
+            BackdropShape::rounded(Rect::new(0.0, 0.0, 40.0, 40.0), 0.0),
+            Material {
+                rim: 0.25,
+                rim_width: 1.0,
+                light_angle: -90.0,
+                rim_opposite: 1.0,
+                ..Material::default()
+            },
+        );
+        let pixels: Vec<u8> = [0u8, 0, 0, 0xff].repeat(40 * 40);
+        let beneath = Captured {
+            pixels: &pixels,
+            width: 40,
+            height: 40,
+            x: 0,
+            y: 0,
+        };
+        let place = Placement {
+            to_device: Affine::IDENTITY,
+            captured: Rect::new(0.0, 0.0, 40.0, 40.0),
+            opacity: 1.0,
+        };
+        let out = glass_cpu(&op, &place, &beneath, (0, 0, 40, 40));
+        let red = |x: usize, y: usize| out[(y * 40 + x) * 4];
+        assert!(
+            (i32::from(red(20, 0)) - 48).abs() <= 1,
+            "top {}",
+            red(20, 0)
+        );
+        assert_eq!(red(20, 0), red(20, 39), "top and bottom alike");
+        assert!(red(20, 1) < 12, "a pixel in {}", red(20, 1));
+        assert!(red(0, 20) <= 1, "the side {}", red(0, 20));
+        assert_eq!(red(20, 20), 0, "the middle");
     }
 
     #[test]
@@ -1369,6 +1576,9 @@ mod tests {
             },
         );
         assert_eq!(u.bytes().len(), GlassUniforms::SIZE);
+        // params4 follows params3: the rim's width in device pixels, its
+        // opposite side, the tone's knee and slope.
+        assert_eq!(u.0[32..36], [2.0, 0.35, 1.0, 1.0]);
     }
 
     #[test]

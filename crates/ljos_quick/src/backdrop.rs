@@ -107,11 +107,26 @@ pub struct BackdropEffect {
     pub edge: f64,
     #[ljos(notify)]
     pub dispersion: f64,
+    /// 0..1: the light the rim line adds where it is brightest.
     #[ljos(notify)]
     pub rim: f64,
+    /// How wide the rim line is, in logical pixels, whatever `edge` is.
+    #[ljos(notify)]
+    pub rim_width: f64,
     /// Degrees, clockwise from the right with y pointing down.
     #[ljos(notify)]
     pub light_angle: f64,
+    /// 0..1: how brightly the rim is lit on the side facing away from the
+    /// light; 1 lights both alike.
+    #[ljos(notify)]
+    pub rim_opposite: f64,
+    /// 0..1: where each channel starts to be compressed after the
+    /// brightness, to keep highlights down.
+    #[ljos(notify)]
+    pub tone_knee: f64,
+    /// 0..1: how much of a change above the knee shows; 1 keeps it all.
+    #[ljos(notify)]
+    pub tone_slope: f64,
     #[ljos(notify)]
     pub highlight: f64,
     #[ljos(notify)]
@@ -163,7 +178,11 @@ impl Default for BackdropEffect {
             edge: 0.0,
             dispersion: 0.0,
             rim: 0.0,
+            rim_width: 1.0,
             light_angle: -45.0,
+            rim_opposite: 0.35,
+            tone_knee: 1.0,
+            tone_slope: 1.0,
             highlight: 0.0,
             highlight_at: Point::default(),
             noise: 0.0,
@@ -187,8 +206,9 @@ impl Default for BackdropEffect {
 impl BackdropEffect {}
 
 /// Makes its descendant `BackdropEffect`s of one material one shape, which
-/// flows together where two come nearer than `spacing`, as SwiftUI's
-/// `GlassEffectContainer` is described.
+/// leans together where two come nearer than `spacing` and flows into one
+/// where they come nearer than half of it, as SwiftUI's
+/// `GlassEffectContainer` measures on macOS 27.
 #[derive(Debug, Default, LjosObject)]
 #[ljos(module = "QtQuick.Effects", name = "BackdropGroup", extends = Item)]
 pub struct BackdropGroup {
@@ -248,7 +268,11 @@ fn material(e: &Engine, obj: ObjectId) -> Material {
         edge: n(B::EDGE.index).max(0.0),
         dispersion: n(B::DISPERSION.index).clamp(0.0, 1.0),
         rim: n(B::RIM.index).clamp(0.0, 1.0),
+        rim_width: n(B::RIM_WIDTH.index).max(0.0),
         light_angle: n(B::LIGHT_ANGLE.index),
+        rim_opposite: n(B::RIM_OPPOSITE.index).clamp(0.0, 1.0),
+        tone_knee: n(B::TONE_KNEE.index).clamp(0.0, 1.0),
+        tone_slope: n(B::TONE_SLOPE.index).clamp(0.0, 1.0),
         highlight: n(B::HIGHLIGHT.index).clamp(0.0, 1.0),
         highlight_at: point(e, obj, B::HIGHLIGHT_AT.index),
         noise: n(B::NOISE.index).clamp(0.0, 1.0),
@@ -451,8 +475,10 @@ fn read_group(e: &Engine, group: ObjectId) -> Rc<dyn ItemPaint> {
     let shadow = shadow(e, first);
     let op = BackdropOp {
         shapes: m.effects.iter().map(|&(o, at)| shape(e, o, at)).collect(),
-        // Two shapes a gap `g` apart bridge when `smooth > 2 g`.
-        smooth: 2.0 * spacing,
+        // Two shapes a gap `g` apart bridge when `g < smooth / 2`: Apple's
+        // GlassEffectContainer, measured on macOS 27, leaves a gap of half
+        // its spacing open at rest.
+        smooth: spacing,
         material,
         shadow,
     };

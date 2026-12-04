@@ -39,6 +39,8 @@ struct Glass {
     params2: vec4<f32>,
     // light direction x, y, highlight, opacity.
     params3: vec4<f32>,
+    // rim width (device px), the rim's opposite side, tone knee, tone slope.
+    params4: vec4<f32>,
     // highlight centre x, y (item units), its radius (item units), border
     // width (device px).
     highlight: vec4<f32>,
@@ -69,6 +71,9 @@ struct Quad {
 // How much further red reads than green at full dispersion:
 // `backdrop::DISPERSION`.
 const DISPERSION: f32 = 0.35;
+// `backdrop::TONE_WIDTH` and `backdrop::RIM_REACH`.
+const TONE_WIDTH: f32 = 0.2;
+const RIM_REACH: f32 = 7.0;
 
 struct Varyings {
     @builtin(position) position: vec4<f32>,
@@ -160,12 +165,40 @@ fn over(dst: vec4<f32>, src: vec4<f32>) -> vec4<f32> {
     return src + dst * (1.0 - src.a);
 }
 
+// `backdrop::tone`, on each channel.
+fn tone(v: vec3<f32>) -> vec3<f32> {
+    let knee = glass.params4.z;
+    let slope = glass.params4.w;
+    if (slope >= 1.0) {
+        return v;
+    }
+    let lo = knee - TONE_WIDTH * 0.5;
+    let hi = knee + TONE_WIDTH * 0.5;
+    let x = max(v - vec3<f32>(lo), vec3<f32>(0.0));
+    let bend = v + (slope - 1.0) * x * x / (2.0 * TONE_WIDTH);
+    let line = vec3<f32>(knee) + (v - vec3<f32>(knee)) * slope;
+    return select(select(bend, v, v <= vec3<f32>(lo)), line, v >= vec3<f32>(hi));
+}
+
+// `backdrop::rim_profile`.
+fn rim_profile(t_in: f32) -> f32 {
+    let t = max(t_in, 0.0);
+    if (t >= RIM_REACH) {
+        return 0.0;
+    }
+    let x = min(t / 1.4, 1.0);
+    let core = 1.0 - x * x * (3.0 - 2.0 * x);
+    let tail = 1.0 - t / RIM_REACH;
+    return 0.75 * core + 0.25 * tail * tail;
+}
+
 fn colour(c_in: vec3<f32>) -> vec3<f32> {
     let saturation = glass.params1.y;
     let brightness = glass.params1.z;
     let l = luma(c_in);
     var c = vec3<f32>(l) + (c_in - vec3<f32>(l)) * saturation;
     c = clamp(c + vec3<f32>(brightness), vec3<f32>(0.0), vec3<f32>(1.0));
+    c = tone(c);
     let tint = glass.tint;
     if (tint.a > 0.0) {
         let t = tint.rgb / tint.a;
@@ -208,8 +241,15 @@ fn shade(local: vec2<f32>, dev: vec2<f32>, d_px: f32) -> vec4<f32> {
     if (edge_px > 0.0) {
         e = clamp(1.0 + d_px / edge_px, 0.0, 1.0);
     }
+    // How deep in the rim line, in its widths.
+    let rim_px = glass.params4.x;
+    var depth = RIM_REACH;
+    if (rim_px > 0.0) {
+        depth = -d_px / rim_px;
+    }
+    let rim_on = full && rim > 0.0 && depth < RIM_REACH;
     var normal = vec2<f32>(0.0);
-    if (full && e > 0.0) {
+    if (full && (e > 0.0 || rim_on)) {
         let n = field_normal(local);
         let m = glass.to_device_linear;
         let on_screen = vec2<f32>(m.x * n.x + m.y * n.y, m.z * n.x + m.w * n.y);
@@ -239,16 +279,15 @@ fn shade(local: vec2<f32>, dev: vec2<f32>, d_px: f32) -> vec4<f32> {
         let n = grain(i32(floor(dev.x)), i32(floor(dev.y))) * noise;
         p = vec4<f32>(clamp(p.rgb + vec3<f32>(n), vec3<f32>(0.0), vec3<f32>(1.0)), p.a);
     }
-    if (full && rim > 0.0 && e > 0.0) {
+    if (rim_on) {
         let facing = dot(normal, light);
         // Products, not pow: pow of 0 is not defined in WGSL.
         let toward = max(facing, 0.0);
         let away = max(-facing, 0.0);
-        let lit = toward * toward + 0.35 * away * away;
-        let e2 = e * e;
-        // A thin bright line at the rim and a softer sheen inside it.
-        let spec = clamp(rim * (e2 * e2 * e2 * (0.25 + lit) + 0.4 * e2 * lit), 0.0, 1.0);
-        p = vec4<f32>(p.rgb + (vec3<f32>(1.0) - p.rgb) * spec, p.a);
+        let lit = toward * toward + glass.params4.y * away * away;
+        // The line adds light, as `shade` says why.
+        let lift = rim * rim_profile(depth) * lit;
+        p = vec4<f32>(min(p.rgb + vec3<f32>(lift), vec3<f32>(1.0)), p.a);
     }
     let highlight = glass.params3.z;
     if (full && highlight > 0.0) {
