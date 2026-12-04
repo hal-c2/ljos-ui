@@ -101,6 +101,22 @@ Feature: Decoders: what is unknown is narrowed before it is used
         ljos: 2 errors
         """
 
+    Scenario: String() writes an unknown value as text, as a template literal does
+      Given the file "Show.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          property unknown given
+          property string label: String(given)
+          property string shown: `${given}`
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        1 files, 0 errors, 0 warnings
+        """
+
     Scenario: instanceof is not in the subset
       Given the file "Show.ljos":
         """ljos

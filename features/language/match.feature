@@ -627,6 +627,54 @@ Feature: Choosing a value with match, and testing one with is
         ljos: 4 errors
         """
 
+    Scenario: An object pattern that binds two names covers its case
+      Given the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          function area(s: { kind: "circle"; r: number } | { kind: "rect"; w: number; h: number }): number {
+            return match (s) {
+              when { kind: "circle", let r }: 3 * r * r;
+              when { kind: "rect", let w, let h }: w * h;
+            };
+          }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        1 files, 0 errors, 0 warnings
+        """
+
+    Scenario: An object an arm gives is typed by what the match is wanted to be
+      Given the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          function shape(n: number): { kind: "circle"; r: number } | { kind: "rect"; w: number; h: number } {
+            return match (n) {
+              when 0: { kind: "circle", r: 1 };
+              default: { kind: "rect", w: n, h: 2 };
+            };
+          }
+          function first(n: number): number {
+            const s: { kind: "circle"; r: number } | { kind: "rect"; w: number; h: number } = match (n) {
+              when 0: { kind: "circle", r: 1 };
+              default: { kind: "rect", w: n, h: 2 };
+            };
+            return match (s) {
+              when { kind: "circle", let r }: r;
+              when { kind: "rect", let w, let h }: w * h;
+            };
+          }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        1 files, 0 errors, 0 warnings
+        """
+
     Scenario: A match on a number or a string needs a default
       Given the file "Gauge.ljos":
         """ljos
