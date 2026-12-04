@@ -33,7 +33,7 @@ T.Switch {
             glass: IOSTheme.glass
             glassLook: IOSTheme.glassLook
             x: host.text.length > 0
-               ? (host.mirrored ? host.width - width - host.rightPadding : host.leftPadding)
+               ? (host.mirrored ? host.leftPadding : host.width - width - host.rightPadding)
                : host.leftPadding + (host.availableWidth - width) / 2
             y: host.topPadding + (host.availableHeight - height) / 2
         }
@@ -53,7 +53,7 @@ T.Switch {
                 objectName: "label"
                 readonly property real gap: host.indicator
                                             ? host.indicator.width + host.spacing : 0
-                x: host.mirrored ? 0 : gap
+                x: host.mirrored ? gap : 0
                 width: parent.width - gap
                 height: parent.height
                 text: host.text

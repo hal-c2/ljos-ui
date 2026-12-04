@@ -24,8 +24,10 @@ Feature: The macOS controls' Liquid Glass measures
   flat Aqua ones: a button is 24 high at the regular size and has no
   minimum width beyond its height, the switch is a wider capsule with a
   capsule knob, the slider's knob is a capsule along a thicker track, the
-  selected segment is filled with the accent, and a pop-up button is a
-  plain plate with one chevron. With glass off the flat measures stay.
+  selected segment is filled with the accent, the segments share one
+  width, and a pop-up button is a plain plate with up and down chevrons.
+  Controls sit where they are put: no padding of their own moves what
+  they draw. With glass off the flat measures stay.
 
   Rule: A glass button is as high as its control size says
 
@@ -180,6 +182,40 @@ Feature: The macOS controls' Liquid Glass measures
         """
       When 300 milliseconds pass
       Then the property "x" of "switchKnob" is 20
+
+    Scenario: The label comes first and the switch after it
+      # Apple's Toggle with a label: the text starts at the control's
+      # start, the switch follows 8 points after it, and nothing pads the
+      # pair, so a switch placed at y 90 draws from y 90.
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.macOS
+        Switch { objectName: "switch"; text: "Toggle"; width: 120 }
+        """
+      Then the property "indicator.x" of "switch" is 66
+      And the property "indicator.y" of "switch" is 0
+      And the property "contentItem.x" of "switch" is 0
+      And the property "x" of "label" is 0
+      And the property "width" of "label" is 58
+      And the property "spacing" of "switch" is 8
+      And the property "topPadding" of "switch" is 0
+      And the property "leftPadding" of "switch" is 0
+      And the property "implicitHeight" of "switch" is 24
+
+    Scenario: Mirrored, the switch comes first and the label after it
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.macOS
+        Switch {
+          objectName: "switch"; text: "Toggle"; width: 120
+          LayoutMirroring.enabled: true
+        }
+        """
+      Then the property "indicator.x" of "switch" is 0
+      And the property "x" of "label" is 62
+      And the property "width" of "label" is 58
 
     Scenario: The compat style's switch delegate has the glass switch
       Given the QML:
