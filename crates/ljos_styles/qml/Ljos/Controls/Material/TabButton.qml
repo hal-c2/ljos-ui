@@ -56,7 +56,7 @@ T.TabButton {
             readonly property bool pictureShown: control.iconName.length === 0 && showsIcon && picture.implicitWidth > 0
             readonly property bool textShown: control.text.length > 0
                                               && (control.display !== T.AbstractButton.IconOnly || !hasIcon)
-            // The icon over the text, both shown, as the grid lays them out.
+            // The icon over the text, both shown, as `row` lays them out.
             readonly property bool iconOverText: (glyphShown || pictureShown) && textShown
                                                  && control.display === T.AbstractButton.TextUnderIcon
             // How wide what the tab says is, for the bar's indicator.
@@ -64,22 +64,29 @@ T.TabButton {
             implicitWidth: row.implicitWidth
             implicitHeight: row.implicitHeight
 
-            // One row, or the icon over the text in one column.
-            Grid {
+            // One row, or the icon over the text in one column, each part
+            // placed as a grid of them would: centred across the line it
+            // is in, and in a row from the far edge when the tab is
+            // mirrored. Placed by hand, the room it takes is the parts'
+            // and the spacing between them, with no grid's count of cells
+            // to keep in step with what is shown.
+            Item {
                 id: row
                 anchors.centerIn: parent
-                columns: (content.glyphShown || content.pictureShown) && content.textShown && !content.iconOverText ? 2 : 1
-                columnSpacing: control.spacing
-                rowSpacing: control.spacing
-                horizontalItemAlignment: Grid.AlignHCenter
-                verticalItemAlignment: Grid.AlignVCenter
-                layoutDirection: control.mirrored ? Qt.RightToLeft : Qt.LeftToRight
-                // The direction is the tab's own mirroring already.
-                LayoutMirroring.enabled: false
+                readonly property bool iconIn: content.glyphShown || content.pictureShown
+                readonly property real iconWidth: content.glyphShown ? glyph.width : picture.width
+                readonly property real iconHeight: content.glyphShown ? glyph.height : picture.height
+                readonly property bool beside: iconIn && content.textShown && !content.iconOverText
+                implicitWidth: beside ? iconWidth + control.spacing + label.width
+                               : Math.max(iconIn ? iconWidth : 0, content.textShown ? label.width : 0)
+                implicitHeight: content.iconOverText ? iconHeight + control.spacing + label.height
+                                : Math.max(iconIn ? iconHeight : 0, content.textShown ? label.height : 0)
 
                 Icon {
                     id: glyph
                     objectName: "glyph"
+                    x: row.beside ? (control.mirrored ? row.width - width : 0) : (row.width - width) / 2
+                    y: content.iconOverText ? 0 : (row.height - height) / 2
                     visible: content.glyphShown
                     name: control.iconName
                     size: MaterialTheme.iconSize
@@ -91,6 +98,8 @@ T.TabButton {
                 IconLabel {
                     id: picture
                     objectName: "picture"
+                    x: row.beside ? (control.mirrored ? row.width - width : 0) : (row.width - width) / 2
+                    y: content.iconOverText ? 0 : (row.height - height) / 2
                     visible: content.pictureShown
                     color: control.ink
                 }
@@ -98,6 +107,8 @@ T.TabButton {
                 Text {
                     id: label
                     objectName: "label"
+                    x: row.beside ? (control.mirrored ? 0 : row.width - width) : (row.width - width) / 2
+                    y: content.iconOverText ? row.height - height : (row.height - height) / 2
                     visible: content.textShown
                     horizontalAlignment: Text.AlignHCenter
                     text: control.text
