@@ -2176,6 +2176,8 @@ impl<M: Send + 'static> Desktop<M> {
         if self.exiting {
             return;
         }
+        // First: what they change is synced and asks for its pass below.
+        self.app.take_answers();
         let engine = Rc::clone(self.app.engine());
         let sys = WindowSystem::of(&engine);
         let mut last = None;
@@ -2520,6 +2522,11 @@ pub(crate) fn run<M: Send + 'static>(
                 display,
                 tree: Some(tree_id(0)),
                 wake: waker(0, &proxy),
+                answers: Some({
+                    let proxy = Arc::clone(&proxy);
+                    // Fails only when the loop has ended.
+                    Arc::new(move || drop(crate::lock(&proxy).send_event(ShellEvent::Wake)))
+                }),
                 changed: Some({
                     let needs_sync = Rc::clone(&needs_sync);
                     Box::new(move || needs_sync.set(true))

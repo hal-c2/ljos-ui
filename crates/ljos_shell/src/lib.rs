@@ -498,6 +498,10 @@ pub(crate) struct Hosting {
     /// which the loop's own passes do not answer for
     /// ([`LjosView::set_waker`]).
     pub(crate) wake: ljos_egui::Waker,
+    /// Wakes the loop, and not a window, for the platform's answers, which
+    /// the loop then runs between passes ([`ShellApp::take_answers`]);
+    /// `None` where a pass runs them, and they wake a window.
+    pub(crate) answers: Option<Arc<dyn Fn() + Send + Sync>>,
     /// What the host shows on, which `Qt.platform.pluginName` says.
     pub(crate) display: platform::Display,
     /// The displays the host knows of, the primary one first; empty for a
@@ -554,7 +558,7 @@ impl<M: Send + 'static> ShellApp<M> {
         ljos_webengine::register(&engine);
         // Before `setup`: a window knows from its first moment whether it
         // is an item of a scene or a window of the platform.
-        let (tree, waker, changed, display) = match hosting {
+        let (tree, waker, changed, display, answers) = match hosting {
             Some(h) => {
                 let changed = h.changed.map(|changed| {
                     let changed: Rc<dyn Fn()> = Rc::from(changed);
@@ -568,9 +572,9 @@ impl<M: Send + 'static> ShellApp<M> {
                 if !h.screens.is_empty() {
                     ljos_controls::WindowSystem::of(&engine).set_screens(&engine, &h.screens);
                 }
-                (h.tree, Some(h.wake), changed, Some(h.display))
+                (h.tree, Some(h.wake), changed, Some(h.display), h.answers)
             }
-            None => (None, None, None, None),
+            None => (None, None, None, None, None),
         };
         let wake: Arc<dyn Fn() + Send + Sync> = match &waker {
             Some(waker) => {
@@ -605,7 +609,7 @@ impl<M: Send + 'static> ShellApp<M> {
             );
             // Before `setup` too: a `Settings` reads its file, and a
             // binding may ask `Qt.platform`, while the root is built.
-            let wake = Arc::clone(&wake);
+            let wake = answers.unwrap_or_else(|| Arc::clone(&wake));
             platform::install(&engine, display, move || wake());
             // Pictures fill in after the window is drawn, as they do in
             // Qt: their fetches and decodes never hold up a frame.
@@ -701,6 +705,27 @@ impl<M: Send + 'static> ShellApp<M> {
 
     pub fn engine(&self) -> &Rc<Engine> {
         self.view.engine()
+    }
+
+    /// Runs the platform's answers that arrived since the last pass (a
+    /// file read, a download), and the promise jobs they let go on,
+    /// between passes. A pass would run them too, but a window's pass
+    /// waits for the display: a script that reads one file after another
+    /// would read one a frame. What they change asks for a pass as any
+    /// change does, at the display's pace. Promise jobs past the time a
+    /// run of them may take are left for the next pass.
+    pub(crate) fn take_answers(&self) {
+        let engine = self.engine();
+        let platform = ljos_platform::Platform::of(engine);
+        if !platform.has_answers() {
+            return;
+        }
+        platform.deliver(engine);
+        if engine.has_due_calls() {
+            engine.turn(None, || engine.run_pending_calls());
+        }
+        // Between turns, as a frame delivers them after its timers.
+        engine.deliver_faults();
     }
 
     /// The most recent inbox drain.
@@ -1035,6 +1060,7 @@ mod tests {
             tree: Some(egui::accesskit::TreeId::ROOT),
             changed: Some(Box::new(|| {})),
             wake: Arc::new(|_| {}),
+            answers: None,
             display: super::platform::Display::Other,
             screens: vec![ScreenSpec {
                 name: "wide".into(),

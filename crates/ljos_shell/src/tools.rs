@@ -776,6 +776,7 @@ mod tests {
                 tree: Some(egui::accesskit::TreeId::ROOT),
                 changed: Some(Box::new(|| {})),
                 wake: Arc::new(|_| {}),
+                answers: None,
                 display: crate::platform::Display::Other,
                 screens: Vec::new(),
             };

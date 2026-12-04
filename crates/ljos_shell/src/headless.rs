@@ -157,6 +157,9 @@ pub(crate) fn run<M: Send + 'static>(
                 }
             })
         },
+        // A pass of its own runs as soon as it is asked: no display
+        // holds it up.
+        answers: None,
         display: Display::None,
         screens: Vec::new(),
     };
