@@ -311,80 +311,25 @@ pub(crate) fn load_catalogues(engine: &Engine, dir: &Path, say: &mut dyn FnMut(&
     // In name order, so two catalogues of one language are installed in
     // the same order on every machine.
     files.sort();
-    // Read once, and only when a `.po` is there to hold to them.
-    let mut sources = None;
     for path in files {
         let name = format!(
             "{CATALOGUES}/{}",
             path.file_name().unwrap_or_default().to_string_lossy()
         );
         match read_catalogue(&path, &name) {
-            Ok(Some((messages, po))) => {
-                engine.install_catalog(messages);
-                if let Some(po) = po {
-                    let keys = sources.get_or_insert_with(|| crate::i18n::message_keys(dir).ok());
-                    if let Some(keys) = keys {
-                        say_lacking(&po, keys, &name, say);
-                    }
-                }
-            }
+            Ok(Some(messages)) => engine.install_catalog(messages),
             Ok(None) => {}
             Err(error) => say(&format!("ljos: {name}: {error}; it is not loaded")),
         }
     }
 }
 
-/// Says which of the application's messages a `.po` catalogue lacks. The
-/// id of a message is its text, so one the sources changed (a placeholder
-/// renamed, a word) and nobody extracted since shows as written, in every
-/// language, and nothing else says why. A message the file has without a
-/// translation is not lacking: a translator has it.
-fn say_lacking(
-    po: &ljos_i18n::po::PoFile,
-    sources: &[(Option<String>, String)],
-    name: &str,
-    say: &mut dyn FnMut(&str),
-) {
-    const SHOWN: usize = 3;
-    let has: std::collections::HashSet<(Option<&str>, &str)> = po
-        .entries
-        .iter()
-        .filter(|entry| !entry.obsolete)
-        .map(|entry| (entry.context.as_deref(), entry.id.as_str()))
-        .collect();
-    let lacking: Vec<&str> = sources
-        .iter()
-        .filter(|(context, id)| !has.contains(&(context.as_deref(), id.as_str())))
-        .map(|(_, id)| id.as_str())
-        .collect();
-    if lacking.is_empty() {
-        return;
-    }
-    let mut shown: Vec<String> = lacking
-        .iter()
-        .take(SHOWN)
-        .map(|id| format!("{id:?}"))
-        .collect();
-    if lacking.len() > SHOWN {
-        shown.push("…".to_owned());
-    }
-    say(&format!(
-        "ljos: {name} lacks {} of the application's messages ({}); `ljos i18n extract` adds them",
-        lacking.len(),
-        shown.join(", ")
-    ));
-}
-
-/// A catalogue read from a file, with the file itself when it is a `.po`.
-type Read = (Box<dyn ljos_i18n::Messages>, Option<ljos_i18n::po::PoFile>);
-
 /// The catalogue in `path`, or `None` for a file of another kind.
-fn read_catalogue(path: &Path, name: &str) -> anyhow::Result<Option<Read>> {
+fn read_catalogue(path: &Path, name: &str) -> anyhow::Result<Option<Box<dyn ljos_i18n::Messages>>> {
     let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("");
     Ok(Some(match extension {
         "po" => {
-            let po = ljos_i18n::po::PoFile::parse(&std::fs::read_to_string(path)?)?;
-            (Box::new(po.catalog(name)), Some(po))
+            Box::new(ljos_i18n::po::PoFile::parse(&std::fs::read_to_string(path)?)?.catalog(name))
         }
         "ts" => {
             let text = std::fs::read_to_string(path)?;
@@ -393,12 +338,9 @@ fn read_catalogue(path: &Path, name: &str) -> anyhow::Result<Option<Read>> {
             if !crate::i18n::is_catalogue(&text) {
                 return Ok(None);
             }
-            (
-                Box::new(ljos_i18n::ts::TsFile::read(&text)?.catalog()),
-                None,
-            )
+            Box::new(ljos_i18n::ts::TsFile::read(&text)?.catalog())
         }
-        "ljl" => (Box::new(ljos_i18n::Ljl::open(std::fs::read(path)?)?), None),
+        "ljl" => Box::new(ljos_i18n::Ljl::open(std::fs::read(path)?)?),
         _ => return Ok(None),
     }))
 }
