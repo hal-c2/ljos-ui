@@ -30,6 +30,9 @@ enum Import {
     Qt(Qt),
     /// A module of the program's own types ([`Natives`]).
     Native(String),
+    /// A module a style is built from, whose import stays as written
+    /// ([`modules::as_written`]).
+    AsWritten(&'static qt_types::Module),
     Module(String),
     Dir(String),
 }
@@ -37,7 +40,7 @@ enum Import {
 impl Import {
     fn imported(&self) -> Option<Imported<'_>> {
         match self {
-            Import::Qt(_) | Import::Native(_) => None,
+            Import::Qt(_) | Import::Native(_) | Import::AsWritten(_) => None,
             Import::Module(uri) => Some(Imported::Module(uri)),
             Import::Dir(path) => Some(Imported::Dir(path)),
         }
@@ -78,6 +81,11 @@ pub(crate) struct Scope<'s> {
     /// The names the file imports under (`import "box.js" as Box`), which
     /// Qt and Ljós find before a type of an import.
     pub(crate) qualifiers: Vec<String>,
+    /// The modules imported under a name whose types the pass knows
+    /// through it (`T.Button`): one whose import stays as written, or of
+    /// the program's own types. A name also given to another import is not
+    /// here.
+    under: Vec<(String, Under)>,
     /// What the roots of the files beside it that the file's types are
     /// built on declare, as far as [`ty`](Self::ty) has followed them.
     beside: RefCell<Vec<String>>,
@@ -105,6 +113,7 @@ impl<'s> Scope<'s> {
             ids: Vec::new(),
             inline: Vec::new(),
             qualifiers: Vec::new(),
+            under: Vec::new(),
             beside: RefCell::default(),
         }
     }
@@ -129,8 +138,12 @@ impl<'s> Scope<'s> {
                 // A directory's types are files of the project; one
                 // imported under a name is only ever named through it.
                 LjosImportSource::Path(path) => {
-                    if import.alias.is_none() && !group::is_script(path) {
-                        self.imports.push(Import::Dir((*path).to_string()));
+                    match &import.alias {
+                        None if !group::is_script(path) => {
+                            self.imports.push(Import::Dir((*path).to_string()));
+                        }
+                        None => {}
+                        Some(alias) => self.under.push((alias.name.to_string(), Under::Other)),
                     }
                     continue;
                 }
@@ -168,9 +181,14 @@ impl<'s> Scope<'s> {
                     if self.writes.is_none() && modules::written(other) {
                         self.writes = Some((other.to_owned(), at));
                     }
-                    if import.alias.is_none() {
-                        self.native_modules.push(other.to_owned());
-                        self.imports.push(Import::Native(other.to_owned()));
+                    match &import.alias {
+                        None => {
+                            self.native_modules.push(other.to_owned());
+                            self.imports.push(Import::Native(other.to_owned()));
+                        }
+                        Some(alias) => self
+                            .under
+                            .push((alias.name.to_string(), Under::Native(other.to_owned()))),
                     }
                 }
                 other => match self.locals.module(other) {
@@ -197,10 +215,22 @@ impl<'s> Scope<'s> {
                             at,
                         ));
                     }
-                    // A module that builds on QtQuick names its types, and
-                    // those are Qt's until Ljós has its own
-                    // (docs/DIALECT.md).
                     None => {
+                        // A module a style is built from stays as written,
+                        // and its types keep Qt's names (docs/DIALECT.md
+                        // §4.14, §4.23).
+                        if let Some(module) = modules::as_written(other) {
+                            match &import.alias {
+                                None => self.imports.push(Import::AsWritten(module)),
+                                Some(alias) => self
+                                    .under
+                                    .push((alias.name.to_string(), Under::AsWritten(module))),
+                            }
+                            continue;
+                        }
+                        // A module that builds on QtQuick names its types,
+                        // and those are Qt's until Ljós has its own
+                        // (docs/DIALECT.md).
                         let uri = other.to_owned();
                         let cause = match modules::missing(other) {
                             Some(missing) => Cause::NoLjosApi { uri, missing },
@@ -320,6 +350,17 @@ impl<'s> Scope<'s> {
             .max(native.map(|(at, _)| at));
         let shadowed_native =
             matches!((&imported, native), (Some((at, _)), Some((n, _))) if *at > n);
+        // A type of a module whose import stays as written, imported after
+        // every other import that has the name: the loader takes the last.
+        if let Some((written_at, ty)) = self.as_written_type(name)
+            && !self.inline.iter().any(|(n, _)| n == name)
+            && !matches!(project, Some(p) if p > written_at)
+            && modules::LOOKED_UP.iter().all(|group| {
+                !matches!(self.qt_found(group, name), Some((_, _, Some(line))) if line > written_at)
+            })
+        {
+            return Ok(Ty::AsWritten(ty));
+        }
         for group in modules::LOOKED_UP {
             let Some((qt, ty, qt_line)) = self.qt_found(group, name) else {
                 continue;
@@ -435,6 +476,7 @@ impl<'s> Scope<'s> {
                 _ => Ok(Ty::Exact(ty)),
             },
             Base::Native(ty) => Ok(Ty::Native(ty, true)),
+            Base::AsWritten(ty) => Ok(Ty::AsWritten(ty)),
             Base::File(next, home) => {
                 self.beside
                     .borrow_mut()
@@ -449,6 +491,52 @@ impl<'s> Scope<'s> {
             }
             Base::Stop => Ok(Ty::Unknown),
         }
+    }
+
+    /// The type `name` of a module whose import stays as written, of the
+    /// last such the file imports that has it, with where that import is
+    /// among [`imports`](Self::imports).
+    fn as_written_type(&self, name: &str) -> Option<(usize, &'static Type)> {
+        self.imports
+            .iter()
+            .enumerate()
+            .rev()
+            .find_map(|(at, import)| match import {
+                Import::AsWritten(module) => module.type_named(name).map(|ty| (at, ty)),
+                _ => None,
+            })
+    }
+
+    /// The type `qualifier.name` is (`T.Button`), where the pass knows
+    /// what `qualifier` names: modules whose imports stay as written, or
+    /// of the program's own types. None where it does not.
+    pub(crate) fn qualified_type(&self, qualifier: &str, name: &str) -> Option<Ty> {
+        let under: Vec<&Under> = self
+            .under
+            .iter()
+            .filter(|(alias, _)| alias == qualifier)
+            .map(|(_, under)| under)
+            .collect();
+        if under.is_empty() || under.iter().any(|u| matches!(u, Under::Other)) {
+            return None;
+        }
+        // Of the imports under the name, the last that has it.
+        for under in under.into_iter().rev() {
+            match under {
+                Under::AsWritten(module) => {
+                    if let Some(ty) = module.type_named(name) {
+                        return Some(Ty::AsWritten(ty));
+                    }
+                }
+                Under::Native(uri) => {
+                    if let Some(ty) = self.natives.and_then(|n| n.module_type(uri, name)) {
+                        return Some(Ty::Native(ty, true));
+                    }
+                }
+                Under::Other => {}
+            }
+        }
+        None
     }
 
     /// The program's own type `name`, of the last module the file imports
@@ -693,6 +781,8 @@ pub(crate) enum Base {
     Qt(Qt, &'static Type),
     /// One of the program's own types.
     Native(Native),
+    /// A type of a module whose import stays as written.
+    AsWritten(&'static Type),
     File(Root, Home),
     /// Nothing the pass can tell.
     Stop,
@@ -749,13 +839,27 @@ impl Scope<'_> {
     /// pass cannot see may have, is not followed.
     pub(crate) fn step_in(&self, home: &Home, root: &Root, name: &str) -> Base {
         let locals = self.locals;
+        // `T.Button`: of what that file imports under `T`, the last that
+        // has `Button`.
+        if let Some((_, name)) = name.split_once('.') {
+            return self.step_under(root, name);
+        }
         if root.imports_a_dir {
             return Base::Stop;
         }
         let qt = self.qt_type_in(&root.imports, name);
         let mut native = None;
+        let mut written = None;
         let mut files = Vec::new();
         for uri in &root.imports {
+            if let Some(module) = modules::as_written(uri) {
+                if let Some(ty) = module.type_named(name)
+                    && written.replace(ty).is_some()
+                {
+                    return Base::Stop;
+                }
+                continue;
+            }
             if let Some(row) = modules::row(uri) {
                 let theirs = || qt_types::module(row.uri)?.type_named(name);
                 if qt.is_none() && !PLACED.contains(&row.qt) && theirs().is_some() {
@@ -785,14 +889,15 @@ impl Scope<'_> {
         // Qt 6.11: what a file imports comes before its own directory; a
         // file there, listed by its module or not, has the name only when
         // no import does.
-        match (qt, native, files.len()) {
-            (Some((qt, ty)), None, 0) => return Base::Qt(qt, ty),
-            (None, Some(ty), 0) => return Base::Native(ty),
-            (None, None, 1) => {
+        match (qt, native, written, files.len()) {
+            (Some((qt, ty)), None, None, 0) => return Base::Qt(qt, ty),
+            (None, Some(ty), None, 0) => return Base::Native(ty),
+            (None, None, Some(ty), 0) => return Base::AsWritten(ty),
+            (None, None, None, 1) => {
                 let (root, home) = files.remove(0);
                 return Base::File(root, home);
             }
-            (None, None, 0) => {}
+            (None, None, None, 0) => {}
             _ => return Base::Stop,
         }
         let beside = match home {
@@ -810,6 +915,51 @@ impl Scope<'_> {
         };
         beside.map_or(Base::Stop, |root| Base::File(root, home.clone()))
     }
+}
+
+impl Scope<'_> {
+    /// The type `name` of the modules the file of `root` imports under the
+    /// name its type is qualified with ([`Root::under`]): of those, the
+    /// last that has it.
+    fn step_under(&self, root: &Root, name: &str) -> Base {
+        for uri in root.under.iter().rev() {
+            if let Some(module) = modules::as_written(uri) {
+                if let Some(ty) = module.type_named(name) {
+                    return Base::AsWritten(ty);
+                }
+                continue;
+            }
+            if let Some(natives) = self.natives.filter(|n| n.has_module(uri)) {
+                if let Some(ty) = natives.module_type(uri, name) {
+                    return Base::Native(ty);
+                }
+                continue;
+            }
+            let from = Imported::Module(uri);
+            match self.locals.module(uri) {
+                Some(ProjectModule::Files) => match self.locals.imported(from, name) {
+                    Some(found) => return Base::File(found, Home::Module(uri.clone())),
+                    None if self.locals.imports_type(from, name) != Some(false) => {
+                        return Base::Stop;
+                    }
+                    None => {}
+                },
+                Some(ProjectModule::Native) | None => return Base::Stop,
+            }
+        }
+        Base::Stop
+    }
+}
+
+/// What a module imported under a name is to the pass ([`Scope::under`]).
+#[derive(Debug)]
+enum Under {
+    AsWritten(&'static qt_types::Module),
+    /// A module of the program's own types, by its URI.
+    Native(String),
+    /// Anything else: a directory, a script, a module the pass does not
+    /// know the types of through the name.
+    Other,
 }
 
 /// What an object of a file built on `base` is: what the file declares is

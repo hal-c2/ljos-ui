@@ -294,10 +294,6 @@ pub(crate) const ROWS: &[Row] = &[
 /// Qt's modules that Ljós's API has nothing of yet, with what it lacks:
 /// what a program that imports one waits for.
 const NOT_IN_LJOS: &[(&str, &str)] = &[
-    (
-        "QtQuick.Templates",
-        "module of unstyled controls to build a style on",
-    ),
     ("QtQuick3D", "module for 3D scenes"),
     ("QtMultimedia", "module for media playback and capture"),
     ("QtQuick.Pdf", "module for PDF documents"),
@@ -309,6 +305,21 @@ pub(crate) fn missing(uri: &str) -> Option<&'static str> {
         .iter()
         .find(|(qt, _)| *qt == uri)
         .map(|(_, missing)| *missing)
+}
+
+/// The Qt module `uri`, when it is one a style is built from
+/// (`QtQuick.Templates`, `QtQuick.Controls.impl`, a style's `impl`) and the
+/// table describes it. Ljós's API has nothing of it, so a lowered file
+/// imports it as it is written, and its types keep Qt's names there, as
+/// the checker reads them in a `.ljos` file (docs/DIALECT.md §4.14,
+/// §4.23).
+pub(crate) fn as_written(uri: &str) -> Option<&'static Module> {
+    let built_from = uri == "QtQuick.Templates"
+        || (uri.starts_with("QtQuick.Controls.") && uri.ends_with(".impl"));
+    if !built_from || row(uri).is_some() {
+        return None;
+    }
+    qt_types::module(uri)
 }
 
 /// The row of the module `uri`, when the pass lowers it.

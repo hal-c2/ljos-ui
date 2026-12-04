@@ -674,6 +674,52 @@ Feature: Qt's QML lowered to Ljós's API
         Rectangle { color: "red" }
         """
 
+  Rule: A style is built on the modules Qt's styles are built from, as they are written
+
+    # `QtQuick.Templates` and the controls' `impl` modules are what a style is built from, not a
+    # program's API: Ljós's own styles import them as Qt's do (DIALECT.md §4.14). A file built on
+    # them is lowered around them: their import stays as written and so do the names of their
+    # types, under a qualifier (`T.Button`) or not (`IconLabel`), while QtQuick's types inside are
+    # Ljós's API like any other file's.
+    @ljos-only @headless
+    Scenario: A control built on the templates is lowered, the templates as they are written
+      Given the file "style/Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Templates as T
+        T.Button {
+          id: control
+          width: 40; height: 20
+          text: "Go"
+          contentItem: Text { text: control.text; color: "#ffffff" }
+          background: Rectangle { color: control.down ? "#c03030" : "#30a050" }
+        }
+        """
+      When the author runs "ljos render style --out kept.png --settle 0 --compat keep"
+      And the author runs "ljos render style --out lowered.png --settle 0 --compat lower"
+      Then the pictures "kept.png" and "lowered.png" have the same pixels
+      When the author runs "ljos migrate --write style"
+      Then the command prints:
+        """
+        lowered style/Main.qml (2 edits)
+        renamed style/Main.qml to Main.ljos; files outside . were not looked in
+        1 files, 1 lowered, 0 kept
+        """
+      And the file "style/Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        import QtQuick.Templates as T
+        T.Button {
+          id: control
+          width: 40; height: 20
+          text: "Go"
+          contentItem: Text { text: control.text; color: "#ffffff" }
+          background: Rectangle { fill: control.down ? "#c03030" : "#30a050" }
+        }
+        """
+      When the author runs "ljos check style"
+      Then the command exits with status 0
+
   Rule: A name a script binds is the script's wherever the script reads it
 
     # A loop's, a `catch`'s or a function's name is found before an id and before the members of the
