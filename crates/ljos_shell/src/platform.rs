@@ -61,7 +61,15 @@ fn install_desktop(engine: &Engine, platform: &std::rc::Rc<Platform>) {
         }
         true
     };
-    #[cfg(not(target_os = "android"))]
+    // An iPhone's clipboard is UIKit's pasteboard. rfd, the desktop's
+    // dialogs, has no iOS side, so the file and message dialogs stay the
+    // drawn ones the platform starts with; nor is there an opener yet.
+    #[cfg(target_os = "ios")]
+    let opener = {
+        platform.set_clipboard(std::rc::Rc::new(ljos_platform::ios::UiKitClipboard));
+        false
+    };
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let opener = {
         if let Some(clipboard) = ljos_platform::native::SystemClipboard::connect() {
             platform.set_clipboard(std::rc::Rc::new(clipboard));
@@ -72,7 +80,7 @@ fn install_desktop(engine: &Engine, platform: &std::rc::Rc<Platform>) {
         ljos_platform::native::SystemOpener::AVAILABLE
     };
     if opener {
-        #[cfg(not(target_os = "android"))]
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         platform.set_open_url(std::rc::Rc::new(ljos_platform::native::SystemOpener));
     } else {
         engine.log(
