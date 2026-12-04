@@ -7761,7 +7761,11 @@ module QtQuick.Effects
 		prop edge QtQml.real named
 		prop dispersion QtQml.real named
 		prop rim QtQml.real named
+		prop rimWidth QtQml.real named
 		prop lightAngle QtQml.real named
+		prop rimOpposite QtQml.real named
+		prop toneKnee QtQml.real named
+		prop toneSlope QtQml.real named
 		prop highlight QtQml.real named
 		prop highlightAt QtQml.point named
 		prop noise QtQml.real named
@@ -7789,7 +7793,11 @@ module QtQuick.Effects
 		signal edgeChanged
 		signal dispersionChanged
 		signal rimChanged
+		signal rimWidthChanged
 		signal lightAngleChanged
+		signal rimOppositeChanged
+		signal toneKneeChanged
+		signal toneSlopeChanged
 		signal highlightChanged
 		signal highlightAtChanged
 		signal noiseChanged
