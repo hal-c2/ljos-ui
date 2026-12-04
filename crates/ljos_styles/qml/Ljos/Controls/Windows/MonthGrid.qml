@@ -14,6 +14,7 @@ T.AbstractMonthGrid {
 
     delegate: Component {
         Rectangle {
+            id: cell
             required property var model
 
             color: "transparent"
@@ -24,9 +25,9 @@ T.AbstractMonthGrid {
                 anchors.fill: parent
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
-                text: model.day
+                text: cell.model.day
                 font.pixelSize: WindowsTheme.fontSize
-                color: model.month === control.month ? WindowsTheme.windowText : WindowsTheme.textMuted
+                color: cell.model.month === control.month ? WindowsTheme.windowText : WindowsTheme.textMuted
             }
         }
     }
