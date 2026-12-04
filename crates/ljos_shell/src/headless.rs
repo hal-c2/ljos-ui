@@ -186,6 +186,7 @@ pub(crate) fn run<M: Send + 'static>(
         root_sized: config.root_sized,
         started: Instant::now(),
         asked: None,
+        owed: None,
         drawn_once: false,
         scripts_prepared: false,
         heap_trim: None,
@@ -232,6 +233,11 @@ struct Headless<M> {
     started: Instant,
     /// When the scene asked for its next pass.
     asked: Option<Instant>,
+    /// A pass the loop owes at once, and for what: the one after the
+    /// first frame, or one at the size an agent asked for. Any pass pays
+    /// it. It is one of the times the rest is told of, so that an agent
+    /// is never told the thread is asleep while it is due.
+    owed: Option<(Instant, Why)>,
     drawn_once: bool,
     scripts_prepared: bool,
     /// When the memory freed by start-up or a burst is given back.
@@ -283,6 +289,7 @@ impl<M: Send + 'static> Headless<M> {
     /// then a frame at the size of the run. The pictures it asked for
     /// start loading after it, as after a drawn frame.
     fn pass(&mut self) {
+        self.owed = None;
         let engine = Rc::clone(self.app.engine());
         if std::mem::take(&mut self.root_sized) {
             self.size = root_size(&mut self.app, &engine, self.size);
@@ -340,7 +347,7 @@ impl<M: Send + 'static> Headless<M> {
         self.asked = self.app.view_mut().take_asked().map(|after| began + after);
         ljos_quick::ImageStore::of(&engine).frame_drawn(&engine);
         if !std::mem::replace(&mut self.drawn_once, true) {
-            self.alarm.set(Instant::now(), Why::Start);
+            self.owed = Some((Instant::now(), Why::Start));
             self.heap_trim = Some(Instant::now() + HEAP_TRIM_AFTER);
             #[cfg(feature = "mcp")]
             self.app
@@ -361,7 +368,10 @@ impl<M: Send + 'static> Headless<M> {
         }
         self.trim_heap_when_done(engine);
         let now = Instant::now();
-        let due = earlier(self.asked, self.heap_trim);
+        let due = earlier(
+            earlier(self.asked, self.heap_trim),
+            self.owed.map(|(at, _)| at),
+        );
         let busy = due.is_some_and(|at| at < now + REST_BEFORE_COLLECTING);
         if self.collect.settled(
             busy,
@@ -371,21 +381,16 @@ impl<M: Send + 'static> Headless<M> {
         ) {
             engine.collect_if_idle();
         }
-        let next = [
-            (self.asked, Why::Pass),
-            (self.heap_trim, Why::HeapTrim),
-            (self.collect.next(), Why::Collect),
-        ]
-        .into_iter()
-        .filter_map(|(at, why)| Some((at?, why)))
-        .min_by_key(|(at, _)| *at);
+        // The rest told and the alarm set are the same time, so that
+        // `app_watch` never says nothing is due while a pass is.
+        let next = next_wake(self.owed, self.asked, self.heap_trim, self.collect.next());
         #[cfg(feature = "mcp")]
         self.app.record_rest(
             ljos_dev::mcp::Rest {
                 wake_at: next.map(|(at, _)| at),
                 // What an agent sees is the scene itself: a frame is owed
                 // only while a pass is due.
-                frame_owed: self.asked.is_some_and(|at| at <= now),
+                frame_owed: frame_owed(self.owed, self.asked, now),
                 pointer: None,
             },
             self.collect.next(),
@@ -438,8 +443,35 @@ impl<M: Send + 'static> Headless<M> {
         {
             self.size = [size[0] as f32, size[1] as f32];
         }
-        self.alarm.set(Instant::now(), Why::Resize);
+        self.owed = Some((Instant::now(), Why::Resize));
     }
+}
+
+/// When the loop wakes next by itself, and for what: the earliest of a
+/// pass it owes, the pass the scene asked for, the heap given back and
+/// the scripts' collection.
+fn next_wake(
+    owed: Option<(Instant, Why)>,
+    asked: Option<Instant>,
+    heap_trim: Option<Instant>,
+    collect: Option<Instant>,
+) -> Option<(Instant, Why)> {
+    [
+        owed,
+        asked.map(|at| (at, Why::Pass)),
+        heap_trim.map(|at| (at, Why::HeapTrim)),
+        collect.map(|at| (at, Why::Collect)),
+    ]
+    .into_iter()
+    .flatten()
+    .min_by_key(|(at, _)| *at)
+}
+
+/// Whether the scene owes a frame at `now`: a pass is owed, or the one
+/// it asked for is due.
+#[cfg(feature = "mcp")]
+fn frame_owed(owed: Option<(Instant, Why)>, asked: Option<Instant>, now: Instant) -> bool {
+    owed.is_some() || asked.is_some_and(|at| at <= now)
 }
 
 /// What `app_watch` says woke the loop.
@@ -512,6 +544,26 @@ mod tests {
                 posted: 0
             }
         );
+    }
+
+    #[test]
+    #[cfg(feature = "mcp")]
+    fn a_resize_still_to_pass_is_the_wake_the_rest_tells_of() {
+        let now = Instant::now();
+        let owed = Some((now, Why::Resize));
+        let later = Some(now + Duration::from_secs(60));
+        assert_eq!(
+            next_wake(owed, later, later, None),
+            Some((now, Why::Resize)),
+            "the rest told is the time the alarm is set for"
+        );
+        assert_eq!(next_wake(owed, None, None, None), Some((now, Why::Resize)));
+        assert!(
+            frame_owed(owed, None, now),
+            "a frame is owed until it passes"
+        );
+        assert_eq!(next_wake(None, None, None, None), None);
+        assert!(!frame_owed(None, later, now));
     }
 
     #[test]
