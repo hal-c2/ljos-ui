@@ -4580,6 +4580,12 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 let yes = self.statement(&statement.consequent);
                 let yes_facts: Vec<Fact<'a>> = self.facts.drain(mark..).collect();
                 self.facts(&statement.test, false);
+                // A test whose failing leaves a path nothing it could be
+                // never fails: the desugar's `"h" in s` on a record that
+                // has `h` ends where its consequent does. Its false branch
+                // still lends its facts, so the `never` a match's last arm
+                // leaves reaches the exhaustiveness check after it.
+                let holds = self.facts[mark..].iter().any(|fact| fact.ty == Ty::NEVER);
                 let no = match &statement.alternate {
                     Some(alternate) => self.statement(alternate),
                     None => true,
@@ -4591,7 +4597,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     (true, true) => self.forget_assigned(assigned),
                     (false, false) => {}
                 }
-                yes || no
+                yes || (no && !holds)
             }
             Statement::WhileStatement(statement) => {
                 self.test(&statement.test, "`while`");
