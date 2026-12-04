@@ -49,7 +49,9 @@ struct NativeType {
     /// Inherited first; a later one of a name shadows an earlier.
     properties: Vec<NativeProperty>,
     signals: Vec<(String, Vec<String>)>,
-    methods: Vec<String>,
+    /// Each method's name and the type it gives, as a type is written
+    /// (`int`); inherited first.
+    methods: Vec<(String, String)>,
     default_property: Option<String>,
     attached: Option<String>,
     /// Inherited first.
@@ -105,7 +107,11 @@ impl NativeType {
                     (s.name.to_string(), params)
                 })
                 .collect(),
-            methods: meta.methods.iter().map(|m| m.name.to_string()).collect(),
+            methods: meta
+                .methods
+                .iter()
+                .map(|m| (m.name.to_string(), m.ret.name()))
+                .collect(),
             default_property: meta.default_property().map(|a| a.to_string()),
             attached: meta.attached.map(|f| f().name.to_string()),
             enums: meta
@@ -152,8 +158,12 @@ impl NativeType {
                 ty.signals.push((s.name.clone(), params));
             }
         }
-        ty.methods
-            .extend(entry.methods.iter().map(|m| m.name.clone()));
+        ty.methods.extend(
+            entry
+                .methods
+                .iter()
+                .map(|m| (m.name.clone(), m.return_type.clone())),
+        );
         if entry.default_property.is_some() {
             ty.default_property.clone_from(&entry.default_property);
         }
@@ -554,14 +564,24 @@ impl TypeOracle for EngineOracle {
     fn has_method(&self, ty: EngineType, name: &str) -> bool {
         match ty {
             EngineType::Qt(ty) => QtTypeOracle.has_method(ty, name),
-            EngineType::Native(i) => self.native(i).methods.iter().any(|m| m == name),
+            EngineType::Native(i) => self.native(i).methods.iter().any(|(m, _)| m == name),
         }
     }
 
     fn method_returns(&self, ty: EngineType, name: &str) -> Option<String> {
         match ty {
             EngineType::Qt(ty) => QtTypeOracle.method_returns(ty, name),
-            EngineType::Native(_) => None,
+            // DECISION: a method that gives nothing stays `unknown`, as the
+            // checker has no written name for `void`.
+            EngineType::Native(i) => self
+                .native(i)
+                .methods
+                .iter()
+                .rev()
+                .find(|(m, _)| m == name)
+                .map(|(_, returns)| returns)
+                .filter(|returns| *returns != "void")
+                .cloned(),
         }
     }
 
@@ -794,14 +814,17 @@ impl TypeOracle for EngineOracle {
 mod tests {
     use super::*;
 
-    /// A native type's description has no type for what a method gives, so
-    /// the checker is told nothing and the call is `unknown`.
+    /// A native method gives the type its description records; one that
+    /// gives nothing tells the checker nothing, and the call is `unknown`.
     #[test]
-    fn a_native_method_gives_what_no_table_says() {
+    fn a_native_method_gives_what_its_description_says() {
         let counter = NativeType {
             module: "Example".into(),
             name: "Counter".into(),
-            methods: vec!["total".into()],
+            methods: vec![
+                ("total".into(), "int".into()),
+                ("reset".into(), "void".into()),
+            ],
             checked: true,
             ..NativeType::default()
         };
@@ -813,6 +836,7 @@ mod tests {
             .expect("the native type");
         assert_eq!(ty, EngineType::Native(0));
         assert!(oracle.has_method(ty, "total"));
-        assert_eq!(oracle.method_returns(ty, "total"), None);
+        assert_eq!(oracle.method_returns(ty, "total").as_deref(), Some("int"));
+        assert_eq!(oracle.method_returns(ty, "reset"), None);
     }
 }
