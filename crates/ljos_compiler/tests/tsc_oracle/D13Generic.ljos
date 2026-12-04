@@ -1,0 +1,11 @@
+// expect: accept
+// Decoder: a guard of a type parameter narrows a property whose type is `T | undefined`, as TypeScript infers `T`.
+import Ljos.Ui
+import "D13Generic.ts" as M
+Item {
+    property M.Box box: ({ size: 3 })
+    readonly property M.MaybeBox maybe: box
+    readonly property real a: M.given(maybe) ? maybe.size : 0
+    readonly property real b: M.first([box])?.size ?? 0
+    function viaReturn(v: M.MaybeBox): number { if (!M.given(v)) { return 0 } return v.size }
+}

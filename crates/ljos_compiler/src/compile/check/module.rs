@@ -680,7 +680,11 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             }
             Declaration::FunctionDeclaration(function) => {
                 if let Some(id) = &function.id {
-                    let ty = self.signature(&function.params, function.return_type.as_deref());
+                    let ty = self.signature(
+                        function.type_parameters.as_deref(),
+                        &function.params,
+                        function.return_type.as_deref(),
+                    );
                     self.bind(id.name.as_str(), ty, Binding::Function);
                 }
             }

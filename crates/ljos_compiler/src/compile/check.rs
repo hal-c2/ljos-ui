@@ -1216,7 +1216,11 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                     let (Some(index), Some(id)) = (index, &function.id) else {
                         continue;
                     };
-                    let ty = self.signature(&function.params, function.return_type.as_deref());
+                    let ty = self.signature(
+                        function.type_parameters.as_deref(),
+                        &function.params,
+                        function.return_type.as_deref(),
+                    );
                     self.own.insert(
                         (index, id.name.as_str()),
                         Own {
@@ -1793,6 +1797,13 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             return true;
         }
         let arena = &self.arena;
+        // A type parameter where no call has said what it is: let by, as
+        // the checker lets by a generic function's body (DIALECT.md §5.1).
+        if matches!(arena.kind(target), Kind::Param { .. })
+            || matches!(arena.kind(source), Kind::Param { .. })
+        {
+            return true;
+        }
         if let Kind::Union(parts) = arena.kind(source) {
             return parts
                 .iter()
