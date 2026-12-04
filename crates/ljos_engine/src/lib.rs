@@ -310,6 +310,33 @@ pub mod __private {
         args.get(i).unwrap_or(&UNDEFINED)
     }
 
+    /// What an exposed method's return is to QML: the value it gives and
+    /// whether it failed. The macro sees only the tokens of the return
+    /// type, so it cannot tell an alias of `Result` (`type Answer<T> =
+    /// Result<T, EngineError>`) from a value; the compiler can.
+    #[diagnostic::on_unimplemented(
+        message = "an exposed method returns a value QML takes (`LjosValue`), `()`, or a `Result` of one whose error converts into `EngineError`; `{Self}` is none of them"
+    )]
+    pub trait Returns {
+        /// The value QML is given.
+        type Value: crate::LjosValue;
+        fn returned(self) -> Result<Self::Value, crate::EngineError>;
+    }
+
+    impl<T: crate::LjosValue> Returns for T {
+        type Value = T;
+        fn returned(self) -> Result<T, crate::EngineError> {
+            Ok(self)
+        }
+    }
+
+    impl<T: crate::LjosValue, E: Into<crate::EngineError>> Returns for Result<T, E> {
+        type Value = T;
+        fn returned(self) -> Result<T, crate::EngineError> {
+            self.map_err(Into::into)
+        }
+    }
+
     /// `#[ljos(object = "T")]`: an object the member takes or gives is a `T`,
     /// so the checker types what a script reads from it.
     pub fn narrow(tag: crate::TypeTag, object: Option<&str>) -> crate::TypeTag {

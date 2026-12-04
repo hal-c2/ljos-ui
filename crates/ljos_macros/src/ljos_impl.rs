@@ -352,16 +352,14 @@ pub(crate) fn ljos_impl_parts(mut item: ItemImpl) -> Result<(ItemImpl, TokenStre
                     ReturnType::Default => None,
                     ReturnType::Type(_, t) => Some(t),
                 };
-                let ok_ty = ret_ty.and_then(result_ok);
-                let unwrap = if ok_ty.is_some() {
-                    quote!(let r = r.map_err(::core::convert::Into::<#e::EngineError>::into)?;)
-                } else {
-                    quote!()
-                };
-                let value_ty: TokenStream2 = match (ok_ty, ret_ty) {
-                    (Some(t), _) => quote!(#t),
-                    (None, Some(t)) => quote!(#t),
-                    (None, None) => quote!(()),
+                // Through a trait rather than by the tokens, so that an alias
+                // of `Result` is read as one.
+                let (unwrap, value_ty): (TokenStream2, TokenStream2) = match ret_ty {
+                    Some(t) => (
+                        quote!(let r = <#t as #p::Returns>::returned(r)?;),
+                        quote!(<#t as #p::Returns>::Value),
+                    ),
+                    None => (quote!(), quote!(())),
                 };
                 if matches!(member.kind, Kind::Complete) {
                     if !s.args.is_empty() {

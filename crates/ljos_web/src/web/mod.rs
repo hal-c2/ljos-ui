@@ -79,4 +79,30 @@ pub mod __private {
     pub use js_sys;
     pub use wasm_bindgen::JsValue;
     pub use wasm_bindgen::prelude::wasm_bindgen;
+
+    /// What an exposed method's return is to QML, as the engine's
+    /// `__private::Returns` has it: the macro cannot tell an alias of
+    /// `Result` from a value by its tokens, the compiler can.
+    #[diagnostic::on_unimplemented(
+        message = "an exposed method returns a value QML takes (`LjosValue`), `()`, or a `Result` of one whose error converts into `EngineError`; `{Self}` is none of them"
+    )]
+    pub trait Returns {
+        /// The value QML is given.
+        type Value: super::LjosValue;
+        fn returned(self) -> Result<Self::Value, super::EngineError>;
+    }
+
+    impl<T: super::LjosValue> Returns for T {
+        type Value = T;
+        fn returned(self) -> Result<T, super::EngineError> {
+            Ok(self)
+        }
+    }
+
+    impl<T: super::LjosValue, E: Into<super::EngineError>> Returns for Result<T, E> {
+        type Value = T;
+        fn returned(self) -> Result<T, super::EngineError> {
+            self.map_err(Into::into)
+        }
+    }
 }

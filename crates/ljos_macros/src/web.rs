@@ -652,13 +652,15 @@ pub(crate) fn ljos_impl(mut item: ItemImpl, w: &TokenStream2) -> Result<TokenStr
             ReturnType::Default => None,
             ReturnType::Type(_, t) => Some(&**t),
         };
-        let ok_ty = ret_ty.and_then(result_ok);
-        let unwrap = ok_ty
-            .map(|_| quote!(let r = r.map_err(::core::convert::Into::<#w::EngineError>::into)?;));
-        let value_ty = match (ok_ty, ret_ty) {
-            (Some(t), _) | (None, Some(t)) => quote!(#t),
-            (None, None) => quote!(()),
+        // As on the native side: an alias of `Result` is read as one.
+        let (unwrap, value_ty) = match ret_ty {
+            Some(t) => (
+                Some(quote!(let r = <#t as #prv::Returns>::returned(r)?;)),
+                quote!(<#t as #prv::Returns>::Value),
+            ),
+            None => (None, quote!(())),
         };
+        let ok_ty = ret_ty.and_then(result_ok);
         on_type.push(quote! {
             #[doc(hidden)]
             #[allow(clippy::too_many_arguments, clippy::let_unit_value)]
