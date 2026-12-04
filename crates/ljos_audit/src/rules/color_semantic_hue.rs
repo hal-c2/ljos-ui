@@ -63,7 +63,7 @@ fn meaning_of(words: &str) -> Option<Meaning> {
 
 fn read(cx: &Cx, item: ObjectId, name: &str) -> String {
     let e = cx.engine;
-    e.untrack(|| e.read_by_name(item, name))
+    e.untrack(|| e.read_native(item, name))
         .to_js_string()
         .as_str()
         .to_string()

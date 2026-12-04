@@ -223,7 +223,7 @@ pub(crate) fn check(cx: &mut Cx) {
     }
     for item in order {
         let w = &worst[&item];
-        let said = cx.engine.read_by_name(item, "text").to_js_string();
+        let said = cx.engine.read_native(item, "text").to_js_string();
         let said: String = said.as_str().chars().take(40).collect();
         let what = if said.is_empty() {
             item_words(cx.engine, item)

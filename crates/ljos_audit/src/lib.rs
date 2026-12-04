@@ -379,14 +379,14 @@ pub fn audit(engine: &Engine, scene: &mut QuickScene, now: Time, options: &Optio
 }
 
 /// The codes of the acting checks, with why, when `options` did not let
-/// them act.
+/// them act. A code a reading check reports too is checked all the same:
+/// acting only looks again at what that check could not settle alone.
 fn acts_not_checked(options: &Options) -> Vec<(&'static str, &'static str)> {
     if options.act {
         return Vec::new();
     }
-    rules::ACTS
-        .iter()
-        .flat_map(|c| c.codes.iter().copied())
+    rules::acting_only()
+        .into_iter()
         .map(|c| (c, NOT_ACTING))
         .collect()
 }

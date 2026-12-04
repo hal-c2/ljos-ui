@@ -29,7 +29,7 @@ const LEFT_BUTTON: i64 = 1;
 /// takes only the other buttons is a second way in (a context menu), and
 /// the plain way is what must be named.
 fn handles(engine: &Engine, obj: ObjectId, meta: &MetaObject, signals: &[&str]) -> bool {
-    let read = |name| engine.untrack(|| engine.read_by_name(obj, name));
+    let read = |name| engine.untrack(|| engine.read_native(obj, name));
     read("enabled").to_boolean()
         && read("acceptedButtons").to_number() as i64 & LEFT_BUTTON != 0
         && signals

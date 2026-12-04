@@ -50,7 +50,7 @@ fn draws(paint: &PaintItem) -> bool {
 /// The handles of a split view: its own children that are not its
 /// content or background.
 fn handles(e: &Engine, view: ObjectId) -> Vec<ObjectId> {
-    let own = |name| e.untrack(|| e.read_by_name(view, name)).as_object();
+    let own = |name| e.untrack(|| e.read_native(view, name)).as_object();
     let (content, background) = (own("contentItem"), own("background"));
     e.visual_children(view)
         .into_iter()

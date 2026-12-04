@@ -17,7 +17,7 @@ pub(crate) fn check(cx: &mut Cx) {
     let e = cx.engine;
     let Some(root) = cx.scene.root() else { return };
     let focus = active_focus_item(e, root);
-    let read = |o, n: &str| e.untrack(|| e.read_by_name(o, n)).to_boolean();
+    let read = |o, n: &str| e.untrack(|| e.read_native(o, n)).to_boolean();
     let stranded: Vec<_> = open_surfaces(cx)
         .into_iter()
         .filter(|s| read(s.popup, "modal") && read(s.popup, "opened"))

@@ -1637,6 +1637,37 @@ impl Engine {
         }
     }
 
+    /// [`Engine::find_property`] by the name the native type gives the
+    /// member, whatever the object's type calls it
+    /// ([`MetaObject::native_property_index`]).
+    pub fn find_native_property(&self, obj: ObjectId, name: &str) -> Option<PropIndex> {
+        self.inner
+            .store
+            .borrow()
+            .objects
+            .get(obj)?
+            .meta
+            .native_property_index(name)
+    }
+
+    /// [`Engine::read_by_name`] by the name the native type gives the
+    /// member: `Null` for a dead object, `Undefined` for one with no such
+    /// member under any name.
+    pub fn read_native(&self, obj: ObjectId, name: &str) -> Value {
+        let found = {
+            let store = self.inner.store.borrow();
+            store
+                .objects
+                .get(obj)
+                .map(|h| h.meta.native_property_index(name))
+        };
+        match found {
+            Some(Some(p)) => self.read(obj, p),
+            None => Value::Null,
+            Some(None) => Value::Undefined,
+        }
+    }
+
     /// [`Engine::read`] that reports why there is no value.
     pub(crate) fn try_read(&self, obj: ObjectId, prop: PropIndex) -> Result<Value, EngineError> {
         enum Got {

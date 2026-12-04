@@ -516,6 +516,20 @@ impl MetaObject {
         self.lookup().props.get(name).copied()
     }
 
+    /// The property a native type calls `name`, whatever this type calls
+    /// it. A [face](MetaBuilder::face) renames members, and a type built on
+    /// a face inherits the new names, but a member keeps its native index
+    /// under every name. A tool that speaks the toolkit's own names reads
+    /// an application written in any module's names through this.
+    pub fn native_property_index(&self, name: &str) -> Option<PropIndex> {
+        self.property_index(name).or_else(|| {
+            self.chain()
+                .skip(1)
+                .filter(|m| m.face_of().is_none())
+                .find_map(|m| m.property_index(name))
+        })
+    }
+
     pub fn property(&self, i: PropIndex) -> Option<&PropertyInfo> {
         self.properties.get(i.0 as usize).map(Arc::as_ref)
     }

@@ -34,7 +34,7 @@ fn look(e: &Engine, row: ObjectId) -> Vec<String> {
         if depth > DEPTH {
             break;
         }
-        let read = |name: &str| e.untrack(|| e.read_by_name(item, name)).to_js_string();
+        let read = |name: &str| e.untrack(|| e.read_native(item, name)).to_js_string();
         let shown = e.untrack(|| e.read(item, Item::VISIBLE.index)).to_boolean();
         let mut parts = vec![
             e.meta_of(item)
@@ -100,7 +100,7 @@ pub(crate) fn check(cx: &mut Cx) {
         .iter()
         .filter(|i| is_a::<ComboBox>(e, **i))
         .filter_map(|c| {
-            let p = e.untrack(|| e.read_by_name(*c, "popup")).as_object()?;
+            let p = e.untrack(|| e.read_native(*c, "popup")).as_object()?;
             Some((*c, p))
         })
         .collect();

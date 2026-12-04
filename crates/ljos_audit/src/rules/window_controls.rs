@@ -26,7 +26,7 @@ const CLOSE_ICONS: &[&str] = &["window-close", "application-exit", "close"];
 
 fn frameless(cx: &Cx, root: ObjectId) -> bool {
     let e = cx.engine;
-    let flags = e.untrack(|| e.read_by_name(root, "flags"));
+    let flags = e.untrack(|| e.read_native(root, "flags"));
     let n = flags.to_number();
     n.is_finite() && (n as i64) & FRAMELESS != 0
 }

@@ -41,10 +41,10 @@ fn painted(e: &Engine, text: ObjectId, r: Rect) -> Option<Rect> {
                 .as_str()
                 .trim()
                 .to_string(),
-            e.read_by_name(text, "contentWidth").to_number(),
-            e.read_by_name(text, "contentHeight").to_number(),
-            e.read_by_name(text, "horizontalAlignment").to_number() as i64,
-            e.read_by_name(text, "verticalAlignment").to_number() as i64,
+            e.read_native(text, "contentWidth").to_number(),
+            e.read_native(text, "contentHeight").to_number(),
+            e.read_native(text, "horizontalAlignment").to_number() as i64,
+            e.read_native(text, "verticalAlignment").to_number() as i64,
         )
     });
     if words.is_empty() || !cw.is_finite() || !ch.is_finite() {

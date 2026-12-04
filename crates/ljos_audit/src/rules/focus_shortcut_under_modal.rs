@@ -46,7 +46,7 @@ fn declared_in(e: &Engine, s: ObjectId) -> Option<ObjectId> {
 pub(crate) fn check(cx: &mut Cx) {
     let e = cx.engine;
     let Some(root) = cx.scene.root() else { return };
-    let read = |o, n: &str| e.untrack(|| e.read_by_name(o, n));
+    let read = |o, n: &str| e.untrack(|| e.read_native(o, n));
     let Some(modal) = open_surfaces(cx)
         .into_iter()
         .rfind(|s| read(s.popup, "modal").to_boolean() && read(s.popup, "opened").to_boolean())

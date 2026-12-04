@@ -33,7 +33,7 @@ use crate::pixels::{Painter, backdrop};
 fn parts(cx: &Cx, control: ObjectId) -> Vec<(ObjectId, &'static str)> {
     let e = cx.engine;
     let part = |name: &str| {
-        e.untrack(|| e.read_by_name(control, name))
+        e.untrack(|| e.read_native(control, name))
             .as_object()
             .filter(|o| e.is_alive(*o) && ljos_quick::is_item(e, *o))
     };
@@ -58,7 +58,7 @@ fn parts(cx: &Cx, control: ObjectId) -> Vec<(ObjectId, &'static str)> {
 /// it is.
 fn icon_only(cx: &Cx, button: ObjectId) -> bool {
     let e = cx.engine;
-    let text = e.untrack(|| e.read_by_name(button, "text")).to_js_string();
+    let text = e.untrack(|| e.read_native(button, "text")).to_js_string();
     text.as_str().trim().is_empty()
 }
 

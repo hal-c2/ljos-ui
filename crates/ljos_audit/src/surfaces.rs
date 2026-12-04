@@ -38,7 +38,7 @@ pub(crate) fn open_surfaces(cx: &Cx) -> Vec<Surface> {
 
 /// An object property, `None` when it holds none.
 pub(crate) fn object(e: &Engine, obj: ObjectId, name: &str) -> Option<ObjectId> {
-    e.untrack(|| e.read_by_name(obj, name))
+    e.untrack(|| e.read_native(obj, name))
         .as_object()
         .filter(|o| e.is_alive(*o))
 }

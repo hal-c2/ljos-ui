@@ -42,7 +42,7 @@ pub(crate) fn button_look(engine: &Engine, item: ObjectId) -> Option<ButtonLook>
 /// Whether a button is checked.
 pub(crate) fn checked(engine: &Engine, b: ObjectId) -> bool {
     engine
-        .untrack(|| engine.read_by_name(b, "checked"))
+        .untrack(|| engine.read_native(b, "checked"))
         .to_boolean()
 }
 
@@ -50,7 +50,7 @@ pub(crate) fn checked(engine: &Engine, b: ObjectId) -> bool {
 /// binding on `checked` stays, and is what it says once the audit is done.
 /// Runs `onCheckedChanged`, and an exclusive group unchecks the others.
 pub(crate) fn set_checked(engine: &Engine, b: ObjectId, on: bool) {
-    if let Ok(p) = engine.property_index(b, "checked") {
+    if let Some(p) = engine.find_native_property(b, "checked") {
         let _ = engine.write(b, p, Value::Bool(on), WriteKind::Host);
     }
 }
@@ -74,8 +74,7 @@ pub(crate) fn hold_checked(engine: &Engine, buttons: &[ObjectId]) -> Vec<Held> {
             button: *b,
             checked: checked(engine, *b),
             state: engine
-                .property_index(*b, "checkState")
-                .ok()
+                .find_native_property(*b, "checkState")
                 .map(|p| engine.untrack(|| engine.read(*b, p))),
         })
         .collect()
@@ -97,7 +96,7 @@ pub(crate) fn restore_checked(engine: &Engine, held: &[Held]) {
         if !engine.is_alive(h.button) {
             continue;
         }
-        if let Ok(p) = engine.property_index(h.button, "checkState")
+        if let Some(p) = engine.find_native_property(h.button, "checkState")
             && engine.untrack(|| engine.read(h.button, p)) != *was
         {
             let _ = engine.write(h.button, p, was.clone(), WriteKind::Host);
@@ -144,7 +143,7 @@ pub(crate) fn tool_tip(engine: &Engine, item: ObjectId) -> Option<String> {
             .filter(|c| is_a::<ToolTip>(engine, *c))
             .map(|c| {
                 engine
-                    .untrack(|| engine.read_by_name(c, "text"))
+                    .untrack(|| engine.read_native(c, "text"))
                     .to_js_string()
                     .as_str()
                     .trim()

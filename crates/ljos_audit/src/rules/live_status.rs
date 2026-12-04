@@ -56,7 +56,7 @@ pub(crate) fn check(cx: &mut Cx) {
             continue;
         }
         let object_name = e
-            .untrack(|| e.read_by_name(item, "objectName"))
+            .untrack(|| e.read_native(item, "objectName"))
             .to_js_string();
         let id = e.inspect_ids(&[item]).into_iter().next().flatten();
         let named = std::iter::once(object_name.as_str().to_string())

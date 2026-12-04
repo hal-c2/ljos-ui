@@ -29,7 +29,7 @@ fn lightness(e: &Engine, r: ObjectId) -> f64 {
     if !e.is_alive(r) {
         return f64::NAN;
     }
-    match e.untrack(|| e.read_by_name(r, "color")) {
+    match e.untrack(|| e.read_native(r, "color")) {
         Value::Color(c) if c.a > 0 => f64::from(Oklab::from_srgb(qcolor(c).rgb()).l),
         _ => f64::NAN,
     }

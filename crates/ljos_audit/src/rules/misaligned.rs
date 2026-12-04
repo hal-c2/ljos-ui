@@ -50,7 +50,7 @@ fn text_start(e: &Engine, item: ObjectId) -> Option<f64> {
             return None;
         }
         if is_a::<Text>(e, o)
-            && e.untrack(|| e.read_by_name(o, "visible").to_boolean())
+            && e.untrack(|| e.read_native(o, "visible").to_boolean())
             && !e
                 .untrack(|| e.read(o, Text::TEXT.index))
                 .to_js_string()
@@ -80,7 +80,7 @@ fn columns(cx: &mut Cx) {
         let controls: Vec<(ObjectId, Rect)> = e
             .visual_children(parent)
             .into_iter()
-            .filter(|c| e.untrack(|| e.read_by_name(*c, "visible").to_boolean()))
+            .filter(|c| e.untrack(|| e.read_native(*c, "visible").to_boolean()))
             .filter(|c| {
                 cx.scene
                     .accessible_node(*c)

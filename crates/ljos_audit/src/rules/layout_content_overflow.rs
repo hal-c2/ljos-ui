@@ -62,7 +62,7 @@ pub(crate) fn check(cx: &mut Cx) {
             continue;
         }
         let Some(content) = e
-            .untrack(|| e.read_by_name(control, "contentItem"))
+            .untrack(|| e.read_native(control, "contentItem"))
             .as_object()
             .filter(|c| shown.contains(c) && declared_by_app(e, *c))
         else {

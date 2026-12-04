@@ -33,7 +33,7 @@ fn too_long(act: &Act, w: &Watched, what: String, found: &mut Vec<(ObjectId, Str
 
 fn set_index(act: &Act, bar: ObjectId, i: f64) {
     let e = act.engine;
-    if let Ok(p) = e.property_index(bar, "currentIndex") {
+    if let Some(p) = e.find_native_property(bar, "currentIndex") {
         let _ = e.write(bar, p, Value::Real(i), WriteKind::Host);
     }
 }
@@ -52,7 +52,7 @@ pub(crate) fn check(act: &mut Act) {
         let bars = shown_items(&cx)
             .into_iter()
             .filter(|b| is_a::<TabBar>(e, *b) && declared_by_app(e, *b))
-            .filter(|b| e.untrack(|| e.read_by_name(*b, "count")).to_number() >= 2.0)
+            .filter(|b| e.untrack(|| e.read_native(*b, "count")).to_number() >= 2.0)
             .collect();
         (stops, bars)
     };
@@ -82,9 +82,7 @@ pub(crate) fn check(act: &mut Act) {
             );
         }
         for bar in bars {
-            let was = e
-                .untrack(|| e.read_by_name(bar, "currentIndex"))
-                .to_number();
+            let was = e.untrack(|| e.read_native(bar, "currentIndex")).to_number();
             let to = if was == 0.0 { 1.0 } else { 0.0 };
             let words = crate::cx::words(&act.cx(), bar);
             let w = watch(act, |a| set_index(a, bar, to), &no_probe);

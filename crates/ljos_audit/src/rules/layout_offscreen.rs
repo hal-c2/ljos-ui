@@ -5,15 +5,29 @@
 //! what is shown fully transparent. A Flickable that is itself past the
 //! window, or as large as what it holds, brings nothing back (the list of
 //! a popup opened past the window's edge).
+//!
+//! A stop of the Tab order may stand outside until it has keyboard focus
+//! and come in with it: a "skip to content" link. An audit that may act
+//! gives each such stop focus as Tab gives it, lets what that started
+//! run, and measures it there; only one still outside is reported. An
+//! audit that may not act measures it as it stands.
+
+use std::collections::HashSet;
 
 use ljos_engine::{Engine, ObjectId};
-use ljos_quick::Flickable;
+use ljos_quick::focus::{FocusReason, force_active_focus};
+use ljos_quick::{Flickable, Item};
 use ljos_render::kurbo::Rect;
 
+use crate::acting::{Act, hold_focus, restore_focus};
 use crate::cx::{
     Cx, acted_on, ancestors, is_a, number, overhang, overhang_words, scene_rect, shown_opacity,
     words,
 };
+use crate::focus_walk::rounds;
+
+/// No audit focuses more than this many stops to see them come in.
+const MOST: usize = 64;
 
 /// Whether a Flickable that holds `item` (its box `rect`) can scroll it
 /// into the part of that Flickable the window shows. A `ScrollView`
@@ -60,39 +74,113 @@ fn scrolls_into_view(engine: &Engine, item: ObjectId, rect: Rect, window: Rect) 
     false
 }
 
-pub(crate) fn check(cx: &mut Cx) {
+/// How `item` lies outside the window where nothing brings it in:
+/// `wholly` or `partly`, and past which edges by how much.
+fn outside(cx: &Cx, item: ObjectId) -> Option<(&'static str, String)> {
     let window = cx.scene.viewport();
+    let rect = scene_rect(cx.engine, item)?;
+    if rect.width() <= 0.0 || rect.height() <= 0.0 {
+        return None;
+    }
+    let past = overhang_words(overhang(rect, window))?;
+    if scrolls_into_view(cx.engine, item, rect, window) || shown_opacity(cx.engine, item) <= 0.0 {
+        return None;
+    }
+    let gone = rect.intersect(window);
+    let how = if gone.width() <= 0.0 || gone.height() <= 0.0 {
+        "wholly"
+    } else {
+        "partly"
+    };
+    Some((how, past))
+}
+
+fn has_active_focus(e: &Engine, item: ObjectId) -> bool {
+    e.untrack(|| e.read(item, Item::ACTIVE_FOCUS.index))
+        .to_boolean()
+}
+
+/// What lies outside the window as the scene is now, and the stops of
+/// the Tab order among it that have no keyboard focus, which an audit
+/// that may act measures again with focus. Without acting, those are
+/// what lies outside too.
+#[allow(clippy::type_complexity)]
+fn found(cx: &Cx) -> (Vec<(ObjectId, &'static str, String)>, Vec<ObjectId>) {
+    let mut out = Vec::new();
+    let mut unfocused = Vec::new();
+    let mut stops: Option<HashSet<ObjectId>> = None;
     for (key, _, data) in cx.nodes().iter() {
         if !acted_on(data) {
             continue;
         }
         let Some(item) = cx.item(*key) else { continue };
-        let Some(rect) = scene_rect(cx.engine, item) else {
+        let Some((how, past)) = outside(cx, item) else {
             continue;
         };
-        if rect.width() <= 0.0 || rect.height() <= 0.0 {
-            continue;
-        }
-        let Some(past) = overhang_words(overhang(rect, window)) else {
-            continue;
-        };
-        if scrolls_into_view(cx.engine, item, rect, window) || shown_opacity(cx.engine, item) <= 0.0
+        if cx.options.act
+            && !has_active_focus(cx.engine, item)
+            && stops
+                .get_or_insert_with(|| {
+                    rounds(cx)
+                        .into_iter()
+                        .flat_map(|(_, round)| round)
+                        .collect()
+                })
+                .contains(&item)
         {
-            continue;
-        }
-        let gone = rect.intersect(window);
-        let how = if gone.width() <= 0.0 || gone.height() <= 0.0 {
-            "wholly"
+            unfocused.push(item);
         } else {
-            "partly"
-        };
-        let message = format!(
-            "{} lies {how} outside the {}x{} window, past {past}",
-            words(cx, item),
-            window.width(),
-            window.height()
-        );
+            out.push((item, how, past));
+        }
+    }
+    (out, unfocused)
+}
+
+fn message(cx: &Cx, item: ObjectId, how: &str, past: &str) -> String {
+    let window = cx.scene.viewport();
+    format!(
+        "{} lies {how} outside the {}x{} window, past {past}",
+        words(cx, item),
+        window.width(),
+        window.height()
+    )
+}
+
+pub(crate) fn check(cx: &mut Cx) {
+    for (item, how, past) in found(cx).0 {
+        let message = message(cx, item, how, &past);
         let f = cx.report("layout-offscreen", Some(item), message);
         f.measured = Some(format!("past {past}"));
+    }
+}
+
+/// The stops of the Tab order that lie outside the window without focus,
+/// given focus as Tab gives it and looked at once what that started has
+/// run. Focus is put back as it was, for the reason it had.
+pub(crate) fn focused(act: &mut Act) {
+    act.rest();
+    let stops: Vec<ObjectId> = found(&act.cx()).1.into_iter().take(MOST).collect();
+    if stops.is_empty() {
+        return;
+    }
+    let held = hold_focus(act);
+    let mut still = Vec::new();
+    for stop in stops {
+        force_active_focus(act.engine, stop, FocusReason::Tab);
+        act.finish();
+        let cx = act.cx();
+        if let Some((how, past)) = outside(&cx, stop) {
+            let message = format!(
+                "{}, even with keyboard focus",
+                message(&cx, stop, how, &past)
+            );
+            still.push((stop, message, past));
+        }
+    }
+    restore_focus(act, &held);
+    act.rest();
+    for (stop, message, past) in still {
+        let f = act.report("layout-offscreen", Some(stop), message);
+        f.measured = Some(format!("past {past} with focus"));
     }
 }

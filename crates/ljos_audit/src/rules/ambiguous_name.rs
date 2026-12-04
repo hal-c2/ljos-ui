@@ -34,7 +34,7 @@ fn in_context(data: &NodeData) -> bool {
 fn action_of(cx: &Cx, item: Option<ObjectId>) -> Option<ObjectId> {
     let e = cx.engine;
     let item = item?;
-    e.untrack(|| e.read_by_name(item, "action")).as_object()
+    e.untrack(|| e.read_native(item, "action")).as_object()
 }
 
 pub(crate) fn check(cx: &mut Cx) {

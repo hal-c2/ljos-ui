@@ -17,6 +17,8 @@ A layout is right when it holds at every window size and font scale a user can c
 
 **Error, runtime.** Something a user can operate lies partly or wholly outside the window, at some window size or font scale, and nothing scrolls it into view. A Save button below the bottom edge of a dialog does not exist for the user.
 
+A stop of the Tab order that comes into the window when it has keyboard focus, as a "skip to content" link does, is on screen: an audit that may act gives it focus as Tab does and measures it there.
+
 ```qml
 // Bad: a fixed column taller than a short window
 Column { Repeater { model: 12; CheckBox { text: qsTr("Option %1").arg(index + 1) } } Button { text: qsTr("Save") } }

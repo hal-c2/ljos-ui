@@ -98,7 +98,7 @@ pub(crate) fn resolve(
                 scene
                     .root()
                     .filter(|r| is_a::<Window>(engine, *r))
-                    .map(|r| engine.untrack(|| engine.read_by_name(r, name)).to_number())
+                    .map(|r| engine.untrack(|| engine.read_native(r, name)).to_number())
                     .filter(|n| n.is_finite() && *n >= 1.0)
             };
             let [w, h] = c.size;

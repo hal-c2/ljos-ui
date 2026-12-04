@@ -39,8 +39,8 @@ fn number(cx: &Cx, obj: ObjectId, name: &str) -> i32 {
 
 fn is_open(act: &Act, popup: ObjectId) -> bool {
     let e = act.engine;
-    e.untrack(|| e.read_by_name(popup, "opened")).to_boolean()
-        || e.untrack(|| e.read_by_name(popup, "visible")).to_boolean()
+    e.untrack(|| e.read_native(popup, "opened")).to_boolean()
+        || e.untrack(|| e.read_native(popup, "visible")).to_boolean()
 }
 
 /// Whether the popup can be closed some way other than Escape.
@@ -54,7 +54,7 @@ fn closes_otherwise(cx: &Cx, s: &Surface) -> bool {
     }
     shown_items(cx).into_iter().any(|b| {
         within(e, b, s.item) && is_a::<AbstractButton>(e, b) && {
-            let said = |n: &str| e.untrack(|| e.read_by_name(b, n)).to_js_string();
+            let said = |n: &str| e.untrack(|| e.read_native(b, n)).to_js_string();
             [said("text"), said("Accessible.name")].iter().any(|t| {
                 let t = t.as_str().trim().to_lowercase();
                 CLOSE_WORDS
