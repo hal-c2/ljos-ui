@@ -1159,15 +1159,22 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
                     ljos_ir::Dialect::Qml.file_name(key),
                 ]
             };
-            if let Some(text) = names
+            if let Some((name, text)) = names
                 .iter()
-                .find_map(|name| layer.base.files.get(name))
-                .cloned()
+                .find_map(|name| Some((name, layer.base.files.get(name)?)))
+                .map(|(name, text)| (name.clone(), text.clone()))
             {
-                self.set_file(key, text);
+                // The application's file comes back with its own extension,
+                // not the one the user's file had.
+                match ljos_ir::files::split(&name) {
+                    Some((_, dialect)) => self.set_file_as(key, dialect, text),
+                    None => self.set_file(key, text),
+                }
                 return;
             }
         }
+        // A file named again later takes the extension it is named with.
+        self.named.remove(key);
         if is_script(key) {
             self.broken_scripts.remove(key);
             if self.project.script(key).is_some() {
