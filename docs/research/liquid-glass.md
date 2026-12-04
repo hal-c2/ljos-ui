@@ -396,20 +396,27 @@ What the settings do to the glass:
     contrast."
   - Changing it requires Reduce Transparency and Increase Contrast to be
     off.
-  - **It has no public API and no published defaults key.** The macOS
-    26.1 and iOS 26.1 release notes do not mention it at all.
+  - **It has no public API.** The macOS 26.1 and iOS 26.1 release notes
+    do not mention it at all.
+  - On macOS the slider is readable all the same: it writes the global
+    defaults key `NSGlassTintAmount` (`defaults read -g NSGlassTintAmount`),
+    and the value is **continuous**, 0 at Clear and 1 at Tinted (one Mac
+    read 0.387). The key is absent until the slider is first moved. iOS
+    publishes nothing.
   - DECISION:
-    - Ljós cannot follow it, and says so.
-    - `SystemPrefs.glassLook` is `Clear` everywhere. An app or a user
-      overrides it with:
+    - `SystemPrefs.glass_tint` is the slider, 0 to 1
+      (`Qt.styleHints.glassTint`, `Materials.glassTint`). The coarse
+      `glassLook` is derived from it: Tinted from 0.5 on.
+    - macOS reads the key from the standard user defaults and follows it
+      by key-value observing, which hears another process's change
+      (System Settings) where `NSUserDefaultsDidChangeNotification` does
+      not. An absent key reads as 0.
+    - Elsewhere the tint is 0. An app or a user overrides it with:
       - `MacOSTheme.glassLook`, `IOSTheme.glassLook`;
-      - the env var `LJOS_GLASS_LOOK=clear|tinted`;
+      - the env vars `LJOS_GLASS_TINT=0..1` and `LJOS_GLASS_LOOK=clear|tinted`
+        (the tint wins);
       - the conf key `[macOS] GlassLook` or `[iOS] GlassLook`.
     - `Tinted` adds 0.32 to the fill alpha.
-    - If Apple publishes an API, the settings code reads it there and
-      nothing else changes.
-  - UNKNOWN: whether the slider (iPhone guide, current) stores more than
-    two values.
 
 Fallbacks elsewhere. These are the same SystemPrefs names, read once and
 then updated on change:
