@@ -50,6 +50,7 @@ T.SpinBox {
     // halves swap, as UIStepper does.
     up.indicator: Component {
         Rectangle {
+            id: upHalf
             x: control.mirrored ? 0 : control.width - width
             y: (control.height - height) / 2
             implicitWidth: IOSTheme.stepperWidth / 2
@@ -66,7 +67,7 @@ T.SpinBox {
                 x: control.mirrored ? parent.width - width : 0
                 width: parent.radius
                 height: parent.height
-                color: parent.color
+                color: upHalf.color
             }
             Item {
                 objectName: "increase"
@@ -93,6 +94,7 @@ T.SpinBox {
 
     down.indicator: Component {
         Rectangle {
+            id: downHalf
             x: control.mirrored ? width : control.width - IOSTheme.stepperWidth
             y: (control.height - height) / 2
             implicitWidth: IOSTheme.stepperWidth / 2
@@ -108,7 +110,7 @@ T.SpinBox {
                 x: control.mirrored ? 0 : parent.width - width
                 width: parent.radius
                 height: parent.height
-                color: parent.color
+                color: downHalf.color
             }
             // The 1-point separator between the halves.
             Rectangle {
