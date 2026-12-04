@@ -63,19 +63,25 @@ Item {
         readonly property real inset: track.glass ? 2 : 1.5
         readonly property real travel: track.width - width - 2 * inset
         readonly property real rest: track.glass ? Math.round(height * 1.6) : height
-        width: rest + (track.down ? 4 : 0)
+        // Only the press's stretch and the knob's way along the track
+        // animate, not width and x themselves: those also follow the
+        // track's size, and a switch laid out for the first time would
+        // otherwise grow its knob from nothing and slide it into place.
+        property real stretch: track.down ? 4 : 0
+        property real along: track.mirrored ? 1 - track.position : track.position
+        width: rest + stretch
         height: track.height - 2 * inset
         radius: height / 2
         y: inset
-        x: inset + (track.mirrored ? 1 - track.position : track.position) * travel
+        x: inset + along * travel
         color: track.glassy ? "transparent" : track.knobFill
         border.width: track.glassy ? 0 : 0.5
         border.color: track.look ? track.look.fieldStroke : "transparent"
-        Behavior on x {
+        Behavior on along {
             enabled: !Aqua.reducedMotion
             NumberAnimation { duration: Aqua.moveDuration; easing.type: Easing.OutCubic }
         }
-        Behavior on width {
+        Behavior on stretch {
             enabled: !Aqua.reducedMotion
             NumberAnimation { duration: Aqua.pressDuration }
         }
