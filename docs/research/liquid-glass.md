@@ -217,38 +217,56 @@ light mode and of `#1c1c1e` in dark mode. Apple's blur follows the shape's
 size, not its use: σ 1.7 for shapes up to 44 tall, 2.7 at 100, 6.4 at 150.
 `LiquidGlass.blurFor(width, height)` draws it from the shorter side (7.2 at
 150, as Ljós's blur measures 0.88 of what it is given; a cap of 16 past
-what was measured). Its lens is a faint lift that reaches 20 (light) to 40
-(dark) px in, with no bright band at the rim; its rim is a 1 px line on the
-top and bottom edges only, +57 levels at the edge pixel, which the styles
-draw with `rimWidth` 1, `lightAngle` -90 and `rimOpposite` 1; no dispersion
-shows. The small and medium shadows are still the first
+what was measured). The lens also follows the size: it reads inward and
+magnifies, in a band of 0.23 of the shorter side up to 12
+(`LiquidGlass.edgeFor`) bending by −1.25 of it (`lensingFor`). The faint
+lift that reaches 20 (light) to 40 (dark) px in is not the lens but the
+light beyond the edge spilling in (`spill`, `spillWidth`): 0.75 of it over
+0.29 of the shorter side in light mode, 0.375 over 0.67 in dark
+(`spillWidthFor`). Its rim is a 1 px line on the top and bottom edges
+only, +57 levels at the edge pixel, which the styles draw with `rimWidth`
+1, `lightAngle` -90 and `rimOpposite` 1; no dispersion shows. The small and medium shadows are still the first
 guesses (the scenes do not separate them from the stripes).
 
-| Tier | Used by | blur | lensing | edge | dispersion | rim | fill (light / dark) | shadow (blur, alpha) |
-|---|---|---|---|---|---|---|---|---|
-| small | buttons, toggles' thumbs, slider thumbs, segment pills, toolbar items | by size | 2 | 10 | 0 | 0.25 | 0.39 / 0.24 | 6, 0.10 |
-| medium | toolbars, tab bars, search fields, popovers | by size | 2 | 12 | 0 | 0.25 | 0.38 / 0.30 | 14, 0.14 |
-| large | sidebars, menus, sheets, alerts | by size | 2 | 12 | 0 | 0.25 | 0.38 / 0.30 | 30, 0.10 (offset 8) |
+| Tier | Used by | blur | lensing | edge | spill | dispersion | rim | fill (light / dark) | shadow (blur, alpha) |
+|---|---|---|---|---|---|---|---|---|---|
+| small | buttons, toggles' thumbs, slider thumbs, segment pills, toolbar items | by size | by size | by size | by size | 0 | 0.25 | 0.39 / 0.24 | 6, 0.10 |
+| medium | toolbars, tab bars, search fields, popovers | by size | by size | by size | by size | 0 | 0.25 | 0.38 / 0.30 | 14, 0.14 |
+| large | sidebars, menus, sheets, alerts | by size | by size | by size | by size | 0 | 0.25 | 0.38 / 0.30 | 30, 0.10 (offset 8) |
+
+By size, for a 24-tall pill, a 44-tall capsule and a 150-tall panel:
+edge 5.5, 10.1 and 12; lensing −6.9, −12.7 and −15; spill width (light /
+dark) 7 / 16, 12.8 / 29.5 and 43.5 / 100.5.
 
 How these values change:
 
-- **Saturation.** 1.6 in both appearances. Light is measured; dark is
-  DECISION: the 1.3 first guess scaled by Apple's 1.52 over the 1.22
-  Ljós measured with it, to be measured again.
+- **Saturation.** 1.6 in light mode, measured; 1.4 in dark mode. The
+  dark one is pinned by a colour, not the grey ramp: over a `#cccc66`
+  bar Apple's dark glass reads (148, 150, 66), and its blue channel
+  gives 1.35 with the fill at 0.30 and 1.4 at 0.24 (DECISION: 1.4).
 - **Brightness.** +0.04 in light mode and +0.14 in dark mode (measured:
   Apple's dark glass over black is 33, lighter than its fill could make
   it). Dark glass also compresses bright content (0 → 33, 128 → 122,
   190 → 137), which one brightness cannot draw: the dark material's tone
   curve bends at a knee of 0.58 to a slope of 0.3 (`toneKnee`,
   `toneSlope`; identity below, a parabola 0.2 wide between). With the
-  `#1c1c1e` fill at 0.24 it gives 34, 122 and 137.
+  `#1c1c1e` fill at 0.24 it gives 34, 122 and 137. The curve bends the
+  luma and scales the channels by what it did, so a colour keeps its hue
+  and chroma: on each channel it pulled a `#6666cc` bar's blue down to
+  135, where Apple's reads 211 (§10.6).
 - **Clear** is one material in both appearances, as Apple's `.clear`
   reads 146 over the same stripes in light and dark: the light numbers,
   no knee, the light fill × 0.3 (`clearFill`), and a third of the blur.
-- **A tint** (`Glass.tint`, `.tint(.blue)`) is the fill itself, at 0.95
-  of the colour's alpha (`tintAlpha`): Apple's light `.tint(.blue)` reads
-  (0, 120, 229) over white. A prominent glass keeps 0.8 (`prominentAlpha`)
-  until it is measured.
+- **A tint** (`Glass.tint`, `.tint(.blue)`) is laid over the material's
+  fill at 0.95 of the colour's alpha (`tintAlpha`): an opaque one is
+  nearly the colour, as Apple's light `.tint(.blue)` reads (0, 120, 229)
+  over white. A prominent glass keeps 0.8 (`prominentAlpha`) until it is
+  measured. The iOS style fills only its filled button and a highlighted
+  tool button with the accent; a tinted button (the default) and a
+  checked tool button pass the style's tinted fill, the accent at 0.15
+  (0.24 in the dialect's dark mode), a wash over the material; a plain
+  button has no glass. DECISION: the wash is the flat style's own tinted
+  fill, not measured on glass.
 - **Tinted** (the user setting, §7) adds 0.32 to the fill alpha
   (measured: 0.31 light, 0.36 dark). The setting is readable:
   `NSGlassTintAmount` in the global defaults, 0 Clear to 1 Tinted.
@@ -481,6 +499,23 @@ and notify API, per platform).
    whether it stays gaussian on sheets.
 2. The lens profile: how far, how wide, and the curve. To measure: the
    edge scene, a hard black and white boundary 4 px outside the shape.
+   Measured on macOS 27, two things. The lens reads inward and magnifies:
+   the stripes under a 44-tall capsule's end move outward by 12 px at
+   0.75 in, 8.75 at 1.75, 6.5 at 2.75, 4.6 at 3.75, 3.3 at 4.75, 2.1 at
+   5.75 and 1.4 at 6.75; under a 24-tall one by 3.25 at 1.75, 2.25 at
+   2.75, 1.25 at 3.75 and none at 4.75. `lensing` −12.5 over an `edge` of
+   10, and −7 over 6, fit them (`bend = lensing × e²`); the band is 0.23
+   of the shorter side, the lens −1.25 of the band, and the band stops at
+   12 (DECISION: larger glass blurs the stripes away, so it is not
+   measured). The faint lift reaching 20 to 40 px in is the light beyond
+   the edge spilling in: white beside a 150-tall glass reads 142 at the
+   edge, 124 at 10 px in, 112 at 20 and 104 at 40 over light glass, and
+   56 at the edge to 39 at 40 over dark. The edge's own colour mixed in
+   by `spill × k²`, k falling from 1 at the edge to 0 `spillWidth` in,
+   fits light with 0.75 over 44 (rms 0.6 levels) and dark with 0.375
+   over 100 (rms 3.1). DECISION: the width scales with the shorter side
+   (0.29 light, 0.67 dark), from that one size. Still open: the spill on
+   other sizes, and the lens past 44.
 3. Dispersion: present on small controls or only on large ones? To
    measure: the same scene, the R−B offset at the rim.
 4. Rim: the light direction, its width, and whether it moves with the
@@ -494,14 +529,30 @@ and notify API, per platform).
    Measured on macOS 27: the fills in §5's table; `.clear` 146 over the
    stripes in both appearances; `.tint(.blue)` (0, 120, 229) over white
    in light mode, nearly opaque. That is darker than `#0a84ff` laid over
-   at 0.95 would make it, so the resolved blue in light mode is about
-   (0, 116, 231), while dark mode's is about (12, 152, 255). Still open:
-   the prominent (`.borderedProminent`) alpha, and the tint per size.
+   at 0.95 would make it. The blue Apple's tinted glass draws, solved
+   back through 0.95 over its material (148 light, 152 dark), is
+   `#0076e9` (0, 118, 233) in light mode and `#0a96ff` (10, 150, 255) in
+   dark; the kit's `variants` scene passes those, and predicts (7, 120,
+   229) light and (17, 150, 250) dark against Apple's (0, 120, 228) and
+   (17, 151, 252); Apple's red channel is clipped at 0. The styles' tint
+   is systemBlue for the appearance (`#007aff`, `#0a84ff`), which
+   through 0.95 misses Apple's by up to about 20 levels (its blue in
+   light mode, its green in dark). Still open: the prominent
+   (`.borderedProminent`) alpha, the tint per size, and whether a style
+   should take the drawn blue over systemBlue.
 6. The saturation and brightness of the regular material.
    Measured on macOS 27: saturation 1.6 in light mode; brightness +0.04
    light and +0.14 dark, with dark glass's highlights compressed past a
-   knee (§5). Still open: dark mode's saturation, which is a DECISION
-   (1.6) from a ratio.
+   knee (§5). Over the colours scene's bars (`#6666cc`, `#cccc66`)
+   Apple's large dark glass reads (105, 106, 211) and (148, 150, 66): the
+   knee bends the luma, not each channel, or the blue bar's blue would
+   be 135. With the luma curve, saturation 1.4 and the fill at 0.30,
+   Ljós predicts (98, 98, 188) and (137, 137, 63): the yellow's blue
+   pins the saturation at 1.4, the blue bar's blue is held by the clamp
+   at 1 before the fill, and the 7 to 11 levels of lightness still short
+   fit a fill of 0.24 better than 0.30 (DECISION: the fill stays 0.30
+   until the medium and large tiers are measured apart). Still open:
+   that fill.
 7. The threshold and hysteresis of the light/dark flip. To measure: the
    grey-ramp scene, the grey at which the label flips on the way up and
    on the way down.

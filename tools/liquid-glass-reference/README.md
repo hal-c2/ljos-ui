@@ -111,8 +111,8 @@ Take Apple's numbers from the report, change the spec, then change `Glass.qml` a
 - **Pillow only** beyond the standard library; no numpy: the loops are small.
 - `Glass.qml` **copies the §5 numbers** instead of reading `MacOSTheme.glass`, so the primitive is measured; `controls` is the scene that draws the style. Change both together.
 - The appearance is **told to each app** (`--appearance`, a dark copy of the scenes), never flipped in System Settings: the run leaves the Mac as it was.
-- The tint is `#0a84ff` laid over as the fill at **0.95** in Ljós, as Apple's `.tint(.blue)` measures on macOS 27 (§10.5).
-- `ramp`'s labels follow the appearance, not `contentIsDark`: Apple's macOS glass never flips them (§10.7).
+- The tint is laid over as the fill at **0.95** in Ljós, as Apple's `.tint(.blue)` measures on macOS 27 (§10.5). Its blue follows the appearance and is the one Apple's tinted glass draws, solved back through 0.95: `#0076e9` light, `#0a96ff` dark. systemBlue (`#007aff`, `#0a84ff`) through 0.95 misses Apple's by up to about 20 levels.
+- Labels follow the appearance (`dark`), not `contentIsDark`, in `ramp` and `variants`: Apple's macOS glass never flips them (§10.7).
 
 ## What is left
 

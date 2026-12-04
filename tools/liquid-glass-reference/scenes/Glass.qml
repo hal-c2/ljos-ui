@@ -46,24 +46,32 @@ BackdropEffect {
                                       + (tinted ? 0.32 : 0)
 
     blur: look === "clear" ? sizeBlur / 3 : sizeBlur
-    saturation: 1.6
+    // LiquidGlass.saturationDark: the luma tone keeps a colour's chroma, and
+    // Apple's dark glass over #cccc66 pins it at 1.4 (§10.6).
+    saturation: darkMaterial ? 1.4 : 1.6
     brightness: darkMaterial ? 0.14 : 0.04
-    // Dark glass holds its highlights down (§10.6).
+    // Dark glass holds its highlights down (§10.6), on the luma.
     toneKnee: darkMaterial ? 0.58 : 1
     toneSlope: darkMaterial ? 0.3 : 1
-    // A tint is the fill, at 0.95 (LiquidGlass.tintAlpha, §10.5).
-    fill: tintColor.a > 0 ? rgba(tintColor.r, tintColor.g, tintColor.b, tintColor.a * 0.95)
-          : darkMaterial ? rgba(28 / 255, 28 / 255, 30 / 255, fillAlpha) : rgba(1, 1, 1, fillAlpha)
-    lensing: match (tier) {
-        when "small": 2;
-        when "medium": 2;
-        default: 2;
-    }
-    edge: match (tier) {
-        when "small": 10;
-        when "medium": 12;
-        default: 12;
-    }
+    // A tint is laid over the material's fill at 0.95 of its alpha
+    // (LiquidGlass.tintAlpha, §10.5), as the style's Glass.fillColor does.
+    readonly property color materialFill: darkMaterial ? rgba(28 / 255, 28 / 255, 30 / 255, fillAlpha)
+                                                       : rgba(1, 1, 1, fillAlpha)
+    readonly property real tintShare: tintColor.a * 0.95
+    readonly property real underShare: materialFill.a * (1 - tintShare)
+    readonly property real fillShare: tintShare + underShare
+    fill: fillShare <= 0 ? rgba(0, 0, 0, 0)
+          : rgba((tintColor.r * tintShare + materialFill.r * underShare) / fillShare,
+                 (tintColor.g * tintShare + materialFill.g * underShare) / fillShare,
+                 (tintColor.b * tintShare + materialFill.b * underShare) / fillShare, fillShare)
+    // LiquidGlass.edgeFor and lensingFor: a band of 0.23 of the shorter side
+    // up to 12, bending inward by 1.25 of it, as Apple's capsule ends (§10.2).
+    edge: Math.min(12, side * 0.23)
+    lensing: -1.25 * edge
+    // LiquidGlass.spillWidthFor: the light beyond the edge shows inside it
+    // (§10.2), 0.75 of it over 0.29 of the side light, 0.375 over 0.67 dark.
+    spill: darkMaterial ? 0.375 : 0.75
+    spillWidth: side * (darkMaterial ? 0.67 : 0.29)
     dispersion: match (tier) {
         when "small": 0;
         when "medium": 0;

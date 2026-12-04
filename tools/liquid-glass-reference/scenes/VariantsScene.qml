@@ -10,23 +10,23 @@ Item {
     Glass {
         id: regular
         x: 30; y: 30; width: 140; height: 100; radius: 24
-        Text { x: 6; y: 6; text: "regular"; font.pixelSize: 10; color: regular.contentIsDark ? "#ffffff" : "#000000" }
+        Text { x: 6; y: 6; text: "regular"; font.pixelSize: 10; color: regular.dark ? "#ffffff" : "#000000" }
     }
     Glass {
         id: clear
         look: "clear"; x: 230; y: 30; width: 140; height: 100; radius: 24
-        Text { x: 6; y: 6; text: "clear"; font.pixelSize: 10; color: clear.contentIsDark ? "#ffffff" : "#000000" }
+        Text { x: 6; y: 6; text: "clear"; font.pixelSize: 10; color: clear.dark ? "#ffffff" : "#000000" }
     }
     // .tint(.blue): the colour itself; Glass lays it over at 0.95 (§10.5).
     Glass {
         id: tinted
-        tintColor: "#0a84ff"; x: 30; y: 170; width: 140; height: 100; radius: 24
-        Text { x: 6; y: 6; text: "tint blue"; font.pixelSize: 10; color: tinted.contentIsDark ? "#ffffff" : "#000000" }
+        tintColor: tinted.dark ? "#0a96ff" : "#0076e9"; x: 30; y: 170; width: 140; height: 100; radius: 24
+        Text { x: 6; y: 6; text: "tint blue"; font.pixelSize: 10; color: tinted.dark ? "#ffffff" : "#000000" }
     }
     // Resting state only: a picture cannot press it (§10.13 needs a person).
     Glass {
         id: interactive
         x: 230; y: 170; width: 140; height: 100; radius: 24
-        Text { x: 6; y: 6; text: "interactive"; font.pixelSize: 10; color: interactive.contentIsDark ? "#ffffff" : "#000000" }
+        Text { x: 6; y: 6; text: "interactive"; font.pixelSize: 10; color: interactive.dark ? "#ffffff" : "#000000" }
     }
 }
