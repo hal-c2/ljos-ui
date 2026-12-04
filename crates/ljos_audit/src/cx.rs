@@ -77,7 +77,7 @@ impl<'a> Cx<'a> {
             // A Text that asks for no node is still read as a label of
             // what it says, and a report finds it by that.
             (None, Some(i)) if is_a::<Text>(self.engine, i) => {
-                let text = self.engine.untrack(|| self.engine.read_by_name(i, "text"));
+                let text = self.engine.untrack(|| self.engine.read_native(i, "text"));
                 (
                     Some("label".to_string()),
                     text.to_js_string().as_str().trim().to_string(),
@@ -133,7 +133,7 @@ impl<'a> Cx<'a> {
     /// role and name (and which of those it is), or its `id`.
     fn locator(&self, item: ObjectId, data: Option<&NodeData>) -> Option<String> {
         let e = self.engine;
-        let object_name = e.untrack(|| e.read_by_name(item, "objectName").to_js_string());
+        let object_name = e.untrack(|| e.read_native(item, "objectName").to_js_string());
         if !object_name.is_empty() {
             return Some(format!("#{}", object_name.as_str()));
         }
@@ -210,7 +210,7 @@ pub(crate) fn item_words(engine: &Engine, item: ObjectId) -> String {
         .meta_of(item)
         .map(|m| m.name.to_string())
         .unwrap_or_else(|| "item".into());
-    let name = engine.read_by_name(item, "objectName").to_js_string();
+    let name = engine.read_native(item, "objectName").to_js_string();
     if name.is_empty() {
         format!("the {ty}")
     } else {
@@ -403,7 +403,7 @@ pub(crate) fn belongs_to(engine: &Engine, inner: ObjectId, outer: ObjectId) -> b
         }
         cur = match ljos_controls::item_popup(engine, here) {
             Some(popup) => engine
-                .untrack(|| engine.read_by_name(popup, "parent"))
+                .untrack(|| engine.read_native(popup, "parent"))
                 .as_object(),
             None => engine.visual_parent(here),
         };
@@ -495,9 +495,17 @@ pub(crate) fn is_scroller(engine: &Engine, obj: ObjectId) -> bool {
 
 /// A property of `obj` as a number, read without tracking it.
 pub(crate) fn number(engine: &Engine, obj: ObjectId, name: &str) -> f64 {
+    engine.untrack(|| engine.read_native(obj, name)).to_number()
+}
+
+/// What the type of `obj` calls the member a native type calls `native`:
+/// advice names the property as the application is written, so a Text in
+/// Ljós's own module is told about `format`, one in Qt's `textFormat`.
+pub(crate) fn own_name(engine: &Engine, obj: ObjectId, native: &str) -> String {
     engine
-        .untrack(|| engine.read_by_name(obj, name))
-        .to_number()
+        .find_native_property(obj, native)
+        .and_then(|p| Some(engine.meta_of(obj)?.property(p)?.name.to_string()))
+        .unwrap_or_else(|| native.to_string())
 }
 
 /// The slack of `ljos_design::limits::audit::SLACK_PX`.

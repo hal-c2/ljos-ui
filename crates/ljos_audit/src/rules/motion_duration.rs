@@ -91,7 +91,7 @@ pub(crate) fn check(act: &mut Act) {
         .filter(|b| {
             declared_by_app(e, *b)
                 && takes_focus(e, *b)
-                && e.untrack(|| e.read_by_name(*b, "checkable")).to_boolean()
+                && e.untrack(|| e.read_native(*b, "checkable")).to_boolean()
         })
         .take(MOST)
         .collect();

@@ -54,7 +54,7 @@ pub(crate) fn check(cx: &mut Cx) {
         let Some(at) = crate::cx::place_of(e, o) else {
             continue;
         };
-        let ms = e.untrack(|| e.read_by_name(o, "duration")).to_number();
+        let ms = e.untrack(|| e.read_native(o, "duration")).to_number();
         if ms.is_finite() && ms >= 0.0 {
             groups.entry(at).or_default().push((o, ms.round() as i64));
         }

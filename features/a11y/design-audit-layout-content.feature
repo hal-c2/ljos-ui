@@ -5,6 +5,7 @@
 #   https://web.dev/articles/cls
 #   https://www.nngroup.com/articles/ten-usability-heuristics/
 #   https://doc.qt.io/qt-6/qml-qtquick-text.html#textFormat-prop
+#   https://webaim.org/techniques/skipnav/ (a skip link shown on focus)
 # The design audit is a Ljós extension: Qt has nothing to compare it with.
 # The names and roles of the live tree are in design-audit-names-layout-content.feature.
 
@@ -1252,6 +1253,53 @@ Feature: The design audit checks layout and content in the live tree
         """
       Then the design audit reports "a11y-target-size" at line 8
 
+    Scenario: A skip link that slides into the window with keyboard focus
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          width: 400; height: 200
+          fill: "white"
+          Rectangle {
+            id: skip
+            objectName: "skip"
+            x: 12
+            y: skip.activeFocus ? 12 : -height - 12
+            Behavior on y { NumberAnimation { duration: 150 } }
+            width: 160; height: 40
+            fill: "white"
+            border.color: "black"; border.width: 2
+            activeFocusOnTab: true
+            Accessible.role: Accessible.Link
+            Accessible.name: "Skip to content"
+            Text { anchors.centerIn: parent; text: "Skip to content"; color: "black"; Accessible.ignored: true }
+          }
+        }
+        """
+      Then the design audit does not report "layout-offscreen"
+      And the property "y" of "skip" is -52
+
+    Scenario: A link that stays above the window with keyboard focus
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          width: 400; height: 200
+          fill: "white"
+          Rectangle {
+            x: 12; y: -52
+            width: 160; height: 40
+            fill: "white"
+            border.color: "black"; border.width: 2
+            activeFocusOnTab: true
+            Accessible.role: Accessible.Link
+            Accessible.name: "Skip to content"
+            Text { anchors.centerIn: parent; text: "Skip to content"; color: "black"; Accessible.ignored: true }
+          }
+        }
+        """
+      Then the design audit reports "layout-offscreen" on the "link" named "Skip to content"
+
   Rule: Content, as the window says it
 
     Scenario: An identifier shown as it is stored
@@ -1364,6 +1412,40 @@ Feature: The design audit checks layout and content in the live tree
         }
         """
       Then the design audit reports "text-raw-markup" at line 6
+
+    Scenario: Rich text that says so in Ljós's own names
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          width: 400; height: 200
+          fill: "white"
+          Text {
+            x: 20; y: 80
+            format: Text.RichText
+            text: "<b>Bold</b> and <i>italic</i>"
+            color: "black"
+          }
+        }
+        """
+      Then the design audit does not report "text-raw-markup"
+
+    Scenario: Plain text in Ljós's own names that shows its tags
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          width: 400; height: 200
+          fill: "white"
+          Text {
+            x: 20; y: 80
+            format: Text.PlainText
+            text: "<b>Bold</b> and <i>italic</i>"
+            color: "black"
+          }
+        }
+        """
+      Then the design audit reports "text-raw-markup" at line 5
 
     Scenario: An empty list that shows only its heading
       Given the QML:
@@ -1552,3 +1634,18 @@ Feature: The design audit checks layout and content in the live tree
         }
         """
       Then the design audit does not report "text-line-length"
+
+    Scenario: A paragraph as wide as a wide window, wrapped in Ljós's own names
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          width: 1000; height: 400
+          fill: "white"
+          Text {
+            x: 20; width: 960; wrap: Text.Wrap
+            text: "Each line of this paragraph runs the whole width of the window. ".repeat(12)
+          }
+        }
+        """
+      Then the design audit reports "text-line-length" at line 5

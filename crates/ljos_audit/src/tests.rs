@@ -1281,11 +1281,12 @@ fn an_audit_not_let_act_runs_no_handler_and_says_what_it_did_not_check() {
         "\n{report}"
     );
     // The checks that act, and those that let the application run.
-    let mut acting: Vec<&str> = crate::rules::ACTS
-        .iter()
-        .flat_map(|c| c.codes.iter().copied())
+    let mut acting: Vec<&str> = crate::rules::acting_only()
+        .into_iter()
         .chain(crate::health::RUNNING.iter().copied())
         .collect();
+    // What a reading check reports as well is checked without acting.
+    assert!(!acting.contains(&"layout-offscreen"));
     acting.sort_unstable();
     assert_eq!(report.not_checked, acting);
     assert!(
@@ -2208,4 +2209,19 @@ Item {
 ";
     let report = audit_within(source, "part");
     assert_eq!(report.of("health-loader-failed").count(), 1, "\n{report}");
+}
+
+#[test]
+fn advice_names_a_property_as_the_type_of_the_item_calls_it() {
+    use crate::cx::own_name;
+    let e = engine();
+    let make = |uri: &str| {
+        e.create(e.lookup_type(uri, "Text").unwrap(), None)
+            .unwrap_or_else(|err| panic!("{uri}: {err}"))
+    };
+    let (ljos, qt) = (make("Ljos.Ui"), make("QtQuick"));
+    assert_eq!(own_name(&e, ljos, "textFormat"), "format");
+    assert_eq!(own_name(&e, qt, "textFormat"), "textFormat");
+    assert_eq!(own_name(&e, ljos, "elide"), "elide");
+    assert_eq!(own_name(&e, ljos, "nothing"), "nothing");
 }

@@ -22,7 +22,7 @@ use crate::surfaces::qcolor;
 fn accent(cx: &Cx, items: &[ObjectId]) -> Option<Srgb> {
     let e = cx.engine;
     items.iter().find_map(
-        |item| match e.untrack(|| e.read_by_name(*item, "palette.highlight")) {
+        |item| match e.untrack(|| e.read_native(*item, "palette.highlight")) {
             Value::Color(c) => Some(qcolor(c).rgb()),
             _ => None,
         },
@@ -50,7 +50,7 @@ pub(crate) fn check(cx: &mut Cx) {
     for b in items.iter().copied() {
         let highlighted = is_a::<Button>(e, b)
             && takes_focus(e, b)
-            && e.untrack(|| e.read_by_name(b, "highlighted")).to_boolean();
+            && e.untrack(|| e.read_native(b, "highlighted")).to_boolean();
         if !highlighted {
             continue;
         }

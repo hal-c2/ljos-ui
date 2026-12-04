@@ -38,7 +38,7 @@ fn told(engine: &Engine, item: ObjectId) -> Vec<String> {
         if is_a::<ToolTip>(engine, r) {
             out.push(
                 engine
-                    .untrack(|| engine.read_by_name(r, "text"))
+                    .untrack(|| engine.read_native(r, "text"))
                     .to_js_string()
                     .as_str()
                     .to_string(),
@@ -55,13 +55,13 @@ pub(crate) fn check(cx: &mut Cx) {
             continue;
         }
         let cut = engine
-            .untrack(|| engine.read_by_name(text, "truncated"))
+            .untrack(|| engine.read_native(text, "truncated"))
             .to_boolean();
         if !cut || shown_opacity(engine, text) <= 0.0 {
             continue;
         }
         let whole = engine
-            .untrack(|| engine.read_by_name(text, "text"))
+            .untrack(|| engine.read_native(text, "text"))
             .to_js_string()
             .as_str()
             .trim()

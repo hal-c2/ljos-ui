@@ -63,7 +63,7 @@ struct Held {
 /// of what it holds.
 fn held(engine: &Engine, popup: ObjectId) -> Vec<Held> {
     let content = engine
-        .untrack(|| engine.read_by_name(popup, "contentItem"))
+        .untrack(|| engine.read_native(popup, "contentItem"))
         .as_object()
         .map(|item| Held {
             item,
@@ -166,7 +166,7 @@ fn drawn(engine: &Engine, o: ObjectId) -> Option<[Span; 2]> {
 /// content into the part of it that is seen, on an axis it scrolls along.
 fn reach_inside(engine: &Engine, o: ObjectId, rect: Rect, reach: [Span; 2]) -> [Span; 2] {
     let clips = engine
-        .untrack(|| engine.read_by_name(o, "clip"))
+        .untrack(|| engine.read_native(o, "clip"))
         .to_boolean();
     let own = spans(rect);
     // Its box, grown by as much as a scroller has left to scroll before
@@ -226,7 +226,7 @@ fn scrolls(engine: &Engine, f: ObjectId, horizontal: bool) -> bool {
 
 fn shown(engine: &Engine, o: ObjectId) -> bool {
     engine
-        .untrack(|| engine.read_by_name(o, "visible"))
+        .untrack(|| engine.read_native(o, "visible"))
         .to_boolean()
 }
 
@@ -236,7 +236,7 @@ fn name_of(engine: &Engine, popup: ObjectId) -> String {
         .map(|m| m.name.to_string())
         .unwrap_or_else(|| "Popup".into());
     let name = engine
-        .untrack(|| engine.read_by_name(popup, "objectName"))
+        .untrack(|| engine.read_native(popup, "objectName"))
         .to_js_string();
     if name.is_empty() {
         format!("the {ty}")

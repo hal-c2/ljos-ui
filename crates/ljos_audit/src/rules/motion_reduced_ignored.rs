@@ -31,8 +31,7 @@ fn busy(e: &Engine, item: ObjectId) -> bool {
     std::iter::once(item).chain(ancestors(e, item)).any(|i| {
         is_a::<BusyIndicator>(e, i)
             || (is_a::<ProgressBar>(e, i)
-                && e.untrack(|| e.read_by_name(i, "indeterminate"))
-                    .to_boolean())
+                && e.untrack(|| e.read_native(i, "indeterminate")).to_boolean())
     })
 }
 
@@ -51,7 +50,7 @@ pub(crate) fn check(act: &mut Act) {
                 .flat_map(|i| {
                     PROBES.iter().map(move |n| {
                         if e.is_alive(*i) {
-                            e.untrack(|| e.read_by_name(*i, n)).to_number()
+                            e.untrack(|| e.read_native(*i, n)).to_number()
                         } else {
                             f64::NAN
                         }
