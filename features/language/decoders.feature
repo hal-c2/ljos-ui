@@ -569,6 +569,94 @@ Feature: Decoders: what is unknown is narrowed before it is used
         ljos: 1 errors
         """
 
+    Scenario: A JavaScript file that imports as an ECMAScript module does is reported where it imports
+      Given the file "units.js":
+        """js
+        function metres(feet) { return feet * 0.3048 }
+        """
+      And the file "clock.js":
+        """js
+        import { metres } from "./units.js"
+        function now() { return "it is now" }
+        """
+      And the file "clock.d.ts":
+        """ts
+        export declare function now(): string;
+        """
+      And the file "Show.ljos":
+        """ljos
+        import Ljos.Ui
+        import "clock.js" as Clock
+        Item {
+          property string label: Clock.now()
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Show.ljos:2:16: warning: `clock.js` is JavaScript, which ljos check does not hold to Ljós's API: write it as `clock.ts`, which it holds as it holds this file [js-script]
+        clock.js:1:9: error: `clock.js` runs as a classic script, as every `.js` file does, where `import` is an ECMAScript module's: write it as `clock.ts`, or as a script without `import` [script-syntax]
+        3 files, 1 errors, 1 warnings
+        ljos: 1 errors
+        """
+
+    Scenario: A JavaScript file that does not parse is reported where it stops, for it does not run
+      Given the file "clock.js":
+        """js
+        function now() {
+          return "it is now"))
+        }
+        """
+      And the file "clock.d.ts":
+        """ts
+        export declare function now(): string;
+        """
+      And the file "Show.ljos":
+        """ljos
+        import Ljos.Ui
+        import "clock.js" as Clock
+        Item {
+          property string label: Clock.now()
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Show.ljos:2:16: warning: `clock.js` is JavaScript, which ljos check does not hold to Ljós's API: write it as `clock.ts`, which it holds as it holds this file [js-script]
+        clock.js:2:29: error: the script does not parse as JavaScript: Expected a semicolon or an implicit semicolon after a statement, but found none [script-syntax]
+        3 files, 1 errors, 1 warnings
+        ljos: 1 errors
+        """
+
+    Scenario: An ECMAScript module may import and export, for a .mjs file runs as one
+      Given the file "units.mjs":
+        """js
+        export function metres(feet) { return feet * 0.3048 }
+        """
+      And the file "clock.mjs":
+        """js
+        import { metres } from "./units.mjs"
+        export function now() { return "it is " + metres(10) }
+        """
+      And the file "clock.d.mts":
+        """ts
+        export declare function now(): string;
+        """
+      And the file "Show.ljos":
+        """ljos
+        import Ljos.Ui
+        import "clock.mjs" as Clock
+        Item {
+          property string label: Clock.now()
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Show.ljos:2:16: warning: `clock.mjs` is JavaScript, which ljos check does not hold to Ljós's API: write it as `clock.ts`, which it holds as it holds this file [js-script]
+        2 files, 0 errors, 1 warnings
+        """
+
     Scenario: A TypeScript module reaches a JavaScript file by the same rule
       Given the file "steps.ts":
         """ts
