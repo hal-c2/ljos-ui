@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+#MISE description="cargo check for the iPhone and its simulator (aarch64-apple-ios, aarch64-apple-ios-sim), from any machine: check:ios [--target T] [cargo args, default -p ljos_shell -p ljos_styles]"
+#MISE dir="{{config_root}}"
+#USAGE flag "--target <target>" help="One target (aarch64-apple-ios or aarch64-apple-ios-sim) instead of both"
+#USAGE arg "[args]..." var=#true help="What to check (default -p ljos_shell -p ljos_styles)"
+set -euo pipefail
+# shellcheck source-path=SCRIPTDIR source=../_lib/env.sh
+. "$(dirname "$0")/../_lib/env.sh"
+cd "$ljos_root"
+need_pinned_rust
+targets="aarch64-apple-ios aarch64-apple-ios-sim"
+if [ "${1:-}" = "--target" ]; then
+  targets="${2:?--target needs a target}"
+  shift 2
+fi
+[ $# -gt 0 ] || set -- -p ljos_shell -p ljos_styles
+for target in $targets; do
+  need_rust_target "$target"
+done
+failed=""
+for target in $targets; do
+  (
+    # Only a Mac has Apple's C compiler and SDK. `cargo check` links nothing,
+    # so elsewhere the C the toolkit carries (QuickJS) goes to `true`, which
+    # makes nothing, and what is checked is the Rust: every line only iOS
+    # compiles, which no Linux or Android check reaches (#971).
+    if [ "$(uname -s)" != Darwin ]; then
+      triple="$(printf '%s' "$target" | tr - _)"
+      stub="$(command -v true)"
+      export "CC_$triple=$stub" "CXX_$triple=$stub" "AR_$triple=$stub"
+    fi
+    cargo check --target "$target" "$@"
+  ) || failed="${failed:+$failed }$target"
+done
+[ -z "$failed" ] || die "$(task_name): iOS does not check for $failed (cargo's errors are above)"
