@@ -222,7 +222,10 @@ Feature: Liquid Glass in the macOS and iOS styles
           }
         }
         """
-      Then the property "contentItem.spacing" of "bar" is 12
+      # The group's spacing is how far its glass reaches to merge: it
+      # bridges what is nearer than half of it, so buttons closer than
+      # 12 points join.
+      Then the property "contentItem.spacing" of "bar" is 24
 
     Scenario Outline: The tab bar is a capsule of glass
       Given the system setting "liquid glass" is <system>
