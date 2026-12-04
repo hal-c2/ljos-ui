@@ -1,6 +1,7 @@
 # Sources:
 #   https://fetch.spec.whatwg.org/ (fetch, Response, a network error is a TypeError)
 #   https://www.rfc-editor.org/rfc/rfc9110#section-9.3.4 (PUT: 201 Created for a new resource, 204 No Content for a replaced one)
+#   https://www.rfc-editor.org/rfc/rfc9110#section-13.1.2 (If-None-Match: * fails with 412 Precondition Failed when the resource is there)
 #   https://www.rfc-editor.org/rfc/rfc8089 (the file URI scheme)
 #   https://docs.deno.com/runtime/fundamentals/security/ (reading and writing files only where the run lets it)
 #   docs/DIALECT.md §4.19 (fetch of a file: URL, what lets an application read and write), §5.1 (js-script)
@@ -204,6 +205,57 @@ Feature: fetch of a file: URL reads and writes the application's files
         | name    | got                 |
         | new.txt | 201 true Created    |
         | old.txt | 204 true No Content |
+
+    Scenario Outline: PUT with If-None-Match: * makes the file only when none is there
+      Given the application may write files under "docs"
+      And the text file "docs/old.txt":
+        """
+        old words
+        """
+      And the QML:
+        """ljos
+        import Ljos.Ui; import Ljos.Core
+        Item {
+          id: root; objectName: "root"
+          property string got: ""
+          Component.onCompleted: fetch("file:///docs/<name>", {
+              method: "PUT", headers: { "If-None-Match": "*" }, body: "new words" })
+            .then((reply: Response) => { root.got = `${reply.status} ${reply.ok} ${reply.statusText}` })
+        }
+        """
+      When 1 second passes
+      Then the property "got" of "root" is "<got>"
+      And the text file "docs/<name>" has the line "<holds>"
+      And the application has nothing scheduled
+
+      Examples:
+        | name    | got                            | holds     |
+        | new.txt | 201 true Created               | new words |
+        | old.txt | 412 false Precondition Failed  | old words |
+
+    Scenario: Of two writes that each make the file only when none is there, one makes it
+      Given the application may write files under "docs"
+      And the text file "docs/old.txt":
+        """
+        old words
+        """
+      And the QML:
+        """ljos
+        import Ljos.Ui; import Ljos.Core
+        Item {
+          id: root; objectName: "root"
+          property string got: ""
+          function make(body: string): Promise<number> {
+            return fetch("file:///docs/new.txt", { method: "PUT", headers: { "if-none-match": "*" }, body })
+              .then((reply: Response) => reply.status)
+          }
+          Component.onCompleted: Promise.all([make("one"), make("two")])
+            .then((got: number[]) => { root.got = got.sort((a: number, b: number) => a - b).join(" ") })
+            .catch((e: Error) => { root.got = `${e.name}: ${e.message}` })
+        }
+        """
+      When 1 second passes
+      Then the property "got" of "root" is "201 412"
 
     Scenario: Being let read a directory does not let a script write there
       Given the application may read files under "docs"
