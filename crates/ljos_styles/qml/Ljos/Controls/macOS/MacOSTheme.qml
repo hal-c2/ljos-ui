@@ -110,9 +110,11 @@ QtObject {
     property color shadow: Qt.rgba(0, 0, 0, dark ? 0.5 : 0.2)
 
     // Sizes. `controlSize` picks the HIG's mini, small, regular or large
-    // measures for every control at once (Aqua.mini … Aqua.large).
+    // measures for every control at once (Aqua.mini … Aqua.extraLarge).
+    // With Liquid Glass on, buttons, switches, sliders and segmented
+    // controls take macOS 26's taller measures (Aqua.glassMetrics).
     property int controlSize: Aqua.regular
-    readonly property var metrics: Aqua.metrics(controlSize)
+    readonly property var metrics: glass ? Aqua.glassMetrics(controlSize) : Aqua.metrics(controlSize)
     readonly property int controlHeight: metrics.buttonHeight
     readonly property int fieldHeight: metrics.fieldHeight
     readonly property real radius: metrics.buttonRadius

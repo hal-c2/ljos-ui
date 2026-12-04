@@ -11,14 +11,17 @@ T.ToolButton {
     id: control
 
     readonly property var look: Aqua.roles(control.palette)
-    readonly property var metrics: Aqua.metrics(Aqua.regular)
+    // macOS 26's measures while Liquid Glass is on (Aqua.glassMetrics).
+    readonly property var metrics: look.glass ? Aqua.glassMetrics(Aqua.regular) : Aqua.metrics(Aqua.regular)
 
     implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
                             implicitContentWidth + leftPadding + rightPadding)
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              implicitContentHeight + topPadding + bottomPadding)
 
-    horizontalPadding: 6
+    // With Liquid Glass on, an item with text has a glass button's padding,
+    // 12 at the regular size (measured on macOS 27).
+    horizontalPadding: look.glass && text.length > 0 ? metrics.buttonPadding : 6
     verticalPadding: 4
     spacing: 6
 

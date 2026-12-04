@@ -45,6 +45,7 @@ T.Slider {
             ticked: control.tickCount >= 2
             horizontal: control.horizontal
             size: MacOSTheme.metrics.sliderKnob
+            cross: MacOSTheme.metrics.sliderKnobCross
             dimmed: !control.enabled
         }
     }

@@ -22,7 +22,8 @@ T.Button {
     id: control
 
     readonly property var look: Aqua.roles(control.palette)
-    readonly property var metrics: Aqua.metrics(Aqua.regular)
+    // macOS 26's measures while Liquid Glass is on (Aqua.glassMetrics).
+    readonly property var metrics: look.glass ? Aqua.glassMetrics(Aqua.regular) : Aqua.metrics(Aqua.regular)
     readonly property bool filled: control.checked || control.highlighted
 
     implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,

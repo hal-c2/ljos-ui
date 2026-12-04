@@ -27,8 +27,11 @@ T.ToolButton {
                              implicitContentHeight + topPadding + bottomPadding)
 
     padding: MacOSTheme.spacingSmall
-    leftPadding: MacOSTheme.spacing
-    rightPadding: MacOSTheme.spacing
+    // With Liquid Glass on, a toolbar item with text has a glass button's
+    // padding, 12 at the regular size (measured on macOS 27: Back, Forward
+    // and Share were 7 wider than Ljós drew them, 24 high).
+    leftPadding: MacOSTheme.glass && text.length > 0 ? MacOSTheme.metrics.buttonPadding : MacOSTheme.spacing
+    rightPadding: MacOSTheme.glass && text.length > 0 ? MacOSTheme.metrics.buttonPadding : MacOSTheme.spacing
     spacing: MacOSTheme.spacingSmall + 2
     hoverEnabled: true
     font.pixelSize: MacOSTheme.fontSize

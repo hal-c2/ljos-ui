@@ -11,6 +11,13 @@
 // With Liquid Glass on (macOS 26; docs/research/liquid-glass.md §4, §5)
 // the knob held down or dragged turns to glass over the track, and is
 // white again when let go.
+//
+// macOS 26 also reshapes the switch while Liquid Glass is on: a larger
+// capsule (54 by 24 at the regular size, Aqua.glassMetrics) whose knob is
+// a capsule too, 32 by 20, 2 points in from the edge, measured on macOS 27
+// (PR #942's pictures). DECISION: the knob is 1.6 times as wide as it is
+// high at every size, the regular one's proportion. It is white, a little
+// see-through in dark (Aqua.glassKnob).
 import QtQuick
 import QtQuick.Controls.macOS.impl
 import Ljos.Controls.LiquidGlass
@@ -28,6 +35,7 @@ Item {
     property real position: checked ? 1 : 0
     property bool glass: look ? look.glass === true : false
     readonly property bool glassy: glass && down
+    readonly property color knobFill: !look ? "white" : glass ? Aqua.glassKnob(look.dark === true) : look.knob
 
     implicitWidth: 38
     implicitHeight: 22
@@ -51,14 +59,16 @@ Item {
 
     Rectangle {
         id: knob
-        readonly property real inset: 1.5
+        objectName: "switchKnob"
+        readonly property real inset: track.glass ? 2 : 1.5
         readonly property real travel: track.width - width - 2 * inset
-        width: track.height - 2 * inset + (track.down ? 4 : 0)
+        readonly property real rest: track.glass ? Math.round(height * 1.6) : height
+        width: rest + (track.down ? 4 : 0)
         height: track.height - 2 * inset
         radius: height / 2
         y: inset
         x: inset + (track.mirrored ? 1 - track.position : track.position) * travel
-        color: track.glassy ? "transparent" : track.look ? track.look.knob : "white"
+        color: track.glassy ? "transparent" : track.knobFill
         border.width: track.glassy ? 0 : 0.5
         border.color: track.look ? track.look.fieldStroke : "transparent"
         Behavior on x {
