@@ -90,6 +90,17 @@ pub enum BuildError {
         #[source]
         source: std::io::Error,
     },
+    /// The QML did not compile against the type dump. The dump is
+    /// what the application's test last wrote, so a native type changed
+    /// since (a new invokable, property or signal the QML names) fails
+    /// here until it is written again, which `cargo build` cannot do:
+    /// the text says what does.
+    #[error("{source}\n{}: the native types as the application's test last wrote them; if one changed since, write it again with `{WRITE_VAR}=write cargo test --no-fail-fast`", path.display())]
+    AgainstTypes {
+        path: PathBuf,
+        #[source]
+        source: CompileError,
+    },
     /// The type dump file is not a dump this version reads.
     #[error("{}: {source}; the application's test writes it with `{WRITE_VAR}=write cargo test --no-fail-fast`", path.display())]
     TypesUnreadable {
@@ -626,7 +637,12 @@ fn typed_source(dirs: &[&Path], types: &Path) -> Result<(MapSource, EngineOracle
             );
             compile_with_oracle(dirs, oracle.clone(), OnError::Record)?
         }
-        Err(e) => return Err(e.into()),
+        Err(source) => {
+            return Err(BuildError::AgainstTypes {
+                path: path(),
+                source,
+            });
+        }
     };
     Ok((source, oracle))
 }

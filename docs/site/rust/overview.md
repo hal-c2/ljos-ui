@@ -37,6 +37,8 @@ ljos = { git = "https://github.com/olafura/ljos-ui", rev = "…" }
 ljos = { git = "https://github.com/olafura/ljos-ui", rev = "…", features = ["build"] }
 ```
 
+To build against a local checkout of Ljós, a `[patch."https://github.com/olafura/ljos-ui"]` section can point `ljos` at its `crates/ljos`. That build rewrites `Cargo.lock` so that Ljós's packages are path packages, and a clean `cargo build --locked` refuses that lockfile once the `[patch]` is gone. Cargo does not warn, and a build script cannot tell a `[patch]` from a path dependency, so Ljós cannot either: remove the `[patch]` and restore `Cargo.lock` before you commit, and check with `cargo build --locked`.
+
 In `src/main.rs`, register your native modules, pass the compiled QML pack, name the root component, and start the event loop:
 
 ```rust
