@@ -10,7 +10,7 @@
 # and the oracle cannot change what its platform prefers, so these scenarios
 # run on Ljós only.
 
-@backlog @ljos-only @a11y
+@ljos-only @a11y
 Feature: The settings Liquid Glass follows reach the application
   Reduced transparency, differentiate without colour and button shapes are
   accessibility settings of the system; whether it draws Liquid Glass, and

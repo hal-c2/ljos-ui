@@ -11,9 +11,8 @@
 # #808080, and the tint lays 0.85 * 0xfc + 0.15 * 0x80 = 0xe9 over it.
 # Mica draws the desktop's wallpaper, which an application cannot see, so
 # the window stays the solid colour Mica settles on (#f3f3f3, light).
-# Nothing here runs yet (@backlog).
 
-@backlog @ljos-only
+@ljos-only
 Feature: Fluent's Acrylic
   The flyouts, menus and tooltips of Ljos.Controls.Fluent and of
   QtQuick.Controls.FluentWinUI3 are Acrylic: they blur what lies beneath

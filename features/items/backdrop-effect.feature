@@ -9,12 +9,12 @@
 # BackdropEffect is Ljós's own item: Qt has no item that draws what lies
 # beneath it. It is the one primitive behind Apple's Liquid Glass, Fluent's
 # Acrylic and an application's own frosted panels; a style decides the
-# numbers, the item only draws them. Nothing here runs yet (@backlog).
+# numbers, the item only draws them.
 # Expected colours are worked by hand in each comment from the formulas in
 # crates/ljos_render/src/backdrop.rs (luma 0.299, 0.587, 0.114, as
 # MultiEffect's saturation).
 
-@backlog @ljos-only
+@ljos-only
 Feature: BackdropEffect
   A BackdropEffect draws, inside its own rounded shape, a picture of what
   the items painted before it show there: blurred, its saturation and

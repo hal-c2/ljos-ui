@@ -16,7 +16,7 @@
 # the navigation layer over the content), what never is (the content, and
 # glass laid on glass), and the settings that turn it off or add to it.
 
-@backlog @ljos-only
+@ljos-only
 Feature: Liquid Glass in the macOS and iOS styles
   On macOS 26 and iOS 26 the controls and the bars, menus and popovers
   over an app's content are Liquid Glass: they blur and bend what lies
