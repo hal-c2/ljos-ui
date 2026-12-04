@@ -2724,7 +2724,8 @@ impl JsHost {
     /// it goes on (see `vendor/QUICKJS.md`). A native function that
     /// panicked in a job stops the pump, and the panic comes back as
     /// [`JsFault::Panic`], as it does from [`JsHost::enter`]: kept, it
-    /// would surface in whatever dispatch came next.
+    /// would surface in whatever dispatch came next. The promise that job
+    /// was to settle rejects too, with `InternalError: panicked`.
     pub fn pump_jobs_for(&self, slice: Slice) -> Pumped {
         self.pump(None, slice)
     }
@@ -2758,6 +2759,10 @@ impl JsHost {
             self.malloc_owners.take_refused();
             self.hold_to_share();
             self.interrupt.fired.set(false);
+            // A nested run interrupted in the job before ended that job,
+            // not this one, which has a slice of its own.
+            self.state.stopped.set(false);
+            self.interrupt.stopped_in.take();
             let job_start = self.interrupt.now(Timing::Enter);
             self.interrupt.arm(job_start, Some(slice));
             match self.rt.execute_pending_job() {
