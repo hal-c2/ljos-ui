@@ -363,6 +363,32 @@ Feature: TypeScript modules imported by a QML file
       ljos: 2 errors
       """
 
+  Scenario: An interface that extends another has the other's members too
+    Given the file "caps.ts":
+      """ts
+      export interface Point { title: string }
+      export interface Capability extends Point { icon: string }
+      export const caps: readonly Capability[] = [{ title: "Run", icon: "run" }]
+      """
+    And the file "Pick.ljos":
+      """ljos
+      import Ljos.Ui
+      import "caps.ts" as Caps
+      Item {
+        property Caps.Capability picked: ({ title: "Stop", icon: "stop" })
+        property Caps.Capability half: ({ icon: "half" })
+        function name(cap: Caps.Capability): string { return cap.title + cap.icon }
+        function all(): string { return Caps.caps.map(cap => name(cap)).join(", ") }
+      }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      Pick.ljos:5:40: error: `half.title` is a string, and this leaves it out [ts-assign-type]
+      2 files, 1 errors, 0 warnings
+      ljos: 1 errors
+      """
+
   Scenario: TypeScript reads a declaration typed by the module as the checker does
     Given the file "Pick.ljos":
       """ljos

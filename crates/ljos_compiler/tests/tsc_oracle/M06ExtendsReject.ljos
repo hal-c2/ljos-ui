@@ -1,0 +1,7 @@
+// expect: reject-type 6 TS2741
+// An object without a member of the interface extended is not one that extends it.
+import Ljos.Ui
+import "M06Extends.ts" as M
+Item {
+    property M.Capability cap: ({ icon: "b" })
+}
