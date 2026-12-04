@@ -17,7 +17,7 @@ use ljos_syntax::{
 };
 use oxc_ast_visit::Visit;
 
-use super::module::{Space, listed};
+use super::module::{Space, bases_first, listed};
 use super::shadow::{Between, Shadows};
 use super::ty::{Field, Global, Guard, Kind, Method, Param, Sig, Ty, Web};
 use super::{Binding, Checker, Fact, FnCtx, Obj, builtins, primitive, web};
@@ -4417,12 +4417,15 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         // `let`, `const`, functions and types are the block's before their
         // declarations run. What an `is` declares is bound where the `is`
         // is true.
-        for statement in statements {
-            if let Some(declaration) = statement.as_declaration()
-                && !matches!(statement, Statement::VariableDeclaration(d) if self.declared_by_is(d))
-            {
-                self.bind_ahead(declaration);
-            }
+        let declarations: Vec<_> = statements
+            .iter()
+            .filter(|statement| {
+                !matches!(statement, Statement::VariableDeclaration(d) if self.declared_by_is(d))
+            })
+            .filter_map(Statement::as_declaration)
+            .collect();
+        for declaration in bases_first(declarations) {
+            self.bind_ahead(declaration);
         }
         self.is_declared_twice(statements, locals, params);
         let mut live = true;

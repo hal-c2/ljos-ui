@@ -17,7 +17,7 @@ use ljos_syntax::{
     ast::{LjosDocument, LjosImportSource},
     js::{
         BindingPattern, Declaration, ImportDeclarationSpecifier, ImportOrExportKind, Program,
-        Statement, TSInterfaceHeritage, TSType, VariableDeclarationKind,
+        Statement, TSInterfaceHeritage, TSType, TSTypeName, VariableDeclarationKind,
     },
 };
 
@@ -515,18 +515,20 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 }
             }
         }
-        for statement in body {
-            let declaration = match statement {
+        let declarations: Vec<&Declaration<'a>> = body
+            .iter()
+            .filter(|statement| {
+                !matches!(statement, Statement::VariableDeclaration(d) if self.declared_by_is(d))
+            })
+            .filter_map(|statement| match statement {
                 Statement::ExportDeclaration(export) => Some(&export.declaration),
                 other => other.as_declaration(),
-            };
-            if let Some(declaration) = declaration
-                && !matches!(statement, Statement::VariableDeclaration(d) if self.declared_by_is(d))
-            {
-                self.bind_ahead(declaration);
-                if module.declarations {
-                    self.bind_declared(declaration);
-                }
+            })
+            .collect();
+        for declaration in bases_first(declarations) {
+            self.bind_ahead(declaration);
+            if module.declarations {
+                self.bind_declared(declaration);
             }
         }
         // What an `is` at the top declares is the module's, beside what it
@@ -703,7 +705,8 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
 
     /// The members of an interface whose own are `own`: those of each
     /// interface it `extends`, and its own, which take the place of one of
-    /// the same name.
+    /// the same name. A base is read as declared, wherever in the scope it
+    /// is: `bases_first` binds it before what extends it.
     fn extended(&mut self, own: Ty, extends: &[TSInterfaceHeritage<'a>]) -> Ty {
         if extends.is_empty() {
             return own;
@@ -718,12 +721,16 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 None => &[],
             };
             let base = self.reference(&heritage.type_name, arguments);
-            // DECISION: a base the checker cannot read (one declared
-            // further down, a generic one) lets the interface by, as a
-            // type it cannot read is let by, rather than say that members
-            // it may have are missing.
-            let Kind::Record(inherited) = self.arena.kind(base).clone() else {
-                return Ty::ERROR;
+            // DECISION: a base the checker reads as the error type (a
+            // name it does not know, #969) gives nothing, and the
+            // interface's own members are still held to. One it reads
+            // as a type with members it cannot list (a class of the web)
+            // lets the interface by, as such a type is let by, rather than
+            // say that members it may have are missing.
+            let inherited = match self.arena.kind(base).clone() {
+                Kind::Record(inherited) => inherited,
+                Kind::Error => continue,
+                _ => return Ty::ERROR,
             };
             for field in inherited {
                 if !fields.iter().any(|f| f.name == field.name) {
@@ -865,4 +872,57 @@ fn declared<'a>(declaration: &Declaration<'a>) -> Vec<(&'a str, &'static str)> {
         Declaration::TSInterfaceDeclaration(it) => vec![(it.id.name.as_str(), "interface")],
         _ => Vec::new(),
     }
+}
+
+/// `declarations` in the order they are bound ahead: each in its place,
+/// but an interface after the interfaces and type aliases of the same
+/// scope it `extends`, so that it reads them as declared whichever comes
+/// first in the file. A cycle, which TypeScript refuses, is broken where
+/// it closes.
+pub(super) fn bases_first<'d, 'a>(
+    declarations: Vec<&'d Declaration<'a>>,
+) -> Vec<&'d Declaration<'a>> {
+    fn named<'a>(declaration: &Declaration<'a>) -> Option<&'a str> {
+        match declaration {
+            Declaration::TSInterfaceDeclaration(interface) => Some(interface.id.name.as_str()),
+            Declaration::TSTypeAliasDeclaration(alias) => Some(alias.id.name.as_str()),
+            _ => None,
+        }
+    }
+    fn visit<'d, 'a>(
+        at: usize,
+        declarations: &[&'d Declaration<'a>],
+        seen: &mut [bool],
+        order: &mut Vec<&'d Declaration<'a>>,
+    ) {
+        if seen[at] {
+            return;
+        }
+        seen[at] = true;
+        if let Declaration::TSInterfaceDeclaration(interface) = declarations[at] {
+            for heritage in &interface.extends {
+                let TSTypeName::IdentifierReference(base) = &heritage.type_name else {
+                    continue;
+                };
+                if let Some(base) = declarations
+                    .iter()
+                    .position(|d| named(d) == Some(base.name.as_str()))
+                {
+                    visit(base, declarations, seen, order);
+                }
+            }
+        }
+        order.push(declarations[at]);
+    }
+    if !declarations.iter().any(|declaration| {
+        matches!(declaration, Declaration::TSInterfaceDeclaration(interface) if !interface.extends.is_empty())
+    }) {
+        return declarations;
+    }
+    let mut seen = vec![false; declarations.len()];
+    let mut order = Vec::with_capacity(declarations.len());
+    for at in 0..declarations.len() {
+        visit(at, &declarations, &mut seen, &mut order);
+    }
+    order
 }

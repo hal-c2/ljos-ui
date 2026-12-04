@@ -389,6 +389,29 @@ Feature: TypeScript modules imported by a QML file
       ljos: 1 errors
       """
 
+  # The unknown name itself is not reported yet (#969).
+  Scenario: An interface that extends a name the checker does not know still has its own members
+    Given the file "caps.ts":
+      """ts
+      export interface Capability extends Pointt { icon: string }
+      """
+    And the file "Pick.ljos":
+      """ljos
+      import Ljos.Ui
+      import "caps.ts" as Caps
+      Item {
+        property Caps.Capability picked: ({ icon: "stop" })
+        property Caps.Capability bare: ({})
+      }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      Pick.ljos:5:40: error: `bare.icon` is a string, and this leaves it out [ts-assign-type]
+      2 files, 1 errors, 0 warnings
+      ljos: 1 errors
+      """
+
   Scenario: TypeScript reads a declaration typed by the module as the checker does
     Given the file "Pick.ljos":
       """ljos
