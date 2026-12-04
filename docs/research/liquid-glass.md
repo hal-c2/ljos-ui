@@ -405,7 +405,7 @@ What the settings do to the glass:
       - `MacOSTheme.glassLook`, `IOSTheme.glassLook`;
       - the env var `LJOS_GLASS_LOOK=clear|tinted`;
       - the conf key `[macOS] GlassLook` or `[iOS] GlassLook`.
-    - `Tinted` adds 0.20 to the fill alpha.
+    - `Tinted` adds 0.32 to the fill alpha.
     - If Apple publishes an API, the settings code reads it there and
       nothing else changes.
   - UNKNOWN: whether the slider (iPhone guide, current) stores more than

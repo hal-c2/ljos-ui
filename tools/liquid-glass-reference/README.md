@@ -91,7 +91,7 @@ Take Apple's numbers from the report, change the spec, then change `Glass.ljos` 
 | `stripes`, `sizes`: effective blur σ | 1 | `LiquidGlass.blurFor`, the blur by the shorter side; Clear's "a third" if `variants` shows another ratio |
 | `edge`: lens reach, peak | 2 | **lensing** and **edge** columns |
 | `edge`: R minus B centroid | 3 | **dispersion** column (0 for a tier that shows none) |
-| `ramp`: offset, gain; `variants` and `stripes`: mean luminance and RGB inside | 5, 6 | **fill (light / dark)** alphas; the **brightness** bullet; **Clear halves fill**; **Tinted adds 0.20** |
+| `ramp`: offset, gain; `variants` and `stripes`: mean luminance and RGB inside | 5, 6 | **fill (light / dark)** alphas; the **brightness** bullet; **Clear halves fill**; **Tinted adds 0.32** |
 | `colors`: the saturation | 6 | the **Saturation** bullet (1.6 light, 1.4 dark) |
 | `ramp`: label flip | 7 | the flip threshold of `contentIsDark` (§6 table), and its hysteresis once measured by hand; on macOS 27 it never flips (`adaptsToContent: false`) |
 | `sizes`, `stripes`: darkening bands | 8 | the **shadow (blur, alpha)** column and "×1.5 over dark content" (draw dark text on the stripes' white to measure that) |
