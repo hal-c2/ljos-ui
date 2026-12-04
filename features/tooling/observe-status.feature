@@ -4,8 +4,8 @@
 
 @ljos-only @desktop
 Feature: The observer keeps an error until what failed succeeds
-  An edit the application refused is told along the bottom of the
-  observer's window. What the observer asks by itself as the application
+  An edit the application refused, or a location its router would not go
+  to, is told along the bottom of the observer's window. What the observer asks by itself as the application
   runs, its logs and samples among them, answers all the while and does
   not take that error away. An error of what it asks by itself is over
   once the application answers again.
@@ -34,6 +34,32 @@ Feature: The observer keeps an error until what failed succeeds
     Then the observer has "text=app_set_property: "
     When 3 seconds pass
     Then the observer has "text=app_set_property: "
+
+  Scenario: A refused navigation's error stays while the application goes on logging
+    Given the QML:
+      """qml
+      import QtQuick
+      import Ljos
+      Item {
+        width: 200; height: 100
+        Router {
+          initial: "/"
+          Route { path: "/"; component: Item {} }
+        }
+        // Goes on answering, a second apart, as in the edit's scenario.
+        Timer {
+          interval: 1000; running: true; repeat: true
+          onTriggered: console.log("tick")
+        }
+      }
+      """
+    When the application is observed
+    And the observer's "role=tab[name=\"Routes\"]" is clicked
+    And the observer's "role=textinput[name=\"Location to go to\"]" is clicked
+    And the observer is given the keys "x Return"
+    Then the observer has "text=app_navigate: "
+    When 3 seconds pass
+    Then the observer has "text=app_navigate: "
 
   Scenario: A refused edit's error is over once an edit succeeds
     Given the QML:
