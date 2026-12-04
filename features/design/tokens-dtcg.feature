@@ -97,6 +97,7 @@ Feature: A theme as Design Tokens for design tools
       | "md": { "$value": "{Spacing.huge}" }                                     | Spacing.md: {Spacing.huge} names no token                   |
       | "md": { "$value": "{Spacing.md}" }                                       | Spacing.md: the reference {Spacing.md} comes back to itself |
       | "md": { "$type": "dimension", "$value": { "value": 2.5, "unit": "px" } } | Spacing.md is a whole number at least 0, not 2.5            |
+      | "md": { "$type": "dimension", "$value": "2.0000001px" }                  | Spacing.md is a whole number at least 0, not 2.0000001      |
 
   Scenario: A design tool's references, group types and units are read
     Given the file "brand.tokens.json" without its indentation:
@@ -126,6 +127,36 @@ Feature: A theme as Design Tokens for design tools
     And the JSON file "theme.json" has "/Colors/accent" equal to "#6a1b9a"
     And the JSON file "theme.json" has "/Spacing/md" equal to 20
     And the JSON file "theme.json" has "/Motion/enterPanel" equal to 200
+
+  # A token with no type of its own takes the type of what it refers to,
+  # through every alias, whatever the groups the aliases sit in say; and
+  # a group's own token is `$root`, as DTCG 2025.10 names it.
+  Scenario: A reference reads through aliases and a group's root token
+    Given the file "brand.tokens.json" without its indentation:
+      """json
+      {
+        "Colors": {
+          "$type": "color",
+          "accent": { "$value": "{numbers.alias}" },
+          "link": { "$value": "{brand.$root}" }
+        },
+        "numbers": {
+          "$type": "number",
+          "alias": { "$value": "{blue.500}" }
+        },
+        "blue": {
+          "500": { "$type": "color", "$value": "#1d4ed8" }
+        },
+        "brand": {
+          "$type": "color",
+          "$root": { "$value": "#6a1b9a" }
+        }
+      }
+      """
+    When the author runs "ljos design tokens import brand.tokens.json --out theme.json"
+    Then the command exits with status 0
+    And the JSON file "theme.json" has "/Colors/accent" equal to "#1d4ed8"
+    And the JSON file "theme.json" has "/Colors/link" equal to "#6a1b9a"
 
   Scenario: A group no role refers to is refused, so a misspelt singleton is told
     Given the file "brand.tokens.json" without its indentation:
