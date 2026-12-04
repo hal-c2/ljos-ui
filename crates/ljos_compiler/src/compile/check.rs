@@ -271,6 +271,9 @@ struct Fact<'a> {
 struct FnCtx {
     /// What it is declared, or expected, to return.
     ret: Option<Ty>,
+    /// What the place it is called at wants of what it returns, which
+    /// types its returns without holding them to it: a `match`'s arms.
+    hint: Option<Ty>,
     returns: Vec<Ty>,
     /// The words of a return of the wrong type: a binding's block says it
     /// of its property.
@@ -336,6 +339,8 @@ pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
     /// The name a `match` or `is` pattern is, being typed: one not in
     /// scope there was likely meant to bind the value.
     pattern_name: Option<Span>,
+    /// What is wanted of the `match` whose arrow is checked next.
+    arm_want: Option<Ty>,
     /// The QML object whose scope a script runs in: `this`.
     this: Option<usize>,
     /// The objects that are the roots of the file's components, with the
@@ -384,6 +389,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             states: Vec::new(),
             indexed: None,
             pattern_name: None,
+            arm_want: None,
             this: None,
             roots: HashMap::new(),
             nested: 0,
@@ -1557,6 +1563,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 self.body(|checker| {
                     checker.fns.push(FnCtx {
                         ret: target.as_ref().map(|(ty, _)| *ty),
+                        hint: None,
                         returns: Vec::new(),
                         target: target.map(|(_, words)| words),
                         asynchronous: false,
@@ -1601,6 +1608,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                     }
                     checker.fns.push(FnCtx {
                         ret: None,
+                        hint: None,
                         returns: Vec::new(),
                         target: None,
                         asynchronous: false,
