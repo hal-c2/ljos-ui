@@ -413,12 +413,20 @@ fn reference(s: &str) -> Option<&str> {
 impl<'a> Tokens<'a> {
     /// What the token `node` gives the role `spec`, as a theme file would
     /// write it, placed where the token's value is.
-    fn role(&mut self, spec: &RoleSpec, node: &'a Spanned, group_type: Option<&'a str>) -> Read<Spanned> {
+    fn role(
+        &mut self,
+        spec: &RoleSpec,
+        node: &'a Spanned,
+        group_type: Option<&'a str>,
+    ) -> Read<Spanned> {
         let role = format!("{}.{}", spec.singleton, spec.name);
         if spec.kind == Kind::Color && member(node, "$value").is_none() {
             // A group of variants: each a token, the group's type theirs.
             let Json::Object(members) = &node.value else {
-                return Err((node.at, format!("{role} is a token: an object with \"$value\"")));
+                return Err((
+                    node.at,
+                    format!("{role} is a token: an object with \"$value\""),
+                ));
             };
             let ty = own_type(node).or(group_type);
             let mut variants = Vec::new();
@@ -447,7 +455,10 @@ impl<'a> Tokens<'a> {
         group_type: Option<&'a str>,
     ) -> Read<Spanned> {
         let Some(mut value) = member(node, "$value") else {
-            return Err((node.at, format!("{role} is a token: an object with \"$value\"")));
+            return Err((
+                node.at,
+                format!("{role} is a token: an object with \"$value\""),
+            ));
         };
         let at = value.at;
         let mut ty = own_type(node);
@@ -464,9 +475,9 @@ impl<'a> Tokens<'a> {
                 ));
             }
             seen.push(path);
-            let (found, found_type) = self.find(path).ok_or_else(|| {
-                (at, format!("{role}: {{{path}}} names no token"))
-            })?;
+            let (found, found_type) = self
+                .find(path)
+                .ok_or_else(|| (at, format!("{role}: {{{path}}} names no token")))?;
             let Some(v) = member(found, "$value") else {
                 return Err((at, format!("{role}: {{{path}}} names no token")));
             };
@@ -596,9 +607,7 @@ fn measured(role: &str, value: &Spanned, units: &[(&str, f64)]) -> Read<Json> {
         }
         // `"20px"`, as tools wrote dimensions before 2025.10.
         Json::String(s) => {
-            let split = s
-                .find(|c: char| c.is_ascii_alphabetic())
-                .unwrap_or(s.len());
+            let split = s.find(|c: char| c.is_ascii_alphabetic()).unwrap_or(s.len());
             match s[..split].trim().parse::<f64>() {
                 Ok(n) if n.is_finite() => (n, s[split..].to_owned()),
                 _ => return Ok(value.value.clone()),
@@ -714,7 +723,8 @@ mod tests {
     fn a_theme_through_design_tokens_and_back_is_the_theme_it_was() {
         let theme = theme::parse("theme.json", THEME).unwrap();
         let tokens = export(&theme);
-        let back = import("theme.tokens.json", &tokens).unwrap_or_else(|e| panic!("{e:?}\n{tokens}"));
+        let back =
+            import("theme.tokens.json", &tokens).unwrap_or_else(|e| panic!("{e:?}\n{tokens}"));
         same(&theme, &back);
         // And once more, through the theme file's own text.
         let again = theme::parse("theme.json", &theme::write(&back)).unwrap();
@@ -733,7 +743,9 @@ mod tests {
                 .filter(|r| r.singleton == *singleton)
                 .map(|r| {
                     let v = match r.kind {
-                        Kind::Color => "{ \"light\": \"#123456\", \"dark\": \"#80abcdef\" }".to_owned(),
+                        Kind::Color => {
+                            "{ \"light\": \"#123456\", \"dark\": \"#80abcdef\" }".to_owned()
+                        }
                         Kind::Int { min, .. } => (min + 7).to_string(),
                         Kind::Real { .. } => "1.25".to_owned(),
                         Kind::Curve => "[0.1, 0.2, 0.3, 0.4, 1, 1]".to_owned(),
@@ -742,7 +754,10 @@ mod tests {
                 })
                 .collect();
             let comma = if i + 1 < SINGLETONS.len() { "," } else { "" };
-            text.push_str(&format!("  \"{singleton}\": {{\n{}\n  }}{comma}\n", roles.join(",\n")));
+            text.push_str(&format!(
+                "  \"{singleton}\": {{\n{}\n  }}{comma}\n",
+                roles.join(",\n")
+            ));
         }
         text.push('}');
         let theme = theme::parse("theme.json", &text).unwrap_or_else(|e| panic!("{e:?}"));
@@ -783,7 +798,11 @@ mod tests {
             "brand.tokens.json:3:5: Colors has no role \"acent\""
         );
         let e = import_one_error("{ \"Colours\": { \"accent\": { \"$value\": \"#000\" } } }");
-        assert!(e.message.starts_with("Ljos.Design has no singleton \"Colours\""), "{e}");
+        assert!(
+            e.message
+                .starts_with("Ljos.Design has no singleton \"Colours\""),
+            "{e}"
+        );
         let e = import_one_error("{ \"Motion\": { \"reduced\": { \"$value\": true } } }");
         assert!(e.message.starts_with("Motion.reduced is the user's"), "{e}");
     }
@@ -792,7 +811,7 @@ mod tests {
     fn what_a_design_tool_writes_is_read() {
         let t = import(
             "brand.tokens.json",
-            r#"{
+            r##"{
   "$description": "Brand",
   "palette": {
     "$type": "color",
@@ -812,7 +831,7 @@ mod tests {
     "easeOut": { "$type": "cubicBezier", "$value": [0.2, 0, 0, 1] },
     "enterScale": { "$value": 0.9 }
   }
-}"#,
+}"##,
         )
         .unwrap_or_else(|e| panic!("{e:?}"));
         let get = |name: &str| {
@@ -833,7 +852,10 @@ mod tests {
         assert_eq!(get("lg"), Setting::Int(24));
         assert_eq!(get("bodyWeight"), Setting::Int(600));
         assert_eq!(get("enterPanel"), Setting::Int(200));
-        assert_eq!(get("easeOut"), Setting::Curve(vec![0.2, 0.0, 0.0, 1.0, 1.0, 1.0]));
+        assert_eq!(
+            get("easeOut"),
+            Setting::Curve(vec![0.2, 0.0, 0.0, 1.0, 1.0, 1.0])
+        );
         assert_eq!(get("enterScale"), Setting::Real(0.9));
     }
 
@@ -842,8 +864,12 @@ mod tests {
         let spacing = |token: &str| {
             import_one_error(&format!("{{\n  \"Spacing\": {{\n    {token}\n  }}\n}}"))
         };
-        let e = spacing(r#""md": { "$type": "dimension", "$value": { "value": 1, "unit": "rem" } }"#);
-        assert_eq!(e.message, "Spacing.md: \"rem\" is not a unit a theme takes; give px");
+        let e =
+            spacing(r#""md": { "$type": "dimension", "$value": { "value": 1, "unit": "rem" } }"#);
+        assert_eq!(
+            e.message,
+            "Spacing.md: \"rem\" is not a unit a theme takes; give px"
+        );
         assert_eq!(e.line, 3);
         let e = spacing(r##""md": { "$type": "color", "$value": "#6a1b9a" }"##);
         assert_eq!(e.message, "Spacing.md is a dimension token, not color");
@@ -855,8 +881,12 @@ mod tests {
             "Spacing.md: the reference {Spacing.md} comes back to itself"
         );
         // The theme file's own words for a value it would refuse.
-        let e = spacing(r#""md": { "$type": "dimension", "$value": { "value": 2.5, "unit": "px" } }"#);
-        assert_eq!(e.message, "Spacing.md is a whole number at least 0, not 2.5");
+        let e =
+            spacing(r#""md": { "$type": "dimension", "$value": { "value": 2.5, "unit": "px" } }"#);
+        assert_eq!(
+            e.message,
+            "Spacing.md is a whole number at least 0, not 2.5"
+        );
         let e = spacing(r#""md": 16"#);
         assert!(e.message.contains("is a token"), "{e}");
         let e = import_one_error(

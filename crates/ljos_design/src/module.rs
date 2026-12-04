@@ -340,7 +340,11 @@ fn shape() -> String {
          // ends whatever the size. A theme sets each on its own.\nQtObject {\n",
     );
     for corner in scale::shape() {
-        let _ = writeln!(s, "    readonly property int {}: {}", corner.name, corner.px);
+        let _ = writeln!(
+            s,
+            "    readonly property int {}: {}",
+            corner.name, corner.px
+        );
     }
     s.push_str("}\n");
     s

@@ -74,12 +74,8 @@ pub struct Corner {
 /// whatever the size. Each is its own number, not a multiple of the
 /// spacing unit: a theme that loosens the rhythm keeps its corners, and
 /// one that rounds its corners keeps its rhythm.
-pub const SHAPE_RADII: [(&str, u32); 4] = [
-    ("small", 4),
-    ("medium", 8),
-    ("large", 12),
-    ("full", 9999),
-];
+pub const SHAPE_RADII: [(&str, u32); 4] =
+    [("small", 4), ("medium", 8), ("large", 12), ("full", 9999)];
 
 pub fn shape() -> Vec<Corner> {
     SHAPE_RADII
