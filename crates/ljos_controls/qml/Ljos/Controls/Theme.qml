@@ -59,7 +59,9 @@ QtObject {
     property real radius: Shape.medium
     readonly property real radiusSmall: radius === Shape.medium ? Shape.small : Math.round(radius * 0.5)
     // Between the two: a part inside a strip, such as a tab, or a note.
-    readonly property real radiusMedium: Math.round((radiusSmall + radius) / 2)
+    // With the roles it is halfway; an app's own radius keeps the three
+    // quarters it always had.
+    readonly property real radiusMedium: radius === Shape.medium ? Math.round((radiusSmall + radius) / 2) : Math.round(radius * 0.75)
     readonly property real radiusLarge: radius === Shape.medium ? Shape.large : Math.round(radius * 1.5)
     property int controlHeight: 28
     readonly property int spacingSmall: 4

@@ -986,7 +986,9 @@ Feature: Ljós's own style: the controls of Ljos.Controls
       And the property "tab" of "root" is 6
       And the property "surface" of "root" is 12
 
-    Scenario: An app that sets its own radius keeps the others in proportion
+    # The tab's corner of an app's own radius is three quarters of it, as
+    # it was before there were roles: 3 gives 2, not the 3 between 2 and 3.
+    Scenario Outline: An app that sets its own radius keeps the others in proportion
       Given the QML:
         """qml
         import QtQuick
@@ -996,13 +998,18 @@ Feature: Ljós's own style: the controls of Ljos.Controls
           readonly property real inner: Theme.radiusSmall
           readonly property real tab: Theme.radiusMedium
           readonly property real surface: Theme.radiusLarge
-          function round() { Theme.radius = 16 }
+          function round() { Theme.radius = <radius> }
         }
         """
       When the method "round" of "root" is called
-      Then the property "inner" of "root" is 8
-      And the property "tab" of "root" is 12
-      And the property "surface" of "root" is 24
+      Then the property "inner" of "root" is <inner>
+      And the property "tab" of "root" is <tab>
+      And the property "surface" of "root" is <surface>
+
+      Examples:
+        | radius | inner | tab | surface |
+        | 16     | 8     | 12  | 24      |
+        | 3      | 2     | 2   | 5       |
 
   Rule: Ljos.Controls has every control Ljos.Controls.Basic has
 
