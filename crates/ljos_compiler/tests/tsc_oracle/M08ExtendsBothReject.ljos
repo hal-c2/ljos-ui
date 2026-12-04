@@ -1,0 +1,7 @@
+// expect: reject-type 6 TS2741
+// An object without a member of the second interface extended is not one that extends both.
+import Ljos.Ui
+import "M08ExtendsBoth.ts" as M
+Item {
+    property M.Card card: ({ title: "a", icon: "b" })
+}

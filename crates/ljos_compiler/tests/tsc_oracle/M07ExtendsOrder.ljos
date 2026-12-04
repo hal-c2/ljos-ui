@@ -1,0 +1,7 @@
+// expect: accept
+// An interface has the members of the one it extends wherever that one is declared.
+import Ljos.Ui
+import "M07ExtendsOrder.ts" as M
+Item {
+    property M.Child child: ({ title: "a", size: 1 })
+}

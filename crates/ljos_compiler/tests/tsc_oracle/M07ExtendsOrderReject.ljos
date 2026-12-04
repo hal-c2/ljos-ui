@@ -1,0 +1,7 @@
+// expect: reject-type 6 TS2322
+// An interface that extends one declared after it still holds its own members to their types.
+import Ljos.Ui
+import "M07ExtendsOrder.ts" as M
+Item {
+    property M.Child child: ({ title: "a", size: "big" })
+}
