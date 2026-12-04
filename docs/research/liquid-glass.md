@@ -143,12 +143,16 @@ custom glass. [glassEffect docs; WWDC25 284]
   - `UIGlassContainerEffect.spacing` default: UNKNOWN.
   - SwiftUI's examples use 10, but that is an example, not a default.
   - Ljós: `BackdropGroup.spacing`, default 0 (AppKit's). The op's
-    `smooth` is `2 × spacing`, which bridges any gap narrower than the
-    spacing (`BackdropOp::smooth`, unit test `smooth_union_bridges_gaps`).
-  - UNKNOWN: the profile of the bridge. Apple shows a droplet neck, and
-    the polynomial smooth minimum draws one. Its curvature is to be
-    compared with the reference app's `GlassEffectContainer(spacing: 20)`
-    scene.
+    `smooth` is the spacing itself: a gap under half of it is bridged, a
+    gap under all of it leans together, and a gap of half touches at
+    most at a point (`BackdropOp::smooth`, unit tests
+    `smooth_union_bridges_gaps` and
+    `a_gap_of_half_the_smoothness_touches_at_most_at_a_point`).
+  - Measured on macOS 27 (§10.9): Apple's `GlassEffectContainer(spacing:
+    20)` leaves a 10 px gap open at rest; the polynomial smooth minimum
+    with `smooth = spacing` does the same. The styles' groups use
+    `LiquidGlass.groupSpacing`, 24, so a run of buttons 8 apart (the
+    HIG's gap) joins and a fixed space keeps two runs apart.
 - **Shared look.** In a group, "the adaptive appearance of the glass is
   shared across the grouped elements." [WWDC25 310] Ljós measures
   `contentIsDark` once per group, over its whole sample region.
@@ -186,8 +190,11 @@ custom glass. [glassEffect docs; WWDC25 284]
   (`backdrop.rs`: `highlight_radius`, 0.6 of the shorter side, DECISION).
 - **Device motion.** "In some cases the lighting responds to device
   motion." [WWDC25 219] UNKNOWN: which cases. DECISION: Ljós keeps
-  `lightAngle` fixed at -45° (from the top left). A style may bind it
-  to a motion sensor later; nothing polls for one.
+  `lightAngle` fixed. The renderer's default is -45° (from the top
+  left); the styles set -90° with `rimOpposite` 1, because Apple's rim
+  on macOS 27 is a line on the top and bottom edges alike and none on
+  the sides (§10.4). A style may bind it to a motion sensor later;
+  nothing polls for one.
 - **Sheet lift.** Dragging a sheet up makes its glass "more opaque and
   gently growing in size". [WWDC25 356] That is the style's sheet, which
   animates `fill` alpha.
@@ -208,25 +215,40 @@ The style's tiers, measured on macOS 27 against SwiftUI's
 `shots/pr-942-mac`). Lengths are logical pixels. The alphas are of white in
 light mode and of `#1c1c1e` in dark mode. Apple's blur follows the shape's
 size, not its use: σ 1.7 for shapes up to 44 tall, 2.7 at 100, 6.4 at 150.
-Its lens is a faint lift that reaches 20 (light) to 40 (dark) px in, with no
-bright band at the rim; its rim is a 1 px line on the top and bottom edges
-only; no dispersion shows. The small and medium shadows are still the first
+`LiquidGlass.blurFor(width, height)` draws it from the shorter side (7.2 at
+150, as Ljós's blur measures 0.88 of what it is given; a cap of 16 past
+what was measured). Its lens is a faint lift that reaches 20 (light) to 40
+(dark) px in, with no bright band at the rim; its rim is a 1 px line on the
+top and bottom edges only, +57 levels at the edge pixel, which the styles
+draw with `rimWidth` 1, `lightAngle` -90 and `rimOpposite` 1; no dispersion
+shows. The small and medium shadows are still the first
 guesses (the scenes do not separate them from the stripes).
 
 | Tier | Used by | blur | lensing | edge | dispersion | rim | fill (light / dark) | shadow (blur, alpha) |
 |---|---|---|---|---|---|---|---|---|
-| small | buttons, toggles' thumbs, slider thumbs, segment pills, toolbar items | 1.7 | 2 | 10 | 0 | 0.15 | 0.39 / 0.24 | 6, 0.10 |
-| medium | toolbars, tab bars, search fields, popovers | 1.7 | 2 | 12 | 0 | 0.15 | 0.38 / 0.30 | 14, 0.14 |
-| large | sidebars, menus, sheets, alerts | 7.5 | 2 | 12 | 0 | 0.15 | 0.38 / 0.30 | 30, 0.10 (offset 8) |
+| small | buttons, toggles' thumbs, slider thumbs, segment pills, toolbar items | by size | 2 | 10 | 0 | 0.25 | 0.39 / 0.24 | 6, 0.10 |
+| medium | toolbars, tab bars, search fields, popovers | by size | 2 | 12 | 0 | 0.25 | 0.38 / 0.30 | 14, 0.14 |
+| large | sidebars, menus, sheets, alerts | by size | 2 | 12 | 0 | 0.25 | 0.38 / 0.30 | 30, 0.10 (offset 8) |
 
 How these values change:
 
-- **Saturation.** 1.6 in light mode and 1.3 in dark mode (measured).
-- **Brightness.** +0.04 in light mode and +0.15 in dark mode (measured:
+- **Saturation.** 1.6 in both appearances. Light is measured; dark is
+  DECISION: the 1.3 first guess scaled by Apple's 1.52 over the 1.22
+  Ljós measured with it, to be measured again.
+- **Brightness.** +0.04 in light mode and +0.14 in dark mode (measured:
   Apple's dark glass over black is 33, lighter than its fill could make
   it). Dark glass also compresses bright content (0 → 33, 128 → 122,
-  190 → 137), which one brightness cannot draw.
-- **Clear** halves `fill` and sets `blur` to a third of the tier's.
+  190 → 137), which one brightness cannot draw: the dark material's tone
+  curve bends at a knee of 0.58 to a slope of 0.3 (`toneKnee`,
+  `toneSlope`; identity below, a parabola 0.2 wide between). With the
+  `#1c1c1e` fill at 0.24 it gives 34, 122 and 137.
+- **Clear** is one material in both appearances, as Apple's `.clear`
+  reads 146 over the same stripes in light and dark: the light numbers,
+  no knee, the light fill × 0.3 (`clearFill`), and a third of the blur.
+- **A tint** (`Glass.tint`, `.tint(.blue)`) is the fill itself, at 0.95
+  of the colour's alpha (`tintAlpha`): Apple's light `.tint(.blue)` reads
+  (0, 120, 229) over white. A prominent glass keeps 0.8 (`prominentAlpha`)
+  until it is measured.
 - **Tinted** (the user setting, §7) adds 0.32 to the fill alpha
   (measured: 0.31 light, 0.36 dark). The setting is readable:
   `NSGlassTintAmount` in the global defaults, 0 Clear to 1 Tinted.
@@ -285,6 +307,11 @@ Legibility:
 - Ljós's styles therefore bind a small control's label colour to
   `contentIsDark`, and a large surface's label colour to the window's
   appearance.
+- Measured on macOS 27 (§10.7), Apple's small glass does not flip at all:
+  over a ramp from black to white it keeps the window's appearance. The
+  `Glass` item's `adaptsToContent` (default true, iOS's behaviour) is
+  false in every macOS style block, so there small glass and its label
+  follow the window.
 
 The scroll edge effect:
 
@@ -449,21 +476,44 @@ and notify API, per platform).
 
 1. Blur strength per size, and whether it is gaussian at all. To measure:
    the stripes scene, the width of the transition.
+   Measured on macOS 27: σ 1.7 up to 44, 2.7 at 100, 6.4 at 150, by
+   size and not by tier (§5, `blurFor`). Still open: past 150, and
+   whether it stays gaussian on sheets.
 2. The lens profile: how far, how wide, and the curve. To measure: the
    edge scene, a hard black and white boundary 4 px outside the shape.
 3. Dispersion: present on small controls or only on large ones? To
    measure: the same scene, the R−B offset at the rim.
 4. Rim: the light direction, its width, and whether it moves with the
    pointer on macOS.
+   Measured on macOS 27: a 1 px line on the top and bottom edges alike,
+   +57 levels over light glass and +59 over dark at the edge pixel, none
+   on the sides; it did not move in still pictures. Still open: pointer
+   and motion.
 5. Fill and tint alphas per size, in light and dark mode, Clear and
    Tinted.
+   Measured on macOS 27: the fills in §5's table; `.clear` 146 over the
+   stripes in both appearances; `.tint(.blue)` (0, 120, 229) over white
+   in light mode, nearly opaque. That is darker than `#0a84ff` laid over
+   at 0.95 would make it, so the resolved blue in light mode is about
+   (0, 116, 231), while dark mode's is about (12, 152, 255). Still open:
+   the prominent (`.borderedProminent`) alpha, and the tint per size.
 6. The saturation and brightness of the regular material.
+   Measured on macOS 27: saturation 1.6 in light mode; brightness +0.04
+   light and +0.14 dark, with dark glass's highlights compressed past a
+   knee (§5). Still open: dark mode's saturation, which is a DECISION
+   (1.6) from a ratio.
 7. The threshold and hysteresis of the light/dark flip. To measure: the
    grey-ramp scene, the grey at which the label flips on the way up and
    on the way down.
+   Measured on macOS 27: Apple's macOS glass does not flip over the
+   ramp; it keeps the window's appearance (§6, `adaptsToContent`). Still
+   open: iOS's threshold and hysteresis.
 8. The shadow per size, and how much it rises over text.
 9. The spacing and bridge profile of `GlassEffectContainer(spacing: 20)`
    with a 10 px gap.
+   Measured on macOS 27: the 10 px gap stays open at rest, so a group
+   bridges under half its spacing (§3). Still open: the neck's profile
+   while two shapes part.
 10. The Reduce Transparency solid colour, per size and appearance.
 11. The Increase Contrast border width and colour.
 12. The control heights on macOS 26 (mini to extra-large) and the window

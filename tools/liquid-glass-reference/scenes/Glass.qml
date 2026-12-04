@@ -20,11 +20,14 @@ BackdropEffect {
     // of the scenes with it set to true.
     readonly property bool dark: false
 
-    readonly property real tierBlur: match (tier) {
-        when "small": 1.7;
-        when "medium": 1.7;
-        default: 7.5;
-    }
+    // LiquidGlass.blurFor: the blur grows with the shorter side, whatever the
+    // tier (§10.1).
+    readonly property real side: Math.min(width, height)
+    readonly property real sizeBlur: side <= 44 ? 1.7
+                                     : side <= 100 ? 1.7 + (side - 44) / 56
+                                     : Math.min(16, 2.7 + (side - 100) * 0.09)
+    // `.clear` is one material in both appearances (LiquidGlass.clearFill).
+    readonly property bool darkMaterial: dark && look !== "clear"
     readonly property real tierFillLight: match (tier) {
         when "small": 0.39;
         when "medium": 0.38;
@@ -38,14 +41,19 @@ BackdropEffect {
     // The user's Tinted setting (§7) makes the fill this much more opaque;
     // run.sh's TINT=1 pass renders a copy with tinted: true.
     readonly property bool tinted: false
-    readonly property real fillAlpha: (dark ? tierFillDark : tierFillLight) * (look === "clear" ? 0.5 : 1)
+    readonly property real fillAlpha: (look === "clear" ? tierFillLight * 0.3
+                                       : darkMaterial ? tierFillDark : tierFillLight)
                                       + (tinted ? 0.32 : 0)
 
-    blur: look === "clear" ? tierBlur / 3 : tierBlur
-    saturation: dark ? 1.3 : 1.6
-    brightness: dark ? 0.15 : 0.04
-    fill: dark ? rgba(28 / 255, 28 / 255, 30 / 255, fillAlpha) : rgba(1, 1, 1, fillAlpha)
-    tint: tintColor
+    blur: look === "clear" ? sizeBlur / 3 : sizeBlur
+    saturation: 1.6
+    brightness: darkMaterial ? 0.14 : 0.04
+    // Dark glass holds its highlights down (§10.6).
+    toneKnee: darkMaterial ? 0.58 : 1
+    toneSlope: darkMaterial ? 0.3 : 1
+    // A tint is the fill, at 0.95 (LiquidGlass.tintAlpha, §10.5).
+    fill: tintColor.a > 0 ? rgba(tintColor.r, tintColor.g, tintColor.b, tintColor.a * 0.95)
+          : darkMaterial ? rgba(28 / 255, 28 / 255, 30 / 255, fillAlpha) : rgba(1, 1, 1, fillAlpha)
     lensing: match (tier) {
         when "small": 2;
         when "medium": 2;
@@ -61,11 +69,11 @@ BackdropEffect {
         when "medium": 0;
         default: 0;
     }
-    rim: match (tier) {
-        when "small": 0.15;
-        when "medium": 0.15;
-        default: 0.15;
-    }
+    // The rim line (§10.4): a point wide on the top and bottom edges.
+    rim: 0.25
+    rimWidth: 1
+    lightAngle: -90
+    rimOpposite: 1
     shadowBlur: match (tier) {
         when "small": 6;
         when "medium": 14;

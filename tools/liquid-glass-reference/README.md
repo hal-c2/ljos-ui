@@ -88,12 +88,12 @@ Take Apple's numbers from the report, change the spec, then change `Glass.qml` a
 
 | Scene and row | §10 unknown | The number to update in §5 |
 |---|---|---|
-| `stripes`, `sizes`: effective blur σ | 1 | the tier table's **blur** column, one value per tier; Clear's "a third" if `variants` shows another ratio |
+| `stripes`, `sizes`: effective blur σ | 1 | `LiquidGlass.blurFor`, the blur by the shorter side; Clear's "a third" if `variants` shows another ratio |
 | `edge`: lens reach, peak | 2 | **lensing** and **edge** columns |
 | `edge`: R minus B centroid | 3 | **dispersion** column (0 for a tier that shows none) |
 | `ramp`: offset, gain; `variants` and `stripes`: mean luminance and RGB inside | 5, 6 | **fill (light / dark)** alphas; the **brightness** bullet; **Clear halves fill**; **Tinted adds 0.20** |
 | `colors`: the saturation | 6 | the **Saturation** bullet (1.6 light, 1.4 dark) |
-| `ramp`: label flip | 7 | the flip threshold of `contentIsDark` (§6 table), and its hysteresis once measured by hand |
+| `ramp`: label flip | 7 | the flip threshold of `contentIsDark` (§6 table), and its hysteresis once measured by hand; on macOS 27 it never flips (`adaptsToContent: false`) |
 | `sizes`, `stripes`: darkening bands | 8 | the **shadow (blur, alpha)** column and "×1.5 over dark content" (draw dark text on the stripes' white to measure that) |
 | `container`: share and verdict | 9 | the `BackdropGroup` spacing the style passes for `GlassEffectContainer(spacing: 20)` |
 | `reduce-transparency` run | 10 | `fallbackColor` per tier and appearance |
@@ -111,7 +111,8 @@ Take Apple's numbers from the report, change the spec, then change `Glass.qml` a
 - **Pillow only** beyond the standard library; no numpy: the loops are small.
 - `Glass.qml` **copies the §5 numbers** instead of reading `MacOSTheme.glass`, so the primitive is measured; `controls` is the scene that draws the style. Change both together.
 - The appearance is **told to each app** (`--appearance`, a dark copy of the scenes), never flipped in System Settings: the run leaves the Mac as it was.
-- The tint is blue at **alpha 0.35** in Ljós (Apple publishes none); Apple's is `.tint(.blue)`.
+- The tint is `#0a84ff` laid over as the fill at **0.95** in Ljós, as Apple's `.tint(.blue)` measures on macOS 27 (§10.5).
+- `ramp`'s labels follow the appearance, not `contentIsDark`: Apple's macOS glass never flips them (§10.7).
 
 ## What is left
 

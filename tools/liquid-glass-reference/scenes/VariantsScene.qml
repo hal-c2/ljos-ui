@@ -17,10 +17,10 @@ Item {
         look: "clear"; x: 230; y: 30; width: 140; height: 100; radius: 24
         Text { x: 6; y: 6; text: "clear"; font.pixelSize: 10; color: clear.contentIsDark ? "#ffffff" : "#000000" }
     }
-    // DECISION: blue at alpha 0.35; Apple publishes no tint alpha (UNKNOWN, §10.5).
+    // .tint(.blue): the colour itself; Glass lays it over at 0.95 (§10.5).
     Glass {
         id: tinted
-        tintColor: rgba(10 / 255, 132 / 255, 1, 0.35); x: 30; y: 170; width: 140; height: 100; radius: 24
+        tintColor: "#0a84ff"; x: 30; y: 170; width: 140; height: 100; radius: 24
         Text { x: 6; y: 6; text: "tint blue"; font.pixelSize: 10; color: tinted.contentIsDark ? "#ffffff" : "#000000" }
     }
     // Resting state only: a picture cannot press it (§10.13 needs a person).
