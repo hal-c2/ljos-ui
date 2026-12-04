@@ -158,6 +158,24 @@ Feature: A theme as Design Tokens for design tools
     And the JSON file "theme.json" has "/Colors/accent" equal to "#1d4ed8"
     And the JSON file "theme.json" has "/Colors/link" equal to "#6a1b9a"
 
+  # A design tool's palette is the author's to change: a pair too faint
+  # to read is told, and the theme is written all the same. An
+  # application refuses that theme until the author changes it
+  # (features/design/theme.feature).
+  Scenario: A colour too faint to read is told and the theme written all the same
+    Given the file "brand.tokens.json" without its indentation:
+      """json
+      {
+        "Colors": {
+          "text": { "$type": "color", "$value": "#c0c0c0" }
+        }
+      }
+      """
+    When the author runs "ljos design tokens import brand.tokens.json --out theme.json"
+    Then the command exits with status 0
+    And the command's output mentions "warning: brand.tokens.json:3:5: Colors.text on canvas is 1.72:1 in light; text needs 4.5:1"
+    And the JSON file "theme.json" has "/Colors/text" equal to "#c0c0c0"
+
   Scenario: A group no role refers to is refused, so a misspelt singleton is told
     Given the file "brand.tokens.json" without its indentation:
       """json
