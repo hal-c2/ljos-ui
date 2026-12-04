@@ -327,12 +327,14 @@ fn write(request: &Request, path: &Path, cancel: &Cancel) -> Result<Response, Fe
 }
 
 /// Whether `request` asks for `If-None-Match: *`: that it be served only
-/// when no file is there (RFC 9110 §13.1.2). A list of entity tags never
+/// when no file is there (RFC 9110 §13.1.2). `*` is that only as the
+/// whole field; a list of entity tags, one of them `*` or not, never
 /// matches a file, which has none, so it asks for nothing.
 fn if_none_match_any(request: &Request) -> bool {
-    request.headers.iter().any(|(name, value)| {
-        name.eq_ignore_ascii_case("if-none-match") && value.split(',').any(|tag| tag.trim() == "*")
-    })
+    request
+        .headers
+        .iter()
+        .any(|(name, value)| name.eq_ignore_ascii_case("if-none-match") && value.trim() == "*")
 }
 
 /// A `PUT` with `If-None-Match: *`: writes `body` as a new file at `path`,
@@ -635,6 +637,10 @@ mod tests {
         // A list of entity tags never matches a file, which has none.
         assert_eq!(put("\"abc\"", "third"), 204);
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "third");
+        // `*` is "any" only as the whole field; in a list it is a
+        // malformed tag, which matches nothing either.
+        assert_eq!(put("\"abc\", *", "fourth"), 204);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "fourth");
         let names: Vec<_> = std::fs::read_dir(&root).unwrap().collect();
         assert_eq!(names.len(), 1, "{names:?}");
     }
