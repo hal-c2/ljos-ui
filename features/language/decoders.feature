@@ -487,6 +487,34 @@ Feature: Decoders: what is unknown is narrowed before it is used
         ljos: 1 errors
         """
 
+    Scenario: A JavaScript file written as an ECMAScript module is reported, for every .js file runs as a classic script
+      Given the file "clock.js":
+        """js
+        export function now() {
+          return "it is now"
+        }
+        """
+      And the file "clock.d.ts":
+        """ts
+        export declare function now(): string;
+        """
+      And the file "Show.ljos":
+        """ljos
+        import Ljos.Ui
+        import "clock.js" as Clock
+        Item {
+          property string label: Clock.now()
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Show.ljos:2:16: warning: `clock.js` is JavaScript, which ljos check does not hold to Ljós's API: write it as `clock.ts`, which it holds as it holds this file [js-script]
+        clock.js:1:9: error: `clock.js` runs as a classic script, as every `.js` file does, where `export` is an ECMAScript module's: write it as `clock.ts`, or as a script without `export` [script-syntax]
+        3 files, 1 errors, 1 warnings
+        ljos: 1 errors
+        """
+
     Scenario: A TypeScript module reaches a JavaScript file by the same rule
       Given the file "steps.ts":
         """ts
