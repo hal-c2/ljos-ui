@@ -33,12 +33,13 @@ func parseOptions() -> Options {
         case "--scene": o.scene = args.next()
         case "--appearance": o.appearance = args.next() ?? "light"
         case "--snapshot": o.snapshot = args.next()
-        // An NSUserDefaults argument, `-NSGlassTintAmount 0`: the Liquid Glass
-        // slider (System Settings, Appearance) for this app alone; AppKit reads it.
-        case let a where a.hasPrefix("-") && !a.hasPrefix("--"): _ = args.next()
         case "-h", "--help":
             print("usage: glass-reference --list | --scene NAME [--appearance light|dark|system] [--snapshot FILE.png] [-NSGlassTintAmount 0..1]")
             exit(0)
+        // An NSUserDefaults argument, `-NSGlassTintAmount 0`: the Liquid Glass
+        // slider (System Settings, Appearance) for this app alone; AppKit reads it.
+        // After `-h`, which would otherwise match it: Swift takes the first case.
+        case let a where a.hasPrefix("-") && !a.hasPrefix("--"): _ = args.next()
         default:
             FileHandle.standardError.write(Data("unknown argument \(arg)\n".utf8))
             exit(2)
