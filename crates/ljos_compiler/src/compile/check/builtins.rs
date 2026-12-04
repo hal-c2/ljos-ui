@@ -139,7 +139,8 @@ pub(super) fn global_call(arena: &mut Arena, global: Global) -> Option<Sig> {
     let primitive = arena.union([Ty::STRING, Ty::NUMBER, Ty::BOOLEAN]);
     Some(match global {
         Global::Number => sig(vec![param("value", primitive)], None, Ty::NUMBER),
-        Global::String => sig(vec![param("value", primitive)], None, Ty::STRING),
+        // `String(x)` writes any value as text, as `${x}` does.
+        Global::String => sig(vec![param("value", Ty::UNKNOWN)], None, Ty::STRING),
         Global::QsTr => sig(
             vec![
                 param("text", Ty::STRING),
