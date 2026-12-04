@@ -328,6 +328,44 @@ Feature: The macOS controls' Liquid Glass measures
       And the property "background.implicitHeight" of "bar" is 24
       And the property "background.border.width" of "bar" is 0
 
+    Scenario: Every segment is as wide as the widest, and the control hugs them
+      # Apple's segmented Picker gives each segment the widest one's width
+      # and keeps to its segments' width in a wider frame, in the middle
+      # of it: 178 points of segments in a 260-point frame start 41 in.
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.macOS
+        TabBar {
+          objectName: "bar"
+          width: 260
+          currentIndex: 1
+          TabButton { objectName: "first"; text: "One"; implicitWidth: 40 }
+          TabButton { objectName: "second"; text: "Two"; implicitWidth: 44 }
+          TabButton { objectName: "third"; text: "Three"; implicitWidth: 60 }
+        }
+        """
+      Then the property "width" of "first" is 60
+      And the property "width" of "second" is 60
+      And the property "width" of "third" is 60
+      And the property "implicitWidth" of "bar" is 180
+      And the property "background.x" of "bar" is 40
+      And the property "background.width" of "bar" is 180
+      And the property "contentItem.x" of "bar" is 40
+      And the property "contentItem.width" of "bar" is 180
+
+    Scenario: A segment pads its text as a glass button does
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.macOS
+        TabBar {
+          TabButton { objectName: "tab"; text: "Two" }
+        }
+        """
+      Then the property "leftPadding" of "tab" is 12
+      And the property "rightPadding" of "tab" is 12
+
     Scenario: The compat style's selected tab has the accent's text
       Given the QML:
         """qml
