@@ -7,6 +7,8 @@ use std::time::{Duration, Instant};
 use ljos_js::{HeapOwner, JsConfig, JsFault, JsHost};
 
 const MIB: usize = 1024 * 1024;
+/// What a job may free or round besides what it is measured for.
+const SLACK: usize = 64 * 1024;
 
 fn host(limit_mib: usize) -> JsHost {
     JsHost::new(JsConfig {
@@ -112,7 +114,10 @@ fn a_promise_job_is_charged_to_the_owner_that_queued_it() {
         "ran {}, plugin {before} -> {held}, host {host_before} -> {host_held}",
         pumped.ran
     );
-    assert!(held >= before + MIB, "{told}");
+    // The job also lets go of the async function's own state, which the
+    // plugin made, and the system allocator rounds a large block up only
+    // when it maps it: a few KiB either way, never the buffer.
+    assert!(held + SLACK >= before + MIB, "{told}");
     assert!(host_held < host_before + MIB, "{told}");
 }
 
