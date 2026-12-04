@@ -6,6 +6,7 @@
 // below (TabBar for the segmented picker, ComboBox for the menu) are the
 // Ljos.Controls.macOS names as the dialect doc lists them, not checked.
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Controls.macOS
 import Ljos.Layout
 
