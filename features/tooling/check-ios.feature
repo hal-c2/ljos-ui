@@ -1,0 +1,106 @@
+# Sources:
+#   https://doc.rust-lang.org/rustc/platform-support/apple-ios.html
+#   https://doc.rust-lang.org/cargo/commands/cargo-check.html
+#   https://docs.rs/cc/latest/cc/#external-configuration-via-environment-variables (CC_<target>)
+#   https://rust-lang.github.io/rustup/cross-compilation.html
+#   docs/ARCHITECTURE.md (targets: desktop, Android, iOS, the web)
+#   https://github.com/hal-c2/ljos-ui/issues/971
+# `mise-tasks/check/ios` is Ljós's own: Qt has nothing to compare it with.
+# Nothing is compiled: "bin/cargo" stands in for cargo and "bin/rustup" for
+# rustup (first on the PATH the author's commands see). The stand-in cargo
+# notes in "built.log" what it was asked to check and which C compiler the
+# target was given, and fails for the target "failing" names; the stand-in
+# rustup lists the targets "installed" names.
+
+@ljos-only @headless
+Feature: Checking that Ljós still builds for iOS, from any machine
+  `mise run check:ios` runs `cargo check` for the iPhone and for the iPhone
+  simulator on an Apple chip, the shell and the styles by default. No
+  machine but a Mac has Apple's C compiler, and `cargo check` links
+  nothing, so off a Mac the C the toolkit carries (QuickJS) is handed to a
+  compiler that makes nothing: what is checked is the Rust, every line of
+  it that only iOS compiles. A target that fails does not stop the other
+  from being checked, and the task fails naming each one that failed.
+
+  Background:
+    Given the file "bin/cargo":
+      """sh
+      #!/bin/sh
+      root=$(cd "$(dirname "$0")/.." && pwd -P)
+      [ "$1" = --version ] && { echo "cargo (stand-in)"; exit 0; }
+      target=$(printf '%s\n' "$*" | sed -n 's/.*--target \([^ ]*\).*/\1/p')
+      eval "cc=\${CC_$(printf '%s' "$target" | tr - _):-}"
+      # A linked worktree's task hands cargo its main checkout's settings.
+      echo "cargo $*" | sed 's/--config [^ ]* //g' >> "$root/built.log"
+      echo "  C compiled by: ${cc:+$(basename "$cc")}" >> "$root/built.log"
+      if [ -f "$root/failing" ] && [ "$(cat "$root/failing")" = "$target" ]; then
+        echo "error[E0425]: cannot find function in this scope" >&2
+        exit 101
+      fi
+      """
+    And the file "bin/rustup":
+      """sh
+      #!/bin/sh
+      root=$(cd "$(dirname "$0")/.." && pwd -P)
+      cat "$root/installed"
+      """
+    And the file "installed":
+      """
+      x86_64-unknown-linux-gnu
+      aarch64-apple-ios
+      aarch64-apple-ios-sim
+      """
+    And the author's environment has "PATH" set to "{project}/bin:{PATH}"
+
+  # `true`, a program that makes nothing, is the C compiler off a Mac.
+  Scenario: The shell and the styles are checked for the iPhone and its simulator
+    When the author runs "mise-tasks/check/ios"
+    Then the command exits with status 0
+    And the file "built.log" is:
+      """
+      cargo check --target aarch64-apple-ios -p ljos_shell -p ljos_styles
+        C compiled by: true
+      cargo check --target aarch64-apple-ios-sim -p ljos_shell -p ljos_styles
+        C compiled by: true
+      """
+
+  Scenario: Other crates are checked when named
+    When the author runs "mise-tasks/check/ios -p ljos_js"
+    Then the command exits with status 0
+    And the file "built.log" is:
+      """
+      cargo check --target aarch64-apple-ios -p ljos_js
+        C compiled by: true
+      cargo check --target aarch64-apple-ios-sim -p ljos_js
+        C compiled by: true
+      """
+
+  Scenario: One target is checked when named
+    When the author runs "mise-tasks/check/ios --target aarch64-apple-ios-sim"
+    Then the command exits with status 0
+    And the file "built.log" is:
+      """
+      cargo check --target aarch64-apple-ios-sim -p ljos_shell -p ljos_styles
+        C compiled by: true
+      """
+
+  Scenario: A target that no longer checks fails the task, and the other is still checked
+    Given the file "failing":
+      """
+      aarch64-apple-ios
+      """
+    When the author runs "mise-tasks/check/ios"
+    Then the command exits with status 1
+    And the command's output mentions "cannot find function in this scope"
+    And the command's output mentions "iOS does not check for aarch64-apple-ios ("
+    And the file "built.log" mentions "cargo check --target aarch64-apple-ios-sim"
+
+  Scenario: A Rust without the iOS targets says how to add them
+    Given the file "installed":
+      """
+      x86_64-unknown-linux-gnu
+      """
+    When the author runs "mise-tasks/check/ios"
+    Then the command exits with status 1
+    And the command's output mentions "rustup target add aarch64-apple-ios"
+    And the project has no "built.log"
