@@ -2788,6 +2788,7 @@ and idle engine:
 | `GET` | reads the file | `200 OK` with its bytes, or `404 Not Found` with none |
 | `HEAD` | says what the file is | `200 OK` with its `content-type` and `content-length`, and no body; or `404` |
 | `PUT` | writes the whole of `body`, through a file beside it that is moved over it, so a reader sees the old file or the new one | `201 Created` for a new file, `204 No Content` for one replaced |
+| `PUT` with `If-None-Match: *` | makes the file only if none is there (a link counts): written beside it, then linked into place, a link the system refuses where the name is taken, so of two writers one makes it and no look first is needed; on a file system with no links it is opened create-new at its name and written there | `201 Created`, or `412 Precondition Failed` with the file left as it was |
 | `DELETE` | removes the file | `204 No Content`, or `404` |
 
 ```ts
@@ -2795,6 +2796,9 @@ const reply = await fetch("file:///home/me/mail/inbox.json", { signal })
 if (!reply.ok) return []                                 // 404: not there yet
 const inbox = Inbox.decode(await reply.json())
 await fetch("file:///home/me/mail/drafts/1.eml", { method: "PUT", body: text })
+const made = await fetch("file:///home/me/mail/sent/1.eml",   // never over another
+  { method: "PUT", headers: { "If-None-Match": "*" }, body: text })
+if (made.status === 412) { /* taken: pick another name */ }
 await fetch("file:///home/me/mail/drafts/1.eml", { method: "DELETE" })
 ```
 
@@ -2821,7 +2825,8 @@ otherwise: a read elsewhere rejects with ``fetch failed: the application
 may not read file:///…: `ljos run --allow-read=DIR` lets it read the
 files under DIR``, and a write the same with `write`. A path is held to a
 directory after `..`, `%2e%2e` and links are resolved, so neither leaves
-it. Letting a script write does not let it read. A `PUT` or `DELETE`
+it. Letting a script write does not let it read, and a `PUT` with
+`If-None-Match: *` needs no more than write either. A `PUT` or `DELETE`
 aborted before its last look at the abort, just before the file is moved
 into place or removed, leaves it as it was; one aborted after that look
 is done, and only its answer is dropped. A `PUT` writes into a file of
