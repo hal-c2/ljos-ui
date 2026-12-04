@@ -720,6 +720,44 @@ Feature: Qt's QML lowered to Ljós's API
       When the author runs "ljos check style"
       Then the command exits with status 0
 
+  Rule: Qt's font enums are read off the font type `Qt.font` is lowered to
+
+    # `Qt.font({...})` becomes `Font.of({...})`, and the `Font` it is read off has Qt's font enums:
+    # `Font.DemiBold` beside it names the same weight, so the file is lowered. A script that binds
+    # `Font` itself still keeps the file, since `Font.of` would then be the script's.
+    @ljos-only @headless
+    Scenario: A font weight beside Qt.font is lowered with it
+      Given the file "heading/Main.qml":
+        """qml
+        import QtQuick
+        Text {
+          objectName: "heading"
+          text: "Title"
+          font: Qt.font({ pixelSize: 20, weight: Font.DemiBold })
+          property int weight: font.weight
+        }
+        """
+      When the author runs "ljos migrate --write heading"
+      Then the command prints:
+        """
+        lowered heading/Main.qml (2 edits)
+        renamed heading/Main.qml to Main.ljos; files outside . were not looked in
+        1 files, 1 lowered, 0 kept
+        """
+      And the file "heading/Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Core
+        Text {
+          objectName: "heading"
+          text: "Title"
+          font: Font.of({ pixelSize: 20, weight: Font.DemiBold })
+          property int weight: font.weight
+        }
+        """
+      When the author runs "ljos check heading"
+      Then the command exits with status 0
+
   Rule: A name a script binds is the script's wherever the script reads it
 
     # A loop's, a `catch`'s or a function's name is found before an id and before the members of the
