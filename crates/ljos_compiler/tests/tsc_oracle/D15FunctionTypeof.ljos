@@ -1,0 +1,10 @@
+// expect: accept
+// Decoder: `typeof v === "function"` narrows an unknown member to a function a script may call.
+import Ljos.Ui
+Item {
+    property unknown thing
+    function poke(): void {
+        const t = thing
+        if (typeof t === "object" && t !== null && "toggle" in t && typeof t.toggle === "function") { t.toggle() }
+    }
+}

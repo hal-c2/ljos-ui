@@ -135,6 +135,29 @@ Feature: Decoders: what is unknown is narrowed before it is used
         ljos: 1 errors
         """
 
+    Scenario: typeof narrows a member to a function, which can then be called
+      Given the file "Show.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          property unknown given
+          property real shown: 0
+          function poke(): void {
+            if (typeof given === "object" && given !== null && "toggle" in given && typeof given.toggle === "function") { given.toggle() }
+          }
+          function count(): void {
+            if (typeof given === "object" && given !== null && "count" in given && typeof given.count === "function") { shown = given.count().size }
+          }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Show.ljos:9:143: error: `size` has no type: `given.count()` is unknown: keep it in a `const` and narrow that, or decode it with a type guard [ts-no-any]
+        1 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
     Scenario: A TypeScript module narrows an unknown value as a script does
       Given the file "read.ts":
         """ts

@@ -3892,6 +3892,21 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     if id.name == "Array" && self.local("Array").is_none()))
     }
 
+    /// What `typeof v === "function"` leaves of a value not known to be
+    /// one: TypeScript's `Function`, which takes any arguments.
+    /// DECISION: what calling it gives is `any` to TypeScript, which the
+    /// subset does not let by (ts-no-any): here it is `unknown`, for a
+    /// decoder to narrow. (#208 left such a value unknown, and so not
+    /// callable at all.)
+    fn any_function(&mut self) -> Ty {
+        self.arena.function(Sig {
+            params: Box::new([]),
+            rest: Some(Ty::UNKNOWN),
+            ret: Ty::UNKNOWN,
+            guard: None,
+        })
+    }
+
     /// What `subject === other` (or `!==`, when `equal` is false) says of
     /// `subject`.
     fn compare_fact(&mut self, subject: &Expression<'a>, other: &Expression<'a>, equal: bool) {
@@ -3915,8 +3930,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     "boolean" => Ty::BOOLEAN,
                     "undefined" => Ty::UNDEFINED,
                     "object" => self.arena.or(Ty::OBJECT, Ty::NULL),
-                    // DECISION: what `typeof v === "function"` leaves is
-                    // not called in the subset, so it is not narrowed.
+                    "function" => self.any_function(),
                     _ => return,
                 }
             } else {
@@ -3933,6 +3947,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                                 (true, "boolean") => Ty::BOOLEAN,
                                 (true, "object") => Ty::OBJECT,
                                 (true, "undefined") => Ty::NEVER,
+                                (true, "function") => self.any_function(),
                                 _ => part,
                             });
                         }
