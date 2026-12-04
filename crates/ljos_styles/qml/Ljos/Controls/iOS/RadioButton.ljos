@@ -1,0 +1,68 @@
+// Ljos.Controls.iOS (docs/DIALECT.md §4.16; docs/research/native-styles.md): Ljos.Controls' RadioButton drawn after Apple's Human Interface Guidelines, "Toggles" (developer.apple.com/design/human-interface-guidelines/toggles).
+//
+// One choice of several, a 22-point circle that is the tint with a white dot once it is chosen.
+import Ljos.Ui
+import Ljos.Core
+import QtQuick.Templates as T
+import QtQuick.Controls.iOS.impl
+
+T.RadioButton {
+    // `host`, not `control`: the shared indicator parts have a `control`
+    // property of their own, and `control: control` would bind to itself.
+    id: host
+
+    implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
+                            implicitContentWidth + leftPadding + rightPadding)
+    implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
+                             implicitContentHeight + topPadding + bottomPadding,
+                             implicitIndicatorHeight + topPadding + bottomPadding)
+
+    // A 44-point row around the indicator, as every touched thing is.
+    padding: IOSTheme.spacingSmall
+    verticalPadding: (IOSTheme.minimumTarget - IOSTheme.indicatorSize) / 2
+    spacing: IOSTheme.spacing
+    hoverEnabled: true
+    opacity: enabled ? 1 : IOSTheme.disabledOpacity
+    font.pixelSize: IOSTheme.fontSize
+
+    indicator: Component {
+        RadioIndicator {
+            id: radio
+            control: host
+            tint: IOSTheme.tint
+            x: host.text.length > 0
+               ? (host.mirrored ? host.width - width - host.rightPadding : host.leftPadding)
+               : host.leftPadding + (host.availableWidth - width) / 2
+            y: host.topPadding + (host.availableHeight - height) / 2
+        }
+    }
+
+    contentItem: Component {
+        Item {
+            property alias text: label.text
+            property alias font: label.font
+            property alias color: label.color
+
+            implicitWidth: label.implicitWidth + label.gap
+            implicitHeight: label.implicitHeight
+
+            Text {
+                id: label
+                objectName: "label"
+                readonly property real gap: host.indicator
+                                            ? host.indicator.width + host.spacing : 0
+                x: host.mirrored ? 0 : gap
+                width: parent.width - gap
+                height: parent.height
+                text: host.text
+                font: host.font
+                color: IOSTheme.label
+                elide: Text.ElideRight
+                verticalAlignment: Text.AlignVCenter
+                // A label inherits no mirroring from its control unless an
+                // app says childrenInherit, so its side is set from the control's.
+                align: host.mirrored ? Text.AlignRight : Text.AlignLeft
+            }
+        }
+    }
+}
