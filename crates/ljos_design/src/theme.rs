@@ -363,11 +363,17 @@ pub fn parse(file: &str, text: &str) -> Result<Theme, Vec<ThemeError>> {
     }
 }
 
-/// What `value` gives the role `spec`.
 /// The sections a theme can set, as an error message lists them:
-/// "Colors, Materials, Motion, Shape, Spacing or Typography".
+/// "Colors, Motion, Shape, Spacing or Typography". A singleton with no
+/// role a theme may set is left out: Materials is the user's glass
+/// settings (every member is in `NOT_ROLES`), so naming it would invite a
+/// group whose every member is refused.
 pub(crate) fn singleton_list() -> String {
-    let names = crate::module::SINGLETONS;
+    let specs = roles();
+    let names: Vec<&str> = crate::module::SINGLETONS
+        .into_iter()
+        .filter(|s| specs.iter().any(|r| r.singleton == *s))
+        .collect();
     match names.split_last() {
         Some((last, [])) => (*last).to_owned(),
         Some((last, rest)) => format!("{} or {last}", rest.join(", ")),
@@ -375,6 +381,7 @@ pub(crate) fn singleton_list() -> String {
     }
 }
 
+/// What `value` gives the role `spec`.
 pub(crate) fn setting(spec: &RoleSpec, value: Spanned) -> Result<Setting, (Pos, String)> {
     let role = format!("{}.{}", spec.singleton, spec.name);
     match spec.kind {
@@ -1124,7 +1131,14 @@ mod tests {
         assert!(e.message.contains("no singleton \"Colours\""), "{e}");
         assert!(
             e.message
-                .ends_with("a theme sets Colors, Materials, Motion, Shape, Spacing or Typography"),
+                .ends_with("a theme sets Colors, Motion, Shape, Spacing or Typography"),
+            "{e}"
+        );
+        // Materials is a singleton, but a theme sets none of it, so the
+        // list does not offer it; its members are each refused with why.
+        let e = one_error("{ \"Materials\": { \"reducedTransparency\": true } }");
+        assert!(
+            e.message.starts_with("Materials.reducedTransparency is the user's to choose"),
             "{e}"
         );
         let e = one_error("{ \"Colors\": { \"accent\": 12 } }");
