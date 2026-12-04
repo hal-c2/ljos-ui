@@ -166,6 +166,9 @@ fn a_users_ljos_file_that_is_removed_gives_the_applications_qml_file_back() {
         "import Ljos.Ui\nRectangle { width: 30 }\n",
     );
     assert_eq!(s.dialect("Card"), ljos_ir::Dialect::Ljos);
+    let patch = s.build().expect("compiles").expect("the user's file");
+    s.ack(patch.generation);
+    assert_ne!(s.live()["Card"], pack["Card"]);
     s.remove_file("Card");
     // The application's file is `.qml`: it is read as Qt's QML again,
     // not in the API of the file that stood over it.
