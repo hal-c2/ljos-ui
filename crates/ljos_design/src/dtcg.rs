@@ -464,9 +464,10 @@ impl<'a> Tokens<'a> {
         let mut ty = own_type(node);
         let mut target = node;
         let mut seen: Vec<&str> = Vec::new();
-        // The type each hop has from its groups, for when no token on the
-        // way says its own.
-        let mut grouped: Vec<Option<&str>> = Vec::new();
+        // The type the chain's last token has from its groups, for when no
+        // token on the way says its own. The groups of the aliases between
+        // say nothing of what they refer to.
+        let mut ended: Option<&str> = None;
         while let Json::String(s) = &value.value {
             let Some(path) = reference(s) else {
                 break;
@@ -485,16 +486,13 @@ impl<'a> Tokens<'a> {
                 return Err((at, format!("{role}: {{{path}}} names no token")));
             };
             // A token's own type wins; one that refers takes the type of
-            // what it refers to, so a group an alias sits in speaks only
-            // when nothing further along has a type.
+            // what it refers to, which is where the chain ends.
             ty = ty.or(own_type(found));
-            grouped.push(found_type);
+            ended = found_type;
             target = found;
             value = v;
         }
-        let ty = ty
-            .or_else(|| grouped.iter().rev().find_map(|t| *t))
-            .or(group_type);
+        let ty = ty.or(ended).or(group_type);
         if let Some(t) = ty {
             let numeric = !matches!(want, "color" | "cubicBezier");
             if t != want && !(numeric && t == "number") {
@@ -641,13 +639,17 @@ fn measured(role: &str, value: &Spanned, units: &[(&str, f64)]) -> Read<Json> {
             format!("{role}: \"{unit}\" is not a unit a theme takes; give {give}"),
         ));
     };
-    // Seconds to milliseconds without the float's dust: 0.2 s is 200 ms.
-    // Only the dust goes, so 2.0000001 px stays for the theme's check to
-    // refuse rather than coming out a whole 2.
+    // A unit the theme takes is passed on as written, for the theme's own
+    // check to refuse a fraction. Seconds to milliseconds loses only what
+    // the multiplication adds: 0.07 s is 70.00000000000001 ms, a few ulps
+    // off 70, while 0.0020000000001 s stays a fraction of a millisecond.
+    if *scale == 1.0 {
+        return Ok(Json::Number(n));
+    }
     let n = n * scale;
     let whole = n.round();
     Ok(Json::Number(
-        if (n - whole).abs() <= 1e-9 * whole.abs().max(1.0) {
+        if (n - whole).abs() <= 4.0 * f64::EPSILON * whole.abs().max(1.0) {
             whole
         } else {
             n
@@ -908,6 +910,22 @@ mod tests {
         };
         assert_eq!(light("accent"), "#1d4ed8");
         assert_eq!(light("link"), "#6a1b9a");
+        // A chain that ends at a token with no type of its own or from its
+        // groups has none: the alias's `number` group does not lend one, so
+        // the colour group of the token that refers decides.
+        let t = import(
+            "brand.tokens.json",
+            r##"{
+  "Colors": { "$type": "color", "accent": { "$value": "{numbers.alias}" } },
+  "numbers": { "$type": "number", "alias": { "$value": "{blue.500}" } },
+  "blue": { "500": { "$value": "#1d4ed8" } }
+}"##,
+        )
+        .unwrap_or_else(|e| panic!("{e:?}"));
+        match &t.entries[0].value {
+            Setting::Color(v) => assert_eq!(v.light.as_deref(), Some("#1d4ed8")),
+            other => panic!("{other:?}"),
+        }
         // An alias's own `$type` still says what it is.
         let e = import_one_error(
             r##"{ "Colors": { "$type": "color", "accent": { "$value": "{n.alias}" } },
@@ -964,6 +982,11 @@ mod tests {
         );
         let e = spacing(r#"{ "value": -0.0000001, "unit": "px" }"#).unwrap_err();
         assert!(e[0].message.contains("at least 0"), "{e:?}");
+        // Nearer a whole number than any tolerance a float's dust needs.
+        let e = spacing(r#"{ "value": 2.0000000001, "unit": "px" }"#).unwrap_err();
+        assert!(e[0].message.ends_with("not 2.0000000001"), "{e:?}");
+        let e = spacing(r#"{ "value": -0.0000000001, "unit": "px" }"#).unwrap_err();
+        assert!(e[0].message.contains("at least 0"), "{e:?}");
         // Seconds still come to whole milliseconds, without the float's dust.
         let motion = |value: f64| {
             import(
@@ -978,6 +1001,13 @@ mod tests {
             assert_eq!(t.entries[0].value, Setting::Int(ms), "{s} s");
         }
         assert!(motion(0.0125).is_err());
+        assert!(motion(0.0020000000001).is_err());
+        // Milliseconds are passed on as written.
+        let ms = import(
+            "t.json",
+            r#"{ "Motion": { "enterPanel": { "$type": "duration", "$value": { "value": 200.0000000001, "unit": "ms" } } } }"#,
+        );
+        assert!(ms.is_err(), "{ms:?}");
     }
 
     #[test]
