@@ -52,6 +52,8 @@ T.ToolTip {
                 anchors.fill: parent
                 visible: MacOSTheme.glass
                 size: LiquidGlass.medium
+                // Apple's macOS glass keeps the window's appearance.
+                adaptsToContent: false
                 schemeDark: MacOSTheme.dark
                 highContrast: MacOSTheme.glassContrast
                 borders: MacOSTheme.glassBorders

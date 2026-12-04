@@ -63,6 +63,8 @@ Item {
         anchors.margins: 1
         visible: segment.glass && segment.selected
         size: LiquidGlass.small
+        // Apple's macOS glass keeps the window's appearance.
+        adaptsToContent: false
         schemeDark: segment.look ? segment.look.dark === true : false
         highContrast: segment.look ? segment.look.glassContrast === true : false
         borders: segment.look ? segment.look.glassBorders === true : false

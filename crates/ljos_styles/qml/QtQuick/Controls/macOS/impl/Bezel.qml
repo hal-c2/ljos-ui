@@ -88,6 +88,8 @@ Item {
         anchors.fill: parent
         visible: bezel.glassy
         size: LiquidGlass.small
+        // Apple's macOS glass keeps the window's appearance.
+        adaptsToContent: false
         schemeDark: bezel.look ? bezel.look.dark === true : false
         highContrast: bezel.look ? bezel.look.glassContrast === true : false
         borders: bezel.look ? bezel.look.glassBorders === true : false

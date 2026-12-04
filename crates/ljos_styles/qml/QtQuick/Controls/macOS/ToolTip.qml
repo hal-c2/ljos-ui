@@ -56,6 +56,8 @@ T.ToolTip {
                 height: parent.height
                 visible: control.look.glass
                 size: LiquidGlass.medium
+                // Apple's macOS glass keeps the window's appearance.
+                adaptsToContent: false
                 schemeDark: control.look.dark
                 highContrast: control.look.glassContrast
                 borders: control.look.glassBorders

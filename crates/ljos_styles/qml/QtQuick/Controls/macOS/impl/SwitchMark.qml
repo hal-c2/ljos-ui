@@ -87,6 +87,8 @@ Item {
             visible: track.glass && (track.down || knobGlass.presence > 0)
             shown: track.down
             size: LiquidGlass.small
+            // Apple's macOS glass keeps the window's appearance.
+            adaptsToContent: false
             schemeDark: track.look ? track.look.dark === true : false
             highContrast: track.look ? track.look.glassContrast === true : false
             borders: track.look ? track.look.glassBorders === true : false

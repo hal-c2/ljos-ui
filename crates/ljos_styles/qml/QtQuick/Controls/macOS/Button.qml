@@ -94,6 +94,8 @@ T.Button {
                 height: parent.height
                 visible: plate.glassy
                 size: LiquidGlass.small
+                // Apple's macOS glass keeps the window's appearance.
+                adaptsToContent: false
                 schemeDark: control.look.dark
                 highContrast: control.look.glassContrast
                 borders: control.look.glassBorders

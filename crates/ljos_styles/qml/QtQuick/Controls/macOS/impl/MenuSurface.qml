@@ -57,6 +57,8 @@ Item {
         anchors.fill: parent
         visible: surface.glass
         size: surface.glassSize
+        // Apple's macOS glass keeps the window's appearance.
+        adaptsToContent: false
         schemeDark: surface.look ? surface.look.dark === true : false
         highContrast: surface.look ? surface.look.glassContrast === true : false
         borders: surface.look ? surface.look.glassBorders === true : false

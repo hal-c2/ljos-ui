@@ -69,6 +69,8 @@ Item {
         visible: knob.glass && (knob.down || thumbGlass.presence > 0)
         shown: knob.down
         size: LiquidGlass.small
+        // Apple's macOS glass keeps the window's appearance.
+        adaptsToContent: false
         schemeDark: knob.look ? knob.look.dark === true : false
         highContrast: knob.look ? knob.look.glassContrast === true : false
         borders: knob.look ? knob.look.glassBorders === true : false
