@@ -861,7 +861,7 @@ fn over(dst: [f32; 4], src: Rgba) -> [f32; 4] {
 /// [`Material::tone_slope`] over this much of a channel, centred on
 /// [`Material::tone_knee`].
 // DECISION: a fixed width, not a property. Apple's dark glass, the one
-// curve measured (docs/research/liquid-glass.md §10.10), fits it to a
+// curve measured (docs/research/liquid-glass.md §10.6), fits it to a
 // level, and a third number would be one more to set without a measure.
 pub const TONE_WIDTH: f32 = 0.2;
 
@@ -891,7 +891,7 @@ pub fn tone(v: f32, knee: f32, slope: f32) -> f32 {
 /// [`RIM_REACH`] widths, 0.75 to 0.25 at the edge, where it is 1.
 ///
 /// Fitted to Apple's glass on macOS 27 at 2x (docs/research/liquid-glass.md
-/// §10.8): its top edge reads +57 over light glass and +59 over dark at the
+/// §10.4): its top edge reads +57 over light glass and +59 over dark at the
 /// edge pixel, +11 a pixel in and a few levels to 3 points in; its sides
 /// read nothing.
 pub fn rim_profile(t: f32) -> f32 {
@@ -1458,7 +1458,7 @@ mod tests {
 
     #[test]
     fn apples_dark_small_glass_comes_out_of_the_tone_curve() {
-        // docs/research/liquid-glass.md §10.10: beneath 0, 128 and 190,
+        // docs/research/liquid-glass.md §10.6: beneath 0, 128 and 190,
         // Apple's dark small glass reads 33, 122 and 137.
         let m = Material {
             brightness: 0.14,
