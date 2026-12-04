@@ -2877,7 +2877,7 @@ Text {
   elements runs nothing.
 - `run` may be a plain function: what it returns is the value, and what it
   throws is the error, as from an async one.
-- A run cut off at the time limit on JavaScript (ARCHITECTURE.md §6.1),
+- A run cut off at the time limit on JavaScript (ARCHITECTURE.md §9.2),
   before its first `await` or in any job after one, fails the Task with
   an `InternalError` whose message is `"interrupted"`. Each promise job is
   held to the limit on its own, so a run is never cut off for the time

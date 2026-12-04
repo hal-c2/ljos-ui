@@ -1,5 +1,5 @@
 # Sources:
-#   docs/ARCHITECTURE.md §6.1 (a hard limit on one run of JavaScript)
+#   docs/ARCHITECTURE.md §9.2 (a hard limit on one run of JavaScript)
 #   docs/ARCHITECTURE.md §9.3 (faults: JsInterrupted)
 #   docs/DIALECT.md §4.19 (Task: onFailed)
 #   https://tc39.es/ecma262/#sec-await
