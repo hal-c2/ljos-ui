@@ -357,6 +357,33 @@ How UIKit groups toolbar items:
 [WWDC25 284] Ljós's `ToolBar` in the iOS and macOS styles follows the same
 rule: one `BackdropGroup` per run of icon buttons.
 
+How the macOS controls lay out, measured on macOS 27 against
+`tools/liquid-glass-reference/` (`ControlsScene`):
+
+- **A labelled toggle** puts the text first and the switch after it,
+  8 apart (text 30.5–70.5, switch 79–133). Mirrored, the two swap. The
+  iOS style's labelled switch sits at the row's end after its text too,
+  as a Settings row draws it.
+- **Switch sizes**, mini to large: 36 × 16, 44 × 20, 54 × 24 and 64 × 28.
+  DECISION: extra large keeps large's, unmeasured.
+- **Nothing pads a switch, a slider or a toolbar under glass**: each draws
+  from where it is put. The flat style kept 4 (8 sideways on a toolbar),
+  which drew a switch and a slider 4 px low, and a toolbar 4 low and 9
+  right of Apple's.
+- **A slider's track spans the control** (Apple 29–250 for a 220-wide
+  slider at 30; Ljós drew 34–246).
+- **A segmented control's segments share one width**, the widest
+  segment's (each pads its text 12, as a glass button does), and the
+  control hugs them, centred in a wider frame: three segments are 178
+  wide at x 71–249 in a 260 frame at 30.
+- **A pop-up button** (`Picker(.menu)`) shows up and down chevrons; a
+  pull-down (`Menu`) one down chevron. Held, its plate darkens to 16.5 %
+  black (white in dark mode).
+- **A prominent button's fill is opaque**: Apple's light one reads
+  (1, 116, 242) over both an orange and a yellow bar. Ljós's
+  `prominentAlpha` is 1 (§5): the accent alone, `#007aff` a few levels
+  off Apple's.
+
 Legibility:
 
 - Text and the tint use a "vibrant" colour that adapts to what lies
