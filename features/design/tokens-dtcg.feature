@@ -92,7 +92,7 @@ Feature: A theme as Design Tokens for design tools
 
     Examples:
       | token                                                                    | error                                                       |
-      | "md": { "$type": "dimension", "$value": { "value": 1, "unit": "rem" } }  | Spacing.md: \"rem\" is not a unit a theme takes; give px    |
+      | "md": { "$type": "dimension", "$value": { "value": 1, "unit": "rem" } }  | Spacing.md: "rem" is not a unit a theme takes; give px      |
       | "md": { "$type": "color", "$value": "#6a1b9a" }                          | Spacing.md is a dimension token, not color                  |
       | "md": { "$value": "{Spacing.huge}" }                                     | Spacing.md: {Spacing.huge} names no token                   |
       | "md": { "$value": "{Spacing.md}" }                                       | Spacing.md: the reference {Spacing.md} comes back to itself |

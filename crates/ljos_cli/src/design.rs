@@ -117,8 +117,7 @@ impl TokensImport {
 
 /// The file's text, and its name as errors give it: the path as given.
 fn read(path: &Path) -> anyhow::Result<(String, String)> {
-    let text =
-        fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+    let text = fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
     Ok((path.display().to_string(), text))
 }
 
@@ -132,9 +131,7 @@ fn refuse(errors: &[ThemeError]) -> i32 {
 
 fn put(out: Option<&Path>, text: &str) -> anyhow::Result<()> {
     match out {
-        Some(path) => {
-            fs::write(path, text).with_context(|| format!("writing {}", path.display()))
-        }
+        Some(path) => fs::write(path, text).with_context(|| format!("writing {}", path.display())),
         None => io::stdout()
             .write_all(text.as_bytes())
             .context("writing to standard output"),

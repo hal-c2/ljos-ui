@@ -627,7 +627,11 @@ pub fn write(theme: &Theme) -> String {
                         ]
                         .into_iter()
                         .filter_map(|(k, c)| {
-                            Some(format!("{}: {}", json_string(k), json_string(c.as_deref()?)))
+                            Some(format!(
+                                "{}: {}",
+                                json_string(k),
+                                json_string(c.as_deref()?)
+                            ))
                         })
                         .collect();
                         format!("{{ {} }}", parts.join(", "))
@@ -1181,11 +1185,18 @@ mod tests {
     #[test]
     fn a_theme_sets_the_corners_of_the_shape_scale() {
         let t = read("{ \"Shape\": { \"medium\": 10, \"full\": 9999 } }").unwrap();
-        let names: Vec<_> = t.entries.iter().map(|e| (e.singleton, e.name.as_str())).collect();
+        let names: Vec<_> = t
+            .entries
+            .iter()
+            .map(|e| (e.singleton, e.name.as_str()))
+            .collect();
         assert_eq!(names, [("Shape", "medium"), ("Shape", "full")]);
         assert_eq!(t.entries[0].value, Setting::Int(10));
         let e = one_error("{ \"Shape\": { \"medium\": -1 } }");
-        assert_eq!(e.message, "Shape.medium is a whole number at least 0, not -1");
+        assert_eq!(
+            e.message,
+            "Shape.medium is a whole number at least 0, not -1"
+        );
         let e = one_error("{ \"Shape\": { \"round\": 4 } }");
         assert_eq!(e.message, "Shape has no role \"round\"");
     }
