@@ -117,9 +117,9 @@ QtObject {
     //     extra large are capsules (the radius is half the height).
     //   - DECISION: a glass button has no minimum width beyond its height:
     //     "Aa" measured 27, 34, 40, 44 and 52 wide, its text and padding.
-    //   - The regular switch is 54 by 24 (large too: Apple draws no larger
-    //     switch); DECISION: mini and small scale it by the flat sizes'
-    //     ratios (26/38, 32/38 wide), as no picture has them.
+    //   - The switch is 36 by 16, 44 by 20, 54 by 24 and 64 by 28, mini to
+    //     large (the Mac's measures of SwiftUI's Toggle at each size).
+    //     DECISION: extra large keeps large's, as no picture has a larger.
     //   - The regular slider's track is 6 thick and its knob a capsule 20
     //     along the track and 16 across it (`sliderKnobCross`); the other
     //     sizes keep the regular one's proportions (DECISION).
@@ -129,22 +129,22 @@ QtObject {
         switch (size) {
         case aqua.mini:
             own = { buttonHeight: 13, buttonRadius: 3.5, buttonPadding: 8,
-                    switchWidth: 37, switchHeight: 16,
+                    switchWidth: 36, switchHeight: 16,
                     sliderTrack: 4, sliderKnob: 12, sliderKnobCross: 10 }
             break
         case aqua.small:
             own = { buttonHeight: 20, buttonRadius: 5, buttonPadding: 10,
-                    switchWidth: 45, switchHeight: 20,
+                    switchWidth: 44, switchHeight: 20,
                     sliderTrack: 5, sliderKnob: 15, sliderKnobCross: 12 }
             break
         case aqua.large:
             own = { buttonHeight: 28, buttonRadius: 14, buttonPadding: 14,
-                    switchWidth: 54, switchHeight: 24,
+                    switchWidth: 64, switchHeight: 28,
                     sliderTrack: 7, sliderKnob: 24, sliderKnobCross: 19 }
             break
         case aqua.extraLarge:
             own = { buttonHeight: 36, buttonRadius: 18, buttonPadding: 18,
-                    switchWidth: 54, switchHeight: 24,
+                    switchWidth: 64, switchHeight: 28,
                     sliderTrack: 7, sliderKnob: 24, sliderKnobCross: 19 }
             break
         default:

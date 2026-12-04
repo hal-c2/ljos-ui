@@ -183,6 +183,28 @@ Feature: The macOS controls' Liquid Glass measures
       When 300 milliseconds pass
       Then the property "x" of "switchKnob" is 20
 
+    Scenario Outline: A <size> glass switch is <width> by <height>
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.macOS
+        import QtQuick.Controls.macOS.impl
+        Item {
+          Component.onCompleted: MacOSTheme.controlSize = Aqua.<size>
+          Switch { objectName: "switch"; text: "Toggle" }
+        }
+        """
+      Then the property "indicator.implicitWidth" of "switch" is <width>
+      And the property "indicator.implicitHeight" of "switch" is <height>
+
+      Examples:
+        | size       | width | height |
+        | mini       | 36    | 16     |
+        | small      | 44    | 20     |
+        | regular    | 54    | 24     |
+        | large      | 64    | 28     |
+        | extraLarge | 64    | 28     |
+
     Scenario: The label comes first and the switch after it
       # Apple's Toggle with a label: the text starts at the control's
       # start, the switch follows 8 points after it, and nothing pads the
