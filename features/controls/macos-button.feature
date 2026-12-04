@@ -39,9 +39,7 @@ Feature: A button of the macOS style
             icon.source: "red.png"
             icon.width: 20
             icon.height: 20
-            // The plate's children: its shadow, its Liquid Glass, then
-            // its focus ring, drawn over both.
-            readonly property var ring: background.children[2]
+            readonly property var ring: background.ring
             readonly property bool ringShown: ring.visible
             readonly property real ringWidth: ring.border.width
           }

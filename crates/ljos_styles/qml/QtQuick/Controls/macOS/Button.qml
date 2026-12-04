@@ -62,6 +62,9 @@ T.Button {
             // Liquid Glass (macOS 26; docs/research/liquid-glass.md §5): the
             // plate is glass instead, a flat button's stays bare.
             readonly property bool glassy: control.look.glass && (!control.flat || control.filled)
+            // The focus ring by name, so what reads it does not depend on
+            // where it sits among the plate's layers.
+            readonly property Item ring: focusRing
             implicitWidth: control.metrics.buttonMinWidth
             implicitHeight: control.metrics.buttonHeight
             radius: control.metrics.buttonRadius
@@ -105,6 +108,7 @@ T.Button {
             }
 
             FocusRing {
+                id: focusRing
                 shapeRadius: plate.radius
                 ringColor: control.look.keyboardFocusIndicator
                 shown: control.visualFocus
