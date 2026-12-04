@@ -1,0 +1,331 @@
+# Sources:
+#   https://developer.apple.com/design/human-interface-guidelines/buttons
+#   https://developer.apple.com/design/human-interface-guidelines/toggles
+#   https://developer.apple.com/design/human-interface-guidelines/sliders
+#   https://developer.apple.com/design/human-interface-guidelines/segmented-controls
+#   https://developer.apple.com/design/human-interface-guidelines/pop-up-buttons
+#   https://developer.apple.com/design/human-interface-guidelines/toolbars
+#   https://developer.apple.com/documentation/swiftui/primitivebuttonstyle/glass
+#   https://developer.apple.com/documentation/swiftui/controlsize
+#   docs/research/liquid-glass.md §5
+#   hal-c2/ljos-ui PR #942: macOS 27's pictures of SwiftUI's glass controls
+#   (branch shots/pr-942-mac, tools/liquid-glass-reference), at 2x and
+#   halved to points here
+# Qt has no Liquid Glass and ships the macOS style only on macOS, so there
+# is no Qt to hold these scenarios to. They hold Ljós to what macOS 27
+# draws for SwiftUI's `.buttonStyle(.glass)` at each `.controlSize`, its
+# Toggle, Slider, segmented Picker, menu Picker and toolbar items, measured
+# from the reference kit's pictures. A measured edge counts in the size.
+# With glass off every size stays the flat one styles/macos.feature holds.
+
+@ljos-only
+Feature: The macOS controls' Liquid Glass measures
+  While Liquid Glass is on, macOS 26 draws its controls larger than the
+  flat Aqua ones: a button is 24 high at the regular size and has no
+  minimum width beyond its height, the switch is a wider capsule with a
+  capsule knob, the slider's knob is a capsule along a thicker track, the
+  selected segment is filled with the accent, and a pop-up button is a
+  plain plate with one chevron. With glass off the flat measures stay.
+
+  Rule: A glass button is as high as its control size says
+
+    Background:
+      Given the system setting "liquid glass" is true
+
+    Scenario Outline: A <size> glass button is <height> high
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.macOS
+        import QtQuick.Controls.macOS.impl
+        Item {
+          Component.onCompleted: MacOSTheme.controlSize = Aqua.<size>
+          Button { objectName: "button"; text: "Aa" }
+        }
+        """
+      Then the property "implicitHeight" of "button" is <height>
+      And the property "horizontalPadding" of "button" is <padding>
+
+      Examples:
+        | size       | height | padding |
+        | mini       | 13     | 8       |
+        | small      | 20     | 10      |
+        | regular    | 24     | 12      |
+        | large      | 28     | 14      |
+        | extraLarge | 36     | 18      |
+
+    Scenario: A glass button has no minimum width beyond its height
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.macOS
+        Button { objectName: "button" }
+        """
+      Then the property "implicitWidth" of "button" is 24
+
+    Scenario: The compat style's glass button is 24 high
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.macOS
+        Button { objectName: "button"; text: "OK" }
+        """
+      Then the property "implicitHeight" of "button" is 24
+      And the property "background.radius" of "button" is 6
+      And the property "background.implicitWidth" of "button" is 24
+
+    Scenario: An app that turns glass off gets the flat measures
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.macOS
+        Item {
+          Component.onCompleted: MacOSTheme.glass = false
+          Button { objectName: "button"; text: "OK" }
+          Switch { objectName: "switch" }
+        }
+        """
+      Then the property "implicitHeight" of "button" is 21
+      And the property "indicator.implicitWidth" of "switch" is 38
+      And the property "indicator.implicitHeight" of "switch" is 22
+
+  Rule: The flat measures stay while glass is off
+
+    Background:
+      Given the system setting "liquid glass" is false
+
+    Scenario: A flat button keeps its height and its minimum width
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.macOS
+        Button { objectName: "button" }
+        """
+      Then the property "implicitHeight" of "button" is 21
+      And the property "implicitWidth" of "button" is 64
+
+    Scenario: A flat switch's knob is round
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.macOS
+        Switch { objectName: "switch" }
+        """
+      Then the property "width" of "switchKnob" is 19
+      And the property "height" of "switchKnob" is 19
+
+    Scenario: A flat slider's knob is round on a 4-point track
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.macOS
+        Slider { objectName: "slider"; width: 220 }
+        """
+      Then the property "handle.implicitWidth" of "slider" is 20
+      And the property "handle.implicitHeight" of "slider" is 20
+      And the property "background.thickness" of "slider" is 4
+
+    Scenario: A flat selected segment is a raised plate, not the accent
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.macOS
+        TabBar {
+          objectName: "bar"
+          currentIndex: 1
+          TabButton { objectName: "first"; text: "One" }
+          TabButton { objectName: "second"; text: "Two" }
+        }
+        """
+      Then the property "background.accentFilled" of "second" is false
+      And the property "implicitHeight" of "second" is 22
+      And the property "background.border.width" of "bar" is 0.5
+
+    Scenario: A flat pop-up button keeps its chevrons and width
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.macOS
+        ComboBox { objectName: "menu"; model: ["Menu", "One", "Two"] }
+        """
+      Then the property "plated" of "menu" is false
+      And the property "implicitWidth" of "menu" is 120
+      And the property "indicator.pullDown" of "menu" is false
+      And the property "indicator.implicitWidth" of "menu" is 16
+
+  Rule: The switch is a wider capsule with a capsule knob
+
+    Background:
+      Given the system setting "liquid glass" is true
+
+    Scenario: A glass switch is 54 by 24 and its knob 32 by 20
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.macOS
+        Switch { objectName: "switch"; text: "Toggle" }
+        """
+      Then the property "indicator.implicitWidth" of "switch" is 54
+      And the property "indicator.implicitHeight" of "switch" is 24
+      And the property "width" of "switchKnob" is 32
+      And the property "height" of "switchKnob" is 20
+      And the property "y" of "switchKnob" is 2
+
+    Scenario: The knob of a switch that is on is at the far end
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.macOS
+        Switch { objectName: "switch"; checked: true }
+        """
+      When 300 milliseconds pass
+      Then the property "x" of "switchKnob" is 20
+
+    Scenario: The compat style's switch delegate has the glass switch
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.macOS
+        SwitchDelegate { objectName: "row"; text: "Wi-Fi" }
+        """
+      Then the property "indicator.implicitWidth" of "row" is 54
+      And the property "indicator.implicitHeight" of "row" is 24
+
+  Rule: The slider's knob is a capsule on a thicker track
+
+    Background:
+      Given the system setting "liquid glass" is true
+
+    Scenario: A glass slider's knob is 20 along and 16 across a 6-point track
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.macOS
+        Slider { objectName: "slider"; width: 220; value: 0.4 }
+        """
+      Then the property "handle.implicitWidth" of "slider" is 20
+      And the property "handle.implicitHeight" of "slider" is 16
+      And the property "background.thickness" of "slider" is 6
+
+    Scenario: A vertical glass slider's knob is 16 across and 20 along
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.macOS
+        Slider { objectName: "slider"; height: 220; orientation: Qt.Vertical }
+        """
+      Then the property "handle.implicitWidth" of "slider" is 16
+      And the property "handle.implicitHeight" of "slider" is 20
+
+    Scenario: The compat style's glass slider has the same knob and track
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.macOS
+        Slider { objectName: "slider"; width: 220 }
+        """
+      Then the property "handle.implicitWidth" of "slider" is 20
+      And the property "handle.implicitHeight" of "slider" is 16
+      And the property "background.thickness" of "slider" is 6
+
+  Rule: The selected segment is filled with the accent
+
+    Background:
+      Given the system setting "liquid glass" is true
+
+    Scenario: The selected tab is the accent with its text on it
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.macOS
+        TabBar {
+          objectName: "bar"
+          width: 260
+          currentIndex: 1
+          TabButton { objectName: "first"; text: "One" }
+          TabButton { objectName: "second"; text: "Two" }
+          TabButton { objectName: "third"; text: "Three" }
+        }
+        """
+      Then the property "background.accentFilled" of "second" is true
+      And the property "ink" of "second" is "#ffffff"
+      And the property "background.accentFilled" of "first" is false
+      And the property "implicitHeight" of "second" is 24
+      And the property "background.implicitHeight" of "bar" is 24
+      And the property "background.border.width" of "bar" is 0
+
+    Scenario: The compat style's selected tab has the accent's text
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.macOS
+        TabButton { objectName: "tab"; text: "Two"; checked: true }
+        """
+      Then the property "implicitHeight" of "tab" is 24
+      And the property "contentItem.color" of "tab" is "#ffffff"
+
+  Rule: A pop-up button is a plain plate with one chevron
+
+    Background:
+      Given the system setting "liquid glass" is true
+
+    Scenario: A glass pop-up button is 24 high, holds its text and points down
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.macOS
+        ComboBox { objectName: "menu"; model: ["Menu", "One", "Two"] }
+        """
+      Then the property "plated" of "menu" is true
+      And the property "implicitHeight" of "menu" is 24
+      And the property "implicitWidth" of "menu" is at most 100
+      And the property "leftPadding" of "menu" is 13
+      And the property "rightPadding" of "menu" is 33
+      And the property "indicator.pullDown" of "menu" is true
+      And the property "indicator.filled" of "menu" is false
+      And the property "indicator.implicitWidth" of "menu" is 12
+      And the property "visible" of "popUpPlate" is true
+
+    Scenario: An editable combo box stays a field
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.macOS
+        ComboBox { objectName: "menu"; editable: true; model: ["One", "Two"] }
+        """
+      Then the property "plated" of "menu" is false
+      And the property "indicator.filled" of "menu" is true
+
+    Scenario: The compat style's pop-up button has the plate
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.macOS
+        ComboBox { objectName: "menu"; model: ["Menu", "One", "Two"] }
+        """
+      Then the property "plated" of "menu" is true
+      And the property "implicitHeight" of "menu" is 24
+      And the property "leftPadding" of "menu" is 13
+      And the property "rightPadding" of "menu" is 33
+      And the property "indicator.pullDown" of "menu" is true
+      And the property "indicator.implicitWidth" of "menu" is 12
+
+  Rule: A toolbar item with text has a glass button's padding
+
+    Background:
+      Given the system setting "liquid glass" is true
+
+    Scenario Outline: A toolbar item's padding with <content>
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.macOS
+        ToolButton { objectName: "item"; <content> }
+        """
+      Then the property "leftPadding" of "item" is <padding>
+      And the property "rightPadding" of "item" is <padding>
+
+      Examples:
+        | content           | padding |
+        | text: "Back"      | 12      |
+        | iconName: "share" | 8       |
