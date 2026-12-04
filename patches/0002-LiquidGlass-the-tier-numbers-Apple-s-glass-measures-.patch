@@ -1,0 +1,281 @@
+From 96a536fdb3b7899f72f22126a30f1df0249d4fce Mon Sep 17 00:00:00 2001
+From: olafura <olafurara@gmail.com>
+Date: Fri, 4 Dec 2026 08:43:13 +0100
+Subject: [PATCH 2/2] LiquidGlass: the tier numbers Apple's glass measures on
+ macOS 27
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+tools/liquid-glass-reference against SwiftUI's glassEffect(.regular),
+light and dark, Clear and Tinted (PR #942, shots/pr-942-mac):
+
+- blur follows the shape: sigma 1.7 up to 44 tall, 6.4 at 200x150, so
+  small and medium 1.7, large 7.5 (was 3, 8, 16)
+- lensing 2 everywhere, edge 12 (10 small): Apple's lens is a faint lift,
+  not a bright band (was 8/12/16, 10/14/18)
+- dispersion 0 (none shows), rim 0.15 (was 0.25-0.35, 0.35-0.55)
+- fill light 0.39/0.38/0.38, dark 0.24/0.30/0.30 (was 0.10/0.28/0.55,
+  0.12/0.30/0.50); brightness dark +0.15 (was -0.04); saturation dark
+  1.3 (was 1.4); Tinted adds 0.32 (was 0.20)
+- large shadow blur 30, alpha 0.10, offset 8 (was 28, 0.20, 8)
+
+The kit's Glass.qml mirrors them, and its 200x150 shapes are the large
+tier, which is how Apple blurs a shape that size. Mean ΔE inside the
+glass, Clear: edge 10.1 -> 0.9 light, stripes 12.0 -> 1.4 dark,
+sizes 19.5 -> 4.3 dark.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../Ljos/Controls/LiquidGlass/LiquidGlass.qml | 26 +++++----
+ docs/research/liquid-glass.md                 | 35 +++++++-----
+ .../scenes/ColorsScene.qml                    |  3 +-
+ .../scenes/EdgeScene.qml                      |  3 +-
+ tools/liquid-glass-reference/scenes/Glass.qml | 54 ++++++++++---------
+ .../scenes/StripesScene.qml                   |  3 +-
+ 6 files changed, 73 insertions(+), 51 deletions(-)
+
+diff --git a/crates/ljos_styles/qml/Ljos/Controls/LiquidGlass/LiquidGlass.qml b/crates/ljos_styles/qml/Ljos/Controls/LiquidGlass/LiquidGlass.qml
+index 12259e68b..be456070e 100644
+--- a/crates/ljos_styles/qml/Ljos/Controls/LiquidGlass/LiquidGlass.qml
++++ b/crates/ljos_styles/qml/Ljos/Controls/LiquidGlass/LiquidGlass.qml
+@@ -39,24 +39,30 @@ QtObject {
+ 
+     // One tier's numbers. `fill` is the alpha of white in light mode and
+     // of #1c1c1e in dark mode; the shadow's alpha is of black.
++    // Measured on macOS 27 against SwiftUI's glassEffect(.regular) with
++    // tools/liquid-glass-reference (PR #942, shots/pr-942-mac): Apple's blur
++    // grows with the shape, not the use (sigma 1.7 up to 44 points tall, 2.7
++    // at 100, 6.4 at 150); its lens is a faint lift reaching 20-40 points in
++    // with no hard bright band, and it shows no dispersion. The small and
++    // medium shadows were not measured cleanly and keep the first guesses.
+     function tier(size: int): var {
+         switch (size) {
+         case glass.medium:
+             return {
+-                blur: 8, lensing: 12, edge: 14, dispersion: 0.30, rim: 0.45,
+-                fillLight: 0.28, fillDark: 0.30,
++                blur: 1.7, lensing: 2, edge: 12, dispersion: 0, rim: 0.15,
++                fillLight: 0.38, fillDark: 0.30,
+                 shadowBlur: 14, shadowAlpha: 0.14, shadowOffset: 4
+             }
+         case glass.large:
+             return {
+-                blur: 16, lensing: 16, edge: 18, dispersion: 0.35, rim: 0.35,
+-                fillLight: 0.55, fillDark: 0.50,
+-                shadowBlur: 28, shadowAlpha: 0.20, shadowOffset: 8
++                blur: 7.5, lensing: 2, edge: 12, dispersion: 0, rim: 0.15,
++                fillLight: 0.38, fillDark: 0.30,
++                shadowBlur: 30, shadowAlpha: 0.10, shadowOffset: 8
+             }
+         default:
+             return {
+-                blur: 3, lensing: 8, edge: 10, dispersion: 0.25, rim: 0.55,
+-                fillLight: 0.10, fillDark: 0.12,
++                blur: 1.7, lensing: 2, edge: 10, dispersion: 0, rim: 0.15,
++                fillLight: 0.39, fillDark: 0.24,
+                 shadowBlur: 6, shadowAlpha: 0.10, shadowOffset: 2
+             }
+         }
+@@ -69,11 +75,11 @@ QtObject {
+     // §5: vivid in light mode, a little less in dark; a touch lighter in
+     // light mode and darker in dark.
+     readonly property real saturationLight: 1.6
+-    readonly property real saturationDark: 1.4
++    readonly property real saturationDark: 1.3
+     readonly property real brightnessLight: 0.04
+-    readonly property real brightnessDark: -0.04
++    readonly property real brightnessDark: 0.15
+     // The Tinted setting makes every fill this much more opaque.
+-    readonly property real tintedFill: 0.20
++    readonly property real tintedFill: 0.32
+     // Increase Contrast: the fill this opaque, the border 1 px of half
+     // black or half white.
+     readonly property real contrastFill: 0.85
+diff --git a/docs/research/liquid-glass.md b/docs/research/liquid-glass.md
+index ab2566f54..0ec594ad3 100644
+--- a/docs/research/liquid-glass.md
++++ b/docs/research/liquid-glass.md
+@@ -203,27 +203,36 @@ custom glass. [glassEffect docs; WWDC25 284]
+ | Windows with a toolbar have a larger corner radius, concentric with the toolbar glass; titlebar-only windows keep a smaller one. UNKNOWN: both values | WWDC25 310 |
+ | A larger size is "more opaque", has thicker material, "deeper, richer shadows, … more pronounced lensing and refraction … softer scattering". A smaller size is "clearer" and flips light and dark | WWDC25 219, 284 |
+ 
+-The style's tiers. DECISION: these are the starting values, every one of
+-them UNKNOWN, to be calibrated on a Mac against the reference app with
+-`tools/liquid-glass-reference/diff.py`. Lengths are logical pixels. The
+-alphas are of white in light mode and of `#1c1c1e` in dark mode.
++The style's tiers, measured on macOS 27 against SwiftUI's
++`glassEffect(.regular)` with `tools/liquid-glass-reference/` (PR #942,
++`shots/pr-942-mac`). Lengths are logical pixels. The alphas are of white in
++light mode and of `#1c1c1e` in dark mode. Apple's blur follows the shape's
++size, not its use: σ 1.7 for shapes up to 44 tall, 2.7 at 100, 6.4 at 150.
++Its lens is a faint lift that reaches 20 (light) to 40 (dark) px in, with no
++bright band at the rim; its rim is a 1 px line on the top and bottom edges
++only; no dispersion shows. The small and medium shadows are still the first
++guesses (the scenes do not separate them from the stripes).
+ 
+ | Tier | Used by | blur | lensing | edge | dispersion | rim | fill (light / dark) | shadow (blur, alpha) |
+ |---|---|---|---|---|---|---|---|---|
+-| small | buttons, toggles' thumbs, slider thumbs, segment pills, toolbar items | 3 | 8 | 10 | 0.25 | 0.55 | 0.10 / 0.12 | 6, 0.10 |
+-| medium | toolbars, tab bars, search fields, popovers | 8 | 12 | 14 | 0.30 | 0.45 | 0.28 / 0.30 | 14, 0.14 |
+-| large | sidebars, menus, sheets, alerts | 16 | 16 | 18 | 0.35 | 0.35 | 0.55 / 0.50 | 28, 0.20 |
++| small | buttons, toggles' thumbs, slider thumbs, segment pills, toolbar items | 1.7 | 2 | 10 | 0 | 0.15 | 0.39 / 0.24 | 6, 0.10 |
++| medium | toolbars, tab bars, search fields, popovers | 1.7 | 2 | 12 | 0 | 0.15 | 0.38 / 0.30 | 14, 0.14 |
++| large | sidebars, menus, sheets, alerts | 7.5 | 2 | 12 | 0 | 0.15 | 0.38 / 0.30 | 30, 0.10 (offset 8) |
+ 
+ How these values change:
+ 
+-- **Saturation.** DECISION: 1.6 in light mode and 1.4 in dark mode,
+-  because Apple's earlier materials were vivid and Liquid Glass keeps
+-  colour. UNKNOWN.
+-- **Brightness.** DECISION: +0.04 in light mode and -0.04 in dark mode.
++- **Saturation.** 1.6 in light mode and 1.3 in dark mode (measured).
++- **Brightness.** +0.04 in light mode and +0.15 in dark mode (measured:
++  Apple's dark glass over black is 33, lighter than its fill could make
++  it). Dark glass also compresses bright content (0 → 33, 128 → 122,
++  190 → 137), which one brightness cannot draw.
+ - **Clear** halves `fill` and sets `blur` to a third of the tier's.
+-- **Tinted** (the user setting, §7) adds 0.20 to the fill alpha.
++- **Tinted** (the user setting, §7) adds 0.32 to the fill alpha
++  (measured: 0.31 light, 0.36 dark). The setting is readable:
++  `NSGlassTintAmount` in the global defaults, 0 Clear to 1 Tinted.
+ - **Over content that is dark**, the shadow alpha is multiplied by 1.5:
+-  Apple says shadows are "more prominent" over text.
++  Apple says shadows are "more prominent" over text. Measured, the shadow
++  is 1.6 times as dark in dark mode over the same content.
+ 
+ ## 6. Per-control use
+ 
+diff --git a/tools/liquid-glass-reference/scenes/ColorsScene.qml b/tools/liquid-glass-reference/scenes/ColorsScene.qml
+index cf383a681..312269b52 100644
+--- a/tools/liquid-glass-reference/scenes/ColorsScene.qml
++++ b/tools/liquid-glass-reference/scenes/ColorsScene.qml
+@@ -6,5 +6,6 @@ import Ljos.Ui
+ Item {
+     width: 400; height: 300
+     BarsBackdrop { anchors.fill: parent }
+-    Glass { tier: "medium"; x: 100; y: 75; width: 200; height: 150; radius: 28 }
++    // A 200x150 shape is panel-sized: Apple blurs it as the large tier (sigma 6.4).
++    Glass { tier: "large"; x: 100; y: 75; width: 200; height: 150; radius: 28 }
+ }
+diff --git a/tools/liquid-glass-reference/scenes/EdgeScene.qml b/tools/liquid-glass-reference/scenes/EdgeScene.qml
+index 147998644..214f875bc 100644
+--- a/tools/liquid-glass-reference/scenes/EdgeScene.qml
++++ b/tools/liquid-glass-reference/scenes/EdgeScene.qml
+@@ -6,5 +6,6 @@ import Ljos.Ui
+ Item {
+     width: 400; height: 300
+     EdgeBackdrop { anchors.fill: parent }
+-    Glass { tier: "medium"; x: 100; y: 75; width: 200; height: 150; radius: 28 }
++    // A 200x150 shape is panel-sized: Apple blurs it as the large tier (sigma 6.4).
++    Glass { tier: "large"; x: 100; y: 75; width: 200; height: 150; radius: 28 }
+ }
+diff --git a/tools/liquid-glass-reference/scenes/Glass.qml b/tools/liquid-glass-reference/scenes/Glass.qml
+index 9beb3d6c6..5a2f6b383 100644
+--- a/tools/liquid-glass-reference/scenes/Glass.qml
++++ b/tools/liquid-glass-reference/scenes/Glass.qml
+@@ -21,60 +21,64 @@ BackdropEffect {
+     readonly property bool dark: false
+ 
+     readonly property real tierBlur: match (tier) {
+-        when "small": 3;
+-        when "medium": 8;
+-        default: 16;
++        when "small": 1.7;
++        when "medium": 1.7;
++        default: 7.5;
+     }
+     readonly property real tierFillLight: match (tier) {
+-        when "small": 0.10;
+-        when "medium": 0.28;
+-        default: 0.55;
++        when "small": 0.39;
++        when "medium": 0.38;
++        default: 0.38;
+     }
+     readonly property real tierFillDark: match (tier) {
+-        when "small": 0.12;
++        when "small": 0.24;
+         when "medium": 0.30;
+-        default: 0.50;
++        default: 0.30;
+     }
+     // The user's Tinted setting (§7) makes the fill this much more opaque;
+     // run.sh's TINT=1 pass renders a copy with tinted: true.
+     readonly property bool tinted: false
+     readonly property real fillAlpha: (dark ? tierFillDark : tierFillLight) * (look === "clear" ? 0.5 : 1)
+-                                      + (tinted ? 0.20 : 0)
++                                      + (tinted ? 0.32 : 0)
+ 
+     blur: look === "clear" ? tierBlur / 3 : tierBlur
+-    saturation: dark ? 1.4 : 1.6
+-    brightness: dark ? -0.04 : 0.04
++    saturation: dark ? 1.3 : 1.6
++    brightness: dark ? 0.15 : 0.04
+     fill: dark ? rgba(28 / 255, 28 / 255, 30 / 255, fillAlpha) : rgba(1, 1, 1, fillAlpha)
+     tint: tintColor
+     lensing: match (tier) {
+-        when "small": 8;
+-        when "medium": 12;
+-        default: 16;
++        when "small": 2;
++        when "medium": 2;
++        default: 2;
+     }
+     edge: match (tier) {
+         when "small": 10;
+-        when "medium": 14;
+-        default: 18;
++        when "medium": 12;
++        default: 12;
+     }
+     dispersion: match (tier) {
+-        when "small": 0.25;
+-        when "medium": 0.30;
+-        default: 0.35;
++        when "small": 0;
++        when "medium": 0;
++        default: 0;
+     }
+     rim: match (tier) {
+-        when "small": 0.55;
+-        when "medium": 0.45;
+-        default: 0.35;
++        when "small": 0.15;
++        when "medium": 0.15;
++        default: 0.15;
+     }
+     shadowBlur: match (tier) {
+         when "small": 6;
+         when "medium": 14;
+-        default: 28;
++        default: 30;
+     }
+     shadowColor: rgba(0, 0, 0, match (tier) {
+         when "small": 0.10;
+         when "medium": 0.14;
+-        default: 0.20;
++        default: 0.10;
+     })
+-    shadowOffsetY: shadowBlur / 3
++    shadowOffsetY: match (tier) {
++        when "small": 2;
++        when "medium": 4;
++        default: 8;
++    }
+ }
+diff --git a/tools/liquid-glass-reference/scenes/StripesScene.qml b/tools/liquid-glass-reference/scenes/StripesScene.qml
+index 09eb7949f..db0bf795e 100644
+--- a/tools/liquid-glass-reference/scenes/StripesScene.qml
++++ b/tools/liquid-glass-reference/scenes/StripesScene.qml
+@@ -6,5 +6,6 @@ import Ljos.Ui
+ Item {
+     width: 400; height: 300
+     StripesBackdrop { anchors.fill: parent }
+-    Glass { tier: "medium"; x: 100; y: 75; width: 200; height: 150; radius: 28 }
++    // A 200x150 shape is panel-sized: Apple blurs it as the large tier (sigma 6.4).
++    Glass { tier: "large"; x: 100; y: 75; width: 200; height: 150; radius: 28 }
+ }
+-- 
+2.54.0 (Apple Git-157)
+

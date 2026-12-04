@@ -1,0 +1,33 @@
+== blur sigma from colour-bar steps inside the 200x150 glass (colors scene), logical px
+  light apple ['6.35', '6.87', '6.18']
+  light ljos  ['6.78', '6.88', '6.76']
+  dark  apple ['6.18', '6.81', '6.05']
+  dark  ljos  ['6.86', '6.80', '6.79']
+== medium (200x150) luminance gain/offset from the four bars beneath (colors scene, centres)
+  light apple gain 0.53 offset 118.7
+  light ljos  gain 0.73 offset 76.3
+  dark  apple gain 0.27 offset 86.0
+  dark  ljos  gain 0.70 offset 1.8
+== edge scene: lift profile along the left edge (levels above the middle), rows 120-180
+  light apple mid 103.0 |  96.2  39.0  36.0  34.0  32.0  27.0  24.0  21.0  18.0  13.0   9.0   6.0   4.0   1.0
+  light ljos  mid  79.0 | 152.4 134.3 113.0  90.8  69.6  36.9  17.5   8.0   3.3   1.0   0.0   0.0   0.0   0.0
+  dark  apple mid  33.0 |  83.2  23.2  23.0  22.0  22.0  21.0  20.0  19.0  17.5  15.0  13.0  11.0   9.0   6.0
+  dark  ljos  mid   8.1 | 157.0 133.8 109.8  85.8  63.4  30.4  11.1   1.3   0.0   0.0   0.0   0.0   0.0   0.0
+   depth px:                   0     1     2     3     4     6     8    10    12    16    20    24    30    40
+== edge scene: right edge over black (rim), levels above the middle, depth from x=300 inward
+  light apple right   0.2  -0.4  -2.0  -2.0  -2.0  -1.0  -1.0  -1.0  -1.0   0.0 | top  57.3  33.2  11.3   8.5   6.6   4.0   1.8   0.0  -1.0  -1.0 | bottom  56.6  33.2  11.3   8.5   6.6   4.0   2.8   1.0   0.0   0.0
+  light ljos  right  62.0  62.0  43.0  43.0  29.0  19.0  13.0   6.0   2.0   0.0 | top  62.0  62.0  43.0  43.0  29.0  19.0  13.0   6.0   2.0   0.0 | bottom  32.0  32.0  21.0  21.0  14.0   9.0   6.0   2.0   1.0   0.0
+  dark  apple right  -0.7  -1.3  -2.0  -2.0  -2.0  -2.0  -2.0  -2.0  -1.0  -1.0 | top  59.1  34.5  12.2   9.3   7.3   4.6   3.4   1.2   0.2   0.2 | bottom  59.0  34.5  12.1   9.2   7.3   4.6   3.7   1.8   0.7   0.8
+  dark  ljos  right  87.9  87.9  60.0  60.0  40.9  27.9  18.9   8.9   4.0   0.9 | top  87.9  87.9  60.0  60.0  40.9  27.9  18.9   8.9   4.0   0.9 | bottom  45.9  45.9  30.0  30.0  20.0  13.0   8.9   3.9   1.9   0.0
+   depth px:     0   0.5     1   1.5     2     3     4     6     8    12
+== shadow under the 200x150 glass (colors scene): luminance change vs. the bar far below, per px below the bottom edge (y=225); and above the top (y=75)
+  light apple below  -12.2  -11.5  -11.5  -10.9   -9.9   -9.2   -7.2   -5.6   -2.6   -1.0 | above   -4.9   -4.9   -4.3   -3.9   -3.3   -2.6   -1.6   -1.0    0.0    0.0
+  light ljos  below  -15.5  -14.8  -13.2  -12.2   -8.9   -7.2   -2.3   -0.6    0.0    0.0 | above   -4.9   -3.3   -2.3   -2.3   -0.6    0.0    0.0    0.0    0.0    0.0
+  dark  apple below  -18.1  -17.5  -17.1  -16.5  -14.8  -13.2  -10.9   -8.2   -3.9   -1.6 | above   -7.6   -6.6   -6.6   -5.9   -4.9   -3.9   -2.6   -1.6   -0.6    0.0
+  dark  ljos  below  -15.5  -14.8  -13.2  -12.2   -8.9   -7.2   -2.3   -0.6    0.0    0.0 | above   -4.9   -3.3   -2.3   -2.3   -0.6    0.0    0.0    0.0    0.0    0.0
+   px out:                1      2      3      4      6      8     12     16     24     32
+== corner: edge scene top-right corner (300,75), r=28; where the glass ends along the 45-degree diagonal (px from the corner point)
+  light apple glass from 8.50 px along each axis (circular r28: 8.20)
+  light ljos  glass from 8.00 px along each axis (circular r28: 8.20)
+  dark  apple glass from 8.50 px along each axis (circular r28: 8.20)
+  dark  ljos  glass from 8.00 px along each axis (circular r28: 8.20)

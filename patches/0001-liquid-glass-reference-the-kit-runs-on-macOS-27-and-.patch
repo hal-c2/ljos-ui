@@ -1,0 +1,521 @@
+From 4ce83c6aad62152278a7caacd7e1a219ee1905da Mon Sep 17 00:00:00 2001
+From: olafura <olafurara@gmail.com>
+Date: Fri, 4 Dec 2026 08:43:13 +0100
+Subject: [PATCH 1/2] liquid-glass-reference: the kit runs on macOS 27 and
+ takes no focus
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+First run on a Mac (macOS 27.0.1, Xcode 27, Swift 6.4). What it took:
+
+- Glass in a window that is not active is drawn flat (no lens, no rim,
+  .tint grey) and stock controls lose the accent. A background launch is
+  never activated and activating would take the user's keyboard, so the
+  window and the app say they are key, main and active through AppKit's
+  private hooks; within 2 levels of a truly active window.
+- run.sh no longer flips System Settings: Apple's app takes
+  --appearance and -NSGlassTintAmount (the Liquid Glass slider, 0 Clear
+  to 1 Tinted, for itself alone); Ljós renders a copy of the scenes with
+  dark/tinted written in, since `ljos render` has no system appearance.
+- `ljos render --example` compiles against the engine, which knows
+  Ljos.Controls.macOS (the committed table does not); the controls turn
+  MacOSTheme.glass on themselves.
+- The scenes' QML compiles: rgba from Ljos.Core, Rectangle's fill, named
+  glass for contentIsDark, Row from Ljos.Layout, QtQml for Component,
+  primary for the prominent button.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ tools/liquid-glass-reference/README.md        | 37 ++++++------
+ .../Sources/GlassReference/main.swift         | 36 +++++++++--
+ tools/liquid-glass-reference/run.sh           | 60 +++++++++----------
+ .../scenes/BarsBackdrop.qml                   |  4 +-
+ .../scenes/ControlsScene.qml                  | 10 +++-
+ .../scenes/EdgeBackdrop.qml                   |  4 +-
+ tools/liquid-glass-reference/scenes/Glass.qml | 10 +++-
+ .../scenes/HeightsScene.qml                   |  7 +++
+ .../scenes/RampBackdrop.qml                   |  3 +-
+ .../scenes/RampScene.qml                      |  6 +-
+ .../scenes/StripesBackdrop.qml                |  4 +-
+ .../scenes/VariantsScene.qml                  | 15 +++--
+ 12 files changed, 124 insertions(+), 72 deletions(-)
+
+diff --git a/tools/liquid-glass-reference/README.md b/tools/liquid-glass-reference/README.md
+index f49e7a0ab..f89fda02b 100644
+--- a/tools/liquid-glass-reference/README.md
++++ b/tools/liquid-glass-reference/README.md
+@@ -5,8 +5,9 @@
+ 
+ A SwiftUI app that draws Apple's Liquid Glass in nine fixed scenes, the same
+ nine scenes in Ljós, and a script that puts the two side by side and measures
+-the open unknowns of `docs/research/liquid-glass.md` §10. **All of it is written
+-and none of it has been run**: see "What to expect to break" at the end.
++the open unknowns of `docs/research/liquid-glass.md` §10. It has run on macOS 27
++with Xcode 27 (PR #942, the `shots/pr-942-mac` branch); "What is left" at the
++end names what it still cannot do.
+ 
+ | File | What |
+ |---|---|
+@@ -45,18 +46,16 @@ its own opaque backdrop, because glass composites what is behind it):
+ 2. **Build Ljós.** From the repository root: `mise run build --release`.
+ 3. **Allow screen capture, once.** The app takes its own picture with ScreenCaptureKit, which needs the permission. Run one snapshot by hand: `swift run glass-reference --scene stripes --snapshot /tmp/s.png`. macOS asks; allow your terminal under *System Settings → Privacy & Security → Screen & System Audio Recording*, then **quit the terminal and open it again**. Open `/tmp/s.png`: the scene, with glass in the middle, no desktop behind it.
+ 4. **Look at it first.** `swift run glass-reference --scene variants` (no `--snapshot`) stays open. `--appearance light|dark|system` picks the look. The same scene in Ljós: `ljos run scenes/VariantsScene.qml` from this directory. Press the interactive rectangle in Apple's window: that is §10.13, for a person.
+-5. **The normal run.** `./run.sh`. It flips System Settings to Light, takes every scene in both apps, flips to Dark, does it again, puts the setting back, and writes `out/default/report.md` (also printed). The pictures are in `out/default/{apple,ljos,diff}/`. Each diff picture is three panels: Apple | Ljós | ΔE × 8. The first time the script flips the appearance, macOS asks to let the terminal control System Events: allow it, or run with `FLIP_SYSTEM=0` and flip by hand (`FLIP_SYSTEM=0 LABEL=light ./run.sh`, then again with dark and `LABEL=dark`).
+-6. **The settings runs.** Each flips one thing in System Settings and runs again into its own directory with `TAG`. Use `FLIP_SYSTEM=0` and `LABEL=light` (a settings run is one appearance; do a second with dark if the first shows a difference). Put every setting back afterwards. Both apps read the Mac's own setting, so there is nothing to tell Ljós.
++5. **The normal run.** `./run.sh`. It takes every scene in both apps, light then dark, and writes `out/default/report.md` (also printed). The pictures are in `out/default/{apple,ljos,diff}/`. Each diff picture is three panels: Apple | Ljós | ΔE × 8. Nothing on the Mac changes and no window takes focus: Apple's app is told the appearance (`--appearance`) and draws its active look without being activated, and Ljós renders a copy of the scenes with `dark: true`. `TINT=1 TAG=tinted ./run.sh` is the Liquid Glass slider at Tinted (`-NSGlassTintAmount 1`, for Apple's app alone; 0, the default, is Clear).
++6. **The settings runs.** The accessibility settings have no per-app switch: each flips one thing in System Settings by hand and runs again into its own directory with `TAG` and one appearance (`LOOKS=light`). Put every setting back afterwards. `ljos render` reads none of them, so its pictures stay the plain glass.
+ 
+    | Run | Flip in System Settings | Command | Settles |
+    |---|---|---|---|
+-   | Reduce transparency | Accessibility → Display → **Reduce transparency** on | `TAG=reduce-transparency FLIP_SYSTEM=0 LABEL=light ./run.sh` | §10.10: the solid colour (the "mean RGB inside" rows; the stripes' contrast should be 0) |
+-   | Increase contrast | Accessibility → Display → **Increase contrast** on | `TAG=increase-contrast FLIP_SYSTEM=0 LABEL=light ./run.sh` | §10.11: open `stripes-light.png` of Apple's, zoom to the glass's edge, read the border's width and colour with Digital Color Meter |
+-   | Reduce motion | Accessibility → Display → **Reduce motion** on | `TAG=reduce-motion FLIP_SYSTEM=0 LABEL=light ./run.sh` | nothing in a picture; this run is for §10.13 by eye: press the interactive rectangle |
+-   | Clear | Appearance → Liquid Glass → **Clear** | `TAG=clear FLIP_SYSTEM=0 LABEL=light ./run.sh` | §10.5 Clear: the `ramp` offset and gain, the `stripes` contrast |
+-   | Tinted | Appearance → Liquid Glass → **Tinted** (and move its slider to a known end; write down which) | `TAG=tinted FLIP_SYSTEM=0 LABEL=light ./run.sh` | §10.5 Tinted, and §7's "adds 0.20 to the fill alpha" |
++   | Reduce transparency | Accessibility → Display → **Reduce transparency** on | `TAG=reduce-transparency LOOKS=light ./run.sh` | §10.10: the solid colour (the "mean RGB inside" rows; the stripes' contrast should be 0) |
++   | Increase contrast | Accessibility → Display → **Increase contrast** on | `TAG=increase-contrast LOOKS=light ./run.sh` | §10.11: open `stripes-light.png` of Apple's, zoom to the glass's edge, read the border's width and colour with Digital Color Meter |
++   | Reduce motion | Accessibility → Display → **Reduce motion** on | `TAG=reduce-motion LOOKS=light ./run.sh` | nothing in a picture; this run is for §10.13 by eye: press the interactive rectangle |
+ 
+-   `LJOS_LIQUID_GLASS=0|1` and `LJOS_GLASS_LOOK=tinted` are read by Ljós too; set them on the command line when Ljós does not follow the system by itself.
++   Clear and Tinted need no settings run: see `TINT` in step 5.
+ 7. **§10.14, by hand.** `defaults read -g > /tmp/before.txt`, move the Clear/Tinted slider in System Settings, `defaults read -g > /tmp/after.txt`, then `diff /tmp/before.txt /tmp/after.txt`. A changed key is the answer; no change means an app cannot read it. Do the same with `defaults read com.apple.universalaccess` and `defaults read com.apple.WindowManager`.
+ 8. **The control heights, §10.12.** `out/default/report.md` is not where they are: `run.sh` prints the `SIZE button.glass controlSize=… W H` lines of both apps after the scenes. Apple's give the five sizes of macOS 26; Ljós's has the regular one for now.
+ 
+@@ -111,16 +110,16 @@ Take Apple's numbers from the report, change the spec, then change `Glass.qml` a
+ - **ΔE is CIE76** (plain Lab distance), luminance is Y' = 0.299 R + 0.587 G + 0.114 B.
+ - **Pillow only** beyond the standard library; no numpy: the loops are small.
+ - `Glass.qml` **copies the §5 numbers** instead of reading `MacOSTheme.glass`, so the primitive is measured; `controls` is the scene that draws the style. Change both together.
+-- The system appearance is flipped through **System Events** so both apps see the same thing.
++- The appearance is **told to each app** (`--appearance`, a dark copy of the scenes), never flipped in System Settings: the run leaves the Mac as it was.
+ - The tint is blue at **alpha 0.35** in Ljós (Apple publishes none); Apple's is `.tint(.blue)`.
+ 
+-## What to expect to break
++## What is left
+ 
+-Least sure first:
++Found on the first run (macOS 27, Xcode 27), and how the kit deals with each:
+ 
+-1. `ControlsScene.qml` and `HeightsScene.qml` name controls as the dialect doc lists them (`TabBar` for the segmented picker, `ComboBox` for the menu, `highlighted` for the prominent button). If the macOS style names them differently, `ljos render` says so in `out/default/ljos/controls-light.log`; fix the name, not the diff.
+-2. Whether `ljos render` follows the system's light/dark (the macOS style reading it) when it has no window. If every dark Ljós picture looks light, the style is not reading it: run the dark pass with the dark palette set in the scene, or tell the lead.
+-3. `Glass.qml`'s `palette.window.hslLightness`, `match` inside bindings, and `rgba(…)` as the dialect doc spells them. `BackdropEffect` and `BackdropGroup` do not exist until the lead's branch has them.
+-4. `Package.swift` with `.macOS("26.0")` and Swift 6.2, `SCStreamConfiguration.colorSpaceName` and `ignoreShadowsSingleWindow`; `Glass.regular.tint(.blue).interactive()` and `.extraLarge` as Xcode 26 spells them. A compile error names the line.
+-5. The stripes' σ stops at about 4 px (above that, the stripes are gone): the larger tiers' blur may need the `edge` scene instead.
+-6. `diff.py` was exercised only on synthetic pictures made on Linux (a gaussian blur with Pillow), where it read the stripes' σ, the ramp's line and the flip back correctly; the SwiftUI app, `run.sh` and the QML have never run.
++1. **Glass in a window that is not active is drawn flat**: no lens, no rim, `.tint` turned grey, and stock controls lose the accent. A background launch is never activated (macOS 14's cooperative activation), and activating would take the user's keyboard, so `SceneWindow` and `SceneApplication` say they are key, main and active through AppKit's private hooks. Checked once against a truly active window: within 2 levels.
++2. **The Liquid Glass slider is readable**: `defaults read -g NSGlassTintAmount` (a number, 0 Clear to 1 Tinted); §10.14 is settled. Passing it as an argument sets it for one app.
++3. `ljos render` has no system appearance and no Liquid Glass setting: the scenes carry `dark` and `tinted` themselves, and the controls set `MacOSTheme.glass`.
++4. The committed type table (`ljos.txt`) has no `Ljos.Controls.macOS`: `--example` compiles against the engine instead. A Qt type table generated by `mise run setup` from Qt 6.11.1 makes the styles fail to build (`BackdropEffect` unknown, `ScrollBar.vertical` FINAL); build with it moved aside.
++5. Reduce Transparency, Increase Contrast and Reduce Motion still need a person to flip them (step 6), and `ljos render` reads none of them.
++6. The stripes' σ stops at about 4 px; the `colors` scene's bar edges (inside a 200×150 shape) measure the larger blur instead.
+diff --git a/tools/liquid-glass-reference/Sources/GlassReference/main.swift b/tools/liquid-glass-reference/Sources/GlassReference/main.swift
+index bbd71403e..198df7a0a 100644
+--- a/tools/liquid-glass-reference/Sources/GlassReference/main.swift
++++ b/tools/liquid-glass-reference/Sources/GlassReference/main.swift
+@@ -33,8 +33,11 @@ func parseOptions() -> Options {
+         case "--scene": o.scene = args.next()
+         case "--appearance": o.appearance = args.next() ?? "light"
+         case "--snapshot": o.snapshot = args.next()
++        // An NSUserDefaults argument, `-NSGlassTintAmount 0`: the Liquid Glass
++        // slider (System Settings, Appearance) for this app alone; AppKit reads it.
++        case let a where a.hasPrefix("-") && !a.hasPrefix("--"): _ = args.next()
+         case "-h", "--help":
+-            print("usage: glass-reference --list | --scene NAME [--appearance light|dark|system] [--snapshot FILE.png]")
++            print("usage: glass-reference --list | --scene NAME [--appearance light|dark|system] [--snapshot FILE.png] [-NSGlassTintAmount 0..1]")
+             exit(0)
+         default:
+             FileHandle.standardError.write(Data("unknown argument \(arg)\n".utf8))
+@@ -46,9 +49,22 @@ func parseOptions() -> Options {
+ 
+ /// A borderless window cannot become key by default, and a stock control in a
+ /// window that is not key draws its inactive look: the picture would be wrong.
++///
++/// DECISION: Liquid Glass in a window that is not active is drawn flat: no lens,
++/// no rim, a tint turned grey. Activating the app takes the keyboard from
++/// whoever is working (and macOS 14's cooperative activation refuses it from a
++/// background launch anyway), so the window says it has the active, key and main
++/// appearance through AppKit's own private hooks instead. Measured on macOS 27:
++/// the picture is within 2 levels of a truly active window's.
+ final class SceneWindow: NSWindow {
+     override var canBecomeKey: Bool { true }
+     override var canBecomeMain: Bool { true }
++    override var isKeyWindow: Bool { true }
++    override var isMainWindow: Bool { true }
++    @objc(_hasActiveAppearance) func refHasActiveAppearance() -> Bool { true }
++    @objc(_hasActiveAppearanceIgnoringKeyFocus) func refHasActiveAppearanceIgnoringKeyFocus() -> Bool { true }
++    @objc(_hasKeyAppearance) func refHasKeyAppearance() -> Bool { true }
++    @objc(_hasMainAppearance) func refHasMainAppearance() -> Bool { true }
+ }
+ 
+ @MainActor
+@@ -73,16 +89,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
+         // DECISION: borderless, so the window's pixels are exactly the scene and
+         // Ljós's picture has the same size. The cost: no real NSToolbar; the
+         // `controls` scene draws its toolbar from glass buttons in a container.
++        // Bottom-right of the main screen, out of the way of whoever is working.
++        let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+         window = SceneWindow(
+-            contentRect: NSRect(x: 160, y: 160, width: size.width, height: size.height),
++            contentRect: NSRect(x: screen.maxX - size.width - 8, y: screen.minY + 8,
++                                width: size.width, height: size.height),
+             styleMask: [.borderless], backing: .buffered, defer: false)
+         window.contentView = host
+         window.isOpaque = true
+         window.backgroundColor = .black
+         window.hasShadow = false
+         window.level = .floating
+-        window.makeKeyAndOrderFront(nil)
+-        NSApp.activate()
++        window.orderFrontRegardless()  // never activates: see SceneWindow
+         if let path = options.snapshot {
+             Task { @MainActor in
+                 // Glass materializes with an animation; a stock Slider and Toggle
+@@ -132,6 +150,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
+     }
+ }
+ 
++/// The app says it is active, for the same reason SceneWindow says it is key:
++/// stock controls draw the accent only in an active app, and activating it
++/// would take the user's keyboard.
++final class SceneApplication: NSApplication {
++    override var isActive: Bool { true }
++    @objc(_isActiveApp) func refIsActiveApp() -> Bool { true }
++}
++
+ let options = parseOptions()
+ if options.list {
+     for spec in allScenes { print("\(spec.name)\t\(Int(spec.size.width))x\(Int(spec.size.height))\t\(spec.summary)") }
+@@ -143,7 +169,7 @@ guard let name = options.scene, let spec = allScenes.first(where: { $0.name == n
+ }
+ 
+ MainActor.assumeIsolated {
+-    let app = NSApplication.shared
++    let app = SceneApplication.shared
+     let delegate = AppDelegate(spec: spec, options: options)
+     app.delegate = delegate
+     app.setActivationPolicy(.regular)
+diff --git a/tools/liquid-glass-reference/run.sh b/tools/liquid-glass-reference/run.sh
+index 2883b2065..46198f821 100755
+--- a/tools/liquid-glass-reference/run.sh
++++ b/tools/liquid-glass-reference/run.sh
+@@ -5,13 +5,16 @@
+ #
+ # Runs every scene in Apple's app (SwiftUI, this directory) and in Ljós
+ # (`ljos render`), light and dark, then diffs the two sets of pictures.
+-# On a Mac with macOS 26 only. Written, not yet run: the README names what is
+-# least likely to work first time.
++# On a Mac with macOS 26 only. Run on macOS 27 with Xcode 27 (PR #942's
++# shots/pr-942-mac); the README names what is left to check.
+ #
+ #   ./run.sh                          every scene, light and dark
+ #   SCENES="stripes edge" ./run.sh    only some
+ #   TAG=reduce-transparency ./run.sh  a settings run: pictures go under out/<TAG>/
+-#   FLIP_SYSTEM=0 LABEL=tinted ./run.sh   one pass in the appearance the Mac is in now
++#   LOOKS=dark ./run.sh               one appearance only (default: light dark)
++#   TINT=1 TAG=tinted ./run.sh        the Liquid Glass slider at Tinted (0 is Clear,
++#                                     the default); Apple's app alone sees it, the
++#                                     Mac's own setting is left as it is
+ #   LJOS=/path/to/ljos ./run.sh       a Ljós build elsewhere (default: target/release/ljos)
+ #   LJOS_LIQUID_GLASS=0 ./run.sh      any LJOS_* setting is passed to Ljós as set
+ #
+@@ -24,8 +27,8 @@ root="$(git -C "$here" rev-parse --show-toplevel)"
+ tag="${TAG:-default}"
+ out="${OUT:-$here/out/$tag}"
+ scenes="${SCENES:-stripes edge ramp colors container sizes variants controls heights}"
+-flip="${FLIP_SYSTEM:-1}"
+-label="${LABEL:-system}"
++looks="${LOOKS:-light dark}"
++tint="${TINT:-0}"
+ settle="${SETTLE_MS:-1500}"
+ 
+ if [[ "$(uname -s)" != "Darwin" ]]; then
+@@ -75,40 +78,33 @@ for s in $scenes; do
+     scene_info "$s" >/dev/null
+ done
+ 
+-# DECISION: the appearance is flipped in System Settings (through System
+-# Events), not by a flag on each app, so both apps see the same thing: Apple's
+-# app follows it with `--appearance system`, and Ljós's macOS style reads it as
+-# a Mac app does. It is put back when the script ends.
+-original_dark="$(osascript -e 'tell application "System Events" to tell appearance preferences to get dark mode' 2>/dev/null || echo false)"
+-set_dark() {
+-    osascript -e "tell application \"System Events\" to tell appearance preferences to set dark mode to $1" >/dev/null
+-    sleep 2  # the system settles before a window is made
+-}
+-restore() {
+-    if [[ "$flip" == "1" ]]; then
+-        set_dark "$original_dark" || true
++# DECISION: nothing on the Mac is changed and no window takes focus. Apple's
++# app takes the appearance with --appearance and the Liquid Glass slider as
++# the NSUserDefaults argument -NSGlassTintAmount (both for itself alone), and
++# draws its active look without being activated (main.swift, SceneWindow).
++# `ljos render` has no system appearance at all: each pass renders a copy of
++# scenes/ with Glass.qml's `dark` and `tinted` and the controls' MacOSTheme.dark
++# written in. `--example` makes render compile against the running engine,
++# which knows the dialect styles (Ljos.Controls.macOS) the table does not.
++for look in $looks; do
++    sdir="$out/scenes-$look"
++    rm -rf "$sdir"
++    cp -R "$here/scenes" "$sdir"
++    if [[ "$look" == "dark" ]]; then
++        sed -i '' 's/readonly property bool dark: false/readonly property bool dark: true/' "$sdir/Glass.qml"
++        sed -i '' 's/MacOSTheme.dark = false/MacOSTheme.dark = true/' "$sdir"/*.qml
+     fi
+-}
+-trap restore EXIT
+-
+-if [[ "$flip" == "1" ]]; then
+-    passes="light dark"
+-else
+-    passes="$label"
+-fi
+-
+-for look in $passes; do
+-    if [[ "$flip" == "1" ]]; then
+-        if [[ "$look" == "dark" ]]; then set_dark true; else set_dark false; fi
++    if [[ "$tint" == "1" ]]; then
++        sed -i '' 's/readonly property bool tinted: false/readonly property bool tinted: true/' "$sdir/Glass.qml"
+     fi
+     for s in $scenes; do
+         read -r w h qml < <(scene_info "$s")
+         echo "== $s ($look): Apple" >&2
+-        "$apple" --scene "$s" --appearance system --snapshot "$out/apple/$s-$look.png" \
++        "$apple" --scene "$s" --appearance "$look" --snapshot "$out/apple/$s-$look.png" -NSGlassTintAmount "$tint" \
+             >"$out/apple/$s-$look.log" 2>&1 || { echo "   Apple's $s failed; see $out/apple/$s-$look.log" >&2; }
+         echo "== $s ($look): Ljós" >&2
+-        "$ljos" render "$here/scenes" --entry "$qml" --size "${w}x${h}" --settle "$settle" \
+-            --system-fonts --out "$out/ljos/$s-$look.png" \
++        "$ljos" render "$sdir" --entry "$qml" --size "${w}x${h}" --settle "$settle" \
++            --system-fonts --example liquid-glass-reference --out "$out/ljos/$s-$look.png" \
+             >"$out/ljos/$s-$look.log" 2>&1 || { echo "   Ljós's $s failed; see $out/ljos/$s-$look.log" >&2; }
+     done
+ done
+diff --git a/tools/liquid-glass-reference/scenes/BarsBackdrop.qml b/tools/liquid-glass-reference/scenes/BarsBackdrop.qml
+index e88d52bb0..8f23c1bfc 100644
+--- a/tools/liquid-glass-reference/scenes/BarsBackdrop.qml
++++ b/tools/liquid-glass-reference/scenes/BarsBackdrop.qml
+@@ -6,12 +6,12 @@
+ import Ljos.Ui
+ 
+ Item {
+-    readonly property var colors: ["#cc6666", "#cc9966", "#cccc66", "#66cc66", "#66cccc", "#6666cc", "#9966cc", "#cc66cc"]
++    readonly property unknown colors: ["#cc6666", "#cc9966", "#cccc66", "#66cc66", "#66cccc", "#6666cc", "#9966cc", "#cc66cc"]
+     Repeater {
+         model: colors
+         Rectangle {
+             x: index * parent.width / 8; width: parent.width / 8; height: parent.height
+-            color: modelData
++            fill: modelData
+         }
+     }
+ }
+diff --git a/tools/liquid-glass-reference/scenes/ControlsScene.qml b/tools/liquid-glass-reference/scenes/ControlsScene.qml
+index 12dfd5e88..b55cc412f 100644
+--- a/tools/liquid-glass-reference/scenes/ControlsScene.qml
++++ b/tools/liquid-glass-reference/scenes/ControlsScene.qml
+@@ -7,13 +7,21 @@
+ // Ljos.Controls.macOS names as the dialect doc lists them, not checked.
+ import Ljos.Ui
+ import Ljos.Controls.macOS
++import Ljos.Layout
++import QtQml
+ 
+ Item {
+     width: 480; height: 360
+     BarsBackdrop { anchors.fill: parent }
++    // `ljos render` has no system: the scene turns the style's glass on itself,
++    // and run.sh's dark pass renders a copy with dark set to true.
++    Component.onCompleted: {
++        MacOSTheme.glass = true
++        MacOSTheme.dark = false
++    }
+ 
+     Button { x: 30; y: 30; text: "Glass" }
+-    Button { x: 130; y: 30; text: "Prominent"; highlighted: true }
++    Button { x: 130; y: 30; text: "Prominent"; primary: true }
+     ComboBox { x: 260; y: 30; model: ["Menu", "One", "Two"] }
+     Switch { x: 30; y: 90; text: "Toggle"; checked: true }
+     Slider { x: 30; y: 140; width: 220; value: 0.4 }
+diff --git a/tools/liquid-glass-reference/scenes/EdgeBackdrop.qml b/tools/liquid-glass-reference/scenes/EdgeBackdrop.qml
+index 9ae4747bd..f64da3433 100644
+--- a/tools/liquid-glass-reference/scenes/EdgeBackdrop.qml
++++ b/tools/liquid-glass-reference/scenes/EdgeBackdrop.qml
+@@ -5,6 +5,6 @@
+ import Ljos.Ui
+ 
+ Rectangle {
+-    color: "#000000"
+-    Rectangle { width: 96; height: parent.height; color: "#ffffff" }
++    fill: "#000000"
++    Rectangle { width: 96; height: parent.height; fill: "#ffffff" }
+ }
+diff --git a/tools/liquid-glass-reference/scenes/Glass.qml b/tools/liquid-glass-reference/scenes/Glass.qml
+index 23ff9a658..9beb3d6c6 100644
+--- a/tools/liquid-glass-reference/scenes/Glass.qml
++++ b/tools/liquid-glass-reference/scenes/Glass.qml
+@@ -6,6 +6,7 @@
+ // the `controls` scene is the one that draws the style itself. When diff.py
+ // calibrates a number, change it in the style and here together.
+ import Ljos.Ui
++import Ljos.Core
+ 
+ BackdropEffect {
+     id: glass
+@@ -14,7 +15,10 @@ BackdropEffect {
+     property string look: "regular"  // regular | clear
+     property color tintColor: "transparent"
+ 
+-    readonly property bool dark: palette.window.hslLightness < 0.5
++    // DECISION: `ljos render` has no system appearance (its scheme is always
++    // light), so the appearance is this line: run.sh's dark pass renders a copy
++    // of the scenes with it set to true.
++    readonly property bool dark: false
+ 
+     readonly property real tierBlur: match (tier) {
+         when "small": 3;
+@@ -31,7 +35,11 @@ BackdropEffect {
+         when "medium": 0.30;
+         default: 0.50;
+     }
++    // The user's Tinted setting (§7) makes the fill this much more opaque;
++    // run.sh's TINT=1 pass renders a copy with tinted: true.
++    readonly property bool tinted: false
+     readonly property real fillAlpha: (dark ? tierFillDark : tierFillLight) * (look === "clear" ? 0.5 : 1)
++                                      + (tinted ? 0.20 : 0)
+ 
+     blur: look === "clear" ? tierBlur / 3 : tierBlur
+     saturation: dark ? 1.4 : 1.6
+diff --git a/tools/liquid-glass-reference/scenes/HeightsScene.qml b/tools/liquid-glass-reference/scenes/HeightsScene.qml
+index 09d4ef6e3..638b852de 100644
+--- a/tools/liquid-glass-reference/scenes/HeightsScene.qml
++++ b/tools/liquid-glass-reference/scenes/HeightsScene.qml
+@@ -6,10 +6,17 @@
+ // others join when the style has them (docs/research/liquid-glass.md §5, §10.12).
+ import Ljos.Ui
+ import Ljos.Controls.macOS
++import QtQml
+ 
+ Item {
+     width: 400; height: 200
+     BarsBackdrop { anchors.fill: parent }
++    // `ljos render` has no system: the scene turns the style's glass on itself,
++    // and run.sh's dark pass renders a copy with dark set to true.
++    Component.onCompleted: {
++        MacOSTheme.glass = true
++        MacOSTheme.dark = false
++    }
+ 
+     Button {
+         x: 20; y: 80; text: "Aa"
+diff --git a/tools/liquid-glass-reference/scenes/RampBackdrop.qml b/tools/liquid-glass-reference/scenes/RampBackdrop.qml
+index ea0443a96..cc29bd5f4 100644
+--- a/tools/liquid-glass-reference/scenes/RampBackdrop.qml
++++ b/tools/liquid-glass-reference/scenes/RampBackdrop.qml
+@@ -3,6 +3,7 @@
+ //   sizes and backdrops, so ljos render and glass-reference snapshots line up pixel for pixel.
+ // Column x is grey round(x * 255 / 399), one pixel wide, over 400 pixels.
+ import Ljos.Ui
++import Ljos.Core
+ 
+ Item {
+     Repeater {
+@@ -10,7 +11,7 @@ Item {
+         Rectangle {
+             readonly property real g: Math.round(index * 255 / 399) / 255
+             x: index; width: 1; height: parent.height
+-            color: rgba(g, g, g, 1)
++            fill: rgba(g, g, g, 1)
+         }
+     }
+ }
+diff --git a/tools/liquid-glass-reference/scenes/RampScene.qml b/tools/liquid-glass-reference/scenes/RampScene.qml
+index e2019373c..a6c01c55d 100644
+--- a/tools/liquid-glass-reference/scenes/RampScene.qml
++++ b/tools/liquid-glass-reference/scenes/RampScene.qml
+@@ -10,22 +10,24 @@ Item {
+     Repeater {
+         model: 12
+         Glass {
++            id: cap
+             tier: "small"; radius: 11
+             x: 8 + 32 * index; y: 110; width: 30; height: 22
+             Text {
+                 anchors.centerIn: parent; text: "A"; font.pixelSize: 13; font.weight: Font.DemiBold
+-                color: parent.contentIsDark ? "#ffffff" : "#000000"
++                color: cap.contentIsDark ? "#ffffff" : "#000000"
+             }
+         }
+     }
+     Repeater {
+         model: 11
+         Glass {
++            id: cap
+             tier: "small"; radius: 11
+             x: 24 + 32 * index; y: 170; width: 30; height: 22
+             Text {
+                 anchors.centerIn: parent; text: "A"; font.pixelSize: 13; font.weight: Font.DemiBold
+-                color: parent.contentIsDark ? "#ffffff" : "#000000"
++                color: cap.contentIsDark ? "#ffffff" : "#000000"
+             }
+         }
+     }
+diff --git a/tools/liquid-glass-reference/scenes/StripesBackdrop.qml b/tools/liquid-glass-reference/scenes/StripesBackdrop.qml
+index bbcb53fab..3593f1997 100644
+--- a/tools/liquid-glass-reference/scenes/StripesBackdrop.qml
++++ b/tools/liquid-glass-reference/scenes/StripesBackdrop.qml
+@@ -5,9 +5,9 @@
+ import Ljos.Ui
+ 
+ Rectangle {
+-    color: "#000000"
++    fill: "#000000"
+     Repeater {
+         model: Math.ceil(parent.width / 8)
+-        Rectangle { x: index * 8; width: 4; height: parent.height; color: "#ffffff" }
++        Rectangle { x: index * 8; width: 4; height: parent.height; fill: "#ffffff" }
+     }
+ }
+diff --git a/tools/liquid-glass-reference/scenes/VariantsScene.qml b/tools/liquid-glass-reference/scenes/VariantsScene.qml
+index 91f0f1ff8..430cb7739 100644
+--- a/tools/liquid-glass-reference/scenes/VariantsScene.qml
++++ b/tools/liquid-glass-reference/scenes/VariantsScene.qml
+@@ -2,26 +2,31 @@
+ //   docs/DIALECT.md (the dialect). Mirrors Sources/GlassReference/Scenes.swift: the same
+ //   sizes and backdrops, so ljos render and glass-reference snapshots line up pixel for pixel.
+ import Ljos.Ui
++import Ljos.Core
+ 
+ Item {
+     width: 400; height: 300
+     StripesBackdrop { anchors.fill: parent }
+     Glass {
++        id: regular
+         x: 30; y: 30; width: 140; height: 100; radius: 24
+-        Text { x: 6; y: 6; text: "regular"; font.pixelSize: 10; color: parent.contentIsDark ? "#ffffff" : "#000000" }
++        Text { x: 6; y: 6; text: "regular"; font.pixelSize: 10; color: regular.contentIsDark ? "#ffffff" : "#000000" }
+     }
+     Glass {
++        id: clear
+         look: "clear"; x: 230; y: 30; width: 140; height: 100; radius: 24
+-        Text { x: 6; y: 6; text: "clear"; font.pixelSize: 10; color: parent.contentIsDark ? "#ffffff" : "#000000" }
++        Text { x: 6; y: 6; text: "clear"; font.pixelSize: 10; color: clear.contentIsDark ? "#ffffff" : "#000000" }
+     }
+     // DECISION: blue at alpha 0.35; Apple publishes no tint alpha (UNKNOWN, §10.5).
+     Glass {
+-        tintColor: "#590a84ff"; x: 30; y: 170; width: 140; height: 100; radius: 24
+-        Text { x: 6; y: 6; text: "tint blue"; font.pixelSize: 10; color: parent.contentIsDark ? "#ffffff" : "#000000" }
++        id: tinted
++        tintColor: rgba(10 / 255, 132 / 255, 1, 0.35); x: 30; y: 170; width: 140; height: 100; radius: 24
++        Text { x: 6; y: 6; text: "tint blue"; font.pixelSize: 10; color: tinted.contentIsDark ? "#ffffff" : "#000000" }
+     }
+     // Resting state only: a picture cannot press it (§10.13 needs a person).
+     Glass {
++        id: interactive
+         x: 230; y: 170; width: 140; height: 100; radius: 24
+-        Text { x: 6; y: 6; text: "interactive"; font.pixelSize: 10; color: parent.contentIsDark ? "#ffffff" : "#000000" }
++        Text { x: 6; y: 6; text: "interactive"; font.pixelSize: 10; color: interactive.contentIsDark ? "#ffffff" : "#000000" }
+     }
+ }
+-- 
+2.54.0 (Apple Git-157)
+
