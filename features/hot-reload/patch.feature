@@ -329,6 +329,36 @@ Feature: What a reload changes
       Then there is no reload error
       And the object "badge" does not exist
 
+    Scenario: A file renamed from `.qml` to `.ljos` keeps its type and takes its new API
+      # The file's key is its name without the extension, the same for
+      # both: what is loaded next has `Badge.ljos` where `Badge.qml` was,
+      # and the type is not gone with the old name.
+      Given the file "Badge.qml":
+        """qml
+        import QtQuick
+        Item { objectName: "badge"; property int level: 1 }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        Item {
+          objectName: "root"
+          Badge {}
+        }
+        """
+      When the file "Badge.qml" is removed
+      And the file "Badge.ljos" is changed to:
+        """ljos
+        import Ljos.Ui
+        Item {
+          objectName: "badge"
+          property int level: match (2) { when 2: 20; default: 0 }
+        }
+        """
+      And "Scenario.qml" is loaded
+      Then there is no reload error
+      And the property "level" of "badge" is 20
+
   Rule: All of a change is applied or none of it
 
     Background:

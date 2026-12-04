@@ -70,16 +70,18 @@ impl Live {
         let Some(rig) = self.reloads.as_mut() else {
             return Ok(false);
         };
+        // What is gone is told first: `Main.qml` renamed to `Main.ljos`
+        // keeps its key, and the save of `Main.ljos` is the last word.
+        for name in self.compiled_from.keys() {
+            if !wanted.contains_key(name) {
+                save(&mut rig.reloader, name, None);
+            }
+        }
         // The session compiles files; what a `qmldir` file says of a
         // module is not watched.
         for (name, source) in wanted {
             if super::qmldir_of(name).is_none() {
                 save(&mut rig.reloader, name, Some(source.clone()));
-            }
-        }
-        for name in self.compiled_from.keys() {
-            if !wanted.contains_key(name) {
-                save(&mut rig.reloader, name, None);
             }
         }
         if rig.started {
