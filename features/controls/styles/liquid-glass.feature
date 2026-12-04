@@ -180,6 +180,27 @@ Feature: Liquid Glass in the macOS and iOS styles
       Then the pixel at 70, 30 of the window is within 4 of "#dbecff"
       And the pixel at 220, 30 of the window is within 4 of "#3395ff"
 
+    Scenario: A macOS glass push button is the accent only when it is the default
+      # An unfilled plate is the material: white at 0.39 over white. The
+      # default (highlighted) button is the accent at 0.8 over white,
+      # (51, 149, 255) for #007aff.
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.macOS
+        Rectangle {
+          width: 300; height: 60; color: "#ffffff"
+          Button { x: 10; y: 8; width: 120; height: 44; palette.accent: "#007aff" }
+          Button {
+            x: 160; y: 8; width: 120; height: 44; highlighted: true
+            palette.accent: "#007aff"
+          }
+        }
+        """
+      When 100 milliseconds pass
+      Then the pixel at 70, 30 of the window is within 4 of "#ffffff"
+      And the pixel at 220, 30 of the window is within 6 of "#3395ff"
+
     Scenario: A slider's thumb is glass only while it is held
       Given the QML:
         """qml

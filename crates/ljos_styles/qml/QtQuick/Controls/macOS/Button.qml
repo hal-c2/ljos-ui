@@ -102,7 +102,9 @@ T.Button {
                 reducedMotion: Aqua.reducedMotion
                 glassLook: control.look.glassLook
                 prominent: control.filled
-                tint: control.look.accent
+                // Only a filled button is the accent; Glass lays any
+                // other tint over the material.
+                tint: control.filled ? control.look.accent : "transparent"
                 interactive: true
                 pressed: control.down
                 pressX: control.pressX

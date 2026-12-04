@@ -97,7 +97,9 @@ Item {
         glassLook: bezel.look && bezel.look.glassLook !== undefined ? bezel.look.glassLook
                                                                      : LiquidGlass.clearLook
         prominent: bezel.filled
-        tint: bezel.fillColor
+        // Only a filled plate is its colour; Glass lays any other tint
+        // over the material.
+        tint: bezel.filled ? bezel.fillColor : "transparent"
         interactive: true
         pressed: bezel.down
         pressX: bezel.pressX
