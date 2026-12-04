@@ -1,0 +1,7 @@
+// expect: reject-type 6 TS2322
+// What a function given in place returns is what the call returns: a number, not a string.
+import Ljos.Ui
+import "D19Callback.ts" as M
+Item {
+    readonly property string label: M.project("abc", s => s.length)
+}

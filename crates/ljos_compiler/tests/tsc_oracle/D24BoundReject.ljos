@@ -1,0 +1,7 @@
+// expect: reject-type 6 TS2345
+// A type parameter that extends another takes nothing the other is not.
+import Ljos.Ui
+import "D24Bound.ts" as M
+Item {
+    function both(): void { M.pair(1, "two") }
+}

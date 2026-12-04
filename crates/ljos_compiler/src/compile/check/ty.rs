@@ -169,6 +169,9 @@ pub(crate) struct Param {
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct Sig {
+    /// The type parameters it declares (`T` of `<T>(x: T) => T`), in the
+    /// order written: what a call of it, and only of it, says.
+    pub(crate) generics: Box<[Ty]>,
     pub(crate) params: Box<[Param]>,
     /// The element type of a rest parameter.
     pub(crate) rest: Option<Ty>,
@@ -370,48 +373,40 @@ impl Arena {
         self.generic[ty.0 as usize]
     }
 
-    /// The type parameters in `ty`, each once, in the order they are met.
-    pub(crate) fn params_in(&self, ty: Ty, found: &mut Vec<Ty>) {
-        if !self.is_generic(ty) {
-            return;
-        }
-        let inner: Vec<Ty> = match self.kind(ty) {
-            Kind::Param { .. } => {
-                if !found.contains(&ty) {
-                    found.push(ty);
-                }
-                return;
-            }
-            Kind::Union(parts) => parts.to_vec(),
-            Kind::Record(fields) => fields.iter().map(|f| f.ty).collect(),
-            Kind::Array { elem, .. } => vec![*elem],
-            Kind::Map { key, value } => vec![*key, *value],
-            Kind::Promise(value) => vec![*value],
-            Kind::Function(sig) => sig
-                .params
-                .iter()
-                .map(|p| p.ty)
-                .chain(sig.rest)
-                .chain([sig.ret])
-                .chain(sig.guard.map(|g| g.ty))
-                .collect(),
-            _ => return,
-        };
-        for ty in inner {
-            self.params_in(ty, found);
+    /// The type parameters the function `f` declares: none of what is not
+    /// a function.
+    pub(crate) fn generics(&self, f: Ty) -> &[Ty] {
+        match self.kind(f) {
+            Kind::Function(sig) => &sig.generics,
+            _ => &[],
         }
     }
 
     /// `ty` with each type parameter in it put as `with` says: what it
-    /// gives for one, or the parameter itself where it gives nothing.
+    /// gives for one, or the parameter itself where it gives nothing. A
+    /// signature's own type parameters are its own: what stands in the
+    /// place of another's of the same name or place does not reach them.
     pub(crate) fn substitute(&mut self, ty: Ty, with: &impl Fn(Ty) -> Option<Ty>) -> Ty {
+        self.substitute_under(ty, with, &mut Vec::new())
+    }
+
+    fn substitute_under(
+        &mut self,
+        ty: Ty,
+        with: &impl Fn(Ty) -> Option<Ty>,
+        bound: &mut Vec<Ty>,
+    ) -> Ty {
         if !self.is_generic(ty) {
             return ty;
         }
         match self.kind(ty).clone() {
+            Kind::Param { .. } if bound.contains(&ty) => ty,
             Kind::Param { .. } => with(ty).unwrap_or(ty),
             Kind::Union(parts) => {
-                let parts: Vec<Ty> = parts.iter().map(|p| self.substitute(*p, with)).collect();
+                let parts: Vec<Ty> = parts
+                    .iter()
+                    .map(|p| self.substitute_under(*p, with, bound))
+                    .collect();
                 self.union(parts)
             }
             Kind::Record(fields) => {
@@ -419,46 +414,52 @@ impl Arena {
                     .into_vec()
                     .into_iter()
                     .map(|f| Field {
-                        ty: self.substitute(f.ty, with),
+                        ty: self.substitute_under(f.ty, with, bound),
                         ..f
                     })
                     .collect();
                 self.intern(Kind::Record(fields.into_boxed_slice()))
             }
             Kind::Array { elem, readonly } => {
-                let elem = self.substitute(elem, with);
+                let elem = self.substitute_under(elem, with, bound);
                 self.array(elem, readonly)
             }
             Kind::Map { key, value } => {
-                let (key, value) = (self.substitute(key, with), self.substitute(value, with));
+                let key = self.substitute_under(key, with, bound);
+                let value = self.substitute_under(value, with, bound);
                 self.intern(Kind::Map { key, value })
             }
             Kind::Promise(value) => {
-                let value = self.substitute(value, with);
+                let value = self.substitute_under(value, with, bound);
                 self.intern(Kind::Promise(value))
             }
             Kind::Function(sig) => {
                 let Sig {
+                    generics,
                     params,
                     rest,
                     ret,
                     guard,
                 } = *sig;
+                let depth = bound.len();
+                bound.extend(generics.iter().copied());
                 let params: Vec<Param> = params
                     .into_vec()
                     .into_iter()
                     .map(|p| Param {
-                        ty: self.substitute(p.ty, with),
+                        ty: self.substitute_under(p.ty, with, bound),
                         ..p
                     })
                     .collect();
-                let rest = rest.map(|rest| self.substitute(rest, with));
-                let ret = self.substitute(ret, with);
+                let rest = rest.map(|rest| self.substitute_under(rest, with, bound));
+                let ret = self.substitute_under(ret, with, bound);
                 let guard = guard.map(|g| Guard {
-                    ty: self.substitute(g.ty, with),
+                    ty: self.substitute_under(g.ty, with, bound),
                     ..g
                 });
+                bound.truncate(depth);
                 self.function(Sig {
+                    generics,
                     params: params.into_boxed_slice(),
                     rest,
                     ret,
@@ -469,10 +470,50 @@ impl Arena {
         }
     }
 
-    /// `ty` with each type parameter in it let by, as an error is: what a
-    /// generic function is where it is not called.
-    pub(crate) fn erase(&mut self, ty: Ty) -> Ty {
-        self.substitute(ty, &|_| Some(Ty::ERROR))
+    /// The function `f` with its own type parameters put as `with` says:
+    /// those it puts are no longer the function's to declare.
+    pub(crate) fn specialize(&mut self, f: Ty, with: &[(Ty, Ty)]) -> Ty {
+        let Kind::Function(sig) = self.kind(f).clone() else {
+            return f;
+        };
+        let Sig {
+            generics,
+            params,
+            rest,
+            ret,
+            guard,
+        } = *sig;
+        let left: Vec<Ty> = generics
+            .iter()
+            .copied()
+            .filter(|g| !with.iter().any(|(p, _)| p == g))
+            .collect();
+        // The signature with no type parameters of its own, so that those
+        // put reach its parameters and its return.
+        let open = self.function(Sig {
+            generics: Box::new([]),
+            params,
+            rest,
+            ret,
+            guard,
+        });
+        let put = self.substitute(open, &|param| {
+            with.iter().find(|(p, _)| *p == param).map(|(_, ty)| *ty)
+        });
+        let Kind::Function(sig) = self.kind(put).clone() else {
+            return put;
+        };
+        self.function(Sig {
+            generics: left.into_boxed_slice(),
+            ..*sig
+        })
+    }
+
+    /// The generic function `f` with its own type parameters let by, as an
+    /// error is: what it is where nothing says what they are.
+    pub(crate) fn erase(&mut self, f: Ty) -> Ty {
+        let with: Vec<(Ty, Ty)> = self.generics(f).iter().map(|g| (*g, Ty::ERROR)).collect();
+        self.specialize(f, &with)
     }
 
     pub(crate) fn num(&mut self, value: f64) -> Ty {

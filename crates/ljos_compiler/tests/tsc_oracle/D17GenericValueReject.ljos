@@ -1,0 +1,9 @@
+// expect: reject-type 6 TS2322
+// A function of numbers is not one that takes and gives back whatever it is given.
+import Ljos.Ui
+Item {
+    function pick(): number {
+        const same: <T>(x: T) => T = (x: number): number => x
+        return same(1)
+    }
+}

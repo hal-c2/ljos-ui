@@ -188,6 +188,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             })
             .collect();
         let start = self.arena.function(Sig {
+            generics: Box::new([]),
             params: optional.into_boxed_slice(),
             rest: None,
             ret: Ty::VOID,

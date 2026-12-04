@@ -1,0 +1,7 @@
+// expect: accept
+// A function given in place is told its parameter as the other arguments make it, and what it returns says what `U` is.
+import Ljos.Ui
+import "D19Callback.ts" as M
+Item {
+    readonly property real size: M.project("abc", s => s.length)
+}

@@ -1,0 +1,13 @@
+// expect: reject-type 8 TS2322
+// A generic guard told `T` by the function given to it narrows to that, and nothing else.
+import Ljos.Ui
+import "D20GuardCallback.ts" as M
+Item {
+    function read(v: unknown): number {
+        if (M.probe(v, s => s)) {
+            const n: number = v
+            return n
+        }
+        return 0
+    }
+}

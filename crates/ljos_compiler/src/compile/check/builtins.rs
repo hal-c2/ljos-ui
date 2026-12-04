@@ -127,6 +127,7 @@ fn optional(name: &str, ty: Ty) -> Param {
 
 fn sig(params: Vec<Param>, rest: Option<Ty>, ret: Ty) -> Sig {
     Sig {
+        generics: Box::new([]),
         params: params.into_boxed_slice(),
         rest,
         ret,

@@ -1,0 +1,8 @@
+// expect: accept
+// A generic function the component declares is called as it is declared: what it returns is what its argument makes of `T`.
+import Ljos.Ui
+Item {
+    function same<T>(x: T): T { return x }
+    readonly property real size: same(1)
+    readonly property string label: same("one")
+}

@@ -1,0 +1,7 @@
+// expect: accept
+// A type argument written for a function is its own type parameter's, not one of what it returns.
+import Ljos.Ui
+import "D28Nested.ts" as M
+Item {
+    readonly property string a: M.factory<number>(1).id("ok")
+}

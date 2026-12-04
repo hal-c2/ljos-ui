@@ -719,6 +719,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
 
     fn signal_ty(&mut self, params: Vec<Param>) -> Ty {
         self.arena.function(Sig {
+            generics: Box::new([]),
             params: params.into_boxed_slice(),
             rest: None,
             ret: Ty::VOID,
@@ -731,6 +732,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     /// and give `unknown`.
     fn loose(&mut self) -> Ty {
         self.arena.function(Sig {
+            generics: Box::new([]),
             params: Box::new([]),
             rest: Some(Ty::UNKNOWN),
             ret: Ty::UNKNOWN,
@@ -845,6 +847,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             }
         });
         self.arena.function(Sig {
+            generics: Box::new([]),
             params: params.into_boxed_slice(),
             rest,
             ret,
@@ -1008,6 +1011,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 }
             }
             let ty = self.arena.function(Sig {
+                generics: Box::new([]),
                 params: Box::new([]),
                 rest: Some(Ty::UNKNOWN),
                 ret,
@@ -1352,9 +1356,29 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                     let Some(index) = index else { continue };
                     let name = function.id.as_ref().map(|id| id.name.as_str());
                     let outer = self.this.replace(index);
-                    let ty = self.function(function, None);
+                    let walked = self.function(function, None);
                     self.this = outer;
                     if let Some(name) = name {
+                        // The body reads its type parameters as what lets
+                        // anything by; a call reads the signature they are
+                        // declared in, with the return the body gives where
+                        // none is written.
+                        let declared = self
+                            .own
+                            .get(&(index, name))
+                            .map(|own| own.ty)
+                            .filter(|_| function.type_parameters.is_some());
+                        let ty = match declared.map(|ty| self.arena.kind(ty).clone()) {
+                            Some(Kind::Function(sig)) if function.return_type.is_none() => {
+                                let ret = match self.arena.kind(walked) {
+                                    Kind::Function(walked) => walked.ret,
+                                    _ => Ty::ERROR,
+                                };
+                                self.arena.function(Sig { ret, ..*sig })
+                            }
+                            Some(_) => declared.unwrap_or(walked),
+                            None => walked,
+                        };
                         self.own.insert(
                             (index, name),
                             Own {
@@ -1788,6 +1812,14 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     /// as TypeScript takes an array's and a method's, so that a message can
     /// say what variance alone refuses.
     fn takes_as(&self, target: Ty, source: Ty, strict: bool) -> bool {
+        self.takes_in(target, source, strict, &mut Vec::new())
+    }
+
+    /// `takes_as`, where the type parameters in `loose` are those of a
+    /// generic function given where one is wanted: what the function
+    /// would be called with in their place, which lets by what stands
+    /// there.
+    fn takes_in(&self, target: Ty, source: Ty, strict: bool, loose: &mut Vec<Ty>) -> bool {
         if target == source
             || source == Ty::ERROR
             || target == Ty::ERROR
@@ -1796,23 +1828,24 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         {
             return true;
         }
-        let arena = &self.arena;
-        // A type parameter where no call has said what it is: let by, as
-        // the checker lets by a generic function's body (DIALECT.md §5.1).
-        if matches!(arena.kind(target), Kind::Param { .. })
-            || matches!(arena.kind(source), Kind::Param { .. })
-        {
+        if loose.contains(&target) || loose.contains(&source) {
             return true;
         }
+        let arena = &self.arena;
         if let Kind::Union(parts) = arena.kind(source) {
             return parts
                 .iter()
-                .all(|part| self.takes_as(target, *part, strict));
+                .all(|part| self.takes_in(target, *part, strict, loose));
+        }
+        // A type parameter goes where its constraint does; where one is
+        // wanted, only itself goes (TypeScript's TS2322).
+        if let Kind::Param { constraint, .. } = arena.kind(source) {
+            return self.takes_in(target, *constraint, strict, loose);
         }
         if let Kind::Union(parts) = arena.kind(target) {
             return parts
                 .iter()
-                .any(|part| self.takes_as(*part, source, strict));
+                .any(|part| self.takes_in(*part, source, strict, loose));
         }
         match (arena.kind(target), arena.kind(source)) {
             (Kind::Number, Kind::Num(_) | Kind::Enum { .. } | Kind::Key { .. }) => true,
@@ -1829,7 +1862,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 | Kind::Promise(_)
                 | Kind::Web(_),
             ) => true,
-            (Kind::Promise(t), Kind::Promise(s)) => self.takes_as(*t, *s, strict),
+            (Kind::Promise(t), Kind::Promise(s)) => self.takes_in(*t, *s, strict, loose),
             (Kind::Undefined | Kind::Void, Kind::Undefined | Kind::Void) => true,
             (Kind::NonNullish, source) => !matches!(
                 source,
@@ -1852,7 +1885,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                         Some(given) => {
                             (field.optional || !given.optional)
                                 && (field.readonly || !given.readonly || !strict)
-                                && self.takes_as(field.ty, given.ty, strict)
+                                && self.takes_in(field.ty, given.ty, strict, loose)
                         }
                         None => field.optional,
                     })
@@ -1868,24 +1901,29 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 },
             ) => {
                 (*tr || !*sr)
-                    && self.takes_as(*te, *se, strict)
-                    && (*tr || !strict || self.takes_as(*se, *te, strict))
+                    && self.takes_in(*te, *se, strict, loose)
+                    && (*tr || !strict || self.takes_in(*se, *te, strict, loose))
             }
             (Kind::Map { key: tk, value: tv }, Kind::Map { key: sk, value: sv }) => {
                 tk == sk && tv == sv
             }
             (Kind::Function(t), Kind::Function(s)) => {
+                let depth = loose.len();
+                loose.extend(s.generics.iter().copied());
                 let params_ok = s.params.iter().enumerate().all(|(at, given)| {
                     let wanted = t.params.get(at).map(|p| p.ty).or(t.rest);
                     match wanted {
                         Some(wanted) => {
-                            self.takes_as(given.ty, wanted, strict)
-                                || (!strict && self.takes_as(wanted, given.ty, strict))
+                            self.takes_in(given.ty, wanted, strict, loose)
+                                || (!strict && self.takes_in(wanted, given.ty, strict, loose))
                         }
                         None => given.optional,
                     }
                 });
-                params_ok && (t.ret == Ty::VOID || self.takes_as(t.ret, s.ret, strict))
+                let taken =
+                    params_ok && (t.ret == Ty::VOID || self.takes_in(t.ret, s.ret, strict, loose));
+                loose.truncate(depth);
+                taken
             }
             (Kind::Function(_), Kind::Method(..)) => true,
             _ => false,
