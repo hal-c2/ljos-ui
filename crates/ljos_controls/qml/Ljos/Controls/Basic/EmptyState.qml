@@ -39,63 +39,82 @@ T.Control {
                                     control.actionText.length > 0 || control.secondaryActionText.length > 0 ? actions.implicitWidth : 0)
             implicitHeight: column.implicitHeight
 
+            // Each part is centred in an item as wide as the column, where
+            // its anchor holds: a column places what it holds along it only,
+            // and an anchor rounds the centre as an alignment across it would
+            // not (docs/DIALECT.md §4.6).
             Column {
                 id: column
                 width: parent.width
                 spacing: control.spacing
 
-                Basic.Label {
-                    id: title
-                    objectName: "title"
-                    visible: text.length > 0
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    width: Math.min(implicitWidth, control.maximumTextWidth, column.width)
-                    text: control.status === "loading" ? qsTr("Loading…")
-                          : control.title.length > 0 ? control.title
-                          : control.status === "error" ? qsTr("Something went wrong") : ""
-                    font.pixelSize: control.font.pixelSize + 4
-                    font.bold: true
-                    horizontalAlignment: Text.AlignHCenter
-                    elide: Text.ElideRight
-                    Accessible.role: Accessible.Heading
-                }
-
-                Basic.Label {
-                    id: description
-                    objectName: "description"
-                    visible: text.length > 0
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    width: Math.min(implicitWidth, control.maximumTextWidth, column.width)
-                    text: control.description
-                    horizontalAlignment: Text.AlignHCenter
-                    wrapMode: Text.Wrap
-                    maximumLineCount: 2
-                    elide: Text.ElideRight
-                }
-
-                Row {
-                    id: actions
-                    visible: control.actionText.length > 0 || control.secondaryActionText.length > 0
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    spacing: control.spacing
-                    layoutDirection: control.mirrored ? Qt.RightToLeft : Qt.LeftToRight
-                    // The direction is the control's own mirroring already: the row
-                    // mirrored again by what the control passes on would undo it.
-                    LayoutMirroring.enabled: false
-
-                    Basic.Button {
-                        objectName: "secondaryAction"
-                        visible: control.secondaryActionText.length > 0
-                        text: control.secondaryActionText
-                        onClicked: control.secondaryActionTriggered()
+                Item {
+                    width: column.width
+                    height: title.height
+                    visible: title.text.length > 0
+                    Basic.Label {
+                        id: title
+                        objectName: "title"
+                        visible: text.length > 0
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: Math.min(implicitWidth, control.maximumTextWidth, column.width)
+                        text: control.status === "loading" ? qsTr("Loading…")
+                              : control.title.length > 0 ? control.title
+                              : control.status === "error" ? qsTr("Something went wrong") : ""
+                        font.pixelSize: control.font.pixelSize + 4
+                        font.bold: true
+                        horizontalAlignment: Text.AlignHCenter
+                        elide: Text.ElideRight
+                        Accessible.role: Accessible.Heading
                     }
+                }
 
-                    Basic.Button {
-                        objectName: "action"
-                        visible: control.actionText.length > 0
-                        highlighted: true
-                        text: control.actionText
-                        onClicked: control.actionTriggered()
+                Item {
+                    width: column.width
+                    height: description.height
+                    visible: description.text.length > 0
+                    Basic.Label {
+                        id: description
+                        objectName: "description"
+                        visible: text.length > 0
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: Math.min(implicitWidth, control.maximumTextWidth, column.width)
+                        text: control.description
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.Wrap
+                        maximumLineCount: 2
+                        elide: Text.ElideRight
+                    }
+                }
+
+                Item {
+                    width: column.width
+                    height: actions.height
+                    visible: control.actionText.length > 0 || control.secondaryActionText.length > 0
+                    Row {
+                        id: actions
+                        visible: control.actionText.length > 0 || control.secondaryActionText.length > 0
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        spacing: control.spacing
+                        layoutDirection: control.mirrored ? Qt.RightToLeft : Qt.LeftToRight
+                        // The direction is the control's own mirroring already: the row
+                        // mirrored again by what the control passes on would undo it.
+                        LayoutMirroring.enabled: false
+
+                        Basic.Button {
+                            objectName: "secondaryAction"
+                            visible: control.secondaryActionText.length > 0
+                            text: control.secondaryActionText
+                            onClicked: control.secondaryActionTriggered()
+                        }
+
+                        Basic.Button {
+                            objectName: "action"
+                            visible: control.actionText.length > 0
+                            highlighted: true
+                            text: control.actionText
+                            onClicked: control.actionTriggered()
+                        }
                     }
                 }
             }
