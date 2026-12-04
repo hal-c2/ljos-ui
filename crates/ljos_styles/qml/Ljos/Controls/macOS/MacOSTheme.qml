@@ -37,10 +37,18 @@ QtObject {
     readonly property bool glassContrast: highContrast
     readonly property bool glassBorders: Materials.borders
 
-    // DECISION: the accent is macOS's default, system blue, so the style
-    // looks like macOS out of the box; an app that wants its own sets it
-    // (`MacOSTheme.accent = Colors.accent` gives Ljos.Design's).
-    property color accent: dark ? Aqua.systemBlueDark : Aqua.systemBlue
+    // The accent is the one the user picked in the system's Appearance
+    // settings (Qt.styleHints.accentColor, NSColor.controlAccentColor on
+    // macOS), drawn for the scheme shown; while the system names none it is
+    // macOS's default, system blue, so the style looks like macOS out of
+    // the box. An app that wants its own sets it, and keeps it when the
+    // user picks another (`MacOSTheme.accent = Colors.accent` gives
+    // Ljos.Design's).
+    // DECISION: Qt.styleHints, as Materials and the Liquid Glass style read
+    // it: Ljos.Core has no `App.hints` yet (docs/DIALECT.md).
+    property color accent: Qt.styleHints.accentColor !== undefined && Qt.styleHints.accentColor.valid
+                           ? Qt.styleHints.accentColor
+                           : (dark ? Aqua.systemBlueDark : Aqua.systemBlue)
     property color accentText: Aqua.on(accent)
     property color accentPressed: Aqua.pressed(accent, dark)
 
