@@ -99,10 +99,11 @@ pub struct BackdropEffect {
     pub tint: Color,
     #[ljos(notify)]
     pub fill: Color,
-    /// How far the rim reads outward, in logical pixels.
+    /// How far the lens moves what the rim reads, in logical pixels:
+    /// positive reads outward, negative inward, which magnifies.
     #[ljos(notify)]
     pub lensing: f64,
-    /// How wide the band at the rim is that bends and lights.
+    /// How wide the band at the rim is that the lens bends.
     #[ljos(notify)]
     pub edge: f64,
     #[ljos(notify)]
@@ -120,13 +121,20 @@ pub struct BackdropEffect {
     /// light; 1 lights both alike.
     #[ljos(notify)]
     pub rim_opposite: f64,
-    /// 0..1: where each channel starts to be compressed after the
-    /// brightness, to keep highlights down.
+    /// 0..1: where the luma starts to be compressed after the
+    /// brightness, to keep highlights down; the channels follow it.
     #[ljos(notify)]
     pub tone_knee: f64,
     /// 0..1: how much of a change above the knee shows; 1 keeps it all.
     #[ljos(notify)]
     pub tone_slope: f64,
+    /// 0..1: how much of what lies at the edge shows inside it, at the
+    /// edge: light from beyond the rim lighting a band within.
+    #[ljos(notify)]
+    pub spill: f64,
+    /// How far in the spill reaches, in logical pixels.
+    #[ljos(notify)]
+    pub spill_width: f64,
     #[ljos(notify)]
     pub highlight: f64,
     #[ljos(notify)]
@@ -183,6 +191,8 @@ impl Default for BackdropEffect {
             rim_opposite: 0.35,
             tone_knee: 1.0,
             tone_slope: 1.0,
+            spill: 0.0,
+            spill_width: 0.0,
             highlight: 0.0,
             highlight_at: Point::default(),
             noise: 0.0,
@@ -264,7 +274,7 @@ fn material(e: &Engine, obj: ObjectId) -> Material {
         brightness: n(B::BRIGHTNESS.index).clamp(-1.0, 1.0),
         tint: to_rgba(color(e, obj, B::TINT.index)),
         fill: to_rgba(color(e, obj, B::FILL.index)),
-        lensing: n(B::LENSING.index).max(0.0),
+        lensing: n(B::LENSING.index),
         edge: n(B::EDGE.index).max(0.0),
         dispersion: n(B::DISPERSION.index).clamp(0.0, 1.0),
         rim: n(B::RIM.index).clamp(0.0, 1.0),
@@ -273,6 +283,8 @@ fn material(e: &Engine, obj: ObjectId) -> Material {
         rim_opposite: n(B::RIM_OPPOSITE.index).clamp(0.0, 1.0),
         tone_knee: n(B::TONE_KNEE.index).clamp(0.0, 1.0),
         tone_slope: n(B::TONE_SLOPE.index).clamp(0.0, 1.0),
+        spill: n(B::SPILL.index).clamp(0.0, 1.0),
+        spill_width: n(B::SPILL_WIDTH.index).max(0.0),
         highlight: n(B::HIGHLIGHT.index).clamp(0.0, 1.0),
         highlight_at: point(e, obj, B::HIGHLIGHT_AT.index),
         noise: n(B::NOISE.index).clamp(0.0, 1.0),

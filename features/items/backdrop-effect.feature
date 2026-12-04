@@ -53,6 +53,8 @@ Feature: BackdropEffect
         | rimOpposite      | 0.35        |
         | toneKnee         | 1           |
         | toneSlope        | 1           |
+        | spill            | 0           |
+        | spillWidth       | 0           |
         | highlight        | 0           |
         | fallbackColor    | "#f2f2f2"   |
         | quality          | 0           |
@@ -151,6 +153,56 @@ Feature: BackdropEffect
       Then the pixel at 52, 100 of the window is within 60 of "#ffffff"
       And the pixel at 100, 100 of the window is within 2 of "#000000"
 
+    Scenario: A negative lens reads inward and magnifies a capsule's end
+      # Apple's capsules bend what lies under their ends inward: a stripe
+      # 10 pixels inside a 44-tall capsule's end shows again at its very
+      # rim (docs/research/liquid-glass.md §10.2). Lensing -12.5 over an
+      # edge of 10: the pixel at depth u reads u + 12.5 × (1 - u/10)²
+      # inside, so depths 0.5 and 1.5 read 11.8 and 10.5, inside the
+      # stripe from 10 to 14, and depth 5.5 reads 8.0, short of it.
+      Given the QML:
+        """qml
+        import Ljos.Ui
+        Rectangle {
+          width: 200; height: 200; fill: "#000000"
+          Rectangle { x: 60; width: 4; height: 200; fill: "#ffffff" }
+          BackdropEffect {
+            x: 50; y: 80; width: 100; height: 44; radius: 22
+            lensing: -12.5; edge: 10
+          }
+        }
+        """
+      When 100 milliseconds pass
+      Then the pixel at 50, 102 of the window is within 30 of "#ffffff"
+      And the pixel at 51, 102 of the window is within 30 of "#ffffff"
+      And the pixel at 55, 102 of the window is within 10 of "#000000"
+      And the pixel at 61, 102 of the window is "#ffffff"
+
+    Scenario: Light from beyond the edge spills into a band inside it
+      # The light at the nearest edge is mixed in by spill × k², k going
+      # from 1 at the edge to 0 spillWidth in: white ends at 60, past the
+      # edge at 50, and black lies beneath from there. 15.5 in, 0.5 ×
+      # 0.6125² = 0.188 of white, 48 levels; 20.5 in, 30; 30.5 in, 7;
+      # 50.5 in, none.
+      Given the QML:
+        """qml
+        import Ljos.Ui
+        Rectangle {
+          width: 200; height: 200; fill: "#000000"
+          Rectangle { x: 0; width: 60; height: 200; fill: "#ffffff" }
+          BackdropEffect {
+            x: 50; y: 50; width: 100; height: 100
+            spill: 0.5; spillWidth: 40
+          }
+        }
+        """
+      When 100 milliseconds pass
+      Then the pixel at 65, 100 of the window is within 3 of "#303030"
+      And the pixel at 70, 100 of the window is within 3 of "#1e1e1e"
+      And the pixel at 80, 100 of the window is within 3 of "#070707"
+      And the pixel at 100, 100 of the window is within 1 of "#000000"
+      And the pixel at 55, 100 of the window is "#ffffff"
+
     Scenario: The rim is a line on the edges that face the light
       # The light from above and as bright opposite it: the top and bottom
       # edges are lit, the sides are not. The rim line is 1 pixel wide
@@ -195,6 +247,29 @@ Feature: BackdropEffect
       Then the pixel at 75, 100 of the window is within 2 of "#404040"
       And the pixel at 125, 100 of the window is within 2 of "#a0a0a0"
       And the pixel at 175, 100 of the window is "#c0c0c0"
+
+    Scenario: Under the tone curve a colour keeps its hue
+      # Apple's dark glass, its numbers: saturation 1.4, brightness 0.14,
+      # knee 0.58, slope 0.3. #6666cc saturated and lifted is (133, 133,
+      # 276), luma 149, which the curve takes to 144: every channel × 0.967
+      # is (129, 129, 267), and 255 at most. A curve on each channel would
+      # have pulled the blue down to 186. #cccc66 is (244, 244, 102), luma
+      # 228, to 172: × 0.754 is (184, 184, 77).
+      Given the QML:
+        """qml
+        import Ljos.Ui
+        Rectangle {
+          width: 200; height: 200; fill: "#6666cc"
+          Rectangle { x: 100; width: 100; height: 200; fill: "#cccc66" }
+          BackdropEffect {
+            x: 50; y: 50; width: 100; height: 100
+            saturation: 1.4; brightness: 0.14; toneKnee: 0.58; toneSlope: 0.3
+          }
+        }
+        """
+      When 100 milliseconds pass
+      Then the pixel at 75, 100 of the window is within 3 of "#8181ff"
+      And the pixel at 125, 100 of the window is within 3 of "#b8b84d"
 
     Scenario: Items it covers that are drawn after it are not in its picture
       Given the QML:

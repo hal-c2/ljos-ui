@@ -35,12 +35,15 @@ struct Glass {
     params0: vec4<f32>,
     // blur (device px), saturation, brightness, noise.
     params1: vec4<f32>,
-    // lensing (device px), edge (device px), dispersion, rim.
+    // lensing (device px; negative reads inward), edge (device px),
+    // dispersion, rim.
     params2: vec4<f32>,
     // light direction x, y, highlight, opacity.
     params3: vec4<f32>,
     // rim width (device px), the rim's opposite side, tone knee, tone slope.
     params4: vec4<f32>,
+    // spill, its width (device px), unused, unused.
+    params5: vec4<f32>,
     // highlight centre x, y (item units), its radius (item units), border
     // width (device px).
     highlight: vec4<f32>,
@@ -165,19 +168,16 @@ fn over(dst: vec4<f32>, src: vec4<f32>) -> vec4<f32> {
     return src + dst * (1.0 - src.a);
 }
 
-// `backdrop::tone`, on each channel.
-fn tone(v: vec3<f32>) -> vec3<f32> {
+// `backdrop::tone`, on a luma.
+fn tone(v: f32) -> f32 {
     let knee = glass.params4.z;
     let slope = glass.params4.w;
-    if (slope >= 1.0) {
-        return v;
-    }
     let lo = knee - TONE_WIDTH * 0.5;
     let hi = knee + TONE_WIDTH * 0.5;
-    let x = max(v - vec3<f32>(lo), vec3<f32>(0.0));
+    let x = max(v - lo, 0.0);
     let bend = v + (slope - 1.0) * x * x / (2.0 * TONE_WIDTH);
-    let line = vec3<f32>(knee) + (v - vec3<f32>(knee)) * slope;
-    return select(select(bend, v, v <= vec3<f32>(lo)), line, v >= vec3<f32>(hi));
+    let line = knee + (v - knee) * slope;
+    return select(select(bend, v, v <= lo), line, v >= hi);
 }
 
 // `backdrop::rim_profile`.
@@ -197,8 +197,16 @@ fn colour(c_in: vec3<f32>) -> vec3<f32> {
     let brightness = glass.params1.z;
     let l = luma(c_in);
     var c = vec3<f32>(l) + (c_in - vec3<f32>(l)) * saturation;
-    c = clamp(c + vec3<f32>(brightness), vec3<f32>(0.0), vec3<f32>(1.0));
-    c = tone(c);
+    c = max(c + vec3<f32>(brightness), vec3<f32>(0.0));
+    // The curve bends the luma and scales the channels by what it did, as
+    // `backdrop::colour` says why.
+    if (glass.params4.w < 1.0) {
+        let lc = luma(c);
+        if (lc > 0.0) {
+            c = c * (tone(lc) / lc);
+        }
+    }
+    c = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
     let tint = glass.tint;
     if (tint.a > 0.0) {
         let t = tint.rgb / tint.a;
@@ -248,8 +256,15 @@ fn shade(local: vec2<f32>, dev: vec2<f32>, d_px: f32) -> vec4<f32> {
         depth = -d_px / rim_px;
     }
     let rim_on = full && rim > 0.0 && depth < RIM_REACH;
+    // How much of the edge spills in here.
+    let spill_px = glass.params5.y;
+    var spill = 0.0;
+    if (full && spill_px > 0.0) {
+        let k = clamp(1.0 + d_px / spill_px, 0.0, 1.0);
+        spill = glass.params5.x * k * k;
+    }
     var normal = vec2<f32>(0.0);
-    if (full && (e > 0.0 || rim_on)) {
+    if (full && (e > 0.0 || rim_on || spill > 0.0)) {
         let n = field_normal(local);
         let m = glass.to_device_linear;
         let on_screen = vec2<f32>(m.x * n.x + m.y * n.y, m.z * n.x + m.w * n.y);
@@ -262,7 +277,7 @@ fn shade(local: vec2<f32>, dev: vec2<f32>, d_px: f32) -> vec4<f32> {
         c = glass.opaque.rgb;
     } else {
         let bend = lens_px * e * e;
-        if (bend > 0.0 && dispersion > 0.0) {
+        if (bend != 0.0 && dispersion > 0.0) {
             let spread = clamp(dispersion, 0.0, 1.0) * DISPERSION;
             let r = straight(beneath_at(dev + normal * (bend * (1.0 + spread))));
             let g = straight(beneath_at(dev + normal * bend));
@@ -270,6 +285,11 @@ fn shade(local: vec2<f32>, dev: vec2<f32>, d_px: f32) -> vec4<f32> {
             c = vec3<f32>(r.r, g.g, b.b);
         } else {
             c = straight(beneath_at(dev + normal * bend));
+        }
+        if (spill > 0.0) {
+            // The edge nearest this pixel.
+            let rim_c = straight(beneath_at(dev - normal * d_px));
+            c = c + (rim_c - c) * spill;
         }
         c = colour(c);
     }

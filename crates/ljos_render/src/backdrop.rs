@@ -134,10 +134,14 @@ pub struct Material {
     pub tint: Rgba,
     /// Premultiplied, drawn over the material.
     pub fill: Rgba,
-    /// How far the rim reads outward, at the very edge.
+    /// How far the lens moves what the rim reads, at the very edge: a
+    /// positive one reads outward, so what lies just outside the shape
+    /// shows at its rim; a negative one reads inward, so what lies
+    /// beneath the rim is drawn wider, magnified, as a lens of glass
+    /// thicker in the middle bends it. It fades as the square of the way
+    /// across [`Self::edge`].
     pub lensing: f32,
-    /// How wide the band at the rim is where the lens bends and the light
-    /// rim shows.
+    /// How wide the band at the rim is where the lens bends.
     pub edge: f32,
     /// 0..1: how far apart red and blue are bent.
     pub dispersion: f32,
@@ -155,13 +159,21 @@ pub struct Material {
     /// that [`Self::light_angle`] names an axis: -90 lights the top and
     /// the bottom edges and leaves the sides dark.
     pub rim_opposite: f32,
-    /// 0..1: where each channel starts to be compressed, after the
-    /// brightness: see [`tone`]. 1 with any slope, or any knee with slope
-    /// 1, leaves the colours as they are.
+    /// 0..1: where the colour's luma starts to be compressed, after the
+    /// brightness: see [`tone`]. The channels are scaled by what the curve
+    /// does to the luma, so a colour keeps its hue and chroma. 1 with any
+    /// slope, or any knee with slope 1, leaves the colours as they are.
     pub tone_knee: f32,
     /// 0..1: above the knee a change in what lies beneath shows as this
     /// much of itself, which keeps highlights down.
     pub tone_slope: f32,
+    /// 0..1: how much of what lies at the shape's own edge shows inside
+    /// it, at the edge: light gathered from beyond the rim, so a bright
+    /// edge beyond the glass lights a band inside it. It fades as the
+    /// square of the way across [`Self::spill_width`].
+    pub spill: f32,
+    /// How far in the spill reaches, in logical pixels.
+    pub spill_width: f32,
     /// 0..1: the touch glow, at [`Self::highlight_at`].
     pub highlight: f32,
     pub highlight_at: Point,
@@ -193,6 +205,8 @@ impl Default for Material {
             rim_opposite: 0.35,
             tone_knee: 1.0,
             tone_slope: 1.0,
+            spill: 0.0,
+            spill_width: 0.0,
             highlight: 0.0,
             highlight_at: Point::ZERO,
             noise: 0.0,
@@ -285,7 +299,9 @@ impl BackdropOp {
         }
         let blur = 3.0 * f64::from(m.blur.max(0.0));
         let lens = if m.tier == Tier::Full {
-            f64::from(m.lensing.max(0.0))
+            // An inward lens reads within the shape, but the reach is
+            // the same either way, which keeps it simple.
+            f64::from(m.lensing.abs())
                 * (1.0 + f64::from(m.dispersion.clamp(0.0, 1.0)) * DISPERSION)
         } else {
             0.0
@@ -321,6 +337,7 @@ impl BackdropOp {
                 lensing: m.lensing * sf,
                 edge: m.edge * sf,
                 rim_width: m.rim_width * sf,
+                spill_width: m.spill_width * sf,
                 highlight_at: Point::new(m.highlight_at.x * s, m.highlight_at.y * s),
                 border: m.border.map(|(w, c)| (w * sf, c)),
                 ..*m
@@ -469,7 +486,7 @@ pub fn blur_plan(sigma_px: f32) -> BlurPlan {
 pub struct GlassUniforms(pub Vec<f32>);
 
 /// Members before the shapes, each four floats.
-const HEAD_VEC4S: usize = 16;
+const HEAD_VEC4S: usize = 17;
 
 impl GlassUniforms {
     /// Bytes, little-endian, as a uniform buffer takes them.
@@ -582,9 +599,10 @@ pub fn glass_uniforms(op: &BackdropOp, place: &Placement) -> GlassUniforms {
     ]);
     // params1: blur sigma (device px), saturation, brightness, noise.
     v.extend([m.blur.max(0.0) * scale, m.saturation, m.brightness, m.noise]);
-    // params2: lensing (device px), edge (device px), dispersion, rim.
+    // params2: lensing (device px, signed), edge (device px), dispersion,
+    // rim.
     v.extend([
-        m.lensing.max(0.0) * scale,
+        m.lensing * scale,
         m.edge.max(0.0) * scale,
         m.dispersion.clamp(0.0, 1.0),
         m.rim.clamp(0.0, 1.0),
@@ -598,6 +616,13 @@ pub fn glass_uniforms(op: &BackdropOp, place: &Placement) -> GlassUniforms {
         m.rim_opposite.clamp(0.0, 1.0),
         m.tone_knee.clamp(0.0, 1.0),
         m.tone_slope.clamp(0.0, 1.0),
+    ]);
+    // params5: the spill, its width (device px).
+    v.extend([
+        m.spill.clamp(0.0, 1.0),
+        m.spill_width.max(0.0) * scale,
+        0.0,
+        0.0,
     ]);
     // highlight: where (item units), its radius (item units), border width
     // (device px).
@@ -865,7 +890,7 @@ fn over(dst: [f32; 4], src: Rgba) -> [f32; 4] {
 // level, and a third number would be one more to set without a measure.
 pub const TONE_WIDTH: f32 = 0.2;
 
-/// One channel through the tone curve: unchanged up to `knee - w/2`, a
+/// A luma through the tone curve: unchanged up to `knee - w/2`, a
 /// line of slope `slope` through `(knee, knee)` past `knee + w/2`, and a
 /// parabola between that meets both with their slopes (`w` is
 /// [`TONE_WIDTH`]). A slope of 1 is the identity.
@@ -915,9 +940,23 @@ pub const RIM_REACH: f32 = 7.0;
 pub fn colour(m: &Material, c: [f32; 3]) -> [f32; 3] {
     let l = luma(c);
     let mut c = c.map(|v| l + (v - l) * m.saturation);
-    c = c.map(|v| (v + m.brightness).clamp(0.0, 1.0));
+    c = c.map(|v| (v + m.brightness).max(0.0));
     let (knee, slope) = (m.tone_knee.clamp(0.0, 1.0), m.tone_slope.clamp(0.0, 1.0));
-    c = c.map(|v| tone(v, knee, slope));
+    if slope < 1.0 {
+        // The curve bends the luma, and every channel is scaled by what
+        // it did to it: a colour keeps its hue and its chroma, where a
+        // curve on each channel would pull a vivid channel down to its
+        // duller ones. Apple's dark glass, measured on macOS 27, keeps
+        // a blue bar blue (docs/research/liquid-glass.md §10.6). A grey's
+        // luma is the grey, so the ramp is as a curve on each channel
+        // makes it, past white too.
+        let l = luma(c);
+        if l > 0.0 {
+            let k = tone(l, knee, slope) / l;
+            c = c.map(|v| v * k);
+        }
+    }
+    c = c.map(|v| v.clamp(0.0, 1.0));
     if m.tint.a > 0.0 {
         let t = [
             m.tint.r / m.tint.a,
@@ -956,9 +995,10 @@ pub fn glass_cpu(
         .samples()
         .then(|| Blurred::new(beneath, m.blur.max(0.0) * scale as f32));
     let (lx, ly) = light_direction(m.light_angle);
-    let lens_px = f64::from(m.lensing.max(0.0)) * scale;
+    let lens_px = f64::from(m.lensing) * scale;
     let edge_px = f64::from(m.edge.max(0.0)) * scale;
     let rim_px = f64::from(m.rim_width.max(0.0)) * scale;
+    let spill_px = f64::from(m.spill_width.max(0.0)) * scale;
     let full = m.tier == Tier::Full;
     let hl_r = f64::from(highlight_radius(op.shape_bounds()));
     let (x0, y0, w, h) = area;
@@ -986,6 +1026,7 @@ pub fn glass_cpu(
                         lens_px,
                         edge_px,
                         rim_px,
+                        spill_px,
                         light: (lx, ly),
                         full,
                         hl_r,
@@ -1017,6 +1058,7 @@ struct Shading {
     lens_px: f64,
     edge_px: f64,
     rim_px: f64,
+    spill_px: f64,
     light: (f32, f32),
     full: bool,
     hl_r: f64,
@@ -1046,7 +1088,15 @@ fn shade(
         RIM_REACH
     };
     let rim_on = s.full && m.rim > 0.0 && depth < RIM_REACH;
-    let normal = if s.full && (e > 0.0 || rim_on) {
+    // How much of the edge spills in here: its share at the edge, fading
+    // to none `spill_px` in.
+    let spill = if s.full && s.spill_px > 0.0 {
+        let k = (1.0 + d_px / s.spill_px).clamp(0.0, 1.0) as f32;
+        m.spill.clamp(0.0, 1.0) * k * k
+    } else {
+        0.0
+    };
+    let normal = if s.full && (e > 0.0 || rim_on || spill > 0.0) {
         let n = s.linear * field.normal(local).to_point();
         let n = n.to_vec2();
         let len = n.hypot();
@@ -1061,7 +1111,7 @@ fn shade(
         }
         (_, Some(b)) => {
             let bend = s.lens_px * e * e;
-            if bend > 0.0 && m.dispersion > 0.0 {
+            let mut c = if bend != 0.0 && m.dispersion > 0.0 {
                 let spread = f64::from(m.dispersion.clamp(0.0, 1.0)) * DISPERSION;
                 let r = straight(b.at(dev + normal * (bend * (1.0 + spread))));
                 let g = straight(b.at(dev + normal * bend));
@@ -1069,7 +1119,15 @@ fn shade(
                 [r[0], g[1], bl[2]]
             } else {
                 straight(b.at(dev + normal * bend))
+            };
+            if spill > 0.0 {
+                // The edge nearest this pixel: `-d_px` along the outward
+                // normal, outward from inside and inward from the
+                // antialiased fringe.
+                let at = straight(b.at(dev - normal * d_px));
+                c = std::array::from_fn(|i| c[i] + (at[i] - c[i]) * spill);
             }
+            c
         }
     };
     if m.tier != Tier::Opaque {
@@ -1475,6 +1533,116 @@ mod tests {
     }
 
     #[test]
+    fn dark_glass_keeps_a_colours_hue_and_chroma() {
+        // tools/liquid-glass-reference's colors scene, dark: Apple's large
+        // glass reads (105, 106, 211) over the bar #6666cc and (148, 150,
+        // 66) over #cccc66. A curve on each channel pulled the blue down
+        // to (100, 100, 135); on the luma it keeps the blue's chroma, and
+        // saturation 1.4 puts the yellow's blue channel where Apple's is.
+        let m = Material {
+            saturation: 1.4,
+            brightness: 0.14,
+            tone_knee: 0.58,
+            tone_slope: 0.3,
+            fill: Rgba::from_straight(28.0 / 255.0, 28.0 / 255.0, 30.0 / 255.0, 0.30),
+            ..Material::default()
+        };
+        let through = |c: [f32; 3]| -> [f32; 3] {
+            let c = colour(&m, c.map(|v| v / 255.0));
+            let f = [m.fill.r, m.fill.g, m.fill.b];
+            std::array::from_fn(|i| (c[i] * (1.0 - m.fill.a) + f[i]) * 255.0)
+        };
+        for (bar, want) in [
+            ([102.0, 102.0, 204.0], [98.4, 98.4, 187.5]),
+            ([204.0, 204.0, 102.0], [137.4, 137.4, 62.6]),
+        ] {
+            let got = through(bar);
+            for i in 0..3 {
+                assert!((got[i] - want[i]).abs() < 1.5, "{bar:?}: {got:?}");
+            }
+        }
+        // The blue stays blue: its chroma is most of the bar's own.
+        let blue = through([102.0, 102.0, 204.0]);
+        assert!(blue[2] - blue[0] > 80.0, "{blue:?}");
+    }
+
+    /// A 60 × 40 picture, `white` where it holds, black elsewhere.
+    fn picture(white: impl Fn(usize) -> bool) -> Vec<u8> {
+        let mut px = Vec::with_capacity(60 * 40 * 4);
+        for _y in 0..40 {
+            for x in 0..60 {
+                let v = if white(x) { 0xff } else { 0 };
+                px.extend([v, v, v, 0xff]);
+            }
+        }
+        px
+    }
+
+    /// `m` drawn as a square from x 10 to 50 over `pixels` (60 × 40, at
+    /// 1x), the red of its row 20.
+    fn row_through(m: Material, pixels: &[u8]) -> Vec<u8> {
+        let op = BackdropOp::single(
+            BackdropShape::rounded(Rect::new(10.0, 0.0, 50.0, 40.0), 0.0),
+            m,
+        );
+        let beneath = Captured {
+            pixels,
+            width: 60,
+            height: 40,
+            x: 0,
+            y: 0,
+        };
+        let place = Placement {
+            to_device: Affine::IDENTITY,
+            captured: Rect::new(0.0, 0.0, 60.0, 40.0),
+            opacity: 1.0,
+        };
+        let out = glass_cpu(&op, &place, &beneath, (0, 0, 60, 40));
+        (0..60).map(|x| out[(20 * 60 + x) * 4]).collect()
+    }
+
+    #[test]
+    fn a_negative_lens_reads_inward_and_magnifies() {
+        // Black under the first 6 pixels of the shape, white past them.
+        let pixels = picture(|x| x >= 16);
+        let lens = |lensing| Material {
+            lensing,
+            edge: 8.0,
+            ..Material::default()
+        };
+        // Without a lens the edge pixel shows the black beneath it.
+        assert_eq!(row_through(lens(0.0), &pixels)[10], 0);
+        // Reading inward, it shows the white 7 pixels in: what lies
+        // under the rim is spread over a wider band.
+        let inward = row_through(lens(-8.0), &pixels);
+        assert!(inward[10] > 240, "{}", inward[10]);
+        // Past the band the lens leaves it as it is.
+        assert_eq!(inward[19], 0xff);
+        assert_eq!(inward[25], 0xff);
+        // Reading outward, it shows the black outside the shape.
+        assert_eq!(row_through(lens(8.0), &pixels)[10], 0);
+    }
+
+    #[test]
+    fn light_from_beyond_the_edge_spills_in() {
+        // White up to 2 pixels inside the shape's left edge, black past.
+        let pixels = picture(|x| x < 12);
+        let spill = |spill, spill_width| Material {
+            spill,
+            spill_width,
+            ..Material::default()
+        };
+        // Without a spill, black 10 pixels in.
+        assert_eq!(row_through(spill(0.0, 0.0), &pixels)[20], 0);
+        let row = row_through(spill(0.5, 21.0), &pixels);
+        // 10.5 in, of 21: a quarter of the half the edge gives.
+        assert!((i32::from(row[20]) - 32).abs() <= 1, "{}", row[20]);
+        // It fades as it goes in, and is gone at its width.
+        assert!(row[15] > row[20] && row[20] > row[25], "{row:?}");
+        assert_eq!(row[31], 0);
+    }
+
+    #[test]
     fn the_rim_line_fades_within_a_few_widths() {
         assert!((rim_profile(0.0) - 1.0).abs() < 1e-6);
         assert!(rim_profile(-0.5) == rim_profile(0.0));
@@ -1579,6 +1747,28 @@ mod tests {
         // params4 follows params3: the rim's width in device pixels, its
         // opposite side, the tone's knee and slope.
         assert_eq!(u.0[32..36], [2.0, 0.35, 1.0, 1.0]);
+        // params5 follows it: the spill and its width in device pixels.
+        assert_eq!(u.0[36..40], [0.0, 0.0, 0.0, 0.0]);
+        let op = BackdropOp::single(
+            BackdropShape::rounded(Rect::new(0.0, 0.0, 10.0, 10.0), 2.0),
+            Material {
+                lensing: -3.0,
+                spill: 0.5,
+                spill_width: 3.0,
+                ..Material::default()
+            },
+        );
+        let u = glass_uniforms(
+            &op,
+            &Placement {
+                to_device: Affine::scale(2.0),
+                captured: Rect::new(0.0, 0.0, 40.0, 40.0),
+                opacity: 1.0,
+            },
+        );
+        // A lens that reads inward keeps its sign.
+        assert_eq!(u.0[24], -6.0);
+        assert_eq!(u.0[36..38], [0.5, 6.0]);
     }
 
     #[test]

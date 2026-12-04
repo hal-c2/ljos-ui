@@ -7766,6 +7766,8 @@ module QtQuick.Effects
 		prop rimOpposite QtQml.real named
 		prop toneKnee QtQml.real named
 		prop toneSlope QtQml.real named
+		prop spill QtQml.real named
+		prop spillWidth QtQml.real named
 		prop highlight QtQml.real named
 		prop highlightAt QtQml.point named
 		prop noise QtQml.real named
@@ -7798,6 +7800,8 @@ module QtQuick.Effects
 		signal rimOppositeChanged
 		signal toneKneeChanged
 		signal toneSlopeChanged
+		signal spillChanged
+		signal spillWidthChanged
 		signal highlightChanged
 		signal highlightAtChanged
 		signal noiseChanged
