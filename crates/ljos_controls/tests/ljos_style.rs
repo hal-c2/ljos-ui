@@ -37,17 +37,26 @@ fn engine(scheme: ColorScheme) -> Engine {
     e
 }
 
-fn load(e: &Engine, source: &str) -> ObjectId {
+/// Loads `source` as `Main.qml`, or as `Main.ljos` when `dialect` is Ljós's:
+/// the extension, not the imports, says which API a file is written in.
+fn load_as(e: &Engine, dialect: ljos_ir::Dialect, source: &str) -> ObjectId {
     use ljos_compiler::{Project, compile_file};
     let mut project = Project::new(ljos_front::QtTypeOracle);
-    project.add("Main", source);
+    match dialect {
+        ljos_ir::Dialect::Ljos => project.add_ljos("Main", source),
+        _ => project.add("Main", source),
+    };
     let c = compile_file(&project, "Main").unwrap_or_else(|d| panic!("{d:?}"));
     assert!(!c.has_errors(), "{:?}", c.diagnostics);
     let mut files = ljos_engine::MapSource::new();
     files.insert("Main", c.file);
     e.set_component_source(files);
     e.create_from_url("Main", None, Vec::new())
-        .unwrap_or_else(|err| panic!("Main.qml: {err}"))
+        .unwrap_or_else(|err| panic!("Main: {err}"))
+}
+
+fn load(e: &Engine, source: &str) -> ObjectId {
+    load_as(e, ljos_ir::Dialect::Qml, source)
 }
 
 fn scene(e: &Engine, root: ObjectId) -> QuickScene {
@@ -92,7 +101,7 @@ fn the_theme_derives_what_rust_derives() {
              Theme.accent = \"{accent}\" }}\n{props}}}\n"
         );
         let e = engine(ColorScheme::Light);
-        let root = load(&e, &source);
+        let root = load_as(&e, ljos_ir::Dialect::Ljos, &source);
         let _s = scene(&e, root);
         let want = roles::derive(Base {
             ground: Srgb::parse(ground).unwrap(),

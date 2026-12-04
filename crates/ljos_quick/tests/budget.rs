@@ -705,6 +705,12 @@ fn hundred_list_model_appends() {
 /// laid out: what it added. The first instance warms what they share.
 fn row_of(import: &str, n: usize) -> Budget {
     let e = engine();
+    // Ljós's API is written in a `.ljos` file; the extension says which.
+    let main = if import.starts_with("Ljos.") {
+        "Main.ljos"
+    } else {
+        "Main"
+    };
     let children: String = (0..n)
         .map(|i| format!("    Item {{ width: {}; height: 10 }}\n", 10 + i))
         .collect();
@@ -712,7 +718,7 @@ fn row_of(import: &str, n: usize) -> Budget {
         "import {import}\nItem {{\n  width: 2000; height: 100\n  Row {{\n    objectName: \"row\"\n    \
          spacing: 2\n{children}  }}\n}}\n"
     );
-    compile(&e, &[("Main", &source)]);
+    compile(&e, &[(main, &source)]);
     let make = |from: u64| {
         let root = e
             .create_from_url("Main", None, Vec::new())

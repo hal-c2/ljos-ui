@@ -514,7 +514,7 @@ Item {
 #[test]
 fn a_box_polishes_once_for_each_change() {
     let e = engine();
-    let root = load(&e, BOXES);
+    let root = load_ljos(&e, BOXES);
     let item = |n: &str| find(&e, root, n);
     let runs = || [layout_runs(&e, item("box")), layout_runs(&e, item("fixed"))];
     let mut s = scene(&e, root, 300.0, 300.0);
