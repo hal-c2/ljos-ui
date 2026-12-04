@@ -61,7 +61,6 @@ T.TextField {
         visible: control.labelled
         text: control.placeholderText
         font.family: control.font.family
-        font.pixelSize: restSize
         color: control.invalid ? MaterialTheme.error
              : control.activeFocus ? MaterialTheme.primary : control.placeholderTextColor
     }
