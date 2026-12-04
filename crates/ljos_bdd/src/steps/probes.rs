@@ -163,13 +163,22 @@ fn all_woke_at_most(main: u64, others: &[(String, u64)], most: u64) -> Result<()
 }
 
 /// What the application said woke its UI thread, in words.
-fn said_woke(named: &[(std::time::Duration, String)]) -> String {
+fn said_woke(named: &[crate::author::NamedWake]) -> String {
+    use crate::author::WakeTime;
     if named.is_empty() {
         return "the application names no wake since they were counted".to_owned();
     }
     let each: Vec<String> = named
         .iter()
-        .map(|(after, by)| format!("by {by} {} ms after", after.as_millis()))
+        .map(|w| match w.when {
+            WakeTime::After(after) => {
+                format!("by {} at least {} ms after", w.by, after.as_millis())
+            }
+            WakeTime::WhileCounted => format!(
+                "by {} while they were counted, so maybe not one of them",
+                w.by
+            ),
+        })
         .collect();
     format!("the application says it woke {}", each.join(", "))
 }

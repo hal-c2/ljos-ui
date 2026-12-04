@@ -474,9 +474,11 @@ struct App {
     errors: Arc<Mutex<Vec<String>>>,
     /// The scenario's desktop, which lives as long as the application.
     _desktop: Option<desktop::Desktop>,
-    /// Each thread's wakes when they began to be counted, and when.
+    /// Each thread's wakes when they began to be counted, and when: the
+    /// threads are read one by one, so the counting is the time between
+    /// the first read and the last, not an instant.
     wakes_from: Option<BTreeMap<u32, (String, u64)>>,
-    wakes_counted_at: Option<Instant>,
+    wakes_counted_at: Option<Counting>,
     /// The token file its inspector wrote.
     token_file: PathBuf,
     /// What the last burst of calls to its inspector came to.
@@ -1647,21 +1649,25 @@ impl Slot {
     /// No application was started, or its threads cannot be read.
     pub fn count_wakes(&mut self) -> Result<(), String> {
         let app = self.app()?;
+        let began = Instant::now();
         app.wakes_from = Some(thread_wakes(app.child.id())?);
-        app.wakes_counted_at = Some(Instant::now());
+        app.wakes_counted_at = Some(Counting {
+            began,
+            ended: Instant::now(),
+        });
         Ok(())
     }
 
     /// What the application's inspector says woke its UI thread since the
-    /// wakes were counted, the earliest first, each with how long after
-    /// the counting: `app_watch`'s `woke`, which the server's thread
-    /// answers without waking the UI thread. `None` when the application
-    /// has no inspector to ask.
+    /// wakes were counted, the earliest first, each placed as
+    /// [`place_wake`] does: `app_watch`'s `woke`, which the server's
+    /// thread answers without waking the UI thread. `None` when the
+    /// application has no inspector to ask.
     ///
     /// # Errors
     /// No application was started, its wakes were not counted, or its
     /// inspector does not answer.
-    pub fn wakes_named(&mut self) -> Result<Option<Vec<(Duration, String)>>, String> {
+    pub fn wakes_named(&mut self) -> Result<Option<Vec<NamedWake>>, String> {
         let rig = self
             .rig
             .as_mut()
@@ -1671,18 +1677,24 @@ impl Slot {
             return Ok(None);
         };
         let params = json!({ "name": "app_watch", "arguments": {} });
+        let asked = Instant::now();
         let result = server
             .request("tools/call", params)?
             .map_err(|e| format!("the inspector refused `app_watch`: {e}"))?;
-        let answered = Instant::now();
-        let mut named: Vec<(Duration, String)> = result["structuredContent"]["woke"]
+        let asking = Counting {
+            began: asked,
+            ended: Instant::now(),
+        };
+        let mut named: Vec<NamedWake> = result["structuredContent"]["woke"]
             .as_array()
             .into_iter()
             .flatten()
             .filter_map(|w| {
-                let at = answered.checked_sub(Duration::from_millis(w["ago_ms"].as_u64()?))?;
-                let after = at.checked_duration_since(counted_at)?;
-                Some((after, w["by"].as_str()?.to_owned()))
+                let ago = Duration::from_millis(w["ago_ms"].as_u64()?);
+                Some(NamedWake {
+                    when: place_wake(ago, asking, counted_at)?,
+                    by: w["by"].as_str()?.to_owned(),
+                })
             })
             .collect();
         named.sort();
@@ -1937,9 +1949,92 @@ impl Slot {
     }
 }
 
+/// A stretch of the author's clock: something that took a while, as
+/// reading every thread's wakes, or asking the inspector and being
+/// answered.
+#[derive(Clone, Copy, Debug)]
+struct Counting {
+    began: Instant,
+    ended: Instant,
+}
+
+/// A wake the application names, and when it was.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct NamedWake {
+    /// When it was.
+    pub when: WakeTime,
+    /// What woke it, as `app_watch` names it.
+    pub by: String,
+}
+
+/// When a named wake was, next to the counting of the threads' wakes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum WakeTime {
+    /// While the threads were read: it may be in the count or not.
+    WhileCounted,
+    /// After the counting, by at least this much.
+    After(Duration),
+}
+
+/// Where a wake the application says was `ago` before it answered falls
+/// next to `counted`. The answer is made at some time between asking and
+/// being answered, and `ago` is whole milliseconds cut down, so the wake
+/// is somewhere in a stretch, not at one time. A stretch wholly before
+/// the counting is no wake of the count (`None`); one that meets the
+/// counting is told as such, not guessed into or out of it.
+fn place_wake(ago: Duration, asking: Counting, counted: Counting) -> Option<WakeTime> {
+    let latest = asking.ended.checked_sub(ago)?;
+    if latest < counted.began {
+        return None;
+    }
+    let earliest = asking
+        .began
+        .checked_sub(ago + Duration::from_millis(1))
+        .filter(|at| *at > counted.ended);
+    Some(earliest.map_or(WakeTime::WhileCounted, |at| {
+        WakeTime::After(at - counted.ended)
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // The answer is made somewhere between asking and being answered, so
+    // a wake from before the counting can read as one after it if the
+    // answer's delay is taken as nothing; and one while the threads were
+    // read is not known to be in the count or out of it.
+    #[test]
+    fn a_named_wake_is_placed_by_the_stretches_it_could_be_in() {
+        let t0 = Instant::now() + Duration::from_secs(10);
+        let ms = Duration::from_millis;
+        let counted = Counting {
+            began: t0,
+            ended: t0 + ms(5),
+        };
+        let asking = Counting {
+            began: t0 + ms(100),
+            ended: t0 + ms(150),
+        };
+        // At most 150 - 160 = 10 ms before the counting began.
+        assert_eq!(place_wake(ms(160), asking, counted), None);
+        // Answered at once, it was 30 ms before the counting; answered
+        // late, 20 ms after it: not known.
+        assert_eq!(
+            place_wake(ms(130), asking, counted),
+            Some(WakeTime::WhileCounted)
+        );
+        // Between 100 - 3 - 1 and 150 - 3 ms after t0: well after.
+        assert_eq!(
+            place_wake(ms(3), asking, counted),
+            Some(WakeTime::After(ms(91)))
+        );
+        // A wake while the threads were read is not known to be counted.
+        assert_eq!(
+            place_wake(ms(147), asking, counted),
+            Some(WakeTime::WhileCounted)
+        );
+    }
 
     // A file whose first line is a label word keeps that line, and the
     // doc string loses its own label once: `ts`, then a real line `text`.
