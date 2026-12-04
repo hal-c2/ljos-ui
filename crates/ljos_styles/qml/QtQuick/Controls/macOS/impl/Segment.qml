@@ -7,8 +7,14 @@
 // control colour with a shadow), and the others are bare, parted by thin
 // separators that hide beside the selected one.
 //
-// With Liquid Glass on (macOS 26; docs/research/liquid-glass.md §5) the
-// selected segment's plate is a small piece of glass instead.
+// With Liquid Glass on (macOS 26) the selected segment is filled with the
+// accent, the whole height of the strip and with its corners (measured on
+// macOS 27, PR #942's pictures: a 24-point strip, the selection 24 high,
+// radius 5, its text white), and no plate is raised. Held down, the fill
+// gives way to the small piece of glass under it
+// (docs/research/liquid-glass.md §5), as a switch's or a slider's knob
+// turns to glass while held. DECISION: the glass while held is kept from
+// the earlier look; Apple's pictures show the segment at rest only.
 import QtQuick
 import QtQuick.Controls.macOS.impl
 import Ljos.Controls.LiquidGlass
@@ -28,6 +34,8 @@ Item {
     // Where a press is, for the glass's light.
     property real pressX: width / 2
     property real pressY: height / 2
+    // Whether the selection is the accent fill of macOS 26.
+    readonly property bool accentFilled: glass && selected && !down
 
     Rectangle {
         anchors.fill: parent
@@ -66,6 +74,14 @@ Item {
         pressX: segment.pressX - 1
         pressY: segment.pressY - 1
         radius: segment.radius - 1
+    }
+
+    // Over the glass, so it shows only while the segment is held.
+    Rectangle {
+        anchors.fill: parent
+        radius: segment.radius
+        visible: segment.accentFilled
+        color: segment.look ? segment.look.accent : "transparent"
     }
 
     FocusRing {
