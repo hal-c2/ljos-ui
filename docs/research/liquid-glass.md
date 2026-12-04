@@ -203,27 +203,36 @@ custom glass. [glassEffect docs; WWDC25 284]
 | Windows with a toolbar have a larger corner radius, concentric with the toolbar glass; titlebar-only windows keep a smaller one. UNKNOWN: both values | WWDC25 310 |
 | A larger size is "more opaque", has thicker material, "deeper, richer shadows, … more pronounced lensing and refraction … softer scattering". A smaller size is "clearer" and flips light and dark | WWDC25 219, 284 |
 
-The style's tiers. DECISION: these are the starting values, every one of
-them UNKNOWN, to be calibrated on a Mac against the reference app with
-`tools/liquid-glass-reference/diff.py`. Lengths are logical pixels. The
-alphas are of white in light mode and of `#1c1c1e` in dark mode.
+The style's tiers, measured on macOS 27 against SwiftUI's
+`glassEffect(.regular)` with `tools/liquid-glass-reference/` (PR #942,
+`shots/pr-942-mac`). Lengths are logical pixels. The alphas are of white in
+light mode and of `#1c1c1e` in dark mode. Apple's blur follows the shape's
+size, not its use: σ 1.7 for shapes up to 44 tall, 2.7 at 100, 6.4 at 150.
+Its lens is a faint lift that reaches 20 (light) to 40 (dark) px in, with no
+bright band at the rim; its rim is a 1 px line on the top and bottom edges
+only; no dispersion shows. The small and medium shadows are still the first
+guesses (the scenes do not separate them from the stripes).
 
 | Tier | Used by | blur | lensing | edge | dispersion | rim | fill (light / dark) | shadow (blur, alpha) |
 |---|---|---|---|---|---|---|---|---|
-| small | buttons, toggles' thumbs, slider thumbs, segment pills, toolbar items | 3 | 8 | 10 | 0.25 | 0.55 | 0.10 / 0.12 | 6, 0.10 |
-| medium | toolbars, tab bars, search fields, popovers | 8 | 12 | 14 | 0.30 | 0.45 | 0.28 / 0.30 | 14, 0.14 |
-| large | sidebars, menus, sheets, alerts | 16 | 16 | 18 | 0.35 | 0.35 | 0.55 / 0.50 | 28, 0.20 |
+| small | buttons, toggles' thumbs, slider thumbs, segment pills, toolbar items | 1.7 | 2 | 10 | 0 | 0.15 | 0.39 / 0.24 | 6, 0.10 |
+| medium | toolbars, tab bars, search fields, popovers | 1.7 | 2 | 12 | 0 | 0.15 | 0.38 / 0.30 | 14, 0.14 |
+| large | sidebars, menus, sheets, alerts | 7.5 | 2 | 12 | 0 | 0.15 | 0.38 / 0.30 | 30, 0.10 (offset 8) |
 
 How these values change:
 
-- **Saturation.** DECISION: 1.6 in light mode and 1.4 in dark mode,
-  because Apple's earlier materials were vivid and Liquid Glass keeps
-  colour. UNKNOWN.
-- **Brightness.** DECISION: +0.04 in light mode and -0.04 in dark mode.
+- **Saturation.** 1.6 in light mode and 1.3 in dark mode (measured).
+- **Brightness.** +0.04 in light mode and +0.15 in dark mode (measured:
+  Apple's dark glass over black is 33, lighter than its fill could make
+  it). Dark glass also compresses bright content (0 → 33, 128 → 122,
+  190 → 137), which one brightness cannot draw.
 - **Clear** halves `fill` and sets `blur` to a third of the tier's.
-- **Tinted** (the user setting, §7) adds 0.20 to the fill alpha.
+- **Tinted** (the user setting, §7) adds 0.32 to the fill alpha
+  (measured: 0.31 light, 0.36 dark). The setting is readable:
+  `NSGlassTintAmount` in the global defaults, 0 Clear to 1 Tinted.
 - **Over content that is dark**, the shadow alpha is multiplied by 1.5:
-  Apple says shadows are "more prominent" over text.
+  Apple says shadows are "more prominent" over text. Measured, the shadow
+  is 1.6 times as dark in dark mode over the same content.
 
 ## 6. Per-control use
 

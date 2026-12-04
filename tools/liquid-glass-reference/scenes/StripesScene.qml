@@ -6,5 +6,6 @@ import Ljos.Ui
 Item {
     width: 400; height: 300
     StripesBackdrop { anchors.fill: parent }
-    Glass { tier: "medium"; x: 100; y: 75; width: 200; height: 150; radius: 28 }
+    // A 200x150 shape is panel-sized: Apple blurs it as the large tier (sigma 6.4).
+    Glass { tier: "large"; x: 100; y: 75; width: 200; height: 150; radius: 28 }
 }

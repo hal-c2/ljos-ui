@@ -39,24 +39,30 @@ QtObject {
 
     // One tier's numbers. `fill` is the alpha of white in light mode and
     // of #1c1c1e in dark mode; the shadow's alpha is of black.
+    // Measured on macOS 27 against SwiftUI's glassEffect(.regular) with
+    // tools/liquid-glass-reference (PR #942, shots/pr-942-mac): Apple's blur
+    // grows with the shape, not the use (sigma 1.7 up to 44 points tall, 2.7
+    // at 100, 6.4 at 150); its lens is a faint lift reaching 20-40 points in
+    // with no hard bright band, and it shows no dispersion. The small and
+    // medium shadows were not measured cleanly and keep the first guesses.
     function tier(size: int): var {
         switch (size) {
         case glass.medium:
             return {
-                blur: 8, lensing: 12, edge: 14, dispersion: 0.30, rim: 0.45,
-                fillLight: 0.28, fillDark: 0.30,
+                blur: 1.7, lensing: 2, edge: 12, dispersion: 0, rim: 0.15,
+                fillLight: 0.38, fillDark: 0.30,
                 shadowBlur: 14, shadowAlpha: 0.14, shadowOffset: 4
             }
         case glass.large:
             return {
-                blur: 16, lensing: 16, edge: 18, dispersion: 0.35, rim: 0.35,
-                fillLight: 0.55, fillDark: 0.50,
-                shadowBlur: 28, shadowAlpha: 0.20, shadowOffset: 8
+                blur: 7.5, lensing: 2, edge: 12, dispersion: 0, rim: 0.15,
+                fillLight: 0.38, fillDark: 0.30,
+                shadowBlur: 30, shadowAlpha: 0.10, shadowOffset: 8
             }
         default:
             return {
-                blur: 3, lensing: 8, edge: 10, dispersion: 0.25, rim: 0.55,
-                fillLight: 0.10, fillDark: 0.12,
+                blur: 1.7, lensing: 2, edge: 10, dispersion: 0, rim: 0.15,
+                fillLight: 0.39, fillDark: 0.24,
                 shadowBlur: 6, shadowAlpha: 0.10, shadowOffset: 2
             }
         }
@@ -69,11 +75,11 @@ QtObject {
     // §5: vivid in light mode, a little less in dark; a touch lighter in
     // light mode and darker in dark.
     readonly property real saturationLight: 1.6
-    readonly property real saturationDark: 1.4
+    readonly property real saturationDark: 1.3
     readonly property real brightnessLight: 0.04
-    readonly property real brightnessDark: -0.04
+    readonly property real brightnessDark: 0.15
     // The Tinted setting makes every fill this much more opaque.
-    readonly property real tintedFill: 0.20
+    readonly property real tintedFill: 0.32
     // Increase Contrast: the fill this opaque, the border 1 px of half
     // black or half white.
     readonly property real contrastFill: 0.85

@@ -21,60 +21,64 @@ BackdropEffect {
     readonly property bool dark: false
 
     readonly property real tierBlur: match (tier) {
-        when "small": 3;
-        when "medium": 8;
-        default: 16;
+        when "small": 1.7;
+        when "medium": 1.7;
+        default: 7.5;
     }
     readonly property real tierFillLight: match (tier) {
-        when "small": 0.10;
-        when "medium": 0.28;
-        default: 0.55;
+        when "small": 0.39;
+        when "medium": 0.38;
+        default: 0.38;
     }
     readonly property real tierFillDark: match (tier) {
-        when "small": 0.12;
+        when "small": 0.24;
         when "medium": 0.30;
-        default: 0.50;
+        default: 0.30;
     }
     // The user's Tinted setting (§7) makes the fill this much more opaque;
     // run.sh's TINT=1 pass renders a copy with tinted: true.
     readonly property bool tinted: false
     readonly property real fillAlpha: (dark ? tierFillDark : tierFillLight) * (look === "clear" ? 0.5 : 1)
-                                      + (tinted ? 0.20 : 0)
+                                      + (tinted ? 0.32 : 0)
 
     blur: look === "clear" ? tierBlur / 3 : tierBlur
-    saturation: dark ? 1.4 : 1.6
-    brightness: dark ? -0.04 : 0.04
+    saturation: dark ? 1.3 : 1.6
+    brightness: dark ? 0.15 : 0.04
     fill: dark ? rgba(28 / 255, 28 / 255, 30 / 255, fillAlpha) : rgba(1, 1, 1, fillAlpha)
     tint: tintColor
     lensing: match (tier) {
-        when "small": 8;
-        when "medium": 12;
-        default: 16;
+        when "small": 2;
+        when "medium": 2;
+        default: 2;
     }
     edge: match (tier) {
         when "small": 10;
-        when "medium": 14;
-        default: 18;
+        when "medium": 12;
+        default: 12;
     }
     dispersion: match (tier) {
-        when "small": 0.25;
-        when "medium": 0.30;
-        default: 0.35;
+        when "small": 0;
+        when "medium": 0;
+        default: 0;
     }
     rim: match (tier) {
-        when "small": 0.55;
-        when "medium": 0.45;
-        default: 0.35;
+        when "small": 0.15;
+        when "medium": 0.15;
+        default: 0.15;
     }
     shadowBlur: match (tier) {
         when "small": 6;
         when "medium": 14;
-        default: 28;
+        default: 30;
     }
     shadowColor: rgba(0, 0, 0, match (tier) {
         when "small": 0.10;
         when "medium": 0.14;
-        default: 0.20;
+        default: 0.10;
     })
-    shadowOffsetY: shadowBlur / 3
+    shadowOffsetY: match (tier) {
+        when "small": 2;
+        when "medium": 4;
+        default: 8;
+    }
 }
