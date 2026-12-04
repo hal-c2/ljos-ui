@@ -25,8 +25,11 @@ T.Slider {
         return n >= 2 && n <= 101 ? n : 0
     }
 
-    // Room for the focus ring around the knob.
-    padding: 4
+    // Room for the focus ring around the knob. With Liquid Glass on, none:
+    // Apple's Slider draws its groove from end to end of the control and
+    // its knob's top at the control's top (PR #942's pictures, macOS 27),
+    // and the ring draws outside, as every glass control's does.
+    padding: MacOSTheme.glass ? 0 : 4
     hoverEnabled: true
     // The keys of WAI-ARIA's slider pattern, as the range slider has them.
     fullKeyboard: true
@@ -54,8 +57,13 @@ T.Slider {
         SliderTrack {
             x: control.leftPadding + (control.horizontal ? 0 : (control.availableWidth - width) / 2)
             y: control.topPadding + (control.horizontal ? (control.availableHeight - height) / 2 : 0)
-            implicitWidth: control.horizontal ? 160 : MacOSTheme.metrics.sliderKnob
-            implicitHeight: control.horizontal ? MacOSTheme.metrics.sliderKnob : 160
+            // Across, as thick as the knob is across it, so the control is
+            // no thicker than what it draws; a ticked knob is `sliderKnob`
+            // across.
+            readonly property real across: control.tickCount >= 2 ? MacOSTheme.metrics.sliderKnob
+                                                                  : MacOSTheme.metrics.sliderKnobCross
+            implicitWidth: control.horizontal ? 160 : across
+            implicitHeight: control.horizontal ? across : 160
             width: control.horizontal ? control.availableWidth : implicitWidth
             height: control.horizontal ? implicitHeight : control.availableHeight
             look: MacOSTheme

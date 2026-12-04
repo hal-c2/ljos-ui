@@ -265,6 +265,22 @@ Feature: The macOS controls' Liquid Glass measures
       And the property "handle.implicitHeight" of "slider" is 16
       And the property "background.thickness" of "slider" is 6
 
+    Scenario: A glass slider's track spans the control and its knob travels inside it
+      # Apple's 220-point Slider at x 30: the groove runs from 30 to 250,
+      # the knob's top is the control's top, and at 0.4 the knob's middle
+      # is 0.4 of the way between the knob's half-widths at each end.
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.macOS
+        Slider { objectName: "slider"; width: 220; value: 0.4 }
+        """
+      Then the property "background.x" of "slider" is 0
+      And the property "background.width" of "slider" is 220
+      And the property "implicitHeight" of "slider" is 16
+      And the property "handle.x" of "slider" is 80
+      And the property "handle.y" of "slider" is 0
+
     Scenario: A vertical glass slider's knob is 16 across and 20 along
       Given the QML:
         """qml
