@@ -1,0 +1,8 @@
+// expect: accept
+// A type parameter may extend one declared after it: each is held to what the other is.
+import Ljos.Ui
+import "D38Forward.ts" as M
+Item {
+    readonly property real written: M.same<number, number>(1, 2)
+    readonly property real read: M.same(1, 2)
+}
