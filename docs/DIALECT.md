@@ -3766,9 +3766,11 @@ and a type a TypeScript module exports gets its named import (§4.25),
 merged into an existing import of the same module.
 
 **At run time** nothing changes: the prelude is a list of three imports
-the front end puts before the file's own, so the IR, the engine and a
-compiled file are those of the same file with the three lines written out.
-A `.ljos` file costs what its `.qml` twin did.
+the compiler writes after the file's own, so the engine, which takes the
+first import that has a name, looks in the prelude last as the checker
+does, and the IR, the engine and a compiled file are those of the same
+file with the three lines written out at its end. A `.ljos` file costs
+what its `.qml` twin did.
 
 **Lowering, `ljos migrate`.** Renaming a file of Ljós's API from `.qml`
 to `.ljos` (§4.23) also:
