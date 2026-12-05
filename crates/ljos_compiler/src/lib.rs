@@ -27,6 +27,7 @@ pub mod lts;
 mod natives;
 mod oracle;
 mod project;
+pub mod prune;
 pub mod reach;
 pub mod reload;
 pub mod reload_lint;
