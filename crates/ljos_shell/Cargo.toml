@@ -28,6 +28,8 @@ ljos_media = { path = "../ljos_media", optional = true, default-features = false
 # Only with `webengine`: QtWebEngine on CEF, registered beside the
 # standard modules.
 ljos_webengine = { path = "../ljos_webengine", optional = true }
+# Only with `webrtc`: Ljos.WebRtc, registered beside the other modules.
+ljos_webrtc = { path = "../ljos_webrtc", optional = true }
 # The HTTP fetcher, and (below, off Android) the desktop's own clipboard
 # and dialogs, which only the shell's loop installs; the other hosts keep
 # the in-process ones.
@@ -180,6 +182,8 @@ media-audio = ["media", "ljos_media/audio"]
 media-camera = ["media", "ljos_media/v4l2"]
 # QtWebEngine: live pages drawn off-screen by CEF into the scene.
 webengine = ["dep:ljos_webengine", "ljos_webengine/cef"]
+# Ljos.WebRtc: peer connections and data channels.
+webrtc = ["dep:ljos_webrtc"]
 # QtQuick3D's views: drawn by the painter on its own device (egui-wgpu's, or
 # wgpu on the GL painter's context), and off-screen and read back where the
 # painter is the processor.
