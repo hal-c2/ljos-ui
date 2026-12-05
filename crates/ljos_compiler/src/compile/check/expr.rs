@@ -626,6 +626,16 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     self.arena.intern(Kind::Type(o))
                 }
             }
+            // `import type * as M` gives `M.Filter` to types alone.
+            Some(Target::Namespace(ljos_front::project::Source::Path(_)))
+                if self.type_only_namespace(name) =>
+            {
+                let fix = format!(
+                    "`import type` gives only its types; write `import * as {name}` to read its \
+                     values"
+                );
+                self.untyped(name, &fix, id.span)
+            }
             Some(Target::Namespace(ljos_front::project::Source::Path(path)))
                 if crate::script::is_module(&path) =>
             {
@@ -646,14 +656,14 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             }
             Some(Target::Namespace(_)) => self.arena.intern(Kind::Namespace(name.into())),
             // `import { count } from "./logic.lts"`: what the module
-            // exports as `count`.
+            // exports as `count`, as a guard has narrowed it.
             Some(Target::Imported {
                 specifier,
                 name: imported,
-            }) => self
-                .script_module(&specifier)
-                .and_then(|index| self.exported(index, &imported).0)
-                .unwrap_or(Ty::ERROR),
+            }) => {
+                let base = self.imported_value(&specifier, &imported, id.span);
+                self.fact(name, None).unwrap_or(base)
+            }
             Some(Target::Global(ljos_front::names::Global::Core)) => self.core_global(name),
             _ => Ty::ERROR,
         }
@@ -3908,6 +3918,15 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                             Some(Target::Property { object, name }) => self
                                 .instance_member(object, &name)
                                 .map_or(Ty::ERROR, |own| own.ty),
+                            // `maybe` of `import { maybe }`: what the
+                            // module declares it as, which a guard narrows.
+                            Some(Target::Imported {
+                                specifier,
+                                name: imported,
+                            }) => self
+                                .script_module(&specifier)
+                                .and_then(|index| self.exported(index, &imported).0)
+                                .unwrap_or(Ty::ERROR),
                             _ => Ty::ERROR,
                         };
                         Some((name, None, now, base))

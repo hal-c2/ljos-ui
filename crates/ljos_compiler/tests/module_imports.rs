@@ -220,3 +220,134 @@ fn ljos_forms_in_a_qml_file_are_said() {
         "{said:#?}"
     );
 }
+
+#[test]
+fn a_name_imported_from_javascript_with_no_declarations_is_a_boundary() {
+    // As `Util.add` of `import * as Util` is (DIALECT.md §4.25).
+    let mut project = Project::new(Runtime::new());
+    project.add_script("util.js", "function add(a, b) { return a + b }\n");
+    project.add_ljos(
+        "Main",
+        "import { add } from \"./util.js\"\nItem {\n    width: add(1, 2)\n}\n",
+    );
+    let said = diagnostics(&project, "Main");
+    assert!(
+        said.iter().any(|d| d.code == Code::TsBoundary
+            && d.severity == Severity::Error
+            && d.message.starts_with("`add` of util.js has no type")),
+        "{said:#?}"
+    );
+}
+
+#[test]
+fn a_guard_narrows_a_name_imported() {
+    let mut project = Project::new(Runtime::new());
+    project.add_script(
+        "shop.ts",
+        "export const maybe: string | undefined = undefined\n",
+    );
+    project.add_ljos(
+        "Main",
+        "import { maybe } from \"./shop.ts\"\nItem {\n    function size(): number {\n        \
+         if (maybe !== undefined) {\n            return maybe.length\n        }\n        \
+         return 0\n    }\n}\n",
+    );
+    let said = diagnostics(&project, "Main");
+    assert!(errors(&said).is_empty(), "{said:#?}");
+}
+
+#[test]
+fn a_name_the_script_does_not_export_is_said_where_it_is_read() {
+    let mut project = Project::new(Runtime::new());
+    project.add_script("shop.ts", "export const total: number = 3\n");
+    project.add_ljos(
+        "Main",
+        "import { missing } from \"./shop.ts\"\nItem {\n    width: missing\n}\n",
+    );
+    let said = diagnostics(&project, "Main");
+    let found: Vec<_> = said
+        .iter()
+        .filter(|d| d.code == Code::UnknownMember)
+        .collect();
+    assert_eq!(found.len(), 1, "{said:#?}");
+    assert!(
+        found[0]
+            .message
+            .starts_with("`missing` is not exported by shop.ts: it exports `total`"),
+        "{said:#?}"
+    );
+}
+
+#[test]
+fn a_type_only_namespace_is_no_value() {
+    let mut project = Project::new(Runtime::new());
+    project.add_script(
+        "shop.ts",
+        "export const total: number = 3\nexport interface Row { name: string }\n",
+    );
+    project.add_ljos(
+        "Main",
+        "import type * as Shop from \"./shop.ts\"\nItem {\n    property Shop.Row picked\n    \
+         width: Shop.total\n}\n",
+    );
+    let said = diagnostics(&project, "Main");
+    let found: Vec<_> = errors(&said)
+        .into_iter()
+        .filter(|d| d.code == Code::TsNoAny)
+        .collect();
+    assert_eq!(found.len(), 1, "{said:#?}");
+    assert_eq!(
+        found[0].message,
+        "`Shop` has no type: `import type` gives only its types; write `import * as Shop` to \
+         read its values"
+    );
+    // Its types are what it is for.
+    assert_eq!(errors(&said).len(), 1, "{said:#?}");
+}
+
+#[test]
+fn the_name_a_script_is_read_through_is_none_the_file_has() {
+    let mut project = Project::new(Runtime::new());
+    project.add_script("shop.ts", "export const count: number = 3\n");
+    project.add_ljos(
+        "Main",
+        "import { count } from \"./shop.ts\"\nItem {\n    \
+         function read($import0: number): number { return count + $import0 }\n    \
+         width: read(2)\n}\n",
+    );
+    let compiled = compiled(&project, "Main");
+    assert!(
+        errors(&compiled.diagnostics).is_empty(),
+        "{:#?}",
+        compiled.diagnostics
+    );
+    let js = &compiled.file.js.source;
+    assert!(js.contains("$$import0.count"), "{js}");
+    assert!(!js.contains("return $import0.count"), "{js}");
+}
+
+#[test]
+fn a_script_written_two_ways_is_found_by_either() {
+    let mut project = Project::new(Runtime::new());
+    project.add_script("logic.ts", "export const total: number = 3\n");
+    project.add_ljos(
+        "Main",
+        "import * as Logic from \"./logic.ts\"\nimport * as Same from \"./sub/../logic.ts\"\n\
+         Item {\n    width: Logic.total + Same.total\n}\n",
+    );
+    let compiled = compiled(&project, "Main");
+    assert!(
+        errors(&compiled.diagnostics).is_empty(),
+        "{:#?}",
+        compiled.diagnostics
+    );
+    let paths: Vec<&str> = compiled
+        .file
+        .scripts
+        .iter()
+        .map(|s| s.path.as_str())
+        .collect();
+    assert_eq!(paths, ["./logic.ts", "./sub/../logic.ts"]);
+    // One script: one key, one object at run time.
+    assert!(compiled.file.scripts.iter().all(|s| s.key == "logic.ts"));
+}

@@ -151,8 +151,9 @@ impl Sugar {
 /// over the whole text, strings and comments too: a name the lowering
 /// writes with that many is one the source cannot have. A `\u0024` or
 /// `\u{24}` is the character it spells, as it is in a name, so `\u00240`
-/// and `$\u0030` are `$0`.
-fn dollars(source: &str) -> usize {
+/// and `$\u0030` are `$0`. The compiler names what it adds to a file's
+/// script by it too.
+pub fn dollars(source: &str) -> usize {
     let mut most = 0;
     let mut run = 0;
     let mut rest = source;

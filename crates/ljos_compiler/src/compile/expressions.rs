@@ -982,7 +982,8 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                     .position(|import| import.specifier == specifier)
             })
             .unwrap_or(0);
-        format!("$import{index}")
+        // A binding's own `$import0` would hide the script's.
+        format!("{}import{index}", "$".repeat(self.dollars))
     }
 
     /// The module and name of the type `path` names in this file (`Layout`,

@@ -487,6 +487,9 @@ struct Compiler<'t, 'a, 'p, O: TypeOracle> {
     /// The file with `match` and `is` lowered, which is what is compiled
     /// and what every span of the tree is an offset of.
     source: &'a str,
+    /// How many `$`s a name the compiler adds to the file's scripts starts
+    /// with (`$import0`): one more than any name of the file has.
+    dollars: usize,
     lines: Lines,
     types: Types<'p, O>,
     tree: &'t Tree<'a, O::Type>,
@@ -576,6 +579,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             key,
             original,
             source,
+            dollars: oxc_parser::qml::sugar::dollars(source),
             lines,
             types,
             tree,
@@ -2636,8 +2640,17 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             }
             let key = self.project.front().import_dir(self.key, path);
             // `import * as L` and `import { a }` of one script lower to two
-            // of QML's imports of it; it is still one script.
-            if scripts.iter().any(|script| script.key == key) {
+            // of QML's imports of it; it is still one script. Written two
+            // ways (`./logic.ts`, `./sub/../logic.ts`), it is one script
+            // the engine finds by either: by key it is made once.
+            if let Some(same) = scripts.iter().find(|script| script.key == key) {
+                if !scripts.iter().any(|script| script.path == *path) {
+                    let spelled = Script {
+                        path: path.to_string(),
+                        ..same.clone()
+                    };
+                    scripts.push(spelled);
+                }
                 continue;
             }
             let Some(text) = self.project.script(&key) else {

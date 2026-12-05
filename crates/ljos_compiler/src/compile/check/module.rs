@@ -379,6 +379,52 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         }
     }
 
+    /// What the `.ljos` file reads as `name` of `import { name } from
+    /// specifier`, written at `span`: what the module exports as `name`.
+    /// A JavaScript file with no declarations beside it gives `ts-boundary`,
+    /// as `Util.add` of `import * as Util` does, and a name the module does
+    /// not export is said.
+    pub(super) fn imported_value(&mut self, specifier: &str, name: &str, span: Span) -> Ty {
+        if !erase::is_module(specifier) {
+            let key = self.c.project.front().import_dir(self.c.key, specifier);
+            let declared = erase::declarations_of(&key).is_some_and(|d| self.reaches(&d));
+            if !declared {
+                self.boundary(&key, name, span);
+                return Ty::ERROR;
+            }
+        }
+        // DECISION: a module that is not there, or one being read, is let
+        // by here, as a namespace's is.
+        let Some(index) = self.script_module(specifier) else {
+            return Ty::ERROR;
+        };
+        match self.exported(index, name).0 {
+            Some(ty) => ty,
+            None => {
+                self.not_exported(index, name, Space::Value, span);
+                Ty::ERROR
+            }
+        }
+    }
+
+    /// Whether `name` is the namespace of the file's `import type * as`,
+    /// which is no value.
+    pub(super) fn type_only_namespace(&self, name: &str) -> bool {
+        if self.module.is_some() {
+            return false;
+        }
+        self.c
+            .project
+            .front()
+            .summary(self.c.key)
+            .is_some_and(|summary| {
+                summary
+                    .module_imports
+                    .iter()
+                    .any(|import| import.type_only && import.namespace.as_deref() == Some(name))
+            })
+    }
+
     /// Whether the file reaches a module at `key`.
     fn reaches(&self, key: &str) -> bool {
         self.modules.iter().any(|m| m.key == key)
