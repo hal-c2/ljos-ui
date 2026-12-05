@@ -12,6 +12,9 @@
 //! A property or a signal handler of a name its type does not have is
 //! reported too (`members`), as a warning: the compiler leaves it to the
 //! run. The types are Qt's and Ljós's own (`Ljos`, `QtTest`) alike.
+//!
+//! `--reaches` checks nothing: it prints the modules a build of the
+//! directory reaches from its root (`reaches`), for the bundle to build in.
 
 use std::{
     collections::HashMap,
@@ -32,6 +35,7 @@ mod generated;
 mod lint;
 mod members;
 mod port;
+mod reaches;
 
 #[derive(Args)]
 pub struct Check {
@@ -93,6 +97,19 @@ pub struct Check {
     /// with a `tsconfig.json`, else the deepest one they share.
     #[arg(long, value_name = "DIR")]
     project: Option<PathBuf>,
+    /// Instead of checking: print the modules a build of the one
+    /// directory reaches from its root (`reaches QtQuick,
+    /// QtQuick.Controls`), what `mise run bundle` builds in.
+    #[arg(long, conflicts_with_all = ["tree", "stats", "port", "tsc"])]
+    reaches: bool,
+    /// With `--reaches`: the root component, a file of the directory
+    /// without its extension.
+    #[arg(long, default_value = "Main", value_name = "NAME")]
+    root: String,
+    /// With `--reaches`: a file (`pages/*.qml`) the build keeps whatever
+    /// reaches it, as `--keep` of the bundle; what it reaches counts too.
+    #[arg(long, requires = "reaches", value_name = "PATTERN")]
+    keep: Vec<String>,
 }
 
 /// How a lint that is certain counts.
@@ -128,6 +145,9 @@ impl Check {
     pub fn run(self) -> anyhow::Result<()> {
         if self.port {
             return port::run(&self);
+        }
+        if self.reaches {
+            return reaches::run(&self);
         }
         let mut checked = Checked {
             lint: !self.no_lint,
@@ -443,7 +463,10 @@ impl Checked {
         }
         // DECISION: a project without `Main` has every file as a root, as
         // a directory of tests does, and says none is unreached.
-        let root = files.iter().any(|file| file.key == "Main").then_some("Main");
+        let root = files
+            .iter()
+            .any(|file| file.key == "Main")
+            .then_some("Main");
         let analysis = reach::analyse(&files, root, &ljos_front::QtTypeOracle);
         for finding in analysis.findings {
             match finding.diagnostic.severity {
