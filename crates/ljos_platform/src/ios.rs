@@ -39,6 +39,17 @@ impl ClipboardService for UiKitClipboard {
         unsafe { general().string() }.map(|text| text.to_string())
     }
 
+    fn has_text(&self, mode: ClipboardMode) -> Option<bool> {
+        if mode != ClipboardMode::Clipboard {
+            return None;
+        }
+        // `hasStrings` says what kind of thing is there without handing it
+        // over, so it shows no paste prompt (iOS 16 and later show one
+        // for `string`). Without strings `text` is `None`, and so is this.
+        // SAFETY: as `text`.
+        unsafe { general().hasStrings() }.then_some(true)
+    }
+
     fn set_text(&self, mode: ClipboardMode, text: &str) -> Result<(), ClipboardError> {
         if mode != ClipboardMode::Clipboard {
             return Err(ClipboardError::Unavailable);

@@ -84,6 +84,21 @@ impl Clipboard {
         asked.unwrap_or_else(|| self.text.borrow().clone())
     }
 
+    /// Whether [`Clipboard::text`] would be something to paste, asked
+    /// without reading it: the service's
+    /// [`has_text`](ClipboardService::has_text), else whether something
+    /// was copied here. Only a paste reads the text, because a phone may
+    /// show the user a prompt for each read of what another application
+    /// copied.
+    fn holds_text(&self) -> bool {
+        let asked = self
+            .platform
+            .borrow()
+            .as_ref()
+            .and_then(|p| p.clipboard().has_text(ClipboardMode::Clipboard));
+        asked.unwrap_or_else(|| !self.text.borrow().is_empty())
+    }
+
     /// Whether there is text to paste (a tracked read). What another
     /// application copied counts once the clipboard was asked again
     /// ([`Clipboard::refresh`]).
@@ -94,7 +109,7 @@ impl Clipboard {
         if let Some(known) = self.available.get() {
             return known;
         }
-        let now = !self.text().is_empty();
+        let now = self.holds_text();
         self.available.set(Some(now));
         now
     }
@@ -102,7 +117,7 @@ impl Clipboard {
     /// Asks the clipboard again whether it holds text; what follows
     /// `canPaste` hears of it when the answer changed.
     pub fn refresh(&self, engine: &Engine) {
-        let now = !self.text().is_empty();
+        let now = self.holds_text();
         if self.available.replace(Some(now)) != Some(now) {
             self.bump(engine);
         }
