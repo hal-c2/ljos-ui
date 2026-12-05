@@ -44,7 +44,11 @@ pub trait TypeOracle {
     /// The type is a QML file of its module's (`Colors.qml`), not one the
     /// runtime implements. A singleton written so is one object that no
     /// file may declare again (Qt: "Composite Singleton Type … is not
-    /// creatable"). An oracle that cannot tell says it is not.
+    /// creatable"), and that is the question this answers: ask it of a
+    /// type [`is_singleton`](Self::is_singleton) holds for. Of any other
+    /// type an oracle may not know: [`QtTypeOracle`] knows every file of
+    /// its table, but an engine's oracle knows a library's file only by its
+    /// `pragma Singleton`. An oracle that cannot tell says it is not.
     fn is_file(&self, _ty: Self::Type) -> bool {
         false
     }
