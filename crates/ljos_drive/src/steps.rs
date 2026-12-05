@@ -76,6 +76,7 @@ pub struct Advance {
     ms: u64,
     stops: usize,
     done: bool,
+    due: bool,
 }
 
 impl Advance {
@@ -90,12 +91,20 @@ impl Advance {
             ms,
             stops: 0,
             done: false,
+            due: false,
         })
     }
 
     /// Where it ends.
     pub fn end(&self) -> Time {
         self.end
+    }
+
+    /// Whether the last stop was at something due (a timer, the scene's
+    /// wake, the caller's deadline), as a host's event loop would wake
+    /// for it, rather than only the end of the time that passes.
+    pub fn stopped_for_something_due(&self) -> bool {
+        self.due
     }
 
     /// Moves the clock to the next stop and fires the timers due there:
@@ -122,8 +131,12 @@ impl Advance {
             .flatten()
             .min();
         let at = match next {
-            Some(t) if t <= self.end => t,
+            Some(t) if t <= self.end => {
+                self.due = true;
+                t
+            }
             _ => {
+                self.due = false;
                 self.done = true;
                 self.end
             }

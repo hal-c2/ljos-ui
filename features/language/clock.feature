@@ -45,6 +45,14 @@ Feature: The time as a value a binding reads
       When 50 seconds pass
       Then the property "minute" of "root" is "2026-10-11T17:58:00.000Z"
 
+    # From 17:57:09.250 the second's steps are 10.000 to 19.000; the
+    # minute's next is 17:58:00, after these 10 s.
+    Scenario: A binding on the clock wakes the application once a step and no more
+      When the application's wakes are counted
+      And 10 seconds pass
+      Then the property "second" of "root" is "2026-10-11T17:57:19.000Z"
+      And the application woke at most 10 times since its wakes were counted
+
     # A timer armed while the clock was read still fires once, at that
     # step: it finds no reader and arms nothing after it.
     Scenario: A clock nobody reads any more wakes nothing after its step

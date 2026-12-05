@@ -115,6 +115,9 @@ Feature: WebRTC data channels between two connections
       And the property "signalingState" of "bob" is "closed"
       And the property "channel.readyState" of "bob" is "closed"
       And the application has nothing scheduled
+      When the application's wakes are counted
+      And 60 seconds pass
+      Then the application woke at most 0 times since its wakes were counted
 
     # Blocked on rtc-ice 0.21.2, https://github.com/webrtc-rs/rtc/issues/351:
     # a connected agent still ticks every 200 ms, its check interval, not
