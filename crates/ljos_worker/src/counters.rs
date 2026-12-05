@@ -118,7 +118,9 @@ impl Shared {
             wakes: self.wakes.load(Ordering::Relaxed),
             faults: self.faults.load(Ordering::Relaxed),
             heap_bytes: self.heap_bytes.load(Ordering::Relaxed),
-            running: self.running.load(Ordering::Relaxed) != 0,
+            // The script's own top level is not a message: a reader that
+            // waits for a message to run must not see its load as one.
+            running: !matches!(self.running.load(Ordering::Acquire), 0 | LOADING),
             ready: self.ready.load(Ordering::Acquire),
             alive: self.alive.load(Ordering::Acquire),
         }
