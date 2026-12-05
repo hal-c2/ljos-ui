@@ -10,7 +10,8 @@ Feature: A Behavior on a binding a handler takes back at once
   the change that gave it, its old one again, before its animation has
   started. The property ends at the value the binding gives last, and
   moves nowhere in between: a scrim that fades in with an overlay and
-  one that is put away in the same step stays out of sight.
+  one that is put away in the same step stays out of sight. A Behavior
+  on a member of a value (`font.pixelSize`) ends the same way.
 
   Background:
     Given the QML:
@@ -30,6 +31,13 @@ Feature: A Behavior on a binding a handler takes back at once
           visible: opacity > 0
           Behavior on opacity { NumberAnimation { duration: 220 } }
         }
+        Text {
+          id: label; objectName: "label"
+          text: "Hi"
+          font.pixelSize: root.active ? 30 : 10
+          visible: font.pixelSize > 10
+          Behavior on font.pixelSize { NumberAnimation { duration: 220 } }
+        }
       }
       """
 
@@ -44,3 +52,15 @@ Feature: A Behavior on a binding a handler takes back at once
     And 100 milliseconds pass
     Then the property "opacity" of "scrim" is 0
     And the property "visible" of "scrim" is false
+
+  Scenario: A member ends at the value the binding gives last
+    When the property "w" of "root" is set to 640
+    And 500 milliseconds pass
+    Then the property "font.pixelSize" of "label" is 10
+    And the property "visible" of "label" is false
+
+  Scenario: A member moves nowhere on the way
+    When the property "w" of "root" is set to 640
+    And 100 milliseconds pass
+    Then the property "font.pixelSize" of "label" is 10
+    And the property "visible" of "label" is false
