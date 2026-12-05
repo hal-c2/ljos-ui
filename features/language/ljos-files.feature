@@ -389,6 +389,62 @@ Feature: A file of Ljós's API ends in `.ljos`
       ljos: 1 errors
       """
 
+  Scenario: Migrating keeps a file in Ljós's API whose directory imported after `Ljos.Ui` has a type of the name it writes under a Qt name
+    Given the file "parts/Item.qml" without its indentation:
+      """qml
+      import Ljos.Ui
+      Rectangle { }
+      """
+    And the file "Main.qml" without its indentation:
+      """qml
+      import Ljos.Ui
+      import "parts"
+      import QtQuick as Q
+
+      Q.Item { }
+      """
+    When the files are migrated and checked
+    Then the check reports:
+      """
+      kept Main.qml:5:1: `Q.Item` written as `Item` would be another type of the file's
+      renamed parts/Item.qml to Item.ljos; files outside . were not looked in
+      2 files, 0 lowered, 1 kept
+      Main.qml:1:1: error: `import Ljos.Ui` is Ljós's API, which Qt's tools cannot read in a `.qml` file; rename `Main.qml` to `Main.ljos` [qml-ljos-syntax]
+      2 files, 1 errors, 0 warnings
+      ljos: 1 errors
+      """
+
+  Scenario: Migrating drops a Qt import under a name where the directory imported after `Ljos.Ui` has no type of the name
+    Given the file "parts/Gauge.qml" without its indentation:
+      """qml
+      import Ljos.Ui
+      Rectangle { }
+      """
+    And the file "Main.qml" without its indentation:
+      """qml
+      import Ljos.Ui
+      import "parts"
+      import QtQuick as Q
+
+      Q.Item { Gauge { } }
+      """
+    When the files are migrated and checked
+    Then the check reports:
+      """
+      lowered Main.qml (2 edits)
+      renamed Main.qml to Main.ljos; files outside . were not looked in
+      renamed parts/Gauge.qml to Gauge.ljos; files outside . were not looked in
+      2 files, 1 lowered, 0 kept
+      2 files, 0 errors, 0 warnings
+      """
+    And the migrated file "Main.ljos" is:
+      """ljos
+      import Ljos.Ui
+      import "parts"
+
+      Item { Gauge { } }
+      """
+
   Scenario: Migrating lowers a file that imports `Ljos.Core` beside Qt's modules into one import of it
     Given the file "Toggle.qml" without its indentation:
       """qml

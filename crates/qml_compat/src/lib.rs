@@ -373,15 +373,20 @@ pub fn is_ljos_api(uri: &str) -> bool {
 /// under a name, as its `.ljos` file: the import taken out and each
 /// `Q.Name` written `Name`, with the number of edits, where each is Qt's
 /// type in a module of Ljós's API the file imports (docs/DIALECT.md §6);
-/// why not where one is not. None where it imports no module of Qt's
-/// under a name, or no module of Ljós's API, or does not parse.
-pub fn without_qt_names(source: &str) -> Option<Result<(String, usize), Kept>> {
+/// why not where one is not. `locals` says what the project's imports have:
+/// an import after the module of Ljós's API that has a type of the name
+/// takes it, as the loader takes the last. None where it imports no module
+/// of Qt's under a name, or no module of Ljós's API, or does not parse.
+pub fn without_qt_names(
+    source: &str,
+    locals: &dyn Locals,
+) -> Option<Result<(String, usize), Kept>> {
     let allocator = Allocator::default();
     let parsed = ljos_syntax::parse(&allocator, source);
     if !parsed.is_ok() {
         return None;
     }
-    unalias::unalias_in_ljos_api(source, &parsed.document)
+    unalias::unalias_in_ljos_api(source, &parsed.document, locals)
 }
 
 /// No files beside this one.
