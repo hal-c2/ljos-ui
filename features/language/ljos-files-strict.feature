@@ -1,6 +1,8 @@
 # Sources:
 #   docs/DIALECT.md (§4.23: `.ljos` and `.qml`; §4.24: a `.ljos` file is strict, and starts from a prelude; §5.1)
 #   https://doc.qt.io/qt-6/qtqml-documents-structure.html (pragma ComponentBehavior)
+#   https://doc.qt.io/qt-6/qtqml-cppintegration-exposecppattributes.html#exposing-properties (RESET)
+#   https://doc.qt.io/qt-6/qtquick-positioning-anchors.html
 # Qt has no `.ljos` file, no prelude and no strict mode: there is nothing to compare with.
 
 @ljos-only @headless
@@ -155,6 +157,43 @@ Feature: A `.ljos` file is strict, and starts from a prelude
       Then the check reports:
         """
         1 files, 0 errors, 0 warnings
+        """
+
+  Rule: A property that undefined resets takes undefined
+
+    Scenario: A size and an anchor are given undefined by a binding and by a script
+      Given the file "Badge.ljos":
+        """ljos
+        Item {
+          id: root
+          property bool loose: false
+          Rectangle {
+            width: root.loose ? undefined : 70
+            anchors.right: root.loose ? undefined : parent.right
+            function free() { width = undefined; anchors.right = undefined }
+          }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        1 files, 0 errors, 0 warnings
+        """
+
+    Scenario: A property the file declares has no reset, and refuses undefined
+      Given the file "Gap.ljos":
+        """ljos
+        Item {
+          property real gap: 4
+          function free() { gap = undefined }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Gap.ljos:3:35: error: `gap` is a real; this gives it undefined [ts-assign-type]
+        1 files, 1 errors, 0 warnings
+        ljos: 1 errors
         """
 
   Rule: Components are bound unless the file says Unbound
