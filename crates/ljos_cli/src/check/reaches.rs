@@ -8,6 +8,9 @@
 //! does not shake needs every one. Then what the build carries of the
 //! controls' styles (§6.4): `style: Basic` and the style files its QML
 //! reaches, or `carries every style` for a build that does not shake.
+//! Last what it leaves out of the files beside its QML (§7, S6): `leaves
+//! out img/old.png, fonts/title.ttf`, `leaves out no files`, or `carries
+//! every file` for a build that does not shake.
 
 use std::collections::BTreeSet;
 
@@ -90,5 +93,9 @@ pub fn run(check: &Check) -> anyhow::Result<()> {
     if carried != Carried::Every {
         outln!("{}", carried.files_line());
     }
+    let files = options
+        .carried_files(&[dir.as_path()], &reach)
+        .with_context(|| format!("cannot read the files under {}", dir.display()))?;
+    outln!("{}", files.line());
     Ok(())
 }
