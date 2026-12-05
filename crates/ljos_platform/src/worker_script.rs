@@ -18,14 +18,48 @@ use ljos_engine::{
     Color, Cx, Engine, EngineError, LjosObject, LogLevel, ObjectId, QtObject, Url, Value, ljos_impl,
 };
 use ljos_worker::{
-    Delivery, Refused, Retired, Source, Worker, WorkerConfig, WorkerId, WorkerValue,
+    Api, Delivery, Refused, Retired, Source, Worker, WorkerConfig, WorkerId, WorkerValue,
 };
 
 use crate::platform::{Job, Platform};
 
 /// What a worker logs is the application's log, under the category the
 /// UI's own `console` writes to.
-const LOG_CATEGORY: &str = "qml";
+pub(crate) const LOG_CATEGORY: &str = "qml";
+
+/// Which type owns a worker. Both share this file's machinery: the owners,
+/// what is delivered, how a message is sent. They differ in the script a
+/// worker runs and the names they say things by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Kind {
+    /// Qt's `WorkerScript`: a `.js` or `.mjs` file, sent with
+    /// `sendMessage`.
+    Script,
+    /// Ljós's `Worker` (`crate::worker`): a module the compiler shipped,
+    /// sent with `postMessage`.
+    Typed,
+}
+
+impl Kind {
+    /// The method a message is sent with, for the warnings about it.
+    fn send_name(self) -> &'static str {
+        match self {
+            Self::Script => "sendMessage",
+            Self::Typed => "postMessage",
+        }
+    }
+
+    /// Sets the owner's `ready`.
+    fn set_ready(self, e: &Engine, me: ObjectId, ready: bool) {
+        let set = match self {
+            Self::Script => e.set_internal(me, WorkerScript::READY, ready),
+            Self::Typed => e.set_internal(me, crate::worker::Worker::READY, ready),
+        };
+        if let Err(err) = set {
+            e.log(LogLevel::Warning, LOG_CATEGORY, err.to_string());
+        }
+    }
+}
 
 /// `WorkerScript`.
 #[derive(Debug, Default, LjosObject)]
@@ -51,6 +85,7 @@ impl WorkerScript {
     /// a source it goes nowhere, as in Qt.
     #[ljos(invokable)]
     fn send_message(cx: &Cx, message: Value) -> Result<(), EngineError> {
+        follow_source(cx.engine, cx.this);
         send(cx.engine, cx.this, &message);
         Ok(())
     }
@@ -95,6 +130,7 @@ struct Workers {
 const RETIRING_GRACE: Duration = Duration::from_millis(250);
 
 struct Owner {
+    kind: Kind,
     serial: u64,
     generation: u32,
     /// The `source` the current worker was started for, as written.
@@ -160,16 +196,37 @@ fn follow_source(e: &Engine, me: ObjectId) {
     if !changed {
         return;
     }
+    let launch = (!url.0.is_empty()).then(|| {
+        let resolved = e.resolve_url(me, url.0.as_str());
+        (source_of(&Platform::of(e), &resolved), Api::WorkerScript)
+    });
     // qml6 turns `ready` false for the new script, then true once it ran.
-    let was_running = start(e, me, url);
-    if was_running && let Err(err) = e.set_internal(me, WorkerScript::READY, false) {
-        e.log(LogLevel::Warning, LOG_CATEGORY, err.to_string());
+    if start(e, me, Kind::Script, url, launch) {
+        Kind::Script.set_ready(e, me, false);
     }
 }
 
-/// Starts the script `url` names, retiring the one before. Whether there
-/// was one before.
-fn start(e: &Engine, me: ObjectId, url: Url) -> bool {
+/// Whether `me` has a worker for `url`, or has been told it cannot have
+/// one: a change of what it names starts again.
+pub(crate) fn follows(e: &Engine, me: ObjectId, url: &Url) -> bool {
+    e.extension::<Workers>()
+        .owners
+        .borrow()
+        .get(&me)
+        .is_some_and(|owner| owner.url == *url)
+}
+
+/// Starts a worker of `kind` for `me` that runs `launch`, retiring the one
+/// before; `None` starts none (no script named, or one that cannot run,
+/// which the caller said). `url` is what the owner names, as written.
+/// Whether there was a worker before.
+pub(crate) fn start(
+    e: &Engine,
+    me: ObjectId,
+    kind: Kind,
+    url: Url,
+    launch: Option<(Source, Api)>,
+) -> bool {
     let workers = e.extension::<Workers>();
     if !workers.hooked.replace(true) {
         e.on_destroyed(destroyed);
@@ -179,6 +236,7 @@ fn start(e: &Engine, me: ObjectId, url: Url) -> bool {
         let serial = workers.next_owner.get() + 1;
         workers.next_owner.set(serial);
         Owner {
+            kind,
             serial,
             generation: 0,
             url: Url::default(),
@@ -193,22 +251,22 @@ fn start(e: &Engine, me: ObjectId, url: Url) -> bool {
     if let Some(old) = owner.current.take() {
         owner.retired.push(old.retire_within(RETIRING_GRACE));
     }
-    owner.url = url.clone();
+    owner.url = url;
     owner.told_ended = false;
-    if url.0.is_empty() {
+    let Some((source, api)) = launch else {
         owner.source.clear();
         return was_running;
-    }
+    };
     owner.generation += 1;
     let id = WorkerId {
         owner: owner.serial,
         generation: owner.generation,
     };
-    let resolved = e.resolve_url(me, url.0.as_str());
     let platform = Platform::of(e);
-    let source = source_of(&platform, &resolved);
-    owner.source = source.name();
+    let name = source.name();
+    owner.source = name.clone();
     let mut config = WorkerConfig {
+        api,
         on_rest: Some(on_rest(&platform)),
         ..WorkerConfig::default()
     };
@@ -223,11 +281,7 @@ fn start(e: &Engine, me: ObjectId, url: Url) -> bool {
         Ok(worker) => owner.current = Some(worker),
         Err(err) => {
             drop(owners);
-            e.log(
-                LogLevel::Warning,
-                LOG_CATEGORY,
-                format!("{resolved}: {err}"),
-            );
+            e.log(LogLevel::Warning, LOG_CATEGORY, format!("{name}: {err}"));
         }
     }
     was_running
@@ -264,7 +318,7 @@ fn deliver(e: &Engine, me: ObjectId, d: Delivery) {
         return;
     }
     let id = d.id();
-    let current = {
+    let (kind, current) = {
         let workers = e.extension::<Workers>();
         let mut owners = workers.owners.borrow_mut();
         let Some(owner) = owners.get_mut(&me) else {
@@ -274,13 +328,16 @@ fn deliver(e: &Engine, me: ObjectId, d: Delivery) {
             return;
         }
         owner.sweep();
-        owner.current.as_ref().map(Worker::id) == Some(id)
+        (
+            owner.kind,
+            owner.current.as_ref().map(Worker::id) == Some(id),
+        )
     };
     // The owners are let go of first: a handler of `message` may send.
     match d {
         Delivery::Ready { .. } => {
-            if current && let Err(err) = e.set_internal(me, WorkerScript::READY, true) {
-                e.log(LogLevel::Warning, LOG_CATEGORY, err.to_string());
+            if current {
+                kind.set_ready(e, me, true);
             }
         }
         Delivery::Reply { value, .. } => {
@@ -299,8 +356,8 @@ fn deliver(e: &Engine, me: ObjectId, d: Delivery) {
         // A worker ends of itself only when it panicked (a fault said so)
         // or could not run; a retired one is let go of by a later sweep.
         Delivery::Ended { .. } => {
-            if current && let Err(err) = e.set_internal(me, WorkerScript::READY, false) {
-                e.log(LogLevel::Warning, LOG_CATEGORY, err.to_string());
+            if current {
+                kind.set_ready(e, me, false);
             }
         }
     }
@@ -330,8 +387,9 @@ fn destroyed(e: &Engine, ids: &[ObjectId]) {
     drop(gone);
 }
 
-fn send(e: &Engine, me: ObjectId, message: &Value) {
-    follow_source(e, me);
+/// Copies `message` to `me`'s current worker. The caller has made sure
+/// the worker follows what `me` names now.
+pub(crate) fn send(e: &Engine, me: ObjectId, message: &Value) {
     // Copied before the owners are borrowed: reading a script's object
     // can run its getters.
     let copied = copy_in(e, message);
@@ -344,12 +402,13 @@ fn send(e: &Engine, me: ObjectId, message: &Value) {
         let Some(worker) = &owner.current else {
             return;
         };
+        let sent = owner.kind.send_name();
         match copied {
-            Err(why) => Some(format!("{}: sendMessage: {why}", owner.source)),
+            Err(why) => Some(format!("{}: {sent}: {why}", owner.source)),
             Ok(value) => match worker.send(value) {
                 Ok(()) | Err(Refused::Full { first: false, .. }) => None,
                 Err(full @ Refused::Full { first: true, .. }) => {
-                    Some(format!("{}: sendMessage: {full}", owner.source))
+                    Some(format!("{}: {sent}: {full}", owner.source))
                 }
                 // Qt has no worker that ends; one here ended of a fault,
                 // which was told, and what is sent to it after is dropped.
@@ -357,7 +416,7 @@ fn send(e: &Engine, me: ObjectId, message: &Value) {
                 Err(Refused::Stopped) => {
                     owner.told_ended = true;
                     Some(format!(
-                        "{}: sendMessage: the worker has stopped; the message is dropped",
+                        "{}: {sent}: the worker has stopped; the message is dropped",
                         owner.source
                     ))
                 }
