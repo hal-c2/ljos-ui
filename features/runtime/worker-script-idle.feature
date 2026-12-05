@@ -4,7 +4,7 @@
 #   https://github.com/hal-c2/ljos-ui/issues/990 (WorkerScript: isolated script runtimes)
 
 # The oracle's threads cannot be read. When a worker's thread wakes is Ljós's own.
-@ljos-only @desktop @backlog
+@ljos-only @desktop
 Feature: A worker with nothing to do does not wake
   A worker's thread sleeps until a message comes or it is told to stop.
   Nothing on it runs on a timer: the jobs of its script's promises run right
