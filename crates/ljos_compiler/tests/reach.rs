@@ -477,6 +477,45 @@ fn a_renamed_import_reads_the_name_it_is_exported_as() {
 }
 
 #[test]
+fn a_text_edited_after_its_file_compiled_is_not_read() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    std::fs::write(
+        dir.path().join("logic.lts"),
+        "export function count(n: number): number {\n  return n\n}\n\
+         export function other(n: number): number {\n  return n\n}\n",
+    )
+    .expect("written");
+    std::fs::write(
+        dir.path().join("Main.ljos"),
+        "import { count as tally } from \"./logic.lts\"\nItem {\n  \
+         property int size: tally(2)\n}\n",
+    )
+    .expect("written");
+    let results = compile_project(dir.path()).expect("readable");
+    // The file as it is after an edit the compiled file does not have:
+    // the compiled code still calls `count`.
+    let edited = "import { other as tally } from \"./logic.lts\"\nItem {\n  \
+                  property int size: tally(2)\n}\n";
+    let files: Vec<ReachFile<'_>> = results
+        .iter()
+        .map(|result| ReachFile {
+            key: &result.key,
+            compiled: &result.result.as_ref().expect("compiles").file,
+            source: (result.key == "Main").then_some(edited),
+        })
+        .collect();
+    let analysis = reach::analyse(&files, Some("Main"), &QtTypeOracle);
+    // Without the text it compiled from, any name of the module may be
+    // read; never the edit's `other` alone.
+    let scripts = &analysis.reach.scripts;
+    assert_eq!(
+        scripts.values().collect::<Vec<_>>(),
+        [&set(&["*"])],
+        "{scripts:?}"
+    );
+}
+
+#[test]
 fn a_component_made_with_a_computed_mode_is_made_by_its_address() {
     let (analysis, _) = analyse(&[
         (

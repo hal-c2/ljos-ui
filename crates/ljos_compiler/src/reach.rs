@@ -235,6 +235,19 @@ impl Finding {
 /// files, every file is a root and none is unreached.
 pub fn analyse<O: TypeOracle>(files: &[ReachFile<'_>], root: Option<&str>, oracle: &O) -> Analysis {
     let root = root.filter(|root| files.iter().any(|file| file.key == *root));
+    // A text read after its file compiled may hold an edit since: its
+    // imports and scripts are not the ones the compiled file runs, so it
+    // is read as no text at all.
+    let files: Vec<ReachFile<'_>> = files
+        .iter()
+        .map(|file| ReachFile {
+            source: file
+                .source
+                .filter(|text| compiled_from(file.compiled, text)),
+            ..*file
+        })
+        .collect();
+    let files = files.as_slice();
     let project = Project::new(files, root, oracle);
     let roots: Vec<&str> = match root {
         Some(root) => vec![root],
