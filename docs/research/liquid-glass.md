@@ -227,7 +227,9 @@ was measured; Tinted frosts 1.8 times as much (σ 7.7 to 8.2 measured at
 the sigmas, read 7.2 and 1.8 reads 7.8 to 8.1). Over a busy backdrop Clear glass thickens: where the sharp picture
 and the frosted one disagree, the material's own colour is laid over
 (`contrastFill`, as much as twice their luma difference, up to 1), which
-keeps a label legible over sharp stripes. The lens also follows the size: it reads inward and
+keeps a label legible over sharp stripes. The sharp picture is not quite sharp: a
+blur of 0.354 points, one device pixel each side of an edge at 2x moved
+a quarter of the way (§10.15). The lens also follows the size: it reads inward and
 magnifies, in a band of 0.23 of the shorter side up to 12
 (`LiquidGlass.edgeFor`) bending by −1.25 of it (`lensingFor`). The faint
 lift that reaches 20 (light) to 40 (dark) px in is not the lens but the
@@ -680,3 +682,19 @@ and notify API, per platform).
     The 26.1 release notes name no API for it, and Apple's support pages
     call it a slider on iPhone while the 26.1 press called it a switch
     (liquid-glass-settings.md); the Mac shows which.
+15. How sharp the sharp picture is.
+    Measured on macOS 27 (round 4, the sizes scene at 2x): under Clear
+    glass up to 44 tall the stripes keep their levels at their centres
+    (249 and 153 light, 154 and 31 dark, Ljós 251 / 153 and 155 / 32),
+    but one device pixel on each side of every edge moves a quarter of
+    the way to the other side (232 and 159 light, 144 and 88 dark): a
+    [¼, ½, ¼] blur, σ 0.707 device pixels, 0.354 points. A Gaussian of
+    σ 0.4 points fits both appearances' profiles as well (error 20 light,
+    11 dark). Ljós softens the sharp picture by that much on every path
+    (`backdrop::SHARP_SOFTNESS`, four bilinear taps half a device pixel
+    off at 2x, an eighth at 1x), so the mean over the stripes reads 200
+    light and 98.5 dark at 2x (201 and 96 at 1x) against Apple's 198 and
+    99 under a 64 × 24 pill and 202 and 94 under a 168 × 44 capsule.
+    DECISION: this, not the flat level, was the small glass's gap: the
+    levels already matched, and the stripes' mean moves only through the
+    curve and the contrast fill the softened edge pixels go through.

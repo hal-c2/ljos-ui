@@ -196,3 +196,31 @@ fn the_rim_spike_is_one_device_pixel_at_2x() {
     );
     assert_eq!(grey(&img, 101, 200), 0);
 }
+
+/// The sharp picture is softened a little, as Apple's is: on macOS 27 at
+/// 2x one device pixel on each side of a stripe's edge moves a quarter of
+/// the way to the other side, [¼, ½, ¼] (docs/research/liquid-glass.md
+/// §10.15). At 2x that is 0.354 points, a quarter of white (64) on the
+/// black pixel next to the edge and three quarters (191) on the white
+/// one; a pixel further out keeps its own colour.
+#[test]
+fn the_sharp_picture_is_softened_by_a_third_of_a_point() {
+    let img = {
+        let mut s = Scene::new(200.0, 200.0);
+        s.rect(100.0, 0.0, 100.0, 200.0, WHITE);
+        s.glass(
+            Rect::new(50.0, 50.0, 150.0, 150.0),
+            full(Material {
+                blur: 8.0,
+                clarity: 1.0,
+                ..Material::default()
+            }),
+        );
+        s.render(2.0)
+    };
+    let at = |x| grey(&img, x, 200);
+    assert!(at(198) <= 1, "{}", at(198));
+    assert!((at(199) - 64).abs() <= 2, "{}", at(199));
+    assert!((at(200) - 191).abs() <= 2, "{}", at(200));
+    assert!(at(201) >= 254, "{}", at(201));
+}

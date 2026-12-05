@@ -662,11 +662,12 @@ pub fn glass_uniforms(op: &BackdropOp, place: &Placement) -> GlassUniforms {
         m.clarity.clamp(0.0, 1.0),
         tone_width(m.tone_width),
     ]);
-    // params6: the rim's spike, its width (device px).
+    // params6: the rim's spike, its width (device px), the sharp
+    // picture's tap spread (device px).
     v.extend([
         m.rim_spike.max(0.0),
         m.rim_spike_width.max(0.0) * scale,
-        0.0,
+        sharp_spread(scale),
         0.0,
     ]);
     // highlight: where (item units), its radius (item units), border width
@@ -865,19 +866,40 @@ fn gaussian(sigma: f32) -> Vec<f32> {
     k
 }
 
+/// How soft the sharp picture is, in logical pixels: the sigma of the
+/// blur Apple's glass leaves on the backdrop it shows as it is. On macOS 27
+/// at 2x one device pixel on each side of an edge moves a quarter of the
+/// way, [¼, ½, ¼], a sigma of 0.707 device pixels
+/// (docs/research/liquid-glass.md §10.15). Not a material's number: every
+/// glass shows it.
+pub const SHARP_SOFTNESS: f32 = std::f32::consts::FRAC_1_SQRT_2 * 0.5;
+
+/// How far, in device pixels on each axis, the four bilinear taps that read
+/// the sharp picture sit from the point, at `scale` device pixels per
+/// logical one. Taps at (±o, ±o) spread a pixel over its neighbours as
+/// o / 2, 1 − o, o / 2 on each axis, a variance of o, so o is the square of
+/// [`SHARP_SOFTNESS`] in device pixels: 0.5 at 2x, 0.125 at 1x. Past a
+/// pixel the taps would skip one, so it stops there.
+pub fn sharp_spread(scale: f32) -> f32 {
+    let s = SHARP_SOFTNESS * scale;
+    (s * s).min(1.0)
+}
+
 /// The blurred picture and the scale it was shrunk by, and the sharp one
 /// when the material shows some of it.
 struct Blurred {
     plane: Plane,
     shrink: usize,
     sharp: Option<Plane>,
+    /// [`sharp_spread`], device pixels.
+    spread: f64,
     /// The captured picture's corner, in device pixels.
     x: f64,
     y: f64,
 }
 
 impl Blurred {
-    fn new(c: &Captured<'_>, sigma_px: f32, keep_sharp: bool) -> Self {
+    fn new(c: &Captured<'_>, sigma_px: f32, keep_sharp: bool, spread: f32) -> Self {
         let full = Plane::from_captured(c);
         // A blur this wide loses nothing to a smaller picture, and the
         // passes over it cost the square of the shrink less.
@@ -887,6 +909,7 @@ impl Blurred {
             plane,
             shrink,
             sharp: keep_sharp.then_some(full),
+            spread: f64::from(spread),
             x: f64::from(c.x),
             y: f64::from(c.y),
         }
@@ -898,11 +921,21 @@ impl Blurred {
         self.plane.sample((p.x - self.x) / s, (p.y - self.y) / s)
     }
 
-    /// The sharp colour at device point `p`, or the frosted one when the
-    /// sharp picture was not kept.
+    /// The sharp colour at device point `p`, softened by
+    /// [`SHARP_SOFTNESS`], or the frosted one when the sharp picture was
+    /// not kept.
     fn sharp_at(&self, p: Point) -> [f32; 4] {
         match &self.sharp {
-            Some(plane) => plane.sample(p.x - self.x, p.y - self.y),
+            Some(plane) => {
+                let (x, y, o) = (p.x - self.x, p.y - self.y, self.spread);
+                let taps = [
+                    plane.sample(x - o, y - o),
+                    plane.sample(x + o, y - o),
+                    plane.sample(x - o, y + o),
+                    plane.sample(x + o, y + o),
+                ];
+                std::array::from_fn(|i| taps.iter().map(|t| t[i]).sum::<f32>() * 0.25)
+            }
             None => self.at(p),
         }
     }
@@ -1089,7 +1122,14 @@ pub fn glass_cpu(
     };
     let blurred = m
         .samples()
-        .then(|| Blurred::new(beneath, m.blur.max(0.0) * scale as f32, m.clarity > 0.0));
+        .then(|| {
+            Blurred::new(
+                beneath,
+                m.blur.max(0.0) * scale as f32,
+                m.clarity > 0.0,
+                sharp_spread(scale as f32),
+            )
+        });
     let (lx, ly) = light_direction(m.light_angle);
     let lens_px = f64::from(m.lensing) * scale;
     let edge_px = f64::from(m.edge.max(0.0)) * scale;
@@ -1871,9 +1911,12 @@ mod tests {
         assert_eq!(u.0[32..36], [2.0, 0.35, 1.0, 1.0]);
         // params5 follows it: the spill and its width in device pixels,
         // the clarity and the tone's width; params6 the rim's spike and
-        // its width in device pixels, a device pixel at 2x.
+        // its width in device pixels, a device pixel at 2x, then the sharp
+        // picture's tap spread, half a device pixel at 2x.
         assert_eq!(u.0[36..40], [0.0, 0.0, 0.0, TONE_WIDTH]);
-        assert_eq!(u.0[40..44], [0.0, 1.0, 0.0, 0.0]);
+        assert_eq!(u.0[40..42], [0.0, 1.0]);
+        assert!((u.0[42] - 0.5).abs() < 1e-6, "{}", u.0[42]);
+        assert_eq!(u.0[43], 0.0);
         let op = BackdropOp::single(
             BackdropShape::rounded(Rect::new(0.0, 0.0, 10.0, 10.0), 2.0),
             Material {

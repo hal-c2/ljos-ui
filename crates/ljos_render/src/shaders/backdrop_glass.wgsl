@@ -47,7 +47,8 @@ struct Glass {
     params4: vec4<f32>,
     // spill, its width (device px), clarity, tone width.
     params5: vec4<f32>,
-    // rim spike, its width (device px), unused, unused.
+    // rim spike, its width (device px), the sharp picture's tap spread
+    // (device px), unused.
     params6: vec4<f32>,
     // highlight centre x, y (item units), its radius (item units), border
     // width (device px).
@@ -235,6 +236,20 @@ fn contrast(sharp_c: vec3<f32>, frosted: vec3<f32>) -> f32 {
     return clamp(2.0 * abs(luma(sharp_c) - luma(frosted)), 0.0, 1.0);
 }
 
+// `Blurred::sharp_at`: the sharp picture at a device point, softened by
+// `backdrop::SHARP_SOFTNESS` through four bilinear taps `params6.z` device
+// pixels off on each axis.
+fn sharp_at(dev: vec2<f32>) -> vec4<f32> {
+    let o = glass.params6.z;
+    let size = glass.captured.zw;
+    let uv = (dev - glass.captured.xy) / size;
+    let a = textureSampleLevel(sharp, beneath_sampler, uv + vec2<f32>(-o, -o) / size, 0.0);
+    let b = textureSampleLevel(sharp, beneath_sampler, uv + vec2<f32>(o, -o) / size, 0.0);
+    let c = textureSampleLevel(sharp, beneath_sampler, uv + vec2<f32>(-o, o) / size, 0.0);
+    let d = textureSampleLevel(sharp, beneath_sampler, uv + vec2<f32>(o, o) / size, 0.0);
+    return (a + b + c + d) * 0.25;
+}
+
 // `Blurred::mixed`: the sharp picture `clarity` of the way, straight, and
 // in `w` how much the two differ.
 fn mixed(dev: vec2<f32>, clarity: f32) -> vec4<f32> {
@@ -242,8 +257,7 @@ fn mixed(dev: vec2<f32>, clarity: f32) -> vec4<f32> {
     if (clarity <= 0.0) {
         return vec4<f32>(frosted, 0.0);
     }
-    let uv = (dev - glass.captured.xy) / glass.captured.zw;
-    let s = straight(textureSampleLevel(sharp, beneath_sampler, uv, 0.0));
+    let s = straight(sharp_at(dev));
     return vec4<f32>(mix(frosted, s, clarity), contrast(s, frosted));
 }
 
