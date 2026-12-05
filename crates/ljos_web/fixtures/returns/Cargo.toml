@@ -1,0 +1,15 @@
+[package]
+name = "ljos_web_returns"
+description = "What an exposed method may return, built for wasm32 by `mise run check:wasm`"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+# A crate of its own, not an example of `ljos`: an example builds with its
+# package's dev-dependencies, and ljos's (the compiler, QuickJS) do not build
+# for wasm32. `check:wasm` seeds its Cargo.lock from the root one.
+[dependencies]
+ljos = { path = "../../../ljos", default-features = false, features = ["web"] }
+
+[workspace]

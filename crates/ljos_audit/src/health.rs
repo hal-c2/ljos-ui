@@ -360,7 +360,7 @@ fn loaders(cx: &mut Cx) {
         {
             continue;
         }
-        let read = |name| e.untrack(|| e.read_by_name(obj, name));
+        let read = |name| e.untrack(|| e.read_native(obj, name));
         let status = read("status").to_number();
         let active = read("active").to_boolean();
         let item = read("item");

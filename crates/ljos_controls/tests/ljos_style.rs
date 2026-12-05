@@ -147,8 +147,8 @@ Rectangle {
 
 /// Every colour a control of the style draws is a role of the theme, so
 /// the ratios `roles::PROMISES` holds are the ones drawn: a shade worked
-/// out in a control (`Qt.darker` of the accent) or a colour written in
-/// one would have none.
+/// out in a control (`Qt.darker` of the accent, `Color.of(…).darker()` in
+/// Ljós's dialect) or a colour written in one would have none.
 #[test]
 fn the_style_draws_only_the_themes_roles() {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/qml/Ljos/Controls");
@@ -156,29 +156,27 @@ fn the_style_draws_only_the_themes_roles() {
     for entry in std::fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        if !name.ends_with(".qml") || name == "Theme.qml" {
+        let Some(stem) = name
+            .strip_suffix(".qml")
+            .or_else(|| name.strip_suffix(".ljos"))
+        else {
+            continue;
+        };
+        if stem == "Theme" {
             continue;
         }
         seen += 1;
         let source = std::fs::read_to_string(&path).unwrap();
         for (n, line) in source.lines().enumerate() {
             let code = line.split("//").next().unwrap_or("");
-            for worked in [
-                "Qt.darker(",
-                "Qt.lighter(",
-                "Qt.tint(",
-                "Qt.hsla(",
-                "Qt.hsva(",
-            ] {
+            // Qt's `Qt.darker(c)` is `Color.of(c).darker()` in the dialect,
+            // and its `Qt.hsla(…)` is `hsla(…)`.
+            for worked in [".darker(", ".lighter(", ".tint(", "hsla(", "hsva("] {
                 assert!(!code.contains(worked), "{name}:{}: {worked} {line}", n + 1);
             }
             // A shadow's rgba is decoration, drawn under the popup's edge.
-            if code.contains("Qt.rgba(") {
-                assert!(
-                    code.contains("Qt.rgba(0, 0, 0,"),
-                    "{name}:{}: {line}",
-                    n + 1
-                );
+            if code.contains("rgba(") {
+                assert!(code.contains("rgba(0, 0, 0,"), "{name}:{}: {line}", n + 1);
             }
             assert!(
                 !code.contains("\"#"),

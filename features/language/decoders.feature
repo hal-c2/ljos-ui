@@ -101,6 +101,22 @@ Feature: Decoders: what is unknown is narrowed before it is used
         ljos: 2 errors
         """
 
+    Scenario: String() writes an unknown value as text, as a template literal does
+      Given the file "Show.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          property unknown given
+          property string label: String(given)
+          property string shown: `${given}`
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        1 files, 0 errors, 0 warnings
+        """
+
     Scenario: instanceof is not in the subset
       Given the file "Show.ljos":
         """ljos
@@ -115,6 +131,29 @@ Feature: Decoders: what is unknown is narrowed before it is used
       Then the check reports:
         """
         Show.ljos:5:50: error: `instanceof` is not in Ljós's API: narrow with `typeof`, `in`, `Array.isArray` or a type guard [ts-forbidden]
+        1 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
+    Scenario: typeof narrows a member to a function, which can then be called
+      Given the file "Show.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          property unknown given
+          property real shown: 0
+          function poke(): void {
+            if (typeof given === "object" && given !== null && "toggle" in given && typeof given.toggle === "function") { given.toggle() }
+          }
+          function count(): void {
+            if (typeof given === "object" && given !== null && "count" in given && typeof given.count === "function") { shown = given.count().size }
+          }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Show.ljos:9:143: error: `size` has no type: `given.count()` is unknown: keep it in a `const` and narrow that, or decode it with a type guard [ts-no-any]
         1 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
@@ -243,6 +282,37 @@ Feature: Decoders: what is unknown is narrowed before it is used
         bad.ts:2:45: error: `v is number` narrows `v`, a string, to what it cannot be: a number [ts-assign-type]
         3 files, 5 errors, 0 warnings
         ljos: 5 errors
+        """
+
+    Scenario: A generic guard narrows what it is given to the type it is called with
+      Given the file "maybe.ts":
+        """ts
+        export interface Box { readonly size: number }
+        export type MaybeBox = Box | undefined
+        export function given<T extends object>(value: T | undefined): value is T {
+          return value !== undefined
+        }
+        export function first<T>(rows: readonly T[]): T | undefined { return rows[0] }
+        """
+      And the file "Show.ljos":
+        """ljos
+        import Ljos.Ui
+        import "maybe.ts" as Maybe
+        Item {
+          property Maybe.MaybeBox box
+          property real shown: Maybe.given(box) ? box.size : 0
+          property real head: Maybe.first([1, 2]) ?? 0
+          property real missed: Maybe.given(box) ? 0 : box.size
+          property string wrong: Maybe.first([1, 2]) ?? "none"
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Show.ljos:7:56: error: `box` may be undefined: compare it with `undefined` first [ts-assign-type]
+        Show.ljos:8:34: error: `wrong` is a string; this gives it a number or a string [ts-assign-type]
+        2 files, 2 errors, 0 warnings
+        ljos: 2 errors
         """
 
     Scenario: An assertion function the component declares narrows nothing, as TypeScript says
@@ -469,6 +539,122 @@ Feature: Decoders: what is unknown is narrowed before it is used
         Show.ljos:6:52: error: `a` is a number; this gives it a string [ts-assign-type]
         2 files, 1 errors, 1 warnings
         ljos: 1 errors
+        """
+
+    Scenario: A JavaScript file written as an ECMAScript module is reported, for every .js file runs as a classic script
+      Given the file "clock.js":
+        """js
+        export function now() {
+          return "it is now"
+        }
+        """
+      And the file "clock.d.ts":
+        """ts
+        export declare function now(): string;
+        """
+      And the file "Show.ljos":
+        """ljos
+        import Ljos.Ui
+        import "clock.js" as Clock
+        Item {
+          property string label: Clock.now()
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Show.ljos:2:16: warning: `clock.js` is JavaScript, which ljos check does not hold to Ljós's API: write it as `clock.ts`, which it holds as it holds this file [js-script]
+        clock.js:1:9: error: `clock.js` runs as a classic script, as every `.js` file does, where `export` is an ECMAScript module's: write it as `clock.ts`, or as a script without `export` [script-syntax]
+        3 files, 1 errors, 1 warnings
+        ljos: 1 errors
+        """
+
+    Scenario: A JavaScript file that imports as an ECMAScript module does is reported where it imports
+      Given the file "units.js":
+        """js
+        function metres(feet) { return feet * 0.3048 }
+        """
+      And the file "clock.js":
+        """js
+        import { metres } from "./units.js"
+        function now() { return "it is now" }
+        """
+      And the file "clock.d.ts":
+        """ts
+        export declare function now(): string;
+        """
+      And the file "Show.ljos":
+        """ljos
+        import Ljos.Ui
+        import "clock.js" as Clock
+        Item {
+          property string label: Clock.now()
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Show.ljos:2:16: warning: `clock.js` is JavaScript, which ljos check does not hold to Ljós's API: write it as `clock.ts`, which it holds as it holds this file [js-script]
+        clock.js:1:9: error: `clock.js` runs as a classic script, as every `.js` file does, where `import` is an ECMAScript module's: write it as `clock.ts`, or as a script without `import` [script-syntax]
+        3 files, 1 errors, 1 warnings
+        ljos: 1 errors
+        """
+
+    Scenario: A JavaScript file that does not parse is reported where it stops, for it does not run
+      Given the file "clock.js":
+        """js
+        function now() {
+          return "it is now"))
+        }
+        """
+      And the file "clock.d.ts":
+        """ts
+        export declare function now(): string;
+        """
+      And the file "Show.ljos":
+        """ljos
+        import Ljos.Ui
+        import "clock.js" as Clock
+        Item {
+          property string label: Clock.now()
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Show.ljos:2:16: warning: `clock.js` is JavaScript, which ljos check does not hold to Ljós's API: write it as `clock.ts`, which it holds as it holds this file [js-script]
+        clock.js:2:29: error: the script does not parse as JavaScript: Expected a semicolon or an implicit semicolon after a statement, but found none [script-syntax]
+        3 files, 1 errors, 1 warnings
+        ljos: 1 errors
+        """
+
+    Scenario: An ECMAScript module may import and export, for a .mjs file runs as one
+      Given the file "units.mjs":
+        """js
+        export function metres(feet) { return feet * 0.3048 }
+        """
+      And the file "clock.mjs":
+        """js
+        import { metres } from "./units.mjs"
+        export function now() { return "it is " + metres(10) }
+        """
+      And the file "clock.d.mts":
+        """ts
+        export declare function now(): string;
+        """
+      And the file "Show.ljos":
+        """ljos
+        import Ljos.Ui
+        import "clock.mjs" as Clock
+        Item {
+          property string label: Clock.now()
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Show.ljos:2:16: warning: `clock.mjs` is JavaScript, which ljos check does not hold to Ljós's API: write it as `clock.ts`, which it holds as it holds this file [js-script]
+        2 files, 0 errors, 1 warnings
         """
 
     Scenario: A TypeScript module reaches a JavaScript file by the same rule

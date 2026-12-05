@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="ljos_mcp_core's protocol half, and the desugar, build for the web"
+#MISE description="ljos_mcp_core's protocol half, the desugar, and what #[ljos_impl] makes for the web, build for the web"
 #MISE dir="{{config_root}}"
 set -euo pipefail
 # shellcheck source-path=SCRIPTDIR source=../_lib/env.sh
@@ -23,3 +23,10 @@ cargo check -p ljos_syntax --target wasm32-unknown-unknown
 # Route matching, locations and history are what the web's history sync
 # shares with the native router, so they stay pure Rust too.
 cargo check -p ljos_route --target wasm32-unknown-unknown
+# What `#[ljos_impl]` generates for the web compiles: a return through an
+# alias of `Result`, or one that names `Self`, which the wrapper's impl and the
+# metadata's const outside the type's impl cannot read as the source does.
+# The fixture is a workspace of its own, on the root's versions.
+fixture="$ljos_root/crates/ljos_web/fixtures/returns"
+[ -f "$fixture/Cargo.lock" ] || cp "$ljos_root/Cargo.lock" "$fixture/Cargo.lock"
+cargo check --manifest-path "$fixture/Cargo.toml" --target wasm32-unknown-unknown

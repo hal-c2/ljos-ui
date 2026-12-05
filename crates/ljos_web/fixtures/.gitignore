@@ -1,0 +1,2 @@
+# Seeded from the root Cargo.lock by `mise run check:wasm`.
+Cargo.lock

@@ -19,8 +19,8 @@ pub(crate) fn check(cx: &mut Cx) {
     for (item, text) in shown_texts(cx) {
         let (wrap, lines) = e.untrack(|| {
             (
-                e.read_by_name(item, "wrapMode").to_number() as i64,
-                e.read_by_name(item, "lineCount").to_number(),
+                e.read_native(item, "wrapMode").to_number() as i64,
+                e.read_native(item, "lineCount").to_number(),
             )
         });
         if wrap == NO_WRAP || !lines.is_finite() || lines < LINE_LENGTH_MIN_LINES as f64 {

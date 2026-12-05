@@ -77,6 +77,27 @@ Feature: An application finds the catalogues beside it
     Then the command's output mentions "no catalogue is loaded"
     And the command's output mentions "shown: Open"
 
+  Scenario: A run loads a catalogue behind the sources without reading the sources
+    `ljos check` says what such a catalogue lacks; a run reads its
+    catalogues and nothing more, so it starts as soon with one as without.
+    Given the file "Main.ljos":
+      """ljos
+      import Ljos.Ui
+      import Ljos.Core
+      Item {
+        property string who: "Ada"
+        Component.onCompleted: console.warn("shown: " + t`Hello ${who}`)
+      }
+      """
+    And the file "i18n/is.po":
+      """po
+      msgid "Hello {name}"
+      msgstr "Halló {name}"
+      """
+    When the author runs "ljos render . --out stale.png --settle 0 --language is"
+    Then the command's output mentions "shown: Hello Ada"
+    And the command's output does not mention "lacks"
+
   Scenario: A TypeScript module kept in i18n is not a catalogue
     Given the file "i18n/messages.ts":
       """ts

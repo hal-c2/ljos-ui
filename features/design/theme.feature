@@ -16,6 +16,27 @@ Feature: A theme file sets the roles of Ljos.Design
   text too faint to read is refused, and the last theme that could be
   read stays.
 
+  # The corner radii were the singleton `Shape` until it hid the `Shape`
+  # of QtQuick.Shapes (#991). A theme written before is read for one
+  # more release, and the warning names the group's new name.
+  Scenario: A theme that names the corners by their old name is read with a warning
+    Given the theme file "theme.json" is:
+      """json
+      { "Shape": { "medium": 6 } }
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import Ljos.Design
+      Item {
+        objectName: "root"
+        property int medium: Corners.medium
+      }
+      """
+    Then the property "medium" of "root" is 6
+    And the log has a warning matching "theme\.json:1:[0-9]+: .Shape. is now .Corners.: rename the group to .Corners."
+    And there is no reload error
+
   Scenario: A theme sets a colour from the start
     Given the theme file "theme.json" is:
       """json

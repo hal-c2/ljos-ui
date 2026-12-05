@@ -10,7 +10,7 @@
 //!
 //! | To | What |
 //! |---|---|
-//! | stdout | `renamed <module> to <name>.lts, and the imports that name it in <files>; files outside <directory> were not looked in` (or `would rename`) first, for each `.ts` module that uses Ljós's `match` or `is` (`ts-lts-syntax`), or `kept <module>: it would be renamed to <name>.lts, but <name>.lts is in the way`; then, for a project with an `.lts` module, `wrote tsconfig.json`, `extended tsconfig.json with ./.ljos/tsconfig.base.json` or `added "." and ".ljos/types" to the rootDirs of tsconfig.json` (or `would write`, `would extend`, `would add`) where its `tsconfig.json` does not let stock TypeScript read them (`tsconfig-lts`); then, with `--catalogue`, `wrote <xx.po>` (or `would write`); then `lowered <file> (N edits)` (or `would lower`) for each file the pass lowers, then `wrote <module>` (or `would write`) for each module beside it the lowered file imports, and `scripts of <file> stay JavaScript: typed, ljos check finds N` where its scripts break the checker's rules, then `renamed <file> to <Name>.ljos, and what names it in <files>; files outside <directory> were not looked in` (or `would rename`, or `kept <file>: it would be renamed to <Name>.ljos, but <Name>.ljos is in the way`) for it and for each `.qml` file already in Ljós's API (docs/DIALECT.md §4.23), after `lowered <file> (N edits)` where its import of a Qt module whose types a Ljós module has under their names was taken out, or `kept <file>:<line>:<column>: it imports `<module>` beside Ljós's API, …` where it imports one Ljós's API names otherwise, `kept <file>:<line>:<column>: <why>` for each it cannot lower whole, then `N files, M lowered, K kept` |
+//! | stdout | `renamed <module> to <name>.lts, and the imports that name it in <files>; files outside <directory> were not looked in` (or `would rename`) first, for each `.ts` module that uses Ljós's `match` or `is` (`ts-lts-syntax`), or `kept <module>: it would be renamed to <name>.lts, but <name>.lts is in the way`; then, for a project with an `.lts` module, `wrote tsconfig.json`, `extended tsconfig.json with ./.ljos/tsconfig.base.json` or `added "." and ".ljos/types" to the rootDirs of tsconfig.json` (or `would write`, `would extend`, `would add`) where its `tsconfig.json` does not let stock TypeScript read them (`tsconfig-lts`); then, with `--catalogue`, `wrote <xx.po>` (or `would write`); then `lowered <file> (N edits)` (or `would lower`) for each file the pass lowers, then `wrote <module>` (or `would write`) for each module beside it the lowered file imports, and `scripts of <file> stay JavaScript: typed, ljos check finds N` where its scripts break the checker's rules, then `renamed <file> to <Name>.ljos, and what names it in <files>; files outside <directory> were not looked in` (or `would rename`, or `kept <file>: it would be renamed to <Name>.ljos, but <Name>.ljos is in the way`) for it and for each `.qml` file already in Ljós's API (docs/DIALECT.md §4.23), after `lowered <file> (N edits)` where its import of a Qt module whose types a Ljós module has under their names was taken out, or `kept <file>:<line>:<column>: it imports `<module>` beside Ljós's API, …` where it imports one Ljós's API names otherwise, or `kept <file>:<line>:<column>: it names `<Q>.<Name>`, …` where it names a type under a Qt import's name that Ljós's API has not, or has otherwise, `kept <file>:<line>:<column>: <why>` for each it cannot lower whole, then `N files, M lowered, K kept` |
 //! | stderr | `<file>: <error>` for a file that could not be read or written, or a catalogue that could not be read (nothing is done then), or a module that would overwrite another file, or a description of the program's types that could not be read (one found beside the files is named with its directory) |
 //!
 //! A file's constant `ListModel`s are written as typed lists, with their
@@ -26,6 +26,13 @@
 //! for below those projects, each read with its project, and below the directory the command
 //! runs in, where only a file that imports a named file's directory (by its path or its module) is
 //! read: a file that imports one named from anywhere else is not seen.
+//!
+//! A `.qml` file in Ljós's API imports `Ljos.Ui`, or only modules of Ljós's API, or uses `match`
+//! or `is`; one that imports `Ljos.Core` (say) beside `QtQuick` is Qt's, and lowers to one import
+//! of each Ljós module. The program's own modules are found on its import path, each `-I DIR`
+//! beside the directory itself: a module there, `.qml` or `.ljos`, is the program's, not one of
+//! Qt's that is not lowered yet. A renamed file's name is rewritten in the `qmldir` beside it,
+//! in its type lines and its `# block` lines.
 //!
 //! | Status | Means |
 //! |---|---|
@@ -82,6 +89,13 @@ pub struct Migrate {
     /// their files.
     #[arg(long, value_name = "FILE")]
     catalogue: Option<PathBuf>,
+    /// A directory of the program's import path, as the program is run
+    /// with: a module whose `qmldir` is below it (`Parts` in
+    /// `DIR/Parts/qmldir`) is one of the program's, read with the files
+    /// that import it, not a module of Qt's. Given again for each
+    /// directory, the first looked in first.
+    #[arg(short = 'I', long = "import-path", value_name = "DIR")]
+    import_path: Vec<PathBuf>,
 }
 
 impl Migrate {
@@ -240,10 +254,21 @@ impl Migrate {
                 return 2;
             }
         };
+        let import_path: Vec<PathBuf> = self.import_path.iter().map(|dir| absolute(dir)).collect();
         let mut around = Roots::new();
         for (at, root) in roots.iter().enumerate() {
             let oracle = || oracle.clone().unwrap_or_else(oracle_for_modules);
-            let project = match Project::load(root, oracle()) {
+            // The root first, as a file beside the one that imports a
+            // module is found before one of the import path.
+            let beside: Vec<PathBuf> = import_path
+                .iter()
+                .filter(|dir| *dir != root)
+                .cloned()
+                .collect();
+            let read: Vec<&Path> = std::iter::once(root.as_path())
+                .chain(beside.iter().map(PathBuf::as_path))
+                .collect();
+            let project = match Project::load_roots(&read, oracle()) {
                 Ok(mut project) => {
                     if chosen.is_some() {
                         project.set_controls_style(chosen.clone());
@@ -270,7 +295,7 @@ impl Migrate {
                     project
                 }
             };
-            around.push(root.clone(), project);
+            around.push_with_import_path(root.clone(), beside, project);
         }
         // Every file first: files that name one another are lowered
         // together, as a lowered run lowers them (`qml_compat::Lowering`).
@@ -362,21 +387,60 @@ impl Migrate {
                 }
             };
             match outcome {
-                Outcome::Unchanged => {
-                    use ljos_compiler::rename::{QtImports, qt_imports};
-                    if !ljos_compiler::rename::ljos_syntax(text) {
-                        continue;
-                    }
+                Outcome::Unchanged | Outcome::Kept(_) => {
+                    use ljos_compiler::rename::{QtImports, ljos_syntax, qt_imports};
+                    let why = match outcome {
+                        Outcome::Kept(why) => Some(why),
+                        _ => None,
+                    };
+                    // A file in Ljós's API that imports Qt's modules too is
+                    // kept by the pass for importing `Ljos.Ui` beside them,
+                    // or one of them under a name; what is the person's to
+                    // rewrite, if anything, is the Qt import.
+                    let in_ljos_api = match why {
+                        None => true,
+                        Some(why) => matches!(
+                            why.cause,
+                            qml_compat::Cause::ImportsWhatItLowersTo { .. }
+                                | qml_compat::Cause::Aliased(_)
+                        ),
+                    } && ljos_syntax(text);
                     // A `.ljos` file imports no Qt module Ljós's API takes
                     // the place of (`ljos-qt-import`), so the rename never
                     // leaves an error behind.
-                    match qt_imports(text) {
-                        QtImports::None => rename(&mut failed),
-                        QtImports::Kept { uri, ljos, at } => {
+                    let imports = if in_ljos_api {
+                        let locals = qml_compat::Project::locals(&around, &key, &lowering);
+                        qt_imports(text, &*locals)
+                    } else {
+                        QtImports::None
+                    };
+                    match (imports, why) {
+                        (_, Some(why)) if !in_ljos_api => {
+                            kept += 1;
+                            let (line, column) = line_column(text, why.at);
+                            outln!("kept {}:{line}:{column}: {}", file.display(), why);
+                        }
+                        (_, None) if !in_ljos_api => {}
+                        // Under a name where nothing in Ljós's API says
+                        // otherwise, the pass's reason stands.
+                        (QtImports::Kept { .. }, Some(why))
+                            if matches!(why.cause, qml_compat::Cause::Aliased(_)) =>
+                        {
+                            kept += 1;
+                            let (line, column) = line_column(text, why.at);
+                            outln!("kept {}:{line}:{column}: {}", file.display(), why);
+                        }
+                        (QtImports::None, _) => rename(&mut failed),
+                        (QtImports::Kept { uri, ljos, at }, _) => {
                             kept += 1;
                             beside_ljos_api(file, text, &uri, ljos, at);
                         }
-                        QtImports::Lowered { text: done, edits } => {
+                        (QtImports::Aliased { why, at }, _) => {
+                            kept += 1;
+                            let (line, column) = line_column(text, at);
+                            outln!("kept {}:{line}:{column}: {why}", file.display());
+                        }
+                        (QtImports::Lowered { text: done, edits }, _) => {
                             lowered += 1;
                             if !self.write {
                                 outln!("would lower {} ({edits} edits)", file.display());
@@ -390,22 +454,6 @@ impl Migrate {
                             rename(&mut failed);
                         }
                     }
-                }
-                Outcome::Kept(why) => {
-                    kept += 1;
-                    use ljos_compiler::rename::{QtImports, qt_imports};
-                    // A file in Ljós's API that imports Qt's modules too is
-                    // kept by the pass for importing `Ljos.Ui` beside them;
-                    // what is the person's to rewrite is the Qt import.
-                    if matches!(why.cause, qml_compat::Cause::ImportsWhatItLowersTo { .. })
-                        && ljos_compiler::rename::ljos_syntax(text)
-                        && let QtImports::Kept { uri, ljos, at } = qt_imports(text)
-                    {
-                        beside_ljos_api(file, text, &uri, ljos, at);
-                        continue;
-                    }
-                    let (line, column) = line_column(text, why.at);
-                    outln!("kept {}:{line}:{column}: {}", file.display(), why);
                 }
                 Outcome::Lowered(done) => {
                     let dir = file.parent().unwrap_or(Path::new("."));

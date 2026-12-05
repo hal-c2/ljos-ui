@@ -68,7 +68,7 @@ pub(crate) fn handler(project: &Arc<Project>) -> ToolHandler {
         if !ljos_syntax(&text) {
             // Renamed, Qt's QML would be read as Ljós's API.
             return Err(SurfaceError::invalid_argument(format!(
-                "`{}` is Qt's QML (it does not import `Ljos.Ui` or use `match`, `is` or `|>`), which \
+                "`{}` is Qt's QML (it imports neither `Ljos.Ui` nor only modules of Ljós's API, and uses no `match`, `is` or `|>`), which \
                  runs in compat mode as it is; it stays `.qml`",
                 args.path
             )));

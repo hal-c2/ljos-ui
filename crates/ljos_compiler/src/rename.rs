@@ -38,12 +38,30 @@ pub fn lts_syntax(text: &str) -> Option<Span> {
 }
 
 /// Whether `text`, a `.qml` file's, is written in Ljós's API: it imports
-/// `Ljos.Ui`, or uses `match` or `is`. Such a file is renamed to `.ljos`
-/// (docs/DIALECT.md §4.23, `qml-ljos-syntax`).
+/// `Ljos.Ui`, or uses `match` or `is`, or imports modules of Ljós's API
+/// and none of Qt's whose place they take (a singleton or a file of
+/// scripts that imports only `Ljos.Core`). Such a file is renamed to
+/// `.ljos` (docs/DIALECT.md §4.23, `qml-ljos-syntax`). One that imports
+/// `QtQuick` beside `Ljos.Core` is Qt's, which the pass lowers.
 pub fn ljos_syntax(text: &str) -> bool {
     let allocator = Allocator::default();
     let lowered = ljos_syntax::parse_lowered(&allocator, text);
-    !lowered.uses.is_empty() || crate::compile::imports_ljos_ui(&lowered.parsed.document)
+    let modules: Vec<String> = lowered
+        .parsed
+        .document
+        .imports
+        .iter()
+        .filter_map(|import| match &import.source {
+            LjosImportSource::Module(uri) => Some(uri.to_string()),
+            LjosImportSource::Path(_) => None,
+        })
+        .collect();
+    !lowered.uses.is_empty()
+        || modules.iter().any(|uri| uri == "Ljos.Ui")
+        || (modules.iter().any(|uri| qml_compat::is_ljos_api(uri))
+            && !modules
+                .iter()
+                .any(|uri| qml_compat::ljos_module_for(uri).is_some()))
 }
 
 /// What `ljos migrate` makes of the Qt imports of `text`, a `.qml` file in
@@ -66,17 +84,62 @@ pub enum QtImports {
         ljos: &'static str,
         at: usize,
     },
+    /// It imports a module of Qt's under a name, `Q`, and names through it
+    /// what the modules of Ljós's API it imports do not have as Qt's:
+    /// `why` says what, at `at`.
+    Aliased { why: String, at: usize },
 }
 
-/// [`QtImports`] of `text`; [`QtImports::None`] where it does not parse,
-/// which its check says.
-pub fn qt_imports(text: &str) -> QtImports {
+/// [`QtImports`] of `text`, of a project `locals` says the imports of;
+/// [`QtImports::None`] where it does not parse, which its check says.
+pub fn qt_imports(text: &str, locals: &dyn qml_compat::Locals) -> QtImports {
     let allocator = Allocator::default();
     let parsed = ljos_syntax::parse(&allocator, text);
     if !parsed.is_ok() {
         return QtImports::None;
     }
     let imports = &parsed.document.imports;
+    // Under a name, `Q.Item` is `Item`, a type of Ljós's API where the file
+    // imports it (docs/DIALECT.md §6): the import goes, and each `Q.`.
+    let aliased = imports.iter().any(|import| {
+        import.alias.is_some()
+            && matches!(&import.source, LjosImportSource::Module(uri)
+                if qml_compat::ljos_module_for(&uri.to_string()).is_some())
+    });
+    if aliased {
+        match qml_compat::without_qt_names(text, locals) {
+            Some(Ok((unnamed, named))) => {
+                return match qt_imports(&unnamed, locals) {
+                    QtImports::None => QtImports::Lowered {
+                        text: unnamed,
+                        edits: named,
+                    },
+                    QtImports::Lowered { text, edits } => QtImports::Lowered {
+                        text,
+                        edits: named + edits,
+                    },
+                    // What the file imports without a name is as it was,
+                    // and is read below where it was written.
+                    QtImports::Kept { .. } | QtImports::Aliased { .. } => {
+                        qt_imports_as_written(text, imports)
+                    }
+                };
+            }
+            Some(Err(kept)) => {
+                return QtImports::Aliased {
+                    why: kept.cause.to_string(),
+                    at: kept.at,
+                };
+            }
+            None => {}
+        }
+    }
+    qt_imports_as_written(text, imports)
+}
+
+/// [`qt_imports`] of `text` as written, its `imports`, a module under a
+/// name among them kept.
+fn qt_imports_as_written(text: &str, imports: &[ljos_syntax::ast::LjosImport<'_>]) -> QtImports {
     let mut imported: Vec<String> = imports
         .iter()
         .filter(|import| import.alias.is_none())
@@ -649,14 +712,23 @@ pub fn imports(file: &str, text: &str, from: &str, to: &str) -> Option<String> {
 }
 
 /// The written path of each `qmldir` line whose file is the module: its
-/// last word (`Size 1.0 size.ts`, `singleton Size 1.0 size.ts`).
+/// last word (`Size 1.0 size.ts`, `singleton Size 1.0 size.ts`), and the
+/// file of a `# block Name Version File …` line, which `Ljos.Blocks` reads
+/// its catalogue from. Any other comment is left as it is.
 fn qmldir(text: &str, named: &dyn Fn(&str) -> bool) -> Vec<Span> {
     let mut spans = Vec::new();
     let mut start = 0;
     for line in text.split_inclusive('\n') {
         let words: Vec<&str> = line.split_whitespace().collect();
-        if words.len() >= 2
-            && !line.trim_start().starts_with('#')
+        if line.trim_start().starts_with('#') {
+            if let Some(file) = block_file(line)
+                && named(file)
+            {
+                // `file` is a part of `line`, so where it is follows.
+                let at = file.as_ptr() as usize - line.as_ptr() as usize;
+                spans.push(span_of(start + at, file));
+            }
+        } else if words.len() >= 2
             && let Some(last) = words.last()
             && named(last)
             && let Some(at) = line.rfind(last)
@@ -666,6 +738,16 @@ fn qmldir(text: &str, named: &dyn Fn(&str) -> bool) -> Vec<Span> {
         start += line.len();
     }
     spans
+}
+
+/// The file of a `qmldir`'s `# block <Name> <Version> <File> [<Category>]
+/// ["<summary>"]` line: its third word after `block`, before any quote.
+fn block_file(line: &str) -> Option<&str> {
+    let comment = line.trim_start().strip_prefix('#')?;
+    let head = comment.split('"').next().unwrap_or(comment);
+    let mut words = head.split_whitespace();
+    (words.next()? == "block").then_some(())?;
+    words.nth(2)
 }
 
 /// The written path of each `import "…"` of a QML file that is the module.
@@ -754,6 +836,16 @@ mod tests {
         assert_eq!(
             references("qmldir", qmldir, "Gauge.qml", "Gauge.ljos").as_deref(),
             Some("module Gauges\nGauge 1.0 Gauge.ljos\n# Gauge 1.0 Gauge.qml\n")
+        );
+        // A block's line names its file for `Ljos.Blocks`' catalogue.
+        let blocks = "Gauge 1.0 Gauge.qml\n# block Gauge 1.0 Gauge.qml Parts \"A Gauge.qml\"\n\
+                      #block Dial 1.0 Gauge.qml\n# block Gauge 1.0\n";
+        assert_eq!(
+            references("qmldir", blocks, "Gauge.qml", "Gauge.ljos").as_deref(),
+            Some(
+                "Gauge 1.0 Gauge.ljos\n# block Gauge 1.0 Gauge.ljos Parts \"A Gauge.qml\"\n\
+                 #block Dial 1.0 Gauge.ljos\n# block Gauge 1.0\n"
+            )
         );
         let cmake =
             "qt_add_qml_module(app\n  QML_FILES Main.qml \"parts/Gauge.qml\" # Gauge.qml\n)\n";
@@ -1056,6 +1148,45 @@ mod tests {
             Some(
                 "import { half } from \"./size.lts\"\nexport const k = match (1) { default: 2 }\n"
             )
+        );
+    }
+
+    /// A file in Ljós's API, and every name a file of it imports is
+    /// renamed with it: one that imports only `Ljos.Core` too.
+    #[test]
+    fn a_file_that_imports_a_module_of_ljos_api_is_in_it() {
+        assert!(ljos_syntax("import Ljos.Core\nObject { }\n"));
+        assert!(ljos_syntax(
+            "pragma Scripts: JavaScript\nimport Ljos.Core\nObject { }\n"
+        ));
+        assert!(!ljos_syntax("import QtQuick\nItem { }\n"));
+        assert!(!ljos_syntax("import QtQuick\nimport Ljos.Core\nItem { }\n"));
+    }
+
+    /// `import QtQuick as Q` in a file in Ljós's API goes where each
+    /// `Q.Name` is Qt's type in Ljós's API, and says the type it lacks
+    /// where one is not (docs/DIALECT.md §6).
+    #[test]
+    fn a_qt_import_under_a_name_goes_where_ljos_api_has_its_types() {
+        assert_eq!(
+            qt_imports(
+                "import Ljos.Ui\nimport QtQuick as Q\nItem { transformOrigin: Q.Item.TopLeft }\n",
+                &qml_compat::no_locals
+            ),
+            QtImports::Lowered {
+                text: "import Ljos.Ui\nItem { transformOrigin: Item.TopLeft }\n".to_owned(),
+                edits: 2
+            }
+        );
+        let wave = "import Ljos.Ui\nimport QtQuick as Q\nItem { Q.ShaderEffect { } }\n";
+        assert_eq!(
+            qt_imports(wave, &qml_compat::no_locals),
+            QtImports::Aliased {
+                why: "it names `Q.ShaderEffect`, which is not lowered yet: Ljós's API has no \
+                      ShaderEffect yet"
+                    .to_owned(),
+                at: wave.find("Q.ShaderEffect").unwrap()
+            }
         );
     }
 }

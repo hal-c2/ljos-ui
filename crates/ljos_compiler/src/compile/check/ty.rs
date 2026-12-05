@@ -2,6 +2,7 @@
 //! the brief's TYPES.md maps QML onto them, interned so that a type is a
 //! number and the same type is made once.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 
 /// A type, by its place in the [`Arena`].
@@ -169,6 +170,9 @@ pub(crate) struct Param {
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct Sig {
+    /// The type parameters it declares (`T` of `<T>(x: T) => T`), in the
+    /// order written: what a call of it, and only of it, says.
+    pub(crate) generics: Box<[Ty]>,
     pub(crate) params: Box<[Param]>,
     /// The element type of a rest parameter.
     pub(crate) rest: Option<Ty>,
@@ -261,6 +265,17 @@ pub(crate) enum Kind {
         object: u32,
         name: Box<str>,
     },
+    /// A type parameter of a function's signature, `T` of `given<T>`: `id`
+    /// tells it from every other, `index` is its place in the list it is
+    /// declared in, and `constraint` what it `extends` (`unknown` where
+    /// nothing is written). A call puts what its arguments make of it in
+    /// its place; elsewhere it is let by, as an error is.
+    Param {
+        id: u32,
+        index: u32,
+        name: Box<str>,
+        constraint: Ty,
+    },
 }
 
 /// Every type the checker has made for one file.
@@ -269,6 +284,10 @@ pub(crate) struct Arena {
     /// Each type by itself, so that a lone type's members are a slice.
     alone: Vec<Ty>,
     index: HashMap<Kind, Ty>,
+    /// Whether each type has a type parameter in it.
+    generic: Vec<bool>,
+    /// The type parameters made so far, for the next one's `id`.
+    params: u32,
 }
 
 impl Arena {
@@ -277,6 +296,8 @@ impl Arena {
             kinds: Vec::new(),
             alone: Vec::new(),
             index: HashMap::new(),
+            generic: Vec::new(),
+            params: 0,
         };
         for kind in [
             Kind::Error,
@@ -308,10 +329,285 @@ impl Arena {
             return *ty;
         }
         let ty = Ty(self.kinds.len() as u32);
+        let generic = self.has_param(&kind);
         self.kinds.push(kind.clone());
         self.alone.push(ty);
+        self.generic.push(generic);
         self.index.insert(kind, ty);
         ty
+    }
+
+    fn has_param(&self, kind: &Kind) -> bool {
+        let of = |ty: &Ty| self.generic[ty.0 as usize];
+        match kind {
+            Kind::Param { .. } => true,
+            Kind::Union(parts) => parts.iter().any(of),
+            Kind::Record(fields) => fields.iter().any(|f| of(&f.ty)),
+            Kind::Array { elem, .. } => of(elem),
+            Kind::Map { key, value } => of(key) || of(value),
+            Kind::Promise(value) => of(value),
+            Kind::Function(sig) => {
+                sig.params.iter().any(|p| of(&p.ty))
+                    || sig.rest.as_ref().is_some_and(of)
+                    || of(&sig.ret)
+                    || sig.guard.as_ref().is_some_and(|g| of(&g.ty))
+            }
+            _ => false,
+        }
+    }
+
+    /// A type parameter not made before: `name`, at `index` of the list it
+    /// is declared in, that `extends` `constraint`.
+    pub(crate) fn param(&mut self, name: &str, index: u32, constraint: Ty) -> Ty {
+        let id = self.params;
+        self.params += 1;
+        self.intern(Kind::Param {
+            id,
+            index,
+            name: name.into(),
+            constraint,
+        })
+    }
+
+    /// Whether `ty` has a type parameter in it.
+    pub(crate) fn is_generic(&self, ty: Ty) -> bool {
+        self.generic[ty.0 as usize]
+    }
+
+    /// The type parameters the function `f` declares: none of what is not
+    /// a function.
+    pub(crate) fn generics(&self, f: Ty) -> &[Ty] {
+        match self.kind(f) {
+            Kind::Function(sig) => &sig.generics,
+            _ => &[],
+        }
+    }
+
+    /// The type parameters `generics` of one function, each after those
+    /// its `extends` names, so that what stands in for them is known when
+    /// its bound is read (`<T extends U, U>` reads `U` first). Those of a
+    /// cycle, which the checker lets extend anything, keep their place
+    /// at the end.
+    pub(crate) fn in_bound_order(&mut self, generics: &[Ty]) -> Vec<Ty> {
+        let mut order: Vec<Ty> = Vec::with_capacity(generics.len());
+        while order.len() < generics.len() {
+            let mut next = None;
+            for &param in generics {
+                if order.contains(&param) {
+                    continue;
+                }
+                let Kind::Param { constraint, .. } = *self.kind(param) else {
+                    next = Some(param);
+                    break;
+                };
+                let waits = Cell::new(false);
+                self.substitute(constraint, &|other| {
+                    if other != param && generics.contains(&other) && !order.contains(&other) {
+                        waits.set(true);
+                    }
+                    None
+                });
+                if !waits.get() {
+                    next = Some(param);
+                    break;
+                }
+            }
+            match next {
+                Some(param) => order.push(param),
+                None => {
+                    let left: Vec<Ty> = generics
+                        .iter()
+                        .copied()
+                        .filter(|param| !order.contains(param))
+                        .collect();
+                    order.extend(left);
+                }
+            }
+        }
+        order
+    }
+
+    /// `ty` with each type parameter in it put as `with` says: what it
+    /// gives for one, or the parameter itself where it gives nothing. A
+    /// signature's own type parameters are its own: what stands in the
+    /// place of another's of the same name or place does not reach them.
+    pub(crate) fn substitute(&mut self, ty: Ty, with: &impl Fn(Ty) -> Option<Ty>) -> Ty {
+        self.substitute_under(ty, with, &mut Vec::new())
+    }
+
+    // `dyn`: a signature's own type parameters whose bounds change are put
+    // by a closure over `with`, which a generic `with` would make a new
+    // function of at each depth.
+    fn substitute_under(
+        &mut self,
+        ty: Ty,
+        with: &dyn Fn(Ty) -> Option<Ty>,
+        bound: &mut Vec<Ty>,
+    ) -> Ty {
+        if !self.is_generic(ty) {
+            return ty;
+        }
+        match self.kind(ty).clone() {
+            Kind::Param { .. } if bound.contains(&ty) => ty,
+            Kind::Param { .. } => with(ty).unwrap_or(ty),
+            Kind::Union(parts) => {
+                let parts: Vec<Ty> = parts
+                    .iter()
+                    .map(|p| self.substitute_under(*p, with, bound))
+                    .collect();
+                self.union(parts)
+            }
+            Kind::Record(fields) => {
+                let fields: Vec<Field> = fields
+                    .into_vec()
+                    .into_iter()
+                    .map(|f| Field {
+                        ty: self.substitute_under(f.ty, with, bound),
+                        ..f
+                    })
+                    .collect();
+                self.intern(Kind::Record(fields.into_boxed_slice()))
+            }
+            Kind::Array { elem, readonly } => {
+                let elem = self.substitute_under(elem, with, bound);
+                self.array(elem, readonly)
+            }
+            Kind::Map { key, value } => {
+                let key = self.substitute_under(key, with, bound);
+                let value = self.substitute_under(value, with, bound);
+                self.intern(Kind::Map { key, value })
+            }
+            Kind::Promise(value) => {
+                let value = self.substitute_under(value, with, bound);
+                self.intern(Kind::Promise(value))
+            }
+            Kind::Function(sig) => {
+                let Sig {
+                    generics,
+                    params,
+                    rest,
+                    ret,
+                    guard,
+                } = *sig;
+                let depth = bound.len();
+                bound.extend(generics.iter().copied());
+                // What a type parameter of its own `extends` is put as
+                // its other types are (`<U extends T>` under `T` a
+                // number): one whose bound changes is a new parameter, of
+                // the new bound, in its place.
+                let mut renamed: Vec<(Ty, Ty)> = Vec::new();
+                // In bound order, so that one that `extends` another of
+                // its own (`<V extends U, U extends T>`) is read after that
+                // one's rename and follows it, not the `U` no longer there.
+                let mut own = generics.to_vec();
+                for param in self.in_bound_order(&generics) {
+                    let Some(at) = generics.iter().position(|g| *g == param) else {
+                        continue;
+                    };
+                    let Kind::Param {
+                        index,
+                        ref name,
+                        constraint,
+                        ..
+                    } = *self.kind(param)
+                    else {
+                        continue;
+                    };
+                    let name = name.clone();
+                    let put = |param: Ty| {
+                        renamed
+                            .iter()
+                            .find(|(old, _)| *old == param)
+                            .map(|(_, new)| *new)
+                            .or_else(|| with(param))
+                    };
+                    let bounded = self.substitute_under(constraint, &put, bound);
+                    if bounded != constraint {
+                        let new = self.param(&name, index, bounded);
+                        renamed.push((param, new));
+                        bound[depth + at] = new;
+                        own[at] = new;
+                    }
+                }
+                let put = |param: Ty| {
+                    renamed
+                        .iter()
+                        .find(|(old, _)| *old == param)
+                        .map(|(_, new)| *new)
+                        .or_else(|| with(param))
+                };
+                let with: &dyn Fn(Ty) -> Option<Ty> = if renamed.is_empty() { with } else { &put };
+                let params: Vec<Param> = params
+                    .into_vec()
+                    .into_iter()
+                    .map(|p| Param {
+                        ty: self.substitute_under(p.ty, with, bound),
+                        ..p
+                    })
+                    .collect();
+                let rest = rest.map(|rest| self.substitute_under(rest, with, bound));
+                let ret = self.substitute_under(ret, with, bound);
+                let guard = guard.map(|g| Guard {
+                    ty: self.substitute_under(g.ty, with, bound),
+                    ..g
+                });
+                bound.truncate(depth);
+                self.function(Sig {
+                    generics: own.into_boxed_slice(),
+                    params: params.into_boxed_slice(),
+                    rest,
+                    ret,
+                    guard,
+                })
+            }
+            _ => ty,
+        }
+    }
+
+    /// The function `f` with its own type parameters put as `with` says:
+    /// those it puts are no longer the function's to declare.
+    pub(crate) fn specialize(&mut self, f: Ty, with: &[(Ty, Ty)]) -> Ty {
+        let Kind::Function(sig) = self.kind(f).clone() else {
+            return f;
+        };
+        let Sig {
+            generics,
+            params,
+            rest,
+            ret,
+            guard,
+        } = *sig;
+        let left: Vec<Ty> = generics
+            .iter()
+            .copied()
+            .filter(|g| !with.iter().any(|(p, _)| p == g))
+            .collect();
+        // The signature with no type parameters of its own, so that those
+        // put reach its parameters and its return.
+        let open = self.function(Sig {
+            generics: Box::new([]),
+            params,
+            rest,
+            ret,
+            guard,
+        });
+        let put = self.substitute(open, &|param| {
+            with.iter().find(|(p, _)| *p == param).map(|(_, ty)| *ty)
+        });
+        let Kind::Function(sig) = self.kind(put).clone() else {
+            return put;
+        };
+        self.function(Sig {
+            generics: left.into_boxed_slice(),
+            ..*sig
+        })
+    }
+
+    /// The generic function `f` with its own type parameters let by, as an
+    /// error is: what it is where nothing says what they are.
+    pub(crate) fn erase(&mut self, f: Ty) -> Ty {
+        let with: Vec<(Ty, Ty)> = self.generics(f).iter().map(|g| (*g, Ty::ERROR)).collect();
+        self.specialize(f, &with)
     }
 
     pub(crate) fn num(&mut self, value: f64) -> Ty {
@@ -646,6 +942,7 @@ impl Arena {
                 }
             }
             Kind::Key { object: o, key } => format!("{}.{key}", object(*o)),
+            Kind::Param { name, .. } => name.to_string(),
             Kind::Method(_, method) => match method {
                 Method::Primitive(name)
                 | Method::Array(name)
@@ -694,6 +991,7 @@ impl Arena {
                 | Kind::Global(Global::Uri(_)) => "a function".into(),
                 Kind::Global(Global::Class(web)) => format!("the class {}", web.name()),
                 Kind::Global(global) => global.name().into(),
+                Kind::Param { name, .. } => format!("a `{name}`"),
                 Kind::Union(_) => unreachable!("a union's parts are not unions"),
             };
             if !words.contains(&word) {

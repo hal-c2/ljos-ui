@@ -187,6 +187,10 @@ pub struct Root {
     /// type binds Qt's names on it, as written: the type is Qt's, and Ljós
     /// reads its names as its file declares them.
     pub kept: bool,
+    /// The modules its file imports under the name the type it is written
+    /// as is qualified with (`QtQuick.Templates` for `T.Button`), in which
+    /// alone that type is looked up.
+    pub under: Vec<String>,
 }
 
 /// What the pass needs to know of the project the file is in: for a type a
@@ -365,6 +369,26 @@ pub fn is_ljos_api(uri: &str) -> bool {
     uri == "Ljos" || uri.starts_with("Ljos.")
 }
 
+/// `source`, a `.qml` file in Ljós's API that imports a module of Qt's
+/// under a name, as its `.ljos` file: the import taken out and each
+/// `Q.Name` written `Name`, with the number of edits, where each is Qt's
+/// type in a module of Ljós's API the file imports (docs/DIALECT.md §6);
+/// why not where one is not. `locals` says what the project's imports have:
+/// an import after the module of Ljós's API that has a type of the name
+/// takes it, as the loader takes the last. None where it imports no module
+/// of Qt's under a name, or no module of Ljós's API, or does not parse.
+pub fn without_qt_names(
+    source: &str,
+    locals: &dyn Locals,
+) -> Option<Result<(String, usize), Kept>> {
+    let allocator = Allocator::default();
+    let parsed = ljos_syntax::parse(&allocator, source);
+    if !parsed.is_ok() {
+        return None;
+    }
+    unalias::unalias_in_ljos_api(source, &parsed.document, locals)
+}
+
 /// No files beside this one.
 pub fn no_locals(_: &str) -> Option<Root> {
     None
@@ -471,6 +495,7 @@ fn lower_unaliased(
         stem,
         tables: Vec::new(),
         declared: Vec::new(),
+        built: Vec::new(),
         members: qt_members::Members::default(),
         copies: Vec::new(),
         root_at: parsed.document.root.span.start,
@@ -614,6 +639,8 @@ fn root_in(parsed: &ljos_syntax::Parsed<'_>) -> Option<Root> {
         if !under.is_empty() && under.iter().all(keeps) {
             root.type_name = name.to_owned();
             root.imports.extend(under);
+        } else {
+            root.under = under;
         }
     }
     root.imports_a_dir = parsed.document.imports.iter().any(|import| {
@@ -652,6 +679,7 @@ impl Root {
                 })
                 .collect(),
             kept: false,
+            under: Vec::new(),
         }
     }
 }
@@ -681,6 +709,11 @@ enum Ty {
     /// ([`Root::kept`]), or one built on it: each name on it, and on what
     /// it holds, is Qt's and stays as written.
     Kept,
+    /// Of this type of a module a style is built from, whose import stays
+    /// as written (`T.Button` of `import QtQuick.Templates as T`), or one
+    /// built on it: the table says what it has, and each name on it, and
+    /// on what it holds, is Qt's and stays as written.
+    AsWritten(&'static Type),
 }
 
 struct Pass<'s> {
@@ -726,6 +759,9 @@ struct Pass<'s> {
     /// What the scope object declares: an unqualified name it declares is
     /// its own, before the root's.
     declared: Vec<String>,
+    /// What the files of the project the object's type is declare
+    /// ([`Scope::declared_by`]): a member of them set on it is its own.
+    built: Vec<String>,
     /// The members of `Qt` that `Ljos.Core` has under its own names.
     members: qt_members::Members,
     /// What rules copy into an object they make, written once the members
@@ -945,12 +981,20 @@ impl<'s> Pass<'s> {
             ));
         }
         for ((_, span), line) in qt_imports.iter().zip(&lines) {
+            // A Ljós module the file imports itself keeps that import: the
+            // lowered file imports it once.
+            let imported = |ljos: Ljos| self.scope.imports_ljos(ljos);
             let import = match line {
                 modules::Line::Takes(ljos) if *ljos == shared => {
-                    let line =
-                        modules::shared_line(shared, own, |ljos| self.scope.modules.is_named(ljos));
+                    let line = modules::shared_line(
+                        shared,
+                        own,
+                        |ljos| self.scope.modules.is_named(ljos),
+                        imported,
+                    );
                     format!("{line}{rows}")
                 }
+                modules::Line::Takes(ljos) if imported(*ljos) => String::new(),
                 modules::Line::Takes(ljos) => format!("import {}", ljos.uri()),
                 modules::Line::Emptied => String::new(),
             };
@@ -1126,12 +1170,19 @@ impl<'s> Pass<'s> {
     /// calls it otherwise. A grouped property (`font { }`) is no type.
     fn object_type(&mut self, object: &LjosObject<'_>) -> Result<Ty, Kept> {
         let Some(name) = object.type_name.as_simple() else {
-            return Err(self.no(
-                Cause::QualifiedType {
-                    name: object.type_name.to_string(),
-                },
-                object.type_name.span.start as usize,
-            ));
+            // `T.Button` of a module imported under `T` whose import stays
+            // as written: the name stays too.
+            let written = object.type_name.to_string();
+            let at = object.type_name.span.start as usize;
+            return match written.split_once('.') {
+                Some((qualifier, name)) if !name.contains('.') => {
+                    match self.scope.qualified_type(qualifier, name) {
+                        Some(ty) => Ok(ty),
+                        None => Err(self.no(Cause::QualifiedType { name: written }, at)),
+                    }
+                }
+                _ => Err(self.no(Cause::QualifiedType { name: written }, at)),
+            };
         };
         if name.starts_with(|c: char| c.is_ascii_lowercase()) {
             return Ok(Ty::Plain);
@@ -1185,6 +1236,12 @@ impl<'s> Pass<'s> {
                     if holds_a_delegate(base, object) {
                         self.members.delegate();
                     }
+                }
+            }
+            Ty::AsWritten(t) => {
+                self.members.object_type(t);
+                if holds_a_delegate(t, object) {
+                    self.members.delegate();
                 }
             }
             Ty::Unknown | Ty::Kept => self.members.unknown_type(&object.type_name.to_string()),
@@ -1275,6 +1332,11 @@ impl<'s> Pass<'s> {
         // A group's names are the object's it is a group of.
         let outer = (!matches!(ty, Ty::Plain))
             .then(|| std::mem::replace(&mut self.declared, declared(object)));
+        let built = match (ty, object.type_name.as_simple()) {
+            (Ty::Derived(_) | Ty::Native(_, false), Some(name)) => self.scope.declared_by(name),
+            _ => Vec::new(),
+        };
+        let built = std::mem::replace(&mut self.built, built);
         let aim = rules::rules_of(ty).find_map(|rule| rule.aim(object, ty, self));
         let prefix = aim
             .as_ref()
@@ -1434,6 +1496,7 @@ impl<'s> Pass<'s> {
         if let Some(outer) = outer {
             self.declared = outer;
         }
+        self.built = built;
         Ok(())
     }
 
@@ -1563,8 +1626,14 @@ impl<'s> Pass<'s> {
                     self.handler_name(first, span.start as usize..span.end as usize, at)?;
                 }
                 _ if matches!(ty, Ty::Plain) => {}
+                _ if self.built_declares(first) => {}
                 _ => self.member_name(name, ty, "the object")?,
             }
+        } else if name.parts.len() > 2 && self.scope.qualified_type(first, name.parts[1]).is_some()
+        {
+            // `T.Overlay.modal`: an attached object of a module imported
+            // under a name, whose import stays as written or is of the
+            // program's own types, is that module's, and so are its names.
         } else if first.starts_with(|c: char| c.is_ascii_uppercase()) {
             // An attached object: `Keys.onPressed`, `Component.onCompleted`,
             // and `Drag.active`, which is `DragSource.active`.
@@ -1783,6 +1852,25 @@ impl<'s> Pass<'s> {
         Some(span.start as usize..span.end as usize)
     }
 
+    /// Whether `name`, set on the object, is a member the files of the
+    /// project its type is declare, or a handler of one (`onColorChanged`
+    /// for a declared `color`).
+    fn built_declares(&self, name: &str) -> bool {
+        let declares = |n: &str| self.built.iter().any(|d| d == n);
+        if declares(name) {
+            return true;
+        }
+        let Some(signal) = name.strip_prefix("on") else {
+            return false;
+        };
+        let mut chars = signal.chars();
+        let Some(first) = chars.next().filter(char::is_ascii_uppercase) else {
+            return false;
+        };
+        let signal = format!("{}{}", first.to_ascii_lowercase(), chars.as_str());
+        declares(&signal) || signal.strip_suffix("Changed").is_some_and(declares)
+    }
+
     /// `onColorChanged` on a type whose `color` is `fill`: `onFillChanged`.
     fn handler_name(&mut self, handler: &str, span: Range<usize>, on: Ty) -> Step {
         let Some(signal) = handler.strip_prefix("on") else {
@@ -1847,7 +1935,7 @@ impl<'s> Pass<'s> {
             return Rename::Keep;
         }
         match on {
-            Ty::Plain | Ty::Font | Ty::Kept => Rename::Keep,
+            Ty::Plain | Ty::Font | Ty::Kept | Ty::AsWritten(_) => Rename::Keep,
             Ty::Unknown => Rename::Unknown,
             Ty::Exact(ty) | Ty::Derived(ty) => match renames_of(ty) {
                 Some(renames) => match lookup_rename(renames, name) {
@@ -1966,6 +2054,7 @@ impl<'s> Pass<'s> {
             }
             match ty {
                 Ty::Exact(t) => Some(t.property(name).is_some()),
+                Ty::AsWritten(t) if t.property(name).is_some() => Some(true),
                 Ty::Plain | Ty::Font => Some(false),
                 // The program's type has it, or the toolkit type it is
                 // built on; of a file built on it, the file may too.
@@ -1987,7 +2076,7 @@ impl<'s> Pass<'s> {
                             .and_then(|n| self.type_declares(n, name, 0))
                     }
                 }
-                Ty::Derived(_) | Ty::Unknown | Ty::Kept => object
+                Ty::Derived(_) | Ty::Unknown | Ty::Kept | Ty::AsWritten(_) => object
                     .type_name
                     .as_simple()
                     .and_then(|n| self.type_declares(n, name, 0)),
@@ -2169,7 +2258,7 @@ impl rules::File for Pass<'_> {
                     }
                     break;
                 }
-                Base::Native(_) | Base::Stop => break,
+                Base::Native(_) | Base::AsWritten(_) | Base::Stop => break,
                 Base::File(..) if step == 16 => break,
                 Base::File(root, home) => (root, home),
             };
@@ -2430,7 +2519,7 @@ fn renames_of(ty: &'static Type) -> Option<&'static [(&'static str, &'static str
 fn renames_on(on: Ty) -> Option<&'static [(&'static str, &'static str)]> {
     match on {
         Ty::Exact(ty) | Ty::Derived(ty) => renames_of(ty),
-        Ty::Plain | Ty::Font | Ty::Unknown | Ty::Native(..) | Ty::Kept => None,
+        Ty::Plain | Ty::Font | Ty::Unknown | Ty::Native(..) | Ty::Kept | Ty::AsWritten(_) => None,
     }
 }
 
@@ -2703,6 +2792,14 @@ fn holds_a_delegate(ty: &'static Type, object: &LjosObject<'_>) -> bool {
 
 /// The type of the member `name` of something of type `on`.
 fn member_ty(on: Ty, name: &str) -> Ty {
+    // What a member of a type whose names stay as written holds is Qt's
+    // too, and so are the names read off it.
+    if let Ty::AsWritten(ty) = on {
+        return match ty.property(name) {
+            Some(_) => Ty::Kept,
+            None => Ty::Unknown,
+        };
+    }
     let (Ty::Exact(ty) | Ty::Derived(ty)) = on else {
         return Ty::Unknown;
     };
@@ -3082,7 +3179,7 @@ impl<'a> Visit<'a> for Script<'_, '_> {
                     },
                     it.property.span.start,
                 ),
-                Ty::Unknown | Ty::Kept => self.keep(
+                Ty::Unknown | Ty::Kept | Ty::AsWritten(_) => self.keep(
                     Cause::AttachedOffUnknown {
                         name: name.to_owned(),
                     },
@@ -3252,7 +3349,7 @@ impl<'a> Visit<'a> for Script<'_, '_> {
             Rename::Keep if self.member_ty(self.scope, name).is_known() => return,
             // What a kept type has is not known: the name may be its own,
             // Qt's and kept as written, or the root's, which Ljós renames.
-            Rename::Keep if matches!(self.scope, Ty::Kept) => {
+            Rename::Keep if matches!(self.scope, Ty::Kept | Ty::AsWritten(_)) => {
                 if !matches!(self.pass.member(name, self.root), Rename::Keep) {
                     self.keep(
                         Cause::MaybeMember {

@@ -13,7 +13,7 @@
 //! it. A field one types into is not looked at.
 
 use super::controls::shown_texts;
-use crate::cx::Cx;
+use crate::cx::{Cx, own_name};
 
 /// `Text.RichText`, `Text.AutoText`, `Text.MarkdownText`
 /// and `Text.StyledText`, as Qt documents the enumeration.
@@ -240,17 +240,18 @@ pub(crate) fn check(cx: &mut Cx) {
     for (item, text) in shown_texts(cx) {
         let format = cx
             .engine
-            .untrack(|| cx.engine.read_by_name(item, "textFormat"))
+            .untrack(|| cx.engine.read_native(item, "textFormat"))
             .to_number() as i64;
         let Some(what) = shown_markup(&text, format) else {
             continue;
         };
+        let property = own_name(cx.engine, item, "textFormat");
         cx.report(
             "text-raw-markup",
             Some(item),
             format!(
                 "the text {:?} shows {what} as characters (or drops it), which only the program \
-                 reads; set `textFormat` to the markup it is written in, or take the markup out \
+                 reads; set `{property}` to the markup it is written in, or take the markup out \
                  before showing it",
                 text.trim()
             ),

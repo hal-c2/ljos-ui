@@ -286,7 +286,7 @@ Feature: Checking the scripts of a file written in Ljós's API
         """ljos
         import Ljos.Ui
         Item {
-          function first<Row>(rows: Row[]): Row { return rows[0] }
+          function first<Row>(rows: Row[], fallback: Row): Row { return rows[0] ?? fallback }
         }
         """
       And the file "Main.ljos":
@@ -294,13 +294,119 @@ Feature: Checking the scripts of a file written in Ljós's API
         import Ljos.Ui
         Item {
           Helper { id: helper }
-          property string name: helper.first(["a"])
+          property string name: helper.first(["a"], "b")
         }
         """
       When the files are checked
       Then the check reports:
         """
         2 files, 0 errors, 0 warnings
+        """
+
+    Scenario: A generic function of a module is held to what its type parameters are called with
+      Given the file "calls.ts":
+        """ts
+        export interface Right { b: number }
+        export function unwrap<T>(v: { a: T } | { b: T }): T { return "a" in v ? v.a : v.b }
+        export function project<T, U>(x: T, f: (x: T) => U): U { return f(x) }
+        export function id<T>(x: T): T { return x }
+        export function small<T extends number>(x: T): T { return x }
+        """
+      And the file "Show.ljos":
+        """ljos
+        import Ljos.Ui
+        import "calls.ts" as Calls
+        Item {
+          property Calls.Right given: ({ b: 2 })
+          property real b: Calls.unwrap(given)
+          property real same: Calls.project(1, Calls.id)
+          property string label: Calls.project(1, Calls.id)
+          function pick(): string {
+            const f: (x: string) => string = Calls.small
+            return f("a")
+          }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Show.ljos:7:34: error: `label` is a string; this gives it a number [ts-assign-type]
+        Show.ljos:9:46: error: `f` is `(x: string) => string`; this gives it `(x: number) => number` [ts-assign-type]
+        2 files, 2 errors, 0 warnings
+        ljos: 2 errors
+        """
+
+    Scenario: A generic call reads type parameters that name each other, and functions in turn
+      Given the file "calls.ts":
+        """ts
+        export function same<T extends U, U>(x: T, sample: U): T { return x }
+        export function chain<T, U, V>(x: T, first: (x: T) => U, next: (x: U) => V): V { return next(first(x)) }
+        export function id<T>(x: T): T { return x }
+        """
+      And the file "Show.ljos":
+        """ljos
+        import Ljos.Ui
+        import "calls.ts" as Calls
+        Item {
+          property real fits: Calls.same<number, number>(1, 2)
+          property real wrong: Calls.same<number, string>(1, "s")
+          property string label: Calls.chain(1, x => "s", s => s.length)
+          function pick(): string {
+            const f: ((x: number) => string) | undefined = Calls.id
+            return f === undefined ? "" : f(2)
+          }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Show.ljos:5:43: error: `T` extends a string, and is given a number [ts-assign-type]
+        Show.ljos:6:34: error: `label` is a string; this gives it a number [ts-assign-type]
+        Show.ljos:8:60: error: `f` is a function or undefined; this gives it a function [ts-assign-type]
+        2 files, 3 errors, 0 warnings
+        ljos: 3 errors
+        """
+
+    Scenario: A returned function's type parameter that extends a later one of its own follows the outer call's type arguments
+      Given the file "make.ts":
+        """ts
+        export function factory<T>(x: T): { m<V extends U, U extends T>(v: V, u: U): V } { return { m: (v, u) => x === undefined ? v : u === undefined ? v : v } }
+        """
+      And the file "Show.ljos":
+        """ljos
+        import Ljos.Ui
+        import "make.ts" as Make
+        Item {
+          property real fits: Make.factory<number>(1).m<number, number>(1, 2)
+          property string wrong: Make.factory<number>(1).m<string, number>("x", 2)
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Show.ljos:5:60: error: `V` extends a number, and is given a string [ts-assign-type]
+        2 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
+    Scenario: A component's own generic function is read with its type parameters
+      Given the file "Show.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          function same<T>(x: T) { return x }
+          function wrong<T>(x: T): T { return x === undefined ? x : 1 }
+          readonly property real size: same(1)
+          readonly property string label: same(1)
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Show.ljos:4:47: error: this function returns a `T`; this gives it a number [ts-assign-type]
+        Show.ljos:6:43: error: `label` is a string; this gives it a number [ts-assign-type]
+        1 files, 2 errors, 0 warnings
+        ljos: 2 errors
         """
 
     Scenario: A typed rest parameter of another component's function takes only what it declares

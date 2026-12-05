@@ -8,7 +8,10 @@
 Feature: Checking translated text
   `ljos check` holds a file of Ljós's API to its own way of translating:
   a message is written out where it is, so a translator gets all of it,
-  and `qsTr` is Qt's, for Qt's QML only.
+  and `qsTr` is Qt's, for Qt's QML only. A `.po` catalogue in the
+  project's `i18n` that lacks a message of the sources is said too: the id
+  of a message is its text, so one changed since the last extract shows as
+  written, in every language.
 
   Scenario: qsTr in a file of Ljós's API names the tagged template
     Given the file "Title.ljos" without its indentation:
@@ -94,4 +97,74 @@ Feature: Checking translated text
     Then the check reports the lines:
       """
       Role.ljos:5:39: error: the forms of `select` need `other`, the form shown when none matches [i18n-other]
+      """
+
+  Scenario: A catalogue that lacks a message of the sources is a warning that names it
+    Given the file "Main.ljos" without its indentation:
+      """ljos
+      import Ljos.Ui
+      import Ljos.Core
+      Item {
+        property string who: "Ada"
+        property string greeting: t`Hello ${who}`
+      }
+      """
+    And the file "i18n/is.po" without its indentation:
+      """po
+      msgid "Hello {name}"
+      msgstr "Halló {name}"
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      i18n/is.po:1:1: warning: lacks 1 of the application's messages ("Hello {who}"); `ljos i18n extract` adds them [catalogue-lacks]
+      1 files, 0 errors, 1 warnings
+      """
+
+  Scenario: A catalogue that does not read is a warning at its line, and the others are still checked
+    Given the file "Main.ljos" without its indentation:
+      """ljos
+      import Ljos.Ui
+      import Ljos.Core
+      Item {
+        property string who: "Ada"
+        property string greeting: t`Hello ${who}`
+      }
+      """
+    And the file "i18n/de.po" without its indentation:
+      """po
+      msgid "Hello {who}"
+      msgstr "Hallo {who}
+      """
+    And the file "i18n/is.po" without its indentation:
+      """po
+      msgid "Hello {name}"
+      msgstr "Halló {name}"
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      i18n/de.po:2:1: warning: the catalogue does not read (expected a string in double quotes), so what it lacks is not known [catalogue-lacks]
+      i18n/is.po:1:1: warning: lacks 1 of the application's messages ("Hello {who}"); `ljos i18n extract` adds them [catalogue-lacks]
+      1 files, 0 errors, 2 warnings
+      """
+
+  Scenario: A message a catalogue has without a translation is not lacking
+    Given the file "Main.ljos" without its indentation:
+      """ljos
+      import Ljos.Ui
+      import Ljos.Core
+      Item {
+        property string greeting: t`Open`
+      }
+      """
+    And the file "i18n/is.po" without its indentation:
+      """po
+      msgid "Open"
+      msgstr ""
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      1 files, 0 errors, 0 warnings
       """

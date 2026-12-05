@@ -719,13 +719,13 @@ module Ljos.Core
 
 module Ljos.Design
 	Colors Ljos/Design/Colors.qml
+	Corners Ljos/Design/Corners.qml
 	EnterTransition Ljos/Design/EnterTransition.qml
 	ExitTransition Ljos/Design/ExitTransition.qml
 	Materials Ljos/Design/Materials.qml
 	Motion Ljos/Design/Motion.qml
 	MoveBehavior Ljos/Design/MoveBehavior.qml
 	PressBehavior Ljos/Design/PressBehavior.qml
-	Shape Ljos/Design/Shape.qml
 	Spacing Ljos/Design/Spacing.qml
 	Typography Ljos/Design/Typography.qml
 	type Ljos/Design/Colors.qml Colors
@@ -797,6 +797,17 @@ module Ljos.Design
 		signal textOnInfoChanged
 		signal scrimChanged
 		signal shadowChanged
+	type Ljos/Design/Corners.qml Corners
+		prototype QtQml.QtObject named
+		is singleton
+		prop small QtQml.int named readonly
+		prop medium QtQml.int named readonly
+		prop large QtQml.int named readonly
+		prop full QtQml.int named readonly
+		signal smallChanged
+		signal mediumChanged
+		signal largeChanged
+		signal fullChanged
 	type Ljos/Design/EnterTransition.qml EnterTransition
 		prototype QtQuick.Transition named
 		prop origin QtQml.int named
@@ -1048,17 +1059,6 @@ module Ljos.Design
 		prop reduced QtQml.bool named readonly
 		signal durationChanged
 		signal reducedChanged
-	type Ljos/Design/Shape.qml Shape
-		prototype QtQml.QtObject named
-		is singleton
-		prop small QtQml.int named readonly
-		prop medium QtQml.int named readonly
-		prop large QtQml.int named readonly
-		prop full QtQml.int named readonly
-		signal smallChanged
-		signal mediumChanged
-		signal largeChanged
-		signal fullChanged
 	type Ljos/Design/Spacing.qml Spacing
 		prototype QtQml.QtObject named
 		is singleton
@@ -1986,6 +1986,7 @@ module Ljos.Ui
 		signal bottomPaddingChanged
 		signal linkActivated link:string
 		signal linkHovered link:string
+		signal contentSizeChanged
 		signal lineLaidOut line:QtObject
 		method forceLayout
 		method linkAt returns:string
@@ -5525,6 +5526,7 @@ module QtQuick
 		signal bottomPaddingChanged
 		signal linkActivated link:string
 		signal linkHovered link:string
+		signal contentSizeChanged
 		signal lineLaidOut line:QtObject
 		method forceLayout
 		method linkAt returns:string
@@ -6518,6 +6520,7 @@ module QtQuick
 		signal bottomPaddingChanged
 		signal renderTypeChanged
 		signal editingFinished
+		signal contentSizeChanged
 		method select
 		method selectAll
 		method selectWord

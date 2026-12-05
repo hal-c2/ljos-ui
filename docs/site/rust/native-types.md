@@ -226,7 +226,20 @@ LJOS_TYPES=write cargo test --no-fail-fast   # writes ljostypes.json; commit it
 cargo test                                   # fails, naming that command, when it is stale
 ```
 
+Write the file again **before** QML uses what you added. `build.rs` knows only what `ljostypes.json` says, so a new invokable, property, signal or enum key that QML names fails the build until the file has it, and `cargo build` cannot write it. `LJOS_TYPES=write` lets that one build through: a file that does not compile against the old description is packed as failing, with a `cargo:warning`, so the test can run and write the new one. The next build compiles everything against it.
+
 With `ljostypes.json` in place, the compiler checks every member on your native types—including grouped properties, attached types and enum keys—at build time, failing the build on any unknown property or signal handler name (`onBumpd:`, `Counter.Eleven`). If your native types live in a separate library crate, your application's `build.rs` can call `ljos::build::compile_dir("qml".as_ref(), natives::register, &out)` directly without a `ljostypes.json` file.
+
+## Building against a local checkout of Ljós
+
+To try a change to Ljós itself, a `[patch]` can point your `git` dependency at a local checkout:
+
+```toml
+[patch."https://github.com/olafura/ljos-ui"]
+ljos = { path = "../ljos-ui/crates/ljos" }
+```
+
+That build rewrites `Cargo.lock`: the Ljós packages lose their `git` source and become path packages. Once the `[patch]` is gone, a clean `cargo build --locked` (as CI runs it) refuses that lockfile, because it would have to change it. Cargo does not warn about this, and Ljós cannot: a build script cannot tell a `[patch]` from an ordinary path dependency. So keep the `[patch]` out of what you commit (`.cargo/config.toml` in an ignored file takes it too), and before you commit, remove it, restore the lockfile (`git checkout Cargo.lock`), and check that `cargo build --locked` passes.
 
 ## Previewing without your Rust
 

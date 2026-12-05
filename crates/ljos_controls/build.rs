@@ -43,12 +43,13 @@ fn main() {
     let mut files: Vec<(String, Vec<u8>)> = Vec::new();
     let mut failed = false;
     for r in results {
+        let name = r.name();
         match r.result {
             Ok(c) => {
                 // A module's error fails the file too; say it, at the module's line.
                 for (module, d) in c.all_diagnostics() {
                     let (_, _, message) = ljos_compiler::text_error(module, d);
-                    println!("cargo:warning={}.qml: {message}", r.key);
+                    println!("cargo:warning={name}: {message}");
                 }
                 failed |= c.has_errors();
                 let bytes = c
@@ -59,7 +60,7 @@ fn main() {
             }
             Err(ds) => {
                 for d in ds {
-                    println!("cargo:warning={}.qml: {}", r.key, d.message);
+                    println!("cargo:warning={name}: {}", d.message);
                 }
                 failed = true;
             }

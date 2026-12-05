@@ -1,8 +1,8 @@
 module Ljos.Design
 singleton Colors 1.0 Colors.qml
+singleton Corners 1.0 Corners.qml
 singleton Materials 1.0 Materials.qml
 singleton Motion 1.0 Motion.qml
-singleton Shape 1.0 Shape.qml
 singleton Spacing 1.0 Spacing.qml
 singleton Typography 1.0 Typography.qml
 EnterTransition 1.0 EnterTransition.qml

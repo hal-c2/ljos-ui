@@ -792,6 +792,49 @@ fn a_face_attaches_the_object_the_type_it_faces_attaches() {
 }
 
 #[test]
+fn a_member_a_face_renames_is_found_by_its_native_name() {
+    let e = engine();
+    let rect_meta = e.lookup_type("Test", "Rectangle").unwrap();
+    let color = rect_meta.property_index("color").unwrap();
+    let face: MetaRef = MetaBuilder::new("Box")
+        .module("Test")
+        .face(rect_meta.clone())
+        .rename("color", "fill")
+        .build_shared();
+    // A type built on the face inherits its names, and an application
+    // written in them has no `color` to read.
+    let card: MetaRef = MetaBuilder::new("Card").base(face.clone()).build_shared();
+    for meta in [&face, &card] {
+        assert_eq!(meta.property_index("color"), None, "{}", meta.name);
+        assert_eq!(meta.property_index("fill"), Some(color), "{}", meta.name);
+        assert_eq!(
+            meta.native_property_index("color"),
+            Some(color),
+            "{}",
+            meta.name
+        );
+        assert_eq!(
+            meta.native_property_index("fill"),
+            Some(color),
+            "{}",
+            meta.name
+        );
+        assert_eq!(meta.native_property_index("nothing"), None, "{}", meta.name);
+    }
+    let c = e.create(card, None).unwrap();
+    e.set(c, Rectangle::COLOR, Color::from_rgba8(255, 0, 0, 255))
+        .unwrap();
+    assert_eq!(e.find_property(c, "color"), None);
+    assert_eq!(e.find_native_property(c, "color"), Some(color));
+    assert_eq!(e.read_native(c, "color").to_js_string(), "#ff0000");
+    assert_eq!(e.read_native(c, "color"), e.read_by_name(c, "fill"));
+    assert_eq!(e.read_by_name(c, "color"), Value::Undefined);
+    assert_eq!(e.read_native(c, "nothing"), Value::Undefined);
+    e.destroy_now(c);
+    assert_eq!(e.read_native(c, "color"), Value::Null);
+}
+
+#[test]
 fn contexts_resolve_ids_through_parents() {
     let e = engine();
     let outer = e.create_context(None);

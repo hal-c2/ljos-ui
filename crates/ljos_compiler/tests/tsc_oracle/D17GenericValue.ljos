@@ -1,0 +1,9 @@
+// expect: accept
+// A function where a generic one is wanted is told its parameters as the generic one has them.
+import Ljos.Ui
+Item {
+    function pick(): number {
+        const same: <T>(x: T) => T = (x) => x
+        return same(1)
+    }
+}

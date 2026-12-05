@@ -216,6 +216,9 @@ pub(crate) struct Members {
     /// A script of the file binds `Component` itself, so no word of that
     /// name is surely the component type.
     component_bound: bool,
+    /// A script of the file binds `Font` itself, so `Font.Bold` may not be
+    /// the font type's.
+    font_bound: bool,
     /// The values that go to a `color`.
     colours: Vec<Range<usize>>,
     /// The file has a delegate, whose model's roles are in sight.
@@ -492,6 +495,7 @@ impl Members {
     /// The names a script of the file binds itself.
     pub(crate) fn script(&mut self, own: &Bindings) {
         self.component_bound |= own.binds_anywhere(COMPONENT);
+        self.font_bound |= own.binds_anywhere(FONT);
     }
 
     /// Whether the pass sees every name in sight of the file's scripts:
@@ -545,7 +549,15 @@ impl Members {
             let component = name == COMPONENT
                 && !self.component_bound
                 && (after.starts_with('.') || after.trim_start().starts_with('{'));
-            !read_off && !component && !own(&at) && !self.typed.iter().any(|t| t.contains(&at))
+            // `Font.DemiBold` of Qt's QML is read off the `Font` that
+            // `Font.of` is, which has Qt's font enums, unless a script
+            // binds the name.
+            let font = name == FONT && !self.font_bound && after.starts_with('.');
+            !read_off
+                && !component
+                && !font
+                && !own(&at)
+                && !self.typed.iter().any(|t| t.contains(&at))
         });
         elsewhere.then_some(Hider::Word)
     }

@@ -15,7 +15,7 @@ pub(crate) fn check(cx: &mut Cx) {
             continue;
         }
         let on_tab = e
-            .untrack(|| e.read_by_name(item, "activeFocusOnTab"))
+            .untrack(|| e.read_native(item, "activeFocusOnTab"))
             .to_boolean();
         if !on_tab {
             continue;

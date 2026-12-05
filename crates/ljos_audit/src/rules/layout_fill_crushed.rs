@@ -153,7 +153,7 @@ fn need(e: &Engine, shown: &[ObjectId], item: ObjectId, axis: usize, depth: usiz
     let held = if is_a::<Control>(e, item) {
         // What a control holds needs its padding around it.
         let content = e
-            .untrack(|| e.read_by_name(item, "contentItem"))
+            .untrack(|| e.read_native(item, "contentItem"))
             .as_object()
             .filter(|c| shown.contains(c));
         let pad = match axis {

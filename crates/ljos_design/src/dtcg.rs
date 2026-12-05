@@ -17,7 +17,7 @@
 //!       "dark": { "$value": { "colorSpace": "srgb", "components": [0.8078, 0.5765, 0.8471], "hex": "#ce93d8" } }
 //!     }
 //!   },
-//!   "Shape": { "medium": { "$type": "dimension", "$value": { "value": 10, "unit": "px" } } },
+//!   "Corners": { "medium": { "$type": "dimension", "$value": { "value": 10, "unit": "px" } } },
 //!   "Motion": { "enterPanel": { "$type": "duration", "$value": { "value": 220, "unit": "ms" } } }
 //! }
 //! ```
@@ -39,7 +39,6 @@
 //! held to what a theme file holds it to, with the same words.
 
 use crate::color::Srgba;
-use crate::module::SINGLETONS;
 use crate::theme::{
     self, Entry, Json, Kind, NOT_ROLES, Pos, Read, Reader, RoleSpec, Setting, Spanned, Theme,
     ThemeError, Variants, json_number, json_string,
@@ -310,15 +309,24 @@ pub fn import(file: &str, text: &str) -> Result<Theme, Vec<ThemeError>> {
     };
     let mut entries = Vec::new();
     let mut errors = Vec::new();
+    let mut warnings = Vec::new();
     let mut others = Vec::new();
+    let mut seen = Vec::new();
     for (section, at, body) in groups {
         if section.starts_with('$') {
             continue;
         }
-        let Some(singleton) = SINGLETONS.into_iter().find(|s| *s == section.as_str()) else {
+        let Some((singleton, old)) = theme::singleton_of(section) else {
             others.push((section, *at));
             continue;
         };
+        if let Some(message) = theme::set_twice(&mut seen, singleton, section) {
+            errors.push(error(*at, message));
+            continue;
+        }
+        if let Some(old) = old {
+            warnings.push(error(*at, theme::renamed_warning(old, singleton)));
+        }
         let Json::Object(members) = &body.value else {
             errors.push(error(
                 body.at,
@@ -375,6 +383,7 @@ pub fn import(file: &str, text: &str) -> Result<Theme, Vec<ThemeError>> {
         Ok(Theme {
             file: file.to_owned(),
             entries,
+            warnings,
         })
     } else {
         errors.sort_by_key(|e| (e.line, e.column));
@@ -711,6 +720,7 @@ fn curve(nodes: [&Spanned; 2], value: &Spanned) -> Json {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::module::SINGLETONS;
 
     fn same(a: &Theme, b: &Theme) {
         let strip = |t: &Theme| -> Vec<(&str, String, Setting)> {
@@ -736,7 +746,7 @@ mod tests {
     "seedHue": 30.5
   },
   "Spacing": { "unit": 5, "md": 22 },
-  "Shape": { "small": 2, "medium": 6, "full": 9999 },
+  "Corners": { "small": 2, "medium": 6, "full": 9999 },
   "Typography": { "bodySize": 15, "bodyLineHeight": 24, "bodyWeight": 500 },
   "Motion": {
     "enterPanel": 220,
@@ -815,6 +825,44 @@ mod tests {
         // A colour the same in light and dark is one token.
         assert!(tokens.contains("\"scrim\": {\n      \"$type\": \"color\",\n      \"$value\": {"));
         assert_eq!(token_type(&theme::roles()[0]), "number");
+    }
+
+    #[test]
+    fn the_old_name_of_the_corners_is_read_with_a_warning_that_names_the_new_one() {
+        let t = import(
+            "brand.tokens.json",
+            "{\n  \"Shape\": { \"medium\": { \"$type\": \"dimension\", \"$value\": \"10px\" } }\n}",
+        )
+        .unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(t.entries.len(), 1);
+        assert_eq!(
+            (t.entries[0].singleton, t.entries[0].name.as_str()),
+            ("Corners", "medium")
+        );
+        assert_eq!(t.entries[0].value, Setting::Int(10));
+        let [w] = t.warnings.as_slice() else {
+            panic!("{:?}", t.warnings)
+        };
+        assert_eq!(
+            w.to_string(),
+            "brand.tokens.json:2:3: \"Shape\" is now \"Corners\": rename the group to \
+             \"Corners\" (\"Shape\" is read until the next release)"
+        );
+        // Exported again, it is under the new name.
+        assert!(export(&t).contains("\"Corners\": {"), "{}", export(&t));
+    }
+
+    #[test]
+    fn the_corners_under_both_names_are_refused_at_the_second() {
+        let e = import_one_error(
+            "{\n  \"Corners\": { \"small\": { \"$type\": \"dimension\", \"$value\": \"3px\" } },\n  \
+             \"Shape\": { \"medium\": { \"$type\": \"dimension\", \"$value\": \"10px\" } }\n}",
+        );
+        assert_eq!(
+            e.to_string(),
+            "brand.tokens.json:3:3: \"Shape\" and \"Corners\" both set Corners: keep \"Corners\" \
+             alone"
+        );
     }
 
     #[test]

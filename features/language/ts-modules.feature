@@ -363,6 +363,104 @@ Feature: TypeScript modules imported by a QML file
       ljos: 2 errors
       """
 
+  Scenario: An interface that extends another has the other's members too
+    Given the file "caps.ts":
+      """ts
+      export interface Point { title: string }
+      export interface Capability extends Point { icon: string }
+      export const caps: readonly Capability[] = [{ title: "Run", icon: "run" }]
+      """
+    And the file "Pick.ljos":
+      """ljos
+      import Ljos.Ui
+      import "caps.ts" as Caps
+      Item {
+        property Caps.Capability picked: ({ title: "Stop", icon: "stop" })
+        property Caps.Capability half: ({ icon: "half" })
+        function name(cap: Caps.Capability): string { return cap.title + cap.icon }
+        function all(): string { return Caps.caps.map(cap => name(cap)).join(", ") }
+      }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      Pick.ljos:5:40: error: `half.title` is a string, and this leaves it out [ts-assign-type]
+      2 files, 1 errors, 0 warnings
+      ljos: 1 errors
+      """
+
+  # The unknown name itself is not reported yet (#969).
+  Scenario: An interface that extends a name the checker does not know still has its own members
+    Given the file "caps.ts":
+      """ts
+      export interface Capability extends Pointt { icon: string }
+      """
+    And the file "Pick.ljos":
+      """ljos
+      import Ljos.Ui
+      import "caps.ts" as Caps
+      Item {
+        property Caps.Capability picked: ({ icon: "stop" })
+        property Caps.Capability bare: ({})
+      }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      Pick.ljos:5:40: error: `bare.icon` is a string, and this leaves it out [ts-assign-type]
+      2 files, 1 errors, 0 warnings
+      ljos: 1 errors
+      """
+
+  Scenario: An interface that extends a class of the web still has its own members
+    Given the file "caps.ts":
+      """ts
+      export interface Tagged extends Headers { count: number }
+      """
+    And the file "Pick.ljos":
+      """ljos
+      import Ljos.Ui
+      import "caps.ts" as Caps
+      Item {
+        property Caps.Tagged picked: ({ count: 1 })
+        property Caps.Tagged wrong: ({ count: "many" })
+      }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      Pick.ljos:5:37: error: `wrong.count` is a number; this gives it a string [ts-assign-type]
+      2 files, 1 errors, 0 warnings
+      ljos: 1 errors
+      """
+
+  Scenario: A base interface written after what extends it keeps the alias and the interface it names
+    Given the file "shapes.ts":
+      """ts
+      export interface Child extends Base { size: number }
+      export type Id = string
+      export interface Part { n: number }
+      export interface Base { id: Id; part: Part }
+      """
+    And the file "Pick.ljos":
+      """ljos
+      import Ljos.Ui
+      import "shapes.ts" as Shapes
+      Item {
+        property Shapes.Child picked: ({ id: "a", part: { n: 1 }, size: 2 })
+        property Shapes.Base wrongId: ({ id: 1, part: { n: 1 } })
+        property Shapes.Base wrongPart: ({ id: "a", part: { n: "one" } })
+      }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      Pick.ljos:5:39: error: `wrongId.id` is a string; this gives it a number [ts-assign-type]
+      Pick.ljos:6:41: error: `wrongPart.part` is an object; this gives it an object [ts-assign-type]
+      2 files, 2 errors, 0 warnings
+      ljos: 2 errors
+      """
+
   Scenario: TypeScript reads a declaration typed by the module as the checker does
     Given the file "Pick.ljos":
       """ljos

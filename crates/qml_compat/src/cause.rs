@@ -1235,6 +1235,23 @@ pub enum Aliased {
     /// `Q.Name` written as `Name` would be another type: an import after
     /// it, or an inline component of the file, has that name.
     Shadowed { name: String, qualifier: String },
+    /// A file in Ljós's API names `Q.Name`, a type no module of Ljós's API
+    /// has: its `.ljos` file could import neither (`ljos-qt-import`).
+    Missing { qualifier: String, name: String },
+    /// A file in Ljós's API names `Q.Name` where `ljos`, which it imports,
+    /// has a type of that name that is not Qt's.
+    OwnType {
+        qualifier: String,
+        name: String,
+        ljos: String,
+    },
+    /// A file in Ljós's API names `Q.Name`, which is `ljos`'s, a module of
+    /// Ljós's API the file does not import.
+    NotImported {
+        qualifier: String,
+        name: String,
+        ljos: String,
+    },
 }
 
 impl std::fmt::Display for Aliased {
@@ -1265,6 +1282,26 @@ impl std::fmt::Display for Aliased {
             Aliased::Shadowed { name, qualifier } => write!(
                 f,
                 "`{qualifier}.{name}` written as `{name}` would be another type of the file's"
+            ),
+            Aliased::Missing { qualifier, name } => write!(
+                f,
+                "it names `{qualifier}.{name}`, which is not lowered yet: Ljós's API has no {name} yet"
+            ),
+            Aliased::OwnType {
+                qualifier,
+                name,
+                ljos,
+            } => write!(
+                f,
+                "it names `{qualifier}.{name}`, Qt's, where `{ljos}` has a `{name}` of its own: written in Ljós's API, it is `{ljos}`'s"
+            ),
+            Aliased::NotImported {
+                qualifier,
+                name,
+                ljos,
+            } => write!(
+                f,
+                "it names `{qualifier}.{name}`, which is `{ljos}`'s, a module it does not import"
             ),
         }
     }

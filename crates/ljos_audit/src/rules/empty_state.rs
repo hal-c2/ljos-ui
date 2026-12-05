@@ -17,7 +17,7 @@ use super::controls::{shown_texts, text_of};
 use crate::cx::{Cx, is_a, scene_rect, shown_items, within};
 
 fn view_part(e: &Engine, view: ObjectId, name: &str) -> Option<ObjectId> {
-    e.untrack(|| e.read_by_name(view, name)).as_object()
+    e.untrack(|| e.read_native(view, name)).as_object()
 }
 
 fn over(a: Rect, b: Rect) -> bool {
@@ -32,7 +32,7 @@ pub(crate) fn check(cx: &mut Cx) {
     let busy: Vec<Rect> = shown
         .iter()
         .filter(|i| is_a::<BusyIndicator>(e, **i))
-        .filter(|i| e.untrack(|| e.read_by_name(**i, "running")).to_boolean())
+        .filter(|i| e.untrack(|| e.read_native(**i, "running")).to_boolean())
         .filter_map(|i| scene_rect(e, *i))
         .collect();
     for view in shown.iter().copied().filter(|i| is_a::<ItemView>(e, *i)) {

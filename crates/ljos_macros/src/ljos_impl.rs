@@ -186,22 +186,6 @@ fn type_name(t: &Type) -> String {
     }
 }
 
-/// For `-> Result<T, E>`, `Some(T)`.
-pub(crate) fn result_ok(t: &Type) -> Option<&Type> {
-    let Type::Path(p) = t else { return None };
-    let seg = p.path.segments.last()?;
-    if seg.ident != "Result" {
-        return None;
-    }
-    let syn::PathArguments::AngleBracketed(a) = &seg.arguments else {
-        return None;
-    };
-    a.args.iter().find_map(|g| match g {
-        syn::GenericArgument::Type(t) => Some(t),
-        _ => None,
-    })
-}
-
 /// The call expression for an exposed method, given argument idents.
 pub(crate) fn call(fn_ident: &Ident, s: &Shape, args: &[Ident], e: &TokenStream2) -> TokenStream2 {
     match (&s.receiver, s.cx) {
@@ -352,16 +336,14 @@ pub(crate) fn ljos_impl_parts(mut item: ItemImpl) -> Result<(ItemImpl, TokenStre
                     ReturnType::Default => None,
                     ReturnType::Type(_, t) => Some(t),
                 };
-                let ok_ty = ret_ty.and_then(result_ok);
-                let unwrap = if ok_ty.is_some() {
-                    quote!(let r = r.map_err(::core::convert::Into::<#e::EngineError>::into)?;)
-                } else {
-                    quote!()
-                };
-                let value_ty: TokenStream2 = match (ok_ty, ret_ty) {
-                    (Some(t), _) => quote!(#t),
-                    (None, Some(t)) => quote!(#t),
-                    (None, None) => quote!(()),
+                // Through a trait rather than by the tokens, so that an alias
+                // of `Result` is read as one.
+                let (unwrap, value_ty): (TokenStream2, TokenStream2) = match ret_ty {
+                    Some(t) => (
+                        quote!(let r = <#t as #p::Returns>::returned(r)?;),
+                        quote!(<#t as #p::Returns>::Value),
+                    ),
+                    None => (quote!(), quote!(())),
                 };
                 if matches!(member.kind, Kind::Complete) {
                     if !s.args.is_empty() {

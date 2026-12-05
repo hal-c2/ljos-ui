@@ -79,4 +79,61 @@ pub mod __private {
     pub use js_sys;
     pub use wasm_bindgen::JsValue;
     pub use wasm_bindgen::prelude::wasm_bindgen;
+
+    /// What an exposed method's return is to QML, as the engine's
+    /// `__private::Returns` has it: the macro cannot tell an alias of
+    /// `Result` from a value by its tokens, the compiler can.
+    #[diagnostic::on_unimplemented(
+        message = "an exposed method returns a value QML takes (`LjosValue`), `()`, or a `Result` of one whose error converts into `EngineError`; `{Self}` is none of them"
+    )]
+    pub trait Returns {
+        /// The value QML is given.
+        type Value: super::LjosValue;
+        fn returned(self) -> Result<Self::Value, super::EngineError>;
+    }
+
+    impl<T: super::LjosValue> Returns for T {
+        type Value = T;
+        fn returned(self) -> Result<T, super::EngineError> {
+            Ok(self)
+        }
+    }
+
+    impl<T: super::LjosValue, E: Into<super::EngineError>> Returns for Result<T, E> {
+        type Value = T;
+        fn returned(self) -> Result<T, super::EngineError> {
+            self.map_err(Into::into)
+        }
+    }
+
+    /// The length of a metadata line put together from `parts`, some of
+    /// which only the compiler knows (a return's `LjosValue::KIND_JSON`).
+    pub const fn line_len(parts: &[&str]) -> usize {
+        let mut len = 0;
+        let mut i = 0;
+        while i < parts.len() {
+            len += parts[i].len();
+            i += 1;
+        }
+        len
+    }
+
+    /// `parts` joined, as the static the linker gathers into the section.
+    pub const fn line_bytes<const N: usize>(parts: &[&str]) -> [u8; N] {
+        let mut out = [0; N];
+        let mut at = 0;
+        let mut i = 0;
+        while i < parts.len() {
+            let part = parts[i].as_bytes();
+            let mut j = 0;
+            while j < part.len() {
+                out[at] = part[j];
+                at += 1;
+                j += 1;
+            }
+            i += 1;
+        }
+        assert!(at == N, "the line is as long as its parts");
+        out
+    }
 }

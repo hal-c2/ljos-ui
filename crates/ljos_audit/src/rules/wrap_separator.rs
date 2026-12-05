@@ -21,7 +21,7 @@ use crate::cx::{Cx, is_a, paints, scene_rect, shown_items, shown_opacity, slack}
 const SEPARATOR_PX: f64 = 2.0;
 
 fn shown(e: &Engine, o: ObjectId) -> bool {
-    e.untrack(|| e.read_by_name(o, "visible").to_boolean())
+    e.untrack(|| e.read_native(o, "visible").to_boolean())
 }
 
 fn separator(cx: &Cx, snapshot: Option<&FrameSnapshot>, o: ObjectId) -> bool {

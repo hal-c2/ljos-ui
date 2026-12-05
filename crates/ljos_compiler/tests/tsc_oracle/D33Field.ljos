@@ -1,0 +1,11 @@
+// expect: accept
+// A generic function in an object goes where a function its type parameter can be made is wanted.
+import Ljos.Ui
+import "D33Field.ts" as M
+Item {
+    function pick(): string {
+        const src = { f: M.id }
+        const dst: { f: (x: string) => string } = src
+        return dst.f("a")
+    }
+}

@@ -1281,11 +1281,12 @@ fn an_audit_not_let_act_runs_no_handler_and_says_what_it_did_not_check() {
         "\n{report}"
     );
     // The checks that act, and those that let the application run.
-    let mut acting: Vec<&str> = crate::rules::ACTS
-        .iter()
-        .flat_map(|c| c.codes.iter().copied())
+    let mut acting: Vec<&str> = crate::rules::acting_only()
+        .into_iter()
         .chain(crate::health::RUNNING.iter().copied())
         .collect();
+    // What a reading check reports as well is checked without acting.
+    assert!(!acting.contains(&"layout-offscreen"));
     acting.sort_unstable();
     assert_eq!(report.not_checked, acting);
     assert!(
@@ -1464,6 +1465,50 @@ fn rows_of_a_list_past_the_window_that_cannot_scroll_are_offscreen() {
         .filter_map(|f| f.name.clone())
         .collect();
     assert_eq!(names, ["Medium", "High", "Extra High", "Max"], "\n{report}");
+}
+
+/// More stops above the window than an audit gives focus to see whether
+/// they come in (#963): the ones past that are reported as they stand, as
+/// an audit that may not act reports them, and say they were not focused.
+#[test]
+fn stops_past_the_most_an_audit_focuses_are_still_reported() {
+    let most = super::rules::layout_offscreen::MOST;
+    let count = most + 2;
+    let report = offscreen(&page(&format!(
+        r##"
+    Repeater {{
+        model: {count}
+        Rectangle {{
+            required property int index
+            x: 12; y: -52
+            width: 160; height: 40
+            activeFocusOnTab: true
+            Accessible.role: Accessible.Link
+            Accessible.name: "Link " + index
+        }}
+    }}"##
+    )));
+    let found: Vec<_> = report
+        .findings
+        .iter()
+        .filter(|f| f.code == "layout-offscreen")
+        .collect();
+    assert_eq!(found.len(), count, "\n{report}");
+    let focused = found
+        .iter()
+        .filter(|f| f.message.ends_with("even with keyboard focus"))
+        .count();
+    assert_eq!(focused, most, "\n{report}");
+    let rest: Vec<_> = found
+        .iter()
+        .filter(|f| f.message.contains("not given keyboard focus"))
+        .filter_map(|f| f.name.as_deref())
+        .collect();
+    assert_eq!(
+        rest,
+        [format!("Link {most}"), format!("Link {}", most + 1)],
+        "\n{report}"
+    );
 }
 
 #[test]
@@ -2208,4 +2253,19 @@ Item {
 ";
     let report = audit_within(source, "part");
     assert_eq!(report.of("health-loader-failed").count(), 1, "\n{report}");
+}
+
+#[test]
+fn advice_names_a_property_as_the_type_of_the_item_calls_it() {
+    use crate::cx::own_name;
+    let e = engine();
+    let make = |uri: &str| {
+        e.create(e.lookup_type(uri, "Text").unwrap(), None)
+            .unwrap_or_else(|err| panic!("{uri}: {err}"))
+    };
+    let (ljos, qt) = (make("Ljos.Ui"), make("QtQuick"));
+    assert_eq!(own_name(&e, ljos, "textFormat"), "format");
+    assert_eq!(own_name(&e, qt, "textFormat"), "textFormat");
+    assert_eq!(own_name(&e, ljos, "elide"), "elide");
+    assert_eq!(own_name(&e, ljos, "nothing"), "nothing");
 }

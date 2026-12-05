@@ -2,7 +2,7 @@
 //! palette as singletons that follow the platform's colour scheme and
 //! contrast, motion that follows its reduced-motion preference, the
 //! materials' settings (reduced transparency, borders, Liquid Glass), the
-//! spacing, shape and type scales, and transitions and behaviours that use
+//! spacing, corner and type scales, and transitions and behaviours that use
 //! them.
 //!
 //! The text is plain QML that Qt runs as well: no colour maths in a
@@ -24,9 +24,9 @@ pub const DIRECTORY: &str = "Ljos/Design";
 /// The module's one-object types.
 pub const SINGLETONS: [&str; 6] = [
     "Colors",
+    "Corners",
     "Materials",
     "Motion",
-    "Shape",
     "Spacing",
     "Typography",
 ];
@@ -66,9 +66,9 @@ pub fn files(seeds: Seeds) -> Vec<File> {
     let mut out = vec![
         file("qmldir", qmldir()),
         file("Colors.qml", colors(seeds)),
+        file("Corners.qml", corners()),
         file("Materials.qml", materials()),
         file("Motion.qml", motion_singleton()),
-        file("Shape.qml", shape()),
         file("Spacing.qml", spacing()),
         file("Typography.qml", typography()),
     ];
@@ -389,7 +389,7 @@ fn spacing() -> String {
     s
 }
 
-fn shape() -> String {
+fn corners() -> String {
     let mut s = format!("{HEADER}pragma Singleton\nimport QtQuick\n\n");
     s.push_str(
         "// Corner radii in logical pixels: small for what sits inside something\n\
@@ -397,7 +397,7 @@ fn shape() -> String {
          // Rectangle takes at most half its shorter side, so full rounds the\n\
          // ends whatever the size. A theme sets each on its own.\nQtObject {\n",
     );
-    for corner in scale::shape() {
+    for corner in scale::corners() {
         let _ = writeln!(
             s,
             "    readonly property int {}: {}",
@@ -581,14 +581,18 @@ mod tests {
     }
 
     #[test]
-    fn shape_is_a_singleton_of_four_radii() {
+    fn corners_is_a_singleton_of_four_radii() {
         let files = files(Seeds::Hues);
-        assert!(files[0].text.contains("singleton Shape 1.0 Shape.qml\n"));
-        let shape = &files.iter().find(|f| f.name == "Shape.qml").unwrap().text;
-        assert!(shape.contains("pragma Singleton\n"));
-        for (name, px) in scale::SHAPE_RADII {
+        assert!(
+            files[0]
+                .text
+                .contains("singleton Corners 1.0 Corners.qml\n")
+        );
+        let corners = &files.iter().find(|f| f.name == "Corners.qml").unwrap().text;
+        assert!(corners.contains("pragma Singleton\n"));
+        for (name, px) in scale::CORNER_RADII {
             assert!(
-                shape.contains(&format!("    readonly property int {name}: {px}\n")),
+                corners.contains(&format!("    readonly property int {name}: {px}\n")),
                 "{name}"
             );
         }

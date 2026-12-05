@@ -3045,7 +3045,7 @@ fn a_panic_in_a_promise_job_is_a_fault_of_the_pump() {
     let m = host
         .load_module(
             "pj.js",
-            "export function go(o) { Promise.resolve().then(() => o.echo('panic')); Promise.resolve().then(() => { globalThis.later = 1; }); }",
+            "export function go(o) { Promise.resolve().then(() => o.echo('panic')).catch((e) => { globalThis.why = String(e); }); Promise.resolve().then(() => { globalThis.later = 1; }); }",
         )
         .unwrap();
     host.call(m.function("go").unwrap(), &[JsValue::Object(1)])
@@ -3058,22 +3058,39 @@ fn a_panic_in_a_promise_job_is_a_fault_of_the_pump() {
         pumped.faults
     );
     // The panic is not kept for the next dispatch, and the job after it
-    // still runs on the next pump.
+    // still runs on the next pump, as does the `catch` of the promise the
+    // panicked job was to settle: it rejected, with the panic's message.
     assert_eq!(eval_num(&host, "1 + 2").unwrap(), 3.0);
     let pumped = host.pump_jobs(Instant::now() + Duration::from_secs(1));
-    assert_eq!(pumped.ran, 1);
+    assert_eq!(pumped.ran, 2);
     assert!(pumped.faults.is_empty(), "{:?}", pumped.faults);
     assert_eq!(eval_num(&host, "globalThis.later").unwrap(), 1.0);
+    assert_eq!(
+        eval_num(
+            &host,
+            "globalThis.why === 'InternalError: panicked' ? 1 : 0"
+        )
+        .unwrap(),
+        1.0
+    );
 }
 
 #[test]
-fn a_promise_job_that_never_ends_is_interrupted_at_the_deadline() {
-    let host = plain();
-    host.enter("setup", host.config().slice, |s| {
+fn a_promise_job_that_never_ends_is_interrupted_at_its_slice() {
+    let host = JsHost::new(JsConfig {
+        slice: TENTH,
+        ..JsConfig::default()
+    })
+    .unwrap();
+    let now = fake_clock(&host);
+    host.enter("setup", TENTH, |s| {
         s.eval::<(), _>("Promise.resolve().then(() => { for (;;) {} })")
     })
     .unwrap();
-    let pumped = host.pump_jobs(Instant::now() + Duration::from_millis(20));
+    // The pump's time does not cut a job short: each is held to its slice.
+    let start = now.get();
+    let pumped = host.pump_jobs(start + Duration::from_millis(20));
+    assert!(now.get() - start >= TENTH.hard, "{:?}", now.get() - start);
     assert_eq!(pumped.ran, 1);
     assert!(
         matches!(&pumped.faults[..], [JsFault::JsInterrupted { label, .. }] if label == "promise job"),
@@ -3081,6 +3098,119 @@ fn a_promise_job_that_never_ends_is_interrupted_at_the_deadline() {
         pumped.faults
     );
     assert!(!host.has_pending_jobs());
+}
+
+/// Jobs that take more than a slice between them are each held to a slice
+/// of their own: the pump stops starting them at its deadline, and the
+/// rest wait for the next pump, not cut off for what came before them.
+#[test]
+fn promise_jobs_queued_together_each_have_a_slice_of_their_own() {
+    let host = JsHost::new(JsConfig {
+        slice: TENTH,
+        ..JsConfig::default()
+    })
+    .unwrap();
+    let now = fake_clock(&host);
+    host.enter("setup", TENTH, |s| {
+        s.eval::<(), _>(format!(
+            "globalThis.done = 0; for (let i = 0; i < 5; i++) Promise.resolve().then(() => {{ {SHORT}; done += 1; }})"
+        ))
+    })
+    .unwrap();
+    let mut faults = Vec::new();
+    let mut pumps = 0;
+    while host.has_pending_jobs() && pumps < 10 {
+        let pumped = host.pump_jobs(now.get() + TENTH.hard);
+        faults.extend(pumped.faults);
+        pumps += 1;
+    }
+    assert!(faults.is_empty(), "{faults:?}");
+    assert!(
+        pumps > 1,
+        "five jobs of about 30 ms ran in one pump of 100 ms"
+    );
+    assert_eq!(eval_num(&host, "globalThis.done").unwrap(), 5.0);
+}
+
+/// A run nested in one job that is interrupted ends that job, and only
+/// that one: the job after it, in the same pump, calls back into the host
+/// and goes on.
+#[test]
+fn a_nested_run_interrupted_in_one_promise_job_does_not_stop_the_next() {
+    let host = Rc::new(
+        JsHost::new(JsConfig {
+            slice: TENTH,
+            ..JsConfig::default()
+        })
+        .unwrap(),
+    );
+    let now = fake_clock(&host);
+    let weak = Rc::downgrade(&host);
+    let spin: ljos_js::HostFn = Rc::new(move |_, _| {
+        let host = weak.upgrade().expect("the host is alive while it calls");
+        let inner = host.enter("inner", TENTH, |s| s.eval::<(), _>("for(;;){}"));
+        Ok(JsValue::Bool(inner.is_ok()))
+    });
+    host.set_global_function("spin", spin).unwrap();
+    let noop: ljos_js::HostFn = Rc::new(|_, _| Ok(JsValue::Undefined));
+    host.set_global_function("noop", noop).unwrap();
+    host.enter("setup", TENTH, |s| {
+        s.eval::<(), _>(
+            "globalThis.second = 0; \
+             Promise.resolve().then(() => { spin(); }); \
+             Promise.resolve().then(() => { noop(); second = 1; })",
+        )
+    })
+    .unwrap();
+    let pumped = host.pump_jobs(now.get() + Duration::from_secs(10));
+    assert_eq!(pumped.ran, 2);
+    assert!(
+        matches!(&pumped.faults[..], [JsFault::JsInterrupted { .. }]),
+        "{:?}",
+        pumped.faults
+    );
+    assert_eq!(eval_num(&host, "globalThis.second").unwrap(), 1.0);
+}
+
+/// QuickJS ends an async function or a `then` callback that an interrupt
+/// stops without settling its promise; what awaited it would wait forever.
+#[test]
+fn an_interrupted_promise_job_rejects_the_promise_it_was_to_settle() {
+    for (what, call) in [
+        (
+            "an async function",
+            "(async () => { await null; for (;;) {} })()",
+        ),
+        (
+            "a then callback",
+            "Promise.resolve().then(() => { for (;;) {} })",
+        ),
+    ] {
+        let host = JsHost::new(JsConfig {
+            slice: TENTH,
+            ..JsConfig::default()
+        })
+        .unwrap();
+        let now = fake_clock(&host);
+        host.enter("setup", TENTH, |s| {
+            s.eval::<(), _>(format!(
+                "globalThis.said = 'pending'; {call}.then(() => {{ said = 'resolved'; }}, e => {{ said = `rejected: ${{e.name}}: ${{e.message}}`; }})"
+            ))
+        })
+        .unwrap();
+        let first = host.pump_jobs(now.get() + TENTH.hard);
+        assert!(
+            matches!(&first.faults[..], [JsFault::JsInterrupted { label, .. }] if label == "promise job"),
+            "{what}: {:?}",
+            first.faults
+        );
+        let after = host.pump_jobs(now.get() + TENTH.hard);
+        assert!(after.faults.is_empty(), "{what}: {:?}", after.faults);
+        let said = host
+            .enter("said", TENTH, |s| s.eval::<String, _>("globalThis.said"))
+            .unwrap();
+        assert_eq!(said, "rejected: InternalError: interrupted", "{what}");
+    }
 }
 
 #[test]

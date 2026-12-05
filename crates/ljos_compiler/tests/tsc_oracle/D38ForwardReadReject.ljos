@@ -1,0 +1,7 @@
+// expect: reject-type 6 TS2345
+// A type parameter that extends one declared after it takes nothing the other is not.
+import Ljos.Ui
+import "D38Forward.ts" as M
+Item {
+    function both(): void { M.same(1, "s") }
+}

@@ -426,8 +426,13 @@ pub(crate) fn body(name: &str, reader: Reader) -> Option<String> {
                  feature and `App::qml_dir` compile the QML from disk at start-up, with no build \
                  script and no type dump. A program that ships compiles its QML in `build.rs` \
                  and embeds it with `ljos::include_qml!`; that needs `ljostypes.json`, which \
-                 `LJOS_TYPES=write cargo test` writes, once and after every change to a native \
-                 type. If you may not run that, ask the user to.\n\
+                 `LJOS_TYPES=write cargo test --no-fail-fast` writes, once and after every \
+                 change to a native type. Run it before QML calls a new invokable or reads a new \
+                 property: until the file has them, `build.rs` fails on the QML that names them. \
+                 If you may not run that, ask the user to. Depend on Ljós by `git` and `rev`; a \
+                 `[patch]` that points it at a local checkout writes a `Cargo.lock` that a clean \
+                 `cargo build --locked` refuses, so never commit the lockfile it wrote \
+                 ({native}).\n\
                  2. A native type is a struct with `#[derive(LjosObject)]` and `#[ljos_impl]`, \
                  registered with `App::register`: {native}.\n\
                  3. A list from Rust implements `LjosListModel` and is attached with \

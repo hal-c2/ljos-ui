@@ -1,0 +1,9 @@
+// expect: reject-type 7 TS2322
+// An interface that extends a class of the web's still holds its own members to their types.
+import Ljos.Ui
+import "M09ExtendsWeb.ts" as M
+Item {
+    function make(): void {
+        const h: M.Tagged = { count: "bad" }
+    }
+}

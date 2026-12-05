@@ -40,7 +40,7 @@ fn transient(engine: &Engine, cover: ObjectId) -> bool {
                 || is_a::<Dialog>(engine, p)
                 || is_a::<Drawer>(engine, p)
                 || engine
-                    .untrack(|| engine.read_by_name(p, "parent"))
+                    .untrack(|| engine.read_native(p, "parent"))
                     .as_object()
                     .is_some_and(|o| is_a::<ComboBox>(engine, o))
         })
@@ -71,7 +71,7 @@ fn takes_press(engine: &Engine, item: ObjectId) -> bool {
     if is_a::<MouseArea>(engine, item) {
         return engine.untrack(|| {
             engine.read(item, Item::ENABLED.index).to_boolean()
-                && engine.read_by_name(item, "acceptedButtons").to_number() != 0.0
+                && engine.read_native(item, "acceptedButtons").to_number() != 0.0
         });
     }
     ljos_quick::takes_press(engine, item)

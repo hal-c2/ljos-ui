@@ -58,6 +58,11 @@ impl Counter {
         let n = cx.get(Counter::COUNT)?;
         cx.set(Counter::COUNT, n + 1)
     }
+
+    #[ljos(invokable)]
+    fn total(cx: &Cx) -> Result<i32, EngineError> {
+        cx.get(Counter::COUNT)
+    }
 }
 
 /// A native singleton: a file reads its members and makes none.
@@ -155,6 +160,27 @@ fn qml_compiled_against_the_dump_runs_with_the_native_types() {
     assert_eq!(engine.read_by_name(root, "step").to_number(), 10.0);
 }
 
+/// What a native method gives is the type the dump records for it, not
+/// `unknown`: a file in Ljós's API that takes it as that type builds, and
+/// one that takes it as another type fails the build.
+#[test]
+fn a_native_method_gives_the_type_the_dump_records() {
+    let total = |binding: &str| {
+        let dir = project(MAIN);
+        std::fs::write(
+            dir.path().join("qml/Total.ljos"),
+            format!(
+                "import Ljos.Ui\nimport Example\n\nItem {{\n    Counter {{ id: counter }}\n    property int seen: {binding}\n}}\n"
+            ),
+        )
+        .unwrap();
+        dir
+    };
+    compile(&total("counter.total() + 1")).unwrap();
+    let err = build_error(&total("counter.total().length"));
+    assert!(err.contains("length"), "{err}");
+}
+
 #[test]
 fn a_property_the_native_type_lacks_fails_the_build() {
     let dir = project(&MAIN.replace("label: \"n\"", "lable: \"n\""));
@@ -245,6 +271,26 @@ fn the_build_against_a_live_engine_checks_the_same() {
     .expect_err("the build succeeded")
     .to_string();
     assert!(err.contains("lable"), "{err}");
+}
+
+/// A method added to the Rust and called from a file in Ljós's API
+/// before the dump is written again: the checker cannot know the method
+/// yet, and the build's error says which file is behind and what writes it.
+#[test]
+fn a_method_the_dump_lacks_fails_the_build_and_says_how_to_write_it() {
+    let dir = project(MAIN);
+    std::fs::write(
+        dir.path().join("qml/Bump.ljos"),
+        "import Ljos.Ui\nimport Example\n\nItem {\n    Counter { id: counter }\n    function bump(): void { counter.reset(2) }\n}\n",
+    )
+    .unwrap();
+    let err = build_error(&dir);
+    assert!(err.contains("reset"), "{err}");
+    assert!(err.contains("ljostypes.json"), "{err}");
+    assert!(
+        err.contains("LJOS_TYPES=write cargo test --no-fail-fast"),
+        "{err}"
+    );
 }
 
 #[test]

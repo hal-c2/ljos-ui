@@ -1360,6 +1360,12 @@ impl<O: TypeOracle> Project<O> {
         self.paths.get(key).map(PathBuf::as_path)
     }
 
+    /// The path the file `key` itself was read from, a variant chosen in
+    /// its place or not: none for a file [`add`](Self::add)ed as text.
+    pub(crate) fn own_path(&self, key: &str) -> Option<&Path> {
+        self.paths.get(key).map(PathBuf::as_path)
+    }
+
     pub fn source(&self, key: &str) -> Option<&str> {
         self.sources.get(key).map(String::as_str)
     }
@@ -1703,6 +1709,14 @@ impl<O: TypeOracle> qml_compat::Project for Around<'_, O> {
 
     fn module_files(&self, _: &str, uri: &str) -> Vec<String> {
         self.front.module_files(uri).map(str::to_owned).collect()
+    }
+
+    fn described(&self, key: &str) -> bool {
+        let dir = key.rsplit_once('/').map_or("", |(dir, _)| dir);
+        self.module_dirs.contains(dir)
+            || self
+                .tree
+                .is_some_and(|tree| tree.modules.iter().any(|(at, _)| at == dir))
     }
 
     fn script(&self, _: &str, path: &str) -> Option<qml_compat::ProjectScript<'_>> {

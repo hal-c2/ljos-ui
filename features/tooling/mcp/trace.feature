@@ -562,7 +562,8 @@ Feature: Tracing what happens to an object over time
 
   Rule: What a field hides is not told by its trace
 
-    # Its length is told, as the field shows as many dots.
+    # Its length is told, as the field shows as many dots. Before the text
+    # come contentSizeChanged() and the field's new implicitWidth.
     Scenario: The text of a field that hides it is masked in its changes
       When the agent calls the tool "app_trace" with:
         """json
@@ -570,8 +571,8 @@ Feature: Tracing what happens to an object over time
         """
       And the property "text" of "secret" is set to "hunter2"
       And the agent calls the tool "app_trace"
-      Then the answer's "/events/1/name" is "text"
-      And the answer's "/events/1/value" is "<redacted>"
+      Then the answer's "/events/2/name" is "text"
+      And the answer's "/events/2/value" is "<redacted>"
       And the answer does not contain "hunter2"
 
     # Another object may copy what the field hides; the field may change or

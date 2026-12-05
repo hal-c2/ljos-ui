@@ -1837,7 +1837,8 @@ renames are theirs: they follow when those types are in `Ljos.Ui`.
 | `Canvas`, `Shape` | the same | none; `QtQuick.Shapes` import lowered (§4.2) |
 | `QtQuick.Controls.Basic` | `Ljos.Controls.Basic` | mechanical, for the controls the module has (§4.16) |
 | `QtQuick.Controls` | `Ljos.Controls.Basic`; `Ljos.Controls` by hand | mechanical to `Ljos.Controls.Basic` where the program starts with Basic, so the look stays; kept with another style. A port by hand (docs, examples) takes `Ljos.Controls`, which has every control Basic has (§4.16) |
-| `QtQuick.Controls.Material`, `.Fusion`, `.Universal`, `.macOS`, `.impl`, `QtQuick.Templates` | — | DECISION: kept (a style's own API, or the parts a style is built from) |
+| `QtQuick.Controls.Material`, `.Fusion`, `.Universal`, `.macOS` | — | DECISION: kept (a style's own API) |
+| `QtQuick.Templates`, `QtQuick.Controls.impl`, a style's `.impl` | the same | DECISION: stays as written, and the file around it is lowered. They are the parts a style is built from, not a program's API, and Ljós's own styles import them as Qt's do; their types keep Qt's names (`T.Label`'s `font.pixelSize`, not renamed to `font.size` as a `Text`'s is), under a qualifier or not, as the `.ljos` checker takes them (§4.23) |
 | `QtQuick.Dialogs` | `Ljos.Controls.Basic` | mechanical for `FileDialog` and `FolderDialog`; kept for the others (§4.16) |
 
 ### 4.15 What this changes for the engine
@@ -2788,6 +2789,7 @@ and idle engine:
 | `GET` | reads the file | `200 OK` with its bytes, or `404 Not Found` with none |
 | `HEAD` | says what the file is | `200 OK` with its `content-type` and `content-length`, and no body; or `404` |
 | `PUT` | writes the whole of `body`, through a file beside it that is moved over it, so a reader sees the old file or the new one | `201 Created` for a new file, `204 No Content` for one replaced |
+| `PUT` with `If-None-Match: *` | makes the file only if none is there (a link counts): written beside it, then linked into place, a link the system refuses where the name is taken, so of two writers one makes it and no look first is needed; on a file system with no links it is opened create-new at its name and written there | `201 Created`, or `412 Precondition Failed` with the file left as it was |
 | `DELETE` | removes the file | `204 No Content`, or `404` |
 
 ```ts
@@ -2795,6 +2797,9 @@ const reply = await fetch("file:///home/me/mail/inbox.json", { signal })
 if (!reply.ok) return []                                 // 404: not there yet
 const inbox = Inbox.decode(await reply.json())
 await fetch("file:///home/me/mail/drafts/1.eml", { method: "PUT", body: text })
+const made = await fetch("file:///home/me/mail/sent/1.eml",   // never over another
+  { method: "PUT", headers: { "If-None-Match": "*" }, body: text })
+if (made.status === 412) { /* taken: pick another name */ }
 await fetch("file:///home/me/mail/drafts/1.eml", { method: "DELETE" })
 ```
 
@@ -2821,7 +2826,8 @@ otherwise: a read elsewhere rejects with ``fetch failed: the application
 may not read file:///…: `ljos run --allow-read=DIR` lets it read the
 files under DIR``, and a write the same with `write`. A path is held to a
 directory after `..`, `%2e%2e` and links are resolved, so neither leaves
-it. Letting a script write does not let it read. A `PUT` or `DELETE`
+it. Letting a script write does not let it read, and a `PUT` with
+`If-None-Match: *` needs no more than write either. A `PUT` or `DELETE`
 aborted before its last look at the abort, just before the file is moved
 into place or removed, leaves it as it was; one aborted after that look
 is done, and only its answer is dropped. A `PUT` writes into a file of
@@ -2879,6 +2885,11 @@ Text {
   elements runs nothing.
 - `run` may be a plain function: what it returns is the value, and what it
   throws is the error, as from an async one.
+- A run cut off at the time limit on JavaScript (ARCHITECTURE.md §9.2),
+  before its first `await` or in any job after one, fails the Task with
+  an `InternalError` whose message is `"interrupted"`. Each promise job is
+  held to the limit on its own, so a run is never cut off for the time
+  other runs took in the same turn.
 - A change of where the Task got to is one step: `state`, `status`,
   `value` and `error` change together, each notifies at most once, and a
   binding that reads two of them is evaluated once.
@@ -3620,8 +3631,18 @@ cannot read says so in its name, and so does a component that Qt cannot.
   or becomes that module's import where the file has none. One whose
   types Ljós's API names otherwise (`QtQuick` beside `Ljos.Ui`) keeps the
   file `.qml`, and migrate names the import: what the file names of it is
-  a person's to rewrite. Without `--write` it says
-  `would rename Gauge.qml to Gauge.ljos`.
+  a person's to rewrite. One imported under a name (`import QtQuick as
+  Q`) is taken out with the name when each `Q.Name` the file says is the
+  same type in a Ljós module it imports; where one is not (`Q.ShaderEffect`,
+  which Ljós's API has not yet), the file stays `.qml` and migrate names
+  that type. A file is written for Ljós when it imports `Ljos.Ui`, or
+  only modules of Ljós's API (a singleton of `Ljos.Core`, a file of
+  `pragma Scripts`), or says `match` or `is`; one that imports `Ljos.Core`
+  beside `QtQuick` is Qt's, lowered to one import of each Ljós module.
+  The program's own modules, on its import path (`ljos migrate -I lib`),
+  are its own, `.qml` or `.ljos`, not Qt's. A `qmldir`'s `# block` lines
+  name the file as its type lines do, and both are rewritten. Without
+  `--write` it says `would rename Gauge.qml to Gauge.ljos`.
 - **`ljos fmt`.** Formats a `.ljos` file as a `.qml` one and keeps its
   syntax as written (§4.21); a directory gives both.
 - **Editors.** `editors/` holds a tree-sitter grammar and TextMate
@@ -4454,8 +4475,12 @@ type once written without `Q.` (an inline component `Name`, or an import
 after Qt's that has it). So does a type of `QtQuick.Shapes` that
 `Ljos.Ui` doesn't have, made or read through (`` `X` is not in Ljos.Ui yet
 ``). A file kept for a module Ljós's API has nothing of yet
-(`QtQuick.Templates`, `QtQuick3D`, `QtMultimedia`, `QtQuick.Pdf`) says what
-is missing.
+(`QtQuick3D`, `QtMultimedia`, `QtQuick.Pdf`) says what is missing. The
+modules a style is built from (`QtQuick.Templates`, `QtQuick.Controls.impl`,
+a style's `.impl`) keep no file: their import stays as written, and so do
+their types' names and members, `T.Button` under the qualifier it is
+imported as or `IconLabel` bare, while the QtQuick types inside them are
+lowered (§4.14).
 
 The description is what the checker reads (`ljostypes.json`, §4.4). A
 lowered run passes its oracle's (`ljos_compiler::OracleNatives`), so a
@@ -4589,6 +4614,8 @@ reason says which and to what.
 | A module of the project whose types are native (C++ with no QML file here) | Kept while its types are not described to the pass |
 | A module of the project imported under a name (`import Gauges as G`) | Kept until the pass follows a qualified type |
 | A module of Qt's imported under a name whose uses cannot lose it (`Item` beside `Q.Item`, `Q` read as a value, `Name` another type without `Q.`; §6.1) | Kept until the author writes the file one way; the reason says which use |
+| A file in Ljós's API names a type of Qt's under an import's name (`Q.ShaderEffect`) that Ljós's API has not, has as a type of its own (`Q.Rectangle`), or has in a module the file does not import (`Q.Timer`, `Ljos.Core`'s) | Kept, `ljos migrate` naming the type; lowered once the API has it, or once a person writes Ljós's type (#788) |
+| A Ljós module beside Qt's that has a type of its own under one of Qt's names (`Ljos.Ui` or `Ljos.Layout` beside `QtQuick`); `Ljos.Core` beside it is merged into the lowered imports | Kept until the author writes the file one way |
 | A file in Ljós's API binds on the file's type a name lowering renames (`color` on a `Rectangle`) | Lowered with that binding renamed to Ljós's name (`fill`) by hand, as the reason says |
 | `createQmlObject` read off something other than `Qt`, or `Qt.createComponent` with a mode, a parent or a module | Kept. `Qt.createQmlObject(t, p, place)` is `Component.createFromText`; its text runs as written, and is lowered only if the pass runs at that call too (M5) |
 | A name built at run time (`obj[name]`, `"col" + "or"`) | Kept for good. A static analysis cannot follow it |

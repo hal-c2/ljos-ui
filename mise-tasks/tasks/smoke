@@ -36,6 +36,7 @@ bench:js|dry||a release ljos, valgrind and Qt's qmltestrunner, measured five tim
 build|run||
 bundle|run|--dry examples/smartwatch|
 check|dry||CI runs it in full as its own job (clippy)
+check:ios|dry||checks the shell for iOS, a full build CI does not run yet, and needs the iOS Rust targets, which CI does not install; features/tooling/check-ios.feature runs it with stand-ins
 check:wasm|dry||mise run check ends in it; CI's clippy job runs it when a change reaches the web build
 ci:changes|run|HEAD|
 ci:test|run||

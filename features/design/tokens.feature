@@ -113,18 +113,18 @@ Feature: The design module as files an application imports
     # Small for what sits inside something else, medium for a control,
     # large for a surface, full for a pill: a Rectangle takes at most half
     # its shorter side, so full rounds the ends whatever the size.
-    Scenario: The corner radii of the shape scale
+    Scenario: The corner radii of the corner scale
       Given the QML:
         """qml
         import QtQuick
         import Ljos.Design
         Item {
           objectName: "root"
-          property int small: Shape.small
-          property int medium: Shape.medium
-          property int large: Shape.large
-          property int full: Shape.full
-          Rectangle { id: control; width: 80; height: 28; radius: Shape.medium }
+          property int small: Corners.small
+          property int medium: Corners.medium
+          property int large: Corners.large
+          property int full: Corners.full
+          Rectangle { id: control; width: 80; height: 28; radius: Corners.medium }
           property real controlRadius: control.radius
         }
         """
@@ -133,6 +133,54 @@ Feature: The design module as files an application imports
       And the property "large" of "root" is 12
       And the property "full" of "root" is 9999
       And the property "controlRadius" of "root" is 8
+
+  Rule: No singleton of the module takes the name of a type a file imports beside it
+
+    # The radii were once a singleton `Shape`, and a later import's
+    # singleton hides an earlier import's type of the same name: a file
+    # that imported QtQuick.Shapes and then Ljos.Design had the radii
+    # where it wrote a Shape (#991). They are `Corners` now.
+    Scenario: A file that imports QtQuick.Shapes and then Ljos.Design draws its Shape
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Shapes
+        import Ljos.Design
+        Item {
+          objectName: "root"
+          width: 100; height: 40
+          property int corner: Corners.small
+          Shape {
+            ShapePath {
+              fillColor: "#c03030"; strokeWidth: 0
+              PathSvg { path: "M 0 0 L 100 0 L 100 40 L 0 40 Z" }
+            }
+          }
+        }
+        """
+      Then the property "corner" of "root" is 4
+      And the pixel at 50, 20 of the window is "#c03030"
+
+    @ljos-only
+    Scenario: A file that imports Ljos.Ui and then Ljos.Design draws its Shape
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Design
+        Item {
+          objectName: "root"
+          width: 100; height: 40
+          property int corner: Corners.small
+          Shape {
+            ShapePath {
+              fillColor: "#c03030"; strokeWidth: 0
+              PathSvg { path: "M 0 0 L 100 0 L 100 40 L 0 40 Z" }
+            }
+          }
+        }
+        """
+      Then the property "corner" of "root" is 4
+      And the pixel at 50, 20 of the window is "#c03030"
 
   Rule: A popup comes and goes with the module's transitions
 

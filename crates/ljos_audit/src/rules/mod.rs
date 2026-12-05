@@ -8,7 +8,7 @@ mod images;
 mod layout_content_overflow;
 mod layout_fill_crushed;
 mod layout_occluded;
-mod layout_offscreen;
+pub(crate) mod layout_offscreen;
 mod layout_popup_fit;
 mod layout_under_minimum;
 mod names;
@@ -277,6 +277,10 @@ pub(crate) const ACTS: &[Acting] = &[
         run: color_surface_merge::check,
     },
     Acting {
+        codes: &["layout-offscreen"],
+        run: layout_offscreen::focused,
+    },
+    Acting {
         codes: &["focus-indicator-missing"],
         run: focus_indicator_missing::check,
     },
@@ -313,6 +317,15 @@ pub(crate) const ACTS: &[Acting] = &[
         run: motion_dropped_frames::check,
     },
 ];
+
+/// The codes only the acting checks report: what an audit that may not
+/// act leaves unchecked.
+pub(crate) fn acting_only() -> Vec<&'static str> {
+    ACTS.iter()
+        .flat_map(|c| c.codes.iter().copied())
+        .filter(|code| !CHECKS.iter().any(|c| c.codes.contains(code)))
+        .collect()
+}
 
 /// The codes the audit implements, each once, in the order they run.
 pub fn implemented() -> Vec<&'static str> {

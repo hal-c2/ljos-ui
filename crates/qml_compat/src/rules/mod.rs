@@ -223,7 +223,7 @@ pub(crate) fn rules_of(on: Ty) -> impl Iterator<Item = &'static dyn Rule> {
     let (font, mut ty) = match on {
         Ty::Font => (owner("font"), None),
         Ty::Exact(ty) | Ty::Derived(ty) => (None, Some(ty)),
-        Ty::Plain | Ty::Unknown | Ty::Native(..) | Ty::Kept => (None, None),
+        Ty::Plain | Ty::Unknown | Ty::Native(..) | Ty::Kept | Ty::AsWritten(_) => (None, None),
     };
     let built_on = std::iter::from_fn(move || {
         let at = ty?;
@@ -387,11 +387,12 @@ mod tests {
         let renames = areas_in(&crate_dir.join("src/rules"), "rs", &["mod"]);
         // `groups` tests how a project's files lower together, and
         // `aliased` how a file that imports Qt's modules under a name
-        // lowers, which are the pass's own, not an area's.
+        // lowers, and `built` how a style's file lowers around the modules
+        // it is built from, which are the pass's own, not an area's.
         let tests = areas_in(
             &crate_dir.join("src/tests"),
             "rs",
-            &["mod", "groups", "aliased"],
+            &["mod", "groups", "aliased", "built"],
         );
         let status = areas_in(&crate_dir.join("../../docs/dialect/status"), "md", &[]);
         assert_eq!(renames, tests, "src/rules and src/tests name other areas");

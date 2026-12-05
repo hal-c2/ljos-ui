@@ -449,6 +449,11 @@ impl Text {
     #[ljos(signal, name = "linkHovered")]
     fn link_hovered(link: String);
 
+    /// `contentWidth` or `contentHeight` moved, or both did: told once,
+    /// after both have their new values.
+    #[ljos(signal, name = "contentSizeChanged")]
+    fn content_size_changed();
+
     /// `forceLayout()`: lays the text out now, so its sizes and line count
     /// are those of what it holds now.
     #[ljos(invokable, name = "forceLayout")]
@@ -1459,8 +1464,11 @@ fn write_measured(
         // Borrowed for the layout only: the writes below run bindings.
         _ => measured_values(t, te),
     };
+    // What was last written or given to a reader: a read while due stores
+    // what it made, so the fields hold what anyone was told.
+    let content_was = content_size(engine, obj)?;
     let told = due.as_ref().and_then(|d| d.told.as_ref());
-    engine.batch(|| {
+    engine.batch(|| -> Result<(), EngineError> {
         for (at, (p, v)) in MEASURED.into_iter().zip(values).enumerate() {
             if due.is_some() && engine.is_made_on_read(obj, p) {
                 // Still to be made: written over, not read first, which
@@ -1491,13 +1499,36 @@ fn write_measured(
             }
         }
         Ok(())
+    })?;
+    // Told once after all are written, as on qml6.
+    if content_size(engine, obj)? != content_was {
+        engine.emit(obj, content_size_changed_signal(), &[])?;
+    }
+    Ok(())
+}
+
+/// The content width and height the Text `obj` holds, without making
+/// either: [`MEASURED`] may be due to be made on a read.
+fn content_size(engine: &Engine, obj: ObjectId) -> Result<[f64; 2], EngineError> {
+    engine.with(obj, |x: &Text| [x.content_width, x.content_height])
+}
+
+/// `contentSizeChanged` of a Text (and of the types made from it: the
+/// signal tables are flattened, so the index is theirs too).
+fn content_size_changed_signal() -> ljos_engine::SignalIndex {
+    static INDEX: std::sync::OnceLock<ljos_engine::SignalIndex> = std::sync::OnceLock::new();
+    *INDEX.get_or_init(|| {
+        <Text as ljos_engine::LjosType>::static_meta()
+            .signal_index("contentSizeChanged")
+            .expect("declared by Text")
     })
 }
 
 /// Whether anything follows a size of the Text `obj`: a binding that read
-/// one, or a handler of its change signal.
+/// one, or a handler of its change signal or of `contentSizeChanged`.
 pub(crate) fn sizes_observed(engine: &Engine, obj: ObjectId) -> bool {
     MEASURED.into_iter().any(|p| engine.is_observed(obj, p))
+        || engine.signal_connected(obj, content_size_changed_signal())
 }
 
 /// Lays the shown Text `obj` out with `t` now and writes its sizes, which
@@ -1564,6 +1595,11 @@ pub(crate) fn measure_on_read(
     obj: ObjectId,
     t: TextInputs,
 ) -> Result<(), EngineError> {
+    // `contentSizeChanged` tells only of a size that moved, which takes
+    // measuring: a text it is heard on is measured inside the change.
+    if engine.signal_connected(obj, content_size_changed_signal()) {
+        return measure_now(engine, obj, &t);
+    }
     engine.with_mut(obj, |x: &mut Text| {
         x.measured = None;
         x.due = Some(Box::new(Due {

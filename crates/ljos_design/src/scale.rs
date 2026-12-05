@@ -1,4 +1,4 @@
-//! The spacing scale, the shape scale and the type scale.
+//! The spacing scale, the corner scale and the type scale.
 //!
 //! Spacing comes in steps of [`limits::SPACING_UNIT_PX`], so margins and
 //! gaps line up and `layout-spacing-scale` can tell a step from a stray
@@ -57,10 +57,10 @@ pub fn on_spacing_scale(px: f32) -> bool {
     (units - units.round()).abs() < 1e-3
 }
 
-/// One corner radius of the shape scale.
+/// One corner radius of the corner scale.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct Corner {
-    /// What the module names it: `Shape.medium`.
+    /// What the module names it: `Corners.medium`.
     pub name: &'static str,
     /// Logical pixels (`Rectangle.radius`).
     pub px: u32,
@@ -74,11 +74,11 @@ pub struct Corner {
 /// whatever the size. Each is its own number, not a multiple of the
 /// spacing unit: a theme that loosens the rhythm keeps its corners, and
 /// one that rounds its corners keeps its rhythm.
-pub const SHAPE_RADII: [(&str, u32); 4] =
+pub const CORNER_RADII: [(&str, u32); 4] =
     [("small", 4), ("medium", 8), ("large", 12), ("full", 9999)];
 
-pub fn shape() -> Vec<Corner> {
-    SHAPE_RADII
+pub fn corners() -> Vec<Corner> {
+    CORNER_RADII
         .iter()
         .map(|&(name, px)| Corner { name, px })
         .collect()
@@ -155,7 +155,7 @@ mod tests {
 
     #[test]
     fn corners_grow_and_full_rounds_any_size() {
-        let s = shape();
+        let s = corners();
         assert_eq!(
             s.iter().map(|c| c.name).collect::<Vec<_>>(),
             ["small", "medium", "large", "full"]

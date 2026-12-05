@@ -1,0 +1,7 @@
+// expect: reject-type 5 TS2322
+// A generic function that returns `T` does not return a number in its place.
+import Ljos.Ui
+Item {
+    function wrong<T>(x: T): T { return x === undefined ? x : 1 }
+    readonly property real size: wrong(1)
+}

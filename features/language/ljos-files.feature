@@ -309,6 +309,224 @@ Feature: A file of Ljós's API ends in `.ljos`
       ljos: 1 errors
       """
 
+  Scenario: Migrating finds the program's own modules on the import path it is given
+    Given the file "lib/Parts/qmldir":
+      """
+      module Parts
+      Gauge 1.0 Gauge.ljos
+      """
+    And the file "lib/Parts/Gauge.ljos":
+      """ljos
+      import Ljos.Ui
+      Item { }
+      """
+    And the file "app/Main.qml":
+      """qml
+      import Ljos.Ui
+      import Parts
+      Item { Gauge { } }
+      """
+    When the author runs "ljos migrate --write -I lib app"
+    Then the command prints:
+      """
+      renamed app/Main.qml to Main.ljos; files outside . were not looked in
+      1 files, 0 lowered, 0 kept
+      """
+    And the file "app/Main.ljos" is:
+      """ljos
+      import Ljos.Ui
+      import Parts
+      Item { Gauge { } }
+      """
+
+  Scenario: Migrating a file in Ljós's API drops a Qt import under a name when `Ljos.Ui` has each type it names
+    Given the file "Turn.qml" without its indentation:
+      """qml
+      import Ljos.Ui
+      import QtQuick as Q
+
+      Item {
+          transformOrigin: Q.Item.TopLeft
+          Rectangle { }
+      }
+      """
+    When the files are migrated and checked
+    Then the check reports:
+      """
+      lowered Turn.qml (2 edits)
+      renamed Turn.qml to Turn.ljos; files outside . were not looked in
+      1 files, 1 lowered, 0 kept
+      1 files, 0 errors, 0 warnings
+      """
+    And the migrated file "Turn.ljos" is:
+      """ljos
+      import Ljos.Ui
+
+      Item {
+          transformOrigin: Item.TopLeft
+          Rectangle { }
+      }
+      """
+
+  Scenario: Migrating keeps a file in Ljós's API that names a Qt type under a name, saying the type Ljós's API lacks
+    Given the file "Wave.qml" without its indentation:
+      """qml
+      import Ljos.Ui
+      import QtQuick as Q
+
+      Item {
+          Rectangle { }
+          Q.ShaderEffect { }
+      }
+      """
+    When the files are migrated and checked
+    Then the check reports:
+      """
+      kept Wave.qml:6:5: it names `Q.ShaderEffect`, which is not lowered yet: Ljós's API has no ShaderEffect yet
+      1 files, 0 lowered, 1 kept
+      Wave.qml:1:1: error: `import Ljos.Ui` is Ljós's API, which Qt's tools cannot read in a `.qml` file; rename `Wave.qml` to `Wave.ljos` [qml-ljos-syntax]
+      1 files, 1 errors, 0 warnings
+      ljos: 1 errors
+      """
+
+  Scenario: Migrating keeps a file in Ljós's API whose directory imported after `Ljos.Ui` has a type of the name it writes under a Qt name
+    Given the file "parts/Item.qml" without its indentation:
+      """qml
+      import Ljos.Ui
+      Rectangle { }
+      """
+    And the file "Main.qml" without its indentation:
+      """qml
+      import Ljos.Ui
+      import "parts"
+      import QtQuick as Q
+
+      Q.Item { }
+      """
+    When the files are migrated and checked
+    Then the check reports:
+      """
+      kept Main.qml:5:1: `Q.Item` written as `Item` would be another type of the file's
+      renamed parts/Item.qml to Item.ljos; files outside . were not looked in
+      2 files, 0 lowered, 1 kept
+      Main.qml:1:1: error: `import Ljos.Ui` is Ljós's API, which Qt's tools cannot read in a `.qml` file; rename `Main.qml` to `Main.ljos` [qml-ljos-syntax]
+      2 files, 1 errors, 0 warnings
+      ljos: 1 errors
+      """
+
+  Scenario: Migrating drops a Qt import under a name where the directory imported after `Ljos.Ui` has no type of the name
+    Given the file "parts/Gauge.qml" without its indentation:
+      """qml
+      import Ljos.Ui
+      Rectangle { }
+      """
+    And the file "Main.qml" without its indentation:
+      """qml
+      import Ljos.Ui
+      import "parts"
+      import QtQuick as Q
+
+      Q.Item { Gauge { } }
+      """
+    When the files are migrated and checked
+    Then the check reports:
+      """
+      lowered Main.qml (2 edits)
+      renamed Main.qml to Main.ljos; files outside . were not looked in
+      renamed parts/Gauge.qml to Gauge.ljos; files outside . were not looked in
+      2 files, 1 lowered, 0 kept
+      2 files, 0 errors, 0 warnings
+      """
+    And the migrated file "Main.ljos" is:
+      """ljos
+      import Ljos.Ui
+      import "parts"
+
+      Item { Gauge { } }
+      """
+
+  Scenario: Migrating lowers a file that imports `Ljos.Core` beside Qt's modules into one import of it
+    Given the file "Toggle.qml" without its indentation:
+      """qml
+      import QtQuick
+      import Ljos.Core
+
+      Item {
+          property string label: t`Motion`
+      }
+      """
+    When the files are migrated and checked
+    Then the check reports:
+      """
+      lowered Toggle.qml (1 edits)
+      renamed Toggle.qml to Toggle.ljos; files outside . were not looked in
+      1 files, 1 lowered, 0 kept
+      1 files, 0 errors, 0 warnings
+      """
+    And the migrated file "Toggle.ljos" is:
+      """ljos
+      import Ljos.Ui
+      import Ljos.Core
+
+      Item {
+          property string label: t`Motion`
+      }
+      """
+
+  Scenario: Migrating renames a file that imports only `Ljos.Core`, and counts it
+    Given the file "Store.qml" without its indentation:
+      """qml
+      pragma Singleton
+      import Ljos.Core
+
+      Object {
+          property int count: 0
+      }
+      """
+    And the file "Reach.qml" without its indentation:
+      """qml
+      pragma Scripts: JavaScript
+      import Ljos.Core
+
+      Object {
+          property var seen: ({})
+      }
+      """
+    When the files are migrated and checked
+    Then the check reports:
+      """
+      renamed Reach.qml to Reach.ljos; files outside . were not looked in
+      renamed Store.qml to Store.ljos; files outside . were not looked in
+      2 files, 0 lowered, 0 kept
+      2 files, 0 errors, 0 warnings
+      """
+
+  Scenario: Migrating renames the file a `# block` line of a qmldir names
+    Given the file "qmldir" without its indentation:
+      """
+      Gauge 1.0 Gauge.qml
+      # block Gauge 1.0 Gauge.qml Parts "A level from empty to full"
+      """
+    And the file "Gauge.qml" without its indentation:
+      """qml
+      import Ljos.Ui
+      Item {
+          property real level: 1
+      }
+      """
+    When the files are migrated and checked
+    Then the check reports:
+      """
+      renamed Gauge.qml to Gauge.ljos, and what names it in qmldir; files outside . were not looked in
+      1 files, 0 lowered, 0 kept
+      1 files, 0 errors, 0 warnings
+      """
+    And the migrated file "qmldir" is:
+      """
+      Gauge 1.0 Gauge.ljos
+      # block Gauge 1.0 Gauge.ljos Parts "A level from empty to full"
+      """
+
   Scenario: The language server offers the rename to `.ljos`
     Given the file "Pad.qml":
       """qml

@@ -1,0 +1,7 @@
+// expect: accept
+// An interface has the members of each interface it extends.
+import Ljos.Ui
+import "M08ExtendsBoth.ts" as M
+Item {
+    property M.Card card: ({ title: "a", size: 1, icon: "b" })
+}

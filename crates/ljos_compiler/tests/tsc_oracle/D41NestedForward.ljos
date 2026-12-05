@@ -1,0 +1,7 @@
+// expect: accept
+// A function's own type parameter that extends a later one of its own is read with the outer call's type arguments in place.
+import Ljos.Ui
+import "D41NestedForward.ts" as M
+Item {
+    readonly property real size: M.factory<number>(1).m<number, number>(1, 2)
+}

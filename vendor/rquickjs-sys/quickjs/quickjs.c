@@ -21914,6 +21914,53 @@ static int js_async_function_resolve_create(JSContext *ctx,
     return 0;
 }
 
+/* Ljós: a job stopped by an uncatchable error (the host's interrupt, or a
+   native function that panicked) still settles the promise it was to
+   settle, or an `await` on it would wait forever. `reject` is called with
+   a fresh, catchable InternalError carrying the uncatchable one's message
+   (read as an own data property, and no backtrace: a getter or
+   Error.prepareStackTrace would be a script run past its deadline), and
+   the uncatchable error is thrown again, so the job still fails as it
+   did. With no room for the error the promise stays unsettled, as
+   upstream leaves it. */
+static void js_reject_interrupted(JSContext *ctx, JSValueConst reject)
+{
+    JSValue stopped, error, ret;
+    JSPropertyDescriptor desc;
+    const char *message = NULL;
+
+    if (JS_IsUndefined(reject))
+        return;
+    stopped = JS_GetException(ctx);
+    /* the calls are native, but must not be cut off by the same deadline */
+    ctx->interrupt_counter = JS_INTERRUPT_COUNTER_INIT;
+    if (JS_VALUE_GET_TAG(stopped) == JS_TAG_OBJECT) {
+        int found = JS_GetOwnPropertyInternal(ctx, &desc,
+                                              JS_VALUE_GET_OBJ(stopped),
+                                              JS_ATOM_message);
+        if (found > 0) {
+            if (!(desc.flags & JS_PROP_GETSET) && JS_IsString(desc.value))
+                message = JS_ToCString(ctx, desc.value);
+            js_free_desc(ctx, &desc);
+        }
+        if (JS_HasException(ctx))
+            JS_FreeValue(ctx, JS_GetException(ctx));
+    }
+    error = JS_MakeError2(ctx, JS_INTERNAL_ERROR, false,
+                          message ? message : "interrupted");
+    JS_FreeCString(ctx, message);
+    if (JS_IsException(error)) {
+        JS_FreeValue(ctx, JS_GetException(ctx));
+    } else {
+        ret = JS_Call(ctx, reject, JS_UNDEFINED, 1, vc(&error));
+        if (JS_IsException(ret))
+            JS_FreeValue(ctx, JS_GetException(ctx));
+        JS_FreeValue(ctx, ret);
+        JS_FreeValue(ctx, error);
+    }
+    JS_Throw(ctx, stopped);
+}
+
 static bool js_async_function_resume(JSContext *ctx, JSAsyncFunctionData *s)
 {
     bool is_success = true;
@@ -21923,6 +21970,8 @@ static bool js_async_function_resume(JSContext *ctx, JSAsyncFunctionData *s)
     if (JS_IsException(func_ret)) {
     fail:
         if (unlikely(JS_IsUncatchableError(ctx->rt->current_exception))) {
+            /* Ljós: reject the function's promise, as an interrupt */
+            js_reject_interrupted(ctx, s->resolving_funcs[1]);
             is_success = false;
         } else {
             JSValue error = JS_GetException(ctx);
@@ -56029,8 +56078,11 @@ static JSValue promise_reaction_job(JSContext *ctx, int argc,
     }
     is_reject = JS_IsException(res);
     if (is_reject) {
-        if (unlikely(JS_IsUncatchableError(ctx->rt->current_exception)))
+        if (unlikely(JS_IsUncatchableError(ctx->rt->current_exception))) {
+            /* Ljós: reject the promise the `then` gave, as an interrupt */
+            js_reject_interrupted(ctx, argv[1]);
             return JS_EXCEPTION;
+        }
         res = JS_GetException(ctx);
     }
     func = argv[is_reject];

@@ -330,6 +330,88 @@ Feature: Qt's QML lowered to Ljós's API
       When the author runs "ljos render app --out migrated.png --settle 0 --compat keep"
       Then the pictures "kept.png" and "migrated.png" have the same pixels
 
+    # A directory below a module's that a qmldir describes is a module of its own, as a style's
+    # directory below its controls' is: a file kept that imports the module above does not keep it.
+    @ljos-only @headless
+    Scenario: A module below a kept one is lowered without it
+      Given the file "app/Gauges/qmldir":
+        """
+        module Gauges
+        Dial 1.0 Dial.qml
+        """
+      And the file "app/Gauges/Dial.qml":
+        """qml
+        import QtQuick
+        Rectangle { width: 60; height: 60; color: "#203040" }
+        """
+      And the file "app/Gauges/Dark/qmldir":
+        """
+        module Gauges.Dark
+        Face 1.0 Face.qml
+        """
+      And the file "app/Gauges/Dark/Face.qml":
+        """qml
+        import QtQuick
+        Rectangle { width: 60; height: 60; color: "#101010" }
+        """
+      And the file "app/Main.qml":
+        """qml
+        import QtQuick
+        import Gauges
+        Rectangle {
+          width: 200; height: 100; color: "white"
+          function copy(q) { return q.createQmlObject("import QtQuick; Item {}", this) }
+          Dial { x: 20; y: 20; color: "#c03030" }
+        }
+        """
+      When the author runs "ljos migrate app"
+      Then the command prints:
+        """
+        would lower app/Gauges/Dark/Face.qml (2 edits)
+        would rename app/Gauges/Dark/Face.qml to Face.ljos, and what names it in app/Gauges/Dark/qmldir; files outside . were not looked in
+        kept app/Gauges/Dial.qml:1:1: it is used by `Main.qml`, which is kept: it makes objects from QML text through an object other than `Qt`, which the pass cannot follow
+        kept app/Main.qml:5:31: it makes objects from QML text through an object other than `Qt`, which the pass cannot follow
+        3 files, 1 lowered, 2 kept
+        """
+
+    # A member a file of the project declares is its type's own: `property color color` on an Item
+    # is set as written where the type is used, not taken for a Rectangle's `color`, which is `fill`.
+    @ljos-only @headless
+    Scenario: A member a component declares is set as written where it is used
+      Given the file "app/Arrow.qml":
+        """qml
+        import QtQuick
+        Item {
+          id: arrow
+          property color color: "black"
+          width: 20; height: 20
+          Rectangle { anchors.fill: parent; color: arrow.color }
+        }
+        """
+      And the file "app/Main.qml":
+        """qml
+        import QtQuick
+        Rectangle {
+          width: 100; height: 60; color: "white"
+          Arrow { x: 10; y: 10; color: "#c03030" }
+        }
+        """
+      When the author runs "ljos migrate app"
+      Then the command prints:
+        """
+        would lower app/Arrow.qml (2 edits)
+        would rename app/Arrow.qml to Arrow.ljos; files outside . were not looked in
+        would lower app/Main.qml (2 edits)
+        would rename app/Main.qml to Main.ljos; files outside . were not looked in
+        2 files, 2 lowered, 0 kept
+        """
+      When the author runs "ljos render app --out kept.png --settle 0 --compat keep"
+      And the author runs "ljos migrate --write app"
+      And the author runs "ljos check app"
+      Then the command exits with status 0
+      When the author runs "ljos render app --out migrated.png --settle 0 --compat keep"
+      Then the pictures "kept.png" and "migrated.png" have the same pixels
+
     # A directory imported by its path has no qmldir to say where it is imported from: the file that
     # imports it is found below the directory the command runs in.
     @ljos-only @headless
@@ -673,6 +755,154 @@ Feature: Qt's QML lowered to Ljós's API
         import Ljos.Ui
         Rectangle { color: "red" }
         """
+
+  Rule: A style is built on the modules Qt's styles are built from, as they are written
+
+    # `QtQuick.Templates` and the controls' `impl` modules are what a style is built from, not a
+    # program's API: Ljós's own styles import them as Qt's do (DIALECT.md §4.14). A file built on
+    # them is lowered around them: their import stays as written and so do the names of their
+    # types, under a qualifier (`T.Button`) or not (`IconLabel`), while QtQuick's types inside are
+    # Ljós's API like any other file's.
+    @ljos-only @headless
+    Scenario: A control built on the templates is lowered, the templates as they are written
+      Given the file "style/Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Templates as T
+        T.Button {
+          id: control
+          width: 40; height: 20
+          text: "Go"
+          contentItem: Text { text: control.text; color: "#ffffff" }
+          background: Rectangle { color: control.down ? "#c03030" : "#30a050" }
+        }
+        """
+      When the author runs "ljos render style --out kept.png --settle 0 --compat keep"
+      And the author runs "ljos render style --out lowered.png --settle 0 --compat lower"
+      Then the pictures "kept.png" and "lowered.png" have the same pixels
+      When the author runs "ljos migrate --write style"
+      Then the command prints:
+        """
+        lowered style/Main.qml (2 edits)
+        renamed style/Main.qml to Main.ljos; files outside . were not looked in
+        1 files, 1 lowered, 0 kept
+        """
+      And the file "style/Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        import QtQuick.Templates as T
+        T.Button {
+          id: control
+          width: 40; height: 20
+          text: "Go"
+          contentItem: Text { text: control.text; color: "#ffffff" }
+          background: Rectangle { fill: control.down ? "#c03030" : "#30a050" }
+        }
+        """
+      When the author runs "ljos check style"
+      Then the command exits with status 0
+
+    @ljos-only @headless
+    Scenario: A template's members keep Qt's names where a QtQuick type's are lowered
+      Given the file "style/Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Templates as T
+        T.Label {
+          text: "Go"
+          font.pixelSize: 14
+          Text { text: "Inside"; font.pixelSize: 12 }
+        }
+        """
+      When the author runs "ljos migrate --write style"
+      Then the command prints:
+        """
+        lowered style/Main.qml (2 edits)
+        renamed style/Main.qml to Main.ljos; files outside . were not looked in
+        1 files, 1 lowered, 0 kept
+        """
+      And the file "style/Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        import QtQuick.Templates as T
+        T.Label {
+          text: "Go"
+          font.pixelSize: 14
+          Text { text: "Inside"; font.size: 12 }
+        }
+        """
+      When the author runs "ljos check style"
+      Then the command exits with status 0
+
+    @ljos-only @headless
+    Scenario: A type of the controls' impl module, named without a qualifier, stays as written
+      Given the file "style/Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Controls.impl
+        Item {
+          width: 60; height: 20
+          IconLabel { text: "Go"; color: "#202020" }
+          Rectangle { width: 4; height: 4; color: "red" }
+        }
+        """
+      When the author runs "ljos migrate --write style"
+      Then the command prints:
+        """
+        lowered style/Main.qml (2 edits)
+        renamed style/Main.qml to Main.ljos; files outside . were not looked in
+        1 files, 1 lowered, 0 kept
+        """
+      And the file "style/Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        import QtQuick.Controls.impl
+        Item {
+          width: 60; height: 20
+          IconLabel { text: "Go"; color: "#202020" }
+          Rectangle { width: 4; height: 4; fill: "red" }
+        }
+        """
+      When the author runs "ljos check style"
+      Then the command exits with status 0
+
+  Rule: Qt's font enums are read off the font type `Qt.font` is lowered to
+
+    # `Qt.font({...})` becomes `Font.of({...})`, and the `Font` it is read off has Qt's font enums:
+    # `Font.DemiBold` beside it names the same weight, so the file is lowered. A script that binds
+    # `Font` itself still keeps the file, since `Font.of` would then be the script's.
+    @ljos-only @headless
+    Scenario: A font weight beside Qt.font is lowered with it
+      Given the file "heading/Main.qml":
+        """qml
+        import QtQuick
+        Text {
+          objectName: "heading"
+          text: "Title"
+          font: Qt.font({ pixelSize: 20, weight: Font.DemiBold })
+          property int weight: font.weight
+        }
+        """
+      When the author runs "ljos migrate --write heading"
+      Then the command prints:
+        """
+        lowered heading/Main.qml (2 edits)
+        renamed heading/Main.qml to Main.ljos; files outside . were not looked in
+        1 files, 1 lowered, 0 kept
+        """
+      And the file "heading/Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Core
+        Text {
+          objectName: "heading"
+          text: "Title"
+          font: Font.of({ pixelSize: 20, weight: Font.DemiBold })
+          property int weight: font.weight
+        }
+        """
+      When the author runs "ljos check heading"
+      Then the command exits with status 0
 
   Rule: A name a script binds is the script's wherever the script reads it
 

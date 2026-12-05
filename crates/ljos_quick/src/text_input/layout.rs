@@ -553,6 +553,7 @@ pub(crate) fn relayout(
         s.cursor_rect = cursor;
         (s.shown.text.clone(), [s.layout_epoch, s.paint_epoch])
     };
+    let content_was = engine.untrack(|| content_size(engine, obj));
     engine.batch(|| -> Result<(), EngineError> {
         let put = |p: ljos_engine::PropIndex, v: Value| write_computed(engine, obj, p, v);
         put(TextEditor::CONTENT_WIDTH.index, Value::Real(content_width))?;
@@ -590,6 +591,11 @@ pub(crate) fn relayout(
         }
         Ok(())
     })?;
+    // Told once after both are written, as on qml6, where the two sizes
+    // have no change signal of their own.
+    if engine.untrack(|| content_size(engine, obj)) != content_was {
+        engine.emit(obj, content_size_changed_signal(), &[])?;
+    }
     // A size that follows what was just written has moved already, and the
     // layout effect, which reads the size, runs again and paints what
     // stands then: painting this placing as well is work thrown away.
@@ -604,6 +610,25 @@ pub(crate) fn relayout(
         bump_node(engine, n);
     }
     Ok(())
+}
+
+/// The editor's `contentWidth` and `contentHeight`.
+fn content_size(engine: &Engine, obj: ObjectId) -> [f64; 2] {
+    [
+        num(engine, obj, TextEditor::CONTENT_WIDTH.index),
+        num(engine, obj, TextEditor::CONTENT_HEIGHT.index),
+    ]
+}
+
+/// `contentSizeChanged` of an editor (and of the types made from it: the
+/// signal tables are flattened, so the index is theirs too).
+fn content_size_changed_signal() -> ljos_engine::SignalIndex {
+    static INDEX: std::sync::OnceLock<ljos_engine::SignalIndex> = std::sync::OnceLock::new();
+    *INDEX.get_or_init(|| {
+        <TextEditor as ljos_engine::LjosType>::static_meta()
+            .signal_index("contentSizeChanged")
+            .expect("declared by TextEditor")
+    })
 }
 
 /// Each UTF-16 unit of what an input method is composing, in the item's

@@ -1,6 +1,8 @@
 //! The checker's half that reads scripts: the type of each expression,
 //! what statements bind and narrow, functions, arrows and annotations.
 
+use std::cell::Cell;
+
 use ljos_front::{TypeOracle, names::Target, types::Kind as QKind};
 use ljos_syntax::{
     GetSpan, Span,
@@ -10,13 +12,14 @@ use ljos_syntax::{
         CallExpression, ChainElement, Expression, FormalParameters, Function, IdentifierReference,
         LogicalOperator, ObjectPropertyKind, PropertyKey, SimpleAssignmentTarget, SpreadElement,
         Statement, StaticMemberExpression, TSLiteral, TSSignature, TSType, TSTypeAnnotation,
-        TSTypeName, TSTypeOperatorOperator, TSTypePredicateName, UnaryOperator,
-        VariableDeclaration, VariableDeclarationKind,
+        TSTypeName, TSTypeOperatorOperator, TSTypeParameterDeclaration,
+        TSTypeParameterInstantiation, TSTypePredicateName, UnaryOperator, VariableDeclaration,
+        VariableDeclarationKind,
     },
 };
 use oxc_ast_visit::Visit;
 
-use super::module::{Space, listed};
+use super::module::{Space, bases_first, listed};
 use super::shadow::{Between, Shadows};
 use super::ty::{Field, Global, Guard, Kind, Method, Param, Sig, Ty, Web};
 use super::{Binding, Checker, Fact, FnCtx, Obj, builtins, primitive, web};
@@ -75,9 +78,112 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     // Functions.
 
     /// The type of a function from its annotations alone, for a call before
-    /// its body is walked.
+    /// its body is walked. Each type parameter it declares is one in it,
+    /// for a call to say what its arguments make of it.
     pub(super) fn signature(
         &mut self,
+        generics: Option<&TSTypeParameterDeclaration<'a>>,
+        params: &FormalParameters<'a>,
+        ret: Option<&TSTypeAnnotation<'a>>,
+    ) -> Ty {
+        let locals = self.locals.len();
+        let declared_params = self.bind_generics(generics);
+        let ty = self.signature_of(declared_params, params, ret);
+        self.locals.truncate(locals);
+        ty
+    }
+
+    /// Binds each type parameter `generics` declares, as a new one, and
+    /// gives them in their order. Each name is bound before any `extends`
+    /// is read, so that one may name a type parameter declared after it
+    /// (`<T extends U, U>`); each is then made after those its `extends`
+    /// names, so that it extends them and not what stood in for them.
+    fn bind_generics(&mut self, generics: Option<&TSTypeParameterDeclaration<'a>>) -> Vec<Ty> {
+        let declared: Vec<_> = generics.iter().flat_map(|g| g.params.iter()).collect();
+        let index = |at: usize| u32::try_from(at).unwrap_or(u32::MAX);
+        let mut standing = Vec::with_capacity(declared.len());
+        for (at, param) in declared.iter().enumerate() {
+            let name = param.name.name.as_str();
+            let ty = self.arena.param(name, index(at), Ty::UNKNOWN);
+            self.bind(name, ty, Binding::Type);
+            standing.push(ty);
+        }
+        let written: Vec<Ty> = declared
+            .iter()
+            .map(|param| {
+                param
+                    .constraint
+                    .as_ref()
+                    .map_or(Ty::UNKNOWN, |constraint| self.annot(constraint))
+            })
+            .collect();
+        let mut made: Vec<Option<Ty>> = vec![None; declared.len()];
+        loop {
+            let mut progress = false;
+            for at in 0..declared.len() {
+                if made[at].is_some() {
+                    continue;
+                }
+                let waits = Cell::new(false);
+                let constraint = self.arena.substitute(written[at], &|other| {
+                    let place = standing.iter().position(|&s| s == other)?;
+                    if made[place].is_none() {
+                        waits.set(true);
+                    }
+                    made[place]
+                });
+                if waits.get() {
+                    continue;
+                }
+                let name = declared[at].name.name.as_str();
+                made[at] = Some(self.arena.param(name, index(at), constraint));
+                progress = true;
+            }
+            if !progress {
+                break;
+            }
+        }
+        let mut declared_params = Vec::with_capacity(declared.len());
+        for (at, param) in declared.iter().enumerate() {
+            let name = param.name.name.as_str();
+            // DECISION: a type parameter whose `extends` comes round to
+            // itself (`<T extends U, U extends T>`, TypeScript's TS2313)
+            // extends what lets anything by: the checker does not report
+            // the cycle, and holds nothing to a bound it cannot make.
+            let ty = made[at].unwrap_or_else(|| self.arena.param(name, index(at), Ty::ERROR));
+            self.bind(name, ty, Binding::Type);
+            declared_params.push(ty);
+        }
+        declared_params
+    }
+
+    /// `walk` of a function that declares `generics`: its body reads each
+    /// as itself, a type only itself is, not as what lets anything by, and
+    /// what it gives is generic in them.
+    fn generic_walk(
+        &mut self,
+        generics: Option<&TSTypeParameterDeclaration<'a>>,
+        walk: impl FnOnce(&mut Self) -> Ty,
+    ) -> Ty {
+        if generics.is_none() {
+            return walk(self);
+        }
+        let locals = self.locals.len();
+        let declared = self.bind_generics(generics);
+        let ty = walk(self);
+        self.locals.truncate(locals);
+        let Kind::Function(sig) = self.arena.kind(ty).clone() else {
+            return ty;
+        };
+        self.arena.function(Sig {
+            generics: declared.into_boxed_slice(),
+            ..*sig
+        })
+    }
+
+    fn signature_of(
+        &mut self,
+        generics: Vec<Ty>,
         params: &FormalParameters<'a>,
         ret: Option<&TSTypeAnnotation<'a>>,
     ) -> Ty {
@@ -111,6 +217,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             None => (Ty::ERROR, None),
         };
         self.arena.function(Sig {
+            generics: generics.into_boxed_slice(),
             params: list.into_boxed_slice(),
             rest,
             ret,
@@ -185,14 +292,16 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             Some(body) => Body::Statements(&body.statements),
             None => Body::None,
         };
-        self.callable(
-            &function.params,
-            function.return_type.as_deref(),
-            body,
-            want,
-            function.r#async,
-            true,
-        )
+        self.generic_walk(function.type_parameters.as_deref(), |checker| {
+            checker.callable(
+                &function.params,
+                function.return_type.as_deref(),
+                body,
+                want,
+                function.r#async,
+                true,
+            )
+        })
     }
 
     /// Walks a function: its parameters typed by their annotations, else by
@@ -209,6 +318,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         asynchronous: bool,
         widen: bool,
     ) -> Ty {
+        // What a `match` is wanted to be, for the arrow the desugar writes
+        // it as: it types the arms' values without holding them to it, as
+        // the place the match stands checks what it gives.
+        let hint = if widen { None } else { self.arm_want.take() };
         let want = want.filter(|want| matches!(self.arena.kind(*want), Kind::Function(_)));
         let mut list = Vec::with_capacity(params.items.len());
         for (at, p) in params.items.iter().enumerate() {
@@ -318,6 +431,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             }
             checker.fns.push(FnCtx {
                 ret: declared,
+                hint,
                 returns: Vec::new(),
                 target: None,
                 asynchronous,
@@ -357,6 +471,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             None => inferred,
         };
         self.arena.function(Sig {
+            generics: Box::new([]),
             params: list.into_boxed_slice(),
             rest,
             ret,
@@ -577,6 +692,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         };
         let made = |checker: &mut Self, params: Vec<Param>, ret: Ty| {
             checker.arena.function(Sig {
+                generics: Box::new([]),
                 params: params.into_boxed_slice(),
                 rest: None,
                 ret,
@@ -606,6 +722,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         };
         match name {
             "later" => self.arena.function(Sig {
+                generics: Box::new([]),
                 params: Box::new([Param {
                     name: "f".into(),
                     ty: Ty::UNKNOWN,
@@ -643,6 +760,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             // The message macros: what a message is written with is the
             // compiler's to hold (`i18n-literal`, `i18n-other`).
             "t" | "plural" | "select" | "selectOrdinal" | "msg" => self.arena.function(Sig {
+                generics: Box::new([]),
                 params: Box::new([]),
                 rest: Some(Ty::UNKNOWN),
                 ret: if name == "msg" {
@@ -671,6 +789,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             // `Qt.binding`'s does; what it gives is not checked yet.
             "bind" => {
                 let f = self.arena.function(Sig {
+                    generics: Box::new([]),
                     params: Box::new([]),
                     rest: None,
                     ret: Ty::UNKNOWN,
@@ -691,6 +810,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             "matrix4x4" => {
                 let ret = value(self, name);
                 self.arena.function(Sig {
+                    generics: Box::new([]),
                     params: Box::new([]),
                     rest: Some(Ty::UNKNOWN),
                     ret,
@@ -730,6 +850,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         };
         let sig = |checker: &mut Self, params: Vec<Param>, ret: Ty| {
             checker.arena.function(Sig {
+                generics: Box::new([]),
                 params: params.into_boxed_slice(),
                 rest: None,
                 ret,
@@ -896,6 +1017,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 "named" => {
                     let ret = self.locale();
                     Some(self.arena.function(Sig {
+                        generics: Box::new([]),
                         params: Box::new([param("name", Ty::STRING)]),
                         rest: None,
                         ret,
@@ -913,6 +1035,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         None => Ty::ERROR,
                     };
                     Some(self.arena.function(Sig {
+                        generics: Box::new([]),
                         params: Box::new([param("font", Ty::UNKNOWN)]),
                         rest: None,
                         ret,
@@ -922,6 +1045,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 "families" => {
                     let ret = self.arena.array(Ty::STRING, true);
                     Some(self.arena.function(Sig {
+                        generics: Box::new([]),
                         params: Box::new([]),
                         rest: None,
                         ret,
@@ -936,6 +1060,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 "now" => {
                     let ret = self.instant();
                     Some(self.arena.function(Sig {
+                        generics: Box::new([]),
                         params: Box::new([param("resolution", Ty::NUMBER)]),
                         rest: None,
                         ret,
@@ -958,6 +1083,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 _ => return None,
             };
             return Some(self.arena.function(Sig {
+                generics: Box::new([]),
                 params: Box::new([param]),
                 rest: None,
                 ret,
@@ -995,6 +1121,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             // lowered file compares as it did; typed as what is made, as
             // `createObject` is.
             return Some(self.arena.function(Sig {
+                generics: Box::new([]),
                 params: params.into_boxed_slice(),
                 rest: None,
                 ret: made,
@@ -1015,6 +1142,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         };
         let sig = |checker: &mut Self, params: Vec<Param>, ret: Ty| {
             checker.arena.function(Sig {
+                generics: Box::new([]),
                 params: params.into_boxed_slice(),
                 rest: None,
                 ret,
@@ -1076,6 +1204,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         };
         let sig = |checker: &mut Self, params: Vec<Param>, ret: Ty| {
             checker.arena.function(Sig {
+                generics: Box::new([]),
                 params: params.into_boxed_slice(),
                 rest: None,
                 ret,
@@ -1137,6 +1266,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     fn color_member(&mut self, name: &str) -> Option<Ty> {
         let colour_of = |checker: &mut Self, param: &str, ty: Ty, optional: bool| {
             checker.arena.function(Sig {
+                generics: Box::new([]),
                 params: Box::new([Param {
                     name: param.into(),
                     ty,
@@ -1158,6 +1288,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             "equals" => {
                 let other = self.arena.or(Ty::STRING, Ty::COLOR);
                 self.arena.function(Sig {
+                    generics: Box::new([]),
                     params: Box::new([Param {
                         name: "other".into(),
                         ty: other,
@@ -1400,6 +1531,15 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 object,
                 key: name.into(),
             })),
+            // A value of a type parameter has what each type it `extends`
+            // has.
+            Kind::Param { constraint, .. } => {
+                let mut found = Vec::new();
+                for part in self.arena.members(constraint) {
+                    found.push(self.member_one(part, name)?);
+                }
+                Some(self.arena.union(found))
+            }
             _ => None,
         }
     }
@@ -1538,10 +1678,15 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 let (object, member) = self.static_member(m, short);
                 (Some((object, m.property.name.as_str())), member)
             }
+            // What a name gives is read here, not through `expr`, which
+            // lets a generic function's type parameters by: the call says
+            // what they are.
+            Expression::Identifier(id) => (None, self.name(id)),
             callee => (None, self.link(callee, short)),
         };
         let callee = self.optional(callee, call.optional, short);
         let callee = self.defined(callee, call.callee.span());
+        let callee = self.written_arguments(callee, call.type_arguments.as_deref());
         if let Some((object, name)) = receiver {
             self.task_call(object, name, call);
         }
@@ -1614,6 +1759,14 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
 
     /// `apply`, with the types of the arguments given.
     fn apply_with(&mut self, f: Ty, arguments: &[Argument<'a>], span: Span) -> (Ty, Vec<Ty>) {
+        let mut f = f;
+        let mut read = None;
+        if !self.arena.generics(f).is_empty() {
+            let (instantiated, types) = self.read_generic(f, arguments);
+            f = instantiated;
+            read = Some(types);
+            self.generic_call = Some((self.module, span, f));
+        }
         let (count, required, rest, ret) = match self.arena.kind(f) {
             Kind::Function(sig) => (sig.params.len(), sig.required(), sig.rest, sig.ret),
             _ => return (self.loose_args(arguments), Vec::new()),
@@ -1638,7 +1791,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         let mut given_types = Vec::with_capacity(arguments.len());
         for (at, argument) in arguments.iter().enumerate() {
             let want = self.sig_param(f, at).map(|(ty, _)| ty);
-            let ty = self.argument(argument, want);
+            let ty = match &read {
+                Some(types) => types[at],
+                None => self.argument(argument, want),
+            };
             given_types.push(ty);
             if let Some(want) = want
                 && !self.takes(want, ty)
@@ -1655,6 +1811,125 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             }
         }
         (ret, given_types)
+    }
+
+    /// The generic function `f` as a call with `arguments` makes it, and
+    /// the types of those arguments. As TypeScript infers, what is not a
+    /// function written in place is read first, as it is written; such a
+    /// function is then told its parameters as those arguments, and the
+    /// functions before it, made them.
+    fn read_generic(&mut self, f: Ty, arguments: &[Argument<'a>]) -> (Ty, Vec<Ty>) {
+        let written_function = |argument: &Argument<'a>| {
+            matches!(
+                argument
+                    .as_expression()
+                    .map(Expression::without_parentheses),
+                Some(Expression::ArrowFunctionExpression(_) | Expression::FunctionExpression(_))
+            )
+        };
+        let mut types: Vec<Option<Ty>> = vec![None; arguments.len()];
+        // Generic functions given by name, made what their parameter is
+        // once the other arguments say it.
+        let mut named: Vec<(usize, Ty)> = Vec::new();
+        for (at, argument) in arguments.iter().enumerate() {
+            if written_function(argument) {
+                continue;
+            }
+            // What stands in a type parameter's place is read as it is
+            // written, not as what the parameter lets by (`[1, 2]` is a
+            // number[], not an any[]). An object written in place is told
+            // what of its parameter is no type parameter's, so that it
+            // keeps a tag that says which arm of a union it is.
+            let want = self.sig_param(f, at).map(|(ty, _)| ty);
+            let want = match argument
+                .as_expression()
+                .map(Expression::without_parentheses)
+            {
+                Some(Expression::ObjectExpression(_)) => want.and_then(|want| self.fixed(want)),
+                _ => want.filter(|ty| !self.arena.is_generic(*ty)),
+            };
+            let ty = self.argument(argument, want);
+            if !self.arena.generics(ty).is_empty()
+                && self
+                    .sig_param(f, at)
+                    .is_some_and(|(want, _)| matches!(self.arena.kind(want), Kind::Function(_)))
+            {
+                named.push((at, ty));
+                continue;
+            }
+            // A generic function given where no function is wanted says
+            // nothing of its own type parameters: they are let by.
+            types[at] = Some(self.arena.erase(ty));
+        }
+        // Each held back is read in its place, told its parameters as
+        // what is read before it makes them, so that what one function
+        // gives tells the next (`chain(1, x => "s", s => s.length)`).
+        for at in 0..arguments.len() {
+            let held = named
+                .iter()
+                .find(|(place, _)| *place == at)
+                .map(|(_, ty)| *ty);
+            if held.is_none() && !written_function(&arguments[at]) {
+                continue;
+            }
+            let partial = self.instantiate_with(f, &types, true);
+            let left = self.arena.generics(partial).to_vec();
+            let want = self.sig_param(partial, at).map(|(ty, _)| {
+                self.arena
+                    .substitute(ty, &|param| left.contains(&param).then_some(Ty::ERROR))
+            });
+            types[at] = Some(match held {
+                Some(ty) => match want {
+                    Some(want) if matches!(self.arena.kind(want), Kind::Function(_)) => {
+                        let ty = self.fit(ty, want);
+                        self.arena.erase(ty)
+                    }
+                    _ => self.arena.erase(ty),
+                },
+                None => self.argument(&arguments[at], want),
+            });
+        }
+        let f = self.instantiate_with(f, &types, false);
+        let types = types
+            .into_iter()
+            .map(|ty| ty.unwrap_or(Ty::ERROR))
+            .collect();
+        (f, types)
+    }
+
+    /// What of `want` is no type parameter's: of a record, its members,
+    /// with `unknown` for a type parameter's, which takes what is written
+    /// there and keeps the member, so that the arm of a union it is in is
+    /// still one the object fits; of a union, that of each member; nothing
+    /// where all of it is.
+    fn fixed(&mut self, want: Ty) -> Option<Ty> {
+        if !self.arena.is_generic(want) {
+            return Some(want);
+        }
+        match self.arena.kind(want).clone() {
+            Kind::Record(fields) => {
+                let fields: Vec<Field> = fields
+                    .into_vec()
+                    .into_iter()
+                    .map(|field| {
+                        if self.arena.is_generic(field.ty) {
+                            Field {
+                                ty: Ty::UNKNOWN,
+                                ..field
+                            }
+                        } else {
+                            field
+                        }
+                    })
+                    .collect();
+                Some(self.arena.intern(Kind::Record(fields.into_boxed_slice())))
+            }
+            Kind::Union(parts) => {
+                let parts: Vec<Ty> = parts.iter().filter_map(|part| self.fixed(*part)).collect();
+                (!parts.is_empty()).then(|| self.arena.union(parts))
+            }
+            _ => None,
+        }
     }
 
     /// `array.filter(predicate)`: as TypeScript 5.5 does for a predicate
@@ -1689,7 +1964,23 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         call: &'c CallExpression<'a>,
     ) -> Option<(Guard, &'c Expression<'a>)> {
         self.quiet += 1;
-        let callee = self.expr(&call.callee, None);
+        let callee = match &call.callee {
+            Expression::Identifier(id) => self.name(id),
+            Expression::StaticMemberExpression(m) => self.static_member(m, &mut false).1,
+            callee => self.expr(callee, None),
+        };
+        let mut callee = self.written_arguments(callee, call.type_arguments.as_deref());
+        // What a guard of a type parameter narrows to is what the
+        // arguments make of it, read as the call reads them: `given(maybe)`
+        // of `value is T`. Where the call was read, as it was then; an
+        // argument that assigns (`given(v, v = "s")`) would read otherwise
+        // now.
+        if !self.arena.generics(callee).is_empty() {
+            callee = match self.generic_call {
+                Some((module, span, made)) if module == self.module && span == call.span => made,
+                _ => self.read_generic(callee, &call.arguments).0,
+            };
+        }
         self.quiet -= 1;
         let Kind::Function(sig) = self.arena.kind(callee) else {
             return None;
@@ -1699,6 +1990,243 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             Argument::SpreadElement(_) => None,
             argument => Some((guard, argument.to_expression())),
         }
+    }
+
+    /// `f` with the type arguments a call writes (`first<Row>(rows)`) in
+    /// place of the type parameters it declares, each by its place: as
+    /// many as it declares (TypeScript's TS2558), each what its parameter
+    /// `extends` (TS2344).
+    fn written_arguments(
+        &mut self,
+        f: Ty,
+        written: Option<&TSTypeParameterInstantiation<'a>>,
+    ) -> Ty {
+        let Some(written) = written else {
+            return f;
+        };
+        if !matches!(self.arena.kind(f), Kind::Function(_)) {
+            return f;
+        }
+        let generics = self.arena.generics(f).to_vec();
+        let types: Vec<Ty> = written.params.iter().map(|ty| self.annot(ty)).collect();
+        if types.len() != generics.len() {
+            let (count, given) = (generics.len(), types.len());
+            self.report(
+                Code::TsAssignType,
+                format!("this call takes {count} type arguments, and is given {given}"),
+                written.span,
+            );
+            return self.arena.erase(f);
+        }
+        let with: Vec<(Ty, Ty)> = generics
+            .iter()
+            .copied()
+            .zip(types.iter().copied())
+            .collect();
+        for ((&param, &ty), annotation) in generics.iter().zip(&types).zip(&written.params) {
+            let constraint = self.constraint_under(param, &with, &generics);
+            if !self.takes(constraint, ty) {
+                let name = match self.arena.kind(param) {
+                    Kind::Param { name, .. } => name.to_string(),
+                    _ => String::new(),
+                };
+                let (given, wanted) = (self.word(ty), self.word(constraint));
+                self.report(
+                    Code::TsAssignType,
+                    format!("`{name}` extends {wanted}, and is given {given}"),
+                    annotation.span(),
+                );
+            }
+        }
+        self.arena.specialize(f, &with)
+    }
+
+    /// What the type parameter `param` `extends`, with those of `generics`
+    /// put as `with` says and the others of them let by.
+    fn constraint_under(&mut self, param: Ty, with: &[(Ty, Ty)], generics: &[Ty]) -> Ty {
+        let Kind::Param { constraint, .. } = *self.arena.kind(param) else {
+            return Ty::UNKNOWN;
+        };
+        self.arena.substitute(constraint, &|other| {
+            with.iter()
+                .find(|(p, _)| *p == other)
+                .map(|(_, ty)| *ty)
+                .or_else(|| generics.contains(&other).then_some(Ty::ERROR))
+        })
+    }
+
+    /// The generic function `f` as a call with arguments of `given` types
+    /// makes it, as TypeScript infers: each type parameter it declares is
+    /// what the arguments give where it stands in a parameter, widened
+    /// unless the function returns it as it is, or what it `extends` where
+    /// they give nothing or what does not meet it, which the argument is
+    /// then held to. Where `partial` holds, a type parameter the arguments
+    /// read so far give nothing for is still the function's.
+    fn instantiate_with(&mut self, f: Ty, given: &[Option<Ty>], partial: bool) -> Ty {
+        let generics = self.arena.generics(f).to_vec();
+        if generics.is_empty() {
+            return f;
+        }
+        let mut found = Vec::new();
+        for (at, ty) in given.iter().enumerate() {
+            if let (Some(ty), Some((want, _))) = (ty, self.sig_param(f, at)) {
+                self.infer(want, *ty, &mut found);
+            }
+        }
+        let ret = self.sig_ret(f);
+        let mut with = Vec::with_capacity(generics.len());
+        for param in self.arena.in_bound_order(&generics) {
+            // `U extends T` extends what `T` was found to be.
+            let constraint = self.constraint_under(param, &with, &generics);
+            let candidates: Vec<Ty> = found
+                .iter()
+                .filter(|(p, _)| *p == param)
+                .map(|(_, ty)| *ty)
+                .collect();
+            let ty = if candidates.is_empty() {
+                if partial {
+                    continue;
+                }
+                constraint
+            } else {
+                let ty = self.arena.union(candidates);
+                let ty = if self.arena.parts(ret).contains(&param) {
+                    ty
+                } else {
+                    self.arena.widen(ty)
+                };
+                if self.takes(constraint, ty) {
+                    ty
+                } else {
+                    constraint
+                }
+            };
+            with.push((param, ty));
+        }
+        self.arena.specialize(f, &with)
+    }
+
+    /// What `given` makes of the type parameters in `want`, the type it
+    /// is given for: each one met, beside what stands in its place.
+    pub(super) fn infer(&self, want: Ty, given: Ty, found: &mut Vec<(Ty, Ty)>) {
+        if !self.arena.is_generic(want) || given == Ty::NEVER {
+            return;
+        }
+        match self.arena.kind(want) {
+            Kind::Param { .. } => found.push((want, given)),
+            Kind::Union(parts) => {
+                // `T | undefined` given `Box | undefined`: what the other
+                // members take is theirs, and `T` is what is left.
+                let (params, others): (Vec<Ty>, Vec<Ty>) = parts
+                    .iter()
+                    .copied()
+                    .partition(|part| matches!(self.arena.kind(*part), Kind::Param { .. }));
+                for part in self.arena.members(given) {
+                    if others
+                        .iter()
+                        .any(|other| !self.arena.is_generic(*other) && self.takes(*other, part))
+                    {
+                        continue;
+                    }
+                    // Of the members shaped as it is, the one whose tag
+                    // (`kind: "b"`) it carries: what is in its place there
+                    // is what the others are not.
+                    let shaped: Vec<Ty> = others
+                        .iter()
+                        .copied()
+                        .filter(|other| {
+                            self.arena.is_generic(*other)
+                                && std::mem::discriminant(self.arena.kind(*other))
+                                    == std::mem::discriminant(self.arena.kind(part))
+                        })
+                        .collect();
+                    // Of those, the one whose members it has by name
+                    // (`{ b: T }` of `{ a: T } | { b: T }`, given `{ b: 1 }`),
+                    // wherever that is written.
+                    let shaped = shaped
+                        .iter()
+                        .find(|other| {
+                            self.tagged_as(**other, part) && self.has_members(**other, part)
+                        })
+                        .or_else(|| shaped.iter().find(|other| self.tagged_as(**other, part)))
+                        .or(shaped.first());
+                    match (shaped, params.as_slice()) {
+                        (Some(other), _) => self.infer(*other, part, found),
+                        (None, [param]) => found.push((*param, part)),
+                        _ => {}
+                    }
+                }
+            }
+            _ if matches!(self.arena.kind(given), Kind::Union(_)) => {
+                for part in self.arena.members(given) {
+                    self.infer(want, part, found);
+                }
+            }
+            Kind::Array { elem, .. } => {
+                if let Kind::Array { elem: of, .. } = self.arena.kind(given) {
+                    self.infer(*elem, *of, found);
+                }
+            }
+            Kind::Promise(value) => {
+                if let Kind::Promise(of) = self.arena.kind(given) {
+                    self.infer(*value, *of, found);
+                }
+            }
+            Kind::Map { key, value } => {
+                if let Kind::Map { key: k, value: v } = self.arena.kind(given) {
+                    self.infer(*key, *k, found);
+                    self.infer(*value, *v, found);
+                }
+            }
+            Kind::Record(fields) => {
+                if let Kind::Record(of) = self.arena.kind(given) {
+                    for field in fields.iter() {
+                        if let Some(given) = of.iter().find(|f| f.name == field.name) {
+                            self.infer(field.ty, given.ty, found);
+                        }
+                    }
+                }
+            }
+            Kind::Function(sig) => {
+                if let Kind::Function(of) = self.arena.kind(given) {
+                    for (param, given) in sig.params.iter().zip(of.params.iter()) {
+                        self.infer(param.ty, given.ty, found);
+                    }
+                    self.infer(sig.ret, of.ret, found);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Whether `given` has what the record `want` fixes, its members of no
+    /// type parameter: the arm of a tagged union it is.
+    fn tagged_as(&self, want: Ty, given: Ty) -> bool {
+        let (Kind::Record(fields), Kind::Record(of)) =
+            (self.arena.kind(want), self.arena.kind(given))
+        else {
+            return true;
+        };
+        fields
+            .iter()
+            .filter(|field| !self.arena.is_generic(field.ty))
+            .all(|field| match of.iter().find(|f| f.name == field.name) {
+                Some(given) => self.takes(field.ty, given.ty),
+                None => field.optional,
+            })
+    }
+
+    /// Whether `given` has each member the record `want` needs, by name.
+    fn has_members(&self, want: Ty, given: Ty) -> bool {
+        let (Kind::Record(fields), Kind::Record(of)) =
+            (self.arena.kind(want), self.arena.kind(given))
+        else {
+            return true;
+        };
+        fields
+            .iter()
+            .filter(|field| !field.optional)
+            .all(|field| of.iter().any(|f| f.name == field.name))
     }
 
     /// Whether TypeScript narrows by an assertion called as `callee`: only
@@ -1937,6 +2465,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             })
             .collect();
         self.arena.function(Sig {
+            generics: Box::new([]),
             params,
             rest: None,
             ret,
@@ -1947,8 +2476,95 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     // Expressions.
 
     /// The type of what `e` gives, `want` the type it is written for where
-    /// there is one.
+    /// there is one. A generic function that is not called has its type
+    /// parameters let by, as its body has them.
     pub(super) fn expr(&mut self, e: &Expression<'a>, want: Option<Ty>) -> Ty {
+        let ty = self.expr_of(e, want);
+        if self.arena.generics(ty).is_empty() {
+            return ty;
+        }
+        // A generic function not called: kept as it is where nothing is
+        // wanted of it, for a call through what it is put in to say what
+        // its type parameters are; made what a function wanted is, where
+        // one is; else let by.
+        let Some(want) = want else {
+            return ty;
+        };
+        // A union of functions (`((x: number) => number) | undefined`):
+        // made the first of them it fits, else the first of them, which
+        // it is then held to, so that the function keeps what its type
+        // parameters tie together.
+        let functions: Vec<Ty> = self
+            .arena
+            .parts(want)
+            .iter()
+            .copied()
+            .filter(|part| matches!(self.arena.kind(*part), Kind::Function(_)))
+            .collect();
+        let mut first = None;
+        for function in functions {
+            let fitted = self.fit(ty, function);
+            if self.takes(function, fitted) {
+                return fitted;
+            }
+            first.get_or_insert(fitted);
+        }
+        first.unwrap_or_else(|| self.arena.erase(ty))
+    }
+
+    /// The generic function `f` where the function `want` is wanted: each
+    /// type parameter it declares is what stands in its place there. What
+    /// does not meet what the parameter `extends` makes it what it
+    /// extends, as a call does, so that the function is not made one it
+    /// cannot be; where nothing stands there (an error does not), it is
+    /// what it extends.
+    fn fit(&mut self, f: Ty, want: Ty) -> Ty {
+        let generics = self.arena.generics(f).to_vec();
+        let mut found = Vec::new();
+        self.infer(f, want, &mut found);
+        // What the parameters wanted say comes before what its return
+        // does, as TypeScript reads one function in the place of another:
+        // `id` where `(x: number) => string` is wanted is `(x: number) =>
+        // number`, which is then no such function.
+        let mut from_params = Vec::new();
+        if let Kind::Function(sig) = self.arena.kind(want).clone() {
+            let params = self.arena.function(Sig {
+                ret: Ty::ERROR,
+                guard: None,
+                ..*sig
+            });
+            self.infer(f, params, &mut from_params);
+        }
+        let mut with: Vec<(Ty, Ty)> = Vec::with_capacity(generics.len());
+        for param in self.arena.in_bound_order(&generics) {
+            let constraint = self.constraint_under(param, &with, &generics);
+            let of = |found: &[(Ty, Ty)]| -> Vec<Ty> {
+                found
+                    .iter()
+                    .filter(|(p, ty)| *p == param && *ty != Ty::ERROR)
+                    .map(|(_, ty)| *ty)
+                    .collect()
+            };
+            let candidates = match of(&from_params) {
+                candidates if candidates.is_empty() => of(&found),
+                candidates => candidates,
+            };
+            let ty = if candidates.is_empty() {
+                constraint
+            } else {
+                let ty = self.arena.union(candidates);
+                if self.takes(constraint, ty) {
+                    ty
+                } else {
+                    constraint
+                }
+            };
+            with.push((param, ty));
+        }
+        self.arena.specialize(f, &with)
+    }
+
+    fn expr_of(&mut self, e: &Expression<'a>, want: Option<Ty>) -> Ty {
         match e {
             Expression::BooleanLiteral(b) => self.arena.boolean(b.value),
             Expression::NullLiteral(null) => {
@@ -2326,6 +2942,15 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             Expression::StaticMemberExpression(_)
             | Expression::ComputedMemberExpression(_)
             | Expression::CallExpression(_) => {
+                // A `match` is the arrow the desugar calls at once: what is
+                // wanted of the match is wanted of each arm's value.
+                if let Expression::CallExpression(call) = e
+                    && let Expression::ArrowFunctionExpression(arrow) =
+                        call.callee.without_parentheses()
+                    && self.desugared(arrow.span.start)
+                {
+                    self.arm_want = want;
+                }
                 let mut short = false;
                 let ty = self.link(e, &mut short);
                 if short {
@@ -2384,6 +3009,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     let elem = self.annot(elem);
                     let made = self.arena.array(elem, false);
                     let f = self.arena.function(Sig {
+                        generics: Box::new([]),
                         params: Box::new([Param {
                             name: "length".into(),
                             ty: Ty::NUMBER,
@@ -2415,6 +3041,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     };
                     let one = |arena: &mut super::ty::Arena, p: Param| {
                         arena.function(Sig {
+                            generics: Box::new([]),
                             params: Box::new([p]),
                             rest: None,
                             ret: Ty::VOID,
@@ -2427,6 +3054,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     let resolve = one(&mut self.arena, param("value", value, omittable));
                     let reject = one(&mut self.arena, param("reason", Ty::UNKNOWN, true));
                     let executor = self.arena.function(Sig {
+                        generics: Box::new([]),
                         params: Box::new([
                             param("resolve", resolve, false),
                             param("reject", reject, false),
@@ -2437,6 +3065,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     });
                     let made = self.arena.intern(Kind::Promise(value));
                     let f = self.arena.function(Sig {
+                        generics: Box::new([]),
                         params: Box::new([param("executor", executor, false)]),
                         rest: None,
                         ret: made,
@@ -2453,6 +3082,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 {
                     let message = self.arena.or(Ty::STRING, Ty::UNDEFINED);
                     let f = self.arena.function(Sig {
+                        generics: Box::new([]),
                         params: Box::new([Param {
                             name: "message".into(),
                             ty: message,
@@ -2499,14 +3129,16 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 // once: its arms keep their literal types, as the arms of
                 // `?:` do, so `match (thick) { when true: 3; … }` is `3 | 1`.
                 let widen = !self.desugared(arrow.span.start);
-                self.callable(
-                    &arrow.params,
-                    arrow.return_type.as_deref(),
-                    body,
-                    want,
-                    arrow.r#async,
-                    widen,
-                )
+                self.generic_walk(arrow.type_parameters.as_deref(), |checker| {
+                    checker.callable(
+                        &arrow.params,
+                        arrow.return_type.as_deref(),
+                        body,
+                        want,
+                        arrow.r#async,
+                        widen,
+                    )
+                })
             }
             Expression::FunctionExpression(function) => {
                 self.nested += 1;
@@ -3508,6 +4140,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             ));
         }
         let f = self.arena.function(Sig {
+            generics: Box::new([]),
             params: params.into_boxed_slice(),
             rest: None,
             ret: ty,
@@ -3889,6 +4522,22 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     if id.name == "Array" && self.local("Array").is_none()))
     }
 
+    /// What `typeof v === "function"` leaves of a value not known to be
+    /// one: TypeScript's `Function`, which takes any arguments.
+    /// DECISION: what calling it gives is `any` to TypeScript, which the
+    /// subset does not let by (ts-no-any): here it is `unknown`, for a
+    /// decoder to narrow. (#208 left such a value unknown, and so not
+    /// callable at all.)
+    fn any_function(&mut self) -> Ty {
+        self.arena.function(Sig {
+            generics: Box::new([]),
+            params: Box::new([]),
+            rest: Some(Ty::UNKNOWN),
+            ret: Ty::UNKNOWN,
+            guard: None,
+        })
+    }
+
     /// What `subject === other` (or `!==`, when `equal` is false) says of
     /// `subject`.
     fn compare_fact(&mut self, subject: &Expression<'a>, other: &Expression<'a>, equal: bool) {
@@ -3912,8 +4561,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     "boolean" => Ty::BOOLEAN,
                     "undefined" => Ty::UNDEFINED,
                     "object" => self.arena.or(Ty::OBJECT, Ty::NULL),
-                    // DECISION: what `typeof v === "function"` leaves is
-                    // not called in the subset, so it is not narrowed.
+                    "function" => self.any_function(),
                     _ => return,
                 }
             } else {
@@ -3930,8 +4578,19 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                                 (true, "boolean") => Ty::BOOLEAN,
                                 (true, "object") => Ty::OBJECT,
                                 (true, "undefined") => Ty::NEVER,
+                                (true, "function") => self.any_function(),
                                 _ => part,
                             });
+                        }
+                        if part == Ty::OBJECT {
+                            // TypeScript's `object` holds functions too:
+                            // `"function"` makes it one, and neither test
+                            // of the two leaves it nothing.
+                            match (equal, name) {
+                                (true, "function") => return Some(self.any_function()),
+                                (_, "function" | "object") => return Some(part),
+                                _ => {}
+                            }
                         }
                         let of = self.arena.type_of(part);
                         let same = of.is_none_or(|of| of == name);
@@ -4157,12 +4816,15 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         // `let`, `const`, functions and types are the block's before their
         // declarations run. What an `is` declares is bound where the `is`
         // is true.
-        for statement in statements {
-            if let Some(declaration) = statement.as_declaration()
-                && !matches!(statement, Statement::VariableDeclaration(d) if self.declared_by_is(d))
-            {
-                self.bind_ahead(declaration);
-            }
+        let declarations: Vec<_> = statements
+            .iter()
+            .filter(|statement| {
+                !matches!(statement, Statement::VariableDeclaration(d) if self.declared_by_is(d))
+            })
+            .filter_map(Statement::as_declaration)
+            .collect();
+        for declaration in bases_first(declarations) {
+            self.bind_ahead(declaration);
         }
         self.is_declared_twice(statements, locals, params);
         let mut live = true;
@@ -4591,6 +5253,12 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 let yes = self.statement(&statement.consequent);
                 let yes_facts: Vec<Fact<'a>> = self.facts.drain(mark..).collect();
                 self.facts(&statement.test, false);
+                // A test whose failing leaves a path nothing it could be
+                // never fails: the desugar's `"h" in s` on a record that
+                // has `h` ends where its consequent does. Its false branch
+                // still lends its facts, so the `never` a match's last arm
+                // leaves reaches the exhaustiveness check after it.
+                let holds = self.facts[mark..].iter().any(|fact| fact.ty == Ty::NEVER);
                 let no = match &statement.alternate {
                     Some(alternate) => self.statement(alternate),
                     None => true,
@@ -4602,7 +5270,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     (true, true) => self.forget_assigned(assigned),
                     (false, false) => {}
                 }
-                yes || no
+                yes || (no && !holds)
             }
             Statement::WhileStatement(statement) => {
                 self.test(&statement.test, "`while`");
@@ -4678,8 +5346,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             }
             Statement::ReturnStatement(statement) => {
                 let declared = self.fns.last().and_then(|ctx| ctx.ret);
+                let want = declared.or(self.fns.last().and_then(|ctx| ctx.hint));
                 let given = match &statement.argument {
-                    Some(argument) => self.expr(argument, declared),
+                    Some(argument) => self.expr(argument, want),
                     None => Ty::UNDEFINED,
                 };
                 let given = if self.fns.last().is_some_and(|ctx| ctx.asynchronous) {
@@ -4944,6 +5613,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             TSType::TSBooleanKeyword(_) => Ty::BOOLEAN,
             TSType::TSNumberKeyword(_) => Ty::NUMBER,
             TSType::TSStringKeyword(_) => Ty::STRING,
+            TSType::TSObjectKeyword(_) => Ty::OBJECT,
             TSType::TSNullKeyword(null) => {
                 self.report(
                     Code::TsNoNull,
@@ -4987,9 +5657,11 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 TSLiteral::BigIntLiteral(_) => Ty::ERROR,
             },
             TSType::TSTypeLiteral(literal) => self.record(&literal.members),
-            TSType::TSFunctionType(function) => {
-                self.signature(&function.params, Some(&function.return_type))
-            }
+            TSType::TSFunctionType(function) => self.signature(
+                function.type_parameters.as_deref(),
+                &function.params,
+                Some(&function.return_type),
+            ),
             // DECISION: a type predicate (`v is Row`) is a boolean to the
             // checker: what it narrows to is a decoder's (T3b).
             TSType::TSTypePredicate(_) => Ty::BOOLEAN,
@@ -4998,42 +5670,46 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     Some(arguments) => &arguments.params,
                     None => &[],
                 };
-                match &reference.type_name {
-                    TSTypeName::IdentifierReference(id) => {
-                        self.named_type(id.name.as_str(), arguments)
-                    }
-                    TSTypeName::QualifiedName(qualified) => {
-                        let TSTypeName::IdentifierReference(left) = &qualified.left else {
-                            return Ty::ERROR;
-                        };
-                        let (left, right) = (left.name.as_str(), qualified.right.name.as_str());
-                        if let Some(index) = self.named_module(left, qualified.span.start) {
-                            return self.exported_type(index, right, qualified.right.span);
-                        }
-                        if self.module.is_some() {
-                            return Ty::ERROR;
-                        }
-                        let types = self.c.types;
-                        if let Some(found) = types.find(&[left])
-                            && types.declared_enum(&found.kind, right) == Some(true)
-                        {
-                            let object = self.of_kind(&found.kind);
-                            return self.arena.intern(Kind::Enum {
-                                object,
-                                name: right.into(),
-                            });
-                        }
-                        match types.find(&[left, right]) {
-                            Some(found) => self
-                                .own_enum(&found.kind)
-                                .unwrap_or_else(|| self.object_ty(&found.kind)),
-                            None => Ty::ERROR,
-                        }
-                    }
-                    TSTypeName::ThisExpression(_) => Ty::ERROR,
-                }
+                self.reference(&reference.type_name, arguments)
             }
             _ => Ty::ERROR,
+        }
+    }
+
+    /// The type a name written as a type names: `Row`, `Logic.Row`,
+    /// `Text.HAlignment`, with the type arguments written after it.
+    pub(super) fn reference(&mut self, type_name: &TSTypeName<'a>, arguments: &[TSType<'a>]) -> Ty {
+        match type_name {
+            TSTypeName::IdentifierReference(id) => self.named_type(id.name.as_str(), arguments),
+            TSTypeName::QualifiedName(qualified) => {
+                let TSTypeName::IdentifierReference(left) = &qualified.left else {
+                    return Ty::ERROR;
+                };
+                let (left, right) = (left.name.as_str(), qualified.right.name.as_str());
+                if let Some(index) = self.named_module(left, qualified.span.start) {
+                    return self.exported_type(index, right, qualified.right.span);
+                }
+                if self.module.is_some() {
+                    return Ty::ERROR;
+                }
+                let types = self.c.types;
+                if let Some(found) = types.find(&[left])
+                    && types.declared_enum(&found.kind, right) == Some(true)
+                {
+                    let object = self.of_kind(&found.kind);
+                    return self.arena.intern(Kind::Enum {
+                        object,
+                        name: right.into(),
+                    });
+                }
+                match types.find(&[left, right]) {
+                    Some(found) => self
+                        .own_enum(&found.kind)
+                        .unwrap_or_else(|| self.object_ty(&found.kind)),
+                    None => Ty::ERROR,
+                }
+            }
+            TSTypeName::ThisExpression(_) => Ty::ERROR,
         }
     }
 
@@ -5084,7 +5760,11 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             if let TSSignature::TSMethodSignature(method) = member
                 && let PropertyKey::StaticIdentifier(id) = &method.key
             {
-                let ty = self.signature(&method.params, method.return_type.as_deref());
+                let ty = self.signature(
+                    method.type_parameters.as_deref(),
+                    &method.params,
+                    method.return_type.as_deref(),
+                );
                 fields.push(Field {
                     name: id.name.as_str().into(),
                     ty,

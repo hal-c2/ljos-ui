@@ -16,6 +16,7 @@ fn built_on_item() -> Root {
         properties: Vec::new(),
         declares: vec!["level".to_owned()],
         kept: false,
+        under: Vec::new(),
     }
 }
 
@@ -123,6 +124,26 @@ fn a_name_the_lowered_file_finds_otherwise_keeps_the_file() {
             format!("import QtQml\n{parts}\nimport QtQuick"),
             "Timer",
             r#"ShadowedInLowered { name: "Timer", by: Project, module: "Ljos.Core" }"#,
+        ),
+        // The file's own Ljos.Core import is the one the lowered file
+        // keeps, before the project's import, which QtQuick's import of
+        // the same type came after.
+        (
+            format!("import Ljos.Core\n{parts}\nimport QtQuick"),
+            "Timer",
+            r#"ShadowedInLowered { name: "Timer", by: Project, module: "Ljos.Core" }"#,
+        ),
+        // The file's own Ljos.Core import before Qt's is the one each file
+        // finds the name in: QtQml's `Timer` is Ljos.Core's.
+        (
+            "import Ljos.Core\nimport QtQuick".to_owned(),
+            "Timer",
+            "QtQml's",
+        ),
+        (
+            format!("{parts}\nimport Ljos.Core\nimport QtQuick"),
+            "Timer",
+            "QtQml's",
         ),
         // QtQuick.Shapes' line is emptied, and the project's import comes
         // before QtQuick's, which Ljos.Ui takes.

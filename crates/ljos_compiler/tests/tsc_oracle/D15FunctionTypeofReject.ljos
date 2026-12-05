@@ -1,0 +1,11 @@
+// expect: reject-subset ts-no-any
+// What such a call gives is `any` to TypeScript, which the subset does not let by: its result is read as unknown.
+import Ljos.Ui
+Item {
+    property unknown thing
+    property real shown: 0
+    function poke(): void {
+        const t = thing
+        if (typeof t === "object" && t !== null && "count" in t && typeof t.count === "function") { shown = t.count().size }
+    }
+}

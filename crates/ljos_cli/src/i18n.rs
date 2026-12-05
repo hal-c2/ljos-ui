@@ -211,8 +211,12 @@ impl Extract {
                     == after.without_origins().write(language.as_deref())
             });
             if !current {
+                let renamed = match report.renamed.len() {
+                    0 => String::new(),
+                    n => format!(", {n} renamed"),
+                };
                 bail!(
-                    "{name} is behind the sources: {} new, {} gone; run without --check to update it",
+                    "{name} is behind the sources: {} new, {} gone{renamed}; run without --check to update it",
                     report.new,
                     report.gone
                 );
@@ -220,13 +224,22 @@ impl Extract {
             return Ok(());
         }
         fs::write(&self.output, written).with_context(|| format!("writing {name}"))?;
-        say(&[format!(
+        let mut lines = Vec::new();
+        if !template {
+            for (old, new) in &report.renamed {
+                lines.push(format!(
+                    "{name}: {old:?} is now {new:?}: its translation follows the renamed placeholder"
+                ));
+            }
+        }
+        lines.push(format!(
             "{name}: {} messages, {} new, {} translated, {} obsolete",
             report.messages,
             report.new,
             if template { 0 } else { report.translated },
             if template { 0 } else { report.obsolete },
-        )]);
+        ));
+        say(&lines);
         Ok(())
     }
 }
@@ -307,6 +320,18 @@ impl MessageSources {
             })
         })
     }
+}
+
+/// The key (context, id) of every one of Ljós's messages in the files
+/// under `dir`, each once, in the order found.
+pub(crate) fn message_keys(dir: &Path) -> anyhow::Result<Vec<(Option<String>, String)>> {
+    let sources = MessageSources::read(dir, dir)?;
+    let mut seen = std::collections::HashSet::new();
+    Ok(sources
+        .entries()
+        .map(|entry| (entry.context, entry.id))
+        .filter(|key| seen.insert(key.clone()))
+        .collect())
 }
 
 /// A file that may hold Ljós's messages: QML, or a `.ts` or `.lts` module

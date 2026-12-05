@@ -21,12 +21,18 @@ pub trait LjosValue: Clone + 'static {
     fn from_wire(wire: Self::Wire) -> Result<Self, ConvertError>;
     /// Whether a write of `other` over this is no change.
     fn same(&self, other: &Self) -> bool;
+    /// The kernel's kind for it in the tool's metadata, as JSON: the
+    /// compiler's word for what a method returns, which an alias does not
+    /// hide as its tokens do.
+    #[doc(hidden)]
+    const KIND_JSON: &'static str = "\"var\"";
 }
 
 macro_rules! number {
-    ($($t:ty),*) => {$(
+    ($($t:ty => $kind:literal),*) => {$(
         impl LjosValue for $t {
             type Wire = $t;
+            const KIND_JSON: &'static str = $kind;
             fn from_js(value: &JsValue) -> Result<Self, ConvertError> {
                 value.as_f64().map(|n| n as $t).ok_or_else(|| ConvertError::new(stringify!($t)))
             }
@@ -46,10 +52,11 @@ macro_rules! number {
         }
     )*};
 }
-number!(i32, u32, f32, f64);
+number!(i32 => "\"int\"", u32 => "\"int\"", f32 => "\"real\"", f64 => "\"real\"");
 
 // Up to 2^53, which is what JavaScript can hold of one anyway.
 impl LjosValue for i64 {
+    const KIND_JSON: &'static str = "\"int\"";
     type Wire = f64;
     fn from_js(value: &JsValue) -> Result<Self, ConvertError> {
         value
@@ -72,6 +79,7 @@ impl LjosValue for i64 {
 }
 
 impl LjosValue for bool {
+    const KIND_JSON: &'static str = "\"bool\"";
     type Wire = bool;
     fn from_js(value: &JsValue) -> Result<Self, ConvertError> {
         value.as_bool().ok_or_else(|| ConvertError::new("bool"))
@@ -91,6 +99,7 @@ impl LjosValue for bool {
 }
 
 impl LjosValue for String {
+    const KIND_JSON: &'static str = "\"string\"";
     type Wire = String;
     fn from_js(value: &JsValue) -> Result<Self, ConvertError> {
         value.as_string().ok_or_else(|| ConvertError::new("string"))
@@ -110,6 +119,7 @@ impl LjosValue for String {
 }
 
 impl LjosValue for Atom {
+    const KIND_JSON: &'static str = "\"string\"";
     type Wire = String;
     fn from_js(value: &JsValue) -> Result<Self, ConvertError> {
         String::from_js(value).map(|s| Atom::from(s.as_str()))
@@ -129,6 +139,7 @@ impl LjosValue for Atom {
 }
 
 impl LjosValue for () {
+    const KIND_JSON: &'static str = "null";
     type Wire = JsValue;
     fn from_js(_: &JsValue) -> Result<Self, ConvertError> {
         Ok(())

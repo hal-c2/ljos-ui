@@ -63,7 +63,7 @@ pub(crate) fn check(cx: &mut Cx) {
             continue;
         }
         let said = engine
-            .untrack(|| engine.read_by_name(text, "text"))
+            .untrack(|| engine.read_native(text, "text"))
             .to_js_string();
         if said.as_str().trim().is_empty() || shown_opacity(engine, text) <= 0.0 {
             continue;

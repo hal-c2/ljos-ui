@@ -1,0 +1,11 @@
+// expect: reject-type 8 TS2322
+// A generic function in an object is made one function where it goes: one that takes a string gives back a string, not a number.
+import Ljos.Ui
+import "D33Field.ts" as M
+Item {
+    function pick(): number {
+        const src = { f: M.id }
+        const dst: { f: (x: string) => number } = src
+        return dst.f("a")
+    }
+}

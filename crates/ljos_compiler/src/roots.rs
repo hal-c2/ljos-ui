@@ -19,6 +19,9 @@ use crate::Project;
 /// The projects of several roots, with the root each file is read with.
 pub struct Roots<O> {
     roots: Vec<(PathBuf, Project<O>)>,
+    /// Per root, the directories of the import path its project was loaded
+    /// with besides it, whose files are keyed from them.
+    import_path: Vec<Vec<PathBuf>>,
     /// Per file, by its key, its root and its key in that root's project.
     of: BTreeMap<String, (usize, String)>,
 }
@@ -39,6 +42,7 @@ impl<O> Default for Roots<O> {
     fn default() -> Self {
         Self {
             roots: Vec::new(),
+            import_path: Vec::new(),
             of: BTreeMap::new(),
         }
     }
@@ -52,14 +56,33 @@ impl<O: TypeOracle> Roots<O> {
     /// Adds `project`, whose files are under `root` (an absolute path), as
     /// the next root: the first is root 0.
     pub fn push(&mut self, root: PathBuf, project: Project<O>) {
+        self.push_with_import_path(root, Vec::new(), project);
+    }
+
+    /// [`push`](Self::push) for a project loaded with `root` and the
+    /// directories of `import_path` after it
+    /// ([`Project::load_roots`]): a file under one of them is keyed from
+    /// it, where `root` does not have it.
+    pub fn push_with_import_path(
+        &mut self,
+        root: PathBuf,
+        import_path: Vec<PathBuf>,
+        project: Project<O>,
+    ) {
         self.roots.push((root, project));
+        self.import_path.push(import_path);
     }
 
     /// Says the file `file` is read with the project of root `at`, and
     /// gives its key.
     pub fn place(&mut self, file: &Path, at: usize) -> String {
         let key = file_key(file);
-        let in_project = key_in(&self.roots[at].0, &absolute(file));
+        let file = absolute(file);
+        let root = std::iter::once(&self.roots[at].0)
+            .chain(&self.import_path[at])
+            .find(|dir| file.starts_with(dir))
+            .unwrap_or(&self.roots[at].0);
+        let in_project = key_in(root, &file);
         self.of.insert(key.clone(), (at, in_project));
         key
     }
@@ -107,8 +130,13 @@ impl<O: TypeOracle> qml_compat::Project for Roots<O> {
         project
             .front()
             .module_files(uri)
-            .map(|used| file_key(&root.join(format!("{used}.qml"))))
+            .map(|used| in_root(root, project, used))
             .collect()
+    }
+
+    fn described(&self, key: &str) -> bool {
+        let (_, project, in_project) = self.of(key);
+        qml_compat::Project::described(&project.around(), in_project)
     }
 
     fn script(&self, key: &str, path: &str) -> Option<qml_compat::ProjectScript<'_>> {
@@ -140,9 +168,21 @@ impl<O: TypeOracle> qml_compat::Held for InProject<'_, O> {
     }
 }
 
-impl<O> InProject<'_, O> {
+impl<O: TypeOracle> InProject<'_, O> {
     fn key(&self, key: &str) -> String {
-        file_key(&self.root.join(format!("{key}.qml")))
+        in_root(self.root, self.project, key)
+    }
+}
+
+/// The key in [`Roots`] of the file `key` of `project`, whose root is
+/// `root`: where it was read from, which for a file of a directory of the
+/// import path is not `key` below `root`, even where that directory is
+/// itself below `root` (`-I lib`'s `Parts/Gauge` is `lib/Parts/Gauge`); a
+/// file added as text is below `root`.
+fn in_root<O: TypeOracle>(root: &Path, project: &Project<O>, key: &str) -> String {
+    match project.own_path(key) {
+        Some(path) => file_key(path),
+        None => file_key(&root.join(format!("{key}.qml"))),
     }
 }
 
@@ -202,4 +242,37 @@ fn key_in(root: &Path, file: &Path) -> String {
         .map(|c| c.as_os_str().to_string_lossy().into_owned())
         .collect();
     parts.join("/")
+}
+
+#[cfg(test)]
+mod tests {
+    use ljos_front::QtTypeOracle;
+    use qml_compat::Project as _;
+
+    use super::*;
+
+    /// A directory of the import path inside the root gives its files keys
+    /// from itself as well as from the root: the module's file is named by
+    /// where it was read from, not by its key joined to the root.
+    #[test]
+    fn a_module_on_an_import_path_inside_the_root_is_named_by_its_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = absolute(dir.path());
+        let lib = root.join("lib");
+        let parts = lib.join("Parts");
+        std::fs::create_dir_all(&parts).unwrap();
+        std::fs::write(parts.join("qmldir"), "module Parts\nGauge 1.0 Gauge.qml\n").unwrap();
+        std::fs::write(parts.join("Gauge.qml"), "import QtQuick\nItem { }\n").unwrap();
+        let main = root.join("Main.qml");
+        std::fs::write(&main, "import QtQuick\nimport Parts\nGauge { }\n").unwrap();
+
+        let project = Project::load_roots(&[&root, &lib], QtTypeOracle).unwrap();
+        let mut roots = Roots::new();
+        roots.push_with_import_path(root.clone(), vec![lib], project);
+        let main = roots.place(&main, 0);
+        assert_eq!(
+            roots.module_files(&main, "Parts"),
+            [file_key(&parts.join("Gauge.qml"))]
+        );
+    }
 }

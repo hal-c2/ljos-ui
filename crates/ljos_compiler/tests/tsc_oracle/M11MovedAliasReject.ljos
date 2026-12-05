@@ -1,0 +1,7 @@
+// expect: reject-type 6 TS2322
+// A member of a base read ahead of the type alias it names is held to that alias.
+import Ljos.Ui
+import "M11MovedAlias.ts" as M
+Item {
+    property M.Base base: ({ part: { n: "bad" } })
+}

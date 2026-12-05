@@ -1,6 +1,7 @@
 //! What a script's `fetch` does with a `file:` URL (docs/DIALECT.md §4.19,
 //! `features/platform/fetch-file.feature`): `GET` and `HEAD` read the file,
-//! `PUT` writes it whole and `DELETE` removes it, on a thread of the
+//! `PUT` writes it whole (with `If-None-Match: *`, only where no file is)
+//! and `DELETE` removes it, on a thread of the
 //! platform, as a request to a server is sent.
 //!
 //! An application reads and writes only where it was let: whoever starts
@@ -234,6 +235,7 @@ pub(crate) fn serve(
         return Err(Cancel::error(request));
     }
     match request.method {
+        Method::Put if if_none_match_any(request) => make(request, &real, cancel),
         Method::Put => write(request, &real, cancel),
         Method::Delete => remove(request, &real, cancel),
         _ => read(url, &real, head),
@@ -322,6 +324,81 @@ fn write(request: &Request, path: &Path, cancel: &Cancel) -> Result<Response, Fe
     // RFC 9110 §9.3.4: a new resource is Created, a replaced one has
     // nothing more to say.
     Ok(status(if old.is_some() { 204 } else { 201 }))
+}
+
+/// Whether `request` asks for `If-None-Match: *`: that it be served only
+/// when no file is there (RFC 9110 §13.1.2). `*` is that only as the
+/// whole field; a list of entity tags, one of them `*` or not, never
+/// matches a file, which has none, so it asks for nothing.
+fn if_none_match_any(request: &Request) -> bool {
+    request
+        .headers
+        .iter()
+        .any(|(name, value)| name.eq_ignore_ascii_case("if-none-match") && value.trim() == "*")
+}
+
+/// A `PUT` with `If-None-Match: *`: writes `body` as a new file at `path`,
+/// or answers `412 Precondition Failed` when a file is there, a link too.
+/// The file is written beside it and then linked into place, and the link
+/// is refused where the name is taken, so of two writers only one makes
+/// it, with no look first that another could pass between, and a reader
+/// sees no file or the whole of one. Only write access is needed.
+fn make(request: &Request, path: &Path, cancel: &Cancel) -> Result<Response, FetchError> {
+    let (url, body) = (request.url.as_str(), request.body.as_slice());
+    let failed = |err: io::Error| FetchError::Failed(format!("{url} cannot be written: {err}"));
+    let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
+        return Err(FetchError::Failed(format!("{url} names no file")));
+    };
+    if !dir.is_dir() {
+        return Err(FetchError::Failed(format!(
+            "{url} cannot be written: its directory is not there"
+        )));
+    }
+    // A name that is taken is answered before anything is written; the
+    // link below still decides, as another writer may come between.
+    if std::fs::symlink_metadata(path).is_ok() {
+        return Ok(status(412));
+    }
+    let (beside, mut file) = create_beside(dir, name, false).map_err(failed)?;
+    let made = (|| {
+        file.write_all(body)?;
+        drop(file);
+        if cancel.is_cancelled() {
+            return Err(io::Error::new(io::ErrorKind::Interrupted, "cancelled"));
+        }
+        match std::fs::hard_link(&beside, path) {
+            // A file system that makes no links (FAT, exFAT, some network
+            // and FUSE ones) answers in its own ways; writing in place is
+            // still create-new, and what really failed fails again there.
+            Err(err) if err.kind() != io::ErrorKind::AlreadyExists => write_new(path, body),
+            done => done,
+        }
+    })();
+    // The file beside is the write's own: linked, the name holds it too;
+    // not, it is all there is to undo.
+    let _ = std::fs::remove_file(&beside);
+    match made {
+        Ok(()) => Ok(status(201)),
+        Err(err) if err.kind() == io::ErrorKind::AlreadyExists => Ok(status(412)),
+        Err(_) if cancel.is_cancelled() => Err(Cancel::error(request)),
+        Err(err) => Err(failed(err)),
+    }
+}
+
+/// Where the file system makes no links, the file is opened create-new at
+/// its name and written there: still made by one writer alone, but a
+/// reader may see it before the last of it is written.
+fn write_new(path: &Path, body: &[u8]) -> io::Result<()> {
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)?;
+    let written = file.write_all(body);
+    if written.is_err() {
+        drop(file);
+        let _ = std::fs::remove_file(path);
+    }
+    written
 }
 
 /// A new file beside the one named `name` in `dir`, made by this write
@@ -531,6 +608,97 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "short");
         let names: Vec<_> = std::fs::read_dir(&root).unwrap().collect();
         assert_eq!(names.len(), 1);
+    }
+
+    #[test]
+    fn if_none_match_any_makes_the_file_only_where_none_is() {
+        let root = dir("make");
+        let mut grants = FileGrants::default();
+        grants.allow(FileAccess::Write, FileScope::Anywhere);
+        let env = PathEnv::default();
+        let file = root.join("out.txt");
+        let put = |if_none_match: &str, body: &str| {
+            let request = Request::new(Method::Put, "file:///out.txt")
+                .header("If-None-Match", if_none_match)
+                .body(body);
+            serve(
+                &request,
+                Target::Path(file.clone()),
+                &grants,
+                &env,
+                &Cancel::new(),
+            )
+            .unwrap()
+            .status
+        };
+        assert_eq!(put("*", "first"), 201);
+        assert_eq!(put(" * ", "second"), 412);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "first");
+        // A list of entity tags never matches a file, which has none.
+        assert_eq!(put("\"abc\"", "third"), 204);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "third");
+        // `*` is "any" only as the whole field; in a list it is a
+        // malformed tag, which matches nothing either.
+        assert_eq!(put("\"abc\", *", "fourth"), 204);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "fourth");
+        let names: Vec<_> = std::fs::read_dir(&root).unwrap().collect();
+        assert_eq!(names.len(), 1, "{names:?}");
+    }
+
+    /// A link at the name is a file there: a create-only write neither
+    /// follows nor replaces it. One that leads nowhere is refused before
+    /// that, as any write through it is, since where it leads cannot be
+    /// told to be where the application may write.
+    #[cfg(unix)]
+    #[test]
+    fn if_none_match_any_does_not_write_through_a_link() {
+        let root = dir("make-link");
+        let mut grants = FileGrants::default();
+        grants.allow(FileAccess::Write, FileScope::Anywhere);
+        let put = |link: &Path| {
+            let request = Request::new(Method::Put, "file:///out.txt")
+                .header("if-none-match", "*")
+                .body("x");
+            serve(
+                &request,
+                Target::Path(link.to_path_buf()),
+                &grants,
+                &PathEnv::default(),
+                &Cancel::new(),
+            )
+        };
+        std::fs::write(root.join("kept.txt"), "kept").unwrap();
+        let link = root.join("out.txt");
+        std::os::unix::fs::symlink(root.join("kept.txt"), &link).unwrap();
+        assert_eq!(put(&link).unwrap().status, 412);
+        assert_eq!(
+            std::fs::read_to_string(root.join("kept.txt")).unwrap(),
+            "kept"
+        );
+        let dangling = root.join("gone.txt");
+        std::os::unix::fs::symlink(root.join("nowhere.txt"), &dangling).unwrap();
+        assert!(put(&dangling).is_err());
+        assert!(!root.join("nowhere.txt").exists());
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 3);
+    }
+
+    /// Another writer may take the name after `make`'s first look: what
+    /// decides is the link, and the create-new write where there are no
+    /// links, and both refuse a name that is taken.
+    #[test]
+    fn what_makes_the_file_refuses_a_name_another_writer_took() {
+        let root = dir("make-race");
+        let path = root.join("out.txt");
+        std::fs::write(&path, "early").unwrap();
+        let (beside, file) = create_beside(&root, OsStr::new("out.txt"), false).unwrap();
+        drop(file);
+        let linked = std::fs::hard_link(&beside, &path);
+        std::fs::remove_file(&beside).unwrap();
+        assert_eq!(linked.unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        let written = write_new(&path, b"late");
+        assert_eq!(written.unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "early");
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
     }
 
     #[test]

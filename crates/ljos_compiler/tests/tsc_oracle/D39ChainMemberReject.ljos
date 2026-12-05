@@ -1,0 +1,7 @@
+// expect: reject-type 6 TS2339
+// The next function is given a string, which has no `nope`.
+import Ljos.Ui
+import "D39Chain.ts" as M
+Item {
+    readonly property string label: M.chain(1, x => "s", s => s.nope)
+}

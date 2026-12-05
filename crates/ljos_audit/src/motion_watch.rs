@@ -233,7 +233,7 @@ fn reopen_popups(act: &mut Act) -> Vec<Reopened> {
         crate::surfaces::open_surfaces(&cx)
             .into_iter()
             .filter(|s| declared_by_app(e, s.popup))
-            .filter(|s| e.untrack(|| e.read_by_name(s.popup, "opened")).to_boolean())
+            .filter(|s| e.untrack(|| e.read_native(s.popup, "opened")).to_boolean())
             .map(|s| (s.popup, s.item))
             .collect()
     };
@@ -259,7 +259,7 @@ fn reopen_popups(act: &mut Act) -> Vec<Reopened> {
                     .iter()
                     .map(|n| {
                         if e.is_alive(item) {
-                            e.untrack(|| e.read_by_name(item, n)).to_number()
+                            e.untrack(|| e.read_native(item, n)).to_number()
                         } else {
                             f64::NAN
                         }

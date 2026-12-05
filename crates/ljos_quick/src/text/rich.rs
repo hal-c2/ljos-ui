@@ -306,26 +306,45 @@ pub(crate) fn bump(engine: &Engine, obj: ObjectId, shared: &Shared) {
 }
 
 /// The document of `obj` laid out for what its properties say now, the
-/// view it is shown in and how far down it starts. Asking is cheap when
-/// nothing changed, and never shows a stale document to a caller that set
-/// the text a moment ago.
-pub(crate) fn current(engine: &Engine, obj: ObjectId) -> Option<(Shared, View, f64)> {
+/// view it is shown in and where in the item it starts. Asking is cheap
+/// when nothing changed, and never shows a stale document to a caller
+/// that set the text a moment ago.
+pub(crate) fn current(engine: &Engine, obj: ObjectId) -> Option<(Shared, View, kurbo::Vec2)> {
     let t = engine.untrack(|| TextInputs::read_unplaced(engine, obj));
     let handle = t.rich.clone()?;
     let te = super::text_engine();
     let metrics = handle.layout(&mut te.borrow_mut(), &t);
-    let (width, height) = engine.untrack(|| {
-        (
+    let size = engine.untrack(|| {
+        kurbo::Size::new(
             num(engine, obj, Item::WIDTH.index),
             num(engine, obj, Item::HEIGHT.index),
         )
     });
+    let (origin, view) = placed_in(&t, size, metrics.content_height);
+    Some((handle.0, view, origin))
+}
+
+/// Where a document `content_height` high starts in an item of `size`,
+/// and the view it is shown in: the room inside the item's padding, as
+/// plain text has it, so that what is drawn and what is found under a
+/// point agree.
+pub(crate) fn placed_in(
+    t: &TextInputs,
+    size: kurbo::Size,
+    content_height: f64,
+) -> (kurbo::Vec2, View) {
+    let [pad_l, pad_t, pad_r, pad_b] = t.pad;
+    let width = (size.width - pad_l - pad_r).max(0.0);
+    let height = (size.height - pad_t - pad_b).max(0.0);
+    let origin = kurbo::Vec2::new(
+        pad_l,
+        pad_t + vertical_offset(t.v_align, height, content_height),
+    );
     let view = View {
         width,
         align: h_align(t.h_align),
     };
-    let top = vertical_offset(t.v_align, height, metrics.content_height);
-    Some((handle.0, view, top))
+    (origin, view)
 }
 
 pub(crate) fn h_align(flags: i32) -> HAlign {
@@ -632,21 +651,17 @@ pub(crate) fn paint(
     // What polish laid out, so nothing is laid out here unless the item
     // was painted without a polish in between.
     let metrics = s.layout(te, t);
-    let down = kurbo::Vec2::new(
-        0.0,
-        vertical_offset(t.v_align, size.height, metrics.content_height),
-    );
-    let view = View {
-        width: size.width,
-        align: h_align(t.h_align),
-    };
+    let (down, view) = placed_in(t, size, metrics.content_height);
     let lines = s.doc.lines(&view);
     // Measured on Qt 6.11: the colour behind a paragraph fills it from its
     // first line's top to its last line's bottom, across the whole width
     // of the document and not its margins.
     let mut block: Option<(&Block, Rgba, f64, f64)> = None;
     let mut fill_block = |(_, color, top, bottom): (&Block, Rgba, f64, f64)| {
-        out.fill_rect(kurbo::Rect::new(0.0, top, view.width, bottom), color);
+        out.fill_rect(
+            kurbo::Rect::new(down.x, top, down.x + view.width, bottom),
+            color,
+        );
     };
     for placed in lines.iter().filter(|p| !p.marker) {
         let top = placed.y + placed.line.top + down.y;
@@ -674,7 +689,7 @@ pub(crate) fn paint(
     for placed in &lines {
         let top = placed.y + placed.line.top + down.y;
         let mut fill = |(color, x0, x1): (Rgba, f64, f64)| {
-            let (x0, x1) = (placed.x + x0, placed.x + x1);
+            let (x0, x1) = (down.x + placed.x + x0, down.x + placed.x + x1);
             out.fill_rect(
                 kurbo::Rect::new(x0, top, x1, top + placed.line.height),
                 color,

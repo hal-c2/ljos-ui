@@ -1,0 +1,7 @@
+// expect: reject-type 6 TS2344
+// A function's own type parameter that extends a later one of its own, which extends the outer one made a number, takes no string.
+import Ljos.Ui
+import "D41NestedForward.ts" as M
+Item {
+    readonly property string label: M.factory<number>(1).m<string, number>("x", 2)
+}

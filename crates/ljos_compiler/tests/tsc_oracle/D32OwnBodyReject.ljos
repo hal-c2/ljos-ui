@@ -1,0 +1,7 @@
+// expect: reject-type 6 TS2322
+// What a generic function with no return type written returns is what its body returns: `T`, which a number argument makes a number.
+import Ljos.Ui
+Item {
+    function same<T>(x: T) { return x }
+    readonly property string label: same(1)
+}

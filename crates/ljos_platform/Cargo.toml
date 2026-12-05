@@ -12,7 +12,9 @@ build = "build.rs"
 [features]
 # The services of a desktop: the system clipboard (arboard), native file
 # and message dialogs (rfd), and the system's opener of URLs. Without it every service is the in-process one,
-# which is what tests and headless hosts want.
+# which is what tests and headless hosts want. Desktops only: neither
+# arboard nor rfd builds for a phone, whose services are `android` and
+# `ios` (#971).
 native = ["dep:arboard", "dep:rfd", "dep:futures"]
 # A fetcher that reaches the network (HttpFetcher): HTTP and HTTPS. Without
 # it an application has only the fetcher its host writes, or none.
@@ -44,6 +46,12 @@ rustls = { workspace = true, optional = true }
 ljos_jni = { path = "../ljos_jni" }
 # Named here as well: `jni_str!` and `jni_sig!` expand to paths in `::jni`.
 jni.workspace = true
+
+# The system's clipboard on iOS, through UIKit.
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2.workspace = true
+objc2-foundation = { workspace = true, features = ["NSArray", "NSData", "NSDictionary", "NSObject"] }
+objc2-ui-kit = { workspace = true, features = ["UIPasteboard"] }
 
 [build-dependencies]
 # The fallback dialogs' QML is compiled when this crate is built; the crate

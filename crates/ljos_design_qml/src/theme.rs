@@ -12,10 +12,10 @@ use std::cell::RefCell;
 use ljos_design::palette::ROLES;
 use ljos_design::theme::{Entry, Setting, Theme, ThemeError};
 use ljos_engine::{
-    Color, Engine, ObjectId, OverrideContent, OverrideId, PropIndex, RestoreMode, Value,
+    Color, Engine, LogLevel, ObjectId, OverrideContent, OverrideId, PropIndex, RestoreMode, Value,
 };
 
-use crate::URI;
+use crate::{CATEGORY, URI};
 
 /// The overrides of the theme the engine shows, and the seed hue the
 /// application had beneath a theme that set its own.
@@ -37,6 +37,11 @@ pub fn apply(engine: &Engine, theme: Option<&Theme>) -> Result<(), Vec<ThemeErro
     let applied = engine.extension::<Applied>();
     let seed = own_seed(engine, &applied);
     if let Some(theme) = theme {
+        // Said each time the file is read, so it is seen where the theme is
+        // worked on, and the theme is used all the same.
+        for w in &theme.warnings {
+            engine.log(LogLevel::Warning, CATEGORY, w.to_string());
+        }
         theme.check_contrast(seed)?;
     }
     let mut pushes = Vec::new();
