@@ -13,7 +13,8 @@
 //! * [`TextFormat::Rich`]: Qt's `RichText`, a tolerant tokenizer over the
 //!   documented HTML subset;
 //! * [`TextFormat::Markdown`]: CommonMark with tables, strike-through and
-//!   task lists, through pulldown-cmark.
+//!   task lists, through pulldown-cmark (the `markdown` feature; without it
+//!   Markdown is plain text, see [`MARKDOWN`]).
 //!
 //! Rich text is untrusted input: it often comes from the network. Nothing in
 //! a document is ever run, fetched or included by this module. A link is a
@@ -33,6 +34,7 @@ mod editing;
 mod entity;
 mod flow;
 mod html;
+#[cfg(feature = "markdown")]
 mod markdown;
 mod plain;
 mod select;
@@ -622,6 +624,11 @@ impl InlineBuf {
     }
 }
 
+/// Whether this build reads Markdown (the `markdown` feature). Without it
+/// [`TextFormat::Markdown`] is read as [`TextFormat::Plain`], so a caller
+/// that shows it can say why its marks are left in.
+pub const MARKDOWN: bool = cfg!(feature = "markdown");
+
 /// Parse `source` in a format. Plain text and styled text cannot fail, and
 /// neither can the others: what they do not understand is text.
 pub(crate) fn parse(format: TextFormat, source: &str, options: &ParseOptions) -> Parsed {
@@ -629,7 +636,13 @@ pub(crate) fn parse(format: TextFormat, source: &str, options: &ParseOptions) ->
         TextFormat::Plain => Parsed::of(plain::parse(source)),
         TextFormat::Styled => Parsed::of(styled::parse(source)),
         TextFormat::Rich => Parsed::of(html::parse(source)),
+        #[cfg(feature = "markdown")]
         TextFormat::Markdown => markdown::parse(source, 0, options),
+        #[cfg(not(feature = "markdown"))]
+        TextFormat::Markdown => {
+            let _ = options;
+            Parsed::of(plain::parse(source))
+        }
     }
 }
 

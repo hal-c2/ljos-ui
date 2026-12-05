@@ -237,6 +237,9 @@ fn loaded(
         let mut s = st.borrow_mut();
         let s = &mut *s;
         let format = if multi { kind.format() } else { None };
+        if format == Some(TextFormat::Markdown) {
+            crate::text::markdown_left_out(engine);
+        }
         super::rich::assign(s, format, &text, &options);
         s.model.move_to(0, false);
         s.model.set_modified(false);
