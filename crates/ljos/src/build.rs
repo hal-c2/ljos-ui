@@ -623,7 +623,7 @@ impl Options {
             .zip(&texts)
             .map(|((key, file), text)| ReachFile {
                 key: key.as_str(),
-                compiled: &**file,
+                compiled: file,
                 source: text.as_deref(),
             })
             .collect();
