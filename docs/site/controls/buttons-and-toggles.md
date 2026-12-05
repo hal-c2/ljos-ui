@@ -28,7 +28,7 @@ While the pointer is held down on a button, both `pressed` and `down` are true. 
 Watch out for these subtleties:
 
 - Calling `click()` from QML runs the same steps as a user click, including checking a checkable button. Calling `toggle()` flips `checked` without emitting `clicked`, even on a button whose `checkable` is false. Setting `down` from a script does not change `pressed`.
-- Setting `icon.name` without `icon.source` shows nothing because Ljós does not bundle a system icon theme.
+- `icon.name` asks the system's icon theme. On macOS a window shows the SF Symbol of that name (`"sidebar.left"`, `"gearshape"`), as Qt does there; freedesktop names such as `"edit-copy"` are not mapped to symbols yet. Elsewhere, and in `ljos render`'s pictures, Ljós has no icon theme and a name shows nothing: give an `icon.source` too, which is shown when the theme has no such icon.
 - A `checked` binding on a button is preserved even when a click handler writes back to the bound property.
 
 ## `Button`, `ToolButton`, and `RoundButton`
