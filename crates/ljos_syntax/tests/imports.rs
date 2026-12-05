@@ -40,7 +40,9 @@ fn module_imports(document: &LjosDocument<'_>) -> Vec<String> {
                         .map(|name| {
                             let ty = if name.type_only { "type " } else { "" };
                             match &name.local {
-                                Some(local) => format!("{ty}{} as {}", name.imported.name, local.name),
+                                Some(local) => {
+                                    format!("{ty}{} as {}", name.imported.name, local.name)
+                                }
                                 None => format!("{ty}{}", name.imported.name),
                             }
                         })
@@ -104,7 +106,10 @@ fn named_namespace_and_type_imports_parse_as_written() {
         ]
     );
     let first = &document.module_imports[0];
-    assert_eq!(&source[first.specifier_span.start as usize..first.specifier_span.end as usize], "\"./logic.lts\"");
+    assert_eq!(
+        &source[first.specifier_span.start as usize..first.specifier_span.end as usize],
+        "\"./logic.lts\""
+    );
     assert_eq!(first.names[2].local_name(), "tally");
     assert_eq!(first.names[1].local_name(), "none");
 }
@@ -191,7 +196,10 @@ fn a_file_of_components_has_no_root() {
         unreachable!()
     };
     let export = badge.export.unwrap();
-    assert_eq!(&source[export.start as usize..export.end as usize], "export");
+    assert_eq!(
+        &source[export.start as usize..export.end as usize],
+        "export"
+    );
     assert!(source[badge.span.start as usize..].starts_with("export component Badge"));
 }
 
@@ -219,7 +227,9 @@ fn an_exported_component_inside_a_root() {
 fn a_file_of_components_holds_components_only_and_exports_one() {
     let found = diagnostics("component Spacer: Item { }\n");
     assert!(
-        found.iter().any(|m| m.contains("exports at least one component")),
+        found
+            .iter()
+            .any(|m| m.contains("exports at least one component")),
         "{found:?}"
     );
     let found = diagnostics("export component Badge: Rectangle { }\nItem { }\n");
@@ -229,7 +239,9 @@ fn a_file_of_components_holds_components_only_and_exports_one() {
     );
     let found = diagnostics("Item {\n    export property int x\n}\n");
     assert!(
-        found.iter().any(|m| m.contains("stands only before a component")),
+        found
+            .iter()
+            .any(|m| m.contains("stands only before a component")),
         "{found:?}"
     );
 }
@@ -242,10 +254,16 @@ fn spans_survive_the_desugar() {
     let source = "import { a } from \"./m.ts\"\nexport component C: Item {\n    property int n: match (a) { when 1: 2; default: 3 }\n}\n";
     let document = parse(&allocator, source);
     let import = &document.module_imports[0];
-    assert_eq!(&source[import.specifier_span.start as usize..import.specifier_span.end as usize], "\"./m.ts\"");
+    assert_eq!(
+        &source[import.specifier_span.start as usize..import.specifier_span.end as usize],
+        "\"./m.ts\""
+    );
     let LjosMember::InlineComponent(c) = &document.root.members[0] else {
         unreachable!()
     };
     let export = c.export.unwrap();
-    assert_eq!(&source[export.start as usize..export.end as usize], "export");
+    assert_eq!(
+        &source[export.start as usize..export.end as usize],
+        "export"
+    );
 }
