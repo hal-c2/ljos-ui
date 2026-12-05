@@ -16,8 +16,10 @@ use ljos_syntax::{
     Allocator, GetSpan, Span,
     ast::{LjosDocument, LjosImportSource},
     js::{
-        BindingPattern, Declaration, ImportDeclarationSpecifier, ImportOrExportKind, Program,
-        Statement, TSInterfaceHeritage, TSType, TSTypeName, VariableDeclarationKind,
+        BindingPattern, Class, Declaration, ImportDeclarationSpecifier, ImportOrExportKind,
+        Program, Statement, TSEnumDeclaration, TSInterfaceDeclaration, TSInterfaceHeritage,
+        TSNamespaceDeclaration, TSType, TSTypeAliasDeclaration, TSTypeName, TSTypeParameter,
+        VariableDeclarationKind,
     },
 };
 
@@ -52,6 +54,13 @@ pub(in crate::compile) struct Module<'a> {
     /// What is found in it before it is read, at `original`'s offsets: a
     /// `.ts` module's `match`, which is the syntax of an `.lts` one.
     pub(super) said: Vec<(Code, String, Span)>,
+}
+
+impl Module<'_> {
+    /// Whether it declares a type `name` anywhere in it.
+    pub(super) fn declares_type(&self, name: &str) -> bool {
+        declares_type(&self.program, name)
+    }
 }
 
 /// What a module gives its importers: the names it exports, as values and
@@ -951,4 +960,209 @@ pub(super) fn bases_first<'d, 'a>(
         visit(at, &declarations, &mut seen, &mut order);
     }
     order
+}
+
+/// Whether `program` declares a type `name` anywhere: an interface, a type
+/// alias, an enum, a class or a namespace, a type parameter of any of its
+/// declarations, or an import's local name, whether the import was read or
+/// not. A name it declares is one the checker bound out of reach or let by
+/// already, so it is never reported as unknown.
+fn declares_type(program: &Program<'_>, name: &str) -> bool {
+    struct Declares<'n> {
+        name: &'n str,
+        found: bool,
+    }
+    impl<'a> Visit<'a> for Declares<'_> {
+        fn visit_ts_interface_declaration(&mut self, it: &TSInterfaceDeclaration<'a>) {
+            self.found |= it.id.name == self.name;
+            walk::walk_ts_interface_declaration(self, it);
+        }
+        fn visit_ts_type_alias_declaration(&mut self, it: &TSTypeAliasDeclaration<'a>) {
+            self.found |= it.id.name == self.name;
+            walk::walk_ts_type_alias_declaration(self, it);
+        }
+        fn visit_ts_enum_declaration(&mut self, it: &TSEnumDeclaration<'a>) {
+            self.found |= it.id.name == self.name;
+            walk::walk_ts_enum_declaration(self, it);
+        }
+        fn visit_class(&mut self, it: &Class<'a>) {
+            self.found |= it.id.as_ref().is_some_and(|id| id.name == self.name);
+            walk::walk_class(self, it);
+        }
+        fn visit_ts_namespace_declaration(&mut self, it: &TSNamespaceDeclaration<'a>) {
+            self.found |= it.id.name == self.name;
+            walk::walk_ts_namespace_declaration(self, it);
+        }
+        fn visit_ts_type_parameter(&mut self, it: &TSTypeParameter<'a>) {
+            self.found |= it.name.name == self.name;
+            walk::walk_ts_type_parameter(self, it);
+        }
+        fn visit_import_declaration_specifier(&mut self, it: &ImportDeclarationSpecifier<'a>) {
+            self.found |= it.local().name == self.name;
+        }
+    }
+    let mut declares = Declares { name, found: false };
+    declares.visit_program(program);
+    declares.found
+}
+
+/// Whether `name` is a global type of the TypeScript library a module is
+/// checked against (`lib: es2022, esnext.disposable`), which the checker
+/// may not model but tsc knows.
+pub(super) fn lib_type(name: &str) -> bool {
+    matches!(
+        name,
+        "PropertyKey"
+            | "PropertyDescriptor"
+            | "PropertyDescriptorMap"
+            | "Object"
+            | "ObjectConstructor"
+            | "Function"
+            | "FunctionConstructor"
+            | "CallableFunction"
+            | "NewableFunction"
+            | "ThisParameterType"
+            | "OmitThisParameter"
+            | "IArguments"
+            | "String"
+            | "StringConstructor"
+            | "Boolean"
+            | "BooleanConstructor"
+            | "Number"
+            | "NumberConstructor"
+            | "Symbol"
+            | "SymbolConstructor"
+            | "BigInt"
+            | "BigIntConstructor"
+            | "TemplateStringsArray"
+            | "ImportMeta"
+            | "ImportCallOptions"
+            | "ImportAttributes"
+            | "Math"
+            | "Date"
+            | "DateConstructor"
+            | "RegExp"
+            | "RegExpConstructor"
+            | "RegExpMatchArray"
+            | "RegExpExecArray"
+            | "RegExpIndicesArray"
+            | "Error"
+            | "ErrorConstructor"
+            | "ErrorOptions"
+            | "EvalError"
+            | "RangeError"
+            | "ReferenceError"
+            | "SyntaxError"
+            | "TypeError"
+            | "URIError"
+            | "AggregateError"
+            | "SuppressedError"
+            | "JSON"
+            | "Array"
+            | "ArrayConstructor"
+            | "ReadonlyArray"
+            | "ConcatArray"
+            | "ArrayLike"
+            | "TypedPropertyDescriptor"
+            | "PromiseLike"
+            | "PromiseConstructorLike"
+            | "Promise"
+            | "PromiseConstructor"
+            | "Awaited"
+            | "Partial"
+            | "Required"
+            | "Readonly"
+            | "Pick"
+            | "Record"
+            | "Exclude"
+            | "Extract"
+            | "Omit"
+            | "NonNullable"
+            | "Parameters"
+            | "ConstructorParameters"
+            | "ReturnType"
+            | "InstanceType"
+            | "Uppercase"
+            | "Lowercase"
+            | "Capitalize"
+            | "Uncapitalize"
+            | "NoInfer"
+            | "ThisType"
+            | "WeakKey"
+            | "WeakKeyTypes"
+            | "ArrayBuffer"
+            | "ArrayBufferLike"
+            | "ArrayBufferTypes"
+            | "ArrayBufferView"
+            | "SharedArrayBuffer"
+            | "DataView"
+            | "Int8Array"
+            | "Uint8Array"
+            | "Uint8ClampedArray"
+            | "Int16Array"
+            | "Uint16Array"
+            | "Int32Array"
+            | "Uint32Array"
+            | "Float32Array"
+            | "Float64Array"
+            | "BigInt64Array"
+            | "BigUint64Array"
+            | "Map"
+            | "MapConstructor"
+            | "ReadonlyMap"
+            | "WeakMap"
+            | "Set"
+            | "SetConstructor"
+            | "ReadonlySet"
+            | "WeakSet"
+            | "WeakRef"
+            | "FinalizationRegistry"
+            | "Iterator"
+            | "Iterable"
+            | "IterableIterator"
+            | "IteratorResult"
+            | "IteratorYieldResult"
+            | "IteratorReturnResult"
+            | "IteratorObject"
+            | "BuiltinIteratorReturn"
+            | "ArrayIterator"
+            | "MapIterator"
+            | "SetIterator"
+            | "StringIterator"
+            | "Generator"
+            | "GeneratorFunction"
+            | "AsyncIterable"
+            | "AsyncIterator"
+            | "AsyncIterableIterator"
+            | "AsyncIteratorObject"
+            | "AsyncGenerator"
+            | "AsyncGeneratorFunction"
+            | "PromiseSettledResult"
+            | "PromiseFulfilledResult"
+            | "PromiseRejectedResult"
+            | "ProxyHandler"
+            | "Proxy"
+            | "Reflect"
+            | "Intl"
+            | "Atomics"
+            | "Disposable"
+            | "AsyncDisposable"
+            | "DisposableStack"
+            | "AsyncDisposableStack"
+            | "ClassDecorator"
+            | "PropertyDecorator"
+            | "MethodDecorator"
+            | "ParameterDecorator"
+            | "DecoratorContext"
+            | "DecoratorMetadata"
+            | "DecoratorMetadataObject"
+            | "ClassDecoratorContext"
+            | "ClassMethodDecoratorContext"
+            | "ClassGetterDecoratorContext"
+            | "ClassSetterDecoratorContext"
+            | "ClassAccessorDecoratorContext"
+            | "ClassAccessorDecoratorTarget"
+            | "ClassAccessorDecoratorResult"
+            | "ClassFieldDecoratorContext"
+    )
 }
