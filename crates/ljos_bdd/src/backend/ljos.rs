@@ -1156,7 +1156,9 @@ impl Live {
                 return Ok(());
             }
             stops += 1;
-            self.wakes += 1;
+            if advance.stopped_for_something_due() {
+                self.wakes += 1;
+            }
             self.reload_if_due()?;
             self.drive(|d| d.finish_promised())?;
             self.settle()?;
