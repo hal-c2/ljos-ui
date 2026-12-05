@@ -5669,7 +5669,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// `Text.HAlignment`, with the type arguments written after it.
     pub(super) fn reference(&mut self, type_name: &TSTypeName<'a>, arguments: &[TSType<'a>]) -> Ty {
         match type_name {
-            TSTypeName::IdentifierReference(id) => self.named_type(id.name.as_str(), arguments),
+            TSTypeName::IdentifierReference(id) => {
+                self.named_type(id.name.as_str(), arguments, id.span)
+            }
             TSTypeName::QualifiedName(qualified) => {
                 let TSTypeName::IdentifierReference(left) = &qualified.left else {
                     return Ty::ERROR;
@@ -5702,7 +5704,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         }
     }
 
-    fn named_type(&mut self, name: &str, arguments: &[TSType<'a>]) -> Ty {
+    fn named_type(&mut self, name: &str, arguments: &[TSType<'a>], span: Span) -> Ty {
         if let Some(ty) = self.type_local(name) {
             return ty;
         }
@@ -5737,10 +5739,31 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 .own_enum(&found.kind)
                 .unwrap_or_else(|| self.object_ty(&found.kind));
         }
-        match Web::named(name) {
-            Some(class) => self.arena.intern(Kind::Web(class)),
-            None => Ty::ERROR,
+        if let Some(class) = Web::named(name) {
+            return self.arena.intern(Kind::Web(class));
         }
+        // A module's name TypeScript does not know either is a typo or a
+        // missing import, as tsc's TS2304 says; one it declares the checker
+        // has not bound here (one written further on, a generic alias's own
+        // type parameter) or one of TypeScript's library it does not model
+        // is let by, as before.
+        //
+        // DECISION: only a module's: a QML file's script names the types
+        // its imports have, which the checker reads without the type table
+        // under LJOS_QT_TYPES=none.
+        if let Some(index) = self.module
+            && !super::module::lib_type(name)
+            && !self.modules[index].declares_type(name)
+        {
+            self.report(
+                Code::UnknownType,
+                format!(
+                    "`{name}` is not a type this module declares or imports: declare it, or import it from the module that exports it"
+                ),
+                span,
+            );
+        }
+        Ty::ERROR
     }
 
     pub(super) fn record(&mut self, members: &[TSSignature<'a>]) -> Ty {
