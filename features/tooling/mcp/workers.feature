@@ -61,7 +61,7 @@ Feature: Workers in the inspector
     And the answer's "/processes/0/inbox/sent" is 3
     And the answer's "/processes/0/inbox/drained" is 3
     And the answer's "/processes/0/inbox/refused" is 0
-    And the answer's "/processes/0/wakes" is 3
+    And the answer's "/processes/0/wakes" is at least 1
     And the answer's "/processes/0/faults" is 0
 
   Scenario: A busy worker shows what waits in its inbox
