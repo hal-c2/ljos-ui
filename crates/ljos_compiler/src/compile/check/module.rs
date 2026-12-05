@@ -21,6 +21,7 @@ use ljos_syntax::{
     },
 };
 
+use oxc_ast_visit::{Visit, walk};
 use oxc_span::SourceType;
 
 use super::ty::{Field, Kind, Ty};
@@ -721,16 +722,13 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 None => &[],
             };
             let base = self.reference(&heritage.type_name, arguments);
-            // DECISION: a base the checker reads as the error type (a
-            // name it does not know, #969) gives nothing, and the
-            // interface's own members are still held to. One it reads
-            // as a type with members it cannot list (a class of the web)
-            // lets the interface by, as such a type is let by, rather than
-            // say that members it may have are missing.
-            let inherited = match self.arena.kind(base).clone() {
-                Kind::Record(inherited) => inherited,
-                Kind::Error => continue,
-                _ => return Ty::ERROR,
+            // DECISION: a base whose members the checker does not list
+            // (a name it does not know, #969, or a class of the web) gives
+            // nothing, and the interface's own members are still held to,
+            // as before bases were read. A member only such a base has is
+            // then said to be missing where it is read, as it was.
+            let Kind::Record(inherited) = self.arena.kind(base).clone() else {
+                continue;
             };
             for field in inherited {
                 if !fields.iter().any(|f| f.name == field.name) {
@@ -877,8 +875,10 @@ fn declared<'a>(declaration: &Declaration<'a>) -> Vec<(&'a str, &'static str)> {
 /// `declarations` in the order they are bound ahead: each in its place,
 /// but an interface after the interfaces and type aliases of the same
 /// scope it `extends`, so that it reads them as declared whichever comes
-/// first in the file. A cycle, which TypeScript refuses, is broken where
-/// it closes.
+/// first in the file. A base moved ahead of its place takes along the
+/// interfaces and type aliases written before it that it names, which in
+/// its place it read as declared. A cycle, which TypeScript refuses for
+/// `extends`, is broken where it closes.
 pub(super) fn bases_first<'d, 'a>(
     declarations: Vec<&'d Declaration<'a>>,
 ) -> Vec<&'d Declaration<'a>> {
@@ -899,20 +899,46 @@ pub(super) fn bases_first<'d, 'a>(
             return;
         }
         seen[at] = true;
+        let position = |name: &str| declarations.iter().position(|d| named(d) == Some(name));
         if let Declaration::TSInterfaceDeclaration(interface) = declarations[at] {
             for heritage in &interface.extends {
                 let TSTypeName::IdentifierReference(base) = &heritage.type_name else {
                     continue;
                 };
-                if let Some(base) = declarations
-                    .iter()
-                    .position(|d| named(d) == Some(base.name.as_str()))
-                {
+                if let Some(base) = position(base.name.as_str()) {
                     visit(base, declarations, seen, order);
                 }
             }
         }
+        // Only those written before it: one written after was not
+        // declared yet in its place either, and following it could turn
+        // a cycle of members, which TypeScript allows, the other way.
+        let mut names = Names(Vec::new());
+        match declarations[at] {
+            Declaration::TSInterfaceDeclaration(interface) => {
+                names.visit_ts_interface_body(&interface.body);
+            }
+            Declaration::TSTypeAliasDeclaration(alias) => {
+                names.visit_ts_type(&alias.type_annotation);
+            }
+            _ => {}
+        }
+        for name in names.0 {
+            if let Some(earlier) = position(name).filter(|earlier| *earlier < at) {
+                visit(earlier, declarations, seen, order);
+            }
+        }
         order.push(declarations[at]);
+    }
+    /// The names a declaration's types refer to.
+    struct Names<'a>(Vec<&'a str>);
+    impl<'a> Visit<'a> for Names<'a> {
+        fn visit_ts_type_name(&mut self, it: &TSTypeName<'a>) {
+            if let TSTypeName::IdentifierReference(name) = it {
+                self.0.push(name.name.as_str());
+            }
+            walk::walk_ts_type_name(self, it);
+        }
     }
     if !declarations.iter().any(|declaration| {
         matches!(declaration, Declaration::TSInterfaceDeclaration(interface) if !interface.extends.is_empty())

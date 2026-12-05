@@ -1,0 +1,7 @@
+// expect: reject-type 6 TS2322
+// A member of a base read ahead of the type it names is held to that type.
+import Ljos.Ui
+import "M10MovedBase.ts" as M
+Item {
+    property M.Base base: ({ part: { n: "bad" } })
+}
