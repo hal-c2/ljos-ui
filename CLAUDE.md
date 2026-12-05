@@ -40,6 +40,7 @@ Ljós is a general-purpose Rust UI toolkit for malleable software: apps that peo
 | Differential fuzzing against Qt | `mise run fuzz:qt [area] [--cases N] [--seed S]` |
 | Qt's type table from the local Qt (git-ignored; `setup` makes it) | `mise run types [--qt <dir>]` |
 | Benchmarks against Qt (docs/BENCHMARKS.md) | `mise run bench [ids…]`, `bench:3d`, `bench:egui`, `bench:js`, `bench:cross`, `bench:hot [--check]` |
+| What a bundled program weighs, and the minimal app's size budget (+2 %) | `mise run bundle <dir> --report`, `mise run bench:size [--check \| --update]` |
 | The native-look styles' manifests from doc.qt.io (`ljos_styles` features `material`, `macos`, `ios`, `windows`, `fluentwinui3`; `ljos`'s `styles-*`) | `mise run styles:sync [--check] [--style <name>]` |
 | Play a Lottie file | `mise run lottie [file] [--qt] [--check]` |
 | Build / run with QtWebEngine (CEF, fetched once into `$CEF_PATH`, default `<target>/cef`) | `mise run webengine:build`, `mise run webengine:run <file.qml>` |
