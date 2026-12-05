@@ -229,6 +229,8 @@ pub struct LjosBackend {
     bindings_when_read: bool,
     /// [`Application::script_heap_limit`].
     script_heap_limit: Option<usize>,
+    /// [`Application::worker_time_limit`].
+    worker_time_limit: Option<std::time::Duration>,
     /// [`Application::plugin_under`]: the directory and its quota.
     plugins: Vec<(String, Option<usize>)>,
     /// [`Application::windows_of_their_own`].
@@ -548,6 +550,9 @@ impl LjosBackend {
             && !live.engine.set_script_heap_limit(Some(limit))
         {
             return Err(failed("the script heap could not be limited"));
+        }
+        if let Some(limit) = self.worker_time_limit.take() {
+            ljos_platform::set_worker_time_limit(&live.engine, Some(limit));
         }
         for (dir, quota) in self.plugins.drain(..) {
             // Scenario files live at `file:///<name>`.
@@ -1136,6 +1141,7 @@ impl Live {
         // settle here would make a frame with nothing new, and take back
         // the next frame a held press asked for.
         self.drive(|d| d.finish_promised())?;
+        self.drive(|d| d.let_workers_run(ms))?;
         loop {
             self.rest_after_grace(advance.end());
             let due = self.reload_due();
@@ -2045,6 +2051,33 @@ impl Application for LjosBackend {
             ));
         }
         self.script_heap_limit = Some(bytes);
+        Ok(())
+    }
+
+    fn worker_time_limit(&mut self, ms: u64) -> Result<()> {
+        if self.live.is_some() {
+            return Err(failed(
+                "the worker time limit is given before the QML is loaded",
+            ));
+        }
+        self.worker_time_limit = Some(std::time::Duration::from_millis(ms));
+        Ok(())
+    }
+
+    fn running_workers(&mut self) -> Result<usize> {
+        let live = self.live()?;
+        // A WorkerScript destroyed in the last step goes when the engine
+        // settles; its workers with it.
+        live.settle()?;
+        Ok(ljos_platform::running_workers(&live.engine))
+    }
+
+    fn panic_worker(&mut self, object: &str, message: &str) -> Result<()> {
+        let live = self.live()?;
+        let obj = live.find(object)?;
+        if !ljos_platform::panic_worker(&live.engine, obj, message) {
+            return Err(failed(format!("{object} has no worker")));
+        }
         Ok(())
     }
 
