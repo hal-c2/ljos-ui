@@ -25,6 +25,8 @@
 //! `subsets fonts/icons.ttf (14 of 2234 glyphs)`, `keeps fonts/emoji.ttf
 //! whole (it has colour glyphs)`, `subsets no fonts`, or `keeps every
 //! font whole` for a build that does not shake.
+//! With `--kept FILE` it writes what the program would keep there, as the
+//! build's `kept.json`, for `ljos update --for` (§7, S9).
 
 use std::collections::BTreeSet;
 
@@ -148,6 +150,11 @@ pub fn run(check: &Check) -> anyhow::Result<()> {
                 .with_context(|| format!("cannot read the fonts under {}", dir.display()))?;
             outln!("{}", fonts.line());
         }
+    }
+    if let Some(kept) = &check.kept {
+        let installed = options.installed(&engine, &reach, &oracle);
+        std::fs::write(kept, installed.to_json())
+            .with_context(|| format!("cannot write {}", kept.display()))?;
     }
     Ok(())
 }

@@ -153,6 +153,11 @@ pub struct Check {
     /// why.
     #[arg(long = "subset-font", requires = "reaches", value_name = "PATTERN")]
     subset_font: Vec<String>,
+    /// With `--reaches`: write what the program would keep to FILE, as
+    /// the `kept.json` the build writes beside its pack: what `ljos update
+    /// --for` checks an update against.
+    #[arg(long, requires = "reaches", value_name = "FILE")]
+    kept: Option<PathBuf>,
 }
 
 /// How a lint that is certain counts.

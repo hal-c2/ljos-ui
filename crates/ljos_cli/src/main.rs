@@ -41,6 +41,7 @@ use ljos_runtime::stderr;
 mod stdout;
 mod test;
 mod types;
+mod update;
 mod walk;
 
 #[derive(Parser)]
@@ -108,6 +109,11 @@ enum Command {
     /// beside them, for an application that compiles none at run time:
     /// `--check` says which are missing or out of date.
     Shaders(shaders::Shaders),
+    /// Make an update of an installed program's QML: compile a directory
+    /// into a pack for the program (`--for` its binary or the `kept.json`
+    /// its build wrote) and say whether it takes it. Exits with 2, writing
+    /// nothing, when the update reaches what a shaken program left out.
+    Update(update::Update),
     /// Measure QML applications on Ljós and on Qt inside a limit on
     /// memory and CPU (a systemd scope); writes `report.json` and
     /// `report.md`. Exits with 2 when an application was not inside the
@@ -257,6 +263,12 @@ fn run() -> anyhow::Result<()> {
         Command::Shaders(shaders) => match shaders.run() {
             0 => Ok(()),
             status => exit(status),
+        },
+        // 2 is an update the program would refuse, for a script to tell
+        // from one that does not compile (1).
+        Command::Update(update) => match update.run()? {
+            0 => Ok(()),
+            status => exit(i32::from(status)),
         },
         #[cfg(target_os = "linux")]
         Command::Bench(bench) => match bench.run()? {
