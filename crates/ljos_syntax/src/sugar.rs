@@ -8,8 +8,8 @@ use oxc_parser::{
     Parser,
     qml::{
         ast::{
-            LjosBindingValue, LjosDocument, LjosImport, LjosMember, LjosObject, LjosQualifiedName,
-            LjosTypeName,
+            LjosBindingValue, LjosDocument, LjosImport, LjosMember, LjosModuleImport, LjosObject,
+            LjosQualifiedName, LjosTypeName,
         },
         sugar::{self, Edit},
     },
@@ -123,6 +123,9 @@ pub(crate) fn remap(parsed: &mut Parsed<'_>, map: &SpanMap) {
     for import in &mut document.imports {
         remap.import(import);
     }
+    for import in &mut document.module_imports {
+        remap.module_import(import);
+    }
     remap.object(&mut document.root);
     for comment in &mut parsed.comments {
         remap.comment(comment);
@@ -139,6 +142,21 @@ impl Remap<'_> {
         }
         if let Some(alias) = &mut import.alias {
             self.visit_identifier_name(alias);
+        }
+    }
+
+    fn module_import(&mut self, import: &mut LjosModuleImport<'_>) {
+        import.span = self.0.span(import.span);
+        import.specifier_span = self.0.span(import.specifier_span);
+        if let Some(namespace) = &mut import.namespace {
+            self.visit_identifier_name(namespace);
+        }
+        for name in &mut import.names {
+            name.span = self.0.span(name.span);
+            self.visit_identifier_name(&mut name.imported);
+            if let Some(local) = &mut name.local {
+                self.visit_identifier_name(local);
+            }
         }
     }
 
@@ -208,6 +226,9 @@ impl Remap<'_> {
             }
             LjosMember::InlineComponent(c) => {
                 c.span = self.0.span(c.span);
+                if let Some(export) = &mut c.export {
+                    *export = self.0.span(*export);
+                }
                 self.visit_identifier_name(&mut c.name);
                 self.object(&mut c.object);
             }
