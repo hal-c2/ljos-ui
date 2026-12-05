@@ -10,7 +10,7 @@
 //!     "scrim": "#80000000"
 //!   },
 //!   "Spacing": { "md": 20 },
-//!   "Shape": { "medium": 10, "large": 16 },
+//!   "Corners": { "medium": 10, "large": 16 },
 //!   "Typography": { "bodySize": 15 },
 //!   "Motion": { "enterSmall": 120 }
 //! }
@@ -62,7 +62,7 @@ pub enum Kind {
 /// One property a theme may set.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RoleSpec {
-    /// `Colors`, `Spacing`, `Shape`, `Typography` or `Motion`.
+    /// `Colors`, `Spacing`, `Corners`, `Typography` or `Motion`.
     pub singleton: &'static str,
     /// The property's name in the singleton: `textOnAccent`, `md`.
     pub name: String,
@@ -97,8 +97,8 @@ pub fn roles() -> Vec<RoleSpec> {
     for step in scale::spacing() {
         add("Spacing", step.name.to_owned(), PIXELS);
     }
-    for corner in scale::shape() {
-        add("Shape", corner.name.to_owned(), PIXELS);
+    for corner in scale::corners() {
+        add("Corners", corner.name.to_owned(), PIXELS);
     }
     for step in scale::type_scale() {
         add("Typography", format!("{}Size", step.name), PIXELS);
@@ -226,6 +226,58 @@ pub struct Entry {
 pub struct Theme {
     pub file: String,
     pub entries: Vec<Entry>,
+    /// What was read but should be written otherwise: a group under the
+    /// name it had before ([`RENAMED`]). The theme is used all the same.
+    pub warnings: Vec<ThemeError>,
+}
+
+/// Groups that had another name, as (old, new). The old name is read, with
+/// a warning that names the new one, for one release after the rename.
+///
+/// `Shape` became `Corners` because a singleton named `Shape` hid the
+/// `Shape` item from every file that imports `Ljos.Design` after
+/// `QtQuick.Shapes` or `Ljos.Ui`.
+pub const RENAMED: [(&str, &str); 1] = [("Shape", "Corners")];
+
+/// The singleton a theme's group `section` sets, and the old name it was
+/// given by, if it was ([`RENAMED`]).
+pub(crate) fn singleton_of(section: &str) -> Option<(&'static str, Option<&'static str>)> {
+    if let Some(s) = crate::module::SINGLETONS
+        .into_iter()
+        .find(|s| *s == section)
+    {
+        return Some((s, None));
+    }
+    RENAMED
+        .into_iter()
+        .find(|(old, _)| *old == section)
+        .map(|(old, new)| (new, Some(old)))
+}
+
+/// The mistake of a file that sets `singleton` a second time, as the group
+/// `section` after the group `first`: under its old name and its new one
+/// ([`RENAMED`]), both of which would otherwise be read as one group's
+/// roles twice over. None the first time.
+pub(crate) fn set_twice(
+    seen: &mut Vec<(&'static str, String)>,
+    singleton: &'static str,
+    section: &str,
+) -> Option<String> {
+    if let Some((_, first)) = seen.iter().find(|(s, _)| *s == singleton) {
+        return Some(format!(
+            "\"{section}\" and \"{first}\" both set {singleton}: keep \"{singleton}\" alone"
+        ));
+    }
+    seen.push((singleton, section.to_owned()));
+    None
+}
+
+/// The warning a group read under its old name gets.
+pub(crate) fn renamed_warning(old: &str, new: &str) -> String {
+    format!(
+        "\"{old}\" is now \"{new}\": rename the group to \"{new}\" (\"{old}\" is read until the \
+         next release)"
+    )
 }
 
 /// The name of a theme file, looked for by [`find`].
@@ -277,28 +329,34 @@ pub fn parse(file: &str, text: &str) -> Result<Theme, Vec<ThemeError>> {
     let Json::Object(sections) = doc.value else {
         return Err(vec![error(
             doc.at,
-            "a theme is an object of the singletons it sets: Colors, Motion, Shape, Spacing \
-             or Typography"
+            "a theme is an object of the singletons it sets: Colors, Corners, Motion, \
+             Spacing or Typography"
                 .to_owned(),
         )]);
     };
     let specs = roles();
     let mut entries = Vec::new();
     let mut errors = Vec::new();
+    let mut warnings = Vec::new();
+    let mut seen = Vec::new();
     for (section, at, body) in sections {
-        let Some(singleton) = crate::module::SINGLETONS
-            .into_iter()
-            .find(|s| *s == section)
-        else {
+        let Some((singleton, old)) = singleton_of(&section) else {
             errors.push(error(
                 at,
                 format!(
-                    "Ljos.Design has no singleton \"{section}\"; a theme sets Colors, Motion, \
-                     Shape, Spacing or Typography"
+                    "Ljos.Design has no singleton \"{section}\"; a theme sets Colors, Corners, \
+                     Motion, Spacing or Typography"
                 ),
             ));
             continue;
         };
+        if let Some(message) = set_twice(&mut seen, singleton, &section) {
+            errors.push(error(at, message));
+            continue;
+        }
+        if let Some(old) = old {
+            warnings.push(error(at, renamed_warning(old, singleton)));
+        }
         let Json::Object(members) = body.value else {
             errors.push(error(
                 body.at,
@@ -336,6 +394,7 @@ pub fn parse(file: &str, text: &str) -> Result<Theme, Vec<ThemeError>> {
         Ok(Theme {
             file: file.to_owned(),
             entries,
+            warnings,
         })
     } else {
         Err(errors)
@@ -1183,22 +1242,64 @@ mod tests {
     }
 
     #[test]
-    fn a_theme_sets_the_corners_of_the_shape_scale() {
-        let t = read("{ \"Shape\": { \"medium\": 10, \"full\": 9999 } }").unwrap();
+    fn a_theme_sets_the_corner_radii() {
+        let t = read("{ \"Corners\": { \"medium\": 10, \"full\": 9999 } }").unwrap();
         let names: Vec<_> = t
             .entries
             .iter()
             .map(|e| (e.singleton, e.name.as_str()))
             .collect();
-        assert_eq!(names, [("Shape", "medium"), ("Shape", "full")]);
+        assert_eq!(names, [("Corners", "medium"), ("Corners", "full")]);
         assert_eq!(t.entries[0].value, Setting::Int(10));
-        let e = one_error("{ \"Shape\": { \"medium\": -1 } }");
+        assert!(t.warnings.is_empty(), "{:?}", t.warnings);
+        let e = one_error("{ \"Corners\": { \"medium\": -1 } }");
         assert_eq!(
             e.message,
-            "Shape.medium is a whole number at least 0, not -1"
+            "Corners.medium is a whole number at least 0, not -1"
         );
+        let e = one_error("{ \"Corners\": { \"round\": 4 } }");
+        assert_eq!(e.message, "Corners has no role \"round\"");
+    }
+
+    #[test]
+    fn the_old_name_of_the_corners_is_read_with_a_warning_that_names_the_new_one() {
+        let t = read("{\n  \"Shape\": { \"medium\": 10 }\n}").unwrap();
+        let names: Vec<_> = t
+            .entries
+            .iter()
+            .map(|e| (e.singleton, e.name.as_str(), e.value.clone()))
+            .collect();
+        assert_eq!(names, [("Corners", "medium", Setting::Int(10))]);
+        let [w] = t.warnings.as_slice() else {
+            panic!("{:?}", t.warnings)
+        };
+        assert_eq!(
+            w.to_string(),
+            "theme.json:2:3: \"Shape\" is now \"Corners\": rename the group to \"Corners\" \
+             (\"Shape\" is read until the next release)"
+        );
+        // Written again, it has the new name.
+        assert!(write(&t).contains("\"Corners\": {"), "{}", write(&t));
+        // A mistake in it is told under the new name.
         let e = one_error("{ \"Shape\": { \"round\": 4 } }");
-        assert_eq!(e.message, "Shape has no role \"round\"");
+        assert_eq!(e.message, "Corners has no role \"round\"");
+    }
+
+    /// Both names at once would be one group's roles read twice, each a
+    /// second override of the same property: the second group is refused.
+    #[test]
+    fn the_corners_under_both_names_are_refused_at_the_second() {
+        let e =
+            one_error("{\n  \"Corners\": { \"small\": 3 },\n  \"Shape\": { \"medium\": 10 }\n}");
+        assert_eq!(
+            e.to_string(),
+            "theme.json:3:3: \"Shape\" and \"Corners\" both set Corners: keep \"Corners\" alone"
+        );
+        let e = one_error("{ \"Shape\": { \"small\": 3 }, \"Corners\": { \"medium\": 10 } }");
+        assert_eq!(
+            e.message,
+            "\"Corners\" and \"Shape\" both set Corners: keep \"Corners\" alone"
+        );
     }
 
     #[test]
@@ -1209,7 +1310,7 @@ mod tests {
     "scrim": "#80000000",
     "seedHue": 30.5
   },
-  "Shape": { "small": 2, "full": 9999 },
+  "Corners": { "small": 2, "full": 9999 },
   "Motion": { "pressScale": 0.97, "easeOut": [0.2, 0, 0, 1, 1, 1] },
   "Spacing": { "unit": 5 }
 }"##;
@@ -1225,7 +1326,7 @@ mod tests {
         assert_eq!(strip(&back), strip(&t));
         // The sections keep the order the theme gave them.
         let at = |s: &str| written.find(s).unwrap();
-        assert!(at("\"Colors\"") < at("\"Shape\"") && at("\"Motion\"") < at("\"Spacing\""));
+        assert!(at("\"Colors\"") < at("\"Corners\"") && at("\"Motion\"") < at("\"Spacing\""));
         // A colour the same in light and dark is one string again.
         assert!(written.contains("\"scrim\": \"#80000000\""), "{written}");
         assert_eq!(write(&read("{}").unwrap()), "{}\n");

@@ -90,7 +90,10 @@ impl TokensExport {
     fn run(self) -> anyhow::Result<i32> {
         let (name, text) = read(&self.theme)?;
         match theme::parse(&name, &text) {
-            Ok(theme) => put(self.out.as_deref(), &dtcg::export(&theme)).map(|()| 0),
+            Ok(theme) => {
+                warn(&theme.warnings);
+                put(self.out.as_deref(), &dtcg::export(&theme)).map(|()| 0)
+            }
             Err(errors) => Ok(refuse(&errors)),
         }
     }
@@ -103,13 +106,12 @@ impl TokensImport {
             Ok(theme) => theme,
             Err(errors) => return Ok(refuse(&errors)),
         };
+        warn(&theme.warnings);
         // A pair too faint to read is told and the theme written all the
         // same: the design tool's palette is the author's to change, and
         // an application refuses the theme until they do.
         if let Err(faint) = theme.check_contrast(None) {
-            for e in faint {
-                eprintln!("warning: {e}");
-            }
+            warn(&faint);
         }
         put(self.out.as_deref(), &theme::write(&theme)).map(|()| 0)
     }
@@ -119,6 +121,13 @@ impl TokensImport {
 fn read(path: &Path) -> anyhow::Result<(String, String)> {
     let text = fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
     Ok((path.display().to_string(), text))
+}
+
+/// What was read all the same but should be written otherwise, one a line.
+fn warn(warnings: &[ThemeError]) {
+    for w in warnings {
+        eprintln!("warning: {w}");
+    }
 }
 
 /// Every error, one a line, and the status of a refusal.
