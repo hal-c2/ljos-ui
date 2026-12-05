@@ -71,6 +71,22 @@ impl DesktopSettings {
         "org.kde.kdeglobals.General",
     ];
 
+    /// The keys read, by namespace: what [`DesktopSettings::set`] and
+    /// [`DesktopSettings::font_of`] take. A change to any other key is
+    /// dropped, so whoever listens for changes asks for these alone.
+    pub const KEYS: [(&str, &str); 10] = [
+        ("org.freedesktop.appearance", "color-scheme"),
+        ("org.freedesktop.appearance", "reduced-motion"),
+        ("org.freedesktop.appearance", "contrast"),
+        ("org.gnome.desktop.a11y.interface", "reduced-motion"),
+        ("org.gnome.desktop.a11y.interface", "high-contrast"),
+        ("org.gnome.desktop.interface", "enable-animations"),
+        ("org.gnome.desktop.interface", "text-scaling-factor"),
+        ("org.gnome.desktop.interface", "font-name"),
+        ("org.kde.kdeglobals.KDE", "AnimationDurationFactor"),
+        ("org.kde.kdeglobals.General", "font"),
+    ];
+
     /// The interface font one key names, if it is a key that names it.
     pub fn font_of(namespace: &str, key: &str, value: &SettingValue) -> Option<DesktopFont> {
         let SettingValue::Text(name) = value else {
@@ -174,6 +190,56 @@ impl DesktopSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// One value of each type a key has.
+    fn values() -> [SettingValue; 5] {
+        [
+            SettingValue::Bool(true),
+            SettingValue::Uint(1),
+            SettingValue::Double(1.0),
+            SettingValue::Text("reduce".into()),
+            SettingValue::Text("Sans 10".into()),
+        ]
+    }
+
+    fn read(namespace: &str, key: &str) -> bool {
+        values().iter().any(|v| {
+            DesktopSettings::default().set(namespace, key, v)
+                || DesktopSettings::font_of(namespace, key, v).is_some()
+        })
+    }
+
+    #[test]
+    fn the_keys_listed_are_the_keys_read() {
+        for (namespace, key) in DesktopSettings::KEYS {
+            assert!(
+                read(namespace, key),
+                "{namespace} {key} is listed and not read"
+            );
+            assert!(
+                DesktopSettings::NAMESPACES.contains(&namespace),
+                "{namespace} is not asked for"
+            );
+        }
+        // The namespaces' other keys, as a desktop has them, are not.
+        for (namespace, key) in [
+            ("org.freedesktop.appearance", "accent-color"),
+            ("org.gnome.desktop.interface", "cursor-size"),
+            ("org.gnome.desktop.interface", "monospace-font-name"),
+            ("org.kde.kdeglobals.General", "fixed"),
+        ] {
+            assert!(
+                !read(namespace, key),
+                "{namespace} {key} is read and not listed"
+            );
+        }
+        for namespace in DesktopSettings::NAMESPACES {
+            assert!(
+                DesktopSettings::KEYS.iter().any(|(n, _)| *n == namespace),
+                "{namespace} is asked for and none of its keys is read"
+            );
+        }
+    }
 
     #[test]
     fn a_desktop_that_says_nothing_says_nothing() {
