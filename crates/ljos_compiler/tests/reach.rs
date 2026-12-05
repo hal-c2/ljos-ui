@@ -437,6 +437,20 @@ fn what_a_state_sets_is_its_targets() {
 }
 
 #[test]
+fn a_state_sets_the_id_of_its_own_component() {
+    let (analysis, _) = analyse(&[(
+        "Main.qml",
+        "import QtQuick\n\nItem {\n    \
+         component Card: Item {\n        Image {\n            id: pane\n        }\n    }\n    \
+         Image {\n        id: pane\n    }\n    \
+         states: State {\n        name: \"on\"\n        \
+         PropertyChanges {\n            pane.source: \"icons/active.png\"\n        }\n    }\n}\n",
+    )]);
+    // Card's `pane` is its own: the state's is Main's Image.
+    assert_eq!(analysis.reach.assets, set(&["icons/active.png"]));
+}
+
+#[test]
 fn a_state_whose_target_is_not_known_keeps_what_it_may_load() {
     let (analysis, _) = analyse(&[
         (

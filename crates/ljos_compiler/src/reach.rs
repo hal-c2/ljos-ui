@@ -572,15 +572,16 @@ impl<'r, O: TypeOracle> Project<'r, O> {
             return;
         }
         let mut urls: HashMap<usize, UrlProperty> = HashMap::new();
-        for &component in &components {
-            let component = &compiled.components[component];
+        for &index in &components {
+            let at = CompIdx(index as u32);
+            let component = &compiled.components[index];
             // A component's root is placed by the file that uses it, and its
             // relative urls are read from there (`ljos_engine`'s
             // `resolve_url`): which file that is, the walk does not carry.
             let placed = !matches!(component.kind, ComponentKind::Template { .. })
                 && self.root.as_deref() != Some(file.key);
             for (index, object) in component.objects.iter().enumerate() {
-                self.object(&here, object, placed && index == 0, &mut urls, w);
+                self.object(&here, at, object, placed && index == 0, &mut urls, w);
             }
         }
         for (index, binding) in compiled.exprs.iter().enumerate() {
@@ -590,11 +591,13 @@ impl<'r, O: TypeOracle> Project<'r, O> {
         }
     }
 
-    /// `placed`: the object is the root of a component another file may
-    /// place.
+    /// `at`: the component the object is in. `placed`: the object is the
+    /// root of a component another file may place.
+    #[allow(clippy::too_many_arguments)]
     fn object(
         &self,
         here: &Here<'r>,
+        at: CompIdx,
         object: &'r ObjectDef,
         placed: bool,
         urls: &mut HashMap<usize, UrlProperty>,
@@ -621,12 +624,12 @@ impl<'r, O: TypeOracle> Project<'r, O> {
         self.members(here, set, Some(&[][..]), placed, &object.members, urls, w);
         for group in &object.grouped {
             // `rect.source: …` of a PropertyChanges: the group is the
-            // object with that id.
+            // object with that id, as the PropertyChanges sees it.
             let by_id = group
                 .path
                 .split_first()
                 .filter(|_| changes)
-                .and_then(|(id, rest)| Some((by_id(here.compiled(), id)?, rest)));
+                .and_then(|(id, rest)| Some((by_id(here.compiled(), at, id)?, rest)));
             let (set, path, placed) = match by_id {
                 Some((found, rest)) => (Set::Object(found), rest, false),
                 None => (set, group.path.as_slice(), placed),
@@ -1523,16 +1526,28 @@ fn target<'r>(here: &Here<'r>, changes: &ObjectDef) -> Option<&'r ObjectDef> {
     }
 }
 
-/// The one object of the file with the id `id`; none where none has it,
-/// or where components of the file each have one.
-fn by_id<'f>(file: &'f CompiledFile, id: &str) -> Option<&'f ObjectDef> {
-    let mut found = file
-        .components
-        .iter()
-        .flat_map(|component| &component.objects)
-        .filter(|object| object.id.as_deref() == Some(id));
-    let first = found.next()?;
-    found.next().is_none().then_some(first)
+/// The object with the id `id` as the component `at` sees it, as the
+/// engine finds it: its own, then a template's outer component's; none
+/// where no component it sees has one.
+fn by_id<'f>(file: &'f CompiledFile, mut at: CompIdx, id: &str) -> Option<&'f ObjectDef> {
+    // Each component has its own ids (an inline component may reuse one of
+    // the file's); a template sees its outer component's too. The bound
+    // only stops an IR whose outers loop.
+    for _ in 0..=file.components.len() {
+        let component = file.components.get(at.index())?;
+        if let Some(found) = component
+            .objects
+            .iter()
+            .find(|object| object.id.as_deref() == Some(id))
+        {
+            return Some(found);
+        }
+        match &component.kind {
+            ComponentKind::Template { outer, .. } => at = *outer,
+            ComponentKind::File | ComponentKind::Inline => return None,
+        }
+    }
+    None
 }
 
 fn type_name(ty: &TypeRef) -> &str {
