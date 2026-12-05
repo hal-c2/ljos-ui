@@ -310,10 +310,10 @@ Feature: Liquid Glass in the macOS and iOS styles
         import Ljos.Controls.LiquidGlass
         Item {
           objectName: "probe"
-          property real blur: LiquidGlass.blurFor(<width>, <height>, 0)
-          property real tintedBlur: LiquidGlass.blurFor(<width>, <height>, 1)
-          property real clarity: LiquidGlass.clarityFor(<width>, <height>, 0)
-          property real tintedClarity: LiquidGlass.clarityFor(<width>, <height>, 1)
+          property real blur: LiquidGlass.blurFor(<width>, <height>, false, 0)
+          property real tintedBlur: LiquidGlass.blurFor(<width>, <height>, false, 1)
+          property real clarity: LiquidGlass.clarityFor(<width>, <height>, false, 0)
+          property real tintedClarity: LiquidGlass.clarityFor(<width>, <height>, false, 1)
         }
         """
       Then the property "blur" of "probe" is within 0.01 of <blur>
@@ -331,34 +331,51 @@ Feature: Liquid Glass in the macOS and iOS styles
         | 200   | 150    | 7.2  | 12.96  | 0       |
         | 1000  | 1000   | 16   | 16     | 0       |
 
-    Scenario Outline: Every number of the look lies between Clear and Tinted
-      # DECISION: a straight line between the two ends measured; a
-      # halfway look is halfway in each number.
+    Scenario Outline: Each number of the look follows its own curve from Clear to Tinted
+      # Fitted to Apple's five stops of the slider on macOS 27 (§10.14):
+      # each number's share of the way at t 0.25, 0.5 and 0.75, straight
+      # between. Light glass has all of Tinted's saturation by a quarter
+      # of the way; dark glass keeps Clear's small fill until three
+      # quarters and has Tinted's large slope by half. The contrast fill
+      # and the clarity share one curve. The small fill and saturation
+      # are a 64 x 24 pill's, the slope a 200 x 150 panel's, the blur
+      # 200 x 150's and the clarity 72 x 72's (0.625 at Clear).
       Given the QML:
         """qml
         import QtQuick
         import Ljos.Controls.LiquidGlass
         Item {
           objectName: "probe"
-          property var look: LiquidGlass.materialFor(64, 24, false, <tint>)
+          property var look: LiquidGlass.materialFor(64, 24, <dark>, <tint>)
           property real fill: look.fill
           property real saturation: look.saturation
           property real contrast: look.contrast
-          property real blur: LiquidGlass.blurFor(200, 150, <tint>)
-          property real clarity: LiquidGlass.clarityFor(72, 72, <tint>)
+          property real slope: LiquidGlass.materialFor(200, 150, <dark>, <tint>).toneSlope
+          property real blur: LiquidGlass.blurFor(200, 150, <dark>, <tint>)
+          property real clarity: LiquidGlass.clarityFor(72, 72, <dark>, <tint>)
+          property real spill: LiquidGlass.spillFor(<dark>, <tint>)
         }
         """
       Then the property "fill" of "probe" is within 0.001 of <fill>
       And the property "saturation" of "probe" is within 0.001 of <saturation>
       And the property "contrast" of "probe" is within 0.001 of <contrast>
+      And the property "slope" of "probe" is within 0.001 of <slope>
       And the property "blur" of "probe" is within 0.01 of <blur>
       And the property "clarity" of "probe" is within 0.001 of <clarity>
+      And the property "spill" of "probe" is within 0.001 of <spill>
 
       Examples:
-        | tint | fill   | saturation | contrast | blur  | clarity |
-        | 0    | 0      | 1.452      | 0.388    | 7.2   | 0.625   |
-        | 0.5  | 0.2405 | 1.6615     | 0.194    | 10.08 | 0.3125  |
-        | 1    | 0.481  | 1.871      | 0        | 12.96 | 0       |
+        | dark  | tint | fill   | saturation | contrast | slope  | blur   | clarity | spill |
+        | false | 0    | 0      | 1.452      | 0.388    | 0.534  | 7.2    | 0.625   | 0.75  |
+        | false | 0.25 | 0.1203 | 1.7788     | 0.3143   | 0.5182 | 8.64   | 0.5063  | 0.6   |
+        | false | 0.5  | 0.2405 | 1.871      | 0.2406   | 0.5045 | 10.08  | 0.3875  | 0.6   |
+        | false | 0.75 | 0.3608 | 1.871      | 0.0931   | 0.4922 | 11.52  | 0.15    | 0.6   |
+        | false | 1    | 0.481  | 1.871      | 0        | 0.462  | 12.96  | 0       | 0.6   |
+        | true  | 0    | 0.142  | 1.405      | 0.182    | 0.313  | 7.2    | 0.625   | 0.375 |
+        | true  | 0.25 | 0.1548 | 1.41       | 0.1365   | 0.2239 | 7.776  | 0.4688  | 0.375 |
+        | true  | 0.5  | 0.1676 | 1.415      | 0.1019   | 0.151  | 9.619  | 0.35    | 0.375 |
+        | true  | 0.75 | 0.4061 | 1.42       | 0.0582   | 0.151  | 11.808 | 0.2     | 0.375 |
+        | true  | 1    | 0.568  | 1.425      | 0        | 0.151  | 12.96  | 0       | 1     |
 
     Scenario Outline: A glass takes the look the style gives it
       Given the QML:

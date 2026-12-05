@@ -113,13 +113,13 @@ Item {
                        (tint.b * ta + materialFill.b * under) / a, a)
     }
     readonly property real blurRadius: (clear ? LiquidGlass.clearVariant.blur
-                                              : LiquidGlass.blurFor(width, height, glassTint)) * presence
+                                              : LiquidGlass.blurFor(width, height, darkMaterial, glassTint)) * presence
     // How much of the backdrop as it is shows through the frost; Increase
     // Contrast frosts it all. DECISION: `.clear` is wholly sharp at
     // Clear's end, which replaces its third of the blur.
     readonly property real clarityAmount: highContrast ? 0
         : clear ? 1 - glassTint
-        : LiquidGlass.clarityFor(width, height, glassTint)
+        : LiquidGlass.clarityFor(width, height, darkMaterial, glassTint)
     // The fill Clear glass adds over a busy backdrop: the material's own
     // colour. DECISION: it scales with Clear's clarity, so it fades out
     // with the sharp picture on larger glass, where Apple's shows none.
@@ -128,7 +128,7 @@ Item {
     // would pale to (33, 134, 233) (§10.5).
     readonly property color contrastFillAmount: {
         const a = highContrast || clear || prominent ? 0
-                : look.contrast * LiquidGlass.clarityFor(width, height, 0) * (1 - tint.a) * presence
+                : look.contrast * LiquidGlass.clarityFor(width, height, darkMaterial, 0) * (1 - tint.a) * presence
         return darkMaterial ? Qt.rgba(0x1c / 255, 0x1c / 255, 0x1e / 255, a) : Qt.rgba(1, 1, 1, a)
     }
     readonly property real saturationAmount: highContrast || clear ? 1 : look.saturation

@@ -79,11 +79,23 @@ QtObject {
             return Math.max(0, Math.min(1, hint))
         return look === glass.tintedLook ? 1 : 0
     }
-    // DECISION: every Clear-to-Tinted number is a straight line between
-    // the two ends measured on macOS 27 (§10.14); nothing between them
-    // was measured.
     function lerp(clear: real, tinted: real, t: real): real {
         return clear + (tinted - clear) * t
+    }
+    // How far a number has gone from its Clear end (0) to its Tinted end
+    // (1) at the look `t`: a curve through `knots`, its values at t 0.25,
+    // 0.5 and 0.75, straight between them. Each number of the material
+    // has its own curve per appearance (`curves` in lightLook and
+    // darkLook), fitted jointly to Apple's grey ramp, colour bars and
+    // stripes at the slider's five stops on macOS 27 (§5, §10.14).
+    function along(knots: var, t: real): real {
+        const u = Math.max(0, Math.min(1, t)) * 4
+        const i = Math.min(3, Math.floor(u))
+        const ys = [0, knots[0], knots[1], knots[2], 1]
+        return ys[i] + (ys[i + 1] - ys[i]) * (u - i)
+    }
+    function curvesFor(dark: bool): var {
+        return dark ? glass.darkLook.curves : glass.lightLook.curves
     }
 
     // The frosted blur for a glass this size, the deviation in points
@@ -100,21 +112,21 @@ QtObject {
     // DECISION: the shorter side drives it: a 64 x 24 pill and a
     // 168 x 44 bar measure the same, so a long toolbar is not blurred
     // more than its height asks for.
-    function blurFor(width: real, height: real, tint: real): real {
+    function blurFor(width: real, height: real, dark: bool, tint: real): real {
         const line = 2.7 + (Math.min(width, height) - 100) * 0.09
-        const t = tint === undefined ? 0 : tint
-        return Math.min(16, Math.max(4.5, line * glass.lerp(1, 1.8, t)))
+        const gain = glass.lerp(1, 1.8, glass.along(glass.curvesFor(dark).blur, tint))
+        return Math.min(16, Math.max(4.5, line * gain))
     }
     // How much of the backdrop as it is shows through the frost: all of it
     // under Clear glass up to 44 points, a quarter at 100 and none from
     // 150 on, where Apple's stripes read sharp, partly and wholly
     // frosted (§10.1). Tinted glass is all frost.
-    function clarityFor(width: real, height: real, tint: real): real {
+    function clarityFor(width: real, height: real, dark: bool, tint: real): real {
         const side = Math.min(width, height)
         const c = side <= 44 ? 1
                 : side <= 100 ? 1 - 0.75 * (side - 44) / 56
                 : Math.max(0, 0.25 * (150 - side) / 50)
-        return c * (1 - (tint === undefined ? 0 : tint))
+        return c * (1 - glass.along(glass.curvesFor(dark).clarity, tint))
     }
 
     // The band at the rim that bends, in points, for a glass this size.
@@ -152,11 +164,12 @@ QtObject {
     readonly property real spillLightTinted: 0.6
     readonly property real spillDarkTinted: 1
     function spillFor(dark: bool, tint: real): real {
-        return dark ? glass.lerp(glass.spillDark, glass.spillDarkTinted, tint)
-                    : glass.lerp(glass.spillLight, glass.spillLightTinted, tint)
+        const t = glass.along(glass.curvesFor(dark).spill, tint)
+        return dark ? glass.lerp(glass.spillDark, glass.spillDarkTinted, t)
+                    : glass.lerp(glass.spillLight, glass.spillLightTinted, t)
     }
     function spillWidthFor(width: real, height: real, dark: bool, tint: real): real {
-        const t = tint === undefined ? 0 : tint
+        const t = glass.along(glass.curvesFor(dark).spill, tint)
         return Math.min(width, height) * (dark ? glass.lerp(0.67, 0.5, t) : 0.29)
     }
 
@@ -183,17 +196,36 @@ QtObject {
     // the dark Clear blue bar's blue 212. DECISION: the slope and the
     // fill move, not the brightness or a grey fill: the blue bar pins
     // them, a darker fill alone loses its blue.
+    // Between the ends each number follows its own curve (`along`), the
+    // knots at t 0.25, 0.5 and 0.75, fitted to Apple's five stops of the
+    // slider (§10.14): light glass is all Tinted's saturation and spill
+    // by a quarter of the way, its large slope and its clarity (and so
+    // the contrast fill) a little slower than a line; dark glass keeps
+    // Clear's fill and spill to three quarters, then turns, while its
+    // large slope is Tinted's by half. A straight line missed dark
+    // glass's middle stops by up to 40 levels (cost 3113 against 221).
+    // DECISION: three knots per curve, straight between; `fill` drives
+    // the small and the large fill, `clarity` the clarity and the
+    // contrast fill, `spill` the spill and its width.
     readonly property var lightLook: ({
         brightness: 0.35, toneKnee: 0.539, toneWidth: 0.286, toneSlope: 0.534,
         toneSlopeLarge: [0.534, 0.462],
         saturation: [1.452, 1.871], fillSmall: [0, 0.481], fillLarge: [0.089, 0.609],
-        contrast: [0.388, 0]
+        contrast: [0.388, 0],
+        curves: {
+            saturation: [0.78, 1, 1], fill: [0.25, 0.5, 0.75], slope: [0.22, 0.41, 0.58],
+            clarity: [0.19, 0.38, 0.76], spill: [1, 1, 1], blur: [0.25, 0.5, 0.75]
+        }
     })
     readonly property var darkLook: ({
         brightness: 0.131, toneKnee: 0.581, toneWidth: 0.05, toneSlope: 0.429,
         toneSlopeLarge: [0.313, 0.151],
         saturation: [1.405, 1.425], fillSmall: [0.142, 0.568], fillLarge: [0.227, 0.603],
-        contrast: [0.182, 0]
+        contrast: [0.182, 0],
+        curves: {
+            saturation: [0.25, 0.5, 0.75], fill: [0.03, 0.06, 0.62], slope: [0.55, 1, 1],
+            clarity: [0.25, 0.44, 0.68], spill: [0, 0, 0], blur: [0.10, 0.42, 0.80]
+        }
     })
     // How far a glass this size is from the small material (0) to the
     // large one (1): none up to a shorter side of 44, where a 168 x 44 bar
@@ -210,14 +242,14 @@ QtObject {
     // The material at `tint` (0 Clear, 1 Tinted) for a glass this size.
     function materialFor(width: real, height: real, dark: bool, tint: real): var {
         const l = dark ? glass.darkLook : glass.lightLook
-        const at = pair => glass.lerp(pair[0], pair[1], tint)
+        const at = (pair, knots) => glass.lerp(pair[0], pair[1], glass.along(knots, tint))
         const h = glass.heftFor(width, height)
         return {
-            saturation: at(l.saturation), brightness: l.brightness,
+            saturation: at(l.saturation, l.curves.saturation), brightness: l.brightness,
             toneKnee: l.toneKnee, toneWidth: l.toneWidth,
-            toneSlope: glass.lerp(l.toneSlope, at(l.toneSlopeLarge), h),
-            fill: glass.lerp(at(l.fillSmall), at(l.fillLarge), h),
-            contrast: at(l.contrast)
+            toneSlope: glass.lerp(l.toneSlope, at(l.toneSlopeLarge, l.curves.slope), h),
+            fill: glass.lerp(at(l.fillSmall, l.curves.fill), at(l.fillLarge, l.curves.fill), h),
+            contrast: at(l.contrast, l.curves.clarity)
         }
     }
     // SwiftUI's `.clear` variant, one material in both appearances: no

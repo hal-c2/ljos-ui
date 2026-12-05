@@ -328,9 +328,27 @@ How these values change:
   more opaque. The setting is readable: `NSGlassTintAmount` in the global
   defaults, 0 Clear to 1 Tinted, which the styles take as
   `Qt.styleHints.glassTint` where the system reports it, else the end
-  `glassLook` names (`LiquidGlass.tintFor`). DECISION: a value between
-  the ends is a straight line between them in each number
-  (`LiquidGlass.lerp`); nothing between them was measured.
+  `glassLook` names (`LiquidGlass.tintFor`). Between the ends each
+  number follows its own curve per appearance (`LiquidGlass.along`, the
+  looks' `curves`), its share of the way at t 0.25, 0.5 and 0.75,
+  fitted jointly to Apple's five stops (round 4's `tints.md`):
+
+  | | saturation | fill | large slope | clarity, contrast fill | spill | blur |
+  |---|---|---|---|---|---|---|
+  | light | 0.78, 1, 1 | a line | 0.22, 0.41, 0.58 | 0.19, 0.38, 0.76 | 1, 1, 1 | a line |
+  | dark | a line | 0.03, 0.06, 0.62 | 0.55, 1, 1 | 0.25, 0.44, 0.68 | 0, 0, 0 | 0.10, 0.42, 0.80 |
+
+  Light glass has all of Tinted's saturation by a quarter of the way;
+  dark glass keeps Clear's fill and spill to three quarters and has
+  Tinted's large slope by half. A straight line missed dark glass's
+  middle stops by up to 40 levels (the fit's cost 3113 against 221;
+  light 51 against 30). Predicted at 0.25 / 0.5 / 0.75, light: the
+  large panel over the stripes 195 / 205 / 214, the small 201 / 205 /
+  208, the colour bars 0.45 x + 135 / 0.37 x + 154 / 0.29 x + 176; dark:
+  122 / 120 / 94, 107 / 115 / 97, 0.19 x + 96 / 0.14 x + 101 / 0.09 x +
+  81. DECISION: three knots per number, straight between them; the
+  brightness and the curve's knee stay one per appearance; `.clear`
+  stays a line between its own ends, as it was not measured between.
 - **Dark glass's shadow** is 1.55 times as dark and 1.1 times as blurred
   as light glass's over the same content (`darkShadow`,
   `darkShadowBlur`). DECISION: it follows the glass's appearance, not
@@ -701,9 +719,9 @@ and notify API, per platform).
     `defaults read -g` diff before and after moving it on the Mac.
     Measured on macOS 27: `NSGlassTintAmount`, 0 to 1 (§5). Both ends
     were measured with the reference kit's TINT pass, Apple's numbers
-    fitted per end (§5's colour table, the fills, the frost); the
-    styles draw a value between them on a straight line
-    (`Glass.glassTint`).
+    fitted per end (§5's colour table, the fills, the frost); round 4
+    measured the slider's three middle stops too, and each number
+    follows its own fitted curve between the ends (§5, `along`).
     The 26.1 release notes name no API for it, and Apple's support pages
     call it a slider on iPhone while the 26.1 press called it a switch
     (liquid-glass-settings.md); the Mac shows which.

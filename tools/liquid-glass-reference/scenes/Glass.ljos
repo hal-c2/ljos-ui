@@ -25,42 +25,60 @@ BackdropEffect {
     readonly property bool tinted: false
     readonly property real tintAmount: tinted ? 1 : 0
     readonly property real side: Math.min(width, height)
-    // LiquidGlass.blurFor and clarityFor: a frost that grows with the
-    // shorter side, mixed with the backdrop as it is (§10.1).
-    readonly property real frost: Math.min(16, Math.max(4.5, (2.7 + (side - 100) * 0.09) * (1 + 0.8 * tintAmount)))
-    readonly property real clearClarity: side <= 44 ? 1
-                                         : side <= 100 ? 1 - 0.75 * (side - 44) / 56
-                                         : Math.max(0, 0.25 * (150 - side) / 50)
     // `.clear` is one material in both appearances (LiquidGlass.clearVariant).
     readonly property bool variant: look === "clear"
     readonly property bool darkMaterial: dark && !variant
-    // LiquidGlass.materialFor, its two ends at t.
-    function at(clear: number, tinted: number): number {
-        return clear + (tinted - clear) * glass.tintAmount
+    // LiquidGlass.along and the looks' `curves`: how far each number has
+    // gone from its Clear end to its Tinted end at tintAmount, through its
+    // values at 0.25, 0.5 and 0.75.
+    function along(knots: readonly number[]): number {
+        const u = Math.max(0, Math.min(1, glass.tintAmount)) * 4
+        const i = Math.min(3, Math.floor(u))
+        const ys = [0, knots[0], knots[1], knots[2], 1]
+        return ys[i] + (ys[i + 1] - ys[i]) * (u - i)
     }
+    function at(clear: number, tinted: number, knots: readonly number[]): number {
+        return clear + (tinted - clear) * glass.along(knots)
+    }
+    readonly property list<real> straight: [0.25, 0.5, 0.75]
+    readonly property list<real> saturationCurve: darkMaterial ? straight : [0.78, 1, 1]
+    readonly property list<real> fillCurve: darkMaterial ? [0.03, 0.06, 0.62] : straight
+    readonly property list<real> slopeCurve: darkMaterial ? [0.55, 1, 1] : [0.22, 0.41, 0.58]
+    readonly property list<real> clarityCurve: darkMaterial ? [0.25, 0.44, 0.68] : [0.19, 0.38, 0.76]
+    readonly property list<real> spillCurve: darkMaterial ? [0, 0, 0] : [1, 1, 1]
+    readonly property list<real> blurCurve: darkMaterial ? [0.10, 0.42, 0.80] : straight
+    // LiquidGlass.blurFor and clarityFor: a frost that grows with the
+    // shorter side, mixed with the backdrop as it is (§10.1).
+    readonly property real frost: Math.min(16, Math.max(4.5, (2.7 + (side - 100) * 0.09)
+                                                             * (1 + 0.8 * along(blurCurve))))
+    readonly property real clearClarity: side <= 44 ? 1
+                                         : side <= 100 ? 1 - 0.75 * (side - 44) / 56
+                                         : Math.max(0, 0.25 * (150 - side) / 50)
     // LiquidGlass.heftFor: small material up to a shorter side of 44, large
     // from 150, a line between.
     readonly property real heft: Math.max(0, Math.min(1, (side - 44) / 106))
     function bySize(small: number, large: number): number {
         return small + (large - small) * glass.heft
     }
-    readonly property real lookFill: darkMaterial ? bySize(at(0.142, 0.568), at(0.227, 0.603))
-                                                  : bySize(at(0, 0.481), at(0.089, 0.609))
+    readonly property real lookFill: darkMaterial ? bySize(at(0.142, 0.568, fillCurve), at(0.227, 0.603, fillCurve))
+                                                  : bySize(at(0, 0.481, fillCurve), at(0.089, 0.609, fillCurve))
     readonly property real fillAlpha: variant ? 0 : lookFill
     // A tint takes the contrast fill's place as far as it is opaque.
     readonly property real contrastAlpha: variant ? 0
-                                          : (darkMaterial ? at(0.182, 0) : at(0.388, 0)) * clearClarity
+                                          : (darkMaterial ? at(0.182, 0, clarityCurve) : at(0.388, 0, clarityCurve)) * clearClarity
                                             * (1 - tintColor.a)
 
     blur: variant ? 4.5 : frost
-    clarity: variant ? 1 - tintAmount : clearClarity * (1 - tintAmount)
-    saturation: variant ? 1 : darkMaterial ? at(1.405, 1.425) : at(1.452, 1.871)
-    brightness: variant ? at(0.125, 0.104) : darkMaterial ? 0.131 : 0.35
+    // DECISION: `.clear` stays a line between its ends; only the regular
+    // material was measured between them.
+    clarity: variant ? 1 - tintAmount : clearClarity * (1 - along(clarityCurve))
+    saturation: variant ? 1 : darkMaterial ? at(1.405, 1.425, saturationCurve) : at(1.452, 1.871, saturationCurve)
+    brightness: variant ? at(0.125, 0.104, straight) : darkMaterial ? 0.131 : 0.35
     toneKnee: variant ? 1 : darkMaterial ? 0.581 : 0.539
     toneWidth: variant ? 0.2 : darkMaterial ? 0.05 : 0.286
     // LiquidGlass's toneSlopeLarge: large glass bends its highlights further.
-    readonly property real lookSlope: darkMaterial ? bySize(0.429, at(0.313, 0.151))
-                                                   : bySize(0.534, at(0.534, 0.462))
+    readonly property real lookSlope: darkMaterial ? bySize(0.429, at(0.313, 0.151, slopeCurve))
+                                                   : bySize(0.534, at(0.534, 0.462, slopeCurve))
     toneSlope: variant ? 1 : lookSlope
     contrastFill: darkMaterial ? rgba(28 / 255, 28 / 255, 30 / 255, contrastAlpha)
                                : rgba(1, 1, 1, contrastAlpha)
@@ -82,8 +100,8 @@ BackdropEffect {
     // LiquidGlass.spillFor and spillWidthFor: the light beyond the edge
     // shows inside it (§10.2), over 0.29 of the side light, 0.67 dark
     // (half the side under Tinted).
-    spill: darkMaterial ? at(0.375, 1) : at(0.75, 0.6)
-    spillWidth: side * (darkMaterial ? at(0.67, 0.5) : 0.29)
+    spill: darkMaterial ? at(0.375, 1, spillCurve) : at(0.75, 0.6, spillCurve)
+    spillWidth: side * (darkMaterial ? at(0.67, 0.5, spillCurve) : 0.29)
     dispersion: match (tier) {
         when "small": 0;
         when "medium": 0;
