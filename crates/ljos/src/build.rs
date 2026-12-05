@@ -753,7 +753,9 @@ impl Options {
     /// What `source`'s files, compiled from `dirs` against `oracle`,
     /// reach from the root ([`with_root`](Self::with_root)): what the
     /// module's functions write beside the pack as `reach.json`, for a
-    /// build that compiled it some other way.
+    /// build that compiled it some other way. A file a keep pattern names
+    /// ([`keeping`](Self::keeping)) is a root as well: a build that keeps
+    /// a page a computed address loads keeps what the page reaches too.
     pub fn reach<O: ljos_front::TypeOracle>(
         &self,
         source: &MapSource,
@@ -787,8 +789,63 @@ impl Options {
                 source: text.as_deref(),
             })
             .collect();
-        reach::analyse(&files, Some(self.root.as_str()), oracle).reach
+        let mut found = reach::analyse(&files, Some(self.root.as_str()), oracle).reach;
+        if found.root.is_none() || self.keep.is_empty() {
+            return found;
+        }
+        let kept: Vec<&str> = compiled
+            .iter()
+            .filter(|(key, file)| {
+                let name = file.dialect.file_name(key);
+                !found.files.contains(&name)
+                    && self.keep.iter().any(|keep| reach::matches(keep, &name))
+            })
+            .map(|(key, _)| key.as_str())
+            .collect();
+        for key in kept {
+            // Reached by now from another kept file: nothing new.
+            let name = files
+                .iter()
+                .find(|file| file.key == key)
+                .map(|file| file.compiled.dialect.file_name(key));
+            if name.is_some_and(|name| found.files.contains(&name)) {
+                continue;
+            }
+            merge(&mut found, reach::analyse(&files, Some(key), oracle).reach);
+        }
+        found
     }
+}
+
+/// `into`, with what `from`, the reach of a kept file, reaches besides.
+/// The root stays `into`'s; what either reaches is unreached no more.
+fn merge(into: &mut Reach, from: Reach) {
+    for (module, names) in from.modules {
+        into.modules.entry(module).or_default().extend(names);
+    }
+    into.files.extend(from.files);
+    for (file, inline) in from.inline {
+        into.inline.entry(file).or_insert(inline);
+    }
+    for (script, names) in from.scripts {
+        into.scripts.entry(script).or_default().extend(names);
+    }
+    into.assets.extend(from.assets);
+    for (context, texts) in from.strings {
+        into.strings.entry(context).or_default().extend(texts);
+    }
+    into.stood_in.extend(from.stood_in);
+    for (file, names) in from.unresolved {
+        into.unresolved.entry(file).or_default().extend(names);
+    }
+    for dynamic in from.dynamic {
+        if !into.dynamic.contains(&dynamic) {
+            into.dynamic.push(dynamic);
+        }
+    }
+    into.dynamic.sort();
+    let reached = &into.files;
+    into.unreached.retain(|file| !reached.contains(file));
 }
 
 /// The texts of the files under `dirs` a user's file may be compiled
