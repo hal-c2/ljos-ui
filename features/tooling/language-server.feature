@@ -31,6 +31,38 @@ Feature: An editor reads Ljós through `ljos lsp`
       4:29: error: `gap` is a real; this gives it a string [ts-assign-type]
       """
 
+  Scenario: A component made from a computed address is told where the address is
+    Given the file "Main.qml":
+      """qml
+      import QtQuick
+      Item {
+          property string page: "Page"
+          Component.onCompleted: Qt.createComponent(page + ".qml")
+      }
+      """
+    When the language server opens "Main.qml"
+    Then the language server publishes for "Main.qml":
+      """
+      4:47: warning: this `Qt.createComponent` address is computed; a shaken build cannot see which file it names. Name the component (`Page.createObject(parent)`) or keep the files it may load (`--keep "*.qml"`) [dynamic-reach]
+      """
+
+  Scenario: A file nothing reaches from Main is told so as a hint
+    Given the file "Main.qml":
+      """qml
+      import QtQuick
+      Item { }
+      """
+    And the file "Old.qml":
+      """qml
+      import QtQuick
+      Item { }
+      """
+    When the language server opens "Old.qml"
+    Then the language server publishes for "Old.qml":
+      """
+      1:1: hint: nothing reaches this file from Main [unreached-file]
+      """
+
   Scenario: A `.ts` module's Ljós syntax is reported where it is, with its rename offered
     Given the file "size.ts":
       """ts
