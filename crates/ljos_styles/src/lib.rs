@@ -75,8 +75,10 @@ fn register_styles(engine: &Engine) {
 fn register_built(engine: &Engine) {
     match ljos_controls::registration::built(engine) {
         Some(built) => register_pack(engine, built.styles_pack, true),
-        // Registered without what the build carries: every style.
-        None => register_styles(engine),
+        // Registered without what the build carries: no style files, as
+        // `controls::BUILT` then has none. Not the whole pack: naming it
+        // here would link it into every shaken binary.
+        None => register_pack(engine, &[], true),
     }
 }
 

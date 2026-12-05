@@ -48,9 +48,15 @@ pub fn built(engine: &Engine) -> Option<Built> {
 
 pub(crate) fn register_built_part(engine: &Engine) {
     let Some(built) = built(engine) else {
-        // Registered without `register_built`: nothing says what the
-        // build carries, so it is the whole of the controls.
-        crate::register_controls(engine);
+        // Registered without `register_built`: nothing says what the build
+        // carries. Not the whole of the controls: naming the full pack
+        // here would link it into every shaken binary, which is what the
+        // shaken build is for leaving out.
+        crate::util::warn(
+            engine,
+            "controls::BUILT was registered without register_built: no style files",
+        );
+        crate::register_built_controls(engine, &[]);
         return;
     };
     crate::register_built_controls(engine, built.pack);
