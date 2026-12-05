@@ -167,7 +167,8 @@ Feature: Liquid Glass in the macOS and iOS styles
       # glass, times the tint's 0.95: 0.1425 of the blue over the glass.
       # Small light glass has no fill and bends white to 0.97, 247
       # (docs/research/liquid-glass.md §5), so the wash is (212, 229,
-      # 248). The filled one is the blue at 0.8: (51, 149, 255).
+      # 248). The filled one is prominent glass, the blue itself, opaque,
+      # as Apple's prominent button reads (1, 117, 242).
       Given the QML:
         """qml
         import QtQuick
@@ -180,13 +181,13 @@ Feature: Liquid Glass in the macOS and iOS styles
         """
       When 100 milliseconds pass
       Then the pixel at 70, 30 of the window is within 4 of "#d4e5f8"
-      And the pixel at 220, 30 of the window is within 4 of "#3395ff"
+      And the pixel at 220, 30 of the window is within 4 of "#007aff"
 
     Scenario: A macOS glass push button is the accent only when it is the default
       # An unfilled plate is the glass alone: small light glass has no
       # fill and bends white to 0.97, 247 (docs/research/liquid-glass.md
-      # §5). The default (highlighted) button is the accent at 0.8 over
-      # white, (51, 149, 255) for #007aff.
+      # §5). The default (highlighted) button is prominent glass, the
+      # accent itself, opaque, as Apple's reads (1, 117, 242).
       Given the QML:
         """qml
         import QtQuick
@@ -202,7 +203,7 @@ Feature: Liquid Glass in the macOS and iOS styles
         """
       When 100 milliseconds pass
       Then the pixel at 70, 30 of the window is within 4 of "#f7f7f7"
-      And the pixel at 220, 30 of the window is within 6 of "#3395ff"
+      And the pixel at 220, 30 of the window is within 4 of "#007aff"
 
     Scenario: A slider's thumb is glass only while it is held
       Given the QML:
@@ -498,6 +499,31 @@ Feature: Liquid Glass in the macOS and iOS styles
         """
       When 100 milliseconds pass
       Then the pixel at 150, 100 of the window is within 8 of "#168aff"
+
+    Scenario Outline: A prominent glass is its colour, opaque
+      # Apple's prominent glass button on macOS 27 is the accent with
+      # nothing of what lies beneath: (1, 117, 242) light and (27, 138,
+      # 253) dark, over a black and white backdrop alike.
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.LiquidGlass
+        Rectangle {
+          width: 300; height: 200; color: "<beneath>"
+          Glass {
+            x: 50; y: 50; width: 200; height: 100; size: LiquidGlass.medium
+            prominent: true; tint: "#0a84ff"; schemeDark: <dark>; adaptsToContent: false
+          }
+        }
+        """
+      When 100 milliseconds pass
+      Then the pixel at 150, 100 of the window is within 3 of "#0a84ff"
+
+      Examples:
+        | beneath | dark  |
+        | #ffffff | false |
+        | #000000 | false |
+        | #000000 | true  |
 
     Scenario Outline: Dark glass holds its highlights down
       # Apple's small dark Clear glass reads about 0.61 x + 47 over a grey

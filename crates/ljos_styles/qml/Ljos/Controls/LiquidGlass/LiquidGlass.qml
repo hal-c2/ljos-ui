@@ -237,10 +237,11 @@ QtObject {
     // A tinted glass is filled with its colour at this alpha, as Apple's
     // `.tint(.blue)` measures on macOS 27: (0, 120, 229) over white in
     // light mode, a blue that reads the colour with little of what lies
-    // beneath (§10.5). DECISION: a prominent one (a default button, a
-    // Done button) keeps its first-guess alpha until it is measured.
+    // beneath (§10.5). A prominent one (a default button, a Done button)
+    // is the colour alone: Apple's reads (1, 117, 242) light and (27, 138,
+    // 253) dark, the accent with nothing of what lies beneath.
     readonly property real tintAlpha: 0.95
-    readonly property real prominentAlpha: 0.8
+    readonly property real prominentAlpha: 1
 
     // DECISION: elements in one group closer than 12 points flow into one
     // glass. A group bridges what is nearer than half its spacing, as

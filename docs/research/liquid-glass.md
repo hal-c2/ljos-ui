@@ -292,8 +292,10 @@ How these values change:
 - **A tint** (`Glass.tint`, `.tint(.blue)`) is laid over the material's
   fill at 0.95 of the colour's alpha (`tintAlpha`): an opaque one is
   nearly the colour, as Apple's light `.tint(.blue)` reads (0, 120, 229)
-  over white. A prominent glass keeps 0.8 (`prominentAlpha`) until it is
-  measured. The iOS style fills only its filled button and a highlighted
+  over white. A prominent glass is opaque (`prominentAlpha` 1): Apple's
+  prominent button reads (1, 117, 242) light and (27, 138, 253) dark,
+  the accent alone (our accents, `#007aff` and `#0a84ff`, are a few
+  levels off it). The iOS style fills only its filled button and a highlighted
   tool button with the accent; a tinted button (the default) and a
   checked tool button pass the style's tinted fill, the accent at 0.15
   (0.24 in the dialect's dark mode), a wash over the material; a plain

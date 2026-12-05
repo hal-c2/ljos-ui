@@ -98,8 +98,7 @@ Item {
     // which Apple's tinted glass does not.
     readonly property color fillColor: {
         if (prominent)
-            return Qt.rgba(tint.r, tint.g, tint.b,
-                           (highContrast ? LiquidGlass.contrastFill : LiquidGlass.prominentAlpha) * presence)
+            return Qt.rgba(tint.r, tint.g, tint.b, LiquidGlass.prominentAlpha * presence)
         if (tint.a <= 0)
             return materialFill
         // Porter-Duff over, in straight colour.
