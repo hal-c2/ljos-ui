@@ -19,6 +19,14 @@ use ljos_front::{
     project::{Project, Summary, join},
 };
 
+/// Whether the file at `path` is written in Ljós's API (`.ljos`).
+fn is_ljos(path: &Path) -> bool {
+    matches!(
+        ljos_ir::files::Dialect::of(&path.to_string_lossy()),
+        Some(ljos_ir::files::Dialect::Ljos)
+    )
+}
+
 /// A project tree walk stops after this many directories, so a pathological
 /// root (a home directory) cannot stall a tool call.
 const MAX_DIRS: usize = 20_000;
@@ -64,13 +72,18 @@ impl<'r> Loader<'r> {
         Some(ljos_ir::files::stem(&text).to_owned())
     }
 
-    /// Records a file the caller already parsed.
-    pub fn insert(&mut self, key: &str, summary: Option<Summary>) {
+    /// Records the file at `path`, which the caller already parsed.
+    pub fn insert(&mut self, key: &str, path: &Path, summary: Option<Summary>) {
         if !self.added.insert(key.to_owned()) {
             return;
         }
         match summary {
-            Some(summary) => self.project.insert(key, summary),
+            Some(mut summary) => {
+                // A `.ljos` file has the prelude (DIALECT.md §4.24), which
+                // its summary alone does not know.
+                summary.ljos = is_ljos(path);
+                self.project.insert(key, summary);
+            }
             None => self.mark_broken(key),
         }
     }
@@ -78,16 +91,20 @@ impl<'r> Loader<'r> {
     /// Records a file that did not parse whole. What did parse stays in the
     /// project, so a component built on it still resolves; only a file with
     /// no root type at all is left out, and then it is `broken`.
-    pub fn insert_partial(&mut self, key: &str, text: &str) {
+    pub fn insert_partial(&mut self, key: &str, path: &Path, text: &str) {
         if !self.added.insert(key.to_owned()) {
             return;
         }
-        self.keep(key, text);
+        self.keep(key, path, text);
     }
 
-    fn keep(&mut self, key: &str, text: &str) {
+    fn keep(&mut self, key: &str, path: &Path, text: &str) {
         // The errors are reported for the file asked for, by its own parse.
-        let _ = self.project.add(key, text);
+        let _ = if is_ljos(path) {
+            self.project.add_ljos(key, text)
+        } else {
+            self.project.add(key, text)
+        };
         if !self.project.has(key) {
             self.mark_broken(key);
         }
@@ -109,7 +126,7 @@ impl<'r> Loader<'r> {
             self.mark_broken(&key);
             return;
         };
-        self.keep(&key, &text);
+        self.keep(&key, path, &text);
     }
 
     /// Every `.qml` and `.ljos` file directly in `dir`: they are the types of its
