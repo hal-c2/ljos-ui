@@ -11,7 +11,6 @@
 # - An object or an array that holds itself (`o.self = o`) crashed qml6 in
 #   `sendMessage` (core dumped).
 
-@backlog
 Feature: A worker's inbox holds 256 messages and refuses the rest
   `sendMessage` never makes the UI wait. A worker's inbox holds 256 messages
   it has not yet handled; a message sent to a full inbox is refused: it is

@@ -14,7 +14,6 @@
 # - Qt has no limit on a worker's heap and no fault for a worker: an exception
 #   is a warning and nothing else (language/worker-script.feature).
 
-@backlog
 Feature: A worker's faults stay in its worker
   Each WorkerScript runs its script in a runtime of its own, on a thread of
   its own, with a heap of its own held to the application's script heap
@@ -57,6 +56,7 @@ Feature: A worker's faults stay in its worker
     And the log has no warnings
 
   # In Qt the old script spins on, `ready` stays false and the new script never answers.
+  # Ljós's old script answers what it was sent for 250 ms, then what still runs is cut off.
   @qt-diverges
   Scenario: A new source stops a script that never returns and runs the new one
     Given the file "again.js":
