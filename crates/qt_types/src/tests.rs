@@ -822,7 +822,14 @@ fn no_singleton_of_ljos_design_takes_the_name_of_another_modules_type() {
     );
     assert_eq!(
         singletons,
-        ["Colors", "Corners", "Motion", "Spacing", "Typography"]
+        [
+            "Colors",
+            "Corners",
+            "Materials",
+            "Motion",
+            "Spacing",
+            "Typography"
+        ]
     );
 }
 
