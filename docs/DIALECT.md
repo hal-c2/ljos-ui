@@ -585,10 +585,13 @@ What is built (`features/language/ts-modules.feature`):
   imports. A file that reaches a module with an error does not run:
   whatever makes an object of it, a hot reload among them, is told the
   module's first error after the module's path (`filter.ts:2:14: …`).
-- Designed 2026-12-02 ([note 14](research/14-tree-shaking.md)), not
-  built: **a module's top level is not an effect a program may rely on.**
-  A module none of whose exports any reached file reads may be left out
-  of a build, and its top level not run. Reaching a module only to run it
+- Designed 2026-12-02 ([note 14](research/14-tree-shaking.md)), built
+  2026-12-05 (note 14's S7): **a module's top level is not an effect a
+  program may rely on.** A module none of whose exports any reached file
+  reads may be left out of a build, and its top level not run. A shaken
+  build does that (`ljos_compiler::prune::SKIPPED_MODULE`), and leaves out
+  of a module the exports nothing reads; a build that does not shake, or
+  links the compiler, runs every module it carries. Reaching a module only to run it
   will have no syntax: TC39 imports in `.ljos` files (§4.25) refuse an
   import that names nothing (`import "./m.lts"` is `ljos-import-names`).
   Work a module must do runs from a function that a file calls. A shaken build can then drop unread modules and exports
@@ -4094,8 +4097,11 @@ formatter that keeps each comment on what it describes. Not built yet:
 the fixes of `doc-detached` and `doc-style`, native types' descriptions,
 `qt_types`' `doc` lines and `ljos.txt`, `ljos lsp`'s hover, the MCP tools,
 the Observer, the `.d.ts`, the playground, an alias's and an override's
-inherited description, `doc-missing`, `ljos bundle --strip-docs`, and
-`ljos migrate`'s rewrite of QDoc blocks. A `///` comment directly before a
+inherited description, `doc-missing`, and `ljos migrate`'s rewrite of
+QDoc blocks. Built since (note 14's S7): a shaken build's pack drops the
+section (`mise run bundle`, `build::Options::stripping_docs`) unless told
+`--keep-docs`, `--strip-docs` drops it from a build that does not shake,
+and a pack with its sources or an inspector keeps it. A `///` comment directly before a
 property, a signal, a function, an enum, an inline component or a file's
 root object is its description. It is a comment to ECMAScript and to QML,
 so it adds no syntax; Ljós reads it, keeps it with the type, and every
@@ -4152,8 +4158,9 @@ Item {
 - **The IR.** `ljos_ir` keeps a file's descriptions in a section of their
   own (`CompiledFile::docs`), keyed by the component and the member, which
   the engine never reads: nothing is loaded or kept for it at run time.
-  `ljos bundle` keeps the section unless `--strip-docs`, so an Observer on
-  a shipped app can still describe it.
+  A build that does not shake keeps the section unless `--strip-docs`, so
+  an Observer on a shipped app can still describe it; a shaken one drops
+  it unless `--keep-docs` (built: `mise run bundle`, note 14's S7).
 - **`ljos lsp`** answers `textDocument/hover` on a property, signal,
   function, enum or type with its type and its description, for a name of
   the file, of a file or module it imports, and of a native type.
@@ -5543,7 +5550,8 @@ bindings and states without a rule.
   after, is the check.
 - **R21: docs in the bundle.** The IR's docs section grows a shipped app
   by its comments' size. It is read lazily and never by the engine, and
-  `ljos bundle --strip-docs` drops it; a size budget in `bench` holds a
+  a shaken build drops it (`mise run bundle`, or `--strip-docs` on any
+  build that does not link the compiler); a size budget in `bench` holds a
   docs-heavy library to it.
 - **R11: a Ljós file using a kept Qt sibling.** It sees Qt's names on it.
   The checker types it by Qt's table. That works, but the file mixes two
