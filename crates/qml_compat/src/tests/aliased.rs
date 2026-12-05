@@ -236,6 +236,26 @@ fn a_root_under_a_name_is_the_type_without_it() {
     assert_eq!(root.imports, ["QtQuick"]);
 }
 
+/// What the `.ljos` file of `source`, a file in Ljós's API in a project
+/// `locals` says of, is kept for, and where.
+fn in_ljos_api_cause(source: &str, locals: &dyn Locals) -> (Aliased, usize) {
+    match crate::without_qt_names(source, locals) {
+        Some(Err(Kept {
+            cause: Cause::Aliased(aliased),
+            at,
+        })) => (aliased, at),
+        other => panic!("{source}: {other:?}"),
+    }
+}
+
+/// `source`, a file in Ljós's API, as its `.ljos` file, and its edits.
+fn in_ljos_api(source: &str, locals: &dyn Locals) -> (String, usize) {
+    match crate::without_qt_names(source, locals) {
+        Some(Ok(done)) => done,
+        other => panic!("{source}: {other:?}"),
+    }
+}
+
 /// A file in Ljós's API that imports Qt's module under a name too names
 /// bare what Ljós's API gives it, and each `Q.Name` is kept for what Ljós's
 /// API lacks of it, by name (docs/DIALECT.md §6).
@@ -244,7 +264,7 @@ fn a_file_in_ljos_api_is_kept_for_the_qt_type_it_names_under_a_name() {
     let source =
         "import Ljos.Ui\nimport QtQuick as Q\nItem {\n  Rectangle { }\n  Q.ShaderEffect { }\n}\n";
     assert_eq!(
-        aliased_cause(source),
+        in_ljos_api_cause(source, &no_locals),
         (
             Aliased::Missing {
                 qualifier: "Q".into(),
@@ -254,11 +274,15 @@ fn a_file_in_ljos_api_is_kept_for_the_qt_type_it_names_under_a_name() {
         )
     );
     assert_eq!(
-        Cause::Aliased(aliased_cause(source).0).to_string(),
+        Cause::Aliased(in_ljos_api_cause(source, &no_locals).0).to_string(),
         "it names `Q.ShaderEffect`, which is not lowered yet: Ljós's API has no ShaderEffect yet"
     );
     assert_eq!(
-        aliased_cause("import Ljos.Ui\nimport QtQuick as Q\nItem { Q.Rectangle { } }\n").0,
+        in_ljos_api_cause(
+            "import Ljos.Ui\nimport QtQuick as Q\nItem { Q.Rectangle { } }\n",
+            &no_locals
+        )
+        .0,
         Aliased::OwnType {
             qualifier: "Q".into(),
             name: "Rectangle".into(),
@@ -266,7 +290,11 @@ fn a_file_in_ljos_api_is_kept_for_the_qt_type_it_names_under_a_name() {
         }
     );
     assert_eq!(
-        aliased_cause("import Ljos.Ui\nimport QtQuick as Q\nItem { Q.Timer { } }\n").0,
+        in_ljos_api_cause(
+            "import Ljos.Ui\nimport QtQuick as Q\nItem { Q.Timer { } }\n",
+            &no_locals
+        )
+        .0,
         Aliased::NotImported {
             qualifier: "Q".into(),
             name: "Timer".into(),
@@ -281,16 +309,133 @@ fn a_file_in_ljos_api_is_kept_for_the_qt_type_it_names_under_a_name() {
 fn a_file_in_ljos_api_drops_the_qt_import_whose_types_ljos_api_has() {
     let source = "import Ljos.Ui\nimport QtQuick as Q\n\nItem {\n  transformOrigin: Q.Item.TopLeft\n  Rectangle { }\n}\n";
     assert_eq!(
-        crate::without_qt_names(source).map(|done| done.map_err(|kept| kept.cause)),
-        Some(Ok((
+        in_ljos_api(source, &no_locals),
+        (
             "import Ljos.Ui\n\nItem {\n  transformOrigin: Item.TopLeft\n  Rectangle { }\n}\n"
                 .to_owned(),
             2
-        )))
+        )
     );
     // Without Ljós's API it is Qt's file, which the pass lowers whole.
     assert_eq!(
-        crate::without_qt_names("import QtQuick as Q\nQ.Item { }\n").map(|d| d.is_ok()),
+        crate::without_qt_names("import QtQuick as Q\nQ.Item { }\n", &no_locals).map(|d| d.is_ok()),
         None
+    );
+}
+
+/// Qt's import under a name that shares its line with another import goes
+/// alone: the import before it on the line stays.
+#[test]
+fn a_qt_import_under_a_name_goes_alone_from_a_line_it_shares() {
+    assert_eq!(
+        in_ljos_api(
+            "import Ljos.Ui; import QtQuick as Q\nItem { transformOrigin: Q.Item.TopLeft }\n",
+            &no_locals
+        ),
+        (
+            "import Ljos.Ui;\nItem { transformOrigin: Item.TopLeft }\n".to_owned(),
+            2
+        )
+    );
+    assert_eq!(
+        in_ljos_api(
+            "import QtQuick as Q; import Ljos.Ui\nItem { transformOrigin: Q.Item.TopLeft }\n",
+            &no_locals
+        ),
+        (
+            "import Ljos.Ui\nItem { transformOrigin: Item.TopLeft }\n".to_owned(),
+            2
+        )
+    );
+}
+
+/// A Qt file that imports a module of Ljós's API of its own beside Qt's
+/// under a name is lowered as it is without the name: `Ljos.Blocks` need
+/// not have `Rectangle`, which the lowered file's `Ljos.Ui` gives.
+#[test]
+fn a_qt_file_beside_a_module_of_ljos_api_is_lowered_as_without_the_name() {
+    same(
+        "import QtQuick as Q\nimport Ljos.Blocks\nQ.Rectangle { color: \"red\" }\n",
+        "import QtQuick\nimport Ljos.Blocks\nRectangle { color: \"red\" }\n",
+    );
+}
+
+/// A script's name (`import "utils.js" as Item`) is found before a type:
+/// `Q.Item.TopLeft` written `Item.TopLeft` would read the script, so the
+/// file is kept, in Qt's API and in Ljós's.
+#[test]
+fn a_name_another_import_is_under_keeps_the_file() {
+    let shadowed = Aliased::Shadowed {
+        name: "Item".into(),
+        qualifier: "Q".into(),
+    };
+    let source = "import \"utils.js\" as Item\nimport QtQuick as Q\nQ.Rectangle { transformOrigin: Q.Item.TopLeft }\n";
+    assert_eq!(
+        aliased_cause(source),
+        (shadowed.clone(), source.find("Q.Item").unwrap())
+    );
+    let source = "import Ljos.Ui\nimport \"utils.js\" as Item\nimport QtQuick as Q\nRectangle { transformOrigin: Q.Item.TopLeft }\n";
+    assert_eq!(
+        in_ljos_api_cause(source, &no_locals),
+        (shadowed, source.find("Q.Item").unwrap())
+    );
+}
+
+/// A project whose directory `parts` has a type `Item`, and whose
+/// directory `other` has none.
+struct Parts;
+
+impl Locals for Parts {
+    fn root(&self, _: &str) -> Option<Root> {
+        None
+    }
+
+    fn imports_type(&self, from: Imported<'_>, name: &str) -> Option<bool> {
+        match from {
+            Imported::Dir("parts") => Some(name == "Item"),
+            Imported::Dir("other") => Some(false),
+            _ => None,
+        }
+    }
+}
+
+/// An import after the module of Ljós's API that has `Name` takes it where
+/// it has a type of that name, as the loader takes the last: `Q.Name`
+/// written `Name` would be that import's, so the file is kept. One that has
+/// none, or one before the module, leaves the name the module's.
+#[test]
+fn a_file_in_ljos_api_is_kept_where_an_import_after_it_has_the_name() {
+    let source = "import Ljos.Ui\nimport \"parts\"\nimport QtQuick as Q\nQ.Item { }\n";
+    assert_eq!(
+        in_ljos_api_cause(source, &Parts),
+        (
+            Aliased::Shadowed {
+                name: "Item".into(),
+                qualifier: "Q".into()
+            },
+            source.find("Q.Item").unwrap()
+        )
+    );
+    // What the project's directory has is not known: it may have one.
+    assert_eq!(
+        in_ljos_api_cause(source, &no_locals).0,
+        Aliased::Shadowed {
+            name: "Item".into(),
+            qualifier: "Q".into()
+        }
+    );
+    assert_eq!(
+        in_ljos_api(
+            "import Ljos.Ui\nimport \"other\"\nimport QtQuick as Q\nQ.Item { }\n",
+            &Parts
+        ),
+        ("import Ljos.Ui\nimport \"other\"\nItem { }\n".to_owned(), 2)
+    );
+    assert_eq!(
+        in_ljos_api(
+            "import \"parts\"\nimport Ljos.Ui\nimport QtQuick as Q\nQ.Item { }\n",
+            &Parts
+        ),
+        ("import \"parts\"\nimport Ljos.Ui\nItem { }\n".to_owned(), 2)
     );
 }

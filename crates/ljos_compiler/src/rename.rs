@@ -90,9 +90,9 @@ pub enum QtImports {
     Aliased { why: String, at: usize },
 }
 
-/// [`QtImports`] of `text`; [`QtImports::None`] where it does not parse,
-/// which its check says.
-pub fn qt_imports(text: &str) -> QtImports {
+/// [`QtImports`] of `text`, of a project `locals` says the imports of;
+/// [`QtImports::None`] where it does not parse, which its check says.
+pub fn qt_imports(text: &str, locals: &dyn qml_compat::Locals) -> QtImports {
     let allocator = Allocator::default();
     let parsed = ljos_syntax::parse(&allocator, text);
     if !parsed.is_ok() {
@@ -107,9 +107,9 @@ pub fn qt_imports(text: &str) -> QtImports {
                 if qml_compat::ljos_module_for(&uri.to_string()).is_some())
     });
     if aliased {
-        match qml_compat::without_qt_names(text) {
+        match qml_compat::without_qt_names(text, locals) {
             Some(Ok((unnamed, named))) => {
-                return match qt_imports(&unnamed) {
+                return match qt_imports(&unnamed, locals) {
                     QtImports::None => QtImports::Lowered {
                         text: unnamed,
                         edits: named,
@@ -1170,7 +1170,8 @@ mod tests {
     fn a_qt_import_under_a_name_goes_where_ljos_api_has_its_types() {
         assert_eq!(
             qt_imports(
-                "import Ljos.Ui\nimport QtQuick as Q\nItem { transformOrigin: Q.Item.TopLeft }\n"
+                "import Ljos.Ui\nimport QtQuick as Q\nItem { transformOrigin: Q.Item.TopLeft }\n",
+                &qml_compat::no_locals
             ),
             QtImports::Lowered {
                 text: "import Ljos.Ui\nItem { transformOrigin: Item.TopLeft }\n".to_owned(),
@@ -1179,7 +1180,7 @@ mod tests {
         );
         let wave = "import Ljos.Ui\nimport QtQuick as Q\nItem { Q.ShaderEffect { } }\n";
         assert_eq!(
-            qt_imports(wave),
+            qt_imports(wave, &qml_compat::no_locals),
             QtImports::Aliased {
                 why: "it names `Q.ShaderEffect`, which is not lowered yet: Ljós's API has no \
                       ShaderEffect yet"

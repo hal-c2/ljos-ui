@@ -104,7 +104,7 @@ pub(crate) fn unalias(
     source: &str,
     document: &LjosDocument<'_>,
 ) -> Option<Result<Unaliased, Kept>> {
-    unalias_as(source, document, false)
+    unalias_as(source, document, None)
 }
 
 /// `source`, a file in Ljós's API, with its imports of Qt's modules under
@@ -116,8 +116,9 @@ pub(crate) fn unalias(
 pub(crate) fn unalias_in_ljos_api(
     source: &str,
     document: &LjosDocument<'_>,
+    locals: &dyn crate::Locals,
 ) -> Option<Result<(String, usize), Kept>> {
-    unalias_as(source, document, true).map(|done| {
+    unalias_as(source, document, Some(locals)).map(|done| {
         done.map(|unaliased| {
             let edits = unaliased.deletions.len();
             (unaliased.text, edits)
@@ -125,16 +126,17 @@ pub(crate) fn unalias_in_ljos_api(
     })
 }
 
-/// [`unalias`], or with `whole` [`unalias_in_ljos_api`].
+/// [`unalias`], or with the project's `whole` [`unalias_in_ljos_api`].
 fn unalias_as(
     source: &str,
     document: &LjosDocument<'_>,
-    whole: bool,
+    whole: Option<&dyn crate::Locals>,
 ) -> Option<Result<Unaliased, Kept>> {
     let mut qualifiers: Vec<Qualifier> = Vec::new();
     let mut others: Vec<(String, String)> = Vec::new();
     let mut plain: Vec<&'static Module> = Vec::new();
     let mut ljos: Vec<&'static Module> = Vec::new();
+    let mut unnamed: Vec<Unnamed> = Vec::new();
     let mut deletions = Vec::new();
     for import in &document.imports {
         let uri = match &import.source {
@@ -146,13 +148,25 @@ fn unalias_as(
             .flatten()
             .filter(|row| row.under_name == modules::UnderName::Drops);
         let Some(alias) = &import.alias else {
-            if let LjosImportSource::Module(_) = import.source
-                && let Some(module) = qt_types::module(&uri)
-            {
-                if row.is_some() {
-                    plain.push(module);
-                } else if crate::is_ljos_api(&uri) {
-                    ljos.push(module);
+            match import.source {
+                LjosImportSource::Module(_) => match qt_types::module(&uri) {
+                    Some(module) if row.is_some() => plain.push(module),
+                    // A Qt file's import of a module of Ljós's API is of
+                    // the project's to Qt: what Ljós's API names bare is
+                    // the lowered file's, as without the name.
+                    Some(module) if crate::is_ljos_api(&uri) => {
+                        if whole.is_some() {
+                            ljos.push(module);
+                            unnamed.push(Unnamed::Ljos(module));
+                        }
+                    }
+                    Some(module) => unnamed.push(Unnamed::Described(module)),
+                    None => unnamed.push(Unnamed::Module(uri)),
+                },
+                LjosImportSource::Path(path) => {
+                    if !crate::group::is_script(path) {
+                        unnamed.push(Unnamed::Dir(uri));
+                    }
                 }
             }
             continue;
@@ -167,11 +181,11 @@ fn unalias_as(
         let before = source[..at].trim_end_matches([' ', '\t']);
         let before = before.strip_suffix("as")?;
         let start = before.trim_end_matches([' ', '\t']).len();
-        if whole {
+        if whole.is_some() {
             deletions.push(statement(
                 source,
                 import.span.start as usize,
-                alias.span.end as usize,
+                import.span.end as usize,
             ));
         } else {
             deletions.push(start..alias.span.end as usize);
@@ -185,7 +199,7 @@ fn unalias_as(
             }),
         }
     }
-    if qualifiers.is_empty() || (whole && ljos.is_empty()) {
+    if qualifiers.is_empty() || (whole.is_some() && ljos.is_empty()) {
         return None;
     }
     if let Some((qualifier, uri)) = others
@@ -201,11 +215,14 @@ fn unalias_as(
             at,
         )));
     }
+    let others: Vec<String> = others.into_iter().map(|(name, _)| name).collect();
     let mut walk = Walk {
         source,
         qualifiers: &qualifiers,
         plain: &plain,
         ljos: &ljos,
+        unnamed: whole.map(|locals| (&unnamed[..], locals)),
+        others: &others,
         deletions,
         named: Vec::new(),
         inline: Vec::new(),
@@ -214,13 +231,11 @@ fn unalias_as(
     Some(walk.document(document).map(|()| walk.finish()))
 }
 
-/// The import statement around `from..to`, with its `;`, or its line
-/// where it is alone on it.
+/// The import statement `from..to`, from its `import`, with its `;`: its
+/// line where it is alone on it, else with the blanks between it and what
+/// shares the line, so that another import on the line stays as written.
 fn statement(source: &str, from: usize, to: usize) -> Range<usize> {
     let line_start = source[..from].rfind('\n').map_or(0, |at| at + 1);
-    let start = source[line_start..from]
-        .rfind("import")
-        .map_or(from, |at| line_start + at);
     let mut end = to;
     if source[end..].starts_with(';') {
         end += 1;
@@ -228,10 +243,14 @@ fn statement(source: &str, from: usize, to: usize) -> Range<usize> {
     let line_end = source[end..]
         .find('\n')
         .map_or(source.len(), |at| end + at + 1);
-    if source[line_start..start].trim().is_empty() && source[end..line_end].trim().is_empty() {
-        line_start..line_end
-    } else {
-        start..end
+    let before = &source[line_start..from];
+    let after = &source[end..line_end];
+    match (before.trim().is_empty(), after.trim().is_empty()) {
+        (true, true) => line_start..line_end,
+        // What follows on the line starts where the statement did.
+        (_, false) => from..line_end - after.trim_start_matches([' ', '\t']).len(),
+        // The line ends where what is before the statement does.
+        (false, true) => line_start + before.trim_end_matches([' ', '\t']).len()..end,
     }
 }
 
@@ -248,10 +267,50 @@ impl Qualifier {
     }
 }
 
+/// An import of a file in Ljós's API without a name, which may give the
+/// file a type under a name the modules of Ljós's API have.
+enum Unnamed {
+    Ljos(&'static Module),
+    /// A module of the tables that is not Ljós's API.
+    Described(&'static Module),
+    /// A module the tables do not describe: the project's or the
+    /// program's.
+    Module(String),
+    /// A directory, as written.
+    Dir(String),
+}
+
+impl Unnamed {
+    /// Whether the import may give the file a type `name`: one whose types
+    /// are not known may.
+    fn may_have(&self, name: &str, locals: &dyn crate::Locals) -> bool {
+        match self {
+            Unnamed::Ljos(module) | Unnamed::Described(module) => module.type_named(name).is_some(),
+            Unnamed::Module(uri) => match locals.natives() {
+                Some(natives) if natives.has_module(uri) => {
+                    natives.module_type(uri, name).is_some()
+                }
+                _ => locals.imports_type(crate::Imported::Module(uri), name) != Some(false),
+            },
+            Unnamed::Dir(path) => {
+                locals.imports_type(crate::Imported::Dir(path), name) != Some(false)
+            }
+        }
+    }
+}
+
 struct Walk<'w> {
     source: &'w str,
     qualifiers: &'w [Qualifier],
     plain: &'w [&'static Module],
+    /// In a file in Ljós's API, its imports without a name in order, and
+    /// what the project says they have: the loader takes the last that has
+    /// a name, so `Q.Name` is `Name` only where no import after the module
+    /// of Ljós's API that has it may have it too.
+    unnamed: Option<(&'w [Unnamed], &'w dyn crate::Locals)>,
+    /// The names the file's other imports are under (`import "utils.js"
+    /// as Item`), which a name is found as before a type.
+    others: &'w [String],
     /// The modules of Ljós's API the file imports without a name: a file
     /// in Ljós's API names their types bare, and each `Q.Name` is `Name`
     /// only where one of them has Qt's type under that name
@@ -268,7 +327,7 @@ impl Walk<'_> {
     fn document(&mut self, document: &LjosDocument<'_>) -> Result<(), Kept> {
         self.object(&document.root)?;
         for (range, name, qualifier, _) in &self.named {
-            if self.inline.contains(name) {
+            if self.inline.contains(name) || self.others.contains(name) {
                 return Err(kept(
                     Aliased::Shadowed {
                         name: name.clone(),
@@ -285,17 +344,45 @@ impl Walk<'_> {
             for (range, name, qualifier, ty) in &self.named {
                 self.in_ljos_api(name, qualifier, ty)
                     .map_err(|cause| kept(cause, range.start))?;
+                if self.taken_after(name) {
+                    return Err(kept(
+                        Aliased::Shadowed {
+                            name: name.clone(),
+                            qualifier: qualifier.clone(),
+                        },
+                        range.start,
+                    ));
+                }
             }
         }
         Ok(())
     }
 
+    /// Whether an import after the last module of Ljós's API that has
+    /// `name` may have a type of that name, which `Name` would then be.
+    fn taken_after(&self, name: &str) -> bool {
+        let Some((unnamed, locals)) = self.unnamed else {
+            return false;
+        };
+        let Some(at) = unnamed.iter().rposition(
+            |import| matches!(import, Unnamed::Ljos(module) if module.type_named(name).is_some()),
+        ) else {
+            return false;
+        };
+        unnamed[at + 1..]
+            .iter()
+            .any(|import| import.may_have(name, locals))
+    }
+
     /// Whether `Q.Name`, Qt's `ty`, is `Name` in the file's modules of
     /// Ljós's API; why not, naming what Ljós's API lacks, where it is not.
     fn in_ljos_api(&self, name: &str, qualifier: &str, ty: &'static Type) -> Result<(), Aliased> {
+        // The last import that has the name is the type, as the loader
+        // takes the last.
         let imported = self
             .ljos
             .iter()
+            .rev()
             .find_map(|m| Some((m.uri, m.type_named(name)?)));
         match imported {
             Some((_, found)) if std::ptr::eq(found, ty) => Ok(()),

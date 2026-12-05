@@ -409,7 +409,8 @@ impl Migrate {
                     // the place of (`ljos-qt-import`), so the rename never
                     // leaves an error behind.
                     let imports = if in_ljos_api {
-                        qt_imports(text)
+                        let locals = qml_compat::Project::locals(&around, &key, &lowering);
+                        qt_imports(text, &*locals)
                     } else {
                         QtImports::None
                     };
