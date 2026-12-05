@@ -802,6 +802,70 @@ Feature: Qt's QML lowered to Ljós's API
       When the author runs "ljos check style"
       Then the command exits with status 0
 
+    @ljos-only @headless
+    Scenario: A template's members keep Qt's names where a QtQuick type's are lowered
+      Given the file "style/Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Templates as T
+        T.Label {
+          text: "Go"
+          font.pixelSize: 14
+          Text { text: "Inside"; font.pixelSize: 12 }
+        }
+        """
+      When the author runs "ljos migrate --write style"
+      Then the command prints:
+        """
+        lowered style/Main.qml (2 edits)
+        renamed style/Main.qml to Main.ljos; files outside . were not looked in
+        1 files, 1 lowered, 0 kept
+        """
+      And the file "style/Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        import QtQuick.Templates as T
+        T.Label {
+          text: "Go"
+          font.pixelSize: 14
+          Text { text: "Inside"; font.size: 12 }
+        }
+        """
+      When the author runs "ljos check style"
+      Then the command exits with status 0
+
+    @ljos-only @headless
+    Scenario: A type of the controls' impl module, named without a qualifier, stays as written
+      Given the file "style/Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Controls.impl
+        Item {
+          width: 60; height: 20
+          IconLabel { text: "Go"; color: "#202020" }
+          Rectangle { width: 4; height: 4; color: "red" }
+        }
+        """
+      When the author runs "ljos migrate --write style"
+      Then the command prints:
+        """
+        lowered style/Main.qml (2 edits)
+        renamed style/Main.qml to Main.ljos; files outside . were not looked in
+        1 files, 1 lowered, 0 kept
+        """
+      And the file "style/Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        import QtQuick.Controls.impl
+        Item {
+          width: 60; height: 20
+          IconLabel { text: "Go"; color: "#202020" }
+          Rectangle { width: 4; height: 4; fill: "red" }
+        }
+        """
+      When the author runs "ljos check style"
+      Then the command exits with status 0
+
   Rule: Qt's font enums are read off the font type `Qt.font` is lowered to
 
     # `Qt.font({...})` becomes `Font.of({...})`, and the `Font` it is read off has Qt's font enums:
