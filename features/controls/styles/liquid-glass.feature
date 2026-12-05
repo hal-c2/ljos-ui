@@ -551,6 +551,41 @@ Feature: Liquid Glass in the macOS and iOS styles
         | #808080 | #888888 |
         | #bebebe | #9f9f9f |
 
+    Scenario Outline: Large glass bends its highlights further than small
+      # Apple's large glass over the colour bars (macOS 27, round 4) reads
+      # 0.53 x + 119 light and 0.27 x + 86 dark under Clear, 0.20 x + 196
+      # and 0.06 x + 69 under Tinted, the dark Clear #6666cc bar's blue 212.
+      # Large glass takes its own tone slope at each end (toneSlopeLarge)
+      # and a fill fitted with it. Over a flat colour: saturate, brighten,
+      # bend the luma by the slope, then the fill.
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.LiquidGlass
+        Rectangle {
+          objectName: "probe"
+          width: 300; height: 250; color: "<beneath>"
+          property real slope: glass.toneSlopeAmount
+          property real fill: glass.fillAlpha
+          Glass {
+            id: glass; x: 50; y: 50; width: 200; height: 150; radius: 28
+            size: LiquidGlass.large; schemeDark: <dark>; glassLook: <look>
+            adaptsToContent: false
+          }
+        }
+        """
+      When 100 milliseconds pass
+      Then the property "slope" of "probe" is within 0.001 of <slope>
+      And the property "fill" of "probe" is within 0.001 of <fill>
+      And the pixel at 150, 125 of the window is within 4 of "<glass>"
+
+      Examples:
+        | beneath | dark  | look                   | slope | fill  | glass   |
+        | #6666cc | false | LiquidGlass.clearLook  | 0.534 | 0.089 | #a7a7ff |
+        | #6666cc | false | LiquidGlass.tintedLook | 0.462 | 0.609 | #d6d6ff |
+        | #6666cc | true  | LiquidGlass.clearLook  | 0.313 | 0.227 | #6b6bcb |
+        | #808080 | true  | LiquidGlass.tintedLook | 0.151 | 0.603 | #4c4c4c |
+
     Scenario Outline: Dark glass casts a darker, wider shadow
       # Apple's shadow is 1.55 times as dark and 1.1 times as blurred in
       # dark mode over the same content; it follows the glass's

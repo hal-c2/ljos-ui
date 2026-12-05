@@ -253,7 +253,7 @@ scenes do not separate them from the stripes).
 |---|---|---|---|---|---|---|---|---|---|
 | small | buttons, toggles' thumbs, slider thumbs, segment pills, toolbar items | by size | by size | by size | by size | 0 | 0.25 | 0 → 0.481 / 0.142 → 0.568 | 6, 0.10 |
 | medium | toolbars, tab bars, search fields, popovers | by size | by size | by size | by size | 0 | 0.25 | as small | 14, 0.14 |
-| large | sidebars, menus, sheets, alerts | by size | by size | by size | by size | 0 | 0.25 | 0.089 → 0.574 / 0.266 → 0.635 | 30, 0.10 (offset 8) |
+| large | sidebars, menus, sheets, alerts | by size | by size | by size | by size | 0 | 0.25 | 0.089 → 0.609 / 0.227 → 0.603 | 30, 0.10 (offset 8) |
 
 DECISION: medium glass takes the small fill, as a 168 × 44 bar measures
 as a 64 × 24 pill does.
@@ -273,10 +273,19 @@ How these values change:
   identity below the knee's band, a parabola across it, the slope past
   it), then lay the fill over and, under Clear, the contrast fill.
 
-  | | saturation (Clear → Tinted) | brightness | knee | width | slope | contrast fill (Clear) |
-  |---|---|---|---|---|---|---|
-  | light | 1.452 → 1.871 | 0.35 | 0.539 | 0.286 | 0.534 | 0.388 of white |
-  | dark | 1.405 → 1.425 | 0.131 | 0.581 | 0.05 | 0.429 | 0.182 of `#1c1c1e` |
+  | | saturation (Clear → Tinted) | brightness | knee | width | slope | large slope (Clear → Tinted) | contrast fill (Clear) |
+  |---|---|---|---|---|---|---|---|
+  | light | 1.452 → 1.871 | 0.35 | 0.539 | 0.286 | 0.534 | 0.534 → 0.462 | 0.388 of white |
+  | dark | 1.405 → 1.425 | 0.131 | 0.581 | 0.05 | 0.429 | 0.313 → 0.151 | 0.182 of `#1c1c1e` |
+
+  Large glass bends its highlights further (`toneSlopeLarge`): Apple's
+  large glass over the colour bars (round 4) reads a gain of 0.53 light
+  and 0.27 dark under Clear, 0.20 and 0.06 under Tinted, at the means
+  the fills already gave. Fitted with the fill on each end, Ljós reads
+  0.51 x + 120 and 0.26 x + 90 Clear (dark blue bar 203 against 212),
+  0.20 x + 197 and 0.06 x + 68 Tinted (blue bar 255 and 118 against 255
+  and 122). DECISION: the slope and the fill move together; a grey fill
+  or a darker fill alone cannot keep the dark blue bar's blue.
 
   The curve bends the luma and scales the channels by what it did, so a
   colour keeps its hue and chroma (Apple's dark glass keeps a blue bar

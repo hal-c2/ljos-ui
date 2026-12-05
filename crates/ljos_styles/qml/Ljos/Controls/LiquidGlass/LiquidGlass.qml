@@ -177,24 +177,35 @@ QtObject {
     // DECISION: saturationDark is 1.41 at both ends, the fit's, not the
     // 1.6 Clear / 1.4 Tinted first suggested: the colour bars under dark
     // Clear glass pin it.
+    // Large glass bends its highlights further than small (toneSlopeLarge,
+    // Clear and Tinted), which is how Apple's large glass over the colour
+    // bars reads a low gain at an unchanged mean (§10.6): light 0.53 x +
+    // 119 Clear and 0.20 x + 196 Tinted, dark 0.27 x + 86 and 0.06 x + 69,
+    // the dark Clear blue bar's blue 212. DECISION: the slope and the
+    // fill move, not the brightness or a grey fill: the blue bar pins
+    // them, a darker fill alone loses its blue.
     readonly property var lightLook: ({
         brightness: 0.35, toneKnee: 0.539, toneWidth: 0.286, toneSlope: 0.534,
-        saturation: [1.452, 1.871], fillSmall: [0, 0.481], fillLarge: [0.089, 0.574],
+        toneSlopeLarge: [0.534, 0.462],
+        saturation: [1.452, 1.871], fillSmall: [0, 0.481], fillLarge: [0.089, 0.609],
         contrast: [0.388, 0]
     })
     readonly property var darkLook: ({
         brightness: 0.131, toneKnee: 0.581, toneWidth: 0.05, toneSlope: 0.429,
-        saturation: [1.405, 1.425], fillSmall: [0.142, 0.568], fillLarge: [0.266, 0.635],
+        toneSlopeLarge: [0.313, 0.151],
+        saturation: [1.405, 1.425], fillSmall: [0.142, 0.568], fillLarge: [0.227, 0.603],
         contrast: [0.182, 0]
     })
     // The material at `tint` (0 Clear, 1 Tinted) for a tier.
     function materialFor(size: int, dark: bool, tint: real): var {
         const l = dark ? glass.darkLook : glass.lightLook
         const at = pair => glass.lerp(pair[0], pair[1], tint)
+        const large = size === glass.large
         return {
             saturation: at(l.saturation), brightness: l.brightness,
-            toneKnee: l.toneKnee, toneWidth: l.toneWidth, toneSlope: l.toneSlope,
-            fill: at(size === glass.large ? l.fillLarge : l.fillSmall),
+            toneKnee: l.toneKnee, toneWidth: l.toneWidth,
+            toneSlope: large ? at(l.toneSlopeLarge) : l.toneSlope,
+            fill: at(large ? l.fillLarge : l.fillSmall),
             contrast: at(l.contrast)
         }
     }
