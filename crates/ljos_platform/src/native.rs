@@ -67,6 +67,28 @@ impl SystemClipboard {
             None => Err(ClipboardError::Unavailable),
         }
     }
+
+    fn read_text(
+        &self,
+        read: impl FnOnce(&mut Clipboard) -> Result<String, arboard::Error>,
+    ) -> Option<String> {
+        let mut inner = self.inner.borrow_mut();
+        text_answer(read(inner.as_mut()?))
+    }
+}
+
+/// What a read of the system's text answers. arboard says
+/// `ContentNotAvailable` on every system when the clipboard holds no text,
+/// as when another application copied only a picture: that is no text,
+/// not a clipboard with nothing to say, so a paste gets nothing rather
+/// than what was copied in this application before. Only a read that
+/// failed says nothing.
+fn text_answer(read: Result<String, arboard::Error>) -> Option<String> {
+    match read {
+        Ok(text) => Some(text),
+        Err(arboard::Error::ContentNotAvailable) => Some(String::new()),
+        Err(_) => None,
+    }
 }
 
 fn clipboard_error(e: arboard::Error) -> ClipboardError {
@@ -128,8 +150,8 @@ impl ClipboardService for SystemClipboard {
 
     fn text(&self, mode: ClipboardMode) -> Option<String> {
         match mode {
-            ClipboardMode::Clipboard => self.with(Clipboard::get_text),
-            ClipboardMode::Selection => self.with(selection::text),
+            ClipboardMode::Clipboard => self.read_text(Clipboard::get_text),
+            ClipboardMode::Selection => self.read_text(selection::text),
         }
     }
 
@@ -431,6 +453,30 @@ mod tests {
         assert_eq!(c.set_image(image), unavailable);
         assert_eq!(c.clear(ClipboardMode::Clipboard), unavailable);
         assert_eq!(c.text(ClipboardMode::Clipboard), None);
+        assert_eq!(c.has_text(ClipboardMode::Clipboard), None);
+        assert_eq!(c.has_text(ClipboardMode::Selection), None);
+    }
+
+    #[test]
+    fn a_clipboard_without_text_holds_no_text_and_a_failed_read_says_nothing() {
+        // arboard's answer on every system when the clipboard holds no
+        // text: another application copied only a picture, or nothing.
+        assert_eq!(
+            text_answer(Err(arboard::Error::ContentNotAvailable)),
+            Some(String::new())
+        );
+        assert_eq!(text_answer(Ok("copied".into())).as_deref(), Some("copied"));
+        for failed in [
+            // No primary selection here, or none this compositor offers.
+            arboard::Error::ClipboardNotSupported,
+            arboard::Error::ClipboardOccupied,
+            arboard::Error::ConversionFailure,
+            arboard::Error::Unknown {
+                description: "the pipe broke".into(),
+            },
+        ] {
+            assert_eq!(text_answer(Err(failed)), None);
+        }
     }
 
     fn filters(texts: &[&str]) -> Vec<NameFilter> {

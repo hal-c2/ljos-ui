@@ -1,0 +1,199 @@
+//! What a worker and its owner share: the flags that stop it, and the
+//! counters an observer reads.
+//!
+//! Everything is an atomic, written by whichever side does the thing it
+//! counts, so an observer on any thread reads a worker without asking it
+//! and without stopping it. The counts are each exact; read together they
+//! are a moment's, not one instant's.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+
+use tokio::sync::Notify;
+
+use crate::WorkerId;
+
+/// [`Shared::running`] while the script's top level runs.
+pub(crate) const LOADING: u64 = u64::MAX;
+
+pub(crate) struct Shared {
+    pub(crate) id: WorkerId,
+    /// The script's name, as faults and warnings name it.
+    pub(crate) label: String,
+    /// `ljos-worker-N`.
+    pub(crate) thread_name: String,
+    pub(crate) capacity: usize,
+
+    /// Set when the worker is to end now: whatever runs is interrupted and
+    /// whatever waits in its inbox is dropped.
+    pub(crate) stop: AtomicBool,
+    /// Wakes a reply that waits for room in the UI inbox when `stop` or
+    /// `cut` is set. `notify_one` keeps a permit, so a wait that starts
+    /// after either returns at once; one woken for nothing waits again.
+    pub(crate) wake: Notify,
+    /// Messages up to this number are interrupted: the one running when the
+    /// owner moved on to another script (see `Worker::retire`). 0: none.
+    pub(crate) cut: AtomicU64,
+    /// The number of the message being handled, counted from 1;
+    /// [`LOADING`] while the script itself runs; 0 while the worker waits.
+    pub(crate) running: AtomicU64,
+    pub(crate) ready: AtomicBool,
+    pub(crate) alive: AtomicBool,
+    /// Set by the first refusal of a full inbox, cleared when the worker
+    /// has caught up: one warning a spell, however many are refused in it.
+    pub(crate) full_spell: AtomicBool,
+
+    pub(crate) sent: AtomicU64,
+    pub(crate) refused: AtomicU64,
+    pub(crate) drained: AtomicU64,
+    pub(crate) depth: AtomicUsize,
+    pub(crate) wakes: AtomicU64,
+    pub(crate) faults: AtomicU64,
+    pub(crate) heap_bytes: AtomicU64,
+}
+
+impl Shared {
+    pub(crate) fn new(id: WorkerId, label: String, thread_name: String, capacity: usize) -> Self {
+        Self {
+            id,
+            label,
+            thread_name,
+            capacity,
+            stop: AtomicBool::new(false),
+            wake: Notify::new(),
+            cut: AtomicU64::new(0),
+            running: AtomicU64::new(0),
+            ready: AtomicBool::new(false),
+            alive: AtomicBool::new(true),
+            full_spell: AtomicBool::new(false),
+            sent: AtomicU64::new(0),
+            refused: AtomicU64::new(0),
+            drained: AtomicU64::new(0),
+            depth: AtomicUsize::new(0),
+            wakes: AtomicU64::new(0),
+            faults: AtomicU64::new(0),
+            heap_bytes: AtomicU64::new(0),
+        }
+    }
+
+    pub(crate) fn stopping(&self) -> bool {
+        self.stop.load(Ordering::Acquire)
+    }
+
+    /// Ends the worker: interrupts its script, and a reply that waits for
+    /// room.
+    pub(crate) fn request_stop(&self) {
+        self.stop.store(true, Ordering::Release);
+        self.wake.notify_one();
+    }
+
+    /// Cuts off the message running now, if any: what a retirement does.
+    /// The script's own first run is not cut: the messages sent before the
+    /// owner moved on are still answered by it, as Qt answers them. A
+    /// reply of the cut message that waits for room is woken, to be
+    /// dropped: the owner that would read it has moved on.
+    pub(crate) fn cut_running(&self) {
+        let running = self.running.load(Ordering::Acquire);
+        if running != LOADING {
+            self.cut.store(running, Ordering::Release);
+            self.wake.notify_one();
+        }
+    }
+
+    /// Whether the message running now was cut off by a retirement.
+    pub(crate) fn cut_off(&self) -> bool {
+        let cut = self.cut.load(Ordering::Acquire);
+        let running = self.running.load(Ordering::Acquire);
+        cut != 0 && running != 0 && running <= cut
+    }
+
+    pub(crate) fn bump(counter: &AtomicU64) {
+        counter.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub(crate) fn stats(&self) -> WorkerStats {
+        WorkerStats {
+            capacity: self.capacity,
+            depth: self.depth.load(Ordering::Relaxed),
+            sent: self.sent.load(Ordering::Relaxed),
+            refused: self.refused.load(Ordering::Relaxed),
+            drained: self.drained.load(Ordering::Relaxed),
+            wakes: self.wakes.load(Ordering::Relaxed),
+            faults: self.faults.load(Ordering::Relaxed),
+            heap_bytes: self.heap_bytes.load(Ordering::Relaxed),
+            // The script's own top level is not a message: a reader that
+            // waits for a message to run must not see its load as one.
+            running: !matches!(self.running.load(Ordering::Acquire), 0 | LOADING),
+            ready: self.ready.load(Ordering::Acquire),
+            alive: self.alive.load(Ordering::Acquire),
+        }
+    }
+}
+
+/// A worker's counters at one moment, as an observer lists them (Erlang's
+/// observer lists a process's message queue, heap and reductions).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WorkerStats {
+    /// The most messages the inbox holds.
+    pub capacity: usize,
+    /// Messages waiting now.
+    pub depth: usize,
+    /// Messages the inbox took.
+    pub sent: u64,
+    /// Messages refused: the inbox was full.
+    pub refused: u64,
+    /// Messages the worker took out of its inbox.
+    pub drained: u64,
+    /// Times the thread woke from waiting for a message. A burst that finds
+    /// it awake wakes it once.
+    pub wakes: u64,
+    /// Out-of-memory, time-limit and panic faults ([`crate::WorkerFault`]).
+    pub faults: u64,
+    /// What the heap held, measured when the worker last ran out of
+    /// messages. 0 before its first.
+    pub heap_bytes: u64,
+    /// Whether it is handling a message now.
+    pub running: bool,
+    /// Whether its script has run and it handles messages.
+    pub ready: bool,
+    /// Whether its thread runs.
+    pub alive: bool,
+}
+
+/// Reads a worker's counters from any thread, while the worker runs and
+/// after it has gone. What an observer's mailbox and process rows are made
+/// from.
+#[derive(Clone)]
+pub struct WorkerProbe(pub(crate) Arc<Shared>);
+
+impl WorkerProbe {
+    pub fn stats(&self) -> WorkerStats {
+        self.0.stats()
+    }
+
+    pub fn id(&self) -> WorkerId {
+        self.0.id
+    }
+
+    /// The script's name.
+    pub fn label(&self) -> &str {
+        &self.0.label
+    }
+
+    /// `ljos-worker-N`: the worker's thread as the observer's thread rows
+    /// list it.
+    pub fn thread_name(&self) -> &str {
+        &self.0.thread_name
+    }
+}
+
+impl std::fmt::Debug for WorkerProbe {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WorkerProbe")
+            .field("id", &self.0.id)
+            .field("label", &self.0.label)
+            .field("thread", &self.0.thread_name)
+            .field("stats", &self.0.stats())
+            .finish()
+    }
+}

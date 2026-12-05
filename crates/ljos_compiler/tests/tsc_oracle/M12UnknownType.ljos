@@ -1,0 +1,7 @@
+// expect: accept
+// A module's type names are what it declares anywhere in it, a generic alias's own type parameter and TypeScript's library.
+import Ljos.Ui
+import "M12UnknownType.ts" as M
+Item {
+    readonly property real size: M.area({ w: 2 }, { x: 3 })
+}

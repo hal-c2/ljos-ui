@@ -33,6 +33,7 @@ bench:egui|dry||release builds measured on Ljós, qml6 and egui in the headless 
 bench:history|dry|table|builds earlier commits' release ljos and measures them in the headless sandbox, an hour long
 bench:hot|dry|--check|needs valgrind, nm and the headless sandbox; --check says what a run would rewrite where they are
 bench:js|dry||a release ljos, valgrind and Qt's qmltestrunner, measured five times over
+bench:size|run|--check --dry|
 build|run||
 bundle|run|--dry examples/smartwatch|
 check|dry||CI runs it in full as its own job (clippy)

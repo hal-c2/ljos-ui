@@ -28,6 +28,11 @@ fn check<T: PartialEq + std::fmt::Debug>(what: &str, a: T, b: T) -> Same {
 
 pub(crate) fn documents(sa: &str, a: &Parsed<'_>, sb: &str, b: &Parsed<'_>) -> Same {
     header(&a.document, &b.document)?;
+    check(
+        "a file of components",
+        a.document.rootless,
+        b.document.rootless,
+    )?;
     object(&a.document.root, &b.document.root, "the root object")?;
     comments(sa, &a.comments, sb, &b.comments)
 }
@@ -47,6 +52,27 @@ fn header_lines(doc: &LjosDocument<'_>) -> Vec<(u32, String)> {
         lines.push((
             i.span.start,
             format!("import {source} {:?} {alias:?}", i.version),
+        ));
+    }
+    for i in &doc.module_imports {
+        let names: Vec<_> = i
+            .names
+            .iter()
+            .map(|n| {
+                (
+                    n.type_only,
+                    n.imported.name.as_str(),
+                    n.local.as_ref().map(|l| l.name.as_str()),
+                )
+            })
+            .collect();
+        let namespace = i.namespace.as_ref().map(|n| n.name.as_str());
+        lines.push((
+            i.span.start,
+            format!(
+                "import {} {namespace:?} {names:?} from {:?}",
+                i.type_only, i.specifier
+            ),
         ));
     }
     lines.sort();
@@ -133,6 +159,11 @@ fn member(a: &LjosMember<'_>, b: &LjosMember<'_>, at: &str) -> Same {
                 "a component's name",
                 a.name.name.as_str(),
                 b.name.name.as_str(),
+            )?;
+            check(
+                "whether a component is exported",
+                a.export.is_some(),
+                b.export.is_some(),
             )?;
             object(
                 &a.object,

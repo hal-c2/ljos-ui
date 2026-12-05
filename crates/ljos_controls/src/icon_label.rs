@@ -16,8 +16,9 @@
 //!   text otherwise;
 //! - picture and text sit side by side or one over the other with
 //!   `spacing` between them, and together they are placed by `alignment`;
-//! - `icon.name` asks the icon theme, and there is none here: a name
-//!   shows nothing, and `icon.source` is shown instead when given.
+//! - `icon.name` asks the icon theme a host installed (`icon_theme`): its
+//!   picture wins over `icon.source`, which is shown for a name it does not
+//!   have; without a theme a name shows nothing.
 //!
 //! A label shows the icon of the button it belongs to in whatever its own
 //! `icon` was not told. Qt's files write `icon: control.icon`; the engine
@@ -45,7 +46,7 @@ use crate::util::{check, flag, is_a, mnemonic_underlined, num, set_computed, wit
 pub struct IconImage {
     #[ljos(base)]
     pub image: Image,
-    /// The name of the icon in the theme. Stored: there is no theme.
+    /// The name of the icon in the theme. Stored: the label asks the theme.
     #[ljos(notify)]
     pub name: Atom,
     /// Transparent shows the picture as it is.
@@ -343,7 +344,26 @@ fn show(engine: &Engine, label: ObjectId, made: &Made) -> Result<(), EngineError
                 Value::size(ask.0, ask.1),
             )?;
         }
-        let source = Value::Url(Atom::from(icon.source.as_str()));
+        // The theme's picture when it has one, as Qt's wins over the source.
+        // Drawn at three times the icon's size: the store keeps those
+        // pixels and makes a sharp copy at the display's scale from them.
+        // An icon with no size is the theme's own size.
+        let no_size = icon.limit.0 <= 0.0 && icon.limit.1 <= 0.0;
+        let themed = (!icon.name.is_empty())
+            .then(|| {
+                let side = if no_size {
+                    THEMED_SIDE
+                } else {
+                    icon.limit.0.max(icon.limit.1)
+                };
+                engine.untrack(|| {
+                    crate::icon_theme::themed(engine, &icon.name, (side * 3.0).ceil() as u32)
+                })
+            })
+            .flatten();
+        let source = Value::Url(Atom::from(
+            themed.as_deref().unwrap_or(icon.source.as_str()),
+        ));
         set_computed(engine, image, ImageBase::SOURCE.index, source)?;
         // While a new picture loads, the image keeps the old one's size
         // but draws nothing: the label asks for no room for it until it is
@@ -357,7 +377,14 @@ fn show(engine: &Engine, label: ObjectId, made: &Made) -> Result<(), EngineError
         } else {
             (0.0, 0.0)
         };
-        icon_size = fitted(natural, icon.limit);
+        // A themed picture is drawn larger than it is shown, so one with
+        // no size is still held to the side it was drawn for.
+        let limit = if themed.is_some() && no_size {
+            (THEMED_SIDE, THEMED_SIDE)
+        } else {
+            icon.limit
+        };
+        icon_size = fitted(natural, limit);
     }
     let mut text_size = (0.0, 0.0);
     if let Some(words) = words {
@@ -426,6 +453,9 @@ fn show(engine: &Engine, label: ObjectId, made: &Made) -> Result<(), EngineError
         Ok(())
     })
 }
+
+/// The side a themed icon is drawn at when the icon has no size.
+const THEMED_SIDE: f64 = 16.0;
 
 /// A picture of the size `natural` made no larger than `limit`, keeping
 /// its shape. It is never made larger than it is.

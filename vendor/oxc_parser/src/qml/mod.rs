@@ -91,8 +91,12 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
 
         let mut pragmas = ArenaVec::new_in(&self.ast);
         let mut imports = ArenaVec::new_in(&self.ast);
+        let mut module_imports = ArenaVec::new_in(&self.ast);
         while self.fatal_error.is_none() {
-            if self.at(Kind::Import) {
+            if self.at(Kind::Import) && self.qml_at_module_import() {
+                module_imports
+                    .extend(self.qml_recover(Sync::Line, |p| p.parse_qml_module_import()));
+            } else if self.at(Kind::Import) {
                 imports.extend(self.qml_recover(Sync::Line, |p| p.parse_qml_import()));
             } else if self.qml_at_word("pragma") && self.qml_next_is_name() {
                 pragmas.extend(self.qml_recover(Sync::Line, |p| p.parse_qml_pragma()));
@@ -102,6 +106,11 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
         }
 
         let root_start = self.cur_start();
+        if self.fatal_error.is_none() && self.qml_at_component() {
+            let root = self.parse_qml_components(root_start);
+            let span = Span::new(start, self.prev_token_end.max(start));
+            return LjosDocument { span, pragmas, imports, module_imports, root, rootless: true };
+        }
         let root_type = self.parse_qml_qualified_name();
         let mut root = self.parse_qml_object_rest(root_start, root_type, true);
         if self.fatal_error.is_some() {
@@ -114,7 +123,7 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
         // With nothing parsed there is no token before `start`; keep the span
         // well-formed rather than ending before it begins.
         let span = Span::new(start, self.prev_token_end.max(start));
-        LjosDocument { span, pragmas, imports, root }
+        LjosDocument { span, pragmas, imports, module_imports, root, rootless: false }
     }
 
     fn parse_qml_pragma(&mut self) -> LjosPragma<'a> {
@@ -154,7 +163,170 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
             None
         };
         self.bump(Kind::Semicolon);
-        LjosImport { span: self.end_span(start), source, version, alias }
+        LjosImport { span: self.end_span(start), source, version, alias, lowered: false }
+    }
+
+    /// At an `import` that is TC39's: `import {`, `import * as`,
+    /// `import type {`, or a default import (`import X from`), which is
+    /// read only to be refused. QML's `import X` has no `from` after the
+    /// name on its line.
+    fn qml_at_module_import(&mut self) -> bool {
+        self.lookahead(|p| {
+            p.bump_any();
+            if matches!(p.cur_kind(), Kind::LCurly | Kind::Star) {
+                return true;
+            }
+            if !p.cur_kind().is_identifier_name() {
+                return false;
+            }
+            let name_on_new_line = p.cur_token().is_on_new_line();
+            let after_type = p.at(Kind::Type);
+            p.bump_any();
+            // QML's import has only a version or `as` after its module, so
+            // `type {` and `type *` are TC39's wherever the lines break.
+            if after_type && matches!(p.cur_kind(), Kind::LCurly | Kind::Star) {
+                return true;
+            }
+            !name_on_new_line && p.at(Kind::From) && !p.cur_token().is_on_new_line()
+        })
+    }
+
+    /// TC39's import declaration, as `import` stands at the head of a
+    /// module (docs/DIALECT.md §4.25). No default import: a `.ljos` file's
+    /// root is a named export under the file's name.
+    fn parse_qml_module_import(&mut self) -> LjosModuleImport<'a> {
+        let start = self.cur_start();
+        self.bump_any();
+        let type_only = self.at(Kind::Type)
+            && self.lookahead(|p| {
+                p.bump_any();
+                matches!(p.cur_kind(), Kind::LCurly | Kind::Star)
+            });
+        if type_only {
+            self.bump_any();
+        }
+        let mut namespace = None;
+        let mut names = ArenaVec::new_in(&self.ast);
+        if self.eat(Kind::Star) {
+            self.expect(Kind::As);
+            namespace = Some(self.parse_identifier_name());
+        } else if self.at(Kind::LCurly) {
+            let opening_span = self.cur_token().span();
+            self.bump_any();
+            while !self.at(Kind::RCurly) && !self.has_fatal_error() {
+                names.push(self.parse_qml_import_specifier());
+                if !self.eat(Kind::Comma) {
+                    break;
+                }
+            }
+            self.expect_closing(Kind::RCurly, opening_span);
+        } else {
+            let span = self.cur_token().span();
+            self.set_fatal_error(diagnostics::qml(
+                "There is no default import: name what the file brings, `import { Name } from \"./file\"`",
+                span,
+            ));
+        }
+        self.expect(Kind::From);
+        let specifier_span = self.cur_token().span();
+        let specifier = if self.at(Kind::Str) {
+            self.parse_literal_string().value.as_str()
+        } else {
+            self.set_fatal_error(diagnostics::qml(
+                "`from` is followed by the path of a file or a directory, as a string",
+                specifier_span,
+            ));
+            ""
+        };
+        self.bump(Kind::Semicolon);
+        LjosModuleImport {
+            span: self.end_span(start),
+            type_only,
+            namespace,
+            names,
+            specifier,
+            specifier_span,
+        }
+    }
+
+    /// `a`, `type T` or `b as c` inside `import { … }`. `type` is the name
+    /// imported unless another name follows it (`{ type }`, `{ type as t }`).
+    fn parse_qml_import_specifier(&mut self) -> LjosImportName<'a> {
+        let start = self.cur_start();
+        let type_only = self.at(Kind::Type)
+            && self.lookahead(|p| {
+                p.bump_any();
+                p.cur_kind().is_identifier_name() && !p.at(Kind::As)
+            });
+        if type_only {
+            self.bump_any();
+        }
+        let imported = self.parse_identifier_name();
+        let local = if self.eat(Kind::As) { Some(self.parse_identifier_name()) } else { None };
+        LjosImportName { span: self.end_span(start), type_only, imported, local }
+    }
+
+    /// At `component Name` or `export …`, where a file of components starts
+    /// in place of a root object.
+    fn qml_at_component(&mut self) -> bool {
+        self.at(Kind::Export) || (self.qml_at_word("component") && self.qml_next_is_name())
+    }
+
+    /// A file of components with no root object (docs/DIALECT.md §4.25):
+    /// the components are the members of a root typed `""`, which no file
+    /// can name.
+    fn parse_qml_components(&mut self, start: u32) -> LjosObject<'a> {
+        let mut members = ArenaVec::new_in(&self.ast);
+        while !self.at(Kind::Eof) && self.fatal_error.is_none() {
+            if !self.qml_at_component() {
+                let span = self.cur_token().span();
+                self.qml_error_here(
+                    "A file with no root object holds only components: `export component Name: Type { }`",
+                    span,
+                );
+                break;
+            }
+            members.extend(
+                self.qml_recover(Sync::Member, |p| p.parse_qml_exported_component())
+                    .map(LjosMember::InlineComponent),
+            );
+        }
+        let exports = members.iter().any(|member| {
+            matches!(member, LjosMember::InlineComponent(component) if component.export.is_some())
+        });
+        if !exports && !members.is_empty() {
+            self.qml_error_here(
+                "A file with no root object exports at least one component: `export component Name: Type { }`",
+                Span::empty(start),
+            );
+        }
+        let mut parts = ArenaVec::new_in(&self.ast);
+        parts.push("");
+        let type_name = LjosQualifiedName { span: Span::empty(start), parts };
+        LjosObject { span: self.end_span(start), type_name, on: None, members }
+    }
+
+    /// `export component Name: Type { }`, or the same without `export`.
+    fn parse_qml_exported_component(&mut self) -> LjosInlineComponent<'a> {
+        let start = self.cur_start();
+        let export = if self.at(Kind::Export) {
+            let span = self.cur_token().span();
+            self.bump_any();
+            if !(self.qml_at_word("component") && self.qml_next_is_name()) {
+                let span = self.cur_token().span();
+                self.set_fatal_error(diagnostics::qml(
+                    "`export` stands only before a component: `export component Name: Type { }`",
+                    span,
+                ));
+            }
+            Some(span)
+        } else {
+            None
+        };
+        let mut component = self.parse_qml_inline_component();
+        component.span = self.end_span(start);
+        component.export = export;
+        component
     }
 
     /// A module URI. Unlike other names it must not run onto the next line:
@@ -261,6 +433,9 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
             }
             Kind::Enum if self.qml_next_is_name() => {
                 return Some(LjosMember::Enum(self.parse_qml_enum()));
+            }
+            Kind::Export if self.qml_next_is_name() => {
+                return Some(LjosMember::InlineComponent(self.parse_qml_exported_component()));
             }
             Kind::At => {
                 let span = self.cur_token().span();
@@ -446,7 +621,7 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
         let name = self.parse_qml_name();
         self.expect(Kind::Colon);
         let object = self.parse_qml_object();
-        LjosInlineComponent { span: self.end_span(start), name, object }
+        LjosInlineComponent { span: self.end_span(start), export: None, name, object }
     }
 
     /// `objects`: whether `[` may start a list of objects.

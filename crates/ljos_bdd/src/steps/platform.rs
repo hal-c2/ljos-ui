@@ -128,6 +128,11 @@ fn copied_elsewhere(w: &mut LjosWorld, text: String) -> StepResult {
     w.each(|b| b.platform()?.copy_elsewhere(&text))
 }
 
+#[when(regex = r"^a picture (\d+) by (\d+) pixels is copied in another application$")]
+fn picture_copied_elsewhere(w: &mut LjosWorld, width: u32, height: u32) -> StepResult {
+    w.each(|b| b.platform()?.copy_picture_elsewhere(width, height))
+}
+
 // A drag from another application, step by step as the window system
 // tells it.
 #[when(regex = r#"^another application drags the (URL|text) "([^"]*)" over ([-\d.]+), ([-\d.]+)$"#)]

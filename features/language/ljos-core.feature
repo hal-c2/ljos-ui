@@ -91,6 +91,7 @@ Feature: Ljos.Core: timers, connections, bindings and components
     Scenario: A file in Ljós's API that does not import Ljos.Core has no Timer
       Given the file "Pulse.ljos":
         """ljos
+        pragma Prelude: none
         import Ljos.Ui
         Item {
           Timer { interval: 100 }
@@ -99,7 +100,7 @@ Feature: Ljos.Core: timers, connections, bindings and components
       When the files are checked
       Then the check reports:
         """
-        Pulse.ljos:3:11: error: `Timer` is not a type of anything the file imports [unknown-type]
+        Pulse.ljos:4:11: error: `Timer` is not a type of anything the file imports [unknown-type]
         1 files, 1 errors, 0 warnings
         ljos: 1 errors
         """

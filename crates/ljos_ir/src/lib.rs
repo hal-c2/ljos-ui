@@ -29,6 +29,12 @@ pub mod files;
 
 pub use files::Dialect;
 
+/// The modules a `.ljos` file sees without importing them, in the order
+/// they are looked in (docs/DIALECT.md §4.24). The compiler writes them as
+/// the file's last imports; the engine, which links no parser, finds them
+/// here.
+pub const PRELUDE: &[&str] = &["Ljos.Ui", "Ljos.Layout", "Ljos.Core"];
+
 /// Bumped whenever the serialised shape changes, or what the compiled
 /// functions ask of the engine, so a cache written by an older compiler is
 /// rebuilt instead of misread.
@@ -146,6 +152,24 @@ pub struct Invocable {
 }
 
 impl CompiledFile {
+    /// Whether `import` is one the file's prelude gives it: an unaliased
+    /// import of a [`PRELUDE`] module in a `.ljos` file that does not say
+    /// `pragma Prelude: none`. Written out or not, such a line gives the
+    /// file nothing the prelude did not, and the prelude is what the file
+    /// may name, not what it needs: a program built without the module
+    /// still loads the file, and only a type of it the file names is
+    /// missed.
+    pub fn from_prelude(&self, import: &Import) -> bool {
+        self.dialect == Dialect::Ljos
+            && import.alias.is_none()
+            && matches!(&import.source,
+                ImportSource::Module(uri) if PRELUDE.contains(&uri.as_str()))
+            && !self
+                .pragmas
+                .iter()
+                .any(|pragma| pragma.name == "Prelude" && pragma.value.as_deref() == Some("none"))
+    }
+
     /// Writes down each object's [`ObjectDef::facts`] and each
     /// component's [`ComponentDef::ids`]: the compiler's last step, and
     /// that of anything else that writes IR.

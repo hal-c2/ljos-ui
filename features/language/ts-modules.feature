@@ -389,7 +389,6 @@ Feature: TypeScript modules imported by a QML file
       ljos: 1 errors
       """
 
-  # The unknown name itself is not reported yet (#969).
   Scenario: An interface that extends a name the checker does not know still has its own members
     Given the file "caps.ts":
       """ts
@@ -408,8 +407,71 @@ Feature: TypeScript modules imported by a QML file
     Then the check reports:
       """
       Pick.ljos:5:40: error: `bare.icon` is a string, and this leaves it out [ts-assign-type]
-      2 files, 1 errors, 0 warnings
-      ljos: 1 errors
+      caps.ts:1:43: error: `Pointt` is not a type this module declares or imports: declare it, or import it from the module that exports it [unknown-type]
+      2 files, 2 errors, 0 warnings
+      ljos: 2 errors
+      """
+
+  # tsc's TS2304. A name declared further on, a generic alias's own type
+  # parameter and a type of TypeScript's library are each a type.
+  Scenario: A type name the module neither declares nor imports is reported where it is written
+    Given the file "shapes.ts":
+      """ts
+      export const size: Pointt = 1
+      export function area(box: Later, scale: Record<string, number>): number { return box.w * (scale["x"] ?? 1) }
+      export interface Later { w: number; next?: Later; at?: Spot }
+      export type Box<T> = { item: T }
+      export const boxed: Box<Partial<Later>> = { item: {} }
+      """
+    And the file "Use.ljos":
+      """ljos
+      import Ljos.Ui
+      import "shapes.ts" as Shapes
+      Item {
+        property real size: Shapes.size
+        property real area: Shapes.area({ w: 2 }, { x: 3 })
+      }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      shapes.ts:1:26: error: `Pointt` is not a type this module declares or imports: declare it, or import it from the module that exports it [unknown-type]
+      shapes.ts:3:62: error: `Spot` is not a type this module declares or imports: declare it, or import it from the module that exports it [unknown-type]
+      2 files, 2 errors, 0 warnings
+      ljos: 2 errors
+      """
+
+  # tsc's TS2304 again: a generic's type arguments are types written there
+  # too, whether the generic is TypeScript's, the module's own or another
+  # module's.
+  Scenario: A type name among a generic's type arguments is reported where it is written
+    Given the file "other.ts":
+      """ts
+      export type Box<T> = { item: T }
+      """
+    And the file "shapes.ts":
+      """ts
+      import * as Other from "./other.ts"
+      export type Box<T> = { item: T }
+      export function kept(sizes: Record<string, Wibble>, box: Box<Wobble>, other: Other.Box<Wubble>): number { return 1 }
+      export const size: number = 1
+      """
+    And the file "Use.ljos":
+      """ljos
+      import Ljos.Ui
+      import "shapes.ts" as Shapes
+      Item {
+        property real size: Shapes.size
+      }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      shapes.ts:3:50: error: `Wibble` is not a type this module declares or imports: declare it, or import it from the module that exports it [unknown-type]
+      shapes.ts:3:68: error: `Wobble` is not a type this module declares or imports: declare it, or import it from the module that exports it [unknown-type]
+      shapes.ts:3:94: error: `Wubble` is not a type this module declares or imports: declare it, or import it from the module that exports it [unknown-type]
+      3 files, 3 errors, 0 warnings
+      ljos: 3 errors
       """
 
   Scenario: An interface that extends a class of the web still has its own members

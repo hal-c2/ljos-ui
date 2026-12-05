@@ -1,0 +1,111 @@
+//! What a worker is started with.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+/// A worker's limits. Mirrors [`ljos_js::JsConfig`]: a worker gets the same
+/// script heap limit the application's own scripts have, but the whole of
+/// it to itself, so one worker that fills its heap leaves the others theirs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WorkerLimits {
+    /// The most the worker's heap may hold, in bytes. `None`: no limit.
+    pub memory_limit: Option<usize>,
+    /// The most stack QuickJS may use. `None`: all the thread has, less a
+    /// reserve for the native code scripts call
+    /// ([`ljos_js::stack_for_this_thread`]).
+    pub max_stack: Option<usize>,
+    /// The size of the worker's thread's stack.
+    pub thread_stack: usize,
+    /// How long one message, with the promise jobs it made, may run before
+    /// it is interrupted as a fault ([`crate::WorkerFault::Interrupted`]).
+    /// `None` (the default): a worker is where long work goes, so it may
+    /// take as long as it needs, and it is still stopped when its owner
+    /// goes.
+    pub deadline: Option<Duration>,
+}
+
+impl Default for WorkerLimits {
+    fn default() -> Self {
+        Self {
+            memory_limit: Some(ljos_js::default_memory_limit()),
+            max_stack: None,
+            // As much as a main thread commonly has: QuickJS's recursion
+            // limit is measured against it, and a worker's scripts are
+            // the application's heaviest.
+            thread_stack: 8 * 1024 * 1024,
+            deadline: None,
+        }
+    }
+}
+
+/// The scripting interface a worker's script sees.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Api {
+    /// Qt's WorkerScript: a global `WorkerScript` whose `onMessage` the
+    /// script sets and whose `sendMessage` answers. What `onMessage` returns
+    /// is ignored. A `.js` file runs as a script, a `.mjs` file as a module.
+    #[default]
+    WorkerScript,
+    /// Ljós's typed Worker: the file is a module that exports
+    /// `onMessage(message)`. What it returns is posted back, a Promise
+    /// settled first; `undefined` posts nothing. The global `postMessage`
+    /// posts more.
+    Module,
+}
+
+/// Turns a file's text into the JavaScript a worker runs: what a
+/// TypeScript module is compiled by, for the main file and every file it
+/// imports. An `Err` is reported as a warning naming the file.
+pub type Transform = Arc<dyn Fn(&Path, &str) -> Result<String, String> + Send + Sync>;
+
+/// The script a worker runs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Source {
+    /// A file, read on the worker's thread, so that a large one does not
+    /// hold up the UI. Its relative imports are read beside it.
+    File(PathBuf),
+    /// Text given in place, named `name` in what it reports. Relative
+    /// imports are read beside `name`.
+    Text { name: String, text: String },
+}
+
+impl Source {
+    /// The name the worker reports its script by.
+    pub fn name(&self) -> String {
+        match self {
+            Self::File(path) => path.display().to_string(),
+            Self::Text { name, .. } => name.clone(),
+        }
+    }
+
+    /// Whether it is an ES module (a `.mjs` file) rather than a script.
+    pub(crate) fn is_module(&self, api: Api) -> bool {
+        if api == Api::Module {
+            return true;
+        }
+        let name = match self {
+            Self::File(path) => path.to_string_lossy().into_owned(),
+            Self::Text { name, .. } => name.clone(),
+        };
+        name.ends_with(".mjs")
+    }
+}
+
+/// What a worker is started with, beside its script.
+#[derive(Clone, Default)]
+pub struct WorkerConfig {
+    pub limits: WorkerLimits,
+    pub api: Api,
+    pub transform: Option<Transform>,
+}
+
+impl std::fmt::Debug for WorkerConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WorkerConfig")
+            .field("limits", &self.limits)
+            .field("api", &self.api)
+            .field("transform", &self.transform.is_some())
+            .finish()
+    }
+}

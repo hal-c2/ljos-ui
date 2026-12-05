@@ -8,13 +8,25 @@ use oxc_allocator::{ArenaBox, ArenaVec};
 use oxc_ast::ast::{Expression, Function, IdentifierName, Statement};
 use oxc_span::Span;
 
-/// A `.qml` file: pragmas, imports and one root object.
+/// A `.qml` or `.ljos` file: pragmas, imports and one root object, or a
+/// file of components with no root (`rootless`).
 #[derive(Debug)]
 pub struct LjosDocument<'a> {
     pub span: Span,
     pub pragmas: ArenaVec<'a, LjosPragma<'a>>,
+    /// QML's imports, then one for each TC39 import that brings a script or
+    /// a directory under a name (see `ljos_syntax`'s lowering), each
+    /// [`LjosImport::lowered`].
     pub imports: ArenaVec<'a, LjosImport<'a>>,
+    /// TC39's import declarations (`import { a } from "./m.lts"`), as
+    /// written. Only a `.ljos` file may have them; the parser reads them in
+    /// any file so the checker can say so.
+    pub module_imports: ArenaVec<'a, LjosModuleImport<'a>>,
     pub root: LjosObject<'a>,
+    /// The file holds components and no root object. `root` is then an
+    /// object typed `""` whose members are those components, each a
+    /// [`LjosMember::InlineComponent`].
+    pub rootless: bool,
 }
 
 /// `pragma Singleton` or `pragma ComponentBehavior: Bound`.
@@ -32,6 +44,46 @@ pub struct LjosImport<'a> {
     pub source: LjosImportSource<'a>,
     pub version: Option<&'a str>,
     pub alias: Option<IdentifierName<'a>>,
+    /// Not written: the QML form of one of [`LjosDocument::module_imports`],
+    /// at its span, so that what reads QML's imports reads its script too.
+    /// A printer leaves it out.
+    pub lowered: bool,
+}
+
+/// TC39's import declaration: `import { a, type T, b as c } from "./m.lts"`,
+/// `import type { T } from "./m.lts"` or `import * as M from "./parts/"`.
+#[derive(Debug)]
+pub struct LjosModuleImport<'a> {
+    pub span: Span,
+    /// `import type { … }`: no name it gives is a value.
+    pub type_only: bool,
+    /// `* as M`.
+    pub namespace: Option<IdentifierName<'a>>,
+    /// `{ a, type T, b as c }`, in order; empty for `* as M`.
+    pub names: ArenaVec<'a, LjosImportName<'a>>,
+    /// What follows `from`, without its quotes: `./m.lts`, `./parts/`.
+    pub specifier: &'a str,
+    /// The string literal, quotes and all.
+    pub specifier_span: Span,
+}
+
+/// One name of `import { … }`: `a`, `type T` or `b as c`.
+#[derive(Debug)]
+pub struct LjosImportName<'a> {
+    pub span: Span,
+    /// Written `type T`.
+    pub type_only: bool,
+    /// The name the module exports.
+    pub imported: IdentifierName<'a>,
+    /// `as c`.
+    pub local: Option<IdentifierName<'a>>,
+}
+
+impl<'a> LjosImportName<'a> {
+    /// The name the importing file reads it by.
+    pub fn local_name(&self) -> &'a str {
+        self.local.as_ref().unwrap_or(&self.imported).name.as_str()
+    }
 }
 
 #[derive(Debug)]
@@ -151,10 +203,12 @@ pub struct LjosSignalParameter<'a> {
     pub type_name: Option<LjosTypeName<'a>>,
 }
 
-/// `component Name: Type { }`.
+/// `component Name: Type { }`, or `export component Name: Type { }`.
 #[derive(Debug)]
 pub struct LjosInlineComponent<'a> {
     pub span: Span,
+    /// The `export` keyword, when written: other files may name it.
+    pub export: Option<Span>,
     pub name: IdentifierName<'a>,
     pub object: LjosObject<'a>,
 }

@@ -147,6 +147,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                                 | Target::Property { .. }
                                 | Target::Type(_)
                                 | Target::Namespace(_)
+                                | Target::Imported { .. }
                         ),
                         ..
                     })
@@ -921,6 +922,28 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                     replace: None,
                 }
             }
+            // `count` of `import { count } from "./logic.lts"` is read off
+            // the script, as `Logic.count` of `import * as Logic` is: the
+            // script is the one object every importer shares.
+            Target::Imported {
+                specifier,
+                name: imported,
+            } => {
+                let through = self.import_param(specifier);
+                let source = ImportSource::Path(specifier.clone());
+                Plan {
+                    resolved: Resolved::ImportNs(source.clone()),
+                    param: Some(Param {
+                        name: through.clone(),
+                        arg: Arg::Namespace {
+                            alias: through.clone(),
+                            source,
+                        },
+                    }),
+                    rewrite: None,
+                    replace: Some((format!("{through}.{imported}"), 0)),
+                }
+            }
             Target::Global(global) => {
                 if name == "Qt"
                     && let Some(key) = chain.first().filter(|key| is_key_name(key))
@@ -943,6 +966,24 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                 }
             }
         }
+    }
+
+    /// The parameter a script the file imports names from by `specifier`
+    /// is given under: one per script, whichever names are read off it.
+    fn import_param(&self, specifier: &str) -> String {
+        let index = self
+            .project
+            .front
+            .summary(self.key)
+            .and_then(|summary| {
+                summary
+                    .module_imports
+                    .iter()
+                    .position(|import| import.specifier == specifier)
+            })
+            .unwrap_or(0);
+        // A binding's own `$import0` would hide the script's.
+        format!("{}import{index}", "$".repeat(self.dollars))
     }
 
     /// The module and name of the type `path` names in this file (`Layout`,

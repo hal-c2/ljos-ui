@@ -3675,7 +3675,14 @@ again, and the rename rewrites the strings that name the file.
 
 ### 4.24 A `.ljos` file is strict, and starts from a prelude
 
-Designed 2026-12-02 (dialect 2, §13's M8), not built. It builds on §4.23:
+Designed 2026-12-02 (dialect 2, §13's M8). Built 2026-12-05: the
+prelude, its lookup order, `pragma Prelude: none`, `prelude-shadow`,
+`import-shadow`, and `import-clash` where a TC39 import gives a name an
+alias, another TC39 import or a module the file imports unqualified gives.
+Not built yet: `import-clash` between two modules imported unqualified
+(`import Kit` and `import Shop` that both have `Badge`: the last is taken,
+as in Qt), `ljos-untyped-property`, `ljos-redundant-pragma`,
+`prelude-import`, and `Bound` as the default. It builds on §4.23:
 once the extension says a file is Ljós's, nothing about the file has to be
 guessed from what it imports, so a `.ljos` file can say less and be held to
 more. A `.qml` file is untouched by everything in §4.24 to §4.27: it has
@@ -3773,9 +3780,17 @@ and a type a TypeScript module exports gets its named import (§4.25),
 merged into an existing import of the same module.
 
 **At run time** nothing changes: the prelude is a list of three imports
-the front end puts before the file's own, so the IR, the engine and a
-compiled file are those of the same file with the three lines written out.
-A `.ljos` file costs what its `.qml` twin did.
+the compiler writes after the file's own, so the engine, which takes the
+first import that has a name, looks in the prelude last as the checker
+does, and the IR, the engine and a compiled file are those of the same
+file with the three lines written out at its end. A `.ljos` file costs
+what its `.qml` twin did. One thing differs: the prelude is what a file
+may name, not what it needs, so a program built without one of the three
+modules (one that leaves `Ljos.Layout` out) still loads a file that names
+nothing of it, where a `.qml` file's `import Ljos.Layout` would refuse to
+load. A type of the missing module that the file names is unknown where
+it is made. A file that says `pragma Prelude: none` writes its imports
+itself, and each must be there, as in a `.qml` file.
 
 **Lowering, `ljos migrate`.** Renaming a file of Ljós's API from `.qml`
 to `.ljos` (§4.23) also:
@@ -3844,7 +3859,13 @@ another file).
 
 ### 4.25 Imports and exports: TC39's modules
 
-Designed 2026-12-02 (M8), not built. A `.ljos` file imports scripts,
+Designed 2026-12-02 (M8). Built 2026-12-05: named, type, star, file and
+directory imports, `export component`, files of components, their
+lowering to QML's forms (the IR and the engine are unchanged),
+`ljos-import-names`, `import-shadow`, an `unknown-type` that lists what a
+file exports, and `qml-ljos-syntax` for these forms in a `.qml` file. Not
+built yet: `ljos-qml-import`, `ljos migrate`'s rewrite, and a hot reload
+that follows an export. A `.ljos` file imports scripts,
 TypeScript types and other files' components with TC39's import
 declaration, and exports the components it declares with TC39's `export`.
 The syntax is ECMAScript's, character for character; what is new is only

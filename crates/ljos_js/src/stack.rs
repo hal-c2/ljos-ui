@@ -22,6 +22,14 @@ pub(crate) fn for_js(given: Option<usize>) -> usize {
     for_js_at(here(), lowest(), given)
 }
 
+/// The lowest address of this thread's stack, found once per thread.
+pub(crate) fn end() -> Option<usize> {
+    thread_local! {
+        static END: Option<usize> = lowest();
+    }
+    END.with(|end| *end)
+}
+
 /// [`for_js`] with the stack pointer at `sp` and the stack ending at `end`.
 fn for_js_at(sp: usize, end: Option<usize>, given: Option<usize>) -> usize {
     let size = match (given, room_at(sp, end)) {

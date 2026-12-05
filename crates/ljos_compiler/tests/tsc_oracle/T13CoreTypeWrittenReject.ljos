@@ -1,5 +1,6 @@
-// expect: reject-type 5 TS2552
-// Shape: a file of Ljos.Ui alone writes a type of Ljos.Core.
+// expect: reject-type 6 TS2552
+// Shape: a file of Ljos.Ui alone, with no prelude, writes a type of Ljos.Core.
+pragma Prelude: none
 import Ljos.Ui
 Item {
     property Timer o

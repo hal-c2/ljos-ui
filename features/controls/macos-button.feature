@@ -9,8 +9,9 @@ Feature: A button of the macOS style
   `import QtQuick.Controls.macOS` gives the controls of Qt's macOS
   style. A flat, icon-only button is the shape of a toolbar item: no
   plate of its own, its text its tooltip and accessible name. A name
-  in `icon.name` asks for a system symbol; Ljós has no icon theme and
-  no SF Symbols, so a name shows nothing, as in every style. A
+  in `icon.name` asks for a system symbol: a window on macOS shows the
+  SF Symbol, as Qt's cocoa platform does, and here, with no icon theme,
+  a name shows nothing and the source is shown, as in every style. A
   control the macOS style does not support (a switch) is Fusion's, as
   Qt's docs say. A highlighted or checked button is filled with the
   accent, the window's default button of Apple's guidelines, and darker

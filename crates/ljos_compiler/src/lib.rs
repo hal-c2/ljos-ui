@@ -269,6 +269,16 @@ pub enum Code {
     UnknownRoute,
     /// A path with parameters given other parameters than it names.
     RouteParams,
+    // What a `.ljos` file sees and imports (docs/DIALECT.md §4.24, §4.25).
+    /// A warning: a file beside a `.ljos` file has the name of a type of
+    /// its prelude, and the file names it without importing it by name.
+    PreludeShadow,
+    /// Two imports of a `.ljos` file give one name.
+    ImportClash,
+    /// A name a `.ljos` file imports is also one it declares.
+    ImportShadow,
+    /// An import of a `.ljos` file that names nothing it brings.
+    LjosImportNames,
 }
 
 impl Code {
@@ -328,6 +338,10 @@ impl Code {
             Code::LeftOut => "left-out",
             Code::UnknownRoute => "unknown-route",
             Code::RouteParams => "route-params",
+            Code::PreludeShadow => "prelude-shadow",
+            Code::ImportClash => "import-clash",
+            Code::ImportShadow => "import-shadow",
+            Code::LjosImportNames => "ljos-import-names",
         }
     }
 }
@@ -344,6 +358,10 @@ impl From<ljos_front::Code> for Code {
             ljos_front::Code::DuplicateName => Code::DuplicateName,
             ljos_front::Code::UnknownAliasTarget => Code::UnknownAliasTarget,
             ljos_front::Code::UnresolvedName => Code::UnresolvedName,
+            ljos_front::Code::PreludeShadow => Code::PreludeShadow,
+            ljos_front::Code::ImportClash => Code::ImportClash,
+            ljos_front::Code::ImportShadow => Code::ImportShadow,
+            ljos_front::Code::LjosImportNames => Code::LjosImportNames,
             // A kind the front end has that this does not name yet.
             _ => Code::Semantic,
         }

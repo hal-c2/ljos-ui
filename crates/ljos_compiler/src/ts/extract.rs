@@ -546,7 +546,13 @@ impl<'a> Writer<'_, 'a, '_> {
                     let ty = if role == "index" { "number" } else { "unknown" };
                     format!("const {name_str} = undefined as unknown as {ty};")
                 }
-                Some(Target::Type(_) | Target::Namespace(_) | Target::Global(_)) | None => {
+                Some(
+                    Target::Type(_)
+                    | Target::Namespace(_)
+                    | Target::Imported { .. }
+                    | Target::Global(_),
+                )
+                | None => {
                     continue;
                 }
             };

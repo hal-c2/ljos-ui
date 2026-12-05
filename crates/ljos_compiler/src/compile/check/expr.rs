@@ -117,10 +117,29 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     .map_or(Ty::UNKNOWN, |constraint| self.annot(constraint))
             })
             .collect();
-        let mut made: Vec<Option<Ty>> = vec![None; declared.len()];
+        let names: Vec<&str> = declared.iter().map(|p| p.name.name.as_str()).collect();
+        let made = self.made_generics(&names, &standing, &written);
+        for (name, &ty) in names.iter().zip(&made) {
+            self.bind(name, ty, Binding::Type);
+        }
+        made
+    }
+
+    /// The type parameters `names`, each extending what its `written`
+    /// constraint says once the `standing` ones it names are made: each is
+    /// made after those its `extends` names, so that it extends them and
+    /// not what stood in for them.
+    pub(super) fn made_generics(
+        &mut self,
+        names: &[&str],
+        standing: &[Ty],
+        written: &[Ty],
+    ) -> Vec<Ty> {
+        let index = |at: usize| u32::try_from(at).unwrap_or(u32::MAX);
+        let mut made: Vec<Option<Ty>> = vec![None; names.len()];
         loop {
             let mut progress = false;
-            for at in 0..declared.len() {
+            for at in 0..names.len() {
                 if made[at].is_some() {
                     continue;
                 }
@@ -135,26 +154,25 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 if waits.get() {
                     continue;
                 }
-                let name = declared[at].name.name.as_str();
-                made[at] = Some(self.arena.param(name, index(at), constraint));
+                made[at] = Some(self.arena.param(names[at], index(at), constraint));
                 progress = true;
             }
             if !progress {
                 break;
             }
         }
-        let mut declared_params = Vec::with_capacity(declared.len());
-        for (at, param) in declared.iter().enumerate() {
-            let name = param.name.name.as_str();
-            // DECISION: a type parameter whose `extends` comes round to
-            // itself (`<T extends U, U extends T>`, TypeScript's TS2313)
-            // extends what lets anything by: the checker does not report
-            // the cycle, and holds nothing to a bound it cannot make.
-            let ty = made[at].unwrap_or_else(|| self.arena.param(name, index(at), Ty::ERROR));
-            self.bind(name, ty, Binding::Type);
-            declared_params.push(ty);
-        }
-        declared_params
+        names
+            .iter()
+            .zip(made)
+            .enumerate()
+            .map(|(at, (name, made))| {
+                // DECISION: a type parameter whose `extends` comes round to
+                // itself (`<T extends U, U extends T>`, TypeScript's TS2313)
+                // extends what lets anything by: the checker does not report
+                // the cycle, and holds nothing to a bound it cannot make.
+                made.unwrap_or_else(|| self.arena.param(name, index(at), Ty::ERROR))
+            })
+            .collect()
     }
 
     /// `walk` of a function that declares `generics`: its body reads each
@@ -608,6 +626,16 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     self.arena.intern(Kind::Type(o))
                 }
             }
+            // `import type * as M` gives `M.Filter` to types alone.
+            Some(Target::Namespace(ljos_front::project::Source::Path(_)))
+                if self.type_only_namespace(name) =>
+            {
+                let fix = format!(
+                    "`import type` gives only its types; write `import * as {name}` to read its \
+                     values"
+                );
+                self.untyped(name, &fix, id.span)
+            }
             Some(Target::Namespace(ljos_front::project::Source::Path(path)))
                 if crate::script::is_module(&path) =>
             {
@@ -627,6 +655,15 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 self.javascript_value(&key)
             }
             Some(Target::Namespace(_)) => self.arena.intern(Kind::Namespace(name.into())),
+            // `import { count } from "./logic.lts"`: what the module
+            // exports as `count`, as a guard has narrowed it.
+            Some(Target::Imported {
+                specifier,
+                name: imported,
+            }) => {
+                let base = self.imported_value(&specifier, &imported, id.span);
+                self.fact(name, None).unwrap_or(base)
+            }
             Some(Target::Global(ljos_front::names::Global::Core)) => self.core_global(name),
             _ => Ty::ERROR,
         }
@@ -2249,7 +2286,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             // An import of a module is declared by the module.
             None => matches!(
                 self.c.lookup(name, id.span.start).and_then(|r| r.target),
-                Some(Target::Namespace(_) | Target::Global(_)) | None
+                Some(Target::Namespace(_) | Target::Imported { .. } | Target::Global(_)) | None
             ),
         };
         if !typed {
@@ -3892,6 +3929,15 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                             Some(Target::Property { object, name }) => self
                                 .instance_member(object, &name)
                                 .map_or(Ty::ERROR, |own| own.ty),
+                            // `maybe` of `import { maybe }`: what the
+                            // module declares it as, which a guard narrows.
+                            Some(Target::Imported {
+                                specifier,
+                                name: imported,
+                            }) => self
+                                .script_module(&specifier)
+                                .and_then(|index| self.exported(index, &imported).0)
+                                .unwrap_or(Ty::ERROR),
                             _ => Ty::ERROR,
                         };
                         Some((name, None, now, base))
@@ -5680,12 +5726,15 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// `Text.HAlignment`, with the type arguments written after it.
     pub(super) fn reference(&mut self, type_name: &TSTypeName<'a>, arguments: &[TSType<'a>]) -> Ty {
         match type_name {
-            TSTypeName::IdentifierReference(id) => self.named_type(id.name.as_str(), arguments),
+            TSTypeName::IdentifierReference(id) => {
+                self.named_type(id.name.as_str(), arguments, id.span)
+            }
             TSTypeName::QualifiedName(qualified) => {
                 let TSTypeName::IdentifierReference(left) = &qualified.left else {
                     return Ty::ERROR;
                 };
                 let (left, right) = (left.name.as_str(), qualified.right.name.as_str());
+                self.type_arguments(arguments);
                 if let Some(index) = self.named_module(left, qualified.span.start) {
                     return self.exported_type(index, right, qualified.right.span);
                 }
@@ -5713,8 +5762,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         }
     }
 
-    fn named_type(&mut self, name: &str, arguments: &[TSType<'a>]) -> Ty {
+    fn named_type(&mut self, name: &str, arguments: &[TSType<'a>], span: Span) -> Ty {
         if let Some(ty) = self.type_local(name) {
+            self.type_arguments(arguments);
             return ty;
         }
         match (name, arguments) {
@@ -5736,6 +5786,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             }
             _ => {}
         }
+        self.type_arguments(arguments);
         if let Some(ty) = primitive(name) {
             return ty;
         }
@@ -5748,9 +5799,40 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 .own_enum(&found.kind)
                 .unwrap_or_else(|| self.object_ty(&found.kind));
         }
-        match Web::named(name) {
-            Some(class) => self.arena.intern(Kind::Web(class)),
-            None => Ty::ERROR,
+        if let Some(class) = Web::named(name) {
+            return self.arena.intern(Kind::Web(class));
+        }
+        // A module's name TypeScript does not know either is a typo or a
+        // missing import, as tsc's TS2304 says; one it declares the checker
+        // has not bound here (one written further on, a generic alias's own
+        // type parameter) or one of TypeScript's library it does not model
+        // is let by, as before.
+        //
+        // DECISION: only a module's: a QML file's script names the types
+        // its imports have, which the checker reads without the type table
+        // under LJOS_QT_TYPES=none.
+        if let Some(index) = self.module
+            && !super::module::lib_type(name)
+            && !self.modules[index].declares_type(name)
+        {
+            self.report(
+                Code::UnknownType,
+                format!(
+                    "`{name}` is not a type this module declares or imports: declare it, or import it from the module that exports it"
+                ),
+                span,
+            );
+        }
+        Ty::ERROR
+    }
+
+    /// Reads the type arguments of a generic the checker does not model
+    /// (`Record<string, Row>`, a module's `Box<Row>`) for what they say,
+    /// an unknown name among them above all, as tsc's TS2304 does: they
+    /// are types written there, though the type they make is not known.
+    fn type_arguments(&mut self, arguments: &[TSType<'a>]) {
+        for argument in arguments {
+            self.annot(argument);
         }
     }
 

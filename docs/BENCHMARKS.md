@@ -17,6 +17,7 @@ mise run bench                          # every app, both runtimes, both profile
 mise run bench rectangles samegame      # some apps
 mise run bench calqlatr --runtime ljos  # options after the ids go to `ljos bench`
 mise run bench:cross                    # can ljos be built for a small aarch64 board?
+mise run bench:size                     # what a shipped program weighs, by section and by crate ("What a program weighs")
 mise run bench:3d                       # the QtQuick3D scenes, with what each 3D frame cost (docs/quick3d-perf.md)
 ```
 
@@ -350,6 +351,100 @@ size for comparison.
 The bench measures `ljos run` on a QML file, which parses and compiles the QML at startup.
 Shipped apps load precompiled IR with no parser in the binary (ARCHITECTURE.md). There is no player
 binary for that yet, only the `App` API, so the numbers include the front end's cost.
+
+## What a program weighs
+
+The runtime benches measure `ljos run`, the development tool. What an application ships is the
+program `mise run bundle` builds: its QML compiled into a pack, no parser, and only the parts of
+the toolkit it asks for. `--report` says what that program weighs and where:
+
+```sh
+mise run bundle bench/hello --report             # the small profile, for this machine
+mise run bundle path/to/app --report --profile release
+mise run bench:size                              # the minimal app and two corpus apps, as a table
+mise run bench:size --check                      # the minimal app against its budget
+mise run bench:size --update                     # write a new budget (say why in the commit)
+mise run bench:size --from report.size.json      # a report already written, as a table
+```
+
+**What is measured.** `bundle --report` builds the program with the profile's symbols kept
+(`CARGO_PROFILE_<PROFILE>_STRIP=false`), then `scripts/size_report.py` strips it with
+`strip --strip-all` into the program that ships, and reads the unstripped one with `nm`:
+
+- the stripped size, the one a budget holds, and its size under `gzip -9`, which is roughly what
+  a download or an update carries;
+- the sizes of the stripped program's sections: `.text` (code), `.rodata`, the unwinding tables
+  (`.eh_frame`, `.eh_frame_hdr`, `.gcc_except_table`), the relocations and relocated pointers
+  (`.rela.dyn`, `.data.rel.ro`);
+- the code and data symbols (`nm` types `t`, `r` and `d`) by crate, and by family of crates
+  (engine core, D-Bus and accessibility, text and fonts, GPU, script engine, …). A symbol counts
+  for the first crate in its path that is not the standard library, so a `Vec<ljos_quick::X>`
+  method is `ljos_quick`'s. Exception tables are their own bucket.
+
+The same goes into `<out>.size.json` beside the program, with the profile, the target, the
+compiler and the `strip` and `nm` it used. A program stripped by `strip` may differ by a few bytes
+from one cargo's linker stripped. Compare reports made the same way. `--report` reads ELF programs
+(Linux and Android); with `--target` it uses the target's own `strip` and `nm`
+(`aarch64-linux-gnu-strip`, say), or LLVM's, or `NM` and `STRIP`.
+
+**What `bench:size` builds.** The `small` profile (fat LTO, one codegen unit, `opt-level = "s"`),
+for this machine, of:
+
+- `bench/hello`, the minimal application: an `ApplicationWindow` holding a `Column` with a `Text`
+  and a `Button`, in Ljós's dialect, with no `--with` parts;
+- the corpus's `calqlatr` (mostly controls: a pad of buttons in layouts) and `alarms` (a list, a
+  dialog, a text field, a tumbler and switches), when the qtdoc corpus is checked out.
+
+Each build links the whole toolkit as one LLVM module, so the task is not part of `mise run bench`.
+The reports and programs are in the checkout's `bench-size` directory in the target.
+
+**The budget.** Unlike the runtime benches, this one has a floor. `bench/baseline/size.json` holds
+the minimal application's stripped size, for the profile and target it was measured on, and the
+growth it allows: 2 %. `mise run bench:size --check` builds `bench/hello` alone and fails when the
+program is more than 2 % larger than the budget, naming the budget, the size and the growth. A
+report for another profile or target is refused rather than compared. When the compiler differs
+from the budget's, the message says so: a new Rust moves sizes by itself, and the bytes still
+count. A program that shrinks passes, and the budget stays where it was until someone updates it,
+so the 2 % is measured from the last size someone meant. Growth that is meant (a feature every
+application needs, a new compiler) is written with `--update`, in a commit that says why.
+
+CI checks the report and the budget's logic (`scripts/size_report_test.py` in `ci:test`, and
+`bench:size --check --dry` in `tasks:smoke`). The budget itself needs a fat-LTO build, which no
+CI job runs yet.
+
+**Against other toolkits.** The cross-toolkit comparison of 2026-11 listed Ljós at 139 MB stripped:
+the whole `ljos` command, because no build for one application existed then. The bundled minimal
+application replaces that row. The other rows are cited from that comparison
+(docs/research/14-tree-shaking.md, section 1):
+
+| Toolkit | Shipped size, stripped |
+|---|---|
+| Ljós, `bench/hello` bundled at `small` | 37.7 MB (37,710,008 B) |
+| Qt Quick | 1.07 MB app + 39.0 MB of Qt libraries |
+| Flutter | 24.8 MB |
+| Slint | 22.6 MB |
+| egui | 22.4 MB |
+| Iced | 20.5 MB |
+| gpui | 44.7 MB |
+
+Ljós's row is the measurement behind the budget: `mise run bench:size` on x86-64 Linux,
+rustc 1.98.1 (48a229cea 2026-09-01), 2026-12-05. The same run, and
+`mise run bundle bench/hello --report --profile release`, measured:
+
+| Program | Stripped | gzip -9 | `.text` | `.rodata` | Unwinding tables | Largest families |
+|---|---:|---:|---:|---:|---:|---|
+| `bench/hello`, `small` | 37,710,008 B | 16,031,318 B | 23.66 MB | 6.98 MB | 4.14 MB | engine core 7.18 MB, D-Bus/accessibility/platform/egui 4.53 MB, lottie/SVG/vector 2.43 MB |
+| `calqlatr`, `small` | 38,201,528 B | 16,213,059 B | 23.66 MB | 7.47 MB | 4.14 MB | the same as `bench/hello` |
+| `alarms`, `small` | 37,734,584 B | 16,035,190 B | 23.66 MB | 7.01 MB | 4.14 MB | the same as `bench/hello` |
+| `bench/hello`, `release` | 58,662,056 B | 22,566,140 B | 39.60 MB | 7.95 MB | 6.82 MB | engine core 11.71 MB, D-Bus/accessibility/platform/egui 8.01 MB, text and fonts 3.48 MB |
+
+The three applications have the same code to the byte: they differ only in `.rodata`, which holds
+each one's compiled QML. Nothing is shaken yet, so every application carries the whole toolkit it
+links; what shaking removes will show here as `.text` that differs between them.
+
+"The binary's size and the file pages it keeps in memory (2026-10-18)" below says what the
+`ljos` command carries and what its pages cost in memory. "Cross-compiling for a small board"
+above builds for another machine.
 
 ## Where the first frame's time goes
 

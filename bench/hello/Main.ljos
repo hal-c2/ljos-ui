@@ -1,0 +1,31 @@
+import Ljos.Ui
+import Ljos.Core
+import Ljos.Controls
+import Ljos.Layout
+
+// The least an application with controls ships: a window, a column, a
+// text and a button. `mise run bench:size` builds it with `mise run bundle`
+// and holds its stripped size to bench/baseline/size.json, so a change that
+// grows every program is seen in the commit that makes it
+// (docs/BENCHMARKS.md, "What a program weighs"). It is the minimal app of
+// docs/research/14-tree-shaking.md, in Ljós's dialect.
+ApplicationWindow {
+    id: window
+    width: 320
+    height: 200
+    visible: true
+    property int count: 0
+
+    Column {
+        anchors.centerIn: parent
+        spacing: 8
+
+        Text {
+            text: plural(window.count, { one: "Clicked # time", other: "Clicked # times" })
+        }
+        Button {
+            text: t`Click`
+            onClicked: window.count += 1
+        }
+    }
+}

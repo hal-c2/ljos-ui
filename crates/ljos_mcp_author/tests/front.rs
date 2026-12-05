@@ -695,6 +695,26 @@ fn a_type_given_as_a_component_is_a_use_of_it() {
     assert_eq!(types, ["Item", "Loader", "Rectangle"], "{usage:?}");
 }
 
+#[test]
+fn a_ljos_file_sees_its_prelude() {
+    // `Text` is `Ljos.Ui`'s without an import (DIALECT.md §4.24), in the
+    // file checked and in the file beside it the check reads.
+    let dir = project(&[
+        ("Main.ljos", "Item {\n    Text { }\n    Card { }\n}\n"),
+        ("Card.ljos", "Item {\n    Text { }\n}\n"),
+    ]);
+    let diagnostics = run(dir.path(), &["Main.ljos"], false);
+    assert!(
+        with_code(&diagnostics, "unknown-type").is_empty(),
+        "{diagnostics:?}"
+    );
+    let diagnostics = run(dir.path(), &["Card.ljos", "Main.ljos"], false);
+    assert!(
+        with_code(&diagnostics, "unknown-type").is_empty(),
+        "{diagnostics:?}"
+    );
+}
+
 /// The directories the project walk reads at most, the root among them.
 const SCANNED_DIRS: usize = 20_000;
 

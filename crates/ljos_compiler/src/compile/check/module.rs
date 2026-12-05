@@ -7,6 +7,8 @@
 //! A module is read once, the first time it is reached, in the checker of
 //! the file that reaches it, so its types are of the file's own arena.
 
+use std::collections::HashSet;
+
 use ljos_front::{
     TypeOracle,
     names::Target,
@@ -16,8 +18,10 @@ use ljos_syntax::{
     Allocator, GetSpan, Span,
     ast::{LjosDocument, LjosImportSource},
     js::{
-        BindingPattern, Declaration, ImportDeclarationSpecifier, ImportOrExportKind, Program,
-        Statement, TSInterfaceHeritage, TSType, TSTypeName, VariableDeclarationKind,
+        BindingPattern, Class, Declaration, ImportDeclarationSpecifier, ImportOrExportKind,
+        Program, Statement, TSEnumDeclaration, TSInterfaceDeclaration, TSInterfaceHeritage,
+        TSNamespaceDeclaration, TSType, TSTypeAliasDeclaration, TSTypeName, TSTypeParameter,
+        VariableDeclarationKind,
     },
 };
 
@@ -49,9 +53,19 @@ pub(in crate::compile) struct Module<'a> {
     /// The declarations of a JavaScript file (`calc.d.ts`): types alone,
     /// with nothing that runs.
     declarations: bool,
+    /// The type names it declares anywhere in it, collected once: every
+    /// type name it writes that the checker has not bound is looked up.
+    types: HashSet<&'a str>,
     /// What is found in it before it is read, at `original`'s offsets: a
     /// `.ts` module's `match`, which is the syntax of an `.lts` one.
     pub(super) said: Vec<(Code, String, Span)>,
+}
+
+impl Module<'_> {
+    /// Whether it declares a type `name` anywhere in it.
+    pub(super) fn declares_type(&self, name: &str) -> bool {
+        self.types.contains(name)
+    }
 }
 
 /// What a module gives its importers: the names it exports, as values and
@@ -242,6 +256,7 @@ pub(in crate::compile) fn modules<'a, O: TypeOracle>(
                 keys.push(key);
             }
         }
+        let types = declared_types(&parsed.program);
         modules.push(Module {
             key,
             map,
@@ -251,6 +266,7 @@ pub(in crate::compile) fn modules<'a, O: TypeOracle>(
             faults,
             broken,
             declarations,
+            types,
             said,
         });
     }
@@ -316,12 +332,33 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         let Some(Target::Namespace(Source::Path(path))) = self.c.lookup(name, at)?.target else {
             return None;
         };
-        let key = self.c.project.front().import_dir(self.c.key, &path);
-        if erase::is_module(&path) {
+        self.script_module(&path)
+    }
+
+    /// The module the script the file imports as `path` is read as: the
+    /// module itself, or the declarations beside a JavaScript file.
+    pub(super) fn script_module(&mut self, path: &str) -> Option<usize> {
+        let key = self.c.project.front().import_dir(self.c.key, path);
+        if erase::is_module(path) {
             self.module_at(&key)
         } else {
             self.module_at(&erase::declarations_of(&key)?)
         }
+    }
+
+    /// The script and the name in it that the `.ljos` file imports by name
+    /// as `local` (`import { type Filter } from "./logic.lts"`), if it does.
+    pub(super) fn named_import(&self, local: &str) -> Option<(String, String)> {
+        if self.module.is_some() {
+            return None;
+        }
+        let front = self.c.project.front();
+        let (import, name) = front.summary(self.c.key)?.named(local)?;
+        let script = matches!(
+            ljos_front::imports::resolve(front, self.c.key, &import.specifier),
+            ljos_front::imports::Resolved::Script(_)
+        );
+        script.then(|| (import.specifier.clone(), name.imported.clone()))
     }
 
     /// The JavaScript file at `key` as a value: the module its
@@ -340,6 +377,52 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             // cycle, are let by, as a module is.
             None => Ty::ERROR,
         }
+    }
+
+    /// What the `.ljos` file reads as `name` of `import { name } from
+    /// specifier`, written at `span`: what the module exports as `name`.
+    /// A JavaScript file with no declarations beside it gives `ts-boundary`,
+    /// as `Util.add` of `import * as Util` does, and a name the module does
+    /// not export is said.
+    pub(super) fn imported_value(&mut self, specifier: &str, name: &str, span: Span) -> Ty {
+        if !erase::is_module(specifier) {
+            let key = self.c.project.front().import_dir(self.c.key, specifier);
+            let declared = erase::declarations_of(&key).is_some_and(|d| self.reaches(&d));
+            if !declared {
+                self.boundary(&key, name, span);
+                return Ty::ERROR;
+            }
+        }
+        // DECISION: a module that is not there, or one being read, is let
+        // by here, as a namespace's is.
+        let Some(index) = self.script_module(specifier) else {
+            return Ty::ERROR;
+        };
+        match self.exported(index, name).0 {
+            Some(ty) => ty,
+            None => {
+                self.not_exported(index, name, Space::Value, span);
+                Ty::ERROR
+            }
+        }
+    }
+
+    /// Whether `name` is the namespace of the file's `import type * as`,
+    /// which is no value.
+    pub(super) fn type_only_namespace(&self, name: &str) -> bool {
+        if self.module.is_some() {
+            return false;
+        }
+        self.c
+            .project
+            .front()
+            .summary(self.c.key)
+            .is_some_and(|summary| {
+                summary
+                    .module_imports
+                    .iter()
+                    .any(|import| import.type_only && import.namespace.as_deref() == Some(name))
+            })
     }
 
     /// Whether the file reaches a module at `key`.
@@ -396,12 +479,20 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     /// when its first part names a module the file imports
     /// (`property Logic.Row picked`).
     pub(super) fn module_type(&mut self, parts: &[&str], span: Span) -> Option<Ty> {
-        let [namespace, name] = parts else {
-            return None;
+        let (index, name, at) = match parts {
+            [namespace, name] => (
+                self.imported_module(namespace, span.start)?,
+                (*name).to_string(),
+                Span::new(span.end - name.len() as u32, span.end),
+            ),
+            // `property Filter working` of `import { type Filter } from`.
+            [local] => {
+                let (specifier, name) = self.named_import(local)?;
+                (self.script_module(&specifier)?, name, span)
+            }
+            _ => return None,
         };
-        let index = self.imported_module(namespace, span.start)?;
-        let at = Span::new(span.end - name.len() as u32, span.end);
-        Some(self.exported_type(index, name, at))
+        Some(self.exported_type(index, &name, at))
     }
 
     /// Reports `name`, written at `span`, as one the module at `index`
@@ -951,4 +1042,208 @@ pub(super) fn bases_first<'d, 'a>(
         visit(at, &declarations, &mut seen, &mut order);
     }
     order
+}
+
+/// The type names `program` declares anywhere: an interface, a type
+/// alias, an enum, a class or a namespace, a type parameter of any of its
+/// declarations, or an import's local name, whether the import was read or
+/// not. A name it declares is one the checker bound out of reach or let by
+/// already, so it is never reported as unknown.
+fn declared_types<'a>(program: &Program<'a>) -> HashSet<&'a str> {
+    struct Declared<'a>(HashSet<&'a str>);
+    impl<'a> Visit<'a> for Declared<'a> {
+        fn visit_ts_interface_declaration(&mut self, it: &TSInterfaceDeclaration<'a>) {
+            self.0.insert(it.id.name.as_str());
+            walk::walk_ts_interface_declaration(self, it);
+        }
+        fn visit_ts_type_alias_declaration(&mut self, it: &TSTypeAliasDeclaration<'a>) {
+            self.0.insert(it.id.name.as_str());
+            walk::walk_ts_type_alias_declaration(self, it);
+        }
+        fn visit_ts_enum_declaration(&mut self, it: &TSEnumDeclaration<'a>) {
+            self.0.insert(it.id.name.as_str());
+            walk::walk_ts_enum_declaration(self, it);
+        }
+        fn visit_class(&mut self, it: &Class<'a>) {
+            if let Some(id) = &it.id {
+                self.0.insert(id.name.as_str());
+            }
+            walk::walk_class(self, it);
+        }
+        fn visit_ts_namespace_declaration(&mut self, it: &TSNamespaceDeclaration<'a>) {
+            self.0.insert(it.id.name.as_str());
+            walk::walk_ts_namespace_declaration(self, it);
+        }
+        fn visit_ts_type_parameter(&mut self, it: &TSTypeParameter<'a>) {
+            self.0.insert(it.name.name.as_str());
+            walk::walk_ts_type_parameter(self, it);
+        }
+        fn visit_import_declaration_specifier(&mut self, it: &ImportDeclarationSpecifier<'a>) {
+            self.0.insert(it.local().name.as_str());
+        }
+    }
+    let mut declared = Declared(HashSet::new());
+    declared.visit_program(program);
+    declared.0
+}
+
+/// Whether `name` is a global type of the TypeScript library a module is
+/// checked against (`lib: es2022, esnext.disposable`), which the checker
+/// may not model but tsc knows.
+pub(super) fn lib_type(name: &str) -> bool {
+    matches!(
+        name,
+        "PropertyKey"
+            | "PropertyDescriptor"
+            | "PropertyDescriptorMap"
+            | "Object"
+            | "ObjectConstructor"
+            | "Function"
+            | "FunctionConstructor"
+            | "CallableFunction"
+            | "NewableFunction"
+            | "ThisParameterType"
+            | "OmitThisParameter"
+            | "IArguments"
+            | "String"
+            | "StringConstructor"
+            | "Boolean"
+            | "BooleanConstructor"
+            | "Number"
+            | "NumberConstructor"
+            | "Symbol"
+            | "SymbolConstructor"
+            | "BigInt"
+            | "BigIntConstructor"
+            | "TemplateStringsArray"
+            | "ImportMeta"
+            | "ImportCallOptions"
+            | "ImportAttributes"
+            | "Math"
+            | "Date"
+            | "DateConstructor"
+            | "RegExp"
+            | "RegExpConstructor"
+            | "RegExpMatchArray"
+            | "RegExpExecArray"
+            | "RegExpIndicesArray"
+            | "Error"
+            | "ErrorConstructor"
+            | "ErrorOptions"
+            | "EvalError"
+            | "RangeError"
+            | "ReferenceError"
+            | "SyntaxError"
+            | "TypeError"
+            | "URIError"
+            | "AggregateError"
+            | "SuppressedError"
+            | "JSON"
+            | "Array"
+            | "ArrayConstructor"
+            | "ReadonlyArray"
+            | "ConcatArray"
+            | "ArrayLike"
+            | "TypedPropertyDescriptor"
+            | "PromiseLike"
+            | "PromiseConstructorLike"
+            | "Promise"
+            | "PromiseConstructor"
+            | "Awaited"
+            | "Partial"
+            | "Required"
+            | "Readonly"
+            | "Pick"
+            | "Record"
+            | "Exclude"
+            | "Extract"
+            | "Omit"
+            | "NonNullable"
+            | "Parameters"
+            | "ConstructorParameters"
+            | "ReturnType"
+            | "InstanceType"
+            | "Uppercase"
+            | "Lowercase"
+            | "Capitalize"
+            | "Uncapitalize"
+            | "NoInfer"
+            | "ThisType"
+            | "WeakKey"
+            | "WeakKeyTypes"
+            | "ArrayBuffer"
+            | "ArrayBufferLike"
+            | "ArrayBufferTypes"
+            | "ArrayBufferView"
+            | "SharedArrayBuffer"
+            | "DataView"
+            | "Int8Array"
+            | "Uint8Array"
+            | "Uint8ClampedArray"
+            | "Int16Array"
+            | "Uint16Array"
+            | "Int32Array"
+            | "Uint32Array"
+            | "Float32Array"
+            | "Float64Array"
+            | "BigInt64Array"
+            | "BigUint64Array"
+            | "Map"
+            | "MapConstructor"
+            | "ReadonlyMap"
+            | "WeakMap"
+            | "Set"
+            | "SetConstructor"
+            | "ReadonlySet"
+            | "WeakSet"
+            | "WeakRef"
+            | "FinalizationRegistry"
+            | "Iterator"
+            | "Iterable"
+            | "IterableIterator"
+            | "IteratorResult"
+            | "IteratorYieldResult"
+            | "IteratorReturnResult"
+            | "IteratorObject"
+            | "BuiltinIteratorReturn"
+            | "ArrayIterator"
+            | "MapIterator"
+            | "SetIterator"
+            | "StringIterator"
+            | "Generator"
+            | "GeneratorFunction"
+            | "AsyncIterable"
+            | "AsyncIterator"
+            | "AsyncIterableIterator"
+            | "AsyncIteratorObject"
+            | "AsyncGenerator"
+            | "AsyncGeneratorFunction"
+            | "PromiseSettledResult"
+            | "PromiseFulfilledResult"
+            | "PromiseRejectedResult"
+            | "ProxyHandler"
+            | "Proxy"
+            | "Reflect"
+            | "Intl"
+            | "Atomics"
+            | "Disposable"
+            | "AsyncDisposable"
+            | "DisposableStack"
+            | "AsyncDisposableStack"
+            | "ClassDecorator"
+            | "PropertyDecorator"
+            | "MethodDecorator"
+            | "ParameterDecorator"
+            | "DecoratorContext"
+            | "DecoratorMetadata"
+            | "DecoratorMetadataObject"
+            | "ClassDecoratorContext"
+            | "ClassMethodDecoratorContext"
+            | "ClassGetterDecoratorContext"
+            | "ClassSetterDecoratorContext"
+            | "ClassAccessorDecoratorContext"
+            | "ClassAccessorDecoratorTarget"
+            | "ClassAccessorDecoratorResult"
+            | "ClassFieldDecoratorContext"
+    )
 }

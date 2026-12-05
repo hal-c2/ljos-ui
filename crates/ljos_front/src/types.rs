@@ -2,15 +2,17 @@
 //!
 //! A name is looked up the way QML does: the file's inline components, then
 //! its imports from the last to the first, then the files next to it, then the
-//! modules the file is a type of. What the runtime's own types have comes
-//! from the [`TypeOracle`]; what a component has, from the file that declares
-//! it.
+//! modules the file is a type of. A `.ljos` file looks in what it imports by
+//! name before its other imports, and in its prelude after everything else
+//! (docs/DIALECT.md §4.24). What the runtime's own types have comes from the
+//! [`TypeOracle`]; what a component has, from the file that declares it.
 
 use std::collections::HashSet;
 
 use crate::{
+    imports::{self, PRELUDE, Resolved},
     oracle::{Property, TypeOracle},
-    project::{ControlsStyle, Key, Project, Shape, Source, directory, join},
+    project::{ControlsStyle, Key, Project, Shape, Source, Summary, directory, join},
 };
 
 /// The module whose types are the chosen style's.
@@ -177,6 +179,10 @@ impl<'p, O: TypeOracle> Types<'p, O> {
             [qualifier, name] => (Some(*qualifier), *name),
             _ => return None,
         };
+        // The root of a file of components holds them and is nothing else.
+        if summary.rootless && parts == [""] {
+            return self.holder();
+        }
         if qualifier.is_none() {
             let key = Key {
                 file: self.file.to_string(),
@@ -187,6 +193,11 @@ impl<'p, O: TypeOracle> Types<'p, O> {
                     kind: Kind::Component(key),
                     origin: Origin::Inline,
                 });
+            }
+            // A name the file imports by name is what the import gives, or
+            // nothing: never another of the name further down the order.
+            if summary.named(name).is_some() {
+                return self.named(summary, name);
             }
         }
         // The last such module the file imports, if the name is nothing
@@ -267,12 +278,16 @@ impl<'p, O: TypeOracle> Types<'p, O> {
                 }
             }
         }
-        if qualifier.is_some() {
-            return stand_in.and_then(|uri| self.standing_in(uri));
+        if let Some(qualifier) = qualifier {
+            return self
+                .exported(summary, qualifier, name)
+                .or_else(|| stand_in.and_then(|uri| self.standing_in(uri)));
         }
         // The file's own directory is imported before anything else, so
-        // everything else comes first.
-        if let Some(file) = self.file_named(directory(self.file), name) {
+        // everything else comes first. A file of components is not a type.
+        if let Some(file) = self.file_named(directory(self.file), name)
+            && !self.is_rootless(&file)
+        {
             return Some(file_found(&file));
         }
         // So is the module the file is a type of, wherever its files are.
@@ -291,7 +306,187 @@ impl<'p, O: TypeOracle> Types<'p, O> {
                 });
             }
         }
+        if let Some(found) = self.prelude_type(summary, name) {
+            return Some(found);
+        }
         stand_in.and_then(|uri| self.standing_in(uri))
+    }
+
+    /// The type of the prelude's named `name`, when the file has the prelude.
+    fn prelude_type(&self, summary: &Summary, name: &str) -> Option<Found<O::Type>> {
+        if !summary.prelude() {
+            return None;
+        }
+        PRELUDE.iter().find_map(|uri| {
+            let ty = self.oracle.module_type(uri, name)?;
+            Some(Found {
+                kind: Kind::Builtin(ty),
+                origin: Origin::Module((*uri).to_string()),
+            })
+        })
+    }
+
+    /// What the root of a file of components is: an object that holds
+    /// them, which nothing makes.
+    fn holder(&self) -> Option<Found<O::Type>> {
+        let (uri, ty) = [("Ljos.Core", "Object"), ("QtQml", "QtObject")]
+            .into_iter()
+            .find_map(|(uri, name)| Some((uri, self.oracle.module_type(uri, name)?)))?;
+        Some(Found {
+            kind: Kind::Builtin(ty),
+            origin: Origin::Module(uri.to_string()),
+        })
+    }
+
+    fn is_rootless(&self, file: &str) -> bool {
+        self.project
+            .summary(file)
+            .is_some_and(|summary| summary.rootless)
+    }
+
+    /// `name`, as the file imports it by name (`import { Badge } from
+    /// "./Kit.ljos"`): a component of a file, a file of a directory, or a
+    /// type a script exports.
+    pub(crate) fn named(&self, summary: &Summary, name: &str) -> Option<Found<O::Type>> {
+        let (import, imported) = summary.named(name)?;
+        let key = match imports::resolve(self.project, self.file, &import.specifier) {
+            // A script's types are the Controllers it exports, filed under
+            // it (`breakpoint.ts/Breakpoint`).
+            Resolved::Script(script) => Key {
+                file: self.file_named(&script, &imported.imported)?,
+                inline: None,
+            },
+            Resolved::Directory(dir) => Key {
+                file: self
+                    .file_named(&dir, &imported.imported)
+                    .filter(|file| !self.is_rootless(file))?,
+                inline: None,
+            },
+            Resolved::File(file) => imports::export(self.project, &file, &imported.imported)?,
+        };
+        Some(Found {
+            origin: Origin::File(key.file.clone()),
+            kind: Kind::Component(key),
+        })
+    }
+
+    /// `Kit.Badge`: a component the file `Kit` exports, where `Kit` is what
+    /// the file imports `* as Kit` or a file beside it.
+    fn exported(&self, summary: &Summary, qualifier: &str, name: &str) -> Option<Found<O::Type>> {
+        let file = self.qualified_file(summary, qualifier)?;
+        let key = imports::export(self.project, &file, name)?;
+        Some(Found {
+            kind: Kind::Component(key),
+            origin: Origin::Namespace,
+        })
+    }
+
+    /// The file `qualifier` names in `Kit.Badge`: what `import * as Kit from
+    /// "./Kit.ljos"` imports, else the file a module the file imports names
+    /// `Kit` (a `qmldir` line), `Kit` beside the file, or the file a module
+    /// the file is in names `Kit`, in the order types are looked for.
+    fn qualified_file(&self, summary: &Summary, qualifier: &str) -> Option<String> {
+        let mut starred = summary
+            .module_imports
+            .iter()
+            .filter(|import| import.namespace.as_deref() == Some(qualifier))
+            .peekable();
+        // `import * as Kit` says what `Kit` is, whatever it leads to: a
+        // directory's `Kit.Badge` is its file, which `find` looks for.
+        if starred.peek().is_some() {
+            return starred.find_map(|import| {
+                match imports::resolve(self.project, self.file, &import.specifier) {
+                    Resolved::File(file) => Some(file),
+                    Resolved::Script(_) | Resolved::Directory(_) => None,
+                }
+            });
+        }
+        let module_file = |uri: &str| self.project.module_type(uri, qualifier).map(str::to_string);
+        summary
+            .imports
+            .iter()
+            .rev()
+            .filter(|import| import.alias.is_none())
+            .find_map(|import| match &import.source {
+                Source::Module(uri) => module_file(uri),
+                Source::Path(_) => None,
+            })
+            .or_else(|| self.file_named(directory(self.file), qualifier))
+            .or_else(|| {
+                self.project
+                    .modules_of(self.file)
+                    .iter()
+                    .find_map(|uri| module_file(uri))
+            })
+    }
+
+    /// What an error says of the type name `parts` that [`find`](Self::find)
+    /// does not find: that the component is one its file does not export,
+    /// that a file of components is no type, or that nothing imported has
+    /// the name.
+    pub fn unknown_type(&self, parts: &[&str]) -> String {
+        let written = parts.join(".");
+        let summary = self.project.summary(self.file);
+        let not_exported = match (parts, summary) {
+            ([qualifier, _], Some(summary)) => self.qualified_file(summary, qualifier),
+            ([name], Some(summary)) => summary.named(name).and_then(|(import, _)| {
+                match imports::resolve(self.project, self.file, &import.specifier) {
+                    Resolved::File(file) => Some(file),
+                    Resolved::Script(_) | Resolved::Directory(_) => None,
+                }
+            }),
+            _ => None,
+        };
+        if let Some(file) = not_exported
+            && self.project.has(&file)
+        {
+            let exports = imports::exports(self.project, &file);
+            return format!(
+                "`{written}` is not exported by `{}`, which exports {}",
+                imports::file_name(self.project, &file),
+                imports::listed(&exports)
+            );
+        }
+        if let [name] = parts
+            && let Some(file) = self.file_named(directory(self.file), name)
+            && self.is_rootless(&file)
+        {
+            return format!(
+                "`{written}` is `{}`, a file of components and no type: it exports {}",
+                imports::file_name(self.project, &file),
+                imports::listed(&imports::exports(self.project, &file))
+            );
+        }
+        crate::oracle::unknown_type(self.oracle, &written)
+    }
+
+    /// The warning for an object of the type `parts` that is a file beside
+    /// this one, found where the prelude has a type of the name too: the
+    /// file wins without the file saying so (docs/DIALECT.md §4.24).
+    pub fn prelude_shadow(&self, parts: &[&str], found: &Found<O::Type>) -> Option<String> {
+        let [name] = parts else {
+            return None;
+        };
+        let summary = self.project.summary(self.file)?;
+        if !summary.prelude() || summary.named(name).is_some() {
+            return None;
+        }
+        let Origin::File(file) = &found.origin else {
+            return None;
+        };
+        if self.file_named(directory(self.file), name).as_ref() != Some(file) {
+            return None;
+        }
+        if !PRELUDE
+            .iter()
+            .any(|uri| self.oracle.module_type(uri, name).is_some())
+        {
+            return None;
+        }
+        Some(format!(
+            "`{name}` is `{}` beside this file, which hides the prelude's `{name}`; import it by name to say so",
+            imports::file_name(self.project, file)
+        ))
     }
 
     /// What a name of `uri`, a module the runtime does not have, is.
@@ -459,12 +654,15 @@ impl<'p, O: TypeOracle> Types<'p, O> {
         false
     }
 
-    /// Whether the file imports the module `uri` itself, not `as` a name.
+    /// Whether the file imports the module `uri` itself, not `as` a name:
+    /// also a module of the prelude of a `.ljos` file.
     pub fn imports(&self, uri: &str) -> bool {
         self.project.summary(self.file).is_some_and(|summary| {
-            summary.imports.iter().any(|import| {
-                import.alias.is_none() && matches!(&import.source, Source::Module(m) if m == uri)
-            })
+            (summary.prelude() && PRELUDE.contains(&uri))
+                || summary.imports.iter().any(|import| {
+                    import.alias.is_none()
+                        && matches!(&import.source, Source::Module(m) if m == uri)
+                })
         })
     }
 

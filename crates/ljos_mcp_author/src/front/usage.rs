@@ -120,18 +120,18 @@ pub(super) fn collect(root: &Path) -> Usage {
             .map_or_else(|_| path.to_string_lossy(), |p| p.to_string_lossy())
             .replace('\\', "/");
         let Ok(text) = std::fs::read_to_string(&path) else {
-            loader.insert(&key, None);
+            loader.insert(&key, &path, None);
             usage.unparsed.push(shown);
             continue;
         };
         let allocator = Allocator::default();
         let parsed = ljos_syntax::parse(&allocator, &text);
         if parsed.is_ok() {
-            loader.insert(&key, Some(summarize(&parsed.document)));
+            loader.insert(&key, &path, Some(summarize(&parsed.document)));
             parsed_ok.push((key, shown, text));
         } else {
             // What did parse still tells others what this file's type has.
-            loader.insert_partial(&key, &text);
+            loader.insert_partial(&key, &path, &text);
             usage.unparsed.push(shown);
         }
     }

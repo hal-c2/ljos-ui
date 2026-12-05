@@ -11,9 +11,12 @@
 //! 4. what a delegate is given (`index`, `modelData`, the model's roles),
 //! 5. the components around it, each by its ids, its root and what it is
 //!    given, the nearest first,
-//! 6. a type or namespace the file imports (capitalised names),
+//! 6. what a `.ljos` file imports by name (`import { count } from
+//!    "./logic.lts"`), then a type or namespace the file imports
+//!    (capitalised names),
 //! 7. what QML and JavaScript put in every scope,
-//! 8. what `Ljos.Core` gives a file that imports it: [`CORE_GLOBALS`].
+//! 8. what `Ljos.Core` gives a file that imports it, or a `.ljos` file's
+//!    prelude: [`CORE_GLOBALS`].
 //!
 //! `pragma ComponentBehavior: Bound` changes the order: the ids of every
 //! component around come before any property, and a delegate is given
@@ -51,6 +54,15 @@ pub enum Target<T> {
     Type(Found<T>),
     /// What the file imports `as` the name.
     Namespace(Source),
+    /// What a script exports under `name`, which a `.ljos` file imports by
+    /// name: `count` of `import { count } from "./logic.lts"`, or `n` of
+    /// `import { count as n }`.
+    Imported {
+        /// The script, as the import writes it.
+        specifier: String,
+        /// The name the script exports it under.
+        name: String,
+    },
     Global(Global),
 }
 
@@ -123,7 +135,12 @@ impl<O: TypeOracle> Names<'_, '_, '_, O> {
             self.unbound(name, offset)
         };
         if resolution.target.is_none() && resolution.roles.is_empty() {
-            resolution.target = global(name).or_else(|| self.core(name)).map(Target::Global);
+            // What the file says it imports, it means: `logic` of `import *
+            // as logic` too.
+            resolution.target = self
+                .imported(name)
+                .or_else(|| self.types.namespace(name).cloned().map(Target::Namespace))
+                .or_else(|| global(name).or_else(|| self.core(name)).map(Target::Global));
         }
         resolution.aimed = aimed;
         if resolution.target.is_none()
@@ -279,6 +296,10 @@ impl<O: TypeOracle> Names<'_, '_, '_, O> {
 
     /// A capitalised name: a global, a namespace, or a type.
     fn capitalised(&self, name: &str) -> Option<Target<O::Type>> {
+        // What the file says it imports, it means.
+        if let Some(target) = self.imported(name) {
+            return Some(target);
+        }
         // A class of fetch's is the page's, and names as common as
         // `Request` or `Headers` are a project's own types first: those
         // were there before fetch was.
@@ -296,6 +317,24 @@ impl<O: TypeOracle> Names<'_, '_, '_, O> {
             .map(Target::Type)
             .or_else(|| self.core(name).map(Target::Global))
             .or_else(|| fetch.then_some(Target::Global(Global::Js)))
+    }
+
+    /// `name`, as the file imports it by name: a type (a file's component,
+    /// a Controller a script exports), else a value a script exports.
+    fn imported(&self, name: &str) -> Option<Target<O::Type>> {
+        let summary = self.types.project.summary(self.types.file)?;
+        let (import, imported) = summary.named(name)?;
+        if let Some(found) = self.types.named(summary, name) {
+            return Some(Target::Type(found));
+        }
+        let script = matches!(
+            crate::imports::resolve(self.types.project, self.types.file, &import.specifier),
+            crate::imports::Resolved::Script(_)
+        );
+        (script && !imported.type_only).then(|| Target::Imported {
+            specifier: import.specifier.clone(),
+            name: imported.imported.clone(),
+        })
     }
 
     /// `name` as what `Ljos.Core` gives, when the file imports it itself.

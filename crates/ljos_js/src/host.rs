@@ -4066,6 +4066,15 @@ fn thrown_fault<'js>(
     fault
 }
 
+/// A value a script threw, as a fault labelled `label`: what a runtime of
+/// its own (a worker's) reports, worded as [`JsHost`] words its own. Heap
+/// exhaustion is told by identity, before any property of the value is
+/// read, and an error is named by its kind (`TypeError: ...`). There is no
+/// source mapper: the file and line are the script's own.
+pub fn describe_thrown(thrown: &Value<'_>, label: &str) -> JsFault {
+    describe_exception(thrown, label, Sources::default())
+}
+
 fn describe_exception(
     thrown: &Value<'_>,
     label: &str,

@@ -149,6 +149,7 @@ impl<'a, T: Copy + Eq> Tree<'a, T> {
         };
         analysis.component(&document.root, None, false);
         analysis.aliases();
+        analysis.errors.extend(crate::imports::findings(&types));
         analysis.tree
     }
 
@@ -384,12 +385,21 @@ impl<'a, O: TypeOracle> Analysis<'a, '_, '_, O> {
     fn object(&mut self, object: &LjosObject<'a>, context: usize) -> usize {
         let parts: Vec<&str> = object.type_name.parts.iter().copied().collect();
         let found = self.types.find(&parts);
-        if found.is_none() {
-            self.errors.push(Error::with_code(
+        match &found {
+            None => self.errors.push(Error::with_code(
                 Code::UnknownType,
-                crate::oracle::unknown_type(self.types.oracle, &object.type_name.to_string()),
+                self.types.unknown_type(&parts),
                 object.type_name.span,
-            ));
+            )),
+            Some(found) => {
+                if let Some(message) = self.types.prelude_shadow(&parts, found) {
+                    self.errors.push(Error::with_code(
+                        Code::PreludeShadow,
+                        message,
+                        object.type_name.span,
+                    ));
+                }
+            }
         }
         let (kind, origin) =
             found.map_or((None, None), |found| (Some(found.kind), Some(found.origin)));

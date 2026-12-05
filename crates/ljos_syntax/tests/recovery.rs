@@ -397,6 +397,20 @@ fn without_a_root_type_the_document_panics_but_keeps_the_header() {
 }
 
 #[test]
+fn a_broken_exported_component_loses_only_itself() {
+    let source = "export component Bad Item {}\nexport component Good: Item { a: 1 }\n";
+    let r = recover(source);
+    assert_eq!(r.outline, strs(&["component Good", "  binding a"]));
+    // What is said is said of the broken line alone.
+    assert!(
+        !r.positions.is_empty() && r.positions.iter().all(|(line, _)| *line == 1),
+        "{:?} {:?}",
+        r.positions,
+        r.messages
+    );
+}
+
+#[test]
 fn valid_files_are_untouched() {
     let r = recover("import QtQuick\nItem { a: 1; Rectangle { b: 2 } }\n");
     assert!(r.positions.is_empty());

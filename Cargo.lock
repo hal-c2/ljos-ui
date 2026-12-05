@@ -4344,6 +4344,7 @@ dependencies = [
  "ljos_runtime",
  "ljos_studio",
  "ljos_test",
+ "png",
  "qt_types",
  "slotmap",
  "smallvec",
@@ -5329,6 +5330,17 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "url",
+]
+
+[[package]]
+name = "ljos_worker"
+version = "0.0.0"
+dependencies = [
+ "ljos_js",
+ "ljos_rquickjs_core",
+ "ljos_runtime",
+ "thiserror 2.0.21",
+ "tokio",
 ]
 
 [[package]]
