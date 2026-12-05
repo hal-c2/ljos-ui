@@ -231,6 +231,8 @@ ljos-ui/
 │   │                           Keychain, Credential Manager); no engine, no QML
 │   ├── ljos_media/             QtMultimedia playback: players, outputs, SoundEffect,
 │   │                           media clock, null sink [features decode, audio] (7.6)
+│   ├── ljos_webrtc/            Ljos.WebRtc: W3C peer connections and data channels on the
+│   │                           sans-IO `rtc` crate, opt-in through `webrtc` (7.10)
 │   ├── ljos_lottie/            Qt.labs.lottieqt: LottieAnimation, own Lottie model (7.7)
 │   ├── ljos_jsonmodel/         Ljos.Models: JsonListModel, rows from a JSON document (M2)
 │   ├── ljos_folderlistmodel/   Qt.labs.folderlistmodel: a read-only list model of a folder's files
@@ -848,6 +850,28 @@ QtQuick3D, to the Qt 6 documentation and how `qml6` behaves (`features/quick3d/`
 **Not built:** a declarative grouped binding on `userScripts` (`userScripts.collection: [...]`: the collection is made when the view completes, after the binding would have been set), `recentlyAudible` (CEF's audio handler takes the sound away from the speakers, so it cannot say what is heard), downloads, permissions and certificate errors, `printToPdf`, find-in-page, `loadHtml`'s `baseUrl` (the HTML loads as a `data:` URL, so relative resources do not resolve against `baseUrl` and the page has no origin to share), dev tools, the Chromium sandbox, a signed or notarised macOS bundle (`ljos-webengine-bundle` makes an unsigned one), accelerated (shared-texture) off-screen rendering, and `WebChannel`.
 
 **On the web.** `ljos-web` can only stand a view in with an `<iframe>`. What cannot work there: `runJavaScript` and user scripts in a page of another origin, `grabToImage`, console messages and title and URL changes from another origin, history beyond the frame's own, zoom of the page, and a profile of its own.
+
+### 7.10 WebRTC (`ljos_webrtc`)
+
+`Ljos.WebRtc` 1.0 is the W3C `RTCPeerConnection` and `RTCDataChannel` for QML, so that a script shim can give a page the browser's API over them (`features/webrtc/`). Qt has no WebRTC module; this is Ljós's own. It has no media yet: tracks, transceivers and `getUserMedia` come later.
+
+- `PeerConnection`: `iceServers`, `iceTransportPolicy` and `bundlePolicy`, read when the connection is first used; `signalingState`, `iceGatheringState`, `iceConnectionState`, `connectionState`, `sctpState` (`RTCPeerConnection.sctp.state`, empty until there is one), the six descriptions as `{type, sdp}` and `canTrickleIceCandidates`; `createOffer`, `createAnswer`, `setLocalDescription` (null is the implicit description), `setRemoteDescription`, `addIceCandidate` (null is the end of candidates), `createDataChannel` and `close`; the signals `negotiationNeeded`, `iceCandidate` (null once gathering is complete) and `dataChannel`.
+- A promise of the browser is a request id here. Each asynchronous method returns one and, on a later turn, emits `resolved(request, value)` or `rejected(request, name, message)`, `name` the DOMException's. They settle in the order they were asked, after the state changes they cause, as the W3C operations chain orders them. What a browser throws at once (`createDataChannel` on a closed connection, `send` on a channel that is not open) throws `"<name>: <message>"`.
+- `DataChannel`: `label`, `ordered`, `maxPacketLifeTime` and `maxRetransmits` (-1 when unset), `protocol`, `negotiated`, `id` (-1 until chosen), `readyState`, `bufferedAmount`, `bufferedAmountLowThreshold`; `send(text)`, `sendBinary(ArrayBuffer or view)` and `close`; `opened`, `message(data, binary)` (an ArrayBuffer when binary), `bufferedAmountLow`, `error`, `closing`, `closed`.
+- `WebRtc.available` is true. A build without the feature has no `Ljos.WebRtc` to import, so a QML file that wants to run there without it checks with a `Loader`, not with this property.
+
+**Crate.** `ljos_webrtc` is a runtime crate: it depends on `ljos_engine`, `ljos_runtime` and `ljos_platform`, never on a parser or egui. The `webrtc` feature of `ljos`, `ljos_shell` and `ljos_cli` registers it; it is in no `default`. The BDD runner always registers it, on the memory network.
+
+**Protocols.** webrtc-rs's `rtc` (pinned `=0.21.2`, MIT or Apache-2.0, every crate under it permissive: MIT, Apache-2.0, ISC, BSD-3-Clause, Zlib, Unicode-3.0, Unlicense). It is sans-IO: it owns no thread, clock or socket, and has no getter for the connection's states, only events. DECISION: `rtc`, not the async `webrtc` crate, because an async runtime's threads and timers would sit beside the Engine's and keep waking.
+
+**Driving.** One drive of a connection runs on the Engine thread, when a datagram arrives, when its deadline comes (an Engine timer, `call_at`) or when a script asks something of it. It hands `rtc` what arrived and what is due, then takes out datagrams to send, events (made into properties and signals), channel messages and the next deadline. Its clock is the Engine's: an `Instant` epoch is tied to the Engine's time on first use, and deadlines are rounded up to the microsecond so a timer never fires a fraction early and asks again. The hub's state is let go before QML hears of anything, so a handler may call into any connection. Idle costs nothing; a connected pair should wake only for the protocols' own timers (ICE consent and keepalives, SCTP's heartbeat). It does not yet: `rtc-ice` 0.21.2 keeps a connected agent ticking at its 200 ms check interval instead of its 2 s keepalive (`get_timeout_interval` starts from the check interval and only lowers it), and since `rtc` gives one deadline for ICE, DTLS and SCTP together the driver cannot stretch that tick alone. The scenario that holds a connected pair to its protocols' timers is `@blocked` on it. DECISION: no transport thread that blocks in a poller and drives `rtc` itself (the design note's first proposal): it would need its own timers beside the Engine's, and the QML objects live on the Engine thread anyway.
+
+**Network.** `rtc` does no gathering and knows no interfaces: the application adds its candidates. On `setLocalDescription` a connection binds one UDP socket per host address (the loopback address and the one the default route leaves from, or the addresses given to `set_network`), adds a host candidate for each, then the end of candidates. Each socket has a thread that sleeps in `recv_from`, queues what arrives (bounded; a full queue drops, as a full socket buffer does) and posts one job to the Engine thread when the queue was empty. Sends go out from the Engine thread. `Network::Memory` is a network inside the application on TEST-NET-1 addresses that delivers on the Engine thread, for tests on a virtual clock.
+
+**Ljós adds** what `rtc` leaves out and a browser does: the `"gathering"` state when gathering starts, the null candidate once it is complete, a candidate's `sdpMid` (the local description's first `a=mid`; `rtc` gives `""`) and `usernameFragment`.
+
+**Not built (M1, M2):** STUN and TURN candidates from `iceServers` (kept, not yet asked), mDNS host candidates, `getStats`, `restartIce`, `getConfiguration`/`setConfiguration`, a certificate the application gives, `RTCError` details on a channel's `error`, `maxMessageSize`; a connected agent ticking at its keepalive interval (an `rtc-ice` fix, above); media.
+
 
 ---
 
