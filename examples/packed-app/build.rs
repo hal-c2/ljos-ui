@@ -2,7 +2,8 @@
 //! program embeds: the directory `LJOS_APP_DIR` names, or `qml/` beside
 //! this file when it names none (so that the workspace builds and checks
 //! this crate like any other). The pack carries no sources: the program
-//! links no parser and never reads them.
+//! links no parser and never reads them. `reach.json` beside it says what
+//! the program reaches from its root.
 
 use std::path::PathBuf;
 
@@ -17,11 +18,13 @@ fn main() {
     let title = std::env::var("LJOS_APP_TITLE").unwrap_or_else(|_| root.clone());
     println!("cargo:rustc-env=LJOS_APP_ROOT={root}");
     println!("cargo:rustc-env=LJOS_APP_TITLE={title}");
-    if let Err(e) = ljos::build::Options::new().without_sources().compile_dirs(
-        &[&dir],
-        register,
-        &out.join("qml.pack"),
-    ) {
+    // `reach.json` beside the pack reads what the program reaches from the
+    // root it runs.
+    if let Err(e) = ljos::build::Options::new()
+        .without_sources()
+        .with_root(root.as_str())
+        .compile_dirs(&[&dir], register, &out.join("qml.pack"))
+    {
         panic!("{}: {e}", dir.display());
     }
 }
