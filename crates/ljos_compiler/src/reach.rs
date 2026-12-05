@@ -1202,7 +1202,9 @@ impl<'r, O: TypeOracle> Project<'r, O> {
                 }
                 Value::Pattern(pattern) => pattern,
             };
-            let keep = if url.placed {
+            // A `qrc:` or `file:` address is from the project's root
+            // wherever it is read.
+            let keep = if url.placed && !is_from_root(&pattern) {
                 anywhere(&pattern)
             } else {
                 locate(here.dir, &pattern)
@@ -1272,6 +1274,7 @@ impl<'r, O: TypeOracle> Project<'r, O> {
                 value,
                 at,
                 warn,
+                or_module,
             } => {
                 // DECISION: `setSource` on an object of the file known to be
                 // no Loader (`settings.setSource(x)` of a Settings) loads
@@ -1290,6 +1293,7 @@ impl<'r, O: TypeOracle> Project<'r, O> {
                             if let Some(path) =
                                 locate(here.dir, &text).filter(|path| !path.is_empty())
                                 && !self.file_at(&path, w)
+                                && !*or_module
                             {
                                 w.unresolved(here, &text);
                             }
@@ -1658,6 +1662,13 @@ fn is_outside(path: &str) -> bool {
 /// root; none when it leaves the project. A `..` that steps back over a
 /// computed part (`*`) may land wherever that part reaches, which may be
 /// directories deep: what is left is what follows, after anything.
+///
+/// DECISION: a computed part may itself hold `/` and `..`
+/// (`"pages/" + name + ".qml"` with `name` `../Help` loads `Help.qml`),
+/// so nothing written before it is sure to be in the path: a pattern
+/// keeps what follows its last computed part, after anything
+/// (`pages/*.qml` is `*.qml`). A keep that is too wide ships a file
+/// more; one too narrow loses a page.
 fn resolve(dir: &str, path: &str) -> Option<String> {
     let mut parts: Vec<&str> = dir.split('/').filter(|part| !part.is_empty()).collect();
     let mut loose = false;
@@ -1677,17 +1688,35 @@ fn resolve(dir: &str, path: &str) -> Option<String> {
         }
     }
     let path = parts.join("/");
+    if let Some(at) = path.rfind('*') {
+        return Some(format!("*{}", path[at + 1..].trim_start_matches('/')));
+    }
     Some(if loose { format!("*{path}") } else { path })
 }
 
 /// Where the address `text`, written in a file of the directory `dir`,
 /// is in the project, as the engine reads it: without its query or
-/// fragment, a `qrc:` address from the project's root (`ljos_engine`'s
-/// `plain_key`), and a pattern that starts computed from anywhere, as
-/// what is computed may hold directories and `..`. None for an address
-/// outside the project.
+/// fragment, a `file:` or `qrc:` address from the project's root
+/// (`ljos_engine`'s `plain_key`, which keys the project's own files as
+/// `file:///{key}.qml`), and a pattern that starts computed from
+/// anywhere, as what is computed may hold directories and `..`. None for
+/// an address outside the project.
 fn locate(dir: &str, text: &str) -> Option<String> {
     let text = strip_query(text);
+    // `plain_key`'s order: `file:///` before `file://`, so the third slash
+    // is not left on the key.
+    if let Some(rest) = text
+        .strip_prefix("file:///")
+        .or_else(|| text.strip_prefix("file://"))
+    {
+        // `file:///C:/x` is a path of the machine, never a key the
+        // engine holds.
+        return if is_outside(rest) {
+            None
+        } else {
+            resolve("", rest)
+        };
+    }
     if let Some(rest) = text.strip_prefix("qrc:") {
         return resolve("", rest);
     }
@@ -1698,6 +1727,12 @@ fn locate(dir: &str, text: &str) -> Option<String> {
         return resolve("", text);
     }
     resolve(dir, text)
+}
+
+/// Whether an address is read from the project's root wherever it is
+/// written, as [`locate`] reads it.
+fn is_from_root(text: &str) -> bool {
+    text.starts_with("qrc:") || text.starts_with("file:")
 }
 
 /// An address without its query or fragment, which name no file.
@@ -1926,6 +1961,10 @@ enum Call {
         /// Where the argument starts, in bytes into the binding's text.
         at: u32,
         warn: bool,
+        /// A written value may be a module's name instead
+        /// (`Qt.createComponent("QtQuick", kind)`): one that names no file
+        /// is no unresolved address.
+        or_module: bool,
     },
     /// `Qt.createComponent(module, type)`.
     Type {
@@ -2025,12 +2064,13 @@ impl Scanner<'_> {
         match (object, method) {
             (Some("Qt"), "createComponent") => {
                 let first = value_of(first);
-                let by_address = |value: Vec<Parts>| Call::Address {
+                let by_address = |value: Vec<Parts>, or_module: bool| Call::Address {
                     callee: "Qt.createComponent".to_owned(),
                     receiver: None,
                     value,
                     at,
                     warn: true,
+                    or_module,
                 };
                 match call.arguments.get(1) {
                     // `(url, mode, parent)` or `(module, type, mode,
@@ -2040,24 +2080,21 @@ impl Scanner<'_> {
                         ty: value_of(second),
                         at,
                     }),
-                    None => self.calls.push(by_address(first)),
-                    Some(second) if is_mode(second) => self.calls.push(by_address(first)),
+                    None => self.calls.push(by_address(first, false)),
+                    Some(second) if is_mode(second) => self.calls.push(by_address(first, false)),
                     // DECISION: a second the text does not say is a mode
                     // or a string (`mode`, `names[i]`) may be either: the
                     // first is taken both ways, but for what it cannot be.
+                    // A written first with no component extension is both:
+                    // the engine loads `pages/Help` by its key as a url.
                     Some(second) => {
                         let (component, module): (Vec<Parts>, Vec<Parts>) =
                             first.into_iter().partition(|parts| {
                                 ljos_ir::files::is_component_file(address(parts).text())
                             });
-                        let urls: Vec<Parts> = module
-                            .iter()
-                            .filter(|parts| matches!(address(parts), Value::Pattern(_)))
-                            .cloned()
-                            .chain(component)
-                            .collect();
+                        let urls: Vec<Parts> = module.iter().cloned().chain(component).collect();
                         if !urls.is_empty() {
-                            self.calls.push(by_address(urls));
+                            self.calls.push(by_address(urls, !module.is_empty()));
                         }
                         if !module.is_empty() {
                             self.calls.push(Call::Type {
@@ -2075,6 +2112,7 @@ impl Scanner<'_> {
                 value: value_of(first),
                 at,
                 warn: false,
+                or_module: false,
             }),
             (object, "setSource") => self.calls.push(Call::Address {
                 callee: object.map_or_else(|| "setSource".to_owned(), |o| format!("{o}.setSource")),
@@ -2082,6 +2120,7 @@ impl Scanner<'_> {
                 value: value_of(first),
                 at,
                 warn: true,
+                or_module: false,
             }),
             _ => {}
         }
@@ -2186,10 +2225,12 @@ mod tests {
             Some("*Details.qml")
         );
         assert_eq!(resolve("", "*/../../a.png").as_deref(), Some("*a.png"));
-        assert_eq!(
-            resolve("", "pages/*/x.qml").as_deref(),
-            Some("pages/*/x.qml")
-        );
+        // What is computed may hold `..` and `/` itself: nothing written
+        // before it is sure to be in the path.
+        assert_eq!(resolve("", "pages/*/x.qml").as_deref(), Some("*x.qml"));
+        assert_eq!(resolve("", "pages/*.qml").as_deref(), Some("*.qml"));
+        assert_eq!(resolve("views", "*/icons/*.png").as_deref(), Some("*.png"));
+        assert_eq!(resolve("", "*Page.qml").as_deref(), Some("*Page.qml"));
     }
 
     #[test]
@@ -2206,6 +2247,16 @@ mod tests {
             locate("views", "qrc:/pages/A.qml").as_deref(),
             Some("pages/A.qml")
         );
+        // The engine's own address of a project file (`file:///{key}.qml`).
+        assert_eq!(
+            locate("views", "file:///proj/Page.qml").as_deref(),
+            Some("proj/Page.qml")
+        );
+        assert_eq!(
+            locate("views", "file://proj/Page.qml?v=2").as_deref(),
+            Some("proj/Page.qml")
+        );
+        assert_eq!(locate("views", "file:///C:/proj/Page.qml"), None);
         assert_eq!(locate("views", "*.qml").as_deref(), Some("*.qml"));
         assert_eq!(locate("views", "http://host/a.qml"), None);
         assert_eq!(locate("views", "/abs/a.qml"), None);
@@ -2239,7 +2290,7 @@ mod tests {
         assert_eq!(anywhere("Page.qml").as_deref(), Some("*Page.qml"));
         assert_eq!(anywhere("./icons/a.png").as_deref(), Some("*icons/a.png"));
         assert_eq!(anywhere("../../a.png?x").as_deref(), Some("*a.png"));
-        assert_eq!(anywhere("pages/*.qml").as_deref(), Some("*pages/*.qml"));
+        assert_eq!(anywhere("pages/*.qml").as_deref(), Some("*.qml"));
         assert_eq!(anywhere("qrc:/a.png"), None);
     }
 
@@ -2289,9 +2340,14 @@ mod tests {
             calls(r#"Qt.createComponent("pages/" + n + ".qml", mode)"#),
             ["address pages/*.qml"]
         );
+        // A written first is a key the engine may load as much as a module.
         assert_eq!(
             calls(r#"Qt.createComponent("QtQuick", kind)"#),
-            ["type QtQuick"]
+            ["address QtQuick", "type QtQuick"]
+        );
+        assert_eq!(
+            calls(r#"Qt.createComponent("pages/Help", mode)"#),
+            ["address pages/Help", "type pages/Help"]
         );
         assert_eq!(
             calls(r#"Qt.createComponent(m, kind)"#),
