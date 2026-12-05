@@ -1,0 +1,7 @@
+// expect: reject-type 3 TS2304
+// Its own generic alias's type arguments are types written there too: an unknown name among them is refused.
+import Ljos.Ui
+import "M12UnknownTypeAliasArgumentReject.ts" as M
+Item {
+    readonly property real size: M.size
+}
