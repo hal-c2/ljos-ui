@@ -90,6 +90,8 @@ mod software;
 mod streams;
 mod surface;
 mod system_fonts;
+#[cfg(target_os = "macos")]
+mod system_icons;
 #[cfg(all(test, target_os = "linux"))]
 mod test_bus;
 // The Android shell's; built everywhere so that its tests run on any host.

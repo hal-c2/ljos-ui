@@ -1015,3 +1015,94 @@ Item {
     assert_eq!(counts[5], counts[1], "{counts:?}");
     e.take_log();
 }
+
+/// A 6 by 6 PNG, all red.
+const RED_PNG: &[u8] = &[
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00, 0x06, 0x08, 0x06, 0x00, 0x00, 0x00, 0xe0, 0xcc, 0xef,
+    0x48, 0x00, 0x00, 0x00, 0x12, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0xf8, 0xcf, 0xc0, 0xf0,
+    0x1f, 0x1b, 0x66, 0x18, 0x48, 0x09, 0x00, 0x04, 0xb9, 0x47, 0xb9, 0x0b, 0x5e, 0x83, 0x43, 0x00,
+    0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+];
+
+const NAMED_ICONS: &str = r#"
+import QtQuick
+import QtQuick.Controls.Basic
+Item {
+    width: 400; height: 300
+    Row {
+        Button {
+            objectName: "themed"; display: AbstractButton.IconOnly
+            icon.name: "gearshape"; icon.source: "nowhere.png"
+            icon.width: 20; icon.height: 20
+        }
+        Button {
+            objectName: "unknown"; display: AbstractButton.IconOnly
+            icon.name: "no.such.icon"; icon.width: 20; icon.height: 20
+        }
+    }
+}
+"#;
+
+/// The picture a button's label shows, by its source: none when it has no
+/// picture or one with no source.
+fn icon_source(e: &Engine, button: ObjectId) -> Option<String> {
+    subtree(e, button)
+        .into_iter()
+        .filter(|&o| e.meta_of(o).is_some_and(|m| &*m.name == "IconImage"))
+        .map(|o| e.read_by_name(o, "source").to_js_string().to_string())
+        .find(|s| !s.is_empty())
+}
+
+#[test]
+fn a_named_icon_is_the_themes_picture_over_its_source() {
+    let e = engine();
+    let asked = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let log = asked.clone();
+    ljos_controls::set_icon_theme(&e, move |name, side| {
+        log.borrow_mut().push((name.to_owned(), side));
+        (name == "gearshape").then(|| RED_PNG.to_vec())
+    });
+    let root = load(&e, NAMED_ICONS);
+    let mut s = scene(&e, root);
+    settle(&mut s, &e, Time::ZERO);
+    let themed = find(&e, root, "themed");
+    assert_eq!(
+        icon_source(&e, themed).as_deref(),
+        Some("ljos-icon-theme:gearshape?60")
+    );
+    // Its picture is shown: the icon-only button is as wide as it.
+    let label = e
+        .read_by_name(themed, "contentItem")
+        .as_object()
+        .expect("a label");
+    assert_eq!(e.read_by_name(label, "implicitWidth").to_number(), 6.0);
+    // A name the theme does not have shows nothing, and is asked once.
+    let unknown = find(&e, root, "unknown");
+    assert_eq!(icon_source(&e, unknown), None);
+    assert_eq!(
+        e.read_by_name(
+            e.read_by_name(unknown, "contentItem").as_object().unwrap(),
+            "implicitWidth"
+        )
+        .to_number(),
+        0.0
+    );
+    let asks = asked
+        .borrow()
+        .iter()
+        .filter(|(n, _)| n == "no.such.icon")
+        .count();
+    assert_eq!(asks, 1, "{:?}", asked.borrow());
+}
+
+#[test]
+fn without_a_theme_a_named_icon_shows_its_source_or_nothing() {
+    let e = engine();
+    let root = load(&e, NAMED_ICONS);
+    let mut s = scene(&e, root);
+    settle(&mut s, &e, Time::ZERO);
+    let themed = find(&e, root, "themed");
+    assert!(icon_source(&e, themed).is_some_and(|s| s.ends_with("nowhere.png")));
+    assert_eq!(icon_source(&e, find(&e, root, "unknown")), None);
+}

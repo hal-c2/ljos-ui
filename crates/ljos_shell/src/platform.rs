@@ -30,11 +30,22 @@ pub(crate) fn install(engine: &Engine, display: Display, wake: impl Fn() + Send 
     platform.set_fetcher(Arc::new(HttpFetcher::new()));
     crate::settings::install(engine);
     crate::network::install(engine);
+    install_system_icons(engine);
     // A screen reader reads windows, and there is none to read.
     if display != Display::None {
         crate::screen_reader::watch(engine);
     }
     platform.set_plugin_name(plugin_name(display));
+}
+
+/// Makes `icon.name` show the system's icon of that name where the system
+/// has an icon theme Ljós can draw (SF Symbols on macOS), as Qt's platform
+/// does; elsewhere a name keeps showing nothing.
+fn install_system_icons(engine: &Engine) {
+    #[cfg(target_os = "macos")]
+    crate::system_icons::install(engine);
+    #[cfg(not(target_os = "macos"))]
+    let _ = engine;
 }
 
 /// What only a run on the user's desktop is given: the clipboard, dialogs,
