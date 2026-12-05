@@ -1624,6 +1624,24 @@ pub trait Application: Backend {
         ))
     }
 
+    /// The application interrupts a worker's message that runs longer
+    /// than `ms` as the worker's fault. Given before anything is loaded.
+    fn worker_time_limit(&mut self, _ms: u64) -> Result<()> {
+        Err(BackendError::NotImplemented("a worker time limit"))
+    }
+
+    /// How many WorkerScript workers' threads run, those of earlier
+    /// sources still ending among them.
+    fn running_workers(&mut self) -> Result<usize> {
+        Err(BackendError::NotImplemented("counting workers"))
+    }
+
+    /// The worker of the WorkerScript at `object` panics with `message`
+    /// when it takes this from its inbox.
+    fn panic_worker(&mut self, _object: &str, _message: &str) -> Result<()> {
+        Err(BackendError::NotImplemented("a worker that panics"))
+    }
+
     /// The application holds the script heap to `bytes`. Given before
     /// anything is loaded.
     fn script_heap_limit(&mut self, _bytes: usize) -> Result<()> {
