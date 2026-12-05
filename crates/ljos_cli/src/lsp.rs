@@ -31,7 +31,7 @@
 //! a crate of the protocol's types: the server speaks a handful of them.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     io::{self, BufRead, Write},
     path::{Path, PathBuf},
     sync::mpsc,
@@ -39,7 +39,7 @@ use std::{
 };
 
 use ljos_compiler::{
-    Project, Severity, check_modules, compile_file,
+    Project, Severity, check_modules, compile_file, reach,
     rename::{Importer, LjosPlan, LtsPlan, Unreadable, ljos_syntax, plan_ljos_with, plan_lts_with},
 };
 use ljos_front::QtTypeOracle;
@@ -121,6 +121,10 @@ struct Server<W> {
     /// The project as last read from disk, with the open documents' texts
     /// put over their files'; read when first needed.
     project: Option<Project<QtTypeOracle>>,
+    /// The files nothing reaches from `Main`, with the read of the project
+    /// they were worked out from: every file is compiled for it, so it is
+    /// done once a read, not on every change.
+    unreached: Option<(usize, BTreeSet<String>)>,
     out: W,
     /// `shutdown` was asked.
     shut: bool,
@@ -146,6 +150,7 @@ impl<W: Write> Server<W> {
             told: false,
             unread: HashSet::new(),
             project: None,
+            unreached: None,
             out,
             shut: false,
             loads: 0,
@@ -377,8 +382,11 @@ impl<W: Write> Server<W> {
                 self.checks += 1;
                 match self.project() {
                     Ok(project) => {
-                        let found = check(project, &key, &text);
+                        let mut found = check(project, &key, &text);
                         self.told = false;
+                        if ljos_ir::files::split(&key).is_some() && self.unreached(&key) {
+                            found.push(unreached_hint());
+                        }
                         found
                     }
                     Err(e) => {
@@ -403,6 +411,26 @@ impl<W: Write> Server<W> {
             "textDocument/publishDiagnostics",
             json!({"uri": uri, "diagnostics": diagnostics}),
         )
+    }
+
+    /// Whether nothing reaches the file `key` (its name, with its
+    /// extension) from `Main`, as `ljos check` says it.
+    ///
+    /// DECISION: it is worked out from the project as last read, with the
+    /// open documents as they were then: an edit that adds or drops a use
+    /// of a file is seen at the next save, which reads the project again.
+    fn unreached(&mut self, key: &str) -> bool {
+        if self.project().is_err() {
+            return false;
+        }
+        let loads = self.loads;
+        if self.unreached.as_ref().is_none_or(|(at, _)| *at != loads) {
+            let project = self.project.as_ref().expect("the project was just read");
+            self.unreached = Some((loads, unreached_files(project)));
+        }
+        self.unreached
+            .as_ref()
+            .is_some_and(|(_, unreached)| unreached.contains(key))
     }
 
     /// An `.lts` module that is saved has its declaration written again,
@@ -580,7 +608,19 @@ fn check(project: &Project<QtTypeOracle>, key: &str, text: &str) -> Vec<Value> {
     let key = key.to_owned();
     let (failed, found) = if let Some((file, _)) = ljos_ir::files::split(&key) {
         match compile_file(project, file) {
-            Ok(compiled) => (false, compiled.diagnostics),
+            Ok(compiled) => {
+                // What a shaken build could not see in this file: the file
+                // alone is a root, so nothing is said to be unreached.
+                let alone = [reach::ReachFile {
+                    key: file,
+                    compiled: &compiled.file,
+                    source: Some(text),
+                }];
+                let unseen = reach::analyse(&alone, None, project.oracle()).findings;
+                let mut found = compiled.diagnostics;
+                found.extend(unseen.into_iter().map(|finding| finding.diagnostic));
+                (false, found)
+            }
             Err(diagnostics) => (true, diagnostics),
         }
     } else if is_module(&key) {
@@ -604,13 +644,67 @@ fn check(project: &Project<QtTypeOracle>, key: &str, text: &str) -> Vec<Value> {
             });
             json!({
                 "range": {"start": start, "end": start},
-                "severity": if failed || d.severity == Severity::Error { 1 } else { 2 },
+                "severity": match d.severity {
+                    _ if failed => 1,
+                    Severity::Error => 1,
+                    Severity::Warning => 2,
+                    // The protocol's Hint.
+                    Severity::Hint => 4,
+                },
                 "code": d.code.as_str(),
                 "source": "ljos",
                 "message": d.message,
             })
         })
         .collect()
+}
+
+/// The files of `project` nothing reaches from `Main`, by name; none when
+/// it has no `Main` or a file of it does not compile, as an edge from a
+/// file with errors may be missing.
+fn unreached_files(project: &Project<QtTypeOracle>) -> BTreeSet<String> {
+    let keys: Vec<&str> = project.files().collect();
+    if !keys.contains(&"Main") {
+        return BTreeSet::new();
+    }
+    let mut compiled = Vec::with_capacity(keys.len());
+    for key in keys {
+        match compile_file(project, key) {
+            Ok(file)
+                if file
+                    .diagnostics
+                    .iter()
+                    .all(|diagnostic| diagnostic.severity != Severity::Error) =>
+            {
+                compiled.push((key, file));
+            }
+            _ => return BTreeSet::new(),
+        }
+    }
+    let files: Vec<reach::ReachFile<'_>> = compiled
+        .iter()
+        .map(|(key, file)| reach::ReachFile {
+            key,
+            compiled: &file.file,
+            source: project.written(key),
+        })
+        .collect();
+    reach::analyse(&files, Some("Main"), project.oracle())
+        .reach
+        .unreached
+}
+
+/// That nothing reaches the file, said at its start: the protocol has no
+/// finding without a place.
+fn unreached_hint() -> Value {
+    let start = json!({"line": 0, "character": 0});
+    json!({
+        "range": {"start": start, "end": start},
+        "severity": 4,
+        "code": "unreached-file",
+        "source": "ljos",
+        "message": "nothing reaches this file from Main",
+    })
 }
 
 /// Puts `text` over the file `key` of `project`, as the editor has it.
