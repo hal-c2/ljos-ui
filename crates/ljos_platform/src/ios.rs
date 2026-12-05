@@ -41,14 +41,29 @@ impl ClipboardService for UiKitClipboard {
         // is what a single-item copy pastes and what `hasStrings` saw.
         // `hasStrings` counts only text that is not empty, so neither
         // does this.
+        //
+        // A pasteboard without text is a clipboard that answered "no
+        // text", not one with nothing to say: `None` would let the editors
+        // paste what was copied in the application before. Asking
+        // `hasStrings` first also leaves `strings`, which may show the
+        // paste prompt, unread when there is nothing to paste.
         // SAFETY: UIKit documents the pasteboard as usable from any thread;
-        // `strings` is unsafe only because objc2 cannot know that.
-        let strings = unsafe { general().strings() }?;
-        strings
-            .to_vec()
-            .into_iter()
-            .find(|text| text.length() > 0)
-            .map(|text| text.to_string())
+        // `hasStrings` and `strings` are unsafe only because objc2 cannot
+        // know that.
+        let board = general();
+        if !unsafe { board.hasStrings() } {
+            return Some(String::new());
+        }
+        let first = unsafe { board.strings() }.and_then(|strings| {
+            strings
+                .to_vec()
+                .into_iter()
+                .find(|text| text.length() > 0)
+                .map(|text| text.to_string())
+        });
+        // Another application may have copied something else since
+        // `hasStrings` answered.
+        Some(first.unwrap_or_default())
     }
 
     fn has_text(&self, mode: ClipboardMode) -> Option<bool> {
@@ -57,9 +72,10 @@ impl ClipboardService for UiKitClipboard {
         }
         // `hasStrings` says what kind of thing is there without handing it
         // over, so it shows no paste prompt (iOS 16 and later show one
-        // for `strings`). Without strings `text` is `None`, and so is this.
+        // for `strings`). Without strings the general pasteboard is still
+        // there and holds no text: `Some(false)`, as `text` is `Some("")`.
         // SAFETY: as `text`.
-        unsafe { general().hasStrings() }.then_some(true)
+        Some(unsafe { general().hasStrings() })
     }
 
     fn set_text(&self, mode: ClipboardMode, text: &str) -> Result<(), ClipboardError> {
