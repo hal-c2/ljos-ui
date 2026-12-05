@@ -68,6 +68,21 @@ Feature: A program built from a directory carries only what its files reach
       When the author runs "ljos check ."
       Then the command's output mentions "Old.qml: hint: nothing reaches this file from Main [unreached-file]"
 
+    Scenario: A project that does not compile says no file is unreached
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+        """
+      And the file "Old.qml":
+        """qml
+        import QtQuick
+        Item { }
+        """
+      When the author runs "ljos check ."
+      Then the command exits with status 1
+      And the command's output does not mention "unreached-file"
+
     Scenario: A component made from a computed address is a warning that says how to name it
       Given the file "Main.qml":
         """qml
