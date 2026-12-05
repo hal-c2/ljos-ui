@@ -1129,6 +1129,18 @@ fn install(engine: &Engine, modules: Vec<Module>, source: Source) {
     for module in modules {
         module(engine);
     }
+    // Without `standard` the shell registers no standard module, and a
+    // program that names none of their parts (no build's `modules.rs`)
+    // would fail on its first `Rectangle` with no word of why. A
+    // `default-features = false` manifest written before the feature
+    // existed is the one that meets this.
+    #[cfg(not(feature = "standard"))]
+    if engine.registered_parts().is_empty() {
+        eprintln!(
+            "ljos: warning: no standard module is registered: turn on ljos's `standard` feature, \
+             or register the modules.rs a build writes (ljos::build)"
+        );
+    }
     #[cfg(feature = "dev-qml")]
     if let Some(source) = &source.source {
         register_pack_files(engine, source);
