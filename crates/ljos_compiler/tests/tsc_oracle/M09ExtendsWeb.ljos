@@ -1,0 +1,9 @@
+// expect: accept
+// An interface that extends a class of the web's has its own members, and what it extends says nothing against it.
+import Ljos.Ui
+import "M09ExtendsWeb.ts" as M
+Item {
+    function count(h: M.Tagged): number {
+        return h.count
+    }
+}
