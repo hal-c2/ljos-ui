@@ -11,11 +11,11 @@
 // files LiquidGlass's, the dialect files their theme's), so the one part
 // draws both and a test can set each without the system.
 //
-// DECISION: `glassLook` Clear is the tiers' own numbers, since iOS 26.1's
-// Clear setting is the look 26.0 shipped; Tinted adds to the fill. The
-// `clear` property is a different thing, SwiftUI's `Glass.clear` variant
-// for glass over media: a third of the blur, and one material in both
-// appearances (LiquidGlass.clearFill).
+// `glassTint` is how far the user's look is from Clear (0) to Tinted (1):
+// every number of the material is a line between the two ends
+// (LiquidGlass.materialFor). The `clear` property is a different thing,
+// SwiftUI's `Glass.clear` variant for glass over media: one material in
+// both appearances, with no fill and no curve (LiquidGlass.clearVariant).
 import QtQuick
 import QtQuick.Effects
 import Ljos.Controls.LiquidGlass
@@ -31,6 +31,8 @@ Item {
     property bool borders: false
     property bool reducedMotion: false
     property int glassLook: LiquidGlass.clearLook
+    // 0 Clear to 1 Tinted: the system's amount, or the look's end.
+    property real glassTint: LiquidGlass.tintFor(glassLook)
     // The variant for glass over photos and video.
     property bool clear: false
     // A colour laid over the material (`.tint()`); transparent for none.
@@ -82,14 +84,9 @@ Item {
     property point glowAt: Qt.point(width / 2, height / 2)
 
     // The material, from the tier and the settings (§5, §7).
-    readonly property real fillAlpha: {
-        if (highContrast)
-            return LiquidGlass.contrastFill
-        const base = clear ? tier.fillLight * LiquidGlass.clearFill
-                           : darkMaterial ? tier.fillDark : tier.fillLight
-        const look = glassLook === LiquidGlass.tintedLook ? LiquidGlass.tintedFill : 0
-        return Math.min(1, base + look)
-    }
+    readonly property var look: LiquidGlass.materialFor(size, darkMaterial, glassTint)
+    readonly property real fillAlpha: highContrast ? LiquidGlass.contrastFill
+                                      : clear ? 0 : Math.min(1, look.fill)
     // The material's own fill: white in light mode, #1c1c1e in dark.
     readonly property color materialFill: darkMaterial
         ? Qt.rgba(0x1c / 255, 0x1c / 255, 0x1e / 255, fillAlpha * presence)
@@ -116,31 +113,47 @@ Item {
                        (tint.g * ta + materialFill.g * under) / a,
                        (tint.b * ta + materialFill.b * under) / a, a)
     }
-    readonly property real blurRadius: {
-        const b = LiquidGlass.blurFor(width, height)
-        return (clear ? b / 3 : b) * presence
+    readonly property real blurRadius: (clear ? LiquidGlass.clearVariant.blur
+                                              : LiquidGlass.blurFor(width, height, glassTint)) * presence
+    // How much of the backdrop as it is shows through the frost; Increase
+    // Contrast frosts it all. DECISION: `.clear` is wholly sharp at
+    // Clear's end, which replaces its third of the blur.
+    readonly property real clarityAmount: highContrast ? 0
+        : clear ? 1 - glassTint
+        : LiquidGlass.clarityFor(width, height, glassTint)
+    // The fill Clear glass adds over a busy backdrop: the material's own
+    // colour. DECISION: it scales with Clear's clarity, so it fades out
+    // with the sharp picture on larger glass, where Apple's shows none.
+    readonly property color contrastFillAmount: {
+        const a = highContrast || clear || prominent ? 0
+                : look.contrast * LiquidGlass.clarityFor(width, height, 0) * presence
+        return darkMaterial ? Qt.rgba(0x1c / 255, 0x1c / 255, 0x1e / 255, a) : Qt.rgba(1, 1, 1, a)
     }
-    readonly property real saturationAmount: highContrast ? 1
-        : darkMaterial ? LiquidGlass.saturationDark : LiquidGlass.saturationLight
-    readonly property real brightnessAmount: darkMaterial ? LiquidGlass.brightnessDark : LiquidGlass.brightnessLight
-    readonly property real toneKneeAmount: darkMaterial ? LiquidGlass.toneKneeDark : 1
-    readonly property real toneSlopeAmount: darkMaterial ? LiquidGlass.toneSlopeDark : 1
+    readonly property real saturationAmount: highContrast || clear ? 1 : look.saturation
+    readonly property real brightnessAmount: clear ? LiquidGlass.lerp(LiquidGlass.clearVariant.brightness[0],
+                                                                       LiquidGlass.clearVariant.brightness[1], glassTint)
+                                                   : look.brightness
+    readonly property real toneKneeAmount: clear ? 1 : look.toneKnee
+    readonly property real toneWidthAmount: clear ? 0.2 : look.toneWidth
+    readonly property real toneSlopeAmount: clear ? 1 : look.toneSlope
     // Reduce Motion halves the lensing and drops the colour fringes.
     readonly property real edgeAmount: LiquidGlass.edgeFor(width, height)
     readonly property real lensingAmount: LiquidGlass.lensingFor(width, height)
                                           * (reducedMotion ? 0.5 : 1) * presence
     // The light beyond the edge that shows inside it (§10.2).
-    readonly property real spillAmount: (darkMaterial ? LiquidGlass.spillDark : LiquidGlass.spillLight) * presence
-    readonly property real spillWidthAmount: LiquidGlass.spillWidthFor(width, height, darkMaterial)
+    readonly property real spillAmount: LiquidGlass.spillFor(darkMaterial, glassTint) * presence
+    readonly property real spillWidthAmount: LiquidGlass.spillWidthFor(width, height, darkMaterial, glassTint)
     readonly property real dispersionAmount: highContrast || reducedMotion ? 0 : tier.dispersion
     // The rim and the border fade with the rest, so a glass that has
     // materialized out draws nothing until it is hidden.
     readonly property real rimAmount: highContrast ? 0 : tier.rim * presence
+    readonly property real rimSpikeAmount: highContrast ? 0 : LiquidGlass.rimSpike * presence
     readonly property real borderWidthAmount: highContrast || borders ? 1 : 0
     readonly property color borderColorAmount: dark ? Qt.rgba(1, 1, 1, LiquidGlass.borderAlpha * presence)
                                                     : Qt.rgba(0, 0, 0, LiquidGlass.borderAlpha * presence)
     readonly property color shadowColorAmount: Qt.rgba(0, 0, 0, tier.shadowAlpha * presence
-                                                       * (contentIsDark ? LiquidGlass.darkShadow : 1))
+                                                       * (dark ? LiquidGlass.darkShadow : 1))
+    readonly property real shadowBlurAmount: tier.shadowBlur * (dark ? LiquidGlass.darkShadowBlur : 1)
     // DECISION: under Reduce Transparency BackdropEffect draws this
     // instead (quality Auto). The styles go flat there anyway; it is for
     // an app that keeps glass on.
@@ -184,6 +197,8 @@ Item {
         visible: !glass.own
         radius: glass.radius
         blur: glass.blurRadius
+        clarity: glass.clarityAmount
+        contrastFill: glass.contrastFillAmount
         saturation: glass.saturationAmount
         brightness: glass.brightnessAmount
         fill: glass.fillColor
@@ -193,17 +208,19 @@ Item {
         spillWidth: glass.spillWidthAmount
         dispersion: glass.dispersionAmount
         rim: glass.rimAmount
+        rimSpike: glass.rimSpikeAmount
         rimWidth: LiquidGlass.rimWidth
         lightAngle: LiquidGlass.lightAngle
         rimOpposite: LiquidGlass.rimOpposite
         toneKnee: glass.toneKneeAmount
         toneSlope: glass.toneSlopeAmount
+        toneWidth: glass.toneWidthAmount
         highlight: glass.glow
         highlightAt: glass.glowAt
         borderWidth: glass.borderWidthAmount
         borderColor: glass.borderColorAmount
         shadowColor: glass.shadowColorAmount
-        shadowBlur: glass.tier.shadowBlur
+        shadowBlur: glass.shadowBlurAmount
         shadowOffsetY: glass.tier.shadowOffset
         fallbackColor: glass.fallback
     }
@@ -216,6 +233,8 @@ Item {
             anchors.fill: parent
             radius: glass.radius
             blur: glass.blurRadius
+            clarity: glass.clarityAmount
+            contrastFill: glass.contrastFillAmount
             saturation: glass.saturationAmount
             brightness: glass.brightnessAmount
             fill: glass.fillColor
@@ -225,17 +244,19 @@ Item {
             spillWidth: glass.spillWidthAmount
             dispersion: glass.dispersionAmount
             rim: glass.rimAmount
+            rimSpike: glass.rimSpikeAmount
             rimWidth: LiquidGlass.rimWidth
             lightAngle: LiquidGlass.lightAngle
             rimOpposite: LiquidGlass.rimOpposite
             toneKnee: glass.toneKneeAmount
             toneSlope: glass.toneSlopeAmount
+            toneWidth: glass.toneWidthAmount
             highlight: glass.glow
             highlightAt: glass.glowAt
             borderWidth: glass.borderWidthAmount
             borderColor: glass.borderColorAmount
             shadowColor: glass.shadowColorAmount
-            shadowBlur: glass.tier.shadowBlur
+            shadowBlur: glass.shadowBlurAmount
             shadowOffsetY: glass.tier.shadowOffset
             fallbackColor: glass.fallback
         }

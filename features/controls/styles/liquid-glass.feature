@@ -164,8 +164,10 @@ Feature: Liquid Glass in the macOS and iOS styles
 
     Scenario: A glass button is filled with the accent only when it is the filled one
       # The default, tinted button is a 15 % wash of #007aff over the
-      # glass, times the tint's 0.95: 0.1425 of the blue over white, (219,
-      # 236, 255). The filled one is the blue at 0.8: (51, 149, 255).
+      # glass, times the tint's 0.95: 0.1425 of the blue over the glass.
+      # Small light glass has no fill and bends white to 0.97, 247
+      # (docs/research/liquid-glass.md §5), so the wash is (212, 229,
+      # 248). The filled one is the blue at 0.8: (51, 149, 255).
       Given the QML:
         """qml
         import QtQuick
@@ -177,13 +179,14 @@ Feature: Liquid Glass in the macOS and iOS styles
         }
         """
       When 100 milliseconds pass
-      Then the pixel at 70, 30 of the window is within 4 of "#dbecff"
+      Then the pixel at 70, 30 of the window is within 4 of "#d4e5f8"
       And the pixel at 220, 30 of the window is within 4 of "#3395ff"
 
     Scenario: A macOS glass push button is the accent only when it is the default
-      # An unfilled plate is the material: white at 0.39 over white. The
-      # default (highlighted) button is the accent at 0.8 over white,
-      # (51, 149, 255) for #007aff.
+      # An unfilled plate is the glass alone: small light glass has no
+      # fill and bends white to 0.97, 247 (docs/research/liquid-glass.md
+      # §5). The default (highlighted) button is the accent at 0.8 over
+      # white, (51, 149, 255) for #007aff.
       Given the QML:
         """qml
         import QtQuick
@@ -198,7 +201,7 @@ Feature: Liquid Glass in the macOS and iOS styles
         }
         """
       When 100 milliseconds pass
-      Then the pixel at 70, 30 of the window is within 4 of "#ffffff"
+      Then the pixel at 70, 30 of the window is within 4 of "#f7f7f7"
       And the pixel at 220, 30 of the window is within 6 of "#3395ff"
 
     Scenario: A slider's thumb is glass only while it is held
@@ -293,36 +296,90 @@ Feature: Liquid Glass in the macOS and iOS styles
     # below is worked from crates/ljos_render/src/backdrop.rs with
     # LiquidGlass's numbers.
 
-    Scenario Outline: The blur grows with the glass's shorter side
-      # Apple's: sigma 1.7 up to 44 points, 2.7 at 100, 6.4 at 150 (7.2
-      # given, as Ljós's blur measures 0.88 of what it is given), whatever
-      # the tier; a 168 x 44 bar blurs as a 64 x 24 pill does.
+    Scenario Outline: The frost and the clarity follow the glass's shorter side
+      # Apple's glass mixes the backdrop as it is with a frosted copy:
+      # stripes read sharp under Clear glass up to 44 points, partly at
+      # 100 and frosted from 150 on, where the frost is sigma 6.4 (7.2
+      # given, as Ljós's blur measures 0.88 of what it is given). Tinted
+      # glass is all frost, 1.8 times as much. A 168 x 44 bar measures
+      # as a 64 x 24 pill does.
       Given the QML:
         """qml
         import QtQuick
         import Ljos.Controls.LiquidGlass
         Item {
           objectName: "probe"
-          property real blur: LiquidGlass.blurFor(<width>, <height>)
+          property real blur: LiquidGlass.blurFor(<width>, <height>, 0)
+          property real tintedBlur: LiquidGlass.blurFor(<width>, <height>, 1)
+          property real clarity: LiquidGlass.clarityFor(<width>, <height>, 0)
+          property real tintedClarity: LiquidGlass.clarityFor(<width>, <height>, 1)
         }
         """
       Then the property "blur" of "probe" is within 0.01 of <blur>
+      And the property "tintedBlur" of "probe" is within 0.01 of <tinted>
+      And the property "clarity" of "probe" is within 0.001 of <clarity>
+      And the property "tintedClarity" of "probe" is 0
 
       Examples:
-        | width | height | blur |
-        | 64    | 24     | 1.7  |
-        | 400   | 44     | 1.7  |
-        | 72    | 72     | 2.2  |
-        | 140   | 100    | 2.7  |
-        | 200   | 150    | 7.2  |
-        | 1000  | 1000   | 16   |
+        | width | height | blur | tinted | clarity |
+        | 64    | 24     | 4.5  | 4.5    | 1       |
+        | 400   | 44     | 4.5  | 4.5    | 1       |
+        | 72    | 72     | 4.5  | 4.5    | 0.625   |
+        | 140   | 100    | 4.5  | 4.86   | 0.25    |
+        | 125   | 125    | 4.95 | 8.91   | 0.125   |
+        | 200   | 150    | 7.2  | 12.96  | 0       |
+        | 1000  | 1000   | 16   | 16     | 0       |
+
+    Scenario Outline: Every number of the look lies between Clear and Tinted
+      # DECISION: a straight line between the two ends measured; a
+      # halfway look is halfway in each number.
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.LiquidGlass
+        Item {
+          objectName: "probe"
+          property var look: LiquidGlass.materialFor(LiquidGlass.small, false, <tint>)
+          property real fill: look.fill
+          property real saturation: look.saturation
+          property real contrast: look.contrast
+          property real blur: LiquidGlass.blurFor(200, 150, <tint>)
+          property real clarity: LiquidGlass.clarityFor(72, 72, <tint>)
+        }
+        """
+      Then the property "fill" of "probe" is within 0.001 of <fill>
+      And the property "saturation" of "probe" is within 0.001 of <saturation>
+      And the property "contrast" of "probe" is within 0.001 of <contrast>
+      And the property "blur" of "probe" is within 0.01 of <blur>
+      And the property "clarity" of "probe" is within 0.001 of <clarity>
+
+      Examples:
+        | tint | fill   | saturation | contrast | blur  | clarity |
+        | 0    | 0      | 1.452      | 0.388    | 7.2   | 0.625   |
+        | 0.5  | 0.2405 | 1.6615     | 0.194    | 10.08 | 0.3125  |
+        | 1    | 0.481  | 1.871      | 0        | 12.96 | 0       |
+
+    Scenario Outline: A glass takes the look the style gives it
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.LiquidGlass
+        Glass { objectName: "glass"; width: 100; height: 40; glassLook: <look> }
+        """
+      Then the property "glassTint" of "glass" is <tint>
+
+      Examples:
+        | look                   | tint |
+        | LiquidGlass.clearLook  | 0    |
+        | LiquidGlass.tintedLook | 1    |
 
     Scenario Outline: The lens and the light spilled in follow the shorter side
       # Apple's capsule ends magnify: a stripe under a 44-point one moves
       # 12 points at 0.75 in and 1.4 at 6.75, under a 24-point one 3.25 at
       # 1.75; a band of 0.23 of the side up to 12, bending by -1.25 of it,
       # fits both. The light beyond the edge spills 0.29 of the side in
-      # over light glass and 0.67 over dark, fitted on a 150-point glass.
+      # over light glass and 0.67 over dark, fitted on a 150-point glass;
+      # Tinted dark glass spills over half the side.
       Given the QML:
         """qml
         import QtQuick
@@ -331,34 +388,48 @@ Feature: Liquid Glass in the macOS and iOS styles
           objectName: "probe"
           property real edge: LiquidGlass.edgeFor(<width>, <height>)
           property real lensing: LiquidGlass.lensingFor(<width>, <height>)
-          property real spillLight: LiquidGlass.spillWidthFor(<width>, <height>, false)
-          property real spillDark: LiquidGlass.spillWidthFor(<width>, <height>, true)
+          property real spillLight: LiquidGlass.spillWidthFor(<width>, <height>, false, 0)
+          property real spillDark: LiquidGlass.spillWidthFor(<width>, <height>, true, 0)
+          property real tintedDark: LiquidGlass.spillWidthFor(<width>, <height>, true, 1)
         }
         """
       Then the property "edge" of "probe" is within 0.01 of <edge>
       And the property "lensing" of "probe" is within 0.01 of <lensing>
       And the property "spillLight" of "probe" is within 0.01 of <light>
       And the property "spillDark" of "probe" is within 0.01 of <dark>
+      And the property "tintedDark" of "probe" is within 0.01 of <tinted>
 
       Examples:
-        | width | height | edge  | lensing | light | dark  |
-        | 64    | 24     | 5.52  | -6.9    | 6.96  | 16.08 |
-        | 168   | 44     | 10.12 | -12.65  | 12.76 | 29.48 |
-        | 200   | 150    | 12    | -15     | 43.5  | 100.5 |
+        | width | height | edge  | lensing | light | dark  | tinted |
+        | 64    | 24     | 5.52  | -6.9    | 6.96  | 16.08 | 12     |
+        | 168   | 44     | 10.12 | -12.65  | 12.76 | 29.48 | 22     |
+        | 200   | 150    | 12    | -15     | 43.5  | 100.5 | 75     |
 
-    Scenario: Clear glass blurs a third as much
+    Scenario Outline: The clear variant shows the backdrop as it is
+      # Apple's .clear reads 34 and 253 over the stripes under Clear,
+      # sharp, and 154 under Tinted, frosted.
       Given the QML:
         """qml
         import QtQuick
         import Ljos.Controls.LiquidGlass
-        Glass { objectName: "glass"; width: 200; height: 150; size: LiquidGlass.large; clear: true }
+        Glass {
+          objectName: "glass"; width: 200; height: 150; size: LiquidGlass.large
+          clear: true; glassLook: <look>
+        }
         """
-      Then the property "blurRadius" of "glass" is within 0.01 of 2.4
+      Then the property "blurRadius" of "glass" is within 0.01 of 4.5
+      And the property "clarityAmount" of "glass" is <clarity>
+      And the property "fillAlpha" of "glass" is 0
+
+      Examples:
+        | look                   | clarity |
+        | LiquidGlass.clearLook  | 1       |
+        | LiquidGlass.tintedLook | 0       |
 
     Scenario Outline: Clear glass is one material in both appearances
-      # Apple's .clear reads 146 over the same stripes in light and dark.
-      # Over #808080: 0.502 + 0.04 brightness, under white at 0.39 × 0.3,
-      # 152 levels either way.
+      # Apple's .clear reads the same over the same stripes in light and
+      # dark. Over #808080: 0.502 + 0.125 brightness, no fill, 160 levels
+      # either way.
       Given the QML:
         """qml
         import QtQuick
@@ -373,16 +444,49 @@ Feature: Liquid Glass in the macOS and iOS styles
         }
         """
       When 100 milliseconds pass
-      Then the pixel at 100, 100 of the window is within 3 of "#989898"
+      Then the pixel at 100, 100 of the window is within 3 of "#a0a0a0"
 
       Examples:
         | dark  |
         | false |
         | true  |
 
+    Scenario Outline: Small Clear glass shows the stripes beneath, Tinted frosts them
+      # Apple's small glass over 4-point stripes reads 153 and 249 under
+      # Clear, 214 under Tinted. Clear: clarity 1, the stripe brightened
+      # by 0.35 and bent by the light curve (black 0.35, white 0.972),
+      # then the contrast fill, white at 0.388, over the busy stripes:
+      # 154 and 251. Tinted: the frost's 0.5, saturated, brightened and
+      # bent to 0.706, under white at 0.481: 216.
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.LiquidGlass
+        Rectangle {
+          width: 200; height: 200; color: "#000000"
+          Repeater {
+            model: 25
+            Rectangle { x: index * 8; width: 4; height: 200; color: "#ffffff" }
+          }
+          Glass {
+            x: 40; y: 80; width: 100; height: 40
+            size: LiquidGlass.small; adaptsToContent: false; glassLook: <look>
+          }
+        }
+        """
+      When 100 milliseconds pass
+      Then the pixel at 94, 100 of the window is within 3 of "<black>"
+      And the pixel at 90, 100 of the window is within 3 of "<white>"
+
+      Examples:
+        | look                   | black   | white   |
+        | LiquidGlass.clearLook  | #9a9a9a | #fbfbfb |
+        | LiquidGlass.tintedLook | #d8d8d8 | #d8d8d8 |
+
     Scenario: A tinted glass is its colour
       # Apple's .tint(.blue) reads (0, 120, 229) over white in light mode,
-      # the tint nearly opaque. #0a84ff at 0.95 over white: (22, 138, 255).
+      # the tint nearly opaque. White under the light curve is 0.972, and
+      # #0a84ff at 0.95 over it: (22, 138, 255).
       Given the QML:
         """qml
         import QtQuick
@@ -396,9 +500,10 @@ Feature: Liquid Glass in the macOS and iOS styles
       Then the pixel at 150, 100 of the window is within 8 of "#168aff"
 
     Scenario Outline: Dark glass holds its highlights down
-      # Apple's small dark glass reads 33, 122 and 137 over 0, 128 and 190:
-      # lifted in the shadows, compressed past a knee. Brightness 0.14, the
-      # knee at 0.58 with slope 0.3, under #1c1c1e at 0.24.
+      # Apple's small dark Clear glass reads about 0.61 x + 47 over a grey
+      # ramp: lifted in the shadows, compressed past a knee. Brightness
+      # 0.131, the knee at 0.581 (0.05 wide) with slope 0.429, under
+      # #1c1c1e at 0.142.
       Given the QML:
         """qml
         import QtQuick
@@ -417,8 +522,38 @@ Feature: Liquid Glass in the macOS and iOS styles
       Examples:
         | beneath | glass   |
         | #000000 | #212121 |
-        | #808080 | #7a7a7a |
-        | #bebebe | #898989 |
+        | #808080 | #888888 |
+        | #bebebe | #9f9f9f |
+
+    Scenario Outline: Dark glass casts a darker, wider shadow
+      # Apple's shadow is 1.55 times as dark and 1.1 times as blurred in
+      # dark mode over the same content; it follows the glass's
+      # appearance, not what lies beneath it. A small tier's shadow is
+      # blur 6 at 0.10.
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.LiquidGlass
+        Rectangle {
+          objectName: "probe"
+          width: 200; height: 200; color: "<beneath>"
+          property real shadowBlur: glass.shadowBlurAmount
+          property real shadowAlpha: glass.shadowColorAmount.a
+          Glass {
+            id: glass; x: 50; y: 80; width: 100; height: 40
+            size: LiquidGlass.small; schemeDark: <dark>; adaptsToContent: false
+          }
+        }
+        """
+      When 100 milliseconds pass
+      Then the property "shadowBlur" of "probe" is within 0.001 of <blur>
+      And the property "shadowAlpha" of "probe" is within 0.005 of <alpha>
+
+      Examples:
+        | beneath | dark  | blur | alpha |
+        | #ffffff | false | 6    | 0.10  |
+        | #000000 | false | 6    | 0.10  |
+        | #ffffff | true  | 6.6  | 0.155 |
 
     Scenario: Only glass that adapts flips with what lies beneath it
       # iOS's small glass turns dark over dark content; Apple's macOS glass
