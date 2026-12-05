@@ -1,12 +1,12 @@
 # Sources:
-#   docs/DIALECT.md (§4.4: TypeScript modules; §4.25: imports and exports; the WorkerScript row of the Qt table)
+#   docs/DIALECT.md (§4.28: Worker; §4.4: TypeScript modules; §4.25: imports and exports; the WorkerScript row of §4.14)
 #   https://html.spec.whatwg.org/multipage/workers.html (a worker's `postMessage` and `onmessage`)
 #   https://html.spec.whatwg.org/multipage/structured-data.html (what a message copies)
 #   https://github.com/hal-c2/ljos-ui/issues/990 (WorkerScript: isolated script runtimes)
 #   language/worker-script.feature (the rules a message is copied by, verified on Qt 6.11.2)
 # Qt has no typed worker module: there is nothing to compare with.
 
-@ljos-only @headless @backlog
+@ljos-only @headless
 Feature: A Worker runs a typed module on a thread of its own
   In a `.ljos` file a `Worker` (Ljos.Core) names a `.lts` or `.ts` module
   by a relative path written in place. The module exports
@@ -53,8 +53,9 @@ Feature: A Worker runs a typed module on a thread of its own
   Scenario: A Promise the module returns is settled before it is posted
     Given the file "slow.lts":
       """ts
+      async function twice(n: number): Promise<number> { return n * 2 }
       export async function onMessage(n: number): Promise<number> {
-        const doubled = await Promise.resolve(n * 2)
+        const doubled = await twice(n)
         return doubled + 1
       }
       """
@@ -78,7 +79,10 @@ Feature: A Worker runs a typed module on a thread of its own
       """ts
       export type Progress = { readonly done: number; readonly of: number }
       export function onMessage(of: number): void {
-        for (let done = 1; done <= of; done++) postMessage({ done, of } satisfies Progress)
+        for (let done = 1; done <= of; done += 1) {
+          const progress: Progress = { done, of }
+          postMessage(progress)
+        }
       }
       """
     And the file "Main.ljos":
@@ -125,7 +129,7 @@ Feature: A Worker runs a typed module on a thread of its own
     Given the file "picky.lts":
       """ts
       export function onMessage(n: number): number {
-        if (n < 0) throw new RangeError("no negative numbers")
+        if (n < 0) throw new Error("no negative numbers")
         return n
       }
       """
@@ -143,11 +147,17 @@ Feature: A Worker runs a typed module on a thread of its own
     And the method "send" of "root" is called with -1
     And the method "send" of "root" is called with 5
     And 300 milliseconds pass
-    Then the log has a warning matching "picky\.lts:2: RangeError: no negative numbers"
+    Then the log has a warning matching "picky\.lts:2: Error: no negative numbers"
     And the property "shown" of "root" is 5
     And the application has no fault
 
   Rule: The checker types both directions from the module
+
+    Background:
+      Given the file "tsconfig.json":
+        """json
+        { "extends": "./.ljos/tsconfig.base.json" }
+        """
 
     Scenario: What the file sends and what it reads are checked against the module's types
       Given the file "Main.ljos":
@@ -165,8 +175,8 @@ Feature: A Worker runs a typed module on a thread of its own
       When the files are checked
       Then the check reports:
         """
-        Main.ljos:6:43: error: `reply` is a `Reply` of "./sort.lts", which has no `total` [unknown-member]
-        Main.ljos:8:51: error: `items` is a readonly number[]; this gives it a string[] [ts-assign-type]
+        Main.ljos:6:49: error: `total` has no type: an object has no member of that name [ts-no-any]
+        Main.ljos:8:48: error: `message.items` is a readonly number[]; this gives it a string[] [ts-assign-type]
         2 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
@@ -184,7 +194,7 @@ Feature: A Worker runs a typed module on a thread of its own
       When the files are checked
       Then the check reports:
         """
-        callback.lts:2:36: error: a worker's message is copied, and `Request.then` is a function, which is not [worker-message]
+        callback.lts:2:44: error: a worker's message is copied, and `Request.then` is a function, which is not [worker-message]
         3 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
@@ -192,7 +202,7 @@ Feature: A Worker runs a typed module on a thread of its own
     Scenario: The module is a relative path written in place
       Given the file "Main.ljos":
         """ljos
-        QtObject {
+        Object {
           property string which: "./sort.lts"
           property Worker worker: Worker { module: which }
         }
@@ -200,7 +210,7 @@ Feature: A Worker runs a typed module on a thread of its own
       When the files are checked
       Then the check reports:
         """
-        Main.ljos:3:44: error: a Worker's `module` is a relative path written in place, so the checker can read it: `module: "./sort.lts"` [worker-module]
+        Main.ljos:3:52: error: a Worker's `module` is a relative path written in place, so the checker can read it: `module: "./work.lts"` [worker-module]
         2 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
@@ -219,7 +229,7 @@ Feature: A Worker runs a typed module on a thread of its own
       When the files are checked
       Then the check reports:
         """
-        reach.lts:2:10: error: a worker module runs on a thread of its own, without `Qt` or QML objects; pass what it needs in the message [worker-scope]
+        reach.lts:2:18: error: a worker module runs on a thread of its own, without `Qt` or QML objects; pass what it needs in the message [worker-scope]
         3 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
@@ -236,7 +246,7 @@ Feature: A Worker runs a typed module on a thread of its own
       When the files are checked
       Then the check reports:
         """
-        Main.ljos:1:18: error: "./empty.lts" exports no `onMessage(message)` for a Worker to call [worker-module]
+        Main.ljos:1:26: error: "./empty.lts" exports no `onMessage(message)` for a Worker to call [worker-module]
         3 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
