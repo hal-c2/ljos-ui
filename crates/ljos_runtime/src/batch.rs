@@ -571,8 +571,9 @@ impl<T: Send> MailboxProbe for Shared<T> {
         };
         let c = &self.counts;
         Some(MailboxSample {
-            name: self.name,
+            name: self.name.into(),
             kind: MailboxKind::Batch,
+            thread: None,
             capacity: self.capacity,
             depth,
             oldest,
