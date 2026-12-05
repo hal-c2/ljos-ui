@@ -381,12 +381,15 @@ Feature: A program built from a directory carries only what its files reach
 
   Rule: A shaken build links only the dependencies its QML reaches
 
-    The network client, the validator's regular expressions and the
-    Markdown reader are features of `ljos` (`network`, `regex`,
-    `markdown`). A shaken build turns one on only when a file it reaches
-    needs it: a network address or a request a script sends, a
-    `RegularExpressionValidator`, Markdown text. `--with` turns one on
-    by name, for what a value computed while the program runs needs.
+    The network client, the validator's regular expressions, the
+    Markdown reader, the locale's collator, the WOFF reader and the
+    bundled fixed-pitch face are features of `ljos` (`network`, `regex`,
+    `markdown`, `collation`, `woff`, `monospace`). A shaken build turns
+    one on only when a file it reaches needs it: a network address or a
+    request a script sends, a `RegularExpressionValidator`, Markdown
+    text, `localeCompare`, a `.woff` or `.woff2` font, the `monospace`
+    family. `--with` turns one on by name, for what a value computed
+    while the program runs needs.
 
     Background:
       Given the file "Main.qml":
@@ -476,6 +479,43 @@ Feature: A program built from a directory carries only what its files reach
       Then the command exits with status 0
       And the command's output mentions "needs nothing"
       And the command's output mentions "--features network"
+
+    Scenario: Text set in the fixed-pitch face links the bundled face
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Text { text: "ls -l"; font.family: "monospace" }
+        """
+      When the author runs "mise-tasks/bundle . --dry"
+      Then the command exits with status 0
+      And the command's output mentions "needs monospace"
+      And the command's output mentions "--features monospace"
+
+    Scenario: Text ordered by the locale's alphabet links the collator
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        ListView {
+          property var names: ["Örn", "Anna"]
+          model: names.slice().sort((a, b) => a.localeCompare(b))
+        }
+        """
+      When the author runs "mise-tasks/bundle . --dry"
+      Then the command exits with status 0
+      And the command's output mentions "needs collation"
+      And the command's output mentions "--features collation"
+
+    Scenario: A font packed as WOFF links its reader
+      Given the font file "LjosSymbolsTest-Regular.woff2"
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        FontLoader { source: "LjosSymbolsTest-Regular.woff2" }
+        """
+      When the author runs "mise-tasks/bundle . --dry"
+      Then the command exits with status 0
+      And the command's output mentions "needs woff"
+      And the command's output mentions "--features woff"
 
   Rule: A shaken build takes only the pictures its QML reaches
 
@@ -832,6 +872,173 @@ Feature: A program built from a directory carries only what its files reach
       And the command's output mentions "keeps descriptions"
       And the command's output mentions "LJOS_APP_DOCS=keep"
 
+  Rule: A shaken build carries only the messages its QML writes out, for the locales it ships
+
+    The catalogues in `i18n` beside the QML (`.po`, `.ts` or `.ljl`) go
+    into the pack as one `.ljl` file a language, which the program
+    installs as it starts. A shaken build writes of each only the
+    messages its files reach, and every one when a script or a computed
+    key translates a text it cannot name. Told the locales it ships
+    (`--locale`), it carries their catalogues alone; the program says so
+    when its UI language would use one left out, and how to keep it.
+
+    Background:
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        import Ljos.Core
+        Item {
+          Text { text: t`Open` }
+        }
+        """
+      And the file "i18n/is.po":
+        """po
+        msgid ""
+        msgstr ""
+        "Language: is\n"
+
+        msgid "Open"
+        msgstr "Opna"
+
+        msgid "Close"
+        msgstr "Loka"
+        """
+      And the file "i18n/de.po":
+        """po
+        msgid ""
+        msgstr ""
+        "Language: de\n"
+
+        msgid "Open"
+        msgstr "Öffnen"
+        """
+      And the author's environment has no "MISE_ORIGINAL_CWD"
+
+    Scenario: A catalogue keeps only the messages the program writes
+      When the project is packed shaken
+      Then the pack carries the files:
+        | file        |
+        | i18n/de.ljl |
+        | i18n/is.ljl |
+      And the pack's catalogue "is" carries the messages:
+        | message |
+        | Open    |
+
+    Scenario: A build that does not shake keeps every message
+      When the project is packed
+      Then the pack's catalogue "is" carries the messages:
+        | message |
+        | Close   |
+        | Open    |
+
+    Scenario: A text a script translates keeps every message
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        import Ljos.Core
+        Item {
+          property string name: "Close"
+          Text { text: t(name) }
+        }
+        """
+      When the project is packed shaken
+      Then the pack's catalogue "is" carries the messages:
+        | message |
+        | Close   |
+        | Open    |
+
+    Scenario: A build for some locales leaves the others' catalogues out
+      When the project is packed shaken for the locale "is_IS"
+      Then the pack carries the files:
+        | file        |
+        | i18n/is.ljl |
+      And the pack lists as left out the files:
+        | file        |
+        | i18n/de.ljl |
+
+    Scenario: The bundle says what it carries of the catalogues
+      When the author runs "mise-tasks/bundle . --dry --locale is"
+      Then the command exits with status 0
+      And the command's output mentions "carries catalogues is (1 of 2 messages), leaves out catalogues de"
+      And the command's output mentions "LJOS_APP_LOCALES=is"
+
+  Rule: A font named to be cut keeps only the glyphs its texts draw
+
+    A font named with `--subset-font` (an icon font, say) is cut to the
+    glyphs of the characters the QML and the catalogues write out, with
+    printable ASCII. The glyphs keep their numbers, so a character left
+    out falls back to another face. A font whose glyphs are drawn other
+    than by their characters is kept whole, and so is every one when the
+    program makes a character from its number: the build cannot see which
+    glyph that draws. Fonts not named are kept whole, and so are the
+    faces the platform's text path draws the UI with.
+
+    Background:
+      Given the font file "LjosEvenTest-Regular.ttf"
+      And the author's environment has no "MISE_ORIGINAL_CWD"
+
+    Scenario: An icon font is cut to the glyphs its text draws
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          FontLoader { id: icons; source: "LjosEvenTest-Regular.ttf" }
+          Text { font.family: icons.name; text: "\uF8F0" }
+        }
+        """
+      When the project is packed shaken cutting the font "*.ttf"
+      Then the pack's font "LjosEvenTest-Regular.ttf" draws 1 of its 3 glyphs
+
+    Scenario: The bundle says what it cut
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          FontLoader { id: icons; source: "LjosEvenTest-Regular.ttf" }
+          Text { font.family: icons.name; text: "\uF8F0" }
+        }
+        """
+      When the author runs "mise-tasks/bundle . --dry --subset-font LjosEvenTest-Regular.ttf"
+      Then the command exits with status 0
+      And the command's output mentions "subsets LjosEvenTest-Regular.ttf (2 of 3 glyphs)"
+      And the command's output mentions "LJOS_APP_SUBSET_FONTS=LjosEvenTest-Regular.ttf"
+
+    Scenario: A character made from its number keeps the font whole
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          FontLoader { id: icons; source: "LjosEvenTest-Regular.ttf" }
+          Text { font.family: icons.name; text: String.fromCodePoint(0xF8F0) }
+        }
+        """
+      When the project is packed shaken cutting the font "*.ttf"
+      Then the pack's font "LjosEvenTest-Regular.ttf" draws 2 of its 3 glyphs
+
+    Scenario: The checker names a character made from its number where a font is named
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          FontLoader { id: icons; source: "LjosEvenTest-Regular.ttf" }
+          Text { font.family: icons.name; text: String.fromCodePoint(0xF8F0) }
+        }
+        """
+      When the author runs "ljos check ."
+      Then the command's output mentions "cannot see which glyph it draws, so it keeps the font whole"
+      And the command's output mentions "[dynamic-reach]"
+
+    Scenario: A font with colour glyphs is kept whole, and the bundle says why
+      Given the font file "LjosColrTest-Regular.ttf"
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        FontLoader { source: "LjosColrTest-Regular.ttf" }
+        """
+      When the author runs "mise-tasks/bundle . --dry --subset-font LjosColrTest-Regular.ttf"
+      Then the command exits with status 0
+      And the command's output mentions "keeps LjosColrTest-Regular.ttf whole (it has colour glyphs)"
+
   Rule: A program its users may change keeps everything
 
     Background:
@@ -850,7 +1057,7 @@ Feature: A program built from a directory carries only what its files reach
       And the command's output mentions "carries every file"
       And the command's output mentions "keeps every component and export"
       And the command's output mentions "keeps descriptions"
-      And the command's output mentions "needs markdown, network, regex"
+      And the command's output mentions "needs collation, markdown, monospace, network, regex, woff"
 
     Scenario: Shaking is turned off by name
       When the author runs "mise-tasks/bundle . --dry --shake none"
@@ -860,5 +1067,29 @@ Feature: A program built from a directory carries only what its files reach
       And the command's output mentions "carries every file"
       And the command's output mentions "keeps every component and export"
       And the command's output mentions "keeps descriptions"
-      And the command's output mentions "needs markdown, network, regex"
-      And the command's output mentions "--features markdown,network,regex"
+      And the command's output mentions "needs collation, markdown, monospace, network, regex, woff"
+      And the command's output mentions "--features collation,markdown,monospace,network,regex,woff"
+
+    Scenario: A build that does not shake keeps every catalogue and font whole
+      Given the file "i18n/is.po":
+        """po
+        msgid ""
+        msgstr ""
+        "Language: is\n"
+
+        msgid "Open"
+        msgstr "Opna"
+        """
+      And the file "i18n/de.po":
+        """po
+        msgid ""
+        msgstr ""
+        "Language: de\n"
+
+        msgid "Open"
+        msgstr "Öffnen"
+        """
+      When the author runs "mise-tasks/bundle . --dry --shake none --locale is --subset-font LjosEvenTest-Regular.ttf"
+      Then the command exits with status 0
+      And the command's output mentions "carries catalogues de (1 of 1 messages), is (1 of 1 messages)"
+      And the command's output mentions "keeps every font whole"

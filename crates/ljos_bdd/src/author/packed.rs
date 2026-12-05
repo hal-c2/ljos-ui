@@ -91,6 +91,12 @@ pub struct Packing {
     /// `Some(false)` keeps them (`Options::keeping_docs`), `None` is the
     /// build's own choice, which strips them in a shaken pack.
     pub docs: Option<bool>,
+    /// The locales whose catalogues a shaken pack carries
+    /// (`Options::with_locales`); empty for every one.
+    pub locales: Vec<String>,
+    /// The fonts a shaken pack cuts to the characters its program writes
+    /// out (`Options::subsetting_font`).
+    pub subset: Vec<String>,
 }
 
 /// A packed application that ran to its end.
@@ -122,6 +128,12 @@ impl Rig {
         };
         for pattern in &packing.keep {
             options = options.keeping(pattern.as_str());
+        }
+        if !packing.locales.is_empty() {
+            options = options.with_locales(packing.locales.iter().map(String::as_str));
+        }
+        for pattern in &packing.subset {
+            options = options.subsetting_font(pattern.as_str());
         }
         options = match packing.docs {
             Some(true) => options.stripping_docs(),
