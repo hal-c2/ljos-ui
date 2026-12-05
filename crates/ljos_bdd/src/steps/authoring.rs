@@ -489,6 +489,17 @@ fn project_packed_with_kinds(w: &mut LjosWorld, kinds: String) -> StepResult {
     )
 }
 
+#[when("the project is packed for a program its users may change")]
+fn project_packed_with_sources(w: &mut LjosWorld) -> StepResult {
+    pack_as(
+        w,
+        &Packing {
+            sources: true,
+            ..Packing::default()
+        },
+    )
+}
+
 #[when("the project is packed carrying no other files")]
 fn project_packed_bare(w: &mut LjosWorld) -> StepResult {
     pack_as(
@@ -547,6 +558,63 @@ fn pack_addresses(w: &mut LjosWorld, step: &Step) -> StepResult {
         Ok(())
     } else {
         Err(format!("the pack names {named:?}, not {want:?}"))
+    }
+}
+
+// The QML files the pack carries by key, every one: a build that keeps
+// everything (features/tooling/tree-shaking.feature).
+#[then("the pack carries the QML files:")]
+fn pack_carries_qml(w: &mut LjosWorld, step: &Step) -> StepResult {
+    let want = column(step, 0)?;
+    let source = w.author().0.packed_source()?;
+    let carried: Vec<&str> = source.keys().collect();
+    if carried == want {
+        Ok(())
+    } else {
+        Err(format!("the pack carries the QML files {carried:?}, not {want:?}"))
+    }
+}
+
+// What `reach.json` beside the pack says (docs/research/14-tree-shaking.md
+// §3). A type is named when some module of the reach has it: the steps say
+// what is in and what is out, not every type a file brings with it.
+#[then(regex = r#"^the reach names the types "([^"]+)"$"#)]
+fn reach_names_types(w: &mut LjosWorld, types: String) -> StepResult {
+    let reach = w.author().0.packed_reach()?;
+    let named = reach.types();
+    let missing: Vec<&str> = types
+        .split(',')
+        .map(str::trim)
+        .filter(|ty| !named.contains(ty))
+        .collect();
+    if missing.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("the reach does not name {missing:?}; it names {named:?}"))
+    }
+}
+
+#[then(regex = r#"^the reach does not name the type "([^"]+)"$"#)]
+fn reach_leaves_out_type(w: &mut LjosWorld, ty: String) -> StepResult {
+    let reach = w.author().0.packed_reach()?;
+    let named = reach.types();
+    if named.contains(ty.as_str()) {
+        Err(format!("the reach names {ty:?}: {:?}", reach.modules))
+    } else {
+        Ok(())
+    }
+}
+
+// Every component file the reach names, with its extension; no other.
+#[then("the reach names the files:")]
+fn reach_names_files(w: &mut LjosWorld, step: &Step) -> StepResult {
+    let want = column(step, 0)?;
+    let reach = w.author().0.packed_reach()?;
+    let named: Vec<&str> = reach.files.iter().map(String::as_str).collect();
+    if named == want {
+        Ok(())
+    } else {
+        Err(format!("the reach names the files {named:?}, not {want:?}"))
     }
 }
 
