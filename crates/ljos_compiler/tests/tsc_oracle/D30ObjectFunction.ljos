@@ -1,0 +1,8 @@
+// expect: accept
+// `typeof f === "function"` narrows an `object` to a function a script may call.
+import Ljos.Ui
+Item {
+    function poke(f: object): void {
+        if (typeof f === "function") { f() }
+    }
+}
