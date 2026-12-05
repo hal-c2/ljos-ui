@@ -212,13 +212,14 @@ mod tests {
     use super::*;
 
     /// One value of each type a key has.
-    fn values() -> [SettingValue; 5] {
+    fn values() -> [SettingValue; 6] {
         [
             SettingValue::Bool(true),
             SettingValue::Uint(1),
             SettingValue::Double(1.0),
             SettingValue::Text("reduce".into()),
             SettingValue::Text("Sans 10".into()),
+            SettingValue::Rgb(0.2, 0.4, 0.6),
         ]
     }
 
