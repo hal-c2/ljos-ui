@@ -1,4 +1,4 @@
-//! `Worker` (Ljos.Core, docs/DIALECT.md §4.29): a typed module on a thread
+//! `Worker` (Ljos.Core, docs/DIALECT.md §4.28): a typed module on a thread
 //! of its own. The file names a `.lts` or `.ts` module by a relative path
 //! written in place; the compiler checks the module, erases its types and
 //! ships it, with what it imports, in the file's compiled form. The worker
