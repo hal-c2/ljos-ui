@@ -8,6 +8,7 @@
 //! inbox, wakes it.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::Path;
 use std::rc::Rc;
@@ -20,13 +21,16 @@ use ljos_runtime::{SendError, UiHandle};
 use rquickjs::context::EvalOptions;
 use rquickjs::function::{Opt, Rest, This};
 use rquickjs::promise::PromiseState;
-use rquickjs::{Coerced, Context, Ctx, Function, Module, Object, Persistent, Runtime, Value, qjs};
+use rquickjs::{
+    Array, Coerced, Context, Ctx, Function, Module, Object, Persistent, Runtime, Value, qjs,
+};
 use tokio::sync::mpsc::{self, error::TryRecvError};
 
 use crate::counters::{LOADING, Shared};
 use crate::load::{Beside, Files, FromDisk, normalize};
 use crate::{
-    Api, CopyError, Delivery, LogLevel, Source, WorkerConfig, WorkerFault, WorkerValue, park,
+    Api, CopyError, Delivery, LogLevel, LoweredScript, Source, WorkerConfig, WorkerFault,
+    WorkerValue, park,
 };
 
 /// What the owner puts in a worker's inbox.
@@ -249,6 +253,14 @@ const QT_VALUES: &str = r#"(function () {
     }
     return Qt
 })()"#;
+
+/// Why a shipped module could not be made.
+enum Unmade {
+    /// It threw, or rquickjs refused it: told as any script error is.
+    Js(rquickjs::Error),
+    /// The list it came in is not whole: told as a warning.
+    Missing(String),
+}
 
 /// Where a message goes in the script.
 enum Handler {
@@ -618,6 +630,9 @@ impl Serve {
         let text = match source {
             Source::File(path) => files.read(path),
             Source::Text { name, text } => files.script(Path::new(name), text.clone()),
+            Source::Lowered { entry, scripts } => {
+                return self.load_lowered(ctx, &name, entry, scripts);
+            }
         };
         let text = match text {
             Ok(text) => text,
@@ -698,6 +713,101 @@ impl Serve {
                 }
             }
         }
+    }
+
+    /// A module the compiler shipped: each module it imports made first,
+    /// once, then the entry, whose exported `onMessage` takes the messages.
+    fn load_lowered<'js>(
+        &self,
+        ctx: &Ctx<'js>,
+        name: &str,
+        entry: &str,
+        scripts: &[LoweredScript],
+    ) -> Handler {
+        let mut made = HashMap::new();
+        let exports = match self.make(ctx, entry, scripts, &mut made, &mut Vec::new()) {
+            Ok(exports) => exports,
+            Err(Unmade::Js(e)) => {
+                self.failed(ctx, e);
+                return Handler::None;
+            }
+            Err(Unmade::Missing(why)) => {
+                self.out.warn(why);
+                return Handler::None;
+            }
+        };
+        self.run_jobs(ctx);
+        let export = exports
+            .as_object()
+            .map(|o| o.get::<_, Value>("onMessage"))
+            .transpose();
+        match export {
+            Ok(Some(v)) if v.is_function() => match v.into_function() {
+                Some(f) => Handler::Export(Persistent::save(ctx, f)),
+                None => Handler::None,
+            },
+            Ok(_) => {
+                self.out
+                    .warn(format!("{name}: the module exports no onMessage function"));
+                Handler::None
+            }
+            Err(e) => {
+                self.failed(ctx, e);
+                Handler::None
+            }
+        }
+    }
+
+    /// What the shipped module `key` exports: its imports made before it,
+    /// each module once however many import it, as an ECMAScript module is.
+    fn make<'js>(
+        &self,
+        ctx: &Ctx<'js>,
+        key: &str,
+        scripts: &[LoweredScript],
+        made: &mut HashMap<String, Value<'js>>,
+        chain: &mut Vec<String>,
+    ) -> Result<Value<'js>, Unmade> {
+        if let Some(exports) = made.get(key) {
+            return Ok(exports.clone());
+        }
+        let Some(script) = scripts.iter().find(|s| s.key == key) else {
+            return Err(Unmade::Missing(format!(
+                "{}: the module {key} was not shipped with the worker",
+                self.shared.label
+            )));
+        };
+        // The compiler refuses imports that go round; a list made by hand
+        // could still hold one, and would recurse without end.
+        if chain.iter().any(|k| k == key) {
+            chain.push(key.to_owned());
+            return Err(Unmade::Missing(format!(
+                "{}: its imports go round: {}",
+                script.name,
+                chain.join(" -> ")
+            )));
+        }
+        chain.push(key.to_owned());
+        let mut imports = Vec::with_capacity(script.imports.len());
+        for import in &script.imports {
+            imports.push(self.make(ctx, import, scripts, made, chain)?);
+        }
+        chain.pop();
+        let mut options = EvalOptions::default();
+        options.strict = true;
+        options.filename = Some(script.name.clone());
+        let maker: Function = ctx
+            .eval_with_options(script.source.clone(), options)
+            .map_err(Unmade::Js)?;
+        let list = Array::new(ctx.clone()).map_err(Unmade::Js)?;
+        for (index, import) in imports.into_iter().enumerate() {
+            list.set(index, import).map_err(Unmade::Js)?;
+        }
+        let exports: Value = maker
+            .call((script.name.clone(), list))
+            .map_err(Unmade::Js)?;
+        made.insert(key.to_owned(), exports.clone());
+        Ok(exports)
     }
 
     /// One message: the handler, then the promise jobs it made.
