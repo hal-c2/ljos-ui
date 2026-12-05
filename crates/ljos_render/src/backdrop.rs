@@ -174,6 +174,30 @@ pub struct Material {
     pub spill: f32,
     /// How far in the spill reaches, in logical pixels.
     pub spill_width: f32,
+    /// Where the luma curve bends: the knee is a quadratic this wide on
+    /// the luma, centred on [`Self::tone_knee`]. See [`tone`].
+    pub tone_width: f32,
+    /// 0..1: how much of the sharp picture beneath shows, mixed with the
+    /// one [`Self::blur`] frosts. 0 is all frost, as before; 1 shows what
+    /// lies beneath sharp, so small glass reads clear. The lens, the spill
+    /// and the colours apply to the mix alike.
+    pub clarity: f32,
+    /// Premultiplied; laid over the [`Self::fill`] as much as the sharp
+    /// picture differs from the frosted one, times [`Self::clarity`]: a
+    /// busy backdrop through clear glass gets more fill, a flat one none,
+    /// which keeps what is drawn on the glass legible. Its alpha is the
+    /// most it adds, where the two differ by half or more.
+    pub contrast_fill: Rgba,
+    /// The light the outermost line of the rim adds, as a share of the
+    /// frosted colour [`Self::edge`] beyond the outline: a line
+    /// [`Self::rim_spike_width`] wide on every edge, brightest where it is
+    /// bright beyond, whatever [`Self::light_angle`]. It is the bright
+    /// hairline Apple's glass draws on its outline
+    /// (docs/research/liquid-glass.md §10.4).
+    pub rim_spike: f32,
+    /// How wide the spike is, in logical pixels: [`RIM_SPIKE_WIDTH`]
+    /// unless the op was [`BackdropOp::scaled`].
+    pub rim_spike_width: f32,
     /// 0..1: the touch glow, at [`Self::highlight_at`].
     pub highlight: f32,
     pub highlight_at: Point,
@@ -207,6 +231,11 @@ impl Default for Material {
             tone_slope: 1.0,
             spill: 0.0,
             spill_width: 0.0,
+            tone_width: TONE_WIDTH,
+            clarity: 0.0,
+            contrast_fill: Rgba::TRANSPARENT,
+            rim_spike: 0.0,
+            rim_spike_width: RIM_SPIKE_WIDTH,
             highlight: 0.0,
             highlight_at: Point::ZERO,
             noise: 0.0,
@@ -306,7 +335,13 @@ impl BackdropOp {
         } else {
             0.0
         };
-        blur + lens + 2.0 * AA_REACH
+        // The spike reads the band's width beyond the outline.
+        let spike = if m.tier == Tier::Full && m.rim_spike > 0.0 {
+            f64::from(m.edge.max(0.0))
+        } else {
+            0.0
+        };
+        blur + lens.max(spike) + 2.0 * AA_REACH
     }
 
     /// What lies beneath that the material reads, in the item's
@@ -338,6 +373,7 @@ impl BackdropOp {
                 edge: m.edge * sf,
                 rim_width: m.rim_width * sf,
                 spill_width: m.spill_width * sf,
+                rim_spike_width: m.rim_spike_width * sf,
                 highlight_at: Point::new(m.highlight_at.x * s, m.highlight_at.y * s),
                 border: m.border.map(|(w, c)| (w * sf, c)),
                 ..*m
@@ -486,7 +522,7 @@ pub fn blur_plan(sigma_px: f32) -> BlurPlan {
 pub struct GlassUniforms(pub Vec<f32>);
 
 /// Members before the shapes, each four floats.
-const HEAD_VEC4S: usize = 17;
+const HEAD_VEC4S: usize = 19;
 
 impl GlassUniforms {
     /// Bytes, little-endian, as a uniform buffer takes them.
@@ -503,8 +539,9 @@ impl GlassUniforms {
 pub const BLUR_WGSL: &str = include_str!("shaders/backdrop_blur.wgsl");
 
 /// The composite: `vs_main` and `fs_main`, with [`glass_uniforms`] at
-/// binding 0, the blurred picture at 1, its sampler at 2 and
-/// [`quad_uniforms`] at 3. Blend premultiplied source-over.
+/// binding 0, the blurred picture at 1, its sampler at 2,
+/// [`quad_uniforms`] at 3 and the sharp picture at 4 (read only where
+/// [`Material::clarity`] is above 0). Blend premultiplied source-over.
 pub const GLASS_WGSL: &str = include_str!("shaders/backdrop_glass.wgsl");
 
 /// Bytes of [`blur_pass_uniforms`].
@@ -617,10 +654,18 @@ pub fn glass_uniforms(op: &BackdropOp, place: &Placement) -> GlassUniforms {
         m.tone_knee.clamp(0.0, 1.0),
         m.tone_slope.clamp(0.0, 1.0),
     ]);
-    // params5: the spill, its width (device px).
+    // params5: the spill, its width (device px), the clarity, the tone's
+    // width.
     v.extend([
         m.spill.clamp(0.0, 1.0),
         m.spill_width.max(0.0) * scale,
+        m.clarity.clamp(0.0, 1.0),
+        tone_width(m.tone_width),
+    ]);
+    // params6: the rim's spike, its width (device px).
+    v.extend([
+        m.rim_spike.max(0.0),
+        m.rim_spike_width.max(0.0) * scale,
         0.0,
         0.0,
     ]);
@@ -634,6 +679,7 @@ pub fn glass_uniforms(op: &BackdropOp, place: &Placement) -> GlassUniforms {
     ]);
     v.extend(premul(m.tint));
     v.extend(premul(m.fill));
+    v.extend(premul(m.contrast_fill));
     v.extend(premul(opaque(m.opaque)));
     v.extend(premul(border_c));
     // shadow: offset (item units), blur (item units), then its colour.
@@ -819,17 +865,19 @@ fn gaussian(sigma: f32) -> Vec<f32> {
     k
 }
 
-/// The blurred picture and the scale it was shrunk by.
+/// The blurred picture and the scale it was shrunk by, and the sharp one
+/// when the material shows some of it.
 struct Blurred {
     plane: Plane,
     shrink: usize,
+    sharp: Option<Plane>,
     /// The captured picture's corner, in device pixels.
     x: f64,
     y: f64,
 }
 
 impl Blurred {
-    fn new(c: &Captured<'_>, sigma_px: f32) -> Self {
+    fn new(c: &Captured<'_>, sigma_px: f32, keep_sharp: bool) -> Self {
         let full = Plane::from_captured(c);
         // A blur this wide loses nothing to a smaller picture, and the
         // passes over it cost the square of the shrink less.
@@ -838,15 +886,38 @@ impl Blurred {
         Self {
             plane,
             shrink,
+            sharp: keep_sharp.then_some(full),
             x: f64::from(c.x),
             y: f64::from(c.y),
         }
     }
 
-    /// The colour at device point `p`.
+    /// The frosted colour at device point `p`.
     fn at(&self, p: Point) -> [f32; 4] {
         let s = self.shrink as f64;
         self.plane.sample((p.x - self.x) / s, (p.y - self.y) / s)
+    }
+
+    /// The sharp colour at device point `p`, or the frosted one when the
+    /// sharp picture was not kept.
+    fn sharp_at(&self, p: Point) -> [f32; 4] {
+        match &self.sharp {
+            Some(plane) => plane.sample(p.x - self.x, p.y - self.y),
+            None => self.at(p),
+        }
+    }
+
+    /// What the material reads at `p`: the sharp picture `clarity` of the
+    /// way, and how much the two differ there, 0..1, the contrast fill's
+    /// share.
+    fn mixed(&self, p: Point, clarity: f32) -> ([f32; 3], f32) {
+        let frosted = straight(self.at(p));
+        if clarity <= 0.0 {
+            return (frosted, 0.0);
+        }
+        let sharp = straight(self.sharp_at(p));
+        let c = std::array::from_fn(|i| frosted[i] + (sharp[i] - frosted[i]) * clarity);
+        (c, contrast(sharp, frosted))
     }
 }
 
@@ -862,6 +933,14 @@ fn grain(x: i64, y: i64) -> f32 {
     h = h.wrapping_mul(0x5bd1_e995);
     h ^= h >> 15;
     (h & 0xffff) as f32 / 65535.0 - 0.5
+}
+
+/// How much the sharp picture differs from the frosted one at a pixel,
+/// 0..1: twice the difference of their lumas, so a pixel half a step off
+/// the blur's average counts fully. Stripes under a blur differ by about
+/// half everywhere; a flat colour does not at all.
+pub fn contrast(sharp: [f32; 3], frosted: [f32; 3]) -> f32 {
+    (2.0 * (luma(sharp) - luma(frosted)).abs()).clamp(0.0, 1.0)
 }
 
 fn straight(p: [f32; 4]) -> [f32; 3] {
@@ -882,32 +961,49 @@ fn over(dst: [f32; 4], src: Rgba) -> [f32; 4] {
     ]
 }
 
-/// How wide the tone's knee is: the curve bends from slope 1 to
-/// [`Material::tone_slope`] over this much of a channel, centred on
+/// [`Material::tone_width`] by default: the curve bends from slope 1 to
+/// [`Material::tone_slope`] over this much of the luma, centred on
 /// [`Material::tone_knee`].
-// DECISION: a fixed width, not a property. Apple's dark glass, the one
-// curve measured (docs/research/liquid-glass.md §10.6), fits it to a
-// level, and a third number would be one more to set without a measure.
 pub const TONE_WIDTH: f32 = 0.2;
 
-/// A luma through the tone curve: unchanged up to `knee - w/2`, a
-/// line of slope `slope` through `(knee, knee)` past `knee + w/2`, and a
-/// parabola between that meets both with their slopes (`w` is
-/// [`TONE_WIDTH`]). A slope of 1 is the identity.
-pub fn tone(v: f32, knee: f32, slope: f32) -> f32 {
+/// The knee's width as the curve takes it: never so narrow that the
+/// parabola divides by nothing.
+pub fn tone_width(w: f32) -> f32 {
+    w.clamp(0.001, 2.0)
+}
+
+/// A luma through the tone curve: unchanged up to `knee - width/2`, a
+/// line of slope `slope` through `(knee, knee)` past `knee + width/2`,
+/// and a parabola between that meets both with their slopes. A slope of 1
+/// is the identity.
+pub fn tone(v: f32, knee: f32, slope: f32, width: f32) -> f32 {
     if slope >= 1.0 {
         return v;
     }
-    let lo = knee - TONE_WIDTH / 2.0;
-    let hi = knee + TONE_WIDTH / 2.0;
+    let width = tone_width(width);
+    let lo = knee - width / 2.0;
+    let hi = knee + width / 2.0;
     if v <= lo {
         v
     } else if v >= hi {
         knee + (v - knee) * slope
     } else {
         let x = v - lo;
-        v + (slope - 1.0) * x * x / (2.0 * TONE_WIDTH)
+        v + (slope - 1.0) * x * x / (2.0 * width)
     }
+}
+
+/// How wide the rim's spike is, in logical pixels: one device pixel on a
+/// 2x display, half a pixel's worth at 1x. Apple's is a device pixel
+/// whatever the glass (docs/research/liquid-glass.md §10.4).
+pub const RIM_SPIKE_WIDTH: f32 = 0.5;
+
+/// How much of a pixel at depth `depth` (device pixels in from the edge
+/// to its centre) the spike `width` device pixels wide covers.
+pub fn spike_cover(depth: f32, width: f32) -> f32 {
+    let lo = (depth - 0.5).max(0.0);
+    let hi = (depth + 0.5).min(width);
+    (hi - lo).clamp(0.0, 1.0)
 }
 
 /// The rim line's light at a depth `t` inside the shape, counted in
@@ -952,7 +1048,7 @@ pub fn colour(m: &Material, c: [f32; 3]) -> [f32; 3] {
         // makes it, past white too.
         let l = luma(c);
         if l > 0.0 {
-            let k = tone(l, knee, slope) / l;
+            let k = tone(l, knee, slope, m.tone_width) / l;
             c = c.map(|v| v * k);
         }
     }
@@ -993,7 +1089,7 @@ pub fn glass_cpu(
     };
     let blurred = m
         .samples()
-        .then(|| Blurred::new(beneath, m.blur.max(0.0) * scale as f32));
+        .then(|| Blurred::new(beneath, m.blur.max(0.0) * scale as f32, m.clarity > 0.0));
     let (lx, ly) = light_direction(m.light_angle);
     let lens_px = f64::from(m.lensing) * scale;
     let edge_px = f64::from(m.edge.max(0.0)) * scale;
@@ -1088,6 +1184,12 @@ fn shade(
         RIM_REACH
     };
     let rim_on = s.full && m.rim > 0.0 && depth < RIM_REACH;
+    let spike_w = m.rim_spike_width.max(0.0) * s.scale as f32;
+    let spike = if s.full && m.rim_spike > 0.0 {
+        m.rim_spike * spike_cover((-d_px) as f32, spike_w)
+    } else {
+        0.0
+    };
     // How much of the edge spills in here: its share at the edge, fading
     // to none `spill_px` in.
     let spill = if s.full && s.spill_px > 0.0 {
@@ -1096,7 +1198,7 @@ fn shade(
     } else {
         0.0
     };
-    let normal = if s.full && (e > 0.0 || rim_on || spill > 0.0) {
+    let normal = if s.full && (e > 0.0 || rim_on || spill > 0.0 || spike > 0.0) {
         let n = s.linear * field.normal(local).to_point();
         let n = n.to_vec2();
         let len = n.hypot();
@@ -1104,6 +1206,12 @@ fn shade(
     } else {
         Vec2::ZERO
     };
+    let clarity = if m.tier == Tier::Opaque {
+        0.0
+    } else {
+        m.clarity.clamp(0.0, 1.0)
+    };
+    let mut busy = 0.0;
     let mut c: [f32; 3] = match (m.tier, blurred) {
         (Tier::Opaque, _) | (_, None) => {
             let o = opaque(m.opaque);
@@ -1111,20 +1219,21 @@ fn shade(
         }
         (_, Some(b)) => {
             let bend = s.lens_px * e * e;
-            let mut c = if bend != 0.0 && m.dispersion > 0.0 {
+            let (mut c, contrast) = if bend != 0.0 && m.dispersion > 0.0 {
                 let spread = f64::from(m.dispersion.clamp(0.0, 1.0)) * DISPERSION;
-                let r = straight(b.at(dev + normal * (bend * (1.0 + spread))));
-                let g = straight(b.at(dev + normal * bend));
-                let bl = straight(b.at(dev + normal * (bend * (1.0 - spread))));
-                [r[0], g[1], bl[2]]
+                let (r, _) = b.mixed(dev + normal * (bend * (1.0 + spread)), clarity);
+                let (g, contrast) = b.mixed(dev + normal * bend, clarity);
+                let (bl, _) = b.mixed(dev + normal * (bend * (1.0 - spread)), clarity);
+                ([r[0], g[1], bl[2]], contrast)
             } else {
-                straight(b.at(dev + normal * bend))
+                b.mixed(dev + normal * bend, clarity)
             };
+            busy = contrast;
             if spill > 0.0 {
                 // The edge nearest this pixel: `-d_px` along the outward
                 // normal, outward from inside and inward from the
                 // antialiased fringe.
-                let at = straight(b.at(dev - normal * d_px));
+                let (at, _) = b.mixed(dev - normal * d_px, clarity);
                 c = std::array::from_fn(|i| c[i] + (at[i] - c[i]) * spill);
             }
             c
@@ -1135,6 +1244,9 @@ fn shade(
     }
     let mut p = [c[0], c[1], c[2], 1.0];
     p = over(p, m.fill);
+    if clarity > 0.0 && m.contrast_fill.a > 0.0 && busy > 0.0 {
+        p = over(p, m.contrast_fill.with_opacity(busy));
+    }
     if m.noise > 0.0 && m.tier != Tier::Opaque {
         let n = grain(dev.x.floor() as i64, dev.y.floor() as i64) * m.noise;
         for v in &mut p[..3] {
@@ -1151,6 +1263,16 @@ fn shade(
         let lift = m.rim.clamp(0.0, 1.0) * rim_profile(depth) * lit;
         for v in &mut p[..3] {
             *v = (*v + lift).min(1.0);
+        }
+    }
+    if spike > 0.0
+        && let Some(b) = blurred
+    {
+        // The frosted picture a band's width beyond the edge: the light
+        // the outline catches, whatever the light's direction.
+        let beyond = straight(b.at(dev - normal * (d_px - s.edge_px)));
+        for (v, l) in p[..3].iter_mut().zip(beyond) {
+            *v = (*v + spike * l).min(1.0);
         }
     }
     if s.full && m.highlight > 0.0 {
@@ -1498,19 +1620,19 @@ mod tests {
     #[test]
     fn the_tone_curve_keeps_the_shadows_and_compresses_past_its_knee() {
         for v in [0.0, 0.2, 0.47] {
-            assert_eq!(tone(v, 0.58, 0.3), v);
+            assert_eq!(tone(v, 0.58, 0.3, TONE_WIDTH), v);
         }
         // Past the knee's width, a line of the slope through the knee.
-        assert!((tone(0.9, 0.58, 0.3) - (0.58 + 0.32 * 0.3)).abs() < 1e-6);
+        assert!((tone(0.9, 0.58, 0.3, TONE_WIDTH) - (0.58 + 0.32 * 0.3)).abs() < 1e-6);
         // It meets both sides without a step.
         for edge in [0.48, 0.68] {
-            let below = tone(edge - 1e-4, 0.58, 0.3);
-            let above = tone(edge + 1e-4, 0.58, 0.3);
+            let below = tone(edge - 1e-4, 0.58, 0.3, TONE_WIDTH);
+            let above = tone(edge + 1e-4, 0.58, 0.3, TONE_WIDTH);
             assert!((below - above).abs() < 1e-3, "{edge}: {below} {above}");
         }
         // A slope of 1 changes nothing, wherever the knee.
         for v in [0.0, 0.5, 0.58, 0.7, 1.0] {
-            assert_eq!(tone(v, 0.58, 1.0), v);
+            assert_eq!(tone(v, 0.58, 1.0, TONE_WIDTH), v);
         }
     }
 
@@ -1747,8 +1869,11 @@ mod tests {
         // params4 follows params3: the rim's width in device pixels, its
         // opposite side, the tone's knee and slope.
         assert_eq!(u.0[32..36], [2.0, 0.35, 1.0, 1.0]);
-        // params5 follows it: the spill and its width in device pixels.
-        assert_eq!(u.0[36..40], [0.0, 0.0, 0.0, 0.0]);
+        // params5 follows it: the spill and its width in device pixels,
+        // the clarity and the tone's width; params6 the rim's spike and
+        // its width in device pixels, a device pixel at 2x.
+        assert_eq!(u.0[36..40], [0.0, 0.0, 0.0, TONE_WIDTH]);
+        assert_eq!(u.0[40..44], [0.0, 1.0, 0.0, 0.0]);
         let op = BackdropOp::single(
             BackdropShape::rounded(Rect::new(0.0, 0.0, 10.0, 10.0), 2.0),
             Material {

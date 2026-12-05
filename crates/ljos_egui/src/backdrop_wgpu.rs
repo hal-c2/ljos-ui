@@ -279,10 +279,14 @@ struct Canvas {
 }
 
 /// One backdrop's textures: the capture, which the last doubling turns
-/// into the blurred picture, and the smaller levels between.
+/// into the blurred picture, and the smaller levels between. A material
+/// that shows some of the sharp picture keeps the capture as it is and
+/// has the last doubling draw into a level of its own, after the others.
 struct Node {
     /// The capture's size, device pixels.
     size: [u32; 2],
+    /// Whether the capture is kept sharp beside the blurred picture.
+    sharp: bool,
     levels: Vec<Level>,
     passes: Vec<BlurPass>,
     glass_uniforms: wgpu::Buffer,
@@ -387,6 +391,7 @@ impl BackdropResources {
                 texture(1, true),
                 sampler_entry(2),
                 uniform(3, QUAD_SIZE),
+                texture(4, true),
             ],
         });
         let blit_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -575,12 +580,14 @@ impl BackdropResources {
             return;
         }
         let plan = paint.blur_plan();
-        let rebuild = self
-            .nodes
-            .get(&paint.node)
-            .is_none_or(|n| n.size != size || n.passes.len() != 2 * plan.levels as usize);
+        // Only a material that shows the sharp picture pays for a second
+        // full-size texture.
+        let sharp = plan.levels > 0 && paint.op.material.clarity > 0.0;
+        let rebuild = self.nodes.get(&paint.node).is_none_or(|n| {
+            n.size != size || n.passes.len() != 2 * plan.levels as usize || n.sharp != sharp
+        });
         if rebuild {
-            let node = self.node(device, size, plan.levels);
+            let node = self.node(device, size, plan.levels, sharp);
             self.nodes.insert(paint.node, node);
         }
         let Self {
@@ -691,13 +698,20 @@ impl BackdropResources {
     }
 
     /// A backdrop's textures for a capture of `size` blurred over
-    /// `levels` halvings.
-    fn node(&self, device: &wgpu::Device, size: [u32; 2], levels: u32) -> Node {
+    /// `levels` halvings, keeping the capture `sharp`.
+    fn node(&self, device: &wgpu::Device, size: [u32; 2], levels: u32, sharp: bool) -> Node {
         let mut sizes = vec![size];
         for _ in 0..levels {
             let [w, h] = sizes[sizes.len() - 1];
             sizes.push([w.div_ceil(2).max(1), h.div_ceil(2).max(1)]);
         }
+        // The blurred picture's own level, when the capture stays sharp.
+        let frosted = if sharp {
+            sizes.push(size);
+            sizes.len() - 1
+        } else {
+            0
+        };
         let levels_tex: Vec<Level> = sizes
             .iter()
             .enumerate()
@@ -750,7 +764,10 @@ impl BackdropResources {
         let n = levels as usize;
         let steps = (0..n)
             .map(|i| (true, i, i + 1))
-            .chain((1..=n).rev().map(|i| (false, i, i - 1)));
+            .chain((1..=n).rev().map(|i| (false, i, i - 1)))
+            .map(|(down, source, target)| {
+                (down, source, if target == 0 { frosted } else { target })
+            });
         let passes = steps
             .map(|(down, source, target)| {
                 let uniforms = uniform_buffer("ljos backdrop blur", BLUR_PASS_SIZE);
@@ -792,7 +809,7 @@ impl BackdropResources {
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&levels_tex[0].view),
+                    resource: wgpu::BindingResource::TextureView(&levels_tex[frosted].view),
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
@@ -802,10 +819,15 @@ impl BackdropResources {
                     binding: 3,
                     resource: quad_uniforms.as_entire_binding(),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(&levels_tex[0].view),
+                },
             ],
         });
         Node {
             size,
+            sharp,
             levels: levels_tex,
             passes,
             glass_uniforms,
