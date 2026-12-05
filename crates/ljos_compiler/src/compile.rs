@@ -1092,8 +1092,9 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
         let span = self.span(span);
         self.diagnostics.push(match severity {
             Severity::Error => Diagnostic::error(code, message, span),
-            // Only Ljós's own description says so, and Qt may have it.
-            Severity::Warning => {
+            // Only Ljós's own description says so, and Qt may have it. A
+            // missing member is never a hint; one would still be a warning.
+            Severity::Warning | Severity::Hint => {
                 Diagnostic::warning(code, format!("{message} in Ljós's table of types"), span)
             }
         });
