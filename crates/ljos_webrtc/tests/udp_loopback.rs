@@ -1,7 +1,8 @@
 //! Two connections in one engine, over real UDP sockets on 127.0.0.1 with
 //! host candidates, on the real clock: the offer, the answer and the
 //! candidates go across, the channel opens, and text and bytes arrive
-//! both ways. `features/webrtc/` runs the same on the memory network and a
+//! both ways, and the SCTP transport goes from connecting to connected
+//! and, at close, to closed. `features/webrtc/` runs the same on the memory network and a
 //! virtual clock, which cannot see a socket or a thread.
 
 use std::net::{IpAddr, Ipv4Addr};
@@ -21,11 +22,13 @@ Item {
         property int offer: -1
         property int answer: -1
         property string got: ""
+        property string sctp: ""
         property string state: channel ? channel.readyState : "none"
         function call(label) { channel = createDataChannel(label, {}); listen(channel); offer = createOffer({}) }
         function listen(c) {
             c.message.connect((data, binary) => got += binary ? "[" + new Uint8Array(data).join(",") + "]" : data)
         }
+        onSctpStateChanged: sctp += (sctp === "" ? "" : ",") + sctpState
         onIceCandidate: (candidate) => other.addIceCandidate(candidate)
         onDataChannel: (c) => { channel = c; listen(c) }
         onResolved: (request, value) => {
@@ -165,11 +168,17 @@ fn two_connections_talk_over_udp_on_the_loopback_address() {
         text(e, alice, "got")
     );
 
+    // Never closed on the way: closed is final.
+    assert_eq!(text(e, alice, "sctp"), "connecting,connected");
+    assert_eq!(text(e, bob, "sctp"), "connecting,connected");
+
     // Closing lets go of the sockets and every timer of both.
     call(e, alice, "close", &[]);
+    assert_eq!(text(e, alice, "sctp"), "connecting,connected,closed");
     call(e, bob, "close", &[]);
     host.run_until(Duration::from_millis(200), |_| false);
     assert_eq!(text(e, alice, "connectionState"), "closed");
+    assert_eq!(text(e, bob, "sctp"), "connecting,connected,closed");
     assert_eq!(
         e.next_timer_deadline(),
         None,
