@@ -5695,6 +5695,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     return Ty::ERROR;
                 };
                 let (left, right) = (left.name.as_str(), qualified.right.name.as_str());
+                self.type_arguments(arguments);
                 if let Some(index) = self.named_module(left, qualified.span.start) {
                     return self.exported_type(index, right, qualified.right.span);
                 }
@@ -5724,6 +5725,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
 
     fn named_type(&mut self, name: &str, arguments: &[TSType<'a>], span: Span) -> Ty {
         if let Some(ty) = self.type_local(name) {
+            self.type_arguments(arguments);
             return ty;
         }
         match (name, arguments) {
@@ -5745,6 +5747,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             }
             _ => {}
         }
+        self.type_arguments(arguments);
         if let Some(ty) = primitive(name) {
             return ty;
         }
@@ -5782,6 +5785,16 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             );
         }
         Ty::ERROR
+    }
+
+    /// Reads the type arguments of a generic the checker does not model
+    /// (`Record<string, Row>`, a module's `Box<Row>`) for what they say,
+    /// an unknown name among them above all, as tsc's TS2304 does: they
+    /// are types written there, though the type they make is not known.
+    fn type_arguments(&mut self, arguments: &[TSType<'a>]) {
+        for argument in arguments {
+            self.annot(argument);
+        }
     }
 
     pub(super) fn record(&mut self, members: &[TSSignature<'a>]) -> Ty {
