@@ -2226,6 +2226,90 @@ module Ljos.Ui
 		signal dashChanged
 		signal dashOffsetChanged
 
+module Ljos.WebRtc
+	DataChannel Ljos.WebRtc.DataChannel
+	PeerConnection Ljos.WebRtc.PeerConnection
+	WebRtc Ljos.WebRtc.WebRtc
+	type Ljos.WebRtc.DataChannel DataChannel
+		prototype QtQml.QtObject named
+		is uncreatable
+		prop label QtQml.string named readonly
+		prop ordered QtQml.bool named readonly
+		prop maxPacketLifeTime QtQml.int named readonly
+		prop maxRetransmits QtQml.int named readonly
+		prop protocol QtQml.string named readonly
+		prop negotiated QtQml.bool named readonly
+		prop id QtQml.int named readonly
+		prop readyState QtQml.string named readonly
+		prop bufferedAmount QtQml.int named readonly
+		prop bufferedAmountLowThreshold QtQml.int named
+		signal labelChanged
+		signal orderedChanged
+		signal maxPacketLifeTimeChanged
+		signal maxRetransmitsChanged
+		signal protocolChanged
+		signal negotiatedChanged
+		signal idChanged
+		signal readyStateChanged
+		signal bufferedAmountChanged
+		signal bufferedAmountLowThresholdChanged
+		signal opened
+		signal message data:var binary:bool
+		signal bufferedAmountLow
+		signal error name:string message:string
+		signal closing
+		signal closed
+		method send
+		method sendBinary
+		method close
+	type Ljos.WebRtc.PeerConnection PeerConnection
+		prototype QtQml.QtObject named
+		prop iceServers QtQml.var named
+		prop iceTransportPolicy QtQml.string named
+		prop bundlePolicy QtQml.string named
+		prop signalingState QtQml.string named readonly
+		prop iceGatheringState QtQml.string named readonly
+		prop iceConnectionState QtQml.string named readonly
+		prop connectionState QtQml.string named readonly
+		prop sctpState QtQml.string named readonly
+		prop localDescription QtQml.var named readonly
+		prop remoteDescription QtQml.var named readonly
+		prop currentLocalDescription QtQml.var named readonly
+		prop pendingLocalDescription QtQml.var named readonly
+		prop currentRemoteDescription QtQml.var named readonly
+		prop pendingRemoteDescription QtQml.var named readonly
+		prop canTrickleIceCandidates QtQml.bool named readonly
+		signal iceServersChanged
+		signal iceTransportPolicyChanged
+		signal bundlePolicyChanged
+		signal signalingStateChanged
+		signal iceGatheringStateChanged
+		signal iceConnectionStateChanged
+		signal connectionStateChanged
+		signal sctpStateChanged
+		signal localDescriptionChanged
+		signal remoteDescriptionChanged
+		signal currentLocalDescriptionChanged
+		signal pendingLocalDescriptionChanged
+		signal currentRemoteDescriptionChanged
+		signal pendingRemoteDescriptionChanged
+		signal canTrickleIceCandidatesChanged
+		signal resolved request:int value:var
+		signal rejected request:int name:string message:string
+		signal negotiationNeeded
+		signal iceCandidate candidate:var
+		signal dataChannel channel:DataChannel
+		method createOffer returns:int
+		method createAnswer returns:int
+		method setLocalDescription returns:int
+		method setRemoteDescription returns:int
+		method addIceCandidate returns:int
+		method createDataChannel returns:DataChannel
+		method close
+	type Ljos.WebRtc.WebRtc WebRtc
+		is singleton
+		prop available QtQml.bool named readonly
+
 module Qt.labs.folderlistmodel
 	FolderListModel Qt.labs.folderlistmodel.FolderListModel
 	type Qt.labs.folderlistmodel.FolderListModel FolderListModel

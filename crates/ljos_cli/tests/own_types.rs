@@ -88,6 +88,8 @@ fn engine() -> Engine {
     ljos_folderlistmodel::register(&engine);
     ljos_positioning::register(&engine);
     ljos_test::qttest::register(&engine);
+    // Opt-in for the program (the `webrtc` feature), described all the same.
+    ljos_webrtc::register(&engine);
     engine
 }
 
