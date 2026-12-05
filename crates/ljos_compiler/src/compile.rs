@@ -2585,9 +2585,12 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
     // ---- the file ---------------------------------------------------------
 
     /// What a `.ljos` file sees without importing it (docs/DIALECT.md
-    /// §4.24), as the imports the runtime reads: first, so what the file
-    /// writes comes before them, with `Ljos.Core` the first of all. One the
-    /// file writes itself, or one the type table does not have, is left out.
+    /// §4.24), as the imports the runtime reads, in the prelude's order.
+    /// They go after the file's own: the engine takes the first import
+    /// that has a name, and the checker looks in the prelude last, so a
+    /// name the file imports (a module's `Pages`) is that one at run time
+    /// too, not the prelude's. One the file writes itself, or one the type
+    /// table does not have, is left out.
     fn prelude_imports(&self, document: &LjosDocument<'a>) -> Vec<Import> {
         let has_prelude = self
             .project
@@ -2599,7 +2602,6 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
         }
         ljos_front::imports::PRELUDE
             .iter()
-            .rev()
             .filter(|uri| self.types.oracle.has_module(uri))
             .filter(|uri| {
                 !document.imports.iter().any(|import| {
@@ -2842,9 +2844,10 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             file: self.key.to_string(),
             dialect: self.project.dialect(self.key),
             source_hash: *blake3::hash(self.original.as_bytes()).as_bytes(),
-            imports: prelude
-                .into_iter()
-                .chain(document.imports.iter().map(|import| Import {
+            imports: document
+                .imports
+                .iter()
+                .map(|import| Import {
                     source: match &import.source {
                         LjosImportSource::Module(name) => ImportSource::Module(name.to_string()),
                         LjosImportSource::Path(path) => ImportSource::Path(path.to_string()),
@@ -2870,7 +2873,8 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                         }
                         _ => None,
                     },
-                }))
+                })
+                .chain(prelude)
                 .collect(),
             pragmas: document
                 .pragmas

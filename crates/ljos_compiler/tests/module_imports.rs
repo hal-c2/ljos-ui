@@ -44,6 +44,23 @@ fn the_prelude_is_an_import_of_the_file() {
 }
 
 #[test]
+fn the_prelude_comes_after_what_the_file_imports() {
+    // The engine takes the first import that has a name, and the checker
+    // looks in the prelude last (DIALECT.md §4.24).
+    let mut project = Project::new(Runtime::new());
+    project.add_ljos("Main", "import Styles\nItem { }\n");
+    let compiled = compiled(&project, "Main");
+    let modules: Vec<&ImportSource> = compiled.file.imports.iter().map(|i| &i.source).collect();
+    assert_eq!(
+        modules,
+        [
+            &ImportSource::Module("Styles".into()),
+            &ImportSource::Module("Ljos.Ui".into())
+        ]
+    );
+}
+
+#[test]
 fn a_module_the_file_imports_is_not_imported_twice() {
     let mut project = Project::new(Runtime::new());
     project.add_ljos("Main", "import Ljos.Ui\nItem { }\n");
