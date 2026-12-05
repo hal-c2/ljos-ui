@@ -9,7 +9,10 @@
 # Nothing is compiled: "bin/cargo" stands in for cargo and "bin/rustup" for
 # rustup (first on the PATH the author's commands see), and "bin/uname" says
 # the machine is Linux, so the scenarios describe a machine that is not a
-# Mac whichever runs them, a Mac too. The stand-in cargo
+# Mac whichever runs them, a Mac too. "bin/rustc" answers with the Rust the
+# checkout's mise.toml pins, which the task asks for before anything is
+# checked, so the scenarios do not depend on the machine's own rustc
+# (CI's runner has another). The stand-in cargo
 # notes in "built.log" what it was asked to check, which C compiler the
 # target was given, whether SDKROOT names a folder and what rustc runs
 # through, and fails for the target "failing" names; the stand-in rustup lists the targets "installed"
@@ -52,6 +55,16 @@ Feature: Checking that Ljós still builds for iOS, from any machine
       #!/bin/sh
       root=$(cd "$(dirname "$0")/.." && pwd -P)
       cat "$root/installed"
+      """
+    And the file "bin/rustc":
+      """sh
+      #!/bin/sh
+      # The task asks from its checkout, whose mise.toml pins the Rust.
+      [ "$*" = --version ] || { echo "rustc (stand-in) answers only --version, not: $*" >&2; exit 1; }
+      pin=$(sed -n 's/^rust *= *{.*version *= *"\([^"]*\)".*/\1/p' mise.toml 2>/dev/null)
+      # On stdout, so the task's "not mise.toml's" names the cause.
+      [ -n "$pin" ] || { echo "rustc (stand-in) found no Rust pin in $(pwd)/mise.toml"; exit 1; }
+      echo "rustc $pin (stand-in)"
       """
     And the file "bin/uname":
       """sh
