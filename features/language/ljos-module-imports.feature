@@ -5,7 +5,7 @@
 #   https://doc.qt.io/qt-6/qtqml-syntax-imports.html
 # Qt has no TC39 import in a QML document and no exported component: there is nothing to compare with.
 
-@ljos-only @headless @backlog
+@ljos-only @headless
 Feature: A `.ljos` file imports and exports with TC39's module syntax
   Scripts, TypeScript types and other files' components come into a
   `.ljos` file through `import … from`, and a file exports the components
@@ -51,6 +51,8 @@ Feature: A `.ljos` file imports and exports with TC39's module syntax
       When "Main.ljos" is loaded
       Then the property "four" of "root" is 4
 
+    # Not said yet: the examples still import scripts QML's way, until migrate writes TC39's.
+    @backlog
     Scenario: QML's script import is an error in a `.ljos` file, whose fix writes TC39's
       Given the file "logic.ts":
         """ts
@@ -169,8 +171,10 @@ Feature: A `.ljos` file imports and exports with TC39's module syntax
       When "Main.ljos" is loaded
       Then the property "width" of "gauge" is 7
 
+  # A reload session does not yet follow a TC39 import from the importer to the file it names.
   Rule: Saving a file reloads the files that import it
 
+    @backlog
     Scenario: An export the importer still names keeps the old generation live
       Given the file "Kit.ljos":
         """ljos
@@ -189,8 +193,10 @@ Feature: A `.ljos` file imports and exports with TC39's module syntax
       Then the application's errors mention "Main.ljos:1:10: Kit.ljos does not export Badge"
       And the property "width" of "badge" is 5
 
+  # `ljos migrate` does not write TC39's imports yet.
   Rule: Migrating to `.ljos` writes TC39's imports
 
+    @backlog
     Scenario: Migrate writes each script and path import in TC39's form
       Given the file "logic.ts":
         """ts
@@ -222,6 +228,7 @@ Feature: A `.ljos` file imports and exports with TC39's module syntax
         }
         """
 
+    @backlog
     Scenario: A classic script that keeps state keeps its file `.qml`
       Given the file "count.js":
         """js
@@ -241,6 +248,7 @@ Feature: A `.ljos` file imports and exports with TC39's module syntax
         1 files, 0 lowered, 1 kept
         """
 
+    @backlog
     Scenario: An inline component another file names is exported
       Given the file "Kit.qml":
         """qml
