@@ -327,6 +327,27 @@ fn what_a_kept_file_reaches_is_not_said_to_be_unused() {
 }
 
 #[test]
+fn a_kept_file_only_a_component_of_is_used_still_reaches_from_its_root() {
+    let (analysis, _) = analyse(&[
+        (
+            "Main.ljos",
+            "import { Badge } from \"./Kit.ljos\"\n\nItem {\n    property string page\n    \
+             Badge {\n    }\n    Loader {\n        source: `${page}Kit.ljos`\n    }\n}\n",
+        ),
+        (
+            "Kit.ljos",
+            "Item {\n    export component Badge: Rectangle {\n    }\n\n    Detail {\n    }\n}\n",
+        ),
+        ("Detail.ljos", "Item {\n}\n"),
+        ("Old.ljos", "Item {\n}\n"),
+    ]);
+    // Main walks `Badge` alone; the Loader may load Kit.ljos's root,
+    // which places Detail.
+    assert_eq!(keeps(&analysis, DynamicKind::Loader), [["*Kit.ljos"]]);
+    assert_eq!(unreached(&analysis), set(&["Old.ljos"]));
+}
+
+#[test]
 fn a_type_made_by_its_module_and_name_keeps_no_file() {
     let (analysis, _) = analyse(&[
         (

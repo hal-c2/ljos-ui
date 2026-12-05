@@ -256,6 +256,7 @@ pub fn analyse<O: TypeOracle>(files: &[ReachFile<'_>], root: Option<&str>, oracl
     let Walked {
         mut reach,
         mut findings,
+        ..
     } = project.walk(&roots);
     reach.version = VERSION;
     reach.root = root.map(str::to_owned);
@@ -352,6 +353,8 @@ impl Walk {
 struct Walked {
     reach: Reach,
     findings: Vec<Finding>,
+    /// Each file and inline component the walk went through.
+    units: HashSet<Unit>,
 }
 
 /// The file a part of the walk is in.
@@ -464,6 +467,7 @@ impl<'r, O: TypeOracle> Project<'r, O> {
         Walked {
             reach: w.reach,
             findings: w.findings,
+            units: w.units,
         }
     }
 
@@ -490,8 +494,11 @@ impl<'r, O: TypeOracle> Project<'r, O> {
             let more: Vec<&str> = self
                 .files
                 .values()
+                // A file is in the report once any part of it is walked:
+                // only its inline component may be, and a kept file's own
+                // root, with all it reaches, may still be loaded.
                 .filter(|file| {
-                    !walked.reach.files.contains(&file.name())
+                    !walked.units.contains(&(file.key.to_owned(), None))
                         && keeps.iter().any(|keep| keeps_file(keep, file))
                 })
                 .map(|file| file.key)
