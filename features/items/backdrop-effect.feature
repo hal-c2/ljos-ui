@@ -327,9 +327,10 @@ Feature: BackdropEffect
     Scenario: The rim's spike follows the light beyond the edge, on every edge
       # White ends 10 px before the glass's left edge, black elsewhere. The
       # spike reads the picture an edge band (20) beyond the outline: white
-      # on the left, black above, below and on the right. Half a pixel
-      # wide at 1x, it covers half the edge pixel: 0.5 × 0.5 of white, 64
-      # levels.
+      # on the left, black above, below and on the right. 0.64 of a point
+      # wide (at 2x the outline's device pixel and 0.28 of the next, as
+      # Apple's is), at 1x it covers 0.64 of the edge pixel: 0.5 × 0.64 of
+      # white, 82 levels.
       Given the QML:
         """ljos
         import Ljos.Ui
@@ -343,7 +344,7 @@ Feature: BackdropEffect
         }
         """
       When 100 milliseconds pass
-      Then the pixel at 50, 100 of the window is within 2 of "#404040"
+      Then the pixel at 50, 100 of the window is within 2 of "#525252"
       And the pixel at 51, 100 of the window is "#000000"
       And the pixel at 149, 100 of the window is "#000000"
       And the pixel at 100, 50 of the window is "#000000"

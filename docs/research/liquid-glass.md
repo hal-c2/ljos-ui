@@ -691,8 +691,20 @@ and notify API, per platform).
    on the sides; it did not move in still pictures. At 2x the first
    device pixel is brighter still (+61, +62 over its neighbour), on every
    edge and following the brightness beneath: the spike (`rimSpike`).
-   DECISION: it reads the picture an edge band beyond the outline, half
-   a point wide. Still open: pointer and motion.
+   DECISION: it reads the picture an edge band beyond the outline.
+   Round 4 (the edge scene at 2x, the left side, where the rim line is
+   dark and the spike alone shows): Apple's spike reaches into the
+   second device pixel, 162 over a body of about 143 in light (+19) and
+   71 over 56 in dark (+15), where Ljós's half point stopped at the
+   first (148 and 53, the body). Ljós's first pixel is 63 and 62 over the
+   second: the second pixel is 0.30 and 0.25 of a whole one, one share
+   in both appearances. The spike is 0.64 of a point wide
+   (`RIM_SPIKE_WIDTH`, DECISION: 0.28 of the second pixel, between the
+   two): at 2x the first pixel stays wholly lit, as it matched (Apple's
+   198–202 and 115–119 against Ljós's 211 and 115), and the second
+   predicts about 165 and 70; at 1x the edge pixel takes 0.64 of the
+   spike, the average of 2x's two. The top and bottom are unchanged:
+   the picture beyond them is black. Still open: pointer and motion.
 5. Fill and tint alphas per size, in light and dark mode, Clear and
    Tinted.
    Measured on macOS 27: the fills in §5's table; `.clear` 146 over the

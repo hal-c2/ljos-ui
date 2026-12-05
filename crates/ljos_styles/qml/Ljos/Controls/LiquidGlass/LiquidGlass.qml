@@ -261,10 +261,11 @@ QtObject {
     readonly property real rimWidth: 1
     readonly property real lightAngle: -90
     readonly property real rimOpposite: 1
-    // The rim's spike: the one device pixel at the outline (half a point
-    // at 2x) carries the light beneath the glass's edge band, top and
-    // bottom alike (BackdropEffect.rimSpike, §10.4): Apple's first
-    // device pixel reads 61 levels over what its neighbour does.
+    // The rim's spike: the device pixel at the outline, and a little of
+    // the next (0.64 of a point, ljos_render's RIM_SPIKE_WIDTH), carries
+    // the light beneath the glass's edge band, on every edge
+    // (BackdropEffect.rimSpike, §10.4): Apple's first device pixel reads
+    // 61 levels over what its neighbour does.
     readonly property real rimSpike: 0.28
     // Increase Contrast: the fill this opaque, the border 1 px of half
     // black or half white.

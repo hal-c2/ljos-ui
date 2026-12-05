@@ -108,7 +108,8 @@ BackdropEffect {
         default: 0;
     }
     // The rim line (§10.4): a point wide on the top and bottom edges, and
-    // its spike, the device pixel at the outline (LiquidGlass.rimSpike).
+    // its spike, the device pixel at the outline and a little of the next
+    // (LiquidGlass.rimSpike).
     rim: 0.25
     rimSpike: 0.28
     rimWidth: 1

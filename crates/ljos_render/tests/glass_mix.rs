@@ -1,8 +1,8 @@
 //! The glass's two pictures and its rim spike, drawn by the R backend
 //! (`glass_cpu`): clarity mixes the backdrop as it is with the frosted one,
 //! the contrast fill thickens the glass only where the two disagree, and
-//! the spike lights the outline's device pixel with the picture beyond the
-//! edge band (docs/research/liquid-glass.md §10.1, §10.4). The numbers are
+//! the spike lights the outline's device pixel, and a little of the next,
+//! with the picture beyond the edge band (docs/research/liquid-glass.md §10.1, §10.4). The numbers are
 //! worked by hand in each test.
 
 use std::sync::Arc;
@@ -170,13 +170,13 @@ fn spike(scale: f32) -> RgbaImage {
 }
 
 /// The spike reads the picture an edge band beyond the outline: white on
-/// the left, black elsewhere. At 1x its half point covers half the edge
-/// pixel (0.5 × 0.5 of white, 64 levels) and nothing inside it.
+/// the left, black elsewhere. At 1x its 0.64 point covers 0.64 of the edge
+/// pixel (0.5 × 0.64 of white, 82 levels) and nothing inside it.
 #[test]
 fn the_rim_spike_follows_the_light_beyond_the_edge() {
     let img = spike(1.0);
     assert!(
-        (grey(&img, 50, 100) - 64).abs() <= 2,
+        (grey(&img, 50, 100) - 82).abs() <= 2,
         "{}",
         grey(&img, 50, 100)
     );
@@ -185,16 +185,24 @@ fn the_rim_spike_follows_the_light_beyond_the_edge() {
     assert_eq!(grey(&img, 100, 50), 0, "black beyond the top edge");
 }
 
-/// At 2x the half point is one device pixel, wholly lit: 0.5 of white.
+/// At 2x the 0.64 point is 1.28 device pixels: the outline's wholly lit
+/// (0.5 of white), and 0.28 of the next (36 levels), as Apple's left edge
+/// on macOS 27 carries its spike a little into the second device pixel
+/// (docs/research/liquid-glass.md §10.4).
 #[test]
-fn the_rim_spike_is_one_device_pixel_at_2x() {
+fn the_rim_spike_reaches_a_little_into_the_second_device_pixel_at_2x() {
     let img = spike(2.0);
     assert!(
         (grey(&img, 100, 200) - 128).abs() <= 2,
         "{}",
         grey(&img, 100, 200)
     );
-    assert_eq!(grey(&img, 101, 200), 0);
+    assert!(
+        (grey(&img, 101, 200) - 36).abs() <= 2,
+        "{}",
+        grey(&img, 101, 200)
+    );
+    assert_eq!(grey(&img, 102, 200), 0);
 }
 
 /// The sharp picture is softened a little, as Apple's is: on macOS 27 at

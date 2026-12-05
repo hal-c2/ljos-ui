@@ -1027,10 +1027,14 @@ pub fn tone(v: f32, knee: f32, slope: f32, width: f32) -> f32 {
     }
 }
 
-/// How wide the rim's spike is, in logical pixels: one device pixel on a
-/// 2x display, half a pixel's worth at 1x. Apple's is a device pixel
-/// whatever the glass (docs/research/liquid-glass.md §10.4).
-pub const RIM_SPIKE_WIDTH: f32 = 0.5;
+/// How wide the rim's spike is, in logical pixels: on a 2x display the
+/// outline's device pixel and 0.28 of the next, 0.64 of the edge pixel at
+/// 1x. Apple's on macOS 27 at 2x, on the sides, where the rim line is
+/// dark: the first device pixel as bright as Ljós's at a width of one,
+/// the second +19 over the body in light and +15 in dark against a spike
+/// of +63 and +62, 0.30 and 0.25 of it (docs/research/liquid-glass.md
+/// §10.4). DECISION: one width for both, 0.28.
+pub const RIM_SPIKE_WIDTH: f32 = 0.64;
 
 /// How much of a pixel at depth `depth` (device pixels in from the edge
 /// to its centre) the spike `width` device pixels wide covers.
@@ -1825,6 +1829,19 @@ mod tests {
         // It fades as it goes in, and is gone at its width.
         assert!(row[15] > row[20] && row[20] > row[25], "{row:?}");
         assert_eq!(row[31], 0);
+    }
+
+    #[test]
+    fn the_spike_lights_the_outline_pixel_and_a_little_of_the_next() {
+        // At 2x, device pixel centres 0.5 and 1.5 in.
+        let w = RIM_SPIKE_WIDTH * 2.0;
+        assert!((spike_cover(0.5, w) - 1.0).abs() < 1e-6);
+        assert!((spike_cover(1.5, w) - 0.28).abs() < 1e-4);
+        assert_eq!(spike_cover(2.5, w), 0.0);
+        // At 1x, the edge pixel alone, by the same share as 2x's two
+        // averaged.
+        assert!((spike_cover(0.5, RIM_SPIKE_WIDTH) - 0.64).abs() < 1e-6);
+        assert_eq!(spike_cover(1.5, RIM_SPIKE_WIDTH), 0.0);
     }
 
     #[test]
