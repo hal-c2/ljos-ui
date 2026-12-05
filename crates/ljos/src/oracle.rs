@@ -496,6 +496,8 @@ impl TypeOracle for EngineOracle {
         }
     }
 
+    /// A native type is taken for a file only when it is a library's
+    /// singleton file; the engine is not asked about other files.
     fn is_file(&self, ty: EngineType) -> bool {
         match ty {
             EngineType::Qt(ty) => QtTypeOracle.is_file(ty),
