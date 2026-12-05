@@ -7,7 +7,7 @@
 //! or timer driver, so only a message, or its owner letting go of the
 //! inbox, wakes it.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::panic::{self, AssertUnwindSafe};
 use std::path::Path;
 use std::rc::Rc;
@@ -25,7 +25,9 @@ use tokio::sync::mpsc::{self, error::TryRecvError};
 
 use crate::counters::{LOADING, Shared};
 use crate::load::{Beside, Files, FromDisk};
-use crate::{Api, Delivery, LogLevel, Source, WorkerConfig, WorkerFault, WorkerValue, park};
+use crate::{
+    Api, CopyError, Delivery, LogLevel, Source, WorkerConfig, WorkerFault, WorkerValue, park,
+};
 
 /// What the owner puts in a worker's inbox.
 pub(crate) enum Entry {
@@ -69,7 +71,8 @@ impl Clock {
     /// script's: it moves the limit on.
     fn extend(&self, by: Duration) {
         if let Some(at) = self.deadline.get() {
-            self.deadline.set(Some(at + by));
+            // A limit moved past what an `Instant` holds is no limit.
+            self.deadline.set(at.checked_add(by));
         }
     }
 }
@@ -123,6 +126,9 @@ struct Outbox {
     shared: Arc<Shared>,
     clock: Rc<Clock>,
     sink: Box<dyn Sink>,
+    /// The most a copy of what the script sends may take: its heap's
+    /// limit, as a copy outside the heap is not counted in it.
+    copy_limit: usize,
 }
 
 impl Outbox {
@@ -155,15 +161,18 @@ impl Outbox {
     }
 
     /// Copies what the script sent and delivers it, or says why it could
-    /// not be copied.
-    fn post(&self, value: &Value<'_>) {
-        match WorkerValue::from_js(value) {
+    /// not be copied. An interrupt while copying is the script's: it is
+    /// left on the context and given back, for the script to stop at.
+    fn post(&self, value: &Value<'_>) -> rquickjs::Result<()> {
+        match WorkerValue::from_js_within(value, &mut |_| None, self.copy_limit) {
             Ok(value) => {
                 let id = self.shared.id;
                 self.deliver(Delivery::Reply { id, value });
             }
+            Err(CopyError::Interrupted) => return Err(rquickjs::Error::Exception),
             Err(e) => self.warn(format!("{}: {e}", self.shared.label)),
         }
+        Ok(())
     }
 }
 
@@ -186,8 +195,13 @@ struct Serve {
     out: Rc<Outbox>,
     handler: Handler,
     /// Set when a message ran out of heap: the heap is collected once the
-    /// runtime is free again.
-    collect: Cell<bool>,
+    /// runtime is free again. Shared with the handlers a module's answer
+    /// settles through.
+    collect: Rc<Cell<bool>>,
+    /// Whether what runs now (the script's top level, or a message) was
+    /// told as a fault. A new one for each; the promise handlers of a
+    /// message keep its own, as they may settle in a later message.
+    faulted: RefCell<Rc<Cell<bool>>>,
 }
 
 /// The worker's thread, from start to end. Never panics out: a panic in it
@@ -206,6 +220,10 @@ pub(crate) fn run<M: Send + 'static>(start: Start<M>) {
         shared: shared.clone(),
         clock: clock.clone(),
         sink: Box::new(UiSink { ui, wrap }),
+        copy_limit: config
+            .limits
+            .memory_limit
+            .unwrap_or_else(ljos_js::default_memory_limit),
     });
 
     let made = Runtime::new().and_then(|rt| Context::full(&rt).map(|ctx| (rt, ctx)));
@@ -228,7 +246,8 @@ pub(crate) fn run<M: Send + 'static>(start: Start<M>) {
         clock,
         out: out.clone(),
         handler: Handler::None,
-        collect: Cell::new(false),
+        collect: Rc::default(),
+        faulted: RefCell::default(),
     };
     let served = panic::catch_unwind(AssertUnwindSafe(|| serve.serve(&rt, &ctx, &source, inbox)));
     shared.ready.store(false, Ordering::Release);
@@ -405,11 +424,13 @@ impl Serve {
     /// Starts the time limit of what runs next.
     fn arm(&self) {
         self.clock.fired.set(None);
+        *self.faulted.borrow_mut() = Rc::default();
+        // A limit past what an `Instant` holds is no limit.
         let deadline = self
             .config
             .limits
             .deadline
-            .map(|limit| Instant::now() + limit);
+            .and_then(|limit| Instant::now().checked_add(limit));
         self.clock.deadline.set(deadline);
     }
 
@@ -454,13 +475,14 @@ impl Serve {
             let out = self.out.clone();
             let send = Function::new(ctx.clone(), move |value: Opt<Value<'js>>| {
                 if let Some(value) = value.0 {
-                    out.post(&value);
+                    out.post(&value)
                 } else {
                     let id = out.shared.id;
                     out.deliver(Delivery::Reply {
                         id,
                         value: WorkerValue::Undefined,
                     });
+                    Ok(())
                 }
             })?;
             match self.config.api {
@@ -614,21 +636,29 @@ impl Serve {
             return;
         }
         let Some(promise) = answer.as_promise().cloned() else {
-            self.out.post(&answer);
+            if let Err(e) = self.out.post(&answer) {
+                self.failed(ctx, e);
+            }
             return;
         };
         let attached = (|| -> rquickjs::Result<()> {
             let out = self.out.clone();
             let on_done = Function::new(ctx.clone(), move |v: Opt<Value<'js>>| {
-                if let Some(v) = v.0.filter(|v| !v.is_undefined()) {
-                    out.post(&v);
+                match v.0.filter(|v| !v.is_undefined()) {
+                    Some(v) => out.post(&v),
+                    None => Ok(()),
                 }
             })?;
             let out = self.out.clone();
             let label = self.shared.label.clone();
+            let collect = self.collect.clone();
+            let faulted = self.faulted.borrow().clone();
             let on_failed = Function::new(ctx.clone(), move |reason: Opt<Value<'js>>| {
-                if let Some(reason) = reason.0 {
-                    report_thrown(&out, &label, &reason, &Cell::new(false));
+                // A message told as a fault rejects its answer too (an
+                // interrupted async function rejects with `interrupted`):
+                // that is the fault again, not news.
+                if let Some(reason) = reason.0.filter(|_| !faulted.get()) {
+                    report_thrown(&out, &label, &reason, &collect, &faulted);
                 }
             })?;
             let then: Function = promise.then()?;
@@ -641,7 +671,9 @@ impl Serve {
     }
 
     /// Runs the promise jobs pending, the ones they make included. A job
-    /// that cannot finish (interrupted, out of heap) ends the run.
+    /// that cannot finish (interrupted, out of heap) is told, and the rest
+    /// still run: left queued, they would run as part of the next message,
+    /// under its time limit. Past the limit each is interrupted at once.
     fn run_jobs<'js>(&self, ctx: &Ctx<'js>) {
         loop {
             let mut job_ctx = std::ptr::null_mut();
@@ -658,7 +690,9 @@ impl Serve {
             if ran < 0 {
                 let thrown = ctx.catch();
                 self.thrown(&thrown);
-                return;
+                if self.shared.stopping() {
+                    return;
+                }
             }
         }
     }
@@ -676,32 +710,55 @@ impl Serve {
         }
     }
 
-    /// What the script threw, or what stopped it.
+    /// What the script threw, or what stopped it. Told once: a message
+    /// interrupted or out of heap fails again in each promise job it left,
+    /// and that is the same fault.
     fn thrown(&self, thrown: &Value<'_>) {
+        let faulted = self.faulted.borrow().clone();
         match self.clock.fired.take() {
             Some(Why::Deadline) => {
-                let after = self.config.limits.deadline.unwrap_or_default();
-                self.out.fault(WorkerFault::Interrupted {
-                    label: self.shared.label.clone(),
-                    after,
-                });
+                if !faulted.replace(true) {
+                    let after = self.config.limits.deadline.unwrap_or_default();
+                    self.out.fault(WorkerFault::Interrupted {
+                        label: self.shared.label.clone(),
+                        after,
+                    });
+                }
                 return;
             }
             // Stopped or cut off: its owner has moved on and is not told.
-            Some(Why::Stop | Why::Cut) => return,
+            Some(Why::Stop | Why::Cut) => {
+                faulted.set(true);
+                return;
+            }
             None => {}
         }
-        report_thrown(&self.out, &self.shared.label, thrown, &self.collect);
+        if !faulted.get() {
+            report_thrown(
+                &self.out,
+                &self.shared.label,
+                thrown,
+                &self.collect,
+                &faulted,
+            );
+        }
     }
 }
 
 /// An exception as a warning in Qt's words (`file:line: Name: message`,
 /// `file:line:column:` for a syntax error), or running out of heap as the
-/// worker's fault.
-fn report_thrown(out: &Outbox, label: &str, thrown: &Value<'_>, collect: &Cell<bool>) {
+/// worker's fault, which sets `faulted`.
+fn report_thrown(
+    out: &Outbox,
+    label: &str,
+    thrown: &Value<'_>,
+    collect: &Cell<bool>,
+    faulted: &Cell<bool>,
+) {
     match ljos_js::describe_thrown(thrown, label) {
         JsFault::JsOutOfMemory { .. } => {
             collect.set(true);
+            faulted.set(true);
             out.fault(WorkerFault::OutOfMemory {
                 label: label.to_owned(),
             });

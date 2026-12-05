@@ -14,7 +14,9 @@
 //!   as `undefined`; the prototype and symbol keys are lost.
 //!
 //! Where Qt crashes (a value that holds itself) or would recurse without
-//! end, the copy is refused with a [`CopyError`] instead.
+//! end, the copy is refused with a [`CopyError`] instead, and so is a copy
+//! larger than a budget: a sparse array costs its script's heap nothing for
+//! its holes, but its copy holds every one of them.
 
 use rquickjs::{Constructor, Ctx, Filter, Function, Object, Type, Value, qjs};
 
@@ -46,11 +48,24 @@ pub enum WorkerValue {
 pub enum CopyError {
     #[error("a value that holds itself cannot be copied")]
     Cycle,
-    #[error("a value nested deeper than {MAX_DEPTH} levels cannot be copied")]
+    /// Nested deeper than [`MAX_DEPTH`], or than the thread's stack has
+    /// room left for: a script may send from as deep in its own calls as
+    /// its stack limit lets it.
+    #[error(
+        "a value nested deeper than {MAX_DEPTH} levels or than the stack left cannot be copied"
+    )]
     TooDeep,
+    /// The copy would take more than its budget of bytes.
+    #[error("a value larger than {limit} bytes cannot be copied")]
+    TooLarge { limit: usize },
     /// Reading a property threw (a getter): what it threw.
     #[error("{0}")]
     Threw(String),
+    /// A getter was interrupted (the script's time limit, or its worker
+    /// stopping). The interrupt is left on the context, so the script that
+    /// asked for the copy stops there too.
+    #[error("interrupted")]
+    Interrupted,
 }
 
 /// Asked first for every object a value holds: `Some` is the object's copy
@@ -66,18 +81,45 @@ const CLASS_STRING: u32 = 5;
 const CLASS_BOOLEAN: u32 = 6;
 const CLASS_SYMBOL: u32 = 7;
 
+/// A copy's own size in bytes, as charged against its budget: each value,
+/// each field and the text of strings and keys.
+const VALUE: usize = std::mem::size_of::<WorkerValue>();
+const FIELD: usize = std::mem::size_of::<(String, WorkerValue)>();
+
+/// Stack a copy leaves untouched above the thread's end: one more level,
+/// and what reading a property may call, in a debug build.
+const STACK_MARGIN: usize = 128 * 1024;
+
 impl WorkerValue {
-    /// Copies `value` by Qt's rules.
+    /// Copies `value` by Qt's rules, within the default heap limit
+    /// ([`ljos_js::default_memory_limit`]).
     pub fn from_js(value: &Value<'_>) -> Result<Self, CopyError> {
         Self::from_js_with(value, &mut |_| None)
     }
 
-    /// Copies `value`, asking `host` first for each object.
+    /// Copies `value`, asking `host` first for each object, within the
+    /// default heap limit.
     pub fn from_js_with(value: &Value<'_>, host: &mut HostHook<'_>) -> Result<Self, CopyError> {
+        Self::from_js_within(value, host, ljos_js::default_memory_limit())
+    }
+
+    /// Copies `value`, asking `host` first for each object, refusing a copy
+    /// of more than `limit` bytes.
+    pub fn from_js_within(
+        value: &Value<'_>,
+        host: &mut HostHook<'_>,
+        limit: usize,
+    ) -> Result<Self, CopyError> {
         // Ancestors only, not every object seen: a value that holds the
         // same object twice, side by side, is copied twice, as Qt does.
-        let mut path = Vec::new();
-        copy(value, host, &mut path)
+        let mut copier = Copier {
+            host,
+            path: Vec::new(),
+            left: limit,
+            limit,
+            floor: ljos_js::stack_end_of_this_thread().map(|end| end + STACK_MARGIN),
+        };
+        copier.copy(value)
     }
 
     /// A value of this in `ctx`.
@@ -119,108 +161,144 @@ impl WorkerValue {
     }
 }
 
-fn copy<'js>(
-    value: &Value<'js>,
-    host: &mut HostHook<'_>,
-    path: &mut Vec<usize>,
-) -> Result<WorkerValue, CopyError> {
-    Ok(match value.type_of() {
-        Type::Uninitialized | Type::Undefined => WorkerValue::Undefined,
-        Type::Null => WorkerValue::Null,
-        Type::Bool => WorkerValue::Bool(value.as_bool().unwrap_or(false)),
-        Type::Int => WorkerValue::Number(f64::from(value.as_int().unwrap_or(0))),
-        Type::Float => WorkerValue::Number(value.as_float().unwrap_or(f64::NAN)),
-        Type::String => WorkerValue::String(value.get::<String>().unwrap_or_default()),
-        // Qt's script engine has no BigInt; a worker's copy keeps to what
-        // Qt's can carry.
-        Type::Symbol
-        | Type::BigInt
-        | Type::Function
-        | Type::Constructor
-        | Type::Module
-        | Type::Unknown => WorkerValue::Undefined,
-        Type::Array | Type::Object | Type::Exception | Type::Promise | Type::Proxy => {
-            let Some(object) = value.as_object() else {
-                return Ok(WorkerValue::Undefined);
-            };
-            if let Some(copied) = host(object) {
-                return Ok(copied);
-            }
-            let raw = value.as_raw();
-            // SAFETY: `raw` is borrowed from `value`, which is live.
-            let at = unsafe { qjs::JS_VALUE_GET_PTR(raw) } as usize;
-            if path.contains(&at) {
-                return Err(CopyError::Cycle);
-            }
-            if path.len() >= MAX_DEPTH {
-                return Err(CopyError::TooDeep);
-            }
-            path.push(at);
-            let copied = copy_object(object, raw, host, path);
-            path.pop();
-            copied?
-        }
-    })
+/// One copy: the ancestors of what it copies now, and what is left of its
+/// budget.
+struct Copier<'c, 'h> {
+    host: &'c mut HostHook<'h>,
+    path: Vec<usize>,
+    left: usize,
+    limit: usize,
+    /// The lowest the stack may reach; `None` where its end is unknown.
+    floor: Option<usize>,
 }
 
-fn copy_object<'js>(
-    object: &Object<'js>,
-    raw: qjs::JSValue,
-    host: &mut HostHook<'_>,
-    path: &mut Vec<usize>,
-) -> Result<WorkerValue, CopyError> {
-    let ctx = object.ctx();
-    // SAFETY: `raw` is `object`'s, which is live; these only read its class.
-    let (is_date, is_regexp, is_array, class) = unsafe {
-        (
-            qjs::JS_IsDate(raw),
-            qjs::JS_IsRegExp(raw),
-            qjs::JS_IsArray(raw),
-            qjs::JS_GetClassID(raw),
-        )
-    };
-    if is_date {
-        // Read through Date.prototype, not the object, which may have a
-        // `getTime` of its own.
-        let time = date_time(ctx, object).map_err(|e| threw(ctx, e))?;
-        return Ok(WorkerValue::Date(time));
+impl Copier<'_, '_> {
+    /// Takes `bytes` from the budget, before they are allocated.
+    fn charge(&mut self, bytes: usize) -> Result<(), CopyError> {
+        self.left = self
+            .left
+            .checked_sub(bytes)
+            .ok_or(CopyError::TooLarge { limit: self.limit })?;
+        Ok(())
     }
-    if is_regexp {
-        let source = object
-            .get::<_, String>("source")
-            .map_err(|e| threw(ctx, e))?;
-        let flags = object
-            .get::<_, String>("flags")
-            .map_err(|e| threw(ctx, e))?;
-        return Ok(WorkerValue::RegExp { source, flags });
+
+    fn copy<'js>(&mut self, value: &Value<'js>) -> Result<WorkerValue, CopyError> {
+        self.charge(VALUE)?;
+        Ok(match value.type_of() {
+            Type::Uninitialized | Type::Undefined => WorkerValue::Undefined,
+            Type::Null => WorkerValue::Null,
+            Type::Bool => WorkerValue::Bool(value.as_bool().unwrap_or(false)),
+            Type::Int => WorkerValue::Number(f64::from(value.as_int().unwrap_or(0))),
+            Type::Float => WorkerValue::Number(value.as_float().unwrap_or(f64::NAN)),
+            Type::String => {
+                let text = value.get::<String>().unwrap_or_default();
+                self.charge(text.len())?;
+                WorkerValue::String(text)
+            }
+            // Qt's script engine has no BigInt; a worker's copy keeps to what
+            // Qt's can carry.
+            Type::Symbol
+            | Type::BigInt
+            | Type::Function
+            | Type::Constructor
+            | Type::Module
+            | Type::Unknown => WorkerValue::Undefined,
+            Type::Array | Type::Object | Type::Exception | Type::Promise | Type::Proxy => {
+                let Some(object) = value.as_object() else {
+                    return Ok(WorkerValue::Undefined);
+                };
+                if let Some(copied) = (self.host)(object) {
+                    return Ok(copied);
+                }
+                let raw = value.as_raw();
+                // SAFETY: `raw` is borrowed from `value`, which is live.
+                let at = unsafe { qjs::JS_VALUE_GET_PTR(raw) } as usize;
+                if self.path.contains(&at) {
+                    return Err(CopyError::Cycle);
+                }
+                if self.path.len() >= MAX_DEPTH || self.floor.is_some_and(|floor| here() < floor) {
+                    return Err(CopyError::TooDeep);
+                }
+                self.path.push(at);
+                let copied = self.copy_object(object, raw);
+                self.path.pop();
+                copied?
+            }
+        })
     }
-    if matches!(
-        class,
-        CLASS_NUMBER | CLASS_STRING | CLASS_BOOLEAN | CLASS_SYMBOL
-    ) {
-        return Ok(WorkerValue::Object(Vec::new()));
-    }
-    if is_array {
-        let len = object.get::<_, f64>("length").map_err(|e| threw(ctx, e))?;
-        // An array's length is at most 2^32 - 1.
-        let len = len as u32;
-        let mut items = Vec::with_capacity(len.min(4096) as usize);
-        for i in 0..len {
-            let item: Value<'js> = object.get(i).map_err(|e| threw(ctx, e))?;
-            items.push(copy(&item, host, path)?);
+
+    fn copy_object<'js>(
+        &mut self,
+        object: &Object<'js>,
+        raw: qjs::JSValue,
+    ) -> Result<WorkerValue, CopyError> {
+        let ctx = object.ctx();
+        // SAFETY: `raw` is `object`'s, which is live; these only read its class.
+        let (is_date, is_regexp, is_array, class) = unsafe {
+            (
+                qjs::JS_IsDate(raw),
+                qjs::JS_IsRegExp(raw),
+                qjs::JS_IsArray(raw),
+                qjs::JS_GetClassID(raw),
+            )
+        };
+        if is_date {
+            // Read through Date.prototype, not the object, which may have a
+            // `getTime` of its own.
+            let time = date_time(ctx, object).map_err(|e| threw(ctx, e))?;
+            return Ok(WorkerValue::Date(time));
         }
-        return Ok(WorkerValue::Array(items));
+        if is_regexp {
+            let source = object
+                .get::<_, String>("source")
+                .map_err(|e| threw(ctx, e))?;
+            let flags = object
+                .get::<_, String>("flags")
+                .map_err(|e| threw(ctx, e))?;
+            return Ok(WorkerValue::RegExp { source, flags });
+        }
+        if matches!(
+            class,
+            CLASS_NUMBER | CLASS_STRING | CLASS_BOOLEAN | CLASS_SYMBOL
+        ) {
+            return Ok(WorkerValue::Object(Vec::new()));
+        }
+        if is_array {
+            let len = object.get::<_, f64>("length").map_err(|e| threw(ctx, e))?;
+            // An array's length is at most 2^32 - 1. Charged whole before
+            // the first item: the loop below cannot be interrupted, and a
+            // sparse array's holes are each copied.
+            let len = len as u32;
+            self.charge((len as usize).saturating_mul(VALUE))?;
+            let mut items = Vec::with_capacity(len as usize);
+            for i in 0..len {
+                let item: Value<'js> = object.get(i).map_err(|e| threw(ctx, e))?;
+                // Charged already, with the array.
+                self.left += VALUE;
+                items.push(self.copy(&item)?);
+            }
+            return Ok(WorkerValue::Array(items));
+        }
+        let mut fields = Vec::new();
+        // Own string keys, the ones that do not enumerate among them, in the
+        // order the engine gives them.
+        for key in object.own_keys::<String>(Filter::new().string()) {
+            let key = key.map_err(|e| threw(ctx, e))?;
+            self.charge(FIELD - VALUE + key.len())?;
+            let field: Value<'js> = object.get(key.as_str()).map_err(|e| threw(ctx, e))?;
+            let field = self.copy(&field)?;
+            fields.push((key, field));
+        }
+        Ok(WorkerValue::Object(fields))
     }
-    let mut fields = Vec::new();
-    // Own string keys, the ones that do not enumerate among them, in the
-    // order the engine gives them.
-    for key in object.own_keys::<String>(Filter::new().string()) {
-        let key = key.map_err(|e| threw(ctx, e))?;
-        let field: Value<'js> = object.get(key.as_str()).map_err(|e| threw(ctx, e))?;
-        let field = copy(&field, host, path)?;
-        fields.push((key, field));
-    }
-    Ok(WorkerValue::Object(fields))
+}
+
+/// The address of the caller's frame. Stacks grow down on every target
+/// Ljós builds for.
+#[inline(always)]
+fn here() -> usize {
+    let here = std::hint::black_box(0u8);
+    (&raw const here) as usize
 }
 
 fn date_time<'js>(ctx: &Ctx<'js>, date: &Object<'js>) -> rquickjs::Result<f64> {
@@ -232,12 +310,20 @@ fn date_time<'js>(ctx: &Ctx<'js>, date: &Object<'js>) -> rquickjs::Result<f64> {
     get_time.call((rquickjs::function::This(date.clone()),))
 }
 
-/// What a failed read threw, as text, the exception taken off the context.
+/// What a failed read threw, as text, the exception taken off the context;
+/// an interrupt is put back, for the script to stop at.
 fn threw(ctx: &Ctx<'_>, error: rquickjs::Error) -> CopyError {
     if !matches!(error, rquickjs::Error::Exception) {
         return CopyError::Threw(error.to_string());
     }
     let thrown = ctx.catch();
+    // SAFETY: `thrown` is live; this reads a flag of its object.
+    if unsafe { qjs::JS_IsUncatchableError(thrown.as_raw()) } {
+        // The flag is the error object's own: thrown again, it is still
+        // past every `catch`.
+        ctx.throw(thrown);
+        return CopyError::Interrupted;
+    }
     let text = match ljos_js::describe_thrown(&thrown, "") {
         ljos_js::JsFault::JsException { message, .. } => message,
         other => other.to_string(),

@@ -740,3 +740,190 @@ fn the_heap_is_measured_once_the_worker_is_idle() {
     assert!(stats.ready && stats.alive && !stats.running);
     assert!(owner.got.iter().all(|d| d.id() == ID));
 }
+
+fn with_deadline(deadline: Duration) -> WorkerConfig {
+    WorkerConfig {
+        limits: WorkerLimits {
+            deadline: Some(deadline),
+            ..WorkerLimits::default()
+        },
+        ..WorkerConfig::default()
+    }
+}
+
+#[test]
+fn an_array_longer_than_the_heap_holds_is_refused_not_copied() {
+    // A sparse array costs the script's heap nothing for its holes, but a
+    // copy would hold every one of them: 4 Mi of them is 128 MiB.
+    let (mut owner, ui) = Owner::new(64);
+    let text = "WorkerScript.onMessage = function (m) {
+    if (m === 'sparse') { var a = []; a.length = 4194304; WorkerScript.sendMessage(a) }
+    else WorkerScript.sendMessage(m)
+}";
+    let config = WorkerConfig {
+        limits: WorkerLimits {
+            memory_limit: Some(32 * 1024 * 1024),
+            ..WorkerLimits::default()
+        },
+        ..WorkerConfig::default()
+    };
+    let worker = start(ui, script("sparse.js", text), config);
+    worker.send(s("sparse")).expect("room");
+    worker.send(s("after")).expect("room");
+    owner.until("the answer after", |got| {
+        replies(got).iter().any(|r| *r == s("after"))
+    });
+    let replies = owner.replies();
+    // Not printed whole: the copy, if made, has four million items.
+    assert_eq!(replies.len(), 1, "{} replies", replies.len());
+    let warnings = owner.warnings();
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].starts_with("sparse.js: "), "{warnings:?}");
+    assert!(warnings[0].contains("larger than"), "{warnings:?}");
+}
+
+#[test]
+fn a_time_limit_too_far_off_to_reach_is_no_limit() {
+    let (mut owner, ui) = Owner::new(64);
+    let worker = start(ui, script("echo.js", ECHO), with_deadline(Duration::MAX));
+    worker.send(s("one")).expect("room");
+    owner.until("the answer", |got| count_replies(got) == 1);
+    assert_eq!(owner.replies(), vec![s("one")]);
+    assert!(owner.faults().is_empty(), "{:?}", owner.faults());
+}
+
+#[test]
+fn an_async_handler_past_the_time_limit_is_one_fault_and_no_warning() {
+    let (mut owner, ui) = Owner::new(64);
+    let text = "export async function onMessage(m) {
+    if (m === 'spin') { await null; while (true) {} }
+    return 'ok ' + m
+}";
+    let config = WorkerConfig {
+        api: Api::Module,
+        ..with_deadline(Duration::from_millis(100))
+    };
+    let dir = scratch("async-spin");
+    let name = dir.join("spin.mjs").to_string_lossy().into_owned();
+    let worker = start(ui, script(&name, text), config);
+    worker.send(s("spin")).expect("room");
+    worker.send(s("after")).expect("room");
+    owner.until("the answer after", |got| count_replies(got) == 1);
+    assert_eq!(owner.replies(), vec![s("ok after")]);
+    let faults = owner.faults();
+    assert_eq!(faults.len(), 1, "{faults:?}");
+    assert_eq!(faults[0].kind(), "JsInterrupted");
+    assert!(owner.warnings().is_empty(), "{:?}", owner.warnings());
+}
+
+#[test]
+fn a_getter_past_the_time_limit_interrupts_the_message_that_sends_it() {
+    let (mut owner, ui) = Owner::new(64);
+    let text = "WorkerScript.onMessage = function (m) {
+    if (m === 'slow') WorkerScript.sendMessage({ get late() { while (true) {} } })
+    WorkerScript.sendMessage('ok ' + m)
+}";
+    let worker = start(
+        ui,
+        script("getter.js", text),
+        with_deadline(Duration::from_millis(100)),
+    );
+    worker.send(s("slow")).expect("room");
+    worker.send(s("after")).expect("room");
+    owner.until("the answer after", |got| {
+        replies(got).iter().any(|r| *r == s("ok after"))
+    });
+    // The interrupt is not the value's fault: the script stops there.
+    assert_eq!(owner.replies(), vec![s("ok after")]);
+    let faults = owner.faults();
+    assert_eq!(faults.len(), 1, "{faults:?}");
+    assert_eq!(faults[0].kind(), "JsInterrupted");
+    assert!(owner.warnings().is_empty(), "{:?}", owner.warnings());
+}
+
+#[test]
+fn a_deep_value_sent_with_the_script_stack_full_is_copied_or_refused() {
+    // The script recurses until QuickJS refuses another call, and the
+    // deepest call that can still send sends a value nested 500 levels:
+    // the copy has only the stack QuickJS keeps for native code.
+    let (mut owner, ui) = Owner::new(64);
+    let text = "function deep(n) { var d = {}; for (var i = 0; i < n; i++) d = {d: d}; return d }
+var value = deep(500)
+var sent = false
+function down() {
+    try { return down() + 1 }
+    catch (e) { if (!sent) { sent = true; WorkerScript.sendMessage(value) } return 0 }
+}
+WorkerScript.onMessage = function (m) { sent = false; down(); WorkerScript.sendMessage('ok ' + m) }";
+    let worker = start(ui, script("stack.js", text), WorkerConfig::default());
+    worker.send(s("one")).expect("room");
+    owner.until("the answer", |got| {
+        replies(got).iter().any(|r| *r == s("ok one"))
+    });
+    assert!(owner.faults().is_empty(), "{:?}", owner.faults());
+    // Copied whole, or refused as too deep: never a thread out of stack.
+    let warnings = owner.warnings();
+    assert!(
+        warnings.iter().all(|w| w.contains("nested deeper")),
+        "{warnings:?}"
+    );
+    assert_eq!(owner.replies().len() + warnings.len(), 2, "{warnings:?}");
+}
+
+#[test]
+fn promise_jobs_a_timed_out_message_left_are_not_a_second_fault() {
+    let (mut owner, ui) = Owner::new(64);
+    let text = "WorkerScript.onMessage = function (m) {
+    if (m === 'spin') { Promise.resolve().then(function () { while (true) {} }); while (true) {} }
+    WorkerScript.sendMessage('ok ' + m)
+}";
+    let worker = start(
+        ui,
+        script("jobs.js", text),
+        with_deadline(Duration::from_millis(100)),
+    );
+    worker.send(s("spin")).expect("room");
+    worker.send(s("after")).expect("room");
+    owner.until("the answer after", |got| count_replies(got) == 1);
+    assert_eq!(owner.replies(), vec![s("ok after")]);
+    let faults = owner.faults();
+    assert_eq!(faults.len(), 1, "{faults:?}");
+    assert_eq!(faults[0].kind(), "JsInterrupted");
+    assert!(owner.warnings().is_empty(), "{:?}", owner.warnings());
+    assert_eq!(worker.stats().faults, 1);
+}
+
+// Linux only: it waits for the worker's thread to sleep, which is read
+// from /proc.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_module_answer_out_of_heap_is_collected_after() {
+    // Garbage that holds itself is freed only by a collection: after the
+    // fault the heap is back to what the script keeps.
+    let (mut owner, ui) = Owner::new(64);
+    let limit = 16 * 1024 * 1024;
+    let text = "export async function onMessage(m) {
+    await null
+    var keep = []
+    while (true) { var o = { pad: [1, 2, 3, 4, 5, 6, 7, 8] }; o.self = o; keep.push(o) }
+}";
+    let config = WorkerConfig {
+        api: Api::Module,
+        limits: WorkerLimits {
+            memory_limit: Some(limit),
+            ..WorkerLimits::default()
+        },
+        ..WorkerConfig::default()
+    };
+    let dir = scratch("oom-answer");
+    let name = dir.join("fill.mjs").to_string_lossy().into_owned();
+    let worker = start(ui, script(&name, text), config);
+    worker.send(s("fill")).expect("room");
+    owner.until("the fault", |got| {
+        got.iter().any(|d| matches!(d, Delivery::Fault { .. }))
+    });
+    assert_eq!(owner.faults()[0].kind(), "JsOutOfMemory");
+    asleep(worker.thread_name());
+    let heap = worker.stats().heap_bytes;
+    assert!(heap < (limit / 2) as u64, "{heap} bytes after the fault");
+}
