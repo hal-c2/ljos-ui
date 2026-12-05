@@ -521,7 +521,12 @@ impl<O: TypeOracle> Project<O> {
 
     fn put_text(&mut self, key: &str, source: String) {
         // The front end keeps what it can; the errors are its to record.
-        let _ = self.front.add(key, &source);
+        // A `.ljos` file has the prelude and its TC39 imports there.
+        let _ = if self.ljos.contains(key) {
+            self.front.add_ljos(key, &source)
+        } else {
+            self.front.add(key, &source)
+        };
         self.sources.insert(key.to_string(), source);
         self.dynamic = OnceCell::new();
         self.routes = OnceCell::new();
@@ -1202,15 +1207,30 @@ impl<O: TypeOracle> Project<O> {
             let Some(summary) = self.front.summary(&file) else {
                 continue;
             };
-            for import in &summary.imports {
-                let uri = match &import.source {
-                    project::Source::Path(path) if !is_script(path) => {
-                        dirs.push(self.front.import_dir(&file, path));
-                        continue;
+            // TC39's imports of a `.ljos` file: the directory a file of
+            // components or a directory of them is in. A script is read by
+            // the import it is lowered to.
+            for import in &summary.module_imports {
+                match ljos_front::imports::resolve(&self.front, &file, &import.specifier) {
+                    ljos_front::imports::Resolved::Script(_) => {}
+                    ljos_front::imports::Resolved::File(key) => {
+                        dirs.push(project::directory(&key).to_owned());
                     }
-                    project::Source::Path(_) => continue,
-                    project::Source::Module(uri) => uri.as_str(),
-                };
+                    ljos_front::imports::Resolved::Directory(key) => {
+                        dirs.push(key.trim_end_matches('/').to_owned());
+                    }
+                }
+            }
+            // What the prelude gives a `.ljos` file is as if imported.
+            let prelude = summary
+                .prelude()
+                .then_some(ljos_front::imports::PRELUDE)
+                .unwrap_or_default();
+            let written = summary.imports.iter().filter_map(|import| match &import.source {
+                project::Source::Module(uri) => Some(uri.as_str()),
+                project::Source::Path(_) => None,
+            });
+            for uri in prelude.iter().copied().chain(written) {
                 // `import QtQuick.Controls` is the style's types first.
                 let style = self.front.controls_style().map(|s| s.name.as_str());
                 let style = style.filter(|_| uri == "QtQuick.Controls");
@@ -1219,6 +1239,19 @@ impl<O: TypeOracle> Project<O> {
                     {
                         dirs.extend(tree.module_dirs[i].iter().cloned());
                     }
+                }
+            }
+            for import in &summary.imports {
+                if let project::Source::Path(path) = &import.source
+                    && !is_script(path)
+                {
+                    let dir = self.front.import_dir(&file, path);
+                    // A lowered `import * as P from "./parts/"` keeps its `/`.
+                    let dir = match dir.strip_suffix('/') {
+                        Some(trimmed) if import.lowered && !trimmed.is_empty() => trimmed.to_owned(),
+                        _ => dir,
+                    };
+                    dirs.push(dir);
                 }
             }
         }
