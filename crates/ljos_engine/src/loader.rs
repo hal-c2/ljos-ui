@@ -1295,6 +1295,44 @@ impl Engine {
         Some(source.key(&url))
     }
 
+    /// A module the file that declares `obj` was compiled with, by `path`
+    /// as that file writes it, then every module it imports, however deep:
+    /// each erased to JavaScript by the compiler, with the URL it is named
+    /// by. What a `Worker` runs on a thread of its own, which has no
+    /// parser. `None` when the file is not loaded or shipped no module by
+    /// that path.
+    pub fn shipped_module(
+        &self,
+        obj: ObjectId,
+        path: &str,
+    ) -> Option<Vec<(String, ljos_ir::Script)>> {
+        let key = self.document_key(obj)?;
+        let file = self
+            .inner
+            .loader
+            .borrow()
+            .files
+            .get(key.as_str())
+            .cloned()?;
+        let all = &file.ir.scripts;
+        let entry = all.iter().find(|s| s.path == path)?;
+        let mut out = vec![(self.join_from(&file.url, path), entry.clone())];
+        let mut next = 0;
+        while next < out.len() {
+            let (url, imports) = (out[next].0.clone(), out[next].1.imports.clone());
+            next += 1;
+            for import in imports {
+                if out.iter().any(|(_, s)| s.key == import.key) {
+                    continue;
+                }
+                if let Some(found) = all.iter().find(|s| s.key == import.key) {
+                    out.push((join_url(&url, &import.path), found.clone()));
+                }
+            }
+        }
+        Some(out)
+    }
+
     /// Whether the file `key` is loaded: an object of it was made since the
     /// files were last given. What a program reaches, for a development
     /// host that tells what the compiler says of those files only.
