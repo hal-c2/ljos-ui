@@ -45,6 +45,7 @@ Feature: The checker holds links to the routes there are
     When the files are checked
     Then the check reports:
       """
+      Routes.qml: hint: nothing reaches this file from Main [unreached-file]
       2 files, 0 errors, 0 warnings
       """
 
@@ -154,6 +155,8 @@ Feature: The checker holds links to the routes there are
     When the files are checked
     Then the check reports:
       """
+      Files.qml: hint: nothing reaches this file from Main [unreached-file]
+      Routes.qml: hint: nothing reaches this file from Main [unreached-file]
       3 files, 0 errors, 0 warnings
       """
 
@@ -172,5 +175,6 @@ Feature: The checker holds links to the routes there are
     When the files are checked
     Then the check reports:
       """
+      Routes.qml: hint: nothing reaches this file from Main [unreached-file]
       2 files, 0 errors, 0 warnings
       """
