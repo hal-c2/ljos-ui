@@ -86,9 +86,7 @@ fn extension_findings(
                 let LjosImportSource::Path(path) = &import.source else {
                     continue;
                 };
-                if !import.lowered
-                    && import.alias.is_none()
-                    && ljos_front::project::is_script(path)
+                if !import.lowered && import.alias.is_none() && ljos_front::project::is_script(path)
                 {
                     found.push(Diagnostic::error(
                         Code::LjosImportNames,
@@ -127,10 +125,14 @@ fn extension_findings(
             let rename = format!("rename `{name}.qml` to `{name}.ljos`");
             // TC39's imports, `export component` and a file of components
             // are Ljós's; Qt's tools read none of them.
-            let exported = document.root.members.iter().find_map(|member| match member {
-                LjosMember::InlineComponent(component) => component.export,
-                _ => None,
-            });
+            let exported = document
+                .root
+                .members
+                .iter()
+                .find_map(|member| match member {
+                    LjosMember::InlineComponent(component) => component.export,
+                    _ => None,
+                });
             let tc39 = document
                 .module_imports
                 .first()
@@ -240,21 +242,17 @@ fn compile_alone<O: TypeOracle>(
         errors.clear();
         tree = Tree::analyze(&parsed.document, types, &mut errors);
     }
-    diagnostics.extend(
-        errors
-            .into_iter()
-            .map(|e| {
-                let code = Code::from(e.code);
-                let span = lines.span(source, e.span);
-                // The file beside wins, as Qt's directory does: the file
-                // runs, and is told what it hides.
-                if code == Code::PreludeShadow {
-                    Diagnostic::warning(code, e.message, span)
-                } else {
-                    Diagnostic::error(code, e.message, span)
-                }
-            }),
-    );
+    diagnostics.extend(errors.into_iter().map(|e| {
+        let code = Code::from(e.code);
+        let span = lines.span(source, e.span);
+        // The file beside wins, as Qt's directory does: the file
+        // runs, and is told what it hides.
+        if code == Code::PreludeShadow {
+            Diagnostic::warning(code, e.message, span)
+        } else {
+            Diagnostic::error(code, e.message, span)
+        }
+    }));
     let mut compiler = Compiler::new(project, key, source, text, lines, types, &tree);
     compiler.diagnostics = diagnostics;
     // A file the compat pass lowered says its scripts are JavaScript, and
@@ -2750,6 +2748,8 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                 js_string(&self.context)
             ));
         }
+        // Read before `self.functions` is taken apart below.
+        let prelude = self.prelude_imports(document);
         let mut functions = Vec::new();
         for (function, code) in self.functions {
             source.push('\n');
@@ -2837,7 +2837,6 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                 }
             }
         }
-        let prelude = self.prelude_imports(document);
         let mut file = CompiledFile {
             version: IR_VERSION,
             file: self.key.to_string(),

@@ -32,7 +32,11 @@ fn the_prelude_is_an_import_of_the_file() {
     let mut project = Project::new(Runtime::new());
     project.add_ljos("Main", "Item {\n    Text { }\n}\n");
     let compiled = compiled(&project, "Main");
-    assert!(errors(&compiled.diagnostics).is_empty(), "{:#?}", compiled.diagnostics);
+    assert!(
+        errors(&compiled.diagnostics).is_empty(),
+        "{:#?}",
+        compiled.diagnostics
+    );
     // The runtime is asked for no module it does not have: the table here
     // has `Ljos.Ui` alone.
     let modules: Vec<&ImportSource> = compiled.file.imports.iter().map(|i| &i.source).collect();
@@ -88,7 +92,11 @@ fn a_value_imported_by_name_is_read_off_its_script() {
         "import { total } from \"./shop.ts\"\nItem {\n    width: total\n}\n",
     );
     let compiled = compiled(&project, "Main");
-    assert!(errors(&compiled.diagnostics).is_empty(), "{:#?}", compiled.diagnostics);
+    assert!(
+        errors(&compiled.diagnostics).is_empty(),
+        "{:#?}",
+        compiled.diagnostics
+    );
     // The import is QML's import of the script, which the engine reads.
     assert!(
         compiled
@@ -153,7 +161,11 @@ fn a_component_imported_by_name_compiles() {
         "import { Badge } from \"./Kit.ljos\"\nItem {\n    Badge { count: 2 }\n}\n",
     );
     let compiled = compiled(&project, "Main");
-    assert!(errors(&compiled.diagnostics).is_empty(), "{:#?}", compiled.diagnostics);
+    assert!(
+        errors(&compiled.diagnostics).is_empty(),
+        "{:#?}",
+        compiled.diagnostics
+    );
 }
 
 #[test]
