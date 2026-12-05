@@ -20,8 +20,18 @@ pub(crate) struct Files {
 }
 
 impl Files {
-    /// The file's script, or a line that says why there is none.
+    /// The file's script, or a line that says why there is none. Only a
+    /// regular file is read: a pipe or a device may never end, and a read
+    /// is the one wait a stop cannot interrupt.
     pub(crate) fn read(&self, path: &Path) -> Result<String, String> {
+        let meta = std::fs::metadata(path)
+            .map_err(|e| format!("{}: cannot read the script: {e}", path.display()))?;
+        if !meta.is_file() {
+            return Err(format!(
+                "{}: cannot read the script: not a file",
+                path.display()
+            ));
+        }
         let text = std::fs::read_to_string(path)
             .map_err(|e| format!("{}: cannot read the script: {e}", path.display()))?;
         self.script(path, text)
@@ -80,17 +90,20 @@ impl Loader for FromDisk {
 }
 
 /// `a/./b/../c` as `a/c`, without asking the file system: the same module
-/// imported by two spellings of its path is one module.
-fn normalize(path: &Path) -> PathBuf {
+/// imported by two spellings of its path is one module. A `..` past the
+/// start of a relative path is kept; the root's parent is the root.
+pub(crate) fn normalize(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for part in path.components() {
         match part {
             Component::CurDir => {}
-            Component::ParentDir => {
-                if !out.pop() {
-                    out.push("..");
+            Component::ParentDir => match out.components().next_back() {
+                Some(Component::Normal(_)) => {
+                    out.pop();
                 }
-            }
+                Some(Component::RootDir | Component::Prefix(_)) => {}
+                _ => out.push(".."),
+            },
             other => out.push(other.as_os_str()),
         }
     }
@@ -108,5 +121,14 @@ mod tests {
             PathBuf::from("a/c.js")
         );
         assert_eq!(normalize(Path::new("../x.js")), PathBuf::from("../x.js"));
+    }
+
+    #[test]
+    fn leading_parents_are_kept_and_the_root_has_none() {
+        assert_eq!(
+            normalize(Path::new("app/../../../dep.mjs")),
+            PathBuf::from("../../dep.mjs")
+        );
+        assert_eq!(normalize(Path::new("/../x.js")), PathBuf::from("/x.js"));
     }
 }

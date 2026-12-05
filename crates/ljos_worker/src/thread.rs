@@ -24,7 +24,7 @@ use rquickjs::{Coerced, Context, Ctx, Function, Module, Object, Persistent, Runt
 use tokio::sync::mpsc::{self, error::TryRecvError};
 
 use crate::counters::{LOADING, Shared};
-use crate::load::{Beside, Files, FromDisk};
+use crate::load::{Beside, Files, FromDisk, normalize};
 use crate::{
     Api, CopyError, Delivery, LogLevel, Source, WorkerConfig, WorkerFault, WorkerValue, park,
 };
@@ -99,19 +99,28 @@ impl<M: Send + 'static> Sink for UiSink<M> {
             }
             Err(SendError::Full(message)) => message,
         };
-        if !wait || shared.stopping() {
+        if !wait || shared.stopping() || shared.cut_off() {
             return Duration::ZERO;
         }
         // A reply is not dropped for want of room: the script waits, as a
         // sender that must not lose messages does. The wait ends early when
         // the worker is stopped, so a UI that stops it while its own inbox
-        // is full never waits for itself.
+        // is full never waits for itself, or when its message is cut off,
+        // as the owner that would read it has moved on.
         let began = Instant::now();
         let sent = park::block_on(async {
-            tokio::select! {
-                biased;
-                () = shared.stopped.notified() => None,
-                sent = self.ui.send_async(message) => Some(sent),
+            let send = self.ui.send_async(message);
+            tokio::pin!(send);
+            loop {
+                tokio::select! {
+                    biased;
+                    () = shared.wake.notified() => {
+                        if shared.stopping() || shared.cut_off() {
+                            return None;
+                        }
+                    }
+                    sent = &mut send => return Some(sent),
+                }
             }
         });
         if let Some(Err(_)) = sent {
@@ -133,9 +142,10 @@ struct Outbox {
 
 impl Outbox {
     /// Says `d`. Once the worker is stopping its owner is not listening:
-    /// a destroyed WorkerScript answers nothing.
+    /// a destroyed WorkerScript answers nothing. Nor does a message the
+    /// owner moved on from.
     fn deliver(&self, d: Delivery) {
-        if self.shared.stopping() {
+        if self.shared.stopping() || self.shared.cut_off() {
             return;
         }
         let waited = self.sink.send(&self.shared, d, true);
@@ -161,15 +171,18 @@ impl Outbox {
     }
 
     /// Copies what the script sent and delivers it, or says why it could
-    /// not be copied. An interrupt while copying is the script's: it is
-    /// left on the context and given back, for the script to stop at.
+    /// not be copied. An interrupt while copying, or a getter running the
+    /// heap out, is the script's: it is left on the context and given back,
+    /// for the script to stop at and be told of as its own fault.
     fn post(&self, value: &Value<'_>) -> rquickjs::Result<()> {
         match WorkerValue::from_js_within(value, &mut |_| None, self.copy_limit) {
             Ok(value) => {
                 let id = self.shared.id;
                 self.deliver(Delivery::Reply { id, value });
             }
-            Err(CopyError::Interrupted) => return Err(rquickjs::Error::Exception),
+            Err(CopyError::Interrupted | CopyError::OutOfMemory) => {
+                return Err(rquickjs::Error::Exception);
+            }
             Err(e) => self.warn(format!("{}: {e}", self.shared.label)),
         }
         Ok(())
@@ -388,6 +401,11 @@ impl Serve {
         local.block_on(&tokio_rt, async {
             let mut seq: u64 = 0;
             loop {
+                // Stopped by the worker itself (its UI has gone): the owner
+                // may still hold the inbox, and send nothing more.
+                if self.shared.stopping() {
+                    break;
+                }
                 let entry = match inbox.try_recv() {
                     Ok(entry) => entry,
                     Err(TryRecvError::Disconnected) => break,
@@ -547,7 +565,10 @@ impl Serve {
             return Handler::Global;
         }
 
-        let declared = match Module::declare(ctx.clone(), name.clone(), text) {
+        // Under the name an import of it resolves to, or a module that
+        // imports itself would be a second module, its top level run again.
+        let declared_as = normalize(Path::new(&name)).to_string_lossy().into_owned();
+        let declared = match Module::declare(ctx.clone(), declared_as, text) {
             Ok(declared) => declared,
             Err(e) => {
                 self.failed(ctx, e);
@@ -562,11 +583,22 @@ impl Serve {
             }
         };
         self.run_jobs(ctx);
-        if promise.state() == PromiseState::Rejected {
-            if let Some(Err(e)) = promise.result::<Value>() {
-                self.failed(ctx, e);
+        match promise.state() {
+            PromiseState::Resolved => {}
+            PromiseState::Rejected => {
+                if let Some(Err(e)) = promise.result::<Value>() {
+                    self.failed(ctx, e);
+                }
+                return Handler::None;
             }
-            return Handler::None;
+            PromiseState::Pending => {
+                // Nothing is left to run that could settle it: no timers,
+                // no I/O, and messages wait for the top level to finish.
+                self.out.warn(format!(
+                    "{name}: the module's top level never finished: it waits for what nothing in the worker settles"
+                ));
+                return Handler::None;
+            }
         }
         match self.config.api {
             Api::WorkerScript => Handler::Global,
@@ -602,8 +634,16 @@ impl Serve {
                     .globals()
                     .get::<_, Object>("WorkerScript")
                     .and_then(|w| Ok((w.get::<_, Value>("onMessage")?, w)));
-                let Ok((on_message, worker)) = target else {
-                    return;
+                let (on_message, worker) = match target {
+                    Ok(target) => target,
+                    // A getter threw: the script's error, told as one.
+                    Err(e @ rquickjs::Error::Exception) => {
+                        self.failed(ctx, e);
+                        self.run_jobs(ctx);
+                        return;
+                    }
+                    // `WorkerScript` is not an object any more: no handler.
+                    Err(_) => return,
                 };
                 let Some(on_message) = on_message.into_function() else {
                     // No handler set: dropped, as Qt drops it.
