@@ -221,7 +221,9 @@ impl Engine {
                     continue;
                 }
                 let version = Version::parse(&entry.since).unwrap_or_default();
-                if entry.singleton {
+                // A file's singleton is one object too: the compiler reads
+                // its members from that object, so it stands in as one.
+                if entry.singleton || entry.singleton_file {
                     self.register_stand_in_singleton(&mut builder, &module.uri, entry, version)?;
                 } else {
                     let meta = builder.build(&module.uri, entry, 0)?;

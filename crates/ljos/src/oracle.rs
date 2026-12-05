@@ -44,9 +44,10 @@ struct NativeType {
     /// Registered as one object ([`Engine::register_singleton`]): a file
     /// reads its members, it does not make one.
     singleton: bool,
-    /// A library file that says `pragma Singleton` (a style's `IOSTheme`),
-    /// where the dump marks native singletons only. Whether another type
-    /// is a file the dump does not say, and none is taken for one.
+    /// A library file that says `pragma Singleton` (a style's `IOSTheme`,
+    /// or one of an application's own library), as the dump's
+    /// `singletonFile` says. Whether another type is a file the dump does
+    /// not say, and none is taken for one.
     file: bool,
     /// A file may make one: it is not only a holder of enums.
     creatable: bool,
@@ -140,7 +141,11 @@ impl NativeType {
         ty.checked = !module.is_empty();
         ty.module = module;
         ty.name.clone_from(&entry.name);
-        ty.singleton = entry.singleton;
+        // A singleton file is one object as a native singleton is, so
+        // `Theme.member` reads that object; `file` is what refuses a file
+        // that declares one.
+        ty.singleton = entry.singleton || entry.singleton_file;
+        ty.file = entry.singleton_file;
         ty.creatable = entry.creatable;
         for p in &entry.properties {
             ty.properties.push(NativeProperty {
@@ -240,14 +245,14 @@ impl EngineOracle {
                     continue;
                 }
                 if let Some(meta) = engine.lookup_type(&module.uri, &ty.name) {
-                    // The dump marks native singletons only. A library file
-                    // that says `pragma Singleton` (a style's `IOSTheme`) is
-                    // one object too, so `Theme.member` reads that object
-                    // rather than an attached or static member of a type.
-                    let file = !ty.singleton && engine.is_singleton_type(&module.uri, &ty.name);
-                    let mut native =
-                        NativeType::from_meta(&meta, module.uri.clone(), ty.singleton || file);
-                    native.file = file;
+                    // A library file that says `pragma Singleton` (a style's
+                    // `IOSTheme`) is one object too, so `Theme.member` reads
+                    // that object rather than an attached or static member
+                    // of a type. The dump says so, as it does for a build
+                    // that reads only the dump ([`from_dump`](Self::from_dump)).
+                    let singleton = ty.singleton || ty.singleton_file;
+                    let mut native = NativeType::from_meta(&meta, module.uri.clone(), singleton);
+                    native.file = ty.singleton_file;
                     natives.push(native);
                 }
             }

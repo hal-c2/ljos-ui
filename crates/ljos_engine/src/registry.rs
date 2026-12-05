@@ -373,6 +373,7 @@ fn type_entry(meta: &MetaObject, since: Version) -> TypeEntry {
             .as_ref()
             .and_then(|b| b.module.as_ref().map(Atom::to_string)),
         singleton: false,
+        singleton_file: false,
         enums: meta
             .enums
             .get(base_enums..)
@@ -619,6 +620,14 @@ pub struct TypeEntry {
     /// Registered as one object: a file reads its members and makes none.
     #[serde(default)]
     pub singleton: bool,
+    /// A library file that says `pragma Singleton`: one object as a
+    /// native singleton is, written in QML, so a file that declares one
+    /// is refused (Qt: "Composite Singleton Type … is not creatable"). A
+    /// build reads only the dump, and nothing else tells it the file is
+    /// one. Absent for every other type, so a dump without one reads and
+    /// writes as format 2 always did.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub singleton_file: bool,
     /// This type's own enums.
     #[serde(default)]
     pub enums: Vec<EnumEntry>,
