@@ -400,6 +400,15 @@ fn packed_runs(w: &mut LjosWorld) -> StepResult {
     author.run_packed(files, Log::Stderr, Errors::Read, &Given::default())
 }
 
+// A shaken program run with an update of its QML, which it takes or
+// refuses for what it was built without (docs/research/14-tree-shaking.md
+// §7, S9).
+#[when(regex = r#"^the shaken program runs with the update in "([^"]+)"$"#)]
+fn shaken_runs_updated(w: &mut LjosWorld, update: String) -> StepResult {
+    let (author, files) = w.author_acts();
+    author.run_updated(files, &update)
+}
+
 #[when(regex = r#"^the packed application runs with the arguments "(.*)"$"#)]
 fn packed_runs_with_arguments(w: &mut LjosWorld, own: String) -> StepResult {
     let given = Given {

@@ -117,29 +117,7 @@ impl Rig {
         };
         let source = ljos::dev::compile(self.dir.path(), None, on_error)
             .map_err(|e| format!("the project does not compile: {e}"))?;
-        let options = if packing.sources {
-            ljos::build::Options::new().with_sources()
-        } else {
-            ljos::build::Options::new().without_sources()
-        };
-        let mut options = match &packing.kinds {
-            Some(kinds) => options.with_files(kinds.iter().map(String::as_str)),
-            None => options,
-        };
-        for pattern in &packing.keep {
-            options = options.keeping(pattern.as_str());
-        }
-        if !packing.locales.is_empty() {
-            options = options.with_locales(packing.locales.iter().map(String::as_str));
-        }
-        for pattern in &packing.subset {
-            options = options.subsetting_font(pattern.as_str());
-        }
-        options = match packing.docs {
-            Some(true) => options.stripping_docs(),
-            Some(false) => options.keeping_docs(),
-            None => options,
-        };
+        let options = options(packing);
         // Beside the pack, as a build writes it, and read back from the
         // file: what the scenario reads is what a reader of the file gets.
         // `ljos::dev::compile` with no Engine compiles against the table.
@@ -169,6 +147,48 @@ impl Rig {
         );
         self.packing = Some(packing.clone());
         Ok(file)
+    }
+
+    /// The project packed shaken, as a program built from it keeps it,
+    /// run with an update made of the QML in its directory `update`
+    /// (docs/research/14-tree-shaking.md §7, S9). The update is made for
+    /// the program as `ljos update` makes it, from the set the program
+    /// kept, but not checked here: the program's own check is what the
+    /// scenario sees.
+    pub(super) fn run_updated(&mut self, update: &str) -> Result<(), String> {
+        let mut packing = self.packing.clone().unwrap_or_default();
+        packing.shaken = true;
+        self.pack(&packing)?;
+        let reach = self
+            .reach
+            .as_ref()
+            .ok_or("the project was packed without its reach")?;
+        let engine = ljos::engine();
+        let oracle = ljos::build::EngineOracle::from_engine(&engine);
+        // The rig packs shaken by `pack_reached`; the kept set is a build
+        // that shakes by types, what `mise run bundle` asks for.
+        let installed = options(&packing)
+            .with_shake(ljos::build::Shake::Types)
+            .installed(&engine, reach, &oracle);
+        let kept = self.outside.path().join(ljos::build::KEPT_FILE);
+        std::fs::write(&kept, installed.to_json())
+            .map_err(|e| format!("cannot write the kept set: {e}"))?;
+        let dir = self.dir.path().join(update);
+        let source = ljos::dev::compile(&dir, Some(&engine), ljos::dev::OnError::Fail)
+            .map_err(|e| format!("the update does not compile: {e}"))?;
+        let (pack, _) = ljos::build::Options::for_installed(&installed)
+            .update_pack(&source, &[dir.as_path()], &engine, &oracle)
+            .map_err(|e| format!("the update cannot be packed: {e}"))?;
+        let file = self.outside.path().join("update.pack");
+        std::fs::write(&file, pack).map_err(|e| format!("cannot write the update: {e}"))?;
+        let given = Given {
+            args: Vec::new(),
+            env: vec![
+                ("LJOS_PACKED_KEPT".to_owned(), kept.display().to_string()),
+                ("LJOS_PACKED_UPDATE".to_owned(), file.display().to_string()),
+            ],
+        };
+        self.run_packed(Log::Stderr, Errors::Read, &given)
     }
 
     /// The project compiled into a pack beside it, as it was last packed
@@ -336,6 +356,33 @@ impl Packed {
 
     pub(super) fn took(&self) -> Duration {
         self.took
+    }
+}
+
+/// The build's options `packing` says, as a build script sets them.
+fn options(packing: &Packing) -> ljos::build::Options {
+    let options = if packing.sources {
+        ljos::build::Options::new().with_sources()
+    } else {
+        ljos::build::Options::new().without_sources()
+    };
+    let mut options = match &packing.kinds {
+        Some(kinds) => options.with_files(kinds.iter().map(String::as_str)),
+        None => options,
+    };
+    for pattern in &packing.keep {
+        options = options.keeping(pattern.as_str());
+    }
+    if !packing.locales.is_empty() {
+        options = options.with_locales(packing.locales.iter().map(String::as_str));
+    }
+    for pattern in &packing.subset {
+        options = options.subsetting_font(pattern.as_str());
+    }
+    match packing.docs {
+        Some(true) => options.stripping_docs(),
+        Some(false) => options.keeping_docs(),
+        None => options,
     }
 }
 

@@ -1547,6 +1547,16 @@ impl Slot {
         self.rig(files)?.run_packed(log, errors, given)
     }
 
+    /// Runs the project packed shaken with an update made of the QML in
+    /// its directory `update`, which the program takes or refuses (§7 S9).
+    ///
+    /// # Errors
+    /// The project or the update does not compile, the program cannot be
+    /// built, or it fails or does not end.
+    pub fn run_updated(&mut self, files: &Files, update: &str) -> Result<(), String> {
+        self.rig(files)?.run_updated(update)
+    }
+
     /// Starts the project as a packed application and leaves it running.
     ///
     /// # Errors
