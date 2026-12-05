@@ -52,7 +52,7 @@ pub fn step_patterns(steps_source: &str) -> Vec<Regex> {
         .expect("static regex");
     let bare = Regex::new(r#"#\[(?:given|when|then)\(\s*regex = r"(.+?)",?\s*\)\]"#)
         .expect("static regex");
-    let plain = Regex::new(r#"#\[(?:given|when|then)\("(.+?)"\)\]"#).expect("static regex");
+    let plain = Regex::new(r#"#\[(?:given|when|then)\(\s*"(.+?)",?\s*\)\]"#).expect("static regex");
     let mut out: Vec<Regex> = raw
         .captures_iter(steps_source)
         .chain(bare.captures_iter(steps_source))
@@ -242,6 +242,8 @@ mod tests {
         assert_eq!(step_patterns(STEPS).len(), 3);
         assert_eq!(step_patterns(r#"#[when(regex = r"^(\d+) ms$")]"#).len(), 1);
         let wrapped = "#[given(\n    regex = r#\"^a (\\d+) long one$\"#\n)]";
+        assert_eq!(step_patterns(wrapped).len(), 1);
+        let wrapped = "#[then(\n    \"a long one without a regex\"\n)]";
         assert_eq!(step_patterns(wrapped).len(), 1);
     }
 
