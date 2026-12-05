@@ -66,7 +66,7 @@ Feature: A promise job is held to the time limit on its own
 
   Scenario: A Task whose run is interrupted fails
     Given the QML:
-      """qml
+      """ljos
       import Ljos.Core
       import Ljos.Ui
       Item {
