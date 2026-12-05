@@ -2603,6 +2603,7 @@ module QtCore
 
 module QtMultimedia
 	AudioDevice QtMultimedia.AudioDevice
+	AudioInput QtMultimedia.AudioInput
 	AudioOutput QtMultimedia.AudioOutput
 	Camera QtMultimedia.Camera
 	CameraDevice QtMultimedia.CameraDevice
@@ -2622,6 +2623,17 @@ module QtMultimedia
 		prop description QtQml.string named readonly
 		prop isDefault QtQml.bool named readonly
 		prop mode Mode readonly
+	type QtMultimedia.AudioInput AudioInput
+		prototype QtQml.QtObject named
+		prop device QtMultimedia.AudioDevice named pointer
+		prop volume QtQml.real named
+		prop muted QtQml.bool named
+		signal deviceChanged
+		signal volumeChanged
+		signal mutedChanged
+		method setVolume
+		method setMuted
+		method setDevice
 	type QtMultimedia.AudioOutput AudioOutput
 		prototype QtQml.QtObject named
 		prop device QtMultimedia.AudioDevice named pointer
@@ -2657,8 +2669,10 @@ module QtMultimedia
 		prop position Position readonly
 	type QtMultimedia.CaptureSession CaptureSession
 		prototype QtQml.QtObject named
+		prop audioInput QtMultimedia.AudioInput named pointer
 		prop camera QtMultimedia.Camera named pointer
 		prop videoOutput QtQml.QtObject named pointer
+		signal audioInputChanged
 		signal cameraChanged
 		signal videoOutputChanged
 	type QtMultimedia.MediaDevices MediaDevices

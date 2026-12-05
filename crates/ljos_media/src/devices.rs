@@ -1,5 +1,6 @@
 //! `AudioOutput`, `AudioDevice` and `MediaDevices`: where a player's sound
-//! goes, what the system has to play it on, and its cameras.
+//! goes, what the system has to play it on, its microphones and its
+//! cameras.
 //!
 //! Qt's `audioDevice` is a value type; here a device is an uncreatable
 //! object, one per device the engine has seen, so `output.device ===
@@ -11,6 +12,7 @@ use ljos_engine::{
     Atom, Cx, Engine, EngineError, LjosObject, ObjectId, QtObject, Value, ljos_impl,
 };
 
+use crate::microphone::MicrophoneInfo;
 use crate::sink::Audio;
 
 fn device_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
@@ -20,6 +22,7 @@ fn device_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 /// `AudioDevice.Mode`.
 pub(crate) mod mode {
     pub const NULL: i32 = 0;
+    pub const INPUT: i32 = 1;
     pub const OUTPUT: i32 = 2;
 }
 
@@ -43,6 +46,9 @@ pub struct AudioDevice {
     pub is_default: bool,
     #[ljos(readonly, constant, enumeration = "Mode")]
     pub mode: i32,
+    /// The microphone an input device is, to open it by.
+    #[ljos(skip)]
+    pub(crate) input: Option<MicrophoneInfo>,
 }
 
 #[ljos_impl]
@@ -69,6 +75,7 @@ pub(crate) fn default_output(e: &Engine) -> Option<ObjectId> {
             description: Atom::from(d.description),
             is_default: true,
             mode: mode::OUTPUT,
+            input: None,
         },
         None => AudioDevice::default(),
     };
@@ -78,7 +85,8 @@ pub(crate) fn default_output(e: &Engine) -> Option<ObjectId> {
     Some(id)
 }
 
-fn null_input(e: &Engine) -> Option<ObjectId> {
+/// The device of no microphone.
+pub(crate) fn null_input(e: &Engine) -> Option<ObjectId> {
     let known = e.extension::<Known>();
     if let Some(id) = known.null_input.get().filter(|id| e.is_alive(*id)) {
         return Some(id);
@@ -172,11 +180,12 @@ pub(crate) fn gain_of(e: &Engine, output: Option<ObjectId>) -> f32 {
 
 /// `MediaDevices` (QtMultimedia): the system's audio and video devices.
 /// One output at most is listed: the default, which is where sound goes.
-/// The cameras are the engine's [`crate::CameraService`]'s. The lists
-/// are read once, as the object is completed: a camera plugged in or
-/// taken out afterwards is in the lists of a `MediaDevices` made after
-/// it, and `videoInputsChanged` is not emitted yet, as a service says
-/// nothing of a change.
+/// The microphones are the engine's [`crate::MicrophoneService`]'s and
+/// the cameras its [`crate::CameraService`]'s. The lists are read once,
+/// as the object is completed: a device plugged in or taken out
+/// afterwards is in the lists of a `MediaDevices` made after it, and
+/// `audioInputsChanged` and `videoInputsChanged` are not emitted yet, as
+/// a service says nothing of a change.
 #[derive(Debug, Default, LjosObject)]
 #[ljos(module = "QtMultimedia", name = "MediaDevices", extends = QtObject)]
 pub struct MediaDevices {
@@ -219,7 +228,9 @@ impl MediaDevices {
             .collect();
         cx.set(MediaDevices::AUDIO_OUTPUTS, outputs)?;
         cx.set(MediaDevices::DEFAULT_AUDIO_OUTPUT, output)?;
-        cx.set(MediaDevices::DEFAULT_AUDIO_INPUT, null_input(e))?;
+        let (microphones, default_microphone) = crate::microphone::audio_inputs(e);
+        cx.set(MediaDevices::AUDIO_INPUTS, microphones)?;
+        cx.set(MediaDevices::DEFAULT_AUDIO_INPUT, default_microphone)?;
         let (cameras, default_camera) = crate::camera::video_inputs(e);
         cx.set(MediaDevices::VIDEO_INPUTS, cameras)?;
         cx.set(MediaDevices::DEFAULT_VIDEO_INPUT, default_camera)?;
