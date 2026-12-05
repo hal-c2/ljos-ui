@@ -418,8 +418,15 @@ How the macOS controls lay out, measured on macOS 27 against
   slider at 30; Ljós drew 34–246).
 - **A segmented control's segments share one width**, the widest
   segment's (each pads its text 12, as a glass button does), and the
-  control hugs them, centred in a wider frame: three segments are 178
-  wide at x 71–249 in a 260 frame at 30.
+  control hugs them, centred in a wider frame: three segments are 178.5
+  wide at x 71–249.5 in a 260 frame at 30, the selected one 59.5 at
+  130.5–190 (round 4, at 2x; every edge on a device pixel). Ljós's kit
+  render at 1x reads 58 and 176 when only whole pixels count, but its
+  partly covered edge pixels put the segment at about 59 (130.5–189.5)
+  and the strip at about 177 (71.5–248.5): "Three" is 34 of ink on both,
+  and the half point left is the text's advance at 1x against Apple's
+  at 2x. DECISION: no change; the kit should grab the controls at 2x,
+  as round 4 grabbed the edge, before a half point is fitted.
 - **A pop-up button** (`Picker(.menu)`) shows up and down chevrons; a
   pull-down (`Menu`) one down chevron. Held, its plate darkens to 16.5 %
   black (white in dark mode).
