@@ -32,7 +32,8 @@ use rtc::peer_connection::configuration::{
 use rtc::peer_connection::event::{RTCDataChannelEvent, RTCPeerConnectionEvent};
 use rtc::peer_connection::message::RTCMessage;
 use rtc::peer_connection::sdp::{RTCSdpType, RTCSessionDescription};
-use rtc::peer_connection::transport::RTCIceCandidateInit;
+use rtc::peer_connection::state::RTCPeerConnectionState;
+use rtc::peer_connection::transport::{RTCIceCandidateInit, RTCSctpTransportState};
 use rtc::peer_connection::{RTCPeerConnection, RTCPeerConnectionBuilder};
 use rtc::sansio::Protocol;
 use rtc::shared::{TaggedBytesMut, TransportContext, TransportProtocol};
@@ -80,7 +81,64 @@ struct Conn {
     endpoints: Option<Endpoints>,
     /// Datagrams from the memory network.
     inbox: VecDeque<Datagram>,
+    sctp: Sctp,
     closed: bool,
+}
+
+/// What `RTCPeerConnection.sctp` reads, kept here rather than read from
+/// `rtc` as Chromium shows it (`features/webrtc/sctp-transport.feature`):
+/// there from the moment a description with a data section is applied,
+/// local or remote, `connecting` until the association is up, and
+/// `closed` for good once the connection or its transport ends. `rtc` has
+/// no transport until DTLS has started SCTP, and reads an association
+/// that has not yet heard the other end's INIT as closed.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+enum Sctp {
+    /// `sctp` is null.
+    #[default]
+    None,
+    Connecting,
+    Connected,
+    Closed,
+}
+
+impl Sctp {
+    fn as_str(self) -> &'static str {
+        match self {
+            Sctp::None => "",
+            Sctp::Connecting => "connecting",
+            Sctp::Connected => "connected",
+            Sctp::Closed => "closed",
+        }
+    }
+
+    /// The state once `rtc`'s transport reads `now`. Its `Closed` before
+    /// the association was ever up is an answering end still waiting for
+    /// INIT, not an end.
+    fn after(self, now: Option<RTCSctpTransportState>) -> Sctp {
+        match (self, now) {
+            (Sctp::Connecting, Some(RTCSctpTransportState::Connected)) => Sctp::Connected,
+            (Sctp::Connected, Some(RTCSctpTransportState::Closed)) => Sctp::Closed,
+            (s, _) => s,
+        }
+    }
+
+    /// The state once the connection reads `state`: a connection that
+    /// failed or closed takes its transport with it.
+    fn with_connection(self, state: RTCPeerConnectionState) -> Sctp {
+        match (self, state) {
+            (
+                Sctp::Connecting | Sctp::Connected,
+                RTCPeerConnectionState::Failed | RTCPeerConnectionState::Closed,
+            ) => Sctp::Closed,
+            (s, _) => s,
+        }
+    }
+}
+
+/// Whether `d` has a data section, which makes the SCTP transport.
+fn has_data_section(d: &RTCSessionDescription) -> bool {
+    d.sdp.lines().any(|l| l.starts_with("m=application"))
 }
 
 enum Settle {
@@ -157,6 +215,7 @@ impl State {
                     gathered: false,
                     endpoints: None,
                     inbox: VecDeque::new(),
+                    sctp: Sctp::None,
                     closed: false,
                 },
             );
@@ -310,6 +369,7 @@ pub(crate) fn set_description(e: &Engine, obj: ObjectId, v: &Value, side: Side) 
             Ok(None) => return rejected(errors::type_error("a remote description is needed")),
             Err(r) => return rejected(r),
         };
+        let data = has_data_section(&d);
         let r = match side {
             Side::Local => conn.pc.set_local_description(now, d),
             Side::Remote => conn.pc.set_remote_description(now, d),
@@ -318,6 +378,10 @@ pub(crate) fn set_description(e: &Engine, obj: ObjectId, v: &Value, side: Side) 
             Ok(()) => {
                 if side == Side::Local && !conn.gathered {
                     conn.gather = true;
+                }
+                // The drive that settles this tells the new state first.
+                if data && conn.sctp == Sctp::None {
+                    conn.sctp = Sctp::Connecting;
                 }
                 resolved(Value::Undefined)
             }
@@ -497,6 +561,10 @@ pub(crate) fn close(e: &Engine, obj: ObjectId) {
         return;
     }
     let channels: Vec<ObjectId> = conn.channels.values().copied().collect();
+    let had_sctp = conn.sctp != Sctp::None;
+    if had_sctp {
+        conn.sctp = Sctp::Closed;
+    }
     let sends = shut(conn);
     drop(st);
     deliver(e, obj, sends);
@@ -511,11 +579,8 @@ pub(crate) fn close(e: &Engine, obj: ObjectId) {
     ] {
         set_text(e, obj, p, s);
     }
-    if !e
-        .untrack(|| e.get(obj, PeerConnection::SCTP_STATE))
-        .is_ok_and(|s| s.is_empty())
-    {
-        set_text(e, obj, PeerConnection::SCTP_STATE, "closed");
+    if had_sctp {
+        set_text(e, obj, PeerConnection::SCTP_STATE, Sctp::Closed.as_str());
     }
     for c in channels {
         if e.is_alive(c) {
@@ -672,6 +737,15 @@ pub(crate) fn drive(e: &Engine, obj: ObjectId) {
         if conn.pc.poll_timeout().is_some_and(|due| due <= now) {
             let _ = conn.pc.handle_timeout(now);
         }
+        // What `rtc` tells by no event, before what it does: a page reads
+        // the transport in the handlers of the signaling state and of
+        // the channels it carries, and when the request that made it
+        // settles.
+        conn.sctp = conn.sctp.after(conn.pc.sctp().map(|s| s.state()));
+        tells.push(Tell::State(
+            PeerConnection::SCTP_STATE,
+            conn.sctp.as_str().into(),
+        ));
         let mut out = Vec::new();
         pump(conn, &mut tells, &mut out);
         tells.extend(conn.settles.drain(..).map(Tell::Settle));
@@ -700,13 +774,6 @@ pub(crate) fn drive(e: &Engine, obj: ObjectId) {
             pump(conn, &mut tells, &mut out);
         }
         sends = out;
-        // What `rtc` tells by no event.
-        let sctp = conn
-            .pc
-            .sctp()
-            .map(|s| s.state().to_string())
-            .unwrap_or_default();
-        tells.push(Tell::State(PeerConnection::SCTP_STATE, sctp));
         let ids: Vec<(RTCDataChannelId, ObjectId)> =
             conn.channels.iter().map(|(i, o)| (*i, *o)).collect();
         for (id, channel) in ids {
@@ -826,6 +893,14 @@ fn event(conn: &mut Conn, ev: RTCPeerConnectionEvent, tells: &mut Vec<Tell>) {
             }
         }
         E::OnConnectionStateChangeEvent(s) => {
+            let sctp = conn.sctp.with_connection(s);
+            if sctp != conn.sctp {
+                conn.sctp = sctp;
+                tells.push(Tell::State(
+                    PeerConnection::SCTP_STATE,
+                    sctp.as_str().into(),
+                ));
+            }
             tells.push(Tell::State(PeerConnection::CONNECTION_STATE, s.to_string()));
         }
         E::OnDataChannel(dc) => match dc {
