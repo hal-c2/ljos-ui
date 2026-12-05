@@ -102,19 +102,13 @@ pub(crate) fn install(engine: &Engine) {
 struct Kept(std::cell::RefCell<Option<imp::Watch>>);
 
 /// What the environment says, read once.
-// DECISION: the shell reads LJOS_LIQUID_GLASS, LJOS_GLASS_LOOK and
-// LJOS_GLASS_TINT, not
-// ljos_quick: a test or the feature runner, which have no shell, then see
+// DECISION: a host reads LJOS_LIQUID_GLASS, LJOS_GLASS_LOOK and
+// LJOS_GLASS_TINT (HostPrefs::from_environment, which `ljos render` shares),
+// not ljos_quick: a test or the feature runner, which have no host, then see
 // the same settings whatever the environment of the machine running them.
 fn environment() -> &'static HostPrefs {
     static SAID: OnceLock<HostPrefs> = OnceLock::new();
-    SAID.get_or_init(|| {
-        HostPrefs::from_variables(
-            std::env::var("LJOS_LIQUID_GLASS").ok().as_deref(),
-            std::env::var("LJOS_GLASS_LOOK").ok().as_deref(),
-            std::env::var("LJOS_GLASS_TINT").ok().as_deref(),
-        )
-    })
+    SAID.get_or_init(HostPrefs::from_environment)
 }
 
 /// Hands the platform's settings to the Engine, under the environment's.

@@ -13,13 +13,13 @@ import Ljos.Layout
 Item {
     width: 480; height: 360
     BarsBackdrop { anchors.fill: parent }
-    // `ljos render` has no system: the scene turns the style's glass on itself,
-    // and run.sh's dark pass renders a copy with dark set to true, its TINT=1
-    // pass one with the Tinted look (1).
+    // `ljos render` has no system appearance: the scene turns the style's glass
+    // on itself, and run.sh's dark pass renders a copy with dark set to true.
+    // The Clear or Tinted look and the tint between are the system's, which
+    // run.sh's TINT gives `ljos render` as LJOS_GLASS_TINT.
     Component.onCompleted: {
         MacOSTheme.glass = true
         MacOSTheme.dark = false
-        MacOSTheme.glassLook = 0
     }
 
     Button { x: 30; y: 30; text: "Glass" }

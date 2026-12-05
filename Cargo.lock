@@ -4244,6 +4244,7 @@ dependencies = [
  "gherkin",
  "libc",
  "ljos",
+ "ljos_a11y",
  "ljos_aot",
  "ljos_audit",
  "ljos_bench",

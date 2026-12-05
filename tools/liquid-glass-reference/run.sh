@@ -13,10 +13,16 @@
 #   TAG=reduce-transparency ./run.sh  a settings run: pictures go under out/<TAG>/
 #   LOOKS=dark ./run.sh               one appearance only (default: light dark)
 #   TINT=1 TAG=tinted ./run.sh        the Liquid Glass slider at Tinted (0 is Clear,
-#                                     the default); Apple's app alone sees it, the
-#                                     Mac's own setting is left as it is
+#                                     the default; any number between is a tint
+#                                     between). Apple's app alone sees it, the
+#                                     Mac's own setting is left as it is; Ljós
+#                                     takes it as LJOS_GLASS_TINT
 #   LJOS=/path/to/ljos ./run.sh       a Ljós build elsewhere (default: target/release/ljos)
-#   LJOS_LIQUID_GLASS=0 ./run.sh      any LJOS_* setting is passed to Ljós as set
+#
+# `ljos render` reads the glass settings the shell does, LJOS_LIQUID_GLASS,
+# LJOS_GLASS_LOOK and LJOS_GLASS_TINT (HostPrefs::from_environment); TINT sets
+# the tint for both apps, over an LJOS_GLASS_TINT of the caller's. No other
+# setting reaches it: the scenes set their own appearance.
 #
 # Output: out/<TAG>/apple/*.png, out/<TAG>/ljos/*.png, out/<TAG>/diff/*.png and
 # out/<TAG>/report.md (also printed).
@@ -29,6 +35,10 @@ out="${OUT:-$here/out/$tag}"
 scenes="${SCENES:-stripes edge ramp colors container sizes variants controls heights}"
 looks="${LOOKS:-light dark}"
 tint="${TINT:-0}"
+if ! python3 -c 'import sys; t = float(sys.argv[1]); sys.exit(not 0 <= t <= 1)' "$tint" 2>/dev/null; then
+    echo "TINT=$tint is not a number from 0 to 1" >&2
+    exit 1
+fi
 settle="${SETTLE_MS:-1500}"
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
@@ -83,9 +93,11 @@ done
 # the NSUserDefaults argument -NSGlassTintAmount (both for itself alone), and
 # draws its active look without being activated (main.swift, SceneWindow).
 # `ljos render` has no system appearance at all: each pass renders a copy of
-# scenes/ with Glass.ljos's `dark` and `tinted` and the controls' MacOSTheme.dark
-# and MacOSTheme.glassLook written in. `--example` makes render compile against the running engine,
-# which knows the dialect styles (Ljos.Controls.macOS) the table does not.
+# scenes/ with Glass.ljos's `dark` and the controls' MacOSTheme.dark written in.
+# The tint reaches the controls as LJOS_GLASS_TINT, the system's, and Glass.ljos
+# (the primitive, which copies its numbers rather than read the style's) as its
+# `tintAmount` written in. `--example` makes render compile against the running
+# engine, which knows the dialect styles (Ljos.Controls.macOS) the table does not.
 for look in $looks; do
     sdir="$out/scenes-$look"
     rm -rf "$sdir"
@@ -94,17 +106,15 @@ for look in $looks; do
         sed -i '' 's/readonly property bool dark: false/readonly property bool dark: true/' "$sdir/Glass.ljos"
         sed -i '' 's/MacOSTheme.dark = false/MacOSTheme.dark = true/' "$sdir"/*.ljos
     fi
-    if [[ "$tint" == "1" ]]; then
-        sed -i '' 's/readonly property bool tinted: false/readonly property bool tinted: true/' "$sdir/Glass.ljos"
-        sed -i '' 's/MacOSTheme.glassLook = 0/MacOSTheme.glassLook = 1/' "$sdir"/*.ljos
-    fi
+    sed -i '' "s/readonly property real tintAmount: tinted ? 1 : 0/readonly property real tintAmount: $tint/" "$sdir/Glass.ljos"
+    grep -q "tintAmount: $tint\$" "$sdir/Glass.ljos" || { echo "Glass.ljos's tintAmount line moved; fix run.sh" >&2; exit 1; }
     for s in $scenes; do
         read -r w h entry < <(scene_info "$s")
         echo "== $s ($look): Apple" >&2
         "$apple" --scene "$s" --appearance "$look" --snapshot "$out/apple/$s-$look.png" -NSGlassTintAmount "$tint" \
             >"$out/apple/$s-$look.log" 2>&1 || { echo "   Apple's $s failed; see $out/apple/$s-$look.log" >&2; }
         echo "== $s ($look): Ljós" >&2
-        "$ljos" render "$sdir" --entry "$entry" --size "${w}x${h}" --settle "$settle" \
+        LJOS_GLASS_TINT="$tint" "$ljos" render "$sdir" --entry "$entry" --size "${w}x${h}" --settle "$settle" \
             --system-fonts --example liquid-glass-reference --out "$out/ljos/$s-$look.png" \
             >"$out/ljos/$s-$look.log" 2>&1 || { echo "   Ljós's $s failed; see $out/ljos/$s-$look.log" >&2; }
     done

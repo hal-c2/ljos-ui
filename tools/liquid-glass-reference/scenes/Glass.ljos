@@ -20,8 +20,8 @@ BackdropEffect {
     // of the scenes with it set to true.
     readonly property bool dark: false
 
-    // The user's look, 0 Clear to 1 Tinted (LiquidGlass.tintFor); run.sh's
-    // TINT=1 pass renders a copy with tinted: true.
+    // The user's look, 0 Clear to 1 Tinted (LiquidGlass.tintFor); run.sh
+    // renders a copy with its TINT written in place of this tintAmount line.
     readonly property bool tinted: false
     readonly property real tintAmount: tinted ? 1 : 0
     readonly property real side: Math.min(width, height)

@@ -354,6 +354,25 @@ impl HostPrefs {
         }
     }
 
+    /// The variables a host reads its fixed glass choices from, in the
+    /// order [`HostPrefs::from_variables`] takes them.
+    pub const VARIABLES: [&str; 3] = ["LJOS_LIQUID_GLASS", "LJOS_GLASS_LOOK", "LJOS_GLASS_TINT"];
+
+    /// What this process's environment says through [`Self::VARIABLES`].
+    /// The one reader every host shares: the shell, and `ljos render`,
+    /// which has no shell, read the same names the same way.
+    pub fn from_environment() -> HostPrefs {
+        HostPrefs::from_lookup(|name| std::env::var(name).ok())
+    }
+
+    /// What [`Self::VARIABLES`] say, each value given by `lookup`: the
+    /// environment, or a test's own.
+    pub fn from_lookup(mut lookup: impl FnMut(&str) -> Option<String>) -> HostPrefs {
+        let [glass, look, tint] = HostPrefs::VARIABLES;
+        let (glass, look, tint) = (lookup(glass), lookup(look), lookup(tint));
+        HostPrefs::from_variables(glass.as_deref(), look.as_deref(), tint.as_deref())
+    }
+
     /// What the variables `LJOS_LIQUID_GLASS` (`1`/`0`, `true`/`false`),
     /// `LJOS_GLASS_LOOK` (`clear`/`tinted`) and `LJOS_GLASS_TINT` (`0` to
     /// `1`) say, given their values: a way to try an application under the
@@ -483,6 +502,25 @@ mod tests {
             HostPrefs::from_variables(None, None, None),
             HostPrefs::default()
         );
+    }
+
+    #[test]
+    fn the_environment_is_read_by_the_variables_names() {
+        let said = HostPrefs::from_lookup(|name| match name {
+            "LJOS_LIQUID_GLASS" => Some("1".to_owned()),
+            "LJOS_GLASS_LOOK" => Some("clear".to_owned()),
+            "LJOS_GLASS_TINT" => Some("0.25".to_owned()),
+            _ => None,
+        });
+        assert_eq!(said.liquid_glass, Some(true));
+        assert_eq!(said.glass_tint, Some(0.25));
+        assert_eq!(HostPrefs::from_lookup(|_| None), HostPrefs::default());
+        let mut asked = Vec::new();
+        let _ = HostPrefs::from_lookup(|name| {
+            asked.push(name.to_owned());
+            None
+        });
+        assert_eq!(asked, HostPrefs::VARIABLES);
     }
 
     #[test]

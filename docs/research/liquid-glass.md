@@ -558,7 +558,9 @@ What the settings do to the glass:
     - Elsewhere the tint is 0. An app or a user overrides it with:
       - `MacOSTheme.glassLook`, `IOSTheme.glassLook`;
       - the env vars `LJOS_GLASS_TINT=0..1` and `LJOS_GLASS_LOOK=clear|tinted`
-        (the tint wins);
+        (the tint wins), which the shell and `ljos render` read through one
+        reader (`HostPrefs::from_environment`); the kit's `run.sh` sweeps
+        the controls' tint with them;
       - the conf key `[macOS] GlassLook` or `[iOS] GlassLook`.
     - The styles draw the look as an amount, 0 Clear to 1 Tinted
       (`Glass.glassTint`): `Qt.styleHints.glassTint` where the system
