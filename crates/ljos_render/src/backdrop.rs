@@ -264,8 +264,9 @@ pub struct BackdropOp {
     /// apart. Two shapes a gap `g` apart start to lean toward each other
     /// when `g` is under `smooth`, and are bridged when `g` is under half
     /// of it. `BackdropGroup` sets it to its `spacing`: Apple's glass
-    /// measured on macOS 27 (docs/research/liquid-glass.md §10.9) leaves a
-    /// gap of half the spacing open at rest, touching at most at a point.
+    /// measured on macOS 27 (docs/research/liquid-glass.md §10.9) draws
+    /// two shapes half the spacing apart into the gap until they meet tip
+    /// to tip at its middle, as the union does at a gap of `smooth / 2`.
     pub smooth: f32,
     pub material: Material,
     pub shadow: Option<BackdropShadow>,
@@ -1655,6 +1656,28 @@ mod tests {
         // Twice the smoothness, the old reading of a spacing, closes it.
         op.smooth = 40.0;
         assert!(op.field().distance(Point::new(45.0, 10.0)) < -2.5);
+    }
+
+    #[test]
+    fn two_capsules_half_their_spacing_apart_meet_tip_to_tip() {
+        // The reference kit's container scene: 100 x 44 capsules 10 apart
+        // in a group of spacing 20. Apple's (round 4) reach into the gap
+        // and meet at its middle; two points above the middle the gap is
+        // one or two points open, six above about eight.
+        let a = BackdropShape::rounded(Rect::new(0.0, 0.0, 100.0, 44.0), 22.0);
+        let b = BackdropShape::rounded(Rect::new(110.0, 0.0, 210.0, 44.0), 22.0);
+        let mut op = BackdropOp::single(a, Material::default());
+        op.shapes.push(b);
+        op.smooth = 20.0;
+        let at = |x: f64, y: f64| op.field().distance(Point::new(x, y));
+        assert!(at(105.0, 22.0).abs() < 1e-9);
+        // Two above the middle: open from 103.8 to 106.2.
+        assert!(at(105.0, 20.0) > 0.0);
+        assert!(at(103.4, 20.0) < 0.0 && at(106.6, 20.0) < 0.0);
+        // Six above: open from 101.3 to 108.7, where each cap alone
+        // leaves 99.2 to 110.8 open.
+        assert!(at(101.8, 16.0) > 0.0 && at(108.2, 16.0) > 0.0);
+        assert!(at(100.8, 16.0) < 0.0 && at(109.2, 16.0) < 0.0);
     }
 
     #[test]

@@ -514,8 +514,8 @@ fn read_group(e: &Engine, group: ObjectId) -> Rc<dyn ItemPaint> {
     let op = BackdropOp {
         shapes: m.effects.iter().map(|&(o, at)| shape(e, o, at)).collect(),
         // Two shapes a gap `g` apart bridge when `g < smooth / 2`: Apple's
-        // GlassEffectContainer, measured on macOS 27, leaves a gap of half
-        // its spacing open at rest.
+        // GlassEffectContainer, measured on macOS 27, draws two capsules
+        // half its spacing apart into the gap until they meet tip to tip.
         smooth: spacing,
         material,
         shadow,

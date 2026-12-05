@@ -149,8 +149,12 @@ custom glass. [glassEffect docs; WWDC25 284]
     `smooth_union_bridges_gaps` and
     `a_gap_of_half_the_smoothness_touches_at_most_at_a_point`).
   - Measured on macOS 27 (§10.9): Apple's `GlassEffectContainer(spacing:
-    20)` leaves a 10 px gap open at rest; the polynomial smooth minimum
-    with `smooth = spacing` does the same. The styles' groups use
+    20)` draws two capsules 10 apart into the gap until they meet tip to
+    tip at its middle (round 4): two points above the middle the gap is
+    one or two points open, six above about eight. The polynomial
+    smooth minimum with `smooth = spacing` does the same (open 2.4 and
+    7.4 wide there; its outline is within 0.7 px of Apple's).
+    At spacing 4 both stay apart, as the union does. The styles' groups use
     `LiquidGlass.groupSpacing`, 24, so a run of buttons 8 apart (the
     HIG's gap) joins and a fixed space keeps two runs apart.
 - **Shared look.** In a group, "the adaptive appearance of the glass is
@@ -706,8 +710,16 @@ and notify API, per platform).
    in either appearance.
 9. The spacing and bridge profile of `GlassEffectContainer(spacing: 20)`
    with a 10 px gap.
-   Measured on macOS 27: the 10 px gap stays open at rest, so a group
-   bridges under half its spacing (§3). Still open: the neck's profile
+   Measured on macOS 27 (round 4): the two capsules reach into the 10 px
+   gap and meet at its middle, the outline of the smooth union with
+   `smooth = spacing` within 0.7 px, so a group bridges under half its
+   spacing and meets at a point at half (§3). The gap's mean grey
+   (x 196 to 204 around the middle row) reads Clear 139 / 150 light
+   (Apple / Ljós) and 125 / 122 dark, Tinted 144 / 153 and 117 / 114.
+   DECISION: the union is not changed for the light excess: Ljós's
+   capsule ends read lighter over the stripes as a whole, not only in
+   the gap, and the kit renders Ljós at 1x, so each neck pixel there
+   is half glass; a 2x render is the next measure. Still open: the neck's profile
    while two shapes part.
 10. The Reduce Transparency solid colour, per size and appearance.
 11. The Increase Contrast border width and colour.

@@ -298,7 +298,8 @@ QtObject {
     readonly property real prominentAlpha: 1
 
     // DECISION: elements in one group closer than 12 points flow into one
-    // glass. A group bridges what is nearer than half its spacing, as
+    // glass. A group bridges what is nearer than half its spacing and
+    // draws a gap of half its spacing into a point at its middle, as
     // Apple's container measures (§10.9), and the HIG puts related
     // controls 8 points apart, so a run of toolbar buttons at that gap
     // joins while a fixed space (wider) keeps two runs apart.

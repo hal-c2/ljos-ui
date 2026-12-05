@@ -514,12 +514,13 @@ Feature: BackdropEffect
       When 100 milliseconds pass
       Then the pixel at 85, 100 of the window is within 8 of "#4c4c4c"
 
-    Scenario: A gap of half the spacing is not bridged at rest
-      # Apple's GlassEffectContainer, measured on macOS 27, leaves a gap of
-      # half its spacing open (docs/research/liquid-glass.md §10.9). Gap 10,
-      # spacing 20: at the gap's middle the union only reaches the middle,
-      # and 10 above it, where the caps curve away 6.3 and 7.2 pixels, it
-      # pulls in 4.5 and leaves 1.7 open.
+    Scenario: A gap of half the spacing meets at a point, open above and below it
+      # Apple's GlassEffectContainer, measured on macOS 27 (round 4), draws
+      # two capsules half its spacing apart into the gap until they meet
+      # tip to tip at its middle (docs/research/liquid-glass.md §10.9).
+      # Gap 10, spacing 20: at the gap's middle the union just reaches the
+      # middle, and 10 above it, where the caps curve away 6.3 and 7.2
+      # pixels, it pulls in 4.5 and leaves 1.7 open.
       Given the QML:
         """ljos
         import Ljos.Ui
