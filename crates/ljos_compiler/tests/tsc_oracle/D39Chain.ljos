@@ -1,0 +1,7 @@
+// expect: accept
+// What one function written in a generic call returns is what the next is given.
+import Ljos.Ui
+import "D39Chain.ts" as M
+Item {
+    readonly property real size: M.chain(1, x => "s", s => s.length)
+}

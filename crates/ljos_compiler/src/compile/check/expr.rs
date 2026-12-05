@@ -1,6 +1,8 @@
 //! The checker's half that reads scripts: the type of each expression,
 //! what statements bind and narrow, functions, arrows and annotations.
 
+use std::cell::Cell;
+
 use ljos_front::{TypeOracle, names::Target, types::Kind as QKind};
 use ljos_syntax::{
     GetSpan, Span,
@@ -92,22 +94,111 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     }
 
     /// Binds each type parameter `generics` declares, as a new one, and
-    /// gives them in their order.
+    /// gives them in their order. Each name is bound before any `extends`
+    /// is read, so that one may name a type parameter declared after it
+    /// (`<T extends U, U>`); each is then made after those its `extends`
+    /// names, so that it extends them and not what stood in for them.
     fn bind_generics(&mut self, generics: Option<&TSTypeParameterDeclaration<'a>>) -> Vec<Ty> {
-        let mut declared_params = Vec::new();
-        for (index, declared) in generics.iter().flat_map(|g| g.params.iter()).enumerate() {
-            let constraint = declared
-                .constraint
-                .as_ref()
-                .map_or(Ty::UNKNOWN, |constraint| self.annot(constraint));
-            let name = declared.name.name.as_str();
-            let ty = self
-                .arena
-                .param(name, u32::try_from(index).unwrap_or(u32::MAX), constraint);
+        let declared: Vec<_> = generics.iter().flat_map(|g| g.params.iter()).collect();
+        let index = |at: usize| u32::try_from(at).unwrap_or(u32::MAX);
+        let mut standing = Vec::with_capacity(declared.len());
+        for (at, param) in declared.iter().enumerate() {
+            let name = param.name.name.as_str();
+            let ty = self.arena.param(name, index(at), Ty::UNKNOWN);
+            self.bind(name, ty, Binding::Type);
+            standing.push(ty);
+        }
+        let written: Vec<Ty> = declared
+            .iter()
+            .map(|param| {
+                param
+                    .constraint
+                    .as_ref()
+                    .map_or(Ty::UNKNOWN, |constraint| self.annot(constraint))
+            })
+            .collect();
+        let mut made: Vec<Option<Ty>> = vec![None; declared.len()];
+        loop {
+            let mut progress = false;
+            for at in 0..declared.len() {
+                if made[at].is_some() {
+                    continue;
+                }
+                let waits = Cell::new(false);
+                let constraint = self.arena.substitute(written[at], &|other| {
+                    let place = standing.iter().position(|&s| s == other)?;
+                    if made[place].is_none() {
+                        waits.set(true);
+                    }
+                    made[place]
+                });
+                if waits.get() {
+                    continue;
+                }
+                let name = declared[at].name.name.as_str();
+                made[at] = Some(self.arena.param(name, index(at), constraint));
+                progress = true;
+            }
+            if !progress {
+                break;
+            }
+        }
+        let mut declared_params = Vec::with_capacity(declared.len());
+        for (at, param) in declared.iter().enumerate() {
+            let name = param.name.name.as_str();
+            // DECISION: a type parameter whose `extends` comes round to
+            // itself (`<T extends U, U extends T>`, TypeScript's TS2313)
+            // extends what lets anything by: the checker does not report
+            // the cycle, and holds nothing to a bound it cannot make.
+            let ty = made[at].unwrap_or_else(|| self.arena.param(name, index(at), Ty::ERROR));
             self.bind(name, ty, Binding::Type);
             declared_params.push(ty);
         }
         declared_params
+    }
+
+    /// The type parameters `generics` of one function, each after those
+    /// its `extends` names, so that what stands in for them is known when
+    /// its bound is read (`<T extends U, U>` reads `U` first). Those of a
+    /// cycle, which `bind_generics` lets extend anything, keep their place
+    /// at the end.
+    fn in_bound_order(&mut self, generics: &[Ty]) -> Vec<Ty> {
+        let mut order: Vec<Ty> = Vec::with_capacity(generics.len());
+        while order.len() < generics.len() {
+            let mut next = None;
+            for &param in generics {
+                if order.contains(&param) {
+                    continue;
+                }
+                let Kind::Param { constraint, .. } = *self.arena.kind(param) else {
+                    next = Some(param);
+                    break;
+                };
+                let waits = Cell::new(false);
+                self.arena.substitute(constraint, &|other| {
+                    if other != param && generics.contains(&other) && !order.contains(&other) {
+                        waits.set(true);
+                    }
+                    None
+                });
+                if !waits.get() {
+                    next = Some(param);
+                    break;
+                }
+            }
+            match next {
+                Some(param) => order.push(param),
+                None => {
+                    let left: Vec<Ty> = generics
+                        .iter()
+                        .copied()
+                        .filter(|param| !order.contains(param))
+                        .collect();
+                    order.extend(left);
+                }
+            }
+        }
+        order
     }
 
     /// `walk` of a function that declares `generics`: its body reads each
@@ -1758,7 +1849,8 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// The generic function `f` as a call with `arguments` makes it, and
     /// the types of those arguments. As TypeScript infers, what is not a
     /// function written in place is read first, as it is written; such a
-    /// function is then told its parameters as those arguments made them.
+    /// function is then told its parameters as those arguments, and the
+    /// functions before it, made them.
     fn read_generic(&mut self, f: Ty, arguments: &[Argument<'a>]) -> (Ty, Vec<Ty>) {
         let written_function = |argument: &Argument<'a>| {
             matches!(
@@ -1802,30 +1894,33 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             // nothing of its own type parameters: they are let by.
             types[at] = Some(self.arena.erase(ty));
         }
-        let partial = self.instantiate_with(f, &types, true);
-        let left = self.arena.generics(partial).to_vec();
-        let wanted = |checker: &mut Self, at: usize| {
-            checker.sig_param(partial, at).map(|(ty, _)| {
-                checker
-                    .arena
-                    .substitute(ty, &|param| left.contains(&param).then_some(Ty::ERROR))
-            })
-        };
-        for (at, ty) in named {
-            types[at] = Some(match wanted(self, at) {
-                Some(want) if matches!(self.arena.kind(want), Kind::Function(_)) => {
-                    let ty = self.fit(ty, want);
-                    self.arena.erase(ty)
-                }
-                _ => self.arena.erase(ty),
-            });
-        }
-        for (at, argument) in arguments.iter().enumerate() {
-            if !written_function(argument) {
+        // Each held back is read in its place, told its parameters as
+        // what is read before it makes them, so that what one function
+        // gives tells the next (`chain(1, x => "s", s => s.length)`).
+        for at in 0..arguments.len() {
+            let held = named
+                .iter()
+                .find(|(place, _)| *place == at)
+                .map(|(_, ty)| *ty);
+            if held.is_none() && !written_function(&arguments[at]) {
                 continue;
             }
-            let want = wanted(self, at);
-            types[at] = Some(self.argument(argument, want));
+            let partial = self.instantiate_with(f, &types, true);
+            let left = self.arena.generics(partial).to_vec();
+            let want = self.sig_param(partial, at).map(|(ty, _)| {
+                self.arena
+                    .substitute(ty, &|param| left.contains(&param).then_some(Ty::ERROR))
+            });
+            types[at] = Some(match held {
+                Some(ty) => match want {
+                    Some(want) if matches!(self.arena.kind(want), Kind::Function(_)) => {
+                        let ty = self.fit(ty, want);
+                        self.arena.erase(ty)
+                    }
+                    _ => self.arena.erase(ty),
+                },
+                None => self.argument(&arguments[at], want),
+            });
         }
         let f = self.instantiate_with(f, &types, false);
         let types = types
@@ -1956,7 +2051,11 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             );
             return self.arena.erase(f);
         }
-        let mut with = Vec::with_capacity(generics.len());
+        let with: Vec<(Ty, Ty)> = generics
+            .iter()
+            .copied()
+            .zip(types.iter().copied())
+            .collect();
         for ((&param, &ty), annotation) in generics.iter().zip(&types).zip(&written.params) {
             let constraint = self.constraint_under(param, &with, &generics);
             if !self.takes(constraint, ty) {
@@ -1971,7 +2070,6 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     annotation.span(),
                 );
             }
-            with.push((param, ty));
         }
         self.arena.specialize(f, &with)
     }
@@ -2010,7 +2108,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         }
         let ret = self.sig_ret(f);
         let mut with = Vec::with_capacity(generics.len());
-        for &param in &generics {
+        for param in self.in_bound_order(&generics) {
             // `U extends T` extends what `T` was found to be.
             let constraint = self.constraint_under(param, &with, &generics);
             let candidates: Vec<Ty> = found
@@ -2422,11 +2520,29 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         // wanted of it, for a call through what it is put in to say what
         // its type parameters are; made what a function wanted is, where
         // one is; else let by.
-        match want.map(|want| self.arena.kind(want)) {
-            None => ty,
-            Some(Kind::Function(_)) => self.fit(ty, want.unwrap_or(Ty::ERROR)),
-            Some(_) => self.arena.erase(ty),
+        let Some(want) = want else {
+            return ty;
+        };
+        // A union of functions (`((x: number) => number) | undefined`):
+        // made the first of them it fits, else the first of them, which
+        // it is then held to, so that the function keeps what its type
+        // parameters tie together.
+        let functions: Vec<Ty> = self
+            .arena
+            .parts(want)
+            .iter()
+            .copied()
+            .filter(|part| matches!(self.arena.kind(*part), Kind::Function(_)))
+            .collect();
+        let mut first = None;
+        for function in functions {
+            let fitted = self.fit(ty, function);
+            if self.takes(function, fitted) {
+                return fitted;
+            }
+            first.get_or_insert(fitted);
         }
+        first.unwrap_or_else(|| self.arena.erase(ty))
     }
 
     /// The generic function `f` where the function `want` is wanted: each
@@ -2439,14 +2555,33 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         let generics = self.arena.generics(f).to_vec();
         let mut found = Vec::new();
         self.infer(f, want, &mut found);
+        // What the parameters wanted say comes before what its return
+        // does, as TypeScript reads one function in the place of another:
+        // `id` where `(x: number) => string` is wanted is `(x: number) =>
+        // number`, which is then no such function.
+        let mut from_params = Vec::new();
+        if let Kind::Function(sig) = self.arena.kind(want).clone() {
+            let params = self.arena.function(Sig {
+                ret: Ty::ERROR,
+                guard: None,
+                ..*sig
+            });
+            self.infer(f, params, &mut from_params);
+        }
         let mut with: Vec<(Ty, Ty)> = Vec::with_capacity(generics.len());
-        for &param in &generics {
+        for param in self.in_bound_order(&generics) {
             let constraint = self.constraint_under(param, &with, &generics);
-            let candidates: Vec<Ty> = found
-                .iter()
-                .filter(|(p, ty)| *p == param && *ty != Ty::ERROR)
-                .map(|(_, ty)| *ty)
-                .collect();
+            let of = |found: &[(Ty, Ty)]| -> Vec<Ty> {
+                found
+                    .iter()
+                    .filter(|(p, ty)| *p == param && *ty != Ty::ERROR)
+                    .map(|(_, ty)| *ty)
+                    .collect()
+            };
+            let candidates = match of(&from_params) {
+                candidates if candidates.is_empty() => of(&found),
+                candidates => candidates,
+            };
             let ty = if candidates.is_empty() {
                 constraint
             } else {

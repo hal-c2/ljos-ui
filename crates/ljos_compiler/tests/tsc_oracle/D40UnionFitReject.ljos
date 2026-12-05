@@ -1,0 +1,10 @@
+// expect: reject-type 7 TS2322
+// A generic function that returns what it is given is no function of numbers to strings, though that may be missing.
+import Ljos.Ui
+import "D40UnionFit.ts" as M
+Item {
+    function label(): string {
+        const f: ((x: number) => string) | undefined = M.id
+        return f === undefined ? "" : f(2)
+    }
+}

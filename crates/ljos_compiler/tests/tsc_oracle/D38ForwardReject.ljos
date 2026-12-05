@@ -1,0 +1,7 @@
+// expect: reject-type 6 TS2344
+// A type argument is held to what its type parameter extends, though that names one written after it.
+import Ljos.Ui
+import "D38Forward.ts" as M
+Item {
+    readonly property real written: M.same<number, string>(1, "s")
+}

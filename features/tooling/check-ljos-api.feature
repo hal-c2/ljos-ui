@@ -336,6 +336,37 @@ Feature: Checking the scripts of a file written in Ljós's API
         ljos: 2 errors
         """
 
+    Scenario: A generic call reads type parameters that name each other, and functions in turn
+      Given the file "calls.ts":
+        """ts
+        export function same<T extends U, U>(x: T, sample: U): T { return x }
+        export function chain<T, U, V>(x: T, first: (x: T) => U, next: (x: U) => V): V { return next(first(x)) }
+        export function id<T>(x: T): T { return x }
+        """
+      And the file "Show.ljos":
+        """ljos
+        import Ljos.Ui
+        import "calls.ts" as Calls
+        Item {
+          property real fits: Calls.same<number, number>(1, 2)
+          property real wrong: Calls.same<number, string>(1, "s")
+          property string label: Calls.chain(1, x => "s", s => s.length)
+          function pick(): string {
+            const f: ((x: number) => string) | undefined = Calls.id
+            return f === undefined ? "" : f(2)
+          }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Show.ljos:5:43: error: `T` extends a string, and is given a number [ts-assign-type]
+        Show.ljos:6:34: error: `label` is a string; this gives it a number [ts-assign-type]
+        Show.ljos:8:60: error: `f` is a function or undefined; this gives it a function [ts-assign-type]
+        2 files, 3 errors, 0 warnings
+        ljos: 3 errors
+        """
+
     Scenario: A component's own generic function is read with its type parameters
       Given the file "Show.ljos":
         """ljos

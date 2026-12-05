@@ -1,0 +1,10 @@
+// expect: accept
+// A generic function fits a function that may be missing, as it fits the function.
+import Ljos.Ui
+import "D40UnionFit.ts" as M
+Item {
+    function twice(): number {
+        const f: ((x: number) => number) | undefined = M.id
+        return f === undefined ? 0 : f(2)
+    }
+}
