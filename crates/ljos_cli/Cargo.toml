@@ -40,7 +40,8 @@ url = { workspace = true }
 # With `--example`, the native backends of a gallery example.
 ljos_gallery_backends = { path = "../../examples/gallery_backends" }
 # The engine-backed type oracle for `--example` compiles.
-ljos = { path = "../ljos", default-features = false, features = ["dev-qml", "render", "woff", "monospace"] }
+# `build`: `ljos check --reaches` reads the reach as a build does.
+ljos = { path = "../ljos", default-features = false, features = ["dev-qml", "render", "woff", "monospace", "build"] }
 ljos_controls = { path = "../ljos_controls", features = ["pdf"] }
 # Every native-look style, as `qml6` has every style Qt ships: `ljos run`,
 # `render` and `test` offer them all.
