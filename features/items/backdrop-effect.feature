@@ -459,7 +459,10 @@ Feature: BackdropEffect
     # Only a shell's process can be read, so this runs in the desktop sandbox.
     # It settles a whole second before counting, as rest-wakes.feature does:
     # a window collects once after it settles, and that wake is the rest's,
-    # not the glass's. Counted after that rest, no wake is seen.
+    # not the glass's. Counted after that rest, no wake is seen. The desktop
+    # answered the application's start-up questions before it settled, so a
+    # late answer cannot wake the threads that hear the bus while counting
+    # (features/tooling/desktop-sandbox-portal.feature).
     @desktop
     Scenario: A still window with glass sleeps
       Given the QML:
@@ -476,7 +479,8 @@ Feature: BackdropEffect
       When 1000 milliseconds pass
       And the wakes of the application's threads are counted
       And 2000 milliseconds pass
-      Then the window's thread woke at most 0 times since the wakes were counted
+      Then the session bus answered each call the application made within 500 milliseconds
+      And the window's thread woke at most 0 times since the wakes were counted
       And no thread but the window's woke since they were counted
 
   Rule: A frame that changes only part of the window

@@ -281,6 +281,19 @@ start_registry() {
   track $! registry
 }
 
+# A login session starts its settings portal (systemd's xdg-desktop-portal.service) before any
+# application runs. Left to the sandbox's bus, it started on the first app's question and took
+# seconds looking for backends the sandbox has none of, so the answer came after the app looked
+# at rest and woke the threads that hear the bus while a scenario counted a still window's
+# wakes (features/tooling/desktop-sandbox-portal.feature). The bus answers once the portal owns
+# its name, and at once when it already runs; a machine without the portal answers that it
+# knows no such service, and apps then read no desktop settings, as they would there.
+start_portal() {
+  "${sandbox_env[@]}" dbus-send --session --print-reply --reply-timeout=30000 \
+    --dest=org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus.StartServiceByName \
+    string:org.freedesktop.portal.Desktop uint32:0 > "$home/portal.log" 2>&1 || true
+}
+
 start_cua() {
   pid_of cua > /dev/null && return
   # cua-driver is optional: without it the sandbox still keeps windows off the user's screen,
@@ -302,6 +315,7 @@ up() {
   start_sway
   start_keyboard
   start_registry
+  start_portal
   start_cua
 }
 

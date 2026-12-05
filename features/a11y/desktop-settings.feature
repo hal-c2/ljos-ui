@@ -195,3 +195,77 @@ Feature: The desktop's settings reach the application
     Scenario: The other fonts of the desktop are not the interface font
       When the desktop setting "org.gnome.desktop.interface" "monospace-font-name" changes to "Hack 14"
       Then the property "font.family" of "label" is "Sans Serif"
+
+  Rule: At rest, the application hears only the keys it reads
+
+    # The portal says each key of every namespace that changes, and a
+    # desktop changes many keys the application never reads: a cursor's
+    # size, a wallpaper, a clock's format. The application asks the bus for
+    # the keys it reads alone, so the bus never sends it the rest, and a
+    # change it would drop costs none of its threads a wake. Nor does
+    # another program's signal, or a name that changes hands on the bus.
+    # The application runs as the author runs it: a process of its own on
+    # a session bus of the scenario's own, whose portal says what the
+    # scenario says. What the bus sent the application is read from the
+    # bus itself, which a monitor of the scenario's watches.
+
+    Scenario: What the application does not read wakes none of its threads
+      Given the author's desktop setting "org.freedesktop.appearance" "reduced-motion" is uint32 0
+      And the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        import Ljos.Core
+        Item {
+          objectName: "root"
+          width: 200; height: 100
+          readonly property bool calm: App.hints.accessibility.motionPreference === MotionPreference.Reduced
+        }
+        """
+      When the author starts "ljos run Main.ljos --headless --watch --mcp=inspect"
+      And the agent calls the tool "app_watch" with:
+        """json
+        {"until_asleep": true}
+        """
+      Then the answer's "/rest/asleep" is true
+      When the wakes of the application's threads are counted
+      And the author's desktop says "org.gnome.desktop.interface" "cursor-size" changed to uint32 48
+      And the author's desktop says "org.gnome.desktop.background" "picture-uri" changed to "file:///wall.png"
+      And the author's desktop says "org.gnome.desktop.interface" "gtk-theme" changed to "Adwaita"
+      And another program on the author's desktop's bus sends the signal "org.example.Weather" "Changed"
+      And a name on the author's desktop's bus changes hands
+      And 1000 milliseconds pass
+      Then the bus sent the application nothing since the wakes were counted
+      And the window's thread woke at most 0 times since the wakes were counted
+      And no thread but the window's woke since they were counted
+
+    # The one change it reads is sent, and that wake is the bus's: the
+    # threads that hear the session bus wake, and the window's applies it.
+    Scenario: A key it reads is sent to it and applied
+      Given the author's desktop setting "org.freedesktop.appearance" "reduced-motion" is uint32 0
+      And the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        import Ljos.Core
+        Item {
+          objectName: "root"
+          width: 200; height: 100
+          readonly property bool calm: App.hints.accessibility.motionPreference === MotionPreference.Reduced
+        }
+        """
+      When the author starts "ljos run Main.ljos --headless --watch --mcp=inspect,eval"
+      And the agent calls the tool "app_watch" with:
+        """json
+        {"until_asleep": true}
+        """
+      Then the answer's "/rest/asleep" is true
+      When the wakes of the application's threads are counted
+      And the author's desktop says "org.gnome.desktop.interface" "cursor-size" changed to uint32 48
+      And the author's desktop says "org.freedesktop.appearance" "reduced-motion" changed to uint32 1
+      And 1000 milliseconds pass
+      Then the bus sent the application only "org.freedesktop.portal.Settings.SettingChanged" for "org.freedesktop.appearance" "reduced-motion" since the wakes were counted
+      And no thread but the window's and those that hear the session bus woke since they were counted
+      When the agent calls the tool "app_eval" with:
+        """json
+        {"target": "#root", "source": "calm"}
+        """
+      Then the answer's "/value" is true

@@ -1924,6 +1924,24 @@ pub trait Probes: Backend {
         })
     }
 
+    /// Each call the application made on the session bus since it
+    /// started, and when it was answered. Only a bus the scenario watches
+    /// can say.
+    fn bus_asked(&mut self) -> Result<Vec<crate::wake_cause::Asked>> {
+        Err(BackendError::Unsupported {
+            backend: self.name(),
+            what: "watching the session bus",
+        })
+    }
+
+    /// Why the threads that [`Probes::wakes_counted`] names woke, other
+    /// than those `skip` names, as far as can be told from outside the
+    /// application. Asked only when a check failed.
+    fn wakes_explained(&mut self, skip: &dyn Fn(&str) -> bool) -> Result<String> {
+        let _ = skip;
+        Ok(String::new())
+    }
+
     /// The compositor puts the application's window where nobody can see
     /// it (`away`), or back where it was seen. Only a compositor the
     /// scenario runs can be told so.
