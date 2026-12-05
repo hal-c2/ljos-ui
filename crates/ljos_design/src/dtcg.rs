@@ -310,6 +310,7 @@ pub fn import(file: &str, text: &str) -> Result<Theme, Vec<ThemeError>> {
     let mut errors = Vec::new();
     let mut warnings = Vec::new();
     let mut others = Vec::new();
+    let mut seen = Vec::new();
     for (section, at, body) in groups {
         if section.starts_with('$') {
             continue;
@@ -318,6 +319,10 @@ pub fn import(file: &str, text: &str) -> Result<Theme, Vec<ThemeError>> {
             others.push((section, *at));
             continue;
         };
+        if let Some(message) = theme::set_twice(&mut seen, singleton, section) {
+            errors.push(error(*at, message));
+            continue;
+        }
         if let Some(old) = old {
             warnings.push(error(*at, theme::renamed_warning(old, singleton)));
         }
@@ -844,6 +849,19 @@ mod tests {
         );
         // Exported again, it is under the new name.
         assert!(export(&t).contains("\"Corners\": {"), "{}", export(&t));
+    }
+
+    #[test]
+    fn the_corners_under_both_names_are_refused_at_the_second() {
+        let e = import_one_error(
+            "{\n  \"Corners\": { \"small\": { \"$type\": \"dimension\", \"$value\": \"3px\" } },\n  \
+             \"Shape\": { \"medium\": { \"$type\": \"dimension\", \"$value\": \"10px\" } }\n}",
+        );
+        assert_eq!(
+            e.to_string(),
+            "brand.tokens.json:3:3: \"Shape\" and \"Corners\" both set Corners: keep \"Corners\" \
+             alone"
+        );
     }
 
     #[test]

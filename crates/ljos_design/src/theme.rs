@@ -254,6 +254,24 @@ pub(crate) fn singleton_of(section: &str) -> Option<(&'static str, Option<&'stat
         .map(|(old, new)| (new, Some(old)))
 }
 
+/// The mistake of a file that sets `singleton` a second time, as the group
+/// `section` after the group `first`: under its old name and its new one
+/// ([`RENAMED`]), both of which would otherwise be read as one group's
+/// roles twice over. None the first time.
+pub(crate) fn set_twice(
+    seen: &mut Vec<(&'static str, String)>,
+    singleton: &'static str,
+    section: &str,
+) -> Option<String> {
+    if let Some((_, first)) = seen.iter().find(|(s, _)| *s == singleton) {
+        return Some(format!(
+            "\"{section}\" and \"{first}\" both set {singleton}: keep \"{singleton}\" alone"
+        ));
+    }
+    seen.push((singleton, section.to_owned()));
+    None
+}
+
 /// The warning a group read under its old name gets.
 pub(crate) fn renamed_warning(old: &str, new: &str) -> String {
     format!(
@@ -320,6 +338,7 @@ pub fn parse(file: &str, text: &str) -> Result<Theme, Vec<ThemeError>> {
     let mut entries = Vec::new();
     let mut errors = Vec::new();
     let mut warnings = Vec::new();
+    let mut seen = Vec::new();
     for (section, at, body) in sections {
         let Some((singleton, old)) = singleton_of(&section) else {
             errors.push(error(
@@ -331,6 +350,10 @@ pub fn parse(file: &str, text: &str) -> Result<Theme, Vec<ThemeError>> {
             ));
             continue;
         };
+        if let Some(message) = set_twice(&mut seen, singleton, &section) {
+            errors.push(error(at, message));
+            continue;
+        }
         if let Some(old) = old {
             warnings.push(error(at, renamed_warning(old, singleton)));
         }
@@ -1260,6 +1283,23 @@ mod tests {
         // A mistake in it is told under the new name.
         let e = one_error("{ \"Shape\": { \"round\": 4 } }");
         assert_eq!(e.message, "Corners has no role \"round\"");
+    }
+
+    /// Both names at once would be one group's roles read twice, each a
+    /// second override of the same property: the second group is refused.
+    #[test]
+    fn the_corners_under_both_names_are_refused_at_the_second() {
+        let e =
+            one_error("{\n  \"Corners\": { \"small\": 3 },\n  \"Shape\": { \"medium\": 10 }\n}");
+        assert_eq!(
+            e.to_string(),
+            "theme.json:3:3: \"Shape\" and \"Corners\" both set Corners: keep \"Corners\" alone"
+        );
+        let e = one_error("{ \"Shape\": { \"small\": 3 }, \"Corners\": { \"medium\": 10 } }");
+        assert_eq!(
+            e.message,
+            "\"Corners\" and \"Shape\" both set Corners: keep \"Corners\" alone"
+        );
     }
 
     #[test]
