@@ -84,7 +84,7 @@ Feature: A `.ljos` file imports and exports with TC39's module syntax
       When the files are checked
       Then the check reports:
         """
-        Main.ljos:1:10: error: `gap` is imported, and is also a property of the file [import-shadow]
+        Main.ljos:1:18: error: `gap` is imported, and is also a property of the file [import-shadow]
         2 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
@@ -102,7 +102,7 @@ Feature: A `.ljos` file imports and exports with TC39's module syntax
       When the files are checked
       Then the check reports:
         """
-        Main.ljos:1:1: error: an import of a `.ljos` file names what it brings [ljos-import-names]
+        Main.ljos:1:9: error: an import of a `.ljos` file names what it brings [ljos-import-names]
         2 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
@@ -151,7 +151,7 @@ Feature: A `.ljos` file imports and exports with TC39's module syntax
       When the files are checked
       Then the check reports:
         """
-        Main.ljos:2:3: error: `Kit.Spacer` is not exported by `Kit.ljos`, which exports `Badge` [unknown-type]
+        Main.ljos:2:11: error: `Kit.Spacer` is not exported by `Kit.ljos`, which exports `Badge` [unknown-type]
         2 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
