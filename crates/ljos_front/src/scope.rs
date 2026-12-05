@@ -149,9 +149,7 @@ impl<'a, T: Copy + Eq> Tree<'a, T> {
         };
         analysis.component(&document.root, None, false);
         analysis.aliases();
-        analysis
-            .errors
-            .extend(crate::imports::findings(types.project, types.file));
+        analysis.errors.extend(crate::imports::findings(&types));
         analysis.tree
     }
 

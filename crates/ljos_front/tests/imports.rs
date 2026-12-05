@@ -7,7 +7,7 @@ mod oracle;
 use ljos_front::{
     Code, Error,
     names::{Names, Target},
-    project::Project,
+    project::{Project, Source},
     scope::Tree,
     types::{Kind, Origin, Types},
 };
@@ -362,4 +362,152 @@ fn a_qml_file_reaches_a_ljos_files_components_as_qt_reaches_its_own() {
             .any(|error| error.code == Code::UnknownType && error.message.contains("Spacer")),
         "{errors:?}"
     );
+}
+
+/// What is said of `source`, the file `name` of `project`, as `code:
+/// message`.
+fn said_in(project: &Project, name: &str, source: &str) -> Vec<String> {
+    let runtime = Runtime::new();
+    let types = Types::new(project, &runtime, name);
+    let allocator = Allocator::default();
+    let parsed = ljos_syntax::parse(&allocator, source);
+    assert!(parsed.is_ok(), "{:?}", parsed.diagnostics);
+    let mut errors = Vec::new();
+    Tree::analyze(&parsed.document, types, &mut errors);
+    errors
+        .iter()
+        .map(|error| format!("{}: {}", error.code.as_str(), error.message))
+        .collect()
+}
+
+#[test]
+fn a_component_of_another_s_name_inside_the_file_leaves_the_export_exported() {
+    let files = [
+        (
+            "Main",
+            "import { Badge } from \"./Kit.ljos\"\nItem { Badge {} }\n",
+        ),
+        (
+            "Kit",
+            "Item {\n    export component Badge: Rectangle {}\n    Item {\n        component Badge: Item {}\n    }\n}\n",
+        ),
+    ];
+    assert_eq!(
+        found(&files, "Main", "Badge"),
+        Some((Origin::File("Kit".into()), Some("Kit/Badge".into())))
+    );
+}
+
+#[test]
+fn a_name_imported_from_a_file_that_does_not_export_it_is_not_the_prelude_s() {
+    let files = [
+        (
+            "Main",
+            "import { Text } from \"./Kit.ljos\"\nItem { Text {} }\n",
+        ),
+        ("Kit", KIT),
+    ];
+    assert_eq!(found(&files, "Main", "Text"), None);
+    let said = messages(&files, "Main");
+    assert!(
+        said.iter()
+            .any(|said| said.contains("`Text` is not exported by `Kit.ljos`")),
+        "{said:?}"
+    );
+}
+
+#[test]
+fn a_star_import_of_a_directory_owns_its_name() {
+    // `Kit` beside the file is not what `Kit.` means once the file says
+    // what `Kit` is.
+    let files = [
+        (
+            "app/Main",
+            "import * as Kit from \"./parts/\"\nItem { Kit.Card {} }\n",
+        ),
+        ("app/parts/Card", "Rectangle {}\n"),
+        ("app/Kit", KIT),
+    ];
+    assert_eq!(
+        found(&files, "app/Main", "Kit.Card").map(|(_, component)| component),
+        Some(Some("app/parts/Card".into()))
+    );
+    assert_eq!(found(&files, "app/Main", "Kit.Badge"), None);
+}
+
+#[test]
+fn a_module_s_file_of_components_gives_them_under_its_name() {
+    // A `qmldir` line `Widgets 1.0 Widgets.ljos` (docs/DIALECT.md §4.25).
+    let main = "import Shop\nItem { Widgets.Badge {} }\n";
+    let mut project = project(&[("app/Main", main), ("lib/Widgets", KIT)]);
+    project.add_type("Shop", "Widgets", "lib/Widgets");
+    let runtime = Runtime::new();
+    let types = Types::new(&project, &runtime, "app/Main");
+    let found = types.find(&["Widgets", "Badge"]).expect("Widgets.Badge");
+    assert_eq!(found.origin, Origin::Namespace);
+    match found.kind {
+        Kind::Component(key) => assert_eq!(
+            (key.file.as_str(), key.inline.as_deref()),
+            ("lib/Widgets", Some("Badge"))
+        ),
+        Kind::Builtin(_) => panic!("a builtin"),
+    }
+    assert!(types.find(&["Widgets", "Spacer"]).is_none());
+    assert_eq!(said_in(&project, "app/Main", main), Vec::<String>::new());
+}
+
+#[test]
+fn a_module_the_file_imports_and_a_name_imported_clash() {
+    let main = "import Shop\nimport { Badge } from \"./Kit.ljos\"\nItem { Badge {} }\n";
+    let mut project = project(&[
+        ("Main", main),
+        ("Kit", KIT),
+        ("lib/Badge", "Rectangle {}\n"),
+    ]);
+    project.add_type("Shop", "Badge", "lib/Badge");
+    assert_eq!(
+        said_in(&project, "Main", main),
+        [
+            "import-clash: `Shop` and `./Kit.ljos` both give `Badge`; import one of them under another name (`import { Badge as KitBadge }`)"
+        ]
+    );
+    // A module of the runtime's the file writes clashes too; the prelude,
+    // which it does not write, comes last and gives way (§4.24).
+    let files = [
+        (
+            "Main",
+            "import QtQuick\nimport { Text } from \"./ui/Text.ljos\"\nItem { Text {} }\n",
+        ),
+        ("ui/Text", "Item {}\n"),
+    ];
+    let said = messages(&files, "Main");
+    assert!(
+        said.len() == 1
+            && said[0].starts_with("import-clash: `QtQuick` and `./ui/Text.ljos` both give `Text`"),
+        "{said:?}"
+    );
+    let files = [
+        (
+            "Main",
+            "import { Text } from \"./ui/Text.ljos\"\nItem { Text {} }\n",
+        ),
+        ("ui/Text", "Item {}\n"),
+    ];
+    assert_eq!(messages(&files, "Main"), Vec::<String>::new());
+}
+
+#[test]
+fn a_namespace_may_be_named_in_lower_case() {
+    let source = "import * as logic from \"./logic.ts\"\nItem {\n    width: logic.total\n}\n";
+    let files = [("Main", source)];
+    analyzed(&files, "Main", |tree, types, errors| {
+        assert!(errors.is_empty(), "{errors:?}");
+        let names = Names { tree, types };
+        let offset = source.find("width").unwrap() as u32;
+        let target = names.lookup("logic", offset).and_then(|found| found.target);
+        assert!(
+            matches!(&target, Some(Target::Namespace(Source::Path(path))) if path == "./logic.ts"),
+            "{target:?}"
+        );
+    });
 }

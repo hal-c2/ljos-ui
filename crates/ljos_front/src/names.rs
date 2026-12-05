@@ -135,8 +135,11 @@ impl<O: TypeOracle> Names<'_, '_, '_, O> {
             self.unbound(name, offset)
         };
         if resolution.target.is_none() && resolution.roles.is_empty() {
+            // What the file says it imports, it means: `logic` of `import *
+            // as logic` too.
             resolution.target = self
                 .imported(name)
+                .or_else(|| self.types.namespace(name).cloned().map(Target::Namespace))
                 .or_else(|| global(name).or_else(|| self.core(name)).map(Target::Global));
         }
         resolution.aimed = aimed;

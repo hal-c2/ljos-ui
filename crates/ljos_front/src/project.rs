@@ -980,17 +980,12 @@ fn inline_shapes(summary: &mut Summary, object: &LjosObject<'_>) {
                 _ => {}
             },
             LjosMember::InlineComponent(inline) => {
+                // `shape` pushes the component's own shape before those of
+                // the components inside it: that one, not the first of its
+                // name, is the one this says is exported.
+                let own = summary.shapes.len();
                 shape(summary, Some(inline.name.name.as_str()), &inline.object);
-                // `shape` pushed the component's own shape before those of
-                // the components inside it.
-                let name = inline.name.name.as_str();
-                if let Some(own) = summary
-                    .shapes
-                    .iter_mut()
-                    .find(|shape| shape.inline.as_deref() == Some(name))
-                {
-                    own.exported = inline.export.is_some();
-                }
+                summary.shapes[own].exported = inline.export.is_some();
             }
             _ => {}
         }
