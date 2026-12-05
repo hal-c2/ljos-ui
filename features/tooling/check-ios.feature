@@ -7,7 +7,9 @@
 #   https://github.com/hal-c2/ljos-ui/issues/971
 # `mise-tasks/check/ios` is Ljós's own: Qt has nothing to compare it with.
 # Nothing is compiled: "bin/cargo" stands in for cargo and "bin/rustup" for
-# rustup (first on the PATH the author's commands see). The stand-in cargo
+# rustup (first on the PATH the author's commands see), and "bin/uname" says
+# the machine is Linux, so the scenarios describe a machine that is not a
+# Mac whichever runs them, a Mac too. The stand-in cargo
 # notes in "built.log" what it was asked to check, which C compiler the
 # target was given, whether SDKROOT names a folder and what rustc runs
 # through, and fails for the target "failing" names; the stand-in rustup lists the targets "installed"
@@ -50,6 +52,14 @@ Feature: Checking that Ljós still builds for iOS, from any machine
       #!/bin/sh
       root=$(cd "$(dirname "$0")/.." && pwd -P)
       cat "$root/installed"
+      """
+    And the file "bin/uname":
+      """sh
+      #!/bin/sh
+      case "$*" in
+        -s) echo Linux ;;
+        *) echo "uname (stand-in) answers only -s, not: $*" >&2; exit 1 ;;
+      esac
       """
     And the file "installed":
       """
