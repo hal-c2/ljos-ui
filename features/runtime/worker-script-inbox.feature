@@ -56,7 +56,7 @@ Feature: A worker's inbox holds 256 messages and refuses the rest
     And the log has 1 warning matching "slow\.js.*full"
     And the application has no fault
 
-  # Once the worker has caught up, a later burst is taken and a new full spell is logged again.
+  # Once the worker has caught up, a small burst is taken whole: no message refused, no second warning.
   @qt-diverges
   Scenario: A worker that has caught up takes messages again
     Given the QML:
