@@ -1,0 +1,23 @@
+[package]
+name = "ljos_worker"
+description = "Workers: a script runtime of its own on a thread of its own, fed by a bounded inbox, answering through the UI inbox"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# `loader`: a worker's module may import the modules beside it (`./maths.js`),
+# which the UI's own host has no use for yet.
+rquickjs = { workspace = true, features = ["std", "loader"] }
+ljos_js = { path = "../ljos_js" }
+ljos_runtime = { path = "../ljos_runtime" }
+thiserror.workspace = true
+# A current-thread runtime with no I/O or timer driver: the worker's thread
+# sleeps in the inbox's `recv` and nothing else can wake it.
+tokio = { workspace = true, features = ["rt", "sync", "macros"] }
+
+[lints]
+workspace = true

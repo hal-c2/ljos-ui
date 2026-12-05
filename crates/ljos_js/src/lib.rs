@@ -46,13 +46,22 @@ pub use fault::{JsFault, SourceMapper, SourceText};
 pub use held::Held;
 pub use host::{
     DirectCall, DirectParam, FnId, HeapOwner, HeapPressure, HostFn, JsClock, JsHost, MemoryStats,
-    ModuleHandle, OwnerUse, Pumped, Scope, Timing,
+    ModuleHandle, OwnerUse, Pumped, Scope, Timing, describe_thrown,
 };
 pub use objects::{
     HostError, HostObjects, HostTypeId, MethodDef, MethodFace, PlainValue, PropDef, SignalDef,
     TypeDef,
 };
 pub use value::{JsRef, JsValue, ValueKind};
+
+/// The stack size to give QuickJS on the calling thread, for a most of
+/// `given` (`None`: all the thread has, less a reserve for native code).
+/// A runtime made on a thread of its own (a worker's) asks here, on that
+/// thread, so that its scripts may use the thread's stack and still throw
+/// before it runs out.
+pub fn stack_for_this_thread(given: Option<usize>) -> usize {
+    stack::for_js(given)
+}
 
 /// Re-export so callers write closures against the exact rquickjs we link.
 pub use rquickjs;
