@@ -292,6 +292,20 @@ impl<'s> Scope<'s> {
             .any(|(uri, _, aliased)| !aliased && uri == ljos.uri())
     }
 
+    /// The import the lowered file finds `ljos`'s types by: the file's own
+    /// import of it, which the lowered file keeps in its place, else the
+    /// line of Qt's import that `ljos` takes.
+    fn ljos_line(&self, ljos: Ljos) -> Option<usize> {
+        self.imports_ljos(ljos)
+            .then(|| {
+                self.imports
+                    .iter()
+                    .rposition(|import| matches!(import, Import::Native(uri) if uri == ljos.uri()))
+            })
+            .flatten()
+            .or_else(|| self.modules.line(ljos))
+    }
+
     /// What may take `name`, which lowering a member of `Qt` would bring
     /// into the file, beside it: a type of a directory or a module of the
     /// project it imports not under a name, a file beside it, or what the
@@ -406,7 +420,7 @@ impl<'s> Scope<'s> {
                 name,
                 project,
                 qt_line,
-                (ljos.uri(), self.modules.line(ljos)),
+                (ljos.uri(), self.ljos_line(ljos)),
                 at,
             )? {
                 continue;
@@ -423,9 +437,10 @@ impl<'s> Scope<'s> {
         }
         if let Some((native_at, ty)) = native.filter(|_| !shadowed_native) {
             // A Ljós module whose line comes after the program's import
-            // is found first in the lowered file.
+            // is found first in the lowered file; the line may be that
+            // import, the file's own of the Ljós module.
             if let Some((module, line)) = self.ljos_module_with(name)
-                && !matches!(line, Some(line) if native_at > line)
+                && !matches!(line, Some(line) if native_at >= line)
             {
                 return Err(no(
                     Cause::FoundFirst {
@@ -785,7 +800,7 @@ impl<'s> Scope<'s> {
     /// file would make Ljós's type instead.
     pub(crate) fn ljos_module_with(&self, name: &str) -> Option<(&'static str, Option<usize>)> {
         let ljos = self.modules.ljos_with(name)?;
-        Some((ljos.uri(), self.modules.line(ljos)))
+        Some((ljos.uri(), self.ljos_line(ljos)))
     }
 
     /// Whether the type `name` is the project's, imported as the
@@ -802,6 +817,13 @@ impl<'s> Scope<'s> {
         at: usize,
     ) -> Result<bool, Kept> {
         let after = |line: Option<usize>| matches!((project, line), (Some(p), Some(l)) if p > l);
+        // The lowered file's line may be the file's own import of `module`
+        // (`import Ljos.Core`), which it keeps. Where that is the import
+        // the name is found in, both files find `module`'s type there or
+        // Qt's import after it, which is `module`'s once lowered.
+        if project.is_some() && project == line {
+            return Ok(after(qt));
+        }
         // The import is of the program's own types or of the project's
         // files.
         let native = matches!(
