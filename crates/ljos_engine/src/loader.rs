@@ -4,7 +4,7 @@
 //! the bindings simple enough to run without JS.
 
 use std::cell::{Cell, OnceCell, RefCell};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -376,6 +376,11 @@ pub struct MapSource {
     /// Other addresses the program names a carried file by
     /// (`qrc:/qt/qml/Shapes/icons/dot.png`), with its path.
     resource_addresses: BTreeMap<String, String>,
+    /// The files beside the QML a build that shakes left out of the pack,
+    /// as nothing the program reaches names them, by their paths as
+    /// [`resources`](Self::resources) are: a program that asks for one is
+    /// told it was left out, not that it is not there.
+    left_out_files: BTreeSet<String>,
     /// Read from a pack ([`from_pack`](Self::from_pack)): the files of a
     /// shipped program, named by their keys and on no disk.
     packed: bool,
@@ -493,6 +498,19 @@ impl MapSource {
             .map(|(address, path)| (address.as_str(), path.as_str()))
     }
 
+    /// Says the file at `path` (a path from the root, or a `qrc:/`
+    /// address) was left out of the pack by a build that shakes, as
+    /// nothing the program reaches names it.
+    pub fn insert_left_out_file(&mut self, path: impl Into<String>) {
+        self.left_out_files.insert(path.into());
+    }
+
+    /// The files beside the QML a build that shakes left out, in path
+    /// order ([`insert_left_out_file`](Self::insert_left_out_file)).
+    pub fn left_out_files(&self) -> impl Iterator<Item = &str> {
+        self.left_out_files.iter().map(String::as_str)
+    }
+
     /// Where the QML finds the carried file at `path`: beside the files
     /// as [`url`](ComponentSource::url) places them, `{base}/{path}` with
     /// a [`base`](Self::with_base_url), else `file:///{path}`. A `qrc:/`
@@ -594,8 +612,10 @@ impl MapSource {
     /// shipped program to embed and read back with
     /// [`from_pack`](Self::from_pack): a count, then per file its key
     /// and its IR; then the files that did not compile, each key with
-    /// why and the extension of the file it was read from; then the files carried besides the QML, each path with its
-    /// bytes; then their other addresses, each with its path. Every
+    /// why and the extension of the file it was read from; then the
+    /// files carried besides the QML, each path with its bytes; then their
+    /// other addresses, each with its path; then the paths of the files a
+    /// build that shakes left out. Every
     /// count, and every string or bytes, is preceded by its length as a
     /// little-endian `u32`, and each list is in key order. Bytecode and
     /// URLs are not packed: a shipped program finds its files by key.
@@ -644,6 +664,10 @@ impl MapSource {
         out.extend_from_slice(&len(self.resource_addresses.len())?);
         for (address, path) in &self.resource_addresses {
             field(&mut out, address.as_bytes())?;
+            field(&mut out, path.as_bytes())?;
+        }
+        out.extend_from_slice(&len(self.left_out_files.len())?);
+        for path in &self.left_out_files {
             field(&mut out, path.as_bytes())?;
         }
         // Its length after it, so a pack cut short in its trailer is
@@ -737,6 +761,10 @@ impl MapSource {
             let address = text(&mut rest, "address")?;
             let path = text(&mut rest, "file path")?;
             source.insert_resource_address(address, path);
+        }
+        for _ in 0..len(&mut rest)? {
+            let path = text(&mut rest, "file path")?;
+            source.insert_left_out_file(path);
         }
         source.packed = true;
         Ok((source, carried, rest))
@@ -1830,6 +1858,7 @@ mod tests {
         given.insert_resource("fonts/Symbols.woff2", b"wOF2".to_vec());
         given.insert_resource("pics/dot.png", b"\x89PNG".to_vec());
         given.insert_resource_address("qrc:/qt/qml/App/pics/dot.png", "pics/dot.png");
+        given.insert_left_out_file("pics/unused.png");
         let pack = given.to_pack_with_trailer(b"sources").unwrap();
         static PACK: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
         let embedded: &'static [u8] = PACK.get_or_init(|| pack.clone());
@@ -1860,6 +1889,7 @@ mod tests {
                 read.resource_addresses().collect::<Vec<_>>(),
                 [("qrc:/qt/qml/App/pics/dot.png", "pics/dot.png")]
             );
+            assert_eq!(read.left_out_files().collect::<Vec<_>>(), ["pics/unused.png"]);
             assert_eq!(read.trailer(), Some(&b"sources"[..]));
         }
         // An embedded pack's files are read where the program has them.

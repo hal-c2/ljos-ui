@@ -326,6 +326,9 @@ struct State {
     /// [`ImageStore::mount_resources`]: a URL prefix and the directory it
     /// names.
     resource_dirs: Vec<(String, PathBuf)>,
+    /// [`ImageStore::register_left_out`]: the URLs of the files a build
+    /// that shakes left out, each with its path as the build named it.
+    left_out: HashMap<String, String>,
     cache: ByteLru<ImageKey, Picture>,
     /// Decodes asked for and not delivered yet, with who waits for each.
     jobs: HashMap<ImageKey, Vec<Waiter>>,
@@ -430,6 +433,7 @@ impl Default for ImageStore {
             state: RefCell::new(State {
                 resources: HashMap::new(),
                 resource_dirs: Vec::new(),
+                left_out: HashMap::new(),
                 cache: ByteLru::new(image_cache_budget(DeviceClass::current(), usable_memory())),
                 jobs: HashMap::new(),
                 queue: VecDeque::new(),
@@ -531,6 +535,18 @@ impl ImageStore {
             .borrow_mut()
             .resources
             .insert(url.into(), Origin::File(path.into()));
+    }
+
+    /// Says `url` names the file at `path` that a build that shakes left
+    /// out of the program, as nothing it reaches named it: a picture of it
+    /// fails saying so, and how to keep it, not that it cannot be opened,
+    /// even where a file of that name is on the disk. A registered URL
+    /// wins.
+    pub fn register_left_out(&self, url: impl Into<String>, path: impl Into<String>) {
+        self.state
+            .borrow_mut()
+            .left_out
+            .insert(url.into(), path.into());
     }
 
     /// Makes every URL under `prefix` (`qrc:/qt/qml/Shapes/`) name the file
@@ -1481,6 +1497,23 @@ impl ImageStore {
                     })
             })
         };
+        if registered.is_none() {
+            // Left out by a build that shakes: the file a computed path
+            // names is not the program's, wherever the run is.
+            let s = self.state.borrow();
+            let left_out = s.left_out.get(&key.url).or_else(|| {
+                decode::has_no_suffix(&key.url)
+                    .then(|| {
+                        decode::SUFFIXES
+                            .iter()
+                            .find_map(|x| s.left_out.get(&format!("{}.{x}", key.url)))
+                    })
+                    .flatten()
+            });
+            if let Some(path) = left_out {
+                return Err(LoadError::LeftOut { path: path.clone() });
+            }
+        }
         match registered {
             Some(origin) => Ok(origin),
             // A program's own files above are where it was built; a file a
@@ -1810,6 +1843,29 @@ mod tests {
             let _ = tx.send(());
         });
         rx.recv_timeout(Duration::from_secs(30)).is_ok()
+    }
+
+    #[test]
+    fn a_picture_a_shaken_build_left_out_says_so() {
+        let store = ImageStore::default();
+        store.register_left_out("file:///img/unused.png", "img/unused.png");
+        let key = |url: &str| ImageKey {
+            url: url.to_owned(),
+            request: Request::default(),
+        };
+        let err = store.locate(&key("file:///img/unused.png")).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            format!("img/unused.png {}", ljos_engine::LEFT_OUT)
+        );
+        // Named without its suffix, as a file's name may be.
+        assert!(matches!(
+            store.locate(&key("file:///img/unused")),
+            Err(LoadError::LeftOut { .. })
+        ));
+        // A registered URL wins.
+        store.register_resource("file:///img/unused.png", vec![1u8, 2, 3]);
+        assert!(store.locate(&key("file:///img/unused.png")).is_ok());
     }
 
     #[test]
