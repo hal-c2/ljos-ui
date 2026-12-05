@@ -61,6 +61,21 @@ pub trait ClipboardService {
     fn text(&self, mode: ClipboardMode) -> Option<String>;
     fn set_text(&self, mode: ClipboardMode, text: &str) -> Result<(), ClipboardError>;
 
+    /// Whether the clipboard holds text to paste, asked without reading
+    /// it. `canPaste` asks this whenever a window comes back or an editor
+    /// gets the keyboard, and asking is not pasting: iOS shows the user a
+    /// prompt when an application reads what another one copied, but not
+    /// when it asks what kind of thing is there.
+    ///
+    /// The answer has [`ClipboardService::text`]'s shape: `None` where
+    /// `text` would be `None` (the service has nothing to say), else
+    /// whether that text is not empty. The default reads the text; a
+    /// system that can tell without handing the text over says so
+    /// instead.
+    fn has_text(&self, mode: ClipboardMode) -> Option<bool> {
+        self.text(mode).map(|text| !text.is_empty())
+    }
+
     /// HTML that was copied, if the clipboard holds some.
     fn html(&self) -> Option<String>;
     /// Copies HTML; `alt_text` is what a paste into plain text gets.
@@ -243,6 +258,17 @@ mod tests {
         assert_eq!(c.text(ClipboardMode::Clipboard), None);
         c.set_text(ClipboardMode::Clipboard, "typed").unwrap();
         assert!(!c.has_urls());
+    }
+
+    #[test]
+    fn whether_there_is_text_follows_the_text_unless_the_service_says_otherwise() {
+        let c = MemoryClipboard::default();
+        assert_eq!(c.has_text(ClipboardMode::Clipboard), None);
+        c.set_text(ClipboardMode::Clipboard, "copied").unwrap();
+        assert_eq!(c.has_text(ClipboardMode::Clipboard), Some(true));
+        c.set_text(ClipboardMode::Clipboard, "").unwrap();
+        assert_eq!(c.has_text(ClipboardMode::Clipboard), Some(false));
+        assert_eq!(c.has_text(ClipboardMode::Selection), None);
     }
 
     #[test]
