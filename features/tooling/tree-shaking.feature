@@ -1,7 +1,8 @@
 # Sources:
 #   docs/research/14-tree-shaking.md (the design, the measurements and the plan)
 #   docs/ARCHITECTURE.md goal 1 (malleable software) and crate rule 1 (the parser is the app's choice)
-#   docs/DIALECT.md section 4.4 (a module's top level is not an effect to rely on) and 4.11 (creation)
+#   docs/DIALECT.md section 4.4 (a module's top level is not an effect to rely on), 4.11 (creation)
+#   and 4.26 (descriptions are metadata)
 #   https://docs.flutter.dev/deployment/flutter-build-release (tree-shake-icons, refused on a computed icon)
 # `ljos check` and `mise run bundle` are Ljós's own programs: Qt has nothing to compare them with.
 # A reported column counts the characters of the line as it is in the file, and a file given here is
@@ -13,9 +14,10 @@ Feature: A program built from a directory carries only what its files reach
   it does at run time can name a type, a file or a picture its QML did
   not name when it was built. Such a build leaves out what nothing
   reaches: the types of the modules it imports that no file uses, the
-  styles it does not use, files and pictures no file names. A program
-  that carries the compiler keeps everything, because its users may name
-  anything.
+  styles it does not use, files and pictures no file names, the inline
+  components nothing makes and the exports nothing reads, and the
+  descriptions only an author's tools read. A program that carries the
+  compiler keeps everything, because its users may name anything.
 
   `ljos check` says where a file reaches something in a way a build
   cannot see, wherever it is built, so an author learns it while writing
@@ -640,6 +642,196 @@ Feature: A program built from a directory carries only what its files reach
       Then the command exits with status 0
       And the command's output mentions "computed: Main.qml:4:27 may name a file the build leaves out (--keep keeps it)"
 
+  Rule: A shaken build leaves out the code nothing reaches, and the descriptions
+
+    In the files it carries, a shaken build leaves out the inline
+    components nothing makes, the exports of a module nothing reads, and
+    the functions only they called. A module nothing reads anything of is
+    not run: its top level is no effect a program may rely on. The `///`
+    descriptions go too, as nothing that runs reads them, unless the
+    build is told to keep them. What it drops is named in its report.
+
+    Background:
+      Given the file "logic.lts":
+        """ts
+        export function square(n: number): number {
+          return n * n
+        }
+        export function cube(n: number): number {
+          return n * n * n
+        }
+        """
+      And the author's environment has no "MISE_ORIGINAL_CWD"
+
+    Scenario: An inline component nothing makes is left out, and the program runs
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          component Card: Rectangle { width: 10 }
+          component Old: Rectangle {
+            color: "red"
+            Text { text: "old" }
+          }
+          Card { id: card }
+          Timer {
+            interval: 10; running: true
+            onTriggered: {
+              console.log("card", card.width)
+              Qt.quit()
+            }
+          }
+        }
+        """
+      When the project is packed shaken
+      Then the pack's file "Main" carries the inline component "Card"
+      And the pack's file "Main" leaves out the inline component "Old"
+      When the packed application runs
+      Then the packed application's errors mention "debug: card 10"
+
+    Scenario: An export nothing reads is left out of its module, and the one read stays
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import "logic.lts" as Logic
+        Item {
+          id: root
+          width: Logic.square(3)
+          Timer {
+            interval: 10; running: true
+            onTriggered: {
+              console.log("width", root.width)
+              Qt.quit()
+            }
+          }
+        }
+        """
+      When the project is packed shaken
+      Then the pack's module "logic.lts" exports "square"
+      When the packed application runs
+      Then the packed application's errors mention "debug: width 9"
+
+    Scenario: An export imported under another name is read
+      Given the file "Main.ljos":
+        """ljos
+        import { cube as volume } from "./logic.lts"
+        Item {
+          width: volume(2)
+        }
+        """
+      When the project is packed shaken
+      Then the pack's module "logic.lts" exports "cube"
+
+    Scenario: A module nothing reads is not run
+      Given the file "unread.lts":
+        """ts
+        console.log("unread ran")
+        export const answer: number = 42
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        import "unread.lts" as Unread
+        Item {
+          Timer {
+            interval: 10; running: true
+            onTriggered: {
+              console.log("done")
+              Qt.quit()
+            }
+          }
+        }
+        """
+      When the project is packed shaken
+      Then the pack's module "unread.lts" is not run
+      When the packed application runs
+      Then the packed application's errors mention "debug: done"
+      And the packed application's errors do not mention "unread ran"
+
+    Scenario: A program built without shaking keeps every component and export
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import "logic.lts" as Logic
+        Item {
+          component Old: Rectangle {
+            Text { text: "old" }
+          }
+          width: Logic.square(3)
+        }
+        """
+      When the project is packed
+      Then the pack's file "Main" carries the inline component "Old"
+      And the pack's module "logic.lts" exports "cube, square"
+
+    Scenario: The build's report names what it drops
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import "logic.lts" as Logic
+        Item {
+          component Old: Rectangle {
+            Text { text: "old" }
+          }
+          width: Logic.square(3)
+        }
+        """
+      When the author runs "mise-tasks/bundle . --dry --list-code"
+      Then the command exits with status 0
+      And the command's output mentions "drops Main.qml Old, logic.lts cube"
+      And the command's output mentions "drops descriptions"
+
+    Scenario: Unless asked to list it, the build counts what it drops
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import "logic.lts" as Logic
+        Item {
+          component Old: Rectangle {
+            Text { text: "old" }
+          }
+          width: Logic.square(3)
+        }
+        """
+      When the author runs "mise-tasks/bundle . --dry"
+      Then the command exits with status 0
+      And the command's output mentions "drops 2 components and exports nothing uses (--list-code lists them)"
+      And the command's output does not mention "Main.qml Old"
+
+    Scenario: A shaken build drops the descriptions
+      Given the file "Main.ljos":
+        """ljos
+        /// The program's one page.
+        Item {
+          /// How wide it starts.
+          property real start: 10
+        }
+        """
+      When the project is packed shaken
+      Then the pack leaves out the descriptions
+
+    Scenario: A shaken build told to keep the descriptions carries them
+      Given the file "Main.ljos":
+        """ljos
+        /// The program's one page.
+        Item {
+          /// How wide it starts.
+          property real start: 10
+        }
+        """
+      When the project is packed shaken keeping its descriptions
+      Then the pack carries the descriptions
+
+    Scenario: A build that keeps the descriptions says so
+      Given the file "Main.ljos":
+        """ljos
+        Item { }
+        """
+      When the author runs "mise-tasks/bundle . --dry --keep-docs"
+      Then the command exits with status 0
+      And the command's output mentions "keeps descriptions"
+      And the command's output mentions "LJOS_APP_DOCS=keep"
+
   Rule: A program its users may change keeps everything
 
     Background:
@@ -656,6 +848,8 @@ Feature: A program built from a directory carries only what its files reach
       And the command's output mentions "malleable: keeps every standard module"
       And the command's output mentions "carries every style"
       And the command's output mentions "carries every file"
+      And the command's output mentions "keeps every component and export"
+      And the command's output mentions "keeps descriptions"
       And the command's output mentions "needs markdown, network, regex"
 
     Scenario: Shaking is turned off by name
@@ -664,5 +858,7 @@ Feature: A program built from a directory carries only what its files reach
       And the command's output mentions "--shake none"
       And the command's output mentions "carries every style"
       And the command's output mentions "carries every file"
+      And the command's output mentions "keeps every component and export"
+      And the command's output mentions "keeps descriptions"
       And the command's output mentions "needs markdown, network, regex"
       And the command's output mentions "--features markdown,network,regex"
