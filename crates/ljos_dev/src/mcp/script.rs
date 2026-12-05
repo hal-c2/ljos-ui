@@ -41,6 +41,12 @@ pub const MIN_SHARE_PERCENT: f64 = 10.0;
 pub const SHARE_FLOOR: Duration = Duration::from_millis(1);
 /// The guide every hint links to.
 pub const GUIDE: &str = "docs/script-cost.md";
+/// DECISION: a worker's handler whose one run takes 100 ms is called
+/// late. It costs the UI no frame, so the frame thresholds above do not
+/// apply; what it costs is the wait for its answer, and a tenth of a
+/// second is about where a person starts to notice a reply come after
+/// what asked for it.
+pub const WORKER_LATE_MS: f64 = 100.0;
 
 /// The most hints one answer lists unless told otherwise.
 const DEFAULT_MAX: usize = 20;
@@ -322,9 +328,44 @@ pub(crate) fn answer(
         "count": count,
         "more": count > max,
         "dropped": profile.dropped_entries,
+        "workers": worker_rows(engine),
     });
     let text = text(&value);
     ToolReply::from(value).with_text(text)
+}
+
+/// The script time of each worker's handlers in the recording, the most
+/// first. Kept apart from the hints: it runs on the worker's own thread, so
+/// it delays the worker's answers and never a frame, and the advice for a
+/// binding or handler of the UI (a lower tier, a declaration) is not what
+/// it needs.
+fn worker_rows(engine: &Engine) -> Vec<Value> {
+    let late = Duration::from_secs_f64(WORKER_LATE_MS / 1000.0);
+    let mut workers: Vec<_> = ljos_platform::workers(engine)
+        .into_iter()
+        .map(|w| (w.probe.stats(), w))
+        .filter(|(s, _)| s.script_runs > 0)
+        .collect();
+    workers.sort_by(|a, b| b.0.script.cmp(&a.0.script));
+    workers
+        .into_iter()
+        .map(|(s, w)| {
+            let alive = engine.is_alive(w.owner);
+            json!({
+                "kind": "worker",
+                "object": alive.then(|| handle(w.owner)),
+                "type": w.owner_type,
+                "name": engine.label_of(w.owner),
+                "source": w.source,
+                "thread": w.probe.thread_name(),
+                "script_runs": s.script_runs,
+                "script_us": us(s.script),
+                "longest_script_us": us(s.longest_script),
+                "mean_script_us": us(s.script) as f64 / s.script_runs as f64,
+                "late": s.longest_script >= late,
+            })
+        })
+        .collect()
 }
 
 /// The text of an answer, from its structured content, so that it says
@@ -388,6 +429,30 @@ fn text(v: &Value) -> String {
     let (count, listed) = (v["count"].as_u64().unwrap_or(0), hints.len() as u64);
     if count > listed {
         let _ = writeln!(text, "{} more not listed", count - listed);
+    }
+    for w in v["workers"].as_array().map(Vec::as_slice).unwrap_or_default() {
+        let at_ms = |p: &str| w[p].as_f64().unwrap_or(0.0) / 1000.0;
+        let source = w["source"].as_str().unwrap_or_default();
+        let _ = writeln!(
+            text,
+            "worker {} ({}): {:.2} ms in script over {} messages, {:.2} ms each, longest \
+             {:.2} ms, on its own thread: no frame waits for it, each answer comes that much \
+             later{}",
+            w["name"].as_str().unwrap_or("gone"),
+            source.rsplit('/').next().unwrap_or(source),
+            at_ms("script_us"),
+            w["script_runs"],
+            at_ms("mean_script_us"),
+            at_ms("longest_script_us"),
+            if w["late"] == true {
+                format!(
+                    "; one answer came {WORKER_LATE_MS} ms or more late: split the work so \
+                     each message answers sooner, or move it into Rust. See {GUIDE}."
+                )
+            } else {
+                String::new()
+            }
+        );
     }
     text
 }

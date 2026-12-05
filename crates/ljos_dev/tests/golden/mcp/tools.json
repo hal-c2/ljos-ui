@@ -344,7 +344,7 @@
     "read_only": true
   },
   {
-    "description": "What does work, like Erlang's observer: threads (state, CPU time, wakeups), Timers, animations, scheduler owners, the supervision tree, the last faults and what took each, and the UI thread's mailboxes (depth, age, refused), even when stuck. `kind` keeps one; `waker`: what will wake it.",
+    "description": "What does work, like Erlang's observer: threads (state, CPU time, wakeups), Timers, animations, workers, scheduler owners, the supervision tree, the last faults and what took each, and the mailboxes (depth, age, refused), even when stuck. `kind` keeps one; `waker`: what will wake it.",
     "input_schema": {
       "$defs": {
         "ProcessKind": {
@@ -362,6 +362,11 @@
             {
               "const": "animation",
               "description": "Animations under way.",
+              "type": "string"
+            },
+            {
+              "const": "worker",
+              "description": "Workers (`WorkerScript`, `Worker`): each with its owner, script,\nstate, inbox, heap, wakes and faults.",
               "type": "string"
             },
             {
@@ -403,11 +408,11 @@
               "type": "null"
             }
           ],
-          "description": "List only this kind: `thread`, `timer`, `animation`, `owner`,\n`mailbox`, `supervisor`, `fault`, or `waker` (what will wake the UI\nthread, listed only when asked for)."
+          "description": "List only this kind: `thread`, `timer`, `animation`, `worker`,\n`owner`, `mailbox`, `supervisor`, `fault`, or `waker` (what will\nwake the UI thread, listed only when asked for)."
         },
         "mailbox": {
           "default": null,
-          "description": "List only the mailboxes of this name (`application`, `platform`,\n`images`, `inspector`, `reload`, or a side stream's own name).",
+          "description": "List only the mailboxes of this name (`application`, `platform`,\n`images`, `inspector`, `reload`, a side stream's own name, or a\nworker's, its owner and script: `WorkerScript#keeper (keep.js)`).",
           "type": [
             "string",
             "null"

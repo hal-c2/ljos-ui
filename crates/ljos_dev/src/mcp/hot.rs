@@ -159,6 +159,9 @@ impl Hot {
     ) -> Result<(), SurfaceError> {
         self.held.ask(record, holder, "profile bindings")?;
         engine.set_profiled(self.recording());
+        // Workers' handlers are script too, timed on their own threads
+        // while the same recording runs (`app_frames` `script`).
+        ljos_platform::set_workers_profiled(engine, self.recording());
         Ok(())
     }
 

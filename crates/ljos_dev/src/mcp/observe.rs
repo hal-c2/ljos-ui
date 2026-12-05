@@ -30,7 +30,7 @@ use crate::top::{FrameStats, owner_name};
 
 pub const PROCESSES: &str = "\
 What does work, like Erlang's observer: threads (state, CPU time, wakeups), Timers, animations, \
-scheduler owners, the supervision tree, the last faults and what took each, and the UI thread's \
+workers, scheduler owners, the supervision tree, the last faults and what took each, and the \
 mailboxes (depth, age, refused), even when stuck. `kind` keeps one; `waker`: what will wake it.";
 
 /// The most front messages `app_processes` names per inbox.
@@ -45,6 +45,9 @@ pub enum ProcessKind {
     Timer,
     /// Animations under way.
     Animation,
+    /// Workers (`WorkerScript`, `Worker`): each with its owner, script,
+    /// state, inbox, heap, wakes and faults.
+    Worker,
     /// What the frame scheduler charged time to: the application, error
     /// boundaries, the inspector.
     Owner,
@@ -68,13 +71,14 @@ pub enum ProcessKind {
 #[derive(Clone, Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ProcessesArgs {
-    /// List only this kind: `thread`, `timer`, `animation`, `owner`,
-    /// `mailbox`, `supervisor`, `fault`, or `waker` (what will wake the UI
-    /// thread, listed only when asked for).
+    /// List only this kind: `thread`, `timer`, `animation`, `worker`,
+    /// `owner`, `mailbox`, `supervisor`, `fault`, or `waker` (what will
+    /// wake the UI thread, listed only when asked for).
     #[serde(default)]
     pub kind: Option<ProcessKind>,
     /// List only the mailboxes of this name (`application`, `platform`,
-    /// `images`, `inspector`, `reload`, or a side stream's own name).
+    /// `images`, `inspector`, `reload`, a side stream's own name, or a
+    /// worker's, its owner and script: `WorkerScript#keeper (keep.js)`).
     #[serde(default)]
     pub mailbox: Option<String>,
     /// Name the kinds of this many front messages per mailbox (at most 20,
@@ -173,6 +177,10 @@ fn mailbox_rows(args: &ProcessesArgs) -> Vec<(Value, String)> {
             if peek > 0 {
                 row["peek"] = json!(m.peek);
             }
+            // A worker's inbox is emptied on its own thread, not the UI's.
+            if let Some(thread) = &m.thread {
+                row["thread"] = json!(thread);
+            }
             (row, mailbox_line(m))
         })
         .collect()
@@ -182,6 +190,9 @@ fn mailbox_line(m: &MailboxSample) -> String {
     let mut text = format!("mailbox {}", m.name);
     if m.kind == MailboxKind::Batch {
         text.push_str(" (batch)");
+    }
+    if let Some(thread) = &m.thread {
+        let _ = write!(text, " on {thread}");
     }
     let _ = write!(
         text,
@@ -348,7 +359,7 @@ fn thread_kind(name: &str, ui: bool) -> &'static str {
     if ui {
         return "engine";
     }
-    let table: [(&str, &str); 21] = [
+    let table: [(&str, &str); 22] = [
         ("ljos-compute", "pool"),
         ("ljos-mcp", "inspector"),
         ("tokio", "tokio"),
@@ -364,6 +375,7 @@ fn thread_kind(name: &str, ui: bool) -> &'static str {
         ("ljos-badge", "platform"),
         ("ljos-gpu", "gpu"),
         ("ljos-dev-watche", "reload"),
+        ("ljos-worker", "worker"),
         ("ljos-", "worker"),
         // A D-Bus connection (accessibility, portals, settings) and the
         // executor and blocking pool it runs on.
@@ -605,6 +617,28 @@ fn waker_rows(engine: &Engine, activity: &ProcessActivity, text: &mut String) ->
         );
         rows.push(row);
     }
+    // A worker's thread may work as long as it likes without waking the UI
+    // thread; what it answers does. One that has not come to rest may
+    // still answer, as a fetch under way may.
+    for w in ljos_platform::workers(engine) {
+        if w.probe.at_rest() {
+            continue;
+        }
+        let s = w.probe.stats();
+        let mut row = waker(engine, "worker", Some(w.owner), true);
+        row["what"] = json!(w.source);
+        row["depth"] = json!(s.depth);
+        row["running"] = json!(s.running);
+        let _ = writeln!(
+            text,
+            "works {}: may answer, {} queued{}, for {}",
+            file_name(&w.source),
+            s.depth,
+            if s.running { ", running" } else { "" },
+            owner_text(&row)
+        );
+        rows.push(row);
+    }
     for load in ljos_quick::ImageStore::of(engine).loading() {
         let mut row = waker(engine, "image", load.items.first().copied(), true);
         row["url"] = json!(load.url);
@@ -625,9 +659,10 @@ fn waker_rows(engine: &Engine, activity: &ProcessActivity, text: &mut String) ->
         rows.push(row);
     }
     // The inspector's own inbox holds the asking client, not the
-    // application's work.
+    // application's work. A worker's inbox wakes its own thread, and the
+    // worker's row above says what may come of it.
     for m in observe::mailboxes(0) {
-        if m.depth == 0 || m.name == "inspector" {
+        if m.depth == 0 || m.name == "inspector" || m.thread.is_some() {
             continue;
         }
         let mut row = waker(engine, "message", None, true);
@@ -722,6 +757,7 @@ pub(crate) fn processes(
         let mut all: Vec<_> = now.threads.iter().flatten().collect();
         // The UI thread first: it is the one the rest serve.
         all.sort_by_key(|t| Some(t.tid) != ui);
+        let workers = ljos_platform::workers(engine);
         for t in &all {
             let is_ui = Some(t.tid) == ui;
             let kind = thread_kind(&t.name, is_ui);
@@ -751,9 +787,21 @@ pub(crate) fn processes(
                 // The kernel kept 15 bytes of a longer name.
                 row["truncated"] = json!(true);
             }
+            let worker = (!is_ui)
+                .then(|| worker_of_thread(&workers, &t.name, cut))
+                .flatten()
+                .filter(|w| engine.is_alive(w.owner));
+            let mut whose = String::new();
+            if let Some(w) = worker {
+                let (owner, _) = label(engine, w.owner);
+                row["worker"] = json!(owner);
+                row["handle"] = json!(super::objects::handle(w.owner));
+                row["source"] = json!(w.source);
+                whose = format!(" {owner}");
+            }
             let _ = write!(
                 text,
-                "thread {} [{kind}] tid {}{}, cpu {:.1} ms",
+                "thread {} [{kind}]{whose} tid {}{}, cpu {:.1} ms",
                 if is_ui { "UI thread" } else { name.as_str() },
                 t.tid,
                 state.map(|s| format!(" {s}")).unwrap_or_default(),
@@ -813,6 +861,14 @@ pub(crate) fn processes(
             let _ = writeln!(text, "animation {name} {state}");
         }
     }
+    if wants(ProcessKind::Worker) {
+        for w in ljos_platform::workers(engine) {
+            let (row, line) = worker_row(engine, &w);
+            text.push_str(&line);
+            text.push('\n');
+            rows.push(row);
+        }
+    }
     if wants(ProcessKind::Owner) {
         for (proc, time) in stats.owners(16) {
             let name = owner_name(engine, proc);
@@ -857,6 +913,108 @@ pub(crate) fn processes(
     }
     fit_rows(&mut value, &mut text, per_copy);
     ToolReply::from(value).with_text(text.trim_end().to_owned())
+}
+
+/// The worker whose thread the kernel calls `name`: one whose thread's
+/// name is it, or, when the kernel cut it, the one whose name begins with
+/// it. Two that begin alike name neither.
+fn worker_of_thread<'a>(
+    workers: &'a [ljos_platform::WorkerInfo],
+    name: &str,
+    cut: bool,
+) -> Option<&'a ljos_platform::WorkerInfo> {
+    let mut found = workers.iter().filter(|w| {
+        let thread = w.probe.thread_name();
+        thread == name || (cut && thread.starts_with(name))
+    });
+    let first = found.next()?;
+    found.next().is_none().then_some(first)
+}
+
+/// The last part of a path or URL: how a person names a script in a line.
+fn file_name(path: &str) -> &str {
+    path.rsplit(['/', '\\']).next().unwrap_or(path)
+}
+
+/// What a worker is doing: `starting` until its script has run, then
+/// `running` a message or `waiting` for one, and `ended` once its thread
+/// has.
+fn worker_state(alive: bool, ready: bool, running: bool) -> &'static str {
+    match (alive, ready, running) {
+        (false, _, _) => "ended",
+        (true, false, _) => "starting",
+        (true, true, true) => "running",
+        (true, true, false) => "waiting",
+    }
+}
+
+/// A worker as `app_processes` lists it, and its line. Its counters are
+/// read from what its thread keeps, without asking the thread.
+fn worker_row(engine: &Engine, w: &ljos_platform::WorkerInfo) -> (Value, String) {
+    let s = w.probe.stats();
+    let state = worker_state(s.alive, s.ready, s.running);
+    let mut row = json!({
+        "kind": "worker",
+        "name": w.owner_type,
+        "owner_type": w.owner_type,
+        "source": w.source,
+        "thread": w.probe.thread_name(),
+        "mailbox": w.probe.mailbox(),
+        "generation": w.generation,
+        "current": w.current,
+        "state": state,
+        "inbox": {
+            "capacity": s.capacity,
+            "depth": s.depth,
+            "sent": s.sent,
+            "refused": s.refused,
+            "drained": s.drained,
+        },
+        "wakes": s.wakes,
+        "faults": s.faults,
+        // Measured once it has run out of messages while observed: until
+        // then there is nothing to say, which is not 0.
+        "heap_bytes": (s.heap_bytes > 0).then_some(s.heap_bytes),
+    });
+    if engine.is_alive(w.owner) {
+        let (name, locator) = label(engine, w.owner);
+        row["name"] = json!(name);
+        row["handle"] = json!(super::objects::handle(w.owner));
+        row["locator"] = json!(locator);
+        row["at"] = json!(declared_at(engine, w.owner));
+    }
+    if s.script_runs > 0 {
+        row["script_us"] = json!(micros(s.script));
+        row["script_runs"] = json!(s.script_runs);
+        row["longest_script_us"] = json!(micros(s.longest_script));
+    }
+    let mut line = format!(
+        "worker {}: {state}, {}",
+        owner_text(&row),
+        file_name(&w.source)
+    );
+    if !w.current {
+        line.push_str(" (an earlier source, finishing)");
+    }
+    let _ = write!(
+        line,
+        " on {}, inbox {}/{}, sent {}, refused {}, drained {}, wakes {}, faults {}",
+        w.probe.thread_name(),
+        s.depth,
+        s.capacity,
+        s.sent,
+        s.refused,
+        s.drained,
+        s.wakes,
+        s.faults
+    );
+    match s.heap_bytes {
+        0 => line.push_str(", heap not measured yet"),
+        b => {
+            let _ = write!(line, ", heap {:.1} MiB", b as f64 / (1024.0 * 1024.0));
+        }
+    }
+    (row, line)
 }
 
 fn snake(s: impl std::fmt::Debug) -> String {
@@ -1024,11 +1182,22 @@ mod tests {
         assert_eq!(thread_kind("ljos-compute", false), "pool");
         assert_eq!(thread_kind("ljos-screen-rea", false), "screen_reader");
         assert_eq!(thread_kind("ljos-xml", false), "worker");
+        assert_eq!(thread_kind("ljos-worker-12", false), "worker");
         assert_eq!(thread_kind("gdbus", false), "dbus");
         assert_eq!(thread_kind("zbus::Connectio", false), "dbus");
         assert_eq!(thread_kind("llvmpipe-3", false), "gpu");
         assert_eq!(thread_kind("pipewire", false), "other");
         assert_eq!(thread_kind("gdbus", true), "engine");
+    }
+
+    #[test]
+    fn a_worker_is_starting_until_its_script_ran_and_ended_once_its_thread_has() {
+        assert_eq!(worker_state(true, false, false), "starting");
+        assert_eq!(worker_state(true, true, false), "waiting");
+        assert_eq!(worker_state(true, true, true), "running");
+        assert_eq!(worker_state(false, true, true), "ended");
+        assert_eq!(file_name("file:///app/keep.js"), "keep.js");
+        assert_eq!(file_name("keep.js"), "keep.js");
     }
 
     #[test]
