@@ -3781,7 +3781,13 @@ the compiler writes after the file's own, so the engine, which takes the
 first import that has a name, looks in the prelude last as the checker
 does, and the IR, the engine and a compiled file are those of the same
 file with the three lines written out at its end. A `.ljos` file costs
-what its `.qml` twin did.
+what its `.qml` twin did. One thing differs: the prelude is what a file
+may name, not what it needs, so a program built without one of the three
+modules (one that leaves `Ljos.Layout` out) still loads a file that names
+nothing of it, where a `.qml` file's `import Ljos.Layout` would refuse to
+load. A type of the missing module that the file names is unknown where
+it is made. A file that says `pragma Prelude: none` writes its imports
+itself, and each must be there, as in a `.qml` file.
 
 **Lowering, `ljos migrate`.** Renaming a file of Ljós's API from `.qml`
 to `.ljos` (§4.23) also:
