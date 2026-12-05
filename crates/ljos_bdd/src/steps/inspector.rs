@@ -511,6 +511,13 @@ fn answer_text_has(w: &mut LjosWorld, text: String) -> StepResult {
     inspector_seen(w, |s| s.answer_text_has(&unquoted(&text)))
 }
 
+// A pattern, for text that holds what differs from run to run, such as the
+// number a process-wide counter gave a thread.
+#[then(regex = r#"^the answer's text matches "(.*)"$"#)]
+fn answer_text_matches(w: &mut LjosWorld, re: String) -> StepResult {
+    inspector_seen(w, |s| s.answer_text_matches(&unquoted(&re)))
+}
+
 #[then(regex = r#"^the answer does not contain "(.*)"$"#)]
 fn answer_lacks(w: &mut LjosWorld, text: String) -> StepResult {
     inspector_seen(w, |s| s.answer_lacks(&unquoted(&text)))

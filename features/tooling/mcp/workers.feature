@@ -5,15 +5,18 @@
 #   https://github.com/hal-c2/ljos-ui/issues/990 (WorkerScript: isolated script runtimes)
 # The inspector is a Ljós extension: Qt has nothing to compare it with.
 
-@ljos-only @headless @backlog
+@ljos-only @headless
 Feature: Workers in the inspector
   As Erlang's observer lists each process with its message queue, heap and
   reductions, `app_processes` lists each worker: the object that owns it and
   where that is written, its script, whether it is waiting or running, its
   inbox (how deep, how many it holds, how many were sent, refused and
   handled), its heap as measured after its last message, how many messages
-  woke it, and its faults. Each worker's inbox is a mailbox of its own, and
-  its thread is a thread of the role `worker`.
+  woke it, and its faults. Each worker's inbox is a mailbox of its own,
+  named after its owner and its script, and its thread is a thread of the
+  role `worker` that names the worker. While script is recorded, each
+  worker's handlers are timed on its own thread and listed apart from the
+  hints, since what they cost holds up the worker and not the frame.
 
   Background:
     Given the file "keep.js":
@@ -103,7 +106,7 @@ Feature: Workers in the inspector
     When 300 milliseconds pass
     And the agent calls the tool "app_processes" with:
       """json
-      {"kind": "mailbox", "mailbox": "WorkerScript#keeper"}
+      {"kind": "mailbox", "mailbox": "WorkerScript#keeper (keep.js)"}
       """
     Then the answer's "/mailboxes" has 1 entries
     And the answer's "/mailboxes/0/capacity" is 256
@@ -114,4 +117,23 @@ Feature: Workers in the inspector
       """json
       {"kind": "thread"}
       """
-    Then the answer's text contains "thread ljos-worker-1 [worker]"
+    Then the answer's text matches "^thread ljos-worker-[0-9]+ \[worker\] WorkerScript#keeper "
+
+  Scenario: A worker's script time is listed apart from the hints
+    When 300 milliseconds pass
+    And the agent calls the tool "app_frames" with:
+      """json
+      {"script": true, "record": true}
+      """
+    And the method "send" of "root" is called with "wait", 1
+    And 700 milliseconds pass
+    And the agent calls the tool "app_frames" with:
+      """json
+      {"script": true}
+      """
+    Then the answer's "/workers" has 1 entries
+    And the answer's "/workers/0/name" is "WorkerScript#keeper"
+    And the answer's "/workers/0/script_runs" is 1
+    And the answer's "/workers/0/longest_script_us" is at least 500000
+    And the answer's "/workers/0/late" is true
+    And the answer's text contains "WorkerScript#keeper"
