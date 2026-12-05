@@ -3,12 +3,16 @@
 //! carries, and only the parts of the toolkit its QML reaches.
 //!
 //! ```text
-//! packed-app [--allow-read=DIR]… [--allow-write=DIR]… [--headless] [--] [ARGUMENT]…
+//! packed-app [--allow-read=DIR]… [--allow-write=DIR]… [--update=FILE] [--headless] [--] [ARGUMENT]…
 //! ```
 //!
 //! `--allow-read` and `--allow-write` let the application's scripts read
 //! or write the files under a directory with `fetch`, as `ljos run`'s
-//! options of the same names do. `--headless` runs it with no window. The
+//! options of the same names do. `--update` runs an update's pack in place
+//! of the one built in, when it reaches only what the program kept: an
+//! update `ljos update DIR --for` this program made. One that reaches more
+//! is refused with an error naming what is missing, and the program runs
+//! its own pack (§7 S9). `--headless` runs it with no window. The
 //! arguments after them, or after `--`, are the application's own:
 //! `Application.arguments` holds the program and then those.
 
@@ -32,6 +36,9 @@ fn main() -> ExitCode {
         .source(ljos::include_qml!("qml.pack"))
         .root(env!("LJOS_APP_ROOT"))
         .register(modules::register);
+    if let Some(update) = &options.update {
+        app = app.update(modules::KEPT, update);
+    }
     for dir in options.read {
         app = app.allow_read(dir);
     }
@@ -60,6 +67,8 @@ struct Options {
     headless: bool,
     read: Vec<String>,
     write: Vec<String>,
+    /// An update's pack to run in place of the one built in.
+    update: Option<String>,
     /// The program, then the application's arguments: what
     /// `Application.arguments` holds.
     own: Vec<String>,
@@ -87,6 +96,12 @@ impl Options {
             match name.as_str() {
                 "--" => ours = false,
                 "--headless" if value.is_none() => options.headless = true,
+                "--update" => {
+                    let Some(file) = value.or_else(|| rest.next()) else {
+                        return Err("--update needs a file".to_owned());
+                    };
+                    options.update = Some(file);
+                }
                 "--allow-read" | "--allow-write" => {
                     let Some(dir) = value.or_else(|| rest.next()) else {
                         return Err(format!("{name} needs a directory"));
@@ -135,6 +150,18 @@ mod tests {
             parse(&["app", "--allow-write"]).unwrap_err(),
             "--allow-write needs a directory"
         );
+    }
+
+    #[test]
+    fn an_update_is_given_after_an_equals_sign_or_as_the_next_argument() {
+        assert_eq!(
+            parse(&["app", "--update=/u.pack"]).unwrap().update.as_deref(),
+            Some("/u.pack")
+        );
+        let options = parse(&["app", "--update", "/u.pack", "--headless"]).unwrap();
+        assert_eq!(options.update.as_deref(), Some("/u.pack"));
+        assert!(options.headless);
+        assert_eq!(parse(&["app", "--update"]).unwrap_err(), "--update needs a file");
     }
 
     #[test]
