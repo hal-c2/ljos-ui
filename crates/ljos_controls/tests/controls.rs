@@ -1069,7 +1069,7 @@ fn a_named_icon_is_the_themes_picture_over_its_source() {
     let themed = find(&e, root, "themed");
     assert_eq!(
         icon_source(&e, themed).as_deref(),
-        Some("ljos-icon-theme:gearshape?60")
+        Some("ljos-icon-theme:1/gearshape?60")
     );
     // Its picture is shown: the icon-only button is as wide as it.
     let label = e
@@ -1148,4 +1148,45 @@ Item {
         e.read_by_name(label, "implicitHeight").to_number(),
     );
     assert_eq!(size, (16.0, 16.0));
+}
+
+#[test]
+fn a_new_theme_replaces_the_pictures_the_old_one_drew() {
+    let e = engine();
+    ljos_controls::set_icon_theme(&e, |name, side| {
+        (name == "gearshape").then(|| red_square(side))
+    });
+    let root = load(&e, NAMED_ICONS);
+    let mut s = scene(&e, root);
+    settle(&mut s, &e, Time::ZERO);
+    let old = icon_source(&e, find(&e, root, "themed")).expect("the first theme's gear");
+    assert!(old.starts_with("ljos-icon-theme:"), "{old}");
+
+    // The second theme has no gear: a label made under it asks it, and
+    // shows its source, not the first theme's picture.
+    let asked = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let log = asked.clone();
+    ljos_controls::set_icon_theme(&e, move |name, _| {
+        log.borrow_mut().push(name.to_owned());
+        None
+    });
+    let again = load(&e, NAMED_ICONS);
+    let mut s = scene(&e, again);
+    settle(&mut s, &e, Time::ZERO);
+    assert!(
+        icon_source(&e, find(&e, again, "themed")).is_some_and(|s| s.ends_with("nowhere.png")),
+        "{:?}",
+        icon_source(&e, find(&e, again, "themed"))
+    );
+    assert!(
+        asked.borrow().iter().any(|n| n == "gearshape"),
+        "{:?}",
+        asked.borrow()
+    );
+    // A label made under the first theme still shows its picture.
+    assert_eq!(
+        icon_source(&e, find(&e, root, "themed")).as_deref(),
+        Some(old.as_str())
+    );
+    assert!(ljos_quick::ImageStore::of(&e).has_resource(&old), "{old}");
 }
