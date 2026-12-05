@@ -45,7 +45,8 @@ fn files(root: &str, directory: &str) -> Vec<String> {
     let mut names: Vec<String> = entries
         .flatten()
         .filter_map(|e| {
-            let (stem, _) = ljos_ir::files::split(e.file_name().to_str()?)?;
+            let name = e.file_name();
+            let (stem, _) = ljos_ir::files::split(name.to_str()?)?;
             Some(stem.to_owned())
         })
         .collect();
