@@ -1,0 +1,8 @@
+// expect: accept
+// A type parameter that shares its name with a type (`Row`) is what a call's arguments make of it, as another component's `first<Row>` is read too.
+import Ljos.Ui
+Item {
+    function first<Row>(rows: Row[], fallback: Row): Row { return rows[0] ?? fallback }
+    readonly property string name: first(["a"], "b")
+    readonly property real size: first([1], 2)
+}

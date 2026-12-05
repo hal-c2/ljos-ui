@@ -1,0 +1,7 @@
+// expect: reject-type 6 TS2322
+// A type parameter that shares its name with a type (`Row`) holds a call to what its arguments make of it, as another component's `first<Row>` is held too.
+import Ljos.Ui
+Item {
+    function first<Row>(rows: Row[], fallback: Row): Row { return rows[0] ?? fallback }
+    readonly property real wrong: first(["a"], "b")
+}
