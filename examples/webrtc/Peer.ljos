@@ -12,7 +12,7 @@ PeerConnection {
     property int offer: -1
     property int answer: -1
     property string received: ""
-    readonly property string channelState: channel !== undefined ? channel.readyState : "none"
+    readonly property string channelState: channel?.readyState ?? "none"
 
     function call(label: string) {
         channel = createDataChannel(label, { ordered: true })
