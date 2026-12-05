@@ -58,7 +58,7 @@ Feature: A `.ljos` file is strict, and starts from a prelude
       When the files are checked
       Then the check reports:
         """
-        Card.ljos:2:3: warning: `Text` is `Text.ljos` beside this file, which hides the prelude's `Text`; import it by name to say so [prelude-shadow]
+        Card.ljos:2:11: warning: `Text` is `Text.ljos` beside this file, which hides the prelude's `Text`; import it by name to say so [prelude-shadow]
         2 files, 0 errors, 1 warnings
         """
 
@@ -92,7 +92,7 @@ Feature: A `.ljos` file is strict, and starts from a prelude
       When the files are checked
       Then the check reports:
         """
-        Bare.ljos:4:3: error: `Timer` is not a type of anything the file imports [unknown-type]
+        Bare.ljos:4:11: error: `Timer` is not a type of anything the file imports [unknown-type]
         1 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
@@ -117,7 +117,7 @@ Feature: A `.ljos` file is strict, and starts from a prelude
       When the files are checked
       Then the check reports:
         """
-        Pick.ljos:2:10: error: `./Kit.ljos` and `./Shop.ljos` both give `Badge`; import one of them under another name (`import { Badge as ShopBadge }`) [import-clash]
+        Pick.ljos:2:18: error: `./Kit.ljos` and `./Shop.ljos` both give `Badge`; import one of them under another name (`import { Badge as ShopBadge }`) [import-clash]
         3 files, 1 errors, 0 warnings
         ljos: 1 errors
         """

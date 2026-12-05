@@ -90,6 +90,7 @@ Feature: Ljos.Core: what Qt's QML has from the Qt global
     Scenario: A file in Ljós's API that does not import Ljos.Core has no later
       Given the file "Tick.ljos":
         """ljos
+        pragma Prelude: none
         import Ljos.Ui
         Item {
           property int calls: 0
@@ -99,7 +100,7 @@ Feature: Ljos.Core: what Qt's QML has from the Qt global
       When the files are checked
       Then the check reports:
         """
-        Tick.ljos:4:29: error: `later` has no type: it is not in scope [ts-no-any]
+        Tick.ljos:5:29: error: `later` has no type: it is not in scope [ts-no-any]
         1 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
