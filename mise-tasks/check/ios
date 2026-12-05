@@ -23,11 +23,19 @@ for target in $targets; do
     # Only a Mac has Apple's C compiler and SDK. `cargo check` links nothing,
     # so elsewhere the C the toolkit carries (QuickJS) goes to `true`, which
     # makes nothing, and what is checked is the Rust: every line only iOS
-    # compiles, which no Linux or Android check reaches (#971).
+    # compiles, which no Linux or Android check reaches (#971). cc asks
+    # Xcode's `xcrun` for the SDK unless SDKROOT names an existing folder
+    # other than /, so an empty one stands in for it. A compile cache that
+    # wraps rustc (sccache) is one cc also puts in front of the C compiler,
+    # and it refuses `true` as a compiler it does not know, so this check
+    # runs without one; an empty RUSTC_WRAPPER is cargo's way to say so.
     if [ "$(uname -s)" != Darwin ]; then
       triple="$(printf '%s' "$target" | tr - _)"
       stub="$(command -v true)"
       export "CC_$triple=$stub" "CXX_$triple=$stub" "AR_$triple=$stub"
+      SDKROOT="$(checkout_dir check-ios)/no-sdk"
+      mkdir -p "$SDKROOT"
+      export SDKROOT RUSTC_WRAPPER=
     fi
     cargo check --target "$target" "$@"
   ) || failed="${failed:+$failed }$target"
