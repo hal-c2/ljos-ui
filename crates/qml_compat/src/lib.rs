@@ -1601,8 +1601,7 @@ impl<'s> Pass<'s> {
                 _ if self.built_declares(first) => {}
                 _ => self.member_name(name, ty, "the object")?,
             }
-        } else if name.parts.len() > 2
-            && self.scope.qualified_type(first, name.parts[1]).is_some()
+        } else if name.parts.len() > 2 && self.scope.qualified_type(first, name.parts[1]).is_some()
         {
             // `T.Overlay.modal`: an attached object of a module imported
             // under a name, whose import stays as written or is of the

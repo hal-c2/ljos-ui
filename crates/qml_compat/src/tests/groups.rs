@@ -44,8 +44,10 @@ fn a_member_a_file_declares_is_its_types_own() {
         };
         assert!(lowered.text.contains(body), "{}", lowered.text);
     }
-    let Outcome::Kept(kept) = lower("import QtQuick\nItem { Blank { color: \"red\" } }\n", &locals)
-    else {
+    let Outcome::Kept(kept) = lower(
+        "import QtQuick\nItem { Blank { color: \"red\" } }\n",
+        &locals,
+    ) else {
         panic!("lowered");
     };
     assert!(
@@ -624,12 +626,22 @@ fn a_module_below_an_imported_one_is_not_of_its_group() {
         ("app/Main".to_string(), alone(main)),
         ("lib/My/Controls/MyButton".to_string(), described(button)),
         ("lib/My/Controls/Basic/Card".to_string(), alone(button)),
-        ("lib/My/Controls/Material/MyButton".to_string(), described(button)),
-        ("lib/My/Controls/Material/impl/Ink".to_string(), alone(button)),
+        (
+            "lib/My/Controls/Material/MyButton".to_string(),
+            described(button),
+        ),
+        (
+            "lib/My/Controls/Material/impl/Ink".to_string(),
+            alone(button),
+        ),
     ]);
     let outcomes = group(&files);
     for kept in ["lib/My/Controls/MyButton", "lib/My/Controls/Basic/Card"] {
-        assert!(matches!(outcomes[kept], Outcome::Kept(_)), "{kept}: {:?}", outcomes[kept]);
+        assert!(
+            matches!(outcomes[kept], Outcome::Kept(_)),
+            "{kept}: {:?}",
+            outcomes[kept]
+        );
     }
     for lowered in [
         "lib/My/Controls/Material/MyButton",
