@@ -1969,6 +1969,7 @@ module Ljos.Ui
 		signal bottomPaddingChanged
 		signal linkActivated link:string
 		signal linkHovered link:string
+		signal contentSizeChanged
 		signal lineLaidOut line:QtObject
 		method forceLayout
 		method linkAt returns:string
@@ -5508,6 +5509,7 @@ module QtQuick
 		signal bottomPaddingChanged
 		signal linkActivated link:string
 		signal linkHovered link:string
+		signal contentSizeChanged
 		signal lineLaidOut line:QtObject
 		method forceLayout
 		method linkAt returns:string
