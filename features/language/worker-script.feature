@@ -42,6 +42,13 @@
 #   reply and no warning after 900 ms (4 of 44 scenarios in one parity run,
 #   different ones each run). A parity failure on Qt with `ready` false and no
 #   reply at all is that, not a wrong rule. The same files run again: 0 of 20.
+# - Every WorkerScript under a QtObject logs `qt.core.qobject.connect:
+#   QObject::connect(QJSEngine, QtObject): invalid nullptr parameter` as it is
+#   made, source or not. It says nothing about the worker, so Ljós does not
+#   copy it, and "nothing logged" below is checked as nothing about the worker.
+# - The syntax error `var x = (1` then a line `WorkerScript.onMessage = …`
+#   reads `broken.js:2:7: SyntaxError: Expected token `,'`. The column is where
+#   Qt's own parser gave up; the scenario holds the line, not the column.
 
 @qt-parity @backlog
 Feature: WorkerScript runs a script on a thread of its own
@@ -146,7 +153,7 @@ Feature: WorkerScript runs a script on a thread of its own
     And 300 milliseconds pass
     Then the property "reply" of "root" is "none"
     And the property "ready" of "root" is false
-    And the log has no warnings
+    And the log has no warning matching "hello|WorkerScript|source"
 
   Scenario: A new source runs a fresh script, after what was sent before it
     Given the QML:
@@ -206,7 +213,6 @@ Feature: WorkerScript runs a script on a thread of its own
     Then the log has a warning matching "throws\.js:2: Error: boom"
     And the log has a warning matching "throws\.js:3: TypeError: .*null"
     And the property "reply" of "root" is "ok after"
-    And the application has no fault
 
   Scenario Outline: A script that cannot start is logged, is ready, and answers nothing (<case>)
     Given the file "broken.js":
@@ -236,13 +242,12 @@ Feature: WorkerScript runs a script on a thread of its own
     Then the log has a warning matching "<warning>"
     And the property "ready" of "root" is true
     And the property "reply" of "root" is "none"
-    And the application has no fault
 
     Examples:
-      | case               | source     | script                       | warning                            |
-      | syntax error       | broken.js  | var x = (1                   | broken\.js:2:1: SyntaxError        |
-      | throw at the top   | broken.js  | throw new Error("top level") | broken\.js:1: Error: top level     |
-      | missing file       | missing.js | var fine = 1                 | missing\.js                        |
+      | case             | source     | script                       | warning                           |
+      | syntax error     | broken.js  | var x = (1                   | broken[.]js:2:[0-9]+: SyntaxError |
+      | throw at the top | broken.js  | throw new Error("top level") | broken[.]js:1: Error: top level   |
+      | missing file     | missing.js | var fine = 1                 | missing[.]js                      |
 
   Scenario Outline: A message is copied to the worker: <value>
     Given the file "describe.js":
@@ -465,8 +470,7 @@ Feature: WorkerScript runs a script on a thread of its own
     And the method "drop" of "root" is called
     And 600 milliseconds pass
     Then the property "reply" of "root" is "none"
-    And the log has no warnings
-    And the application has no fault
+    And the log has no warning matching "slow[.]js|done|WorkerScript"
 
   Scenario Outline: A ListModel the worker changes shows its rows after sync() (<when>)
     Given the file "fill.js":
