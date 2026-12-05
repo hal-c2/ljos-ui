@@ -1,0 +1,7 @@
+// expect: reject-type 2 TS2304
+// A module that writes a type name it neither declares nor imports is refused where the name is written.
+import Ljos.Ui
+import "M12UnknownTypeReject.ts" as M
+Item {
+    readonly property real size: M.size
+}
