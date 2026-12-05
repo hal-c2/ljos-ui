@@ -1,6 +1,6 @@
 [package]
 name = "ljos_example_packed_app"
-description = "One directory of QML built into a small program of its own: the QML compiled into a pack the program carries, no parser, and only the parts of the toolkit it asks for (mise run bundle)"
+description = "One directory of QML built into a small program of its own: the QML compiled into a pack the program carries, no parser, and only the parts of the toolkit its QML reaches (mise run bundle)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -25,8 +25,8 @@ inspector = ["ljos/mcp"]
 collation = ["ljos/collation"]
 woff = ["ljos/woff"]
 monospace = ["ljos/monospace"]
-# The opt-in modules, each its own crate, registered when asked for
-# (mise run bundle --with <name>).
+# The opt-in modules, each its own crate, registered when the QML reaches
+# them (mise run bundle reads the reach) or asked for (--with <name>).
 folderlistmodel = ["dep:ljos_folderlistmodel"]
 localstorage = ["dep:ljos_localstorage"]
 xml = ["dep:ljos_xml"]
