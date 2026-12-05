@@ -1222,14 +1222,18 @@ impl<O: TypeOracle> Project<O> {
                 }
             }
             // What the prelude gives a `.ljos` file is as if imported.
-            let prelude = summary
-                .prelude()
-                .then_some(ljos_front::imports::PRELUDE)
-                .unwrap_or_default();
-            let written = summary.imports.iter().filter_map(|import| match &import.source {
-                project::Source::Module(uri) => Some(uri.as_str()),
-                project::Source::Path(_) => None,
-            });
+            let prelude: &[&str] = if summary.prelude() {
+                ljos_front::imports::PRELUDE
+            } else {
+                &[]
+            };
+            let written = summary
+                .imports
+                .iter()
+                .filter_map(|import| match &import.source {
+                    project::Source::Module(uri) => Some(uri.as_str()),
+                    project::Source::Path(_) => None,
+                });
             for uri in prelude.iter().copied().chain(written) {
                 // `import QtQuick.Controls` is the style's types first.
                 let style = self.front.controls_style().map(|s| s.name.as_str());
@@ -1248,7 +1252,9 @@ impl<O: TypeOracle> Project<O> {
                     let dir = self.front.import_dir(&file, path);
                     // A lowered `import * as P from "./parts/"` keeps its `/`.
                     let dir = match dir.strip_suffix('/') {
-                        Some(trimmed) if import.lowered && !trimmed.is_empty() => trimmed.to_owned(),
+                        Some(trimmed) if import.lowered && !trimmed.is_empty() => {
+                            trimmed.to_owned()
+                        }
                         _ => dir,
                     };
                     dirs.push(dir);
