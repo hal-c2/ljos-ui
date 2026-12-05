@@ -45,6 +45,11 @@ const ALTERNATIVES: usize = 32;
 /// properties are: a chain this long is a cycle the compiler reported.
 const DEPTH: usize = 16;
 
+/// How deeply an expression is followed for the values it may have: past
+/// it the value is computed, so a long chain of `+` cannot run the pass
+/// out of stack.
+const NESTING: usize = 256;
+
 /// What a project reaches from its root. Every collection is sorted, so
 /// two builds of one project write the same file.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -1359,6 +1364,14 @@ fn anything() -> Vec<Parts> {
 
 /// The values an expression may have, as far as they are written in it.
 fn evaluate(expression: &Expression<'_>) -> Vec<Parts> {
+    evaluate_at(expression, 0)
+}
+
+/// [`evaluate`] of an expression `depth` deep in the one evaluated.
+fn evaluate_at(expression: &Expression<'_>, depth: usize) -> Vec<Parts> {
+    if depth > NESTING {
+        return anything();
+    }
     match expression {
         Expression::StringLiteral(string) => vec![vec![Some(string.value.to_string())]],
         Expression::TemplateLiteral(template) => {
@@ -1367,17 +1380,20 @@ fn evaluate(expression: &Expression<'_>) -> Vec<Parts> {
                 let text = quasi.value.cooked.as_ref().map(|cooked| cooked.to_string());
                 out = concat(&out, &[vec![text]]);
                 if let Some(inner) = template.expressions.get(i) {
-                    out = concat(&out, &evaluate(inner));
+                    out = concat(&out, &evaluate_at(inner, depth + 1));
                 }
             }
             out
         }
         Expression::BinaryExpression(binary) if binary.operator == BinaryOperator::Addition => {
-            concat(&evaluate(&binary.left), &evaluate(&binary.right))
+            concat(
+                &evaluate_at(&binary.left, depth + 1),
+                &evaluate_at(&binary.right, depth + 1),
+            )
         }
         Expression::ConditionalExpression(conditional) => either(
-            evaluate(&conditional.consequent),
-            evaluate(&conditional.alternate),
+            evaluate_at(&conditional.consequent, depth + 1),
+            evaluate_at(&conditional.alternate, depth + 1),
         ),
         Expression::LogicalExpression(logical)
             if matches!(
@@ -1385,23 +1401,31 @@ fn evaluate(expression: &Expression<'_>) -> Vec<Parts> {
                 LogicalOperator::Or | LogicalOperator::Coalesce
             ) =>
         {
-            either(evaluate(&logical.left), evaluate(&logical.right))
+            either(
+                evaluate_at(&logical.left, depth + 1),
+                evaluate_at(&logical.right, depth + 1),
+            )
         }
-        Expression::ParenthesizedExpression(inner) => evaluate(&inner.expression),
-        Expression::TSAsExpression(inner) => evaluate(&inner.expression),
-        Expression::TSSatisfiesExpression(inner) => evaluate(&inner.expression),
-        Expression::TSNonNullExpression(inner) => evaluate(&inner.expression),
-        Expression::CallExpression(call) if is_url_call(call) => {
-            call.arguments.first().map_or_else(anything, value_of)
-        }
+        Expression::ParenthesizedExpression(inner) => evaluate_at(&inner.expression, depth + 1),
+        Expression::TSAsExpression(inner) => evaluate_at(&inner.expression, depth + 1),
+        Expression::TSSatisfiesExpression(inner) => evaluate_at(&inner.expression, depth + 1),
+        Expression::TSNonNullExpression(inner) => evaluate_at(&inner.expression, depth + 1),
+        Expression::CallExpression(call) if is_url_call(call) => call
+            .arguments
+            .first()
+            .map_or_else(anything, |argument| value_at(argument, depth + 1)),
         _ => anything(),
     }
 }
 
 fn value_of(argument: &Argument<'_>) -> Vec<Parts> {
+    value_at(argument, 0)
+}
+
+fn value_at(argument: &Argument<'_>, depth: usize) -> Vec<Parts> {
     match argument {
         Argument::SpreadElement(_) => anything(),
-        argument => evaluate(argument.to_expression()),
+        argument => evaluate_at(argument.to_expression(), depth),
     }
 }
 
@@ -1677,5 +1701,29 @@ mod tests {
             .map(|parts| joined(parts).text().to_owned())
             .collect();
         assert_eq!(values, ["A.qml", "pages/*.qml"]);
+    }
+
+    /// Without the cap each `+` is a frame of `evaluate`: this many runs
+    /// a test's thread out of stack.
+    #[test]
+    fn a_long_chain_of_additions_is_computed_past_the_nesting_followed() {
+        let terms = vec![r#""a""#; 200_000].join(" + ");
+        // Parsed and evaluated alone: the scanner's walk of the tree is
+        // oxc's, and as deep.
+        let text = format!("function $h() {{ return ({terms}); }}");
+        let allocator = Allocator::default();
+        let parsed = Parser::new(&allocator, &text, SourceType::ts()).parse_qml_script();
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        let expression = returned(&parsed.program).expect("an expression");
+        let value = evaluate(expression);
+        let [parts] = value.as_slice() else {
+            panic!("one value: {}", value.len());
+        };
+        let Value::Pattern(pattern) = joined(parts) else {
+            panic!("a computed value");
+        };
+        assert!(pattern.starts_with('*'), "{pattern}");
+        assert!(pattern.ends_with('a'), "{pattern}");
+        assert!(pattern.len() <= NESTING + 2, "{}", pattern.len());
     }
 }
