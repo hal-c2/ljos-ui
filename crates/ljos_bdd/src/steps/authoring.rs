@@ -527,6 +527,18 @@ fn project_packed_shaken(w: &mut LjosWorld) -> StepResult {
     )
 }
 
+#[when(regex = r#"^the project is packed shaken keeping "([^"]+)"$"#)]
+fn project_packed_shaken_keeping(w: &mut LjosWorld, pattern: String) -> StepResult {
+    pack_as(
+        w,
+        &Packing {
+            shaken: true,
+            keep: vec![pattern],
+            ..Packing::default()
+        },
+    )
+}
+
 #[when("the project is packed carrying no other files")]
 fn project_packed_bare(w: &mut LjosWorld) -> StepResult {
     pack_as(
