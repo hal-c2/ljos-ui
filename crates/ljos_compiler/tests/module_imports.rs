@@ -38,9 +38,15 @@ fn the_prelude_is_an_import_of_the_file() {
         compiled.diagnostics
     );
     // The runtime is asked for no module it does not have: the table here
-    // has `Ljos.Ui` alone.
+    // has `Ljos.Ui` and `Ljos.Core`, and no `Ljos.Layout`.
     let modules: Vec<&ImportSource> = compiled.file.imports.iter().map(|i| &i.source).collect();
-    assert_eq!(modules, [&ImportSource::Module("Ljos.Ui".into())]);
+    assert_eq!(
+        modules,
+        [
+            &ImportSource::Module("Ljos.Ui".into()),
+            &ImportSource::Module("Ljos.Core".into())
+        ]
+    );
 }
 
 #[test]
@@ -55,7 +61,8 @@ fn the_prelude_comes_after_what_the_file_imports() {
         modules,
         [
             &ImportSource::Module("Styles".into()),
-            &ImportSource::Module("Ljos.Ui".into())
+            &ImportSource::Module("Ljos.Ui".into()),
+            &ImportSource::Module("Ljos.Core".into())
         ]
     );
 }

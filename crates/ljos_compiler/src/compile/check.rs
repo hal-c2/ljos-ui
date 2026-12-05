@@ -29,9 +29,11 @@ mod shadow;
 mod task;
 mod ty;
 mod web;
+mod worker;
 
 pub(super) use javascript::javascript;
 pub(super) use module::{Module, modules};
+pub(super) use worker::written_modules;
 
 use std::collections::HashMap;
 
@@ -80,6 +82,7 @@ pub(super) fn document<'a, O: TypeOracle>(
         checker.roots(&document.root, None);
         checker.declare(&document.root, None);
         checker.tasks(&document.root, None);
+        checker.workers(&document.root, None);
         checker.functions(&document.root, None);
         checker.object(&document.root);
         checker.read_all();
@@ -356,6 +359,9 @@ pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
     fresh: Vec<(u32, Ty)>,
     /// The file's Tasks whose `run` is typed, by object.
     tasks_typed: HashMap<usize, task::TaskSig>,
+    /// What each worker module posts with its global `postMessage`, by
+    /// module: the type, and where it is written, with its text.
+    posted: HashMap<usize, Vec<(Ty, worker::Written<'a>)>>,
     /// The sums `+` reads as part of a sum around them.
     summed: Vec<Span>,
     /// Above 0, the walk is in a `ListElement`, whose `qsTr` stays Qt's
@@ -397,6 +403,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             nested: 0,
             fresh: Vec::new(),
             tasks_typed: HashMap::new(),
+            posted: HashMap::new(),
             summed: Vec::new(),
             listed: 0,
         }
