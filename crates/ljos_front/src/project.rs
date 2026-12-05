@@ -150,11 +150,23 @@ pub struct EnumKey {
 /// own.
 #[derive(Debug, Clone, Default)]
 pub struct FunctionShape {
+    /// Its type parameters (`Row` of `first<Row>`), in the order written. A
+    /// [`Written::Name`] of one of them, or of an array of one (`Row[]`),
+    /// names the parameter, not the type the file has of that name.
+    pub generics: Vec<GenericShape>,
     pub params: Vec<ParamShape>,
     /// What its `...rest` is written as, where it ends in one; `number[]`
     /// for one that takes numbers.
     pub rest: Option<Written>,
     pub returns: Written,
+}
+
+/// A type parameter of a function, and what it `extends`: [`Written::Missing`]
+/// when nothing is written.
+#[derive(Debug, Clone)]
+pub struct GenericShape {
+    pub name: String,
+    pub constraint: Written,
 }
 
 #[derive(Debug, Clone)]
@@ -190,19 +202,17 @@ pub enum Written {
     /// `int`, `string`, `void`, `Item`, `Text.HAlignment`; `string[]` for
     /// an array of one.
     Name(String),
-    /// A type a name does not say (a union, a record, a generic): the
-    /// summary does not carry it.
+    /// A type a name does not say (a union, a record, a type with type
+    /// arguments): the summary does not carry it.
     Other,
 }
 
 impl Written {
-    /// `generic` are the function's own type parameters: a name among them
-    /// is not the type the file has of that name.
-    fn of(ty: &TSType<'_>, generic: &[&str]) -> Self {
-        Self::name(ty, generic).map_or(Self::Other, Self::Name)
+    fn of(ty: &TSType<'_>) -> Self {
+        Self::name(ty).map_or(Self::Other, Self::Name)
     }
 
-    fn name(ty: &TSType<'_>, generic: &[&str]) -> Option<String> {
+    fn name(ty: &TSType<'_>) -> Option<String> {
         Some(match ty {
             TSType::TSStringKeyword(_) => "string".into(),
             TSType::TSNumberKeyword(_) => "number".into(),
@@ -212,15 +222,11 @@ impl Written {
             TSType::TSUnknownKeyword(_) => "unknown".into(),
             TSType::TSNeverKeyword(_) => "never".into(),
             TSType::TSArrayType(array) => {
-                format!("{}[]", Self::name(&array.element_type, generic)?)
+                format!("{}[]", Self::name(&array.element_type)?)
             }
-            TSType::TSParenthesizedType(inner) => Self::name(&inner.type_annotation, generic)?,
+            TSType::TSParenthesizedType(inner) => Self::name(&inner.type_annotation)?,
             TSType::TSTypeReference(reference) if reference.type_arguments.is_none() => {
-                let name = type_name(&reference.type_name)?;
-                if generic.contains(&name.as_str()) {
-                    return None;
-                }
-                name
+                type_name(&reference.type_name)?
             }
             _ => return None,
         })
@@ -240,18 +246,24 @@ fn type_name(name: &TSTypeName<'_>) -> Option<String> {
 }
 
 fn function_shape(function: &Function<'_>) -> FunctionShape {
-    let generic: Vec<&str> = function
-        .type_parameters
-        .iter()
-        .flat_map(|declaration| &declaration.params)
-        .map(|parameter| parameter.name.name.as_str())
-        .collect();
     let written = |annotation: Option<&ljos_syntax::js::TSTypeAnnotation<'_>>| {
         annotation.map_or(Written::Missing, |annotation| {
-            Written::of(&annotation.type_annotation, &generic)
+            Written::of(&annotation.type_annotation)
         })
     };
     FunctionShape {
+        generics: function
+            .type_parameters
+            .iter()
+            .flat_map(|declaration| &declaration.params)
+            .map(|parameter| GenericShape {
+                name: parameter.name.name.to_string(),
+                constraint: parameter
+                    .constraint
+                    .as_ref()
+                    .map_or(Written::Missing, Written::of),
+            })
+            .collect(),
         params: function
             .params
             .items

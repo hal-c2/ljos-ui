@@ -807,19 +807,45 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     /// A typed function another component declares, its types read in
     /// the words of the file it is in, as a call in that file reads them.
     ///
+    /// Each type parameter it declares is one in it, made as one written in
+    /// the calling file is, so a call says what its arguments make of it
+    /// and is held to what it `extends`.
+    ///
     /// DECISION: a type the summary does not carry (a union, a record, a
-    /// generic) is let by: it is written, so the function is typed, and
-    /// only the file it is in knows it.
+    /// type with type arguments) is let by, as an `extends` or as a
+    /// parameter: it is written, so the function is typed, and only the
+    /// file it is in knows it.
     fn component_function(
         &mut self,
         function: &ljos_front::project::FunctionShape,
         types: &Types<'_, O>,
     ) -> Ty {
+        let index = |at: usize| u32::try_from(at).unwrap_or(u32::MAX);
+        let standing: Vec<(&str, Ty)> = function
+            .generics
+            .iter()
+            .enumerate()
+            .map(|(at, g)| {
+                (
+                    g.name.as_str(),
+                    self.arena.param(&g.name, index(at), Ty::UNKNOWN),
+                )
+            })
+            .collect();
+        let written: Vec<Ty> = function
+            .generics
+            .iter()
+            .map(|g| self.declared(&g.constraint, Ty::UNKNOWN, &standing, types))
+            .collect();
+        let names: Vec<&str> = standing.iter().map(|&(name, _)| name).collect();
+        let standing_tys: Vec<Ty> = standing.iter().map(|&(_, ty)| ty).collect();
+        let made = self.made_generics(&names, &standing_tys, &written);
+        let generics: Vec<(&str, Ty)> = names.iter().copied().zip(made.iter().copied()).collect();
         let params = function
             .params
             .iter()
             .map(|p| {
-                let ty = self.declared(&p.written, Ty::ERROR, types);
+                let ty = self.declared(&p.written, Ty::ERROR, &generics, types);
                 Param {
                     name: p.name.as_str().into(),
                     ty: if p.optional {
@@ -834,18 +860,18 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             .collect::<Vec<_>>();
         // What gives no type written gives `unknown`, as a method the type
         // table names without one does (TYPES.md).
-        let ret = self.declared(&function.returns, Ty::UNKNOWN, types);
+        let ret = self.declared(&function.returns, Ty::UNKNOWN, &generics, types);
         // A rest is written as the array it collects; a call is checked
         // against what each of its elements is.
         let rest = function.rest.as_ref().map(|written| {
-            let ty = self.declared(written, Ty::ERROR, types);
+            let ty = self.declared(written, Ty::ERROR, &generics, types);
             match *self.arena.kind(ty) {
                 Kind::Array { elem, .. } => elem,
                 _ => Ty::ERROR,
             }
         });
         self.arena.function(Sig {
-            generics: Box::new([]),
+            generics: made.into_boxed_slice(),
             params: params.into_boxed_slice(),
             rest,
             ret,
@@ -853,26 +879,32 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         })
     }
 
-    /// The type `written` names in the file of `types`; `missing` where
-    /// nothing is written.
+    /// The type `written` names in the file of `types`, where a name among
+    /// `generics` is that type parameter; `missing` where nothing is written.
     fn declared(
         &mut self,
         written: &ljos_front::project::Written,
         missing: Ty,
+        generics: &[(&str, Ty)],
         types: &Types<'_, O>,
     ) -> Ty {
         use ljos_front::project::Written;
         match written {
             Written::Missing => missing,
             Written::Other => Ty::ERROR,
-            Written::Name(name) => self.named(name, types),
+            Written::Name(name) => self.named(name, generics, types),
         }
     }
 
-    fn named(&mut self, name: &str, types: &Types<'_, O>) -> Ty {
+    fn named(&mut self, name: &str, generics: &[(&str, Ty)], types: &Types<'_, O>) -> Ty {
         if let Some(elem) = name.strip_suffix("[]") {
-            let elem = self.named(elem, types);
+            let elem = self.named(elem, generics, types);
             return self.arena.array(elem, false);
+        }
+        // The function's own type parameter, before the type the file has
+        // of that name.
+        if let Some(&(_, ty)) = generics.iter().find(|&&(generic, _)| generic == name) {
+            return ty;
         }
         // `Text.HAlignment`: an enum the type declares, as `annot` reads it in
         // the declaring file.

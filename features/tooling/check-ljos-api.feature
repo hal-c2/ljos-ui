@@ -303,6 +303,39 @@ Feature: Checking the scripts of a file written in Ljós's API
         2 files, 0 errors, 0 warnings
         """
 
+    Scenario: A generic function of another component is held to what its type parameters are called with
+      Given the file "Helper.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          function first<Row>(rows: Row[], fallback: Row): Row { return rows[0] ?? fallback }
+          function small<T extends real>(x: T): T { return x }
+          function pair<K, V extends K>(key: K, value: V): V { return value }
+        }
+        """
+      And the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          Helper { id: helper }
+          property string name: helper.first(["a"], "b")
+          property real wrong: helper.first(["a"], "b")
+          property real big: helper.small(2)
+          property real text: helper.small("2")
+          property string key: helper.pair("a", "b")
+          property string off: helper.pair("a", 1)
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Main.ljos:5:32: error: `wrong` is a real; this gives it a string [ts-assign-type]
+        Main.ljos:7:44: error: `x` is a number; this gives it a string [ts-assign-type]
+        Main.ljos:9:49: error: `value` is a string; this gives it a number [ts-assign-type]
+        2 files, 3 errors, 0 warnings
+        ljos: 3 errors
+        """
+
     Scenario: A generic function of a module is held to what its type parameters are called with
       Given the file "calls.ts":
         """ts
