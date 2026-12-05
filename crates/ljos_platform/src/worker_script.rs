@@ -575,9 +575,9 @@ pub fn set_worker_time_limit(engine: &Engine, limit: Option<Duration>) {
 }
 
 /// Lets the engine's workers run for up to `budget` of real time, delivering
-/// what they say as it arrives, and returns as soon as every worker has
-/// answered everything it was sent and its answers are delivered (or
-/// answers are held): true then, false when `budget` ran out first.
+/// what they say as it arrives, held answers or not, and returns as soon
+/// as every worker has answered everything it was sent and its answers
+/// are delivered: true then, false when `budget` ran out first.
 ///
 /// For a harness whose clock is its own: the application's timers move
 /// with it, a worker's thread does not, so time the harness lets pass is
@@ -596,7 +596,7 @@ pub fn let_workers_run(engine: &Engine, budget: Duration) -> bool {
             .borrow()
             .values()
             .all(Owner::at_rest);
-        at_rest && (platform.is_held() || platform.is_drained())
+        at_rest && platform.is_drained()
     })
 }
 
