@@ -294,7 +294,7 @@ Feature: A program built from a directory carries only what its files reach
     Scenario: Asking for the compiler turns shaking off
       When the author runs "mise-tasks/bundle . --dry --inspector"
       Then the command exits with status 0
-      And the command's output mentions "malleable: keeps every module"
+      And the command's output mentions "malleable: keeps every standard module"
 
     Scenario: Shaking is turned off by name
       When the author runs "mise-tasks/bundle . --dry --shake none"

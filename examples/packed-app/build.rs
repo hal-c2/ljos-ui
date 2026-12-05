@@ -87,7 +87,7 @@ fn main() {
     // The inspector links the compiler, and what it is asked to make may
     // name anything (ARCHITECTURE.md goal 1).
     if std::env::var_os("CARGO_FEATURE_INSPECTOR").is_some() && shake != Shake::None {
-        println!("cargo:warning=malleable: keeps every module");
+        println!("cargo:warning=malleable: keeps every standard module");
         shake = Shake::None;
     }
     let mut options = Options::new()

@@ -67,7 +67,7 @@ if [ -n "$out" ]; then out="$(from_asked "$out")"; else out="$(checkout_dir bund
 # the same of a build with the inspector.
 if [ "$inspector" = true ]; then
   shake=none
-  echo "malleable: keeps every module"
+  echo "malleable: keeps every standard module; opt-in modules (localstorage, xml, …) only when reached or named with --with"
 elif [ "$shake" = none ]; then
   echo "keeps every module (--shake none)"
 fi
