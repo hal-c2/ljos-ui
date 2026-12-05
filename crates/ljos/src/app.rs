@@ -1206,6 +1206,43 @@ pub fn register_pack_files(engine: &Engine, source: &MapSource) {
     for path in source.left_out_files() {
         images.register_left_out(&source.resource_url(path), path);
     }
+    install_pack_catalogs(engine, source);
+}
+
+/// The directory of a pack that holds its catalogues, one `.ljl` file a
+/// language (`ljos::build` writes them from the application's `i18n`).
+const CATALOGS: &str = "i18n/";
+
+/// A catalogue's bytes where the pack holds them, uncopied.
+struct PackBytes(ljos_engine::ResourceBytes);
+
+impl AsRef<[u8]> for PackBytes {
+    fn as_ref(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+/// Installs the catalogues `source` carries, in name order as `ljos run`
+/// installs a directory's, and tells `engine` those its build left out,
+/// so that a UI language that would use one says so.
+fn install_pack_catalogs(engine: &Engine, source: &MapSource) {
+    let is_catalog = |path: &str| path.starts_with(CATALOGS) && path.ends_with(".ljl");
+    // `resources` are in name order.
+    for (path, bytes) in source.resources().filter(|&(path, _)| is_catalog(path)) {
+        match ljos_i18n::Ljl::open(PackBytes(bytes.clone())) {
+            Ok(catalog) => engine.install_catalog(Box::new(catalog)),
+            // The program runs in its source language rather than not at all.
+            Err(error) => engine.warn(format!("{path}: {error}")),
+        }
+    }
+    let left_out: Vec<String> = source
+        .left_out_files()
+        .filter(|&path| is_catalog(path))
+        .map(|path| path[CATALOGS.len()..path.len() - ".ljl".len()].to_owned())
+        .collect();
+    if !left_out.is_empty() {
+        engine.set_left_out_catalogs(left_out);
+    }
 }
 
 /// The second half of [`prepare`]: the context, then the window hooks.

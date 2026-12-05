@@ -94,6 +94,23 @@
 //! everything (ARCHITECTURE.md goal 1): a pack with its sources is never
 //! shaken, and keeps its descriptions.
 //!
+//! The pack carries the application's catalogues, the `.po`, Qt Linguist
+//! `.ts` and `.ljl` files in the `i18n` directory beside its QML, as one
+//! `.ljl` file per language, which the program installs as it starts
+//! ([`Options::catalogues`] says what). A build that shakes writes of each
+//! only the messages its QML reaches (§7, S8), every one when a script or
+//! a computed key translates a text the pass cannot name, and only the
+//! languages [`Options::with_locales`] names when it is told: the program
+//! says which language's catalogue was left out when its UI language
+//! would use one. It cuts the fonts [`Options::subsetting_font`] names to
+//! the characters the QML and the catalogues write out ([`Options::fonts`]
+//! says what), keeping the glyph ids, so a character made while the
+//! program runs falls back to another face; a font whose glyphs may be
+//! drawn other than by their characters, or every one when the program
+//! makes a character from its number, is kept whole. A build that does not
+//! shake carries every message of every language and every font whole, as
+//! a user's edit may write text in any of them.
+//!
 //! ```ignore
 //! // main.rs, beside a pack built with `Options::new().with_shake(Shake::Types)`
 //! mod modules {
@@ -120,6 +137,8 @@
 //! that does not shake carries every style.
 
 mod assets;
+mod catalogs;
+mod fonts;
 mod shake;
 mod styles;
 
@@ -132,6 +151,8 @@ use ljos_compiler::sources::PackSources;
 use ljos_engine::{Engine, EngineError, MapSource, TypeDump, TypeDumpError};
 use ljos_front::project::ControlsStyle;
 
+pub use self::catalogs::Catalogues;
+pub use self::fonts::Fonts;
 pub use self::shake::{Crate, Registration, Shake};
 pub use self::styles::{Carried, STYLE_PACK, STYLES_PACK, Style};
 pub use crate::compile::{CompileError, EngineOracle, EngineType, NativeTypeError};
@@ -188,6 +209,10 @@ pub enum BuildError {
     /// The compiled files do not fit in a pack.
     #[error(transparent)]
     Pack(EngineError),
+    /// A catalogue under the QML's `i18n` directory could not be read,
+    /// or written as the pack's.
+    #[error("{}: {message}", path.display())]
+    Catalogue { path: PathBuf, message: String },
     /// The pack could not be written.
     #[error("{}: {source}", path.display())]
     Write {
@@ -367,6 +392,13 @@ pub struct Options {
     /// ([`stripping_docs`](Self::stripping_docs)), or none when the build
     /// script did not say: then a shaken pack does.
     strip_docs: Option<bool>,
+    /// The locales a shaken program ships the catalogues of
+    /// ([`with_locales`](Self::with_locales)), or none when the build
+    /// script did not say: then every one.
+    locales: Option<BTreeSet<String>>,
+    /// Patterns of the fonts a shaken pack cuts to the characters its
+    /// program writes out ([`subsetting_font`](Self::subsetting_font)).
+    subset: Vec<String>,
 }
 
 /// What a shaken build leaves out of the files it carries
@@ -501,6 +533,8 @@ impl Default for Options {
             crates: Vec::new(),
             linked: None,
             strip_docs: None,
+            locales: None,
+            subset: Vec::new(),
         }
     }
 }
@@ -656,6 +690,43 @@ impl Options {
         self
     }
 
+    /// A build that shakes carries the catalogues of `locales` (`de`,
+    /// `pt_BR`) alone, and lists the others as left out: the program says
+    /// so when its UI language would use one. A locale ships its
+    /// language's catalogue as well (`de_AT` ships `de`, which it falls
+    /// back to), and a language its locales' (`de` ships `de_AT`). Case,
+    /// and `-` against `_`, do not count. A catalogue that names no
+    /// language is carried whatever its build ships. A build that does not
+    /// shake carries every language, as a user's edit may switch to any.
+    #[must_use]
+    pub fn with_locales<S: Into<String>>(mut self, locales: impl IntoIterator<Item = S>) -> Self {
+        self.locales
+            .get_or_insert_with(BTreeSet::new)
+            .extend(locales.into_iter().map(Into::into));
+        self
+    }
+
+    /// A build that shakes cuts each font it carries that `pattern` names
+    /// (`fonts/icons.ttf`, `fonts/*.ttf`; `*` stands for any run of
+    /// characters) down to the glyphs of the characters its QML, its
+    /// scripts and its catalogues write out, with printable ASCII and the
+    /// no-break space, which formatted numbers and dates are made of. The
+    /// glyph ids stay, so the font's other tables are kept as they are; a
+    /// character left out falls back to another face. Meant for an icon
+    /// font, of which a program shows a few glyphs: text a user types,
+    /// or text read while the program runs (a file, the network), may be
+    /// in characters the build never saw. A font whose glyphs may be drawn
+    /// other than by their characters (substitution, colour layers,
+    /// variations), one whose outlines are not TrueType, and every one when
+    /// the program makes a character from its number
+    /// (`String.fromCodePoint`), is kept whole, and [`fonts`](Self::fonts)
+    /// says why.
+    #[must_use]
+    pub fn subsetting_font(mut self, pattern: impl Into<String>) -> Self {
+        self.subset.push(pattern.into());
+        self
+    }
+
     /// Whether a pack, `shaken` or not, drops the files' descriptions.
     fn strips_docs(&self, shaken: bool) -> bool {
         !self.sources && self.strip_docs.unwrap_or(shaken)
@@ -683,6 +754,11 @@ impl Options {
             {
                 needs.insert(need);
             }
+        }
+        // A font a keep pattern names is carried whatever names it, and
+        // one packed as WOFF is read only with its reader.
+        if self.keep.iter().any(|pattern| reach::is_woff_file(pattern)) {
+            needs.insert(Need::Woff);
         }
         needs
     }
@@ -730,6 +806,20 @@ impl Options {
         };
         let mut source = source.clone();
         self.carry(&mut source, dirs, reach)?;
+        // A pack with its sources is never shaken: what its users write
+        // may show any text in any language.
+        let shaking = shaken && !self.sources;
+        let (_, characters) = catalogs::carry(
+            &mut source,
+            dirs,
+            &catalogs::Shaking {
+                reach: reach.filter(|_| shaking),
+                locales: self.locales.as_ref().filter(|_| shaking),
+            },
+        )?;
+        if let (true, Some(reach)) = (shaking, reach) {
+            fonts::subset(&mut source, &self.subset, reach, characters);
+        }
         if self.strips_docs(shaken) {
             let described: Vec<String> = source
                 .keys()
@@ -953,6 +1043,41 @@ impl Options {
             .filter(|key| !left_out.contains(key))
             .collect();
         Ok(CarriedFiles::Reached { carried, left_out })
+    }
+
+    /// What a pack built from `dirs` for `reach` carries of the catalogues
+    /// in their `i18n` directories: every message of every language when
+    /// the build does not shake, else the messages `reach` reaches (every
+    /// one when it translates a text it cannot name, or has no root), of
+    /// the languages [`with_locales`](Self::with_locales) names. What a
+    /// build's report prints.
+    pub fn catalogues(&self, dirs: &[&Path], reach: &Reach) -> Result<Catalogues, BuildError> {
+        let shaking = self.shake() != Shake::None;
+        let shaking = catalogs::Shaking {
+            reach: (shaking && reach.root.is_some()).then_some(reach),
+            locales: self.locales.as_ref().filter(|_| shaking),
+        };
+        let mut scratch = MapSource::new();
+        catalogs::carry(&mut scratch, dirs, &shaking).map(|(catalogues, _)| catalogues)
+    }
+
+    /// What a pack built from `dirs` for `reach` does to the fonts
+    /// [`subsetting_font`](Self::subsetting_font) names: nothing when the
+    /// build does not shake or `reach` has no root, else what
+    /// [`pack_reached`](Self::pack_reached) cuts, and what it keeps whole
+    /// and why. What a build's report prints.
+    pub fn fonts(&self, dirs: &[&Path], reach: &Reach) -> Result<Fonts, BuildError> {
+        if self.shake() == Shake::None || reach.root.is_none() || self.subset.is_empty() {
+            return Ok(Fonts::default());
+        }
+        let mut scratch = MapSource::new();
+        self.carry(&mut scratch, dirs, Some(reach))?;
+        let shaking = catalogs::Shaking {
+            reach: Some(reach),
+            locales: self.locales.as_ref(),
+        };
+        let (_, characters) = catalogs::carry(&mut scratch, dirs, &shaking)?;
+        Ok(fonts::subset(&mut scratch, &self.subset, reach, characters))
     }
 
     /// Puts the files under `dirs` this build carries into `source`: of
@@ -1529,6 +1654,10 @@ fn merge(into: &mut Reach, from: Reach) {
     for (context, texts) in from.strings {
         into.strings.entry(context).or_default().extend(texts);
     }
+    into.translating.extend(from.translating);
+    // Each character once, in code point order, as the pass writes them.
+    let characters: BTreeSet<char> = into.characters.chars().chain(from.characters.chars()).collect();
+    into.characters = characters.into_iter().collect();
     into.stood_in.extend(from.stood_in);
     for (file, names) in from.unresolved {
         into.unresolved.entry(file).or_default().extend(names);
