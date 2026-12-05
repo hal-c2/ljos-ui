@@ -34,7 +34,7 @@ use crate::{
 };
 
 mod check;
-pub(crate) use check::{imports_ljos_ui, scripts_are_javascript};
+pub(crate) use check::scripts_are_javascript;
 mod expressions;
 pub(crate) mod routes;
 mod statics;

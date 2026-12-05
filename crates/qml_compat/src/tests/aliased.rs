@@ -235,3 +235,62 @@ fn a_root_under_a_name_is_the_type_without_it() {
     assert_eq!(root.type_name, "Rectangle");
     assert_eq!(root.imports, ["QtQuick"]);
 }
+
+/// A file in Ljós's API that imports Qt's module under a name too names
+/// bare what Ljós's API gives it, and each `Q.Name` is kept for what Ljós's
+/// API lacks of it, by name (docs/DIALECT.md §6).
+#[test]
+fn a_file_in_ljos_api_is_kept_for_the_qt_type_it_names_under_a_name() {
+    let source =
+        "import Ljos.Ui\nimport QtQuick as Q\nItem {\n  Rectangle { }\n  Q.ShaderEffect { }\n}\n";
+    assert_eq!(
+        aliased_cause(source),
+        (
+            Aliased::Missing {
+                qualifier: "Q".into(),
+                name: "ShaderEffect".into()
+            },
+            source.find("Q.ShaderEffect").unwrap()
+        )
+    );
+    assert_eq!(
+        Cause::Aliased(aliased_cause(source).0).to_string(),
+        "it names `Q.ShaderEffect`, which is not lowered yet: Ljós's API has no ShaderEffect yet"
+    );
+    assert_eq!(
+        aliased_cause("import Ljos.Ui\nimport QtQuick as Q\nItem { Q.Rectangle { } }\n").0,
+        Aliased::OwnType {
+            qualifier: "Q".into(),
+            name: "Rectangle".into(),
+            ljos: "Ljos.Ui".into()
+        }
+    );
+    assert_eq!(
+        aliased_cause("import Ljos.Ui\nimport QtQuick as Q\nItem { Q.Timer { } }\n").0,
+        Aliased::NotImported {
+            qualifier: "Q".into(),
+            name: "Timer".into(),
+            ljos: "Ljos.Core".into()
+        }
+    );
+}
+
+/// Where each `Q.Name` is Qt's type in Ljós's API, its `.ljos` file names
+/// it bare and does not import Qt's module.
+#[test]
+fn a_file_in_ljos_api_drops_the_qt_import_whose_types_ljos_api_has() {
+    let source = "import Ljos.Ui\nimport QtQuick as Q\n\nItem {\n  transformOrigin: Q.Item.TopLeft\n  Rectangle { }\n}\n";
+    assert_eq!(
+        crate::without_qt_names(source).map(|done| done.map_err(|kept| kept.cause)),
+        Some(Ok((
+            "import Ljos.Ui\n\nItem {\n  transformOrigin: Item.TopLeft\n  Rectangle { }\n}\n"
+                .to_owned(),
+            2
+        )))
+    );
+    // Without Ljós's API it is Qt's file, which the pass lowers whole.
+    assert_eq!(
+        crate::without_qt_names("import QtQuick as Q\nQ.Item { }\n").map(|d| d.is_ok()),
+        None
+    );
+}
