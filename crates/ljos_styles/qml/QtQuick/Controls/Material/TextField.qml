@@ -67,7 +67,9 @@ T.TextField {
         id: placeholder
         x: control.leftPadding
         width: control.width - (control.leftPadding + control.rightPadding)
-        restY: control.topPadding + (control.availableHeight - implicitHeight) / 2
+        // A text field is a text input, not a control: it has no
+        // availableHeight, so the height inside its paddings is its own.
+        restY: control.topPadding + (control.height - control.topPadding - control.bottomPadding - implicitHeight) / 2
         filled: control.__filled
         floatY: control.__filled ? 8
                                  : control.topInset - placeholder.implicitHeight * placeholder.floatScale / 2

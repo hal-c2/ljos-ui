@@ -17,7 +17,6 @@ T.ScrollBar {
 
     readonly property var look: Aqua.roles(control.palette)
     readonly property bool legacy: control.policy === T.ScrollBar.AlwaysOn
-    readonly property bool vertical: control.orientation === Qt.Vertical
 
     implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
                             implicitContentWidth + leftPadding + rightPadding)
