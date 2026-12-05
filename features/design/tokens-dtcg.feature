@@ -34,7 +34,7 @@ Feature: A theme as Design Tokens for design tools
           "accent": { "light": "#6a1b9a", "dark": "#ce93d8" },
           "scrim": "#80000000"
         },
-        "Shape": { "medium": 10 },
+        "Corners": { "medium": 10 },
         "Typography": { "bodyWeight": 500 },
         "Motion": { "enterPanel": 220, "easeOut": [0.2, 0, 0, 1, 1, 1] }
       }
@@ -50,9 +50,9 @@ Feature: A theme as Design Tokens for design tools
     And the JSON file "theme.tokens.json" has "/Colors/accent/dark/$value/hex" equal to "#ce93d8"
     And the JSON file "theme.tokens.json" has "/Colors/scrim/$value/alpha" equal to 0.502
     And the JSON file "theme.tokens.json" has "/Colors/scrim/$value/hex" equal to "#000000"
-    And the JSON file "theme.tokens.json" has "/Shape/medium/$type" equal to "dimension"
-    And the JSON file "theme.tokens.json" has "/Shape/medium/$value/value" equal to 10
-    And the JSON file "theme.tokens.json" has "/Shape/medium/$value/unit" equal to "px"
+    And the JSON file "theme.tokens.json" has "/Corners/medium/$type" equal to "dimension"
+    And the JSON file "theme.tokens.json" has "/Corners/medium/$value/value" equal to 10
+    And the JSON file "theme.tokens.json" has "/Corners/medium/$value/unit" equal to "px"
     And the JSON file "theme.tokens.json" has "/Typography/bodyWeight/$type" equal to "fontWeight"
     And the JSON file "theme.tokens.json" has "/Typography/bodyWeight/$value" equal to 500
     And the JSON file "theme.tokens.json" has "/Motion/enterPanel/$type" equal to "duration"
@@ -189,6 +189,32 @@ Feature: A theme as Design Tokens for design tools
     Then the command exits with status 1
     And the command's output mentions "brand.tokens.json:2:3: Ljos.Design has no singleton \"Colours\""
 
+  # The corners were the group `Shape` until the singleton hid the
+  # `Shape` of QtQuick.Shapes (#991): a file that has it is read for one
+  # more release, with a warning that names the new name, and written
+  # with the new one.
+  Scenario: The old name of the corners is read with a warning and written as Corners
+    Given the file "theme.json" without its indentation:
+      """json
+      {
+        "Shape": { "medium": 10 }
+      }
+      """
+    And the file "brand.tokens.json" without its indentation:
+      """json
+      {
+        "Shape": { "small": { "$type": "dimension", "$value": { "value": 3, "unit": "px" } } }
+      }
+      """
+    When the author runs "ljos design tokens export theme.json --out theme.tokens.json"
+    Then the command exits with status 0
+    And the command's output mentions "warning: theme.json:2:3: \"Shape\" is now \"Corners\": rename the group to \"Corners\" (\"Shape\" is read until the next release)"
+    And the JSON file "theme.tokens.json" has "/Corners/medium/$value/value" equal to 10
+    When the author runs "ljos design tokens import brand.tokens.json --out brand.json"
+    Then the command exits with status 0
+    And the command's output mentions "warning: brand.tokens.json:2:3: \"Shape\" is now \"Corners\""
+    And the JSON file "brand.json" has "/Corners/small" equal to 3
+
   Scenario: A theme comes back from Design Tokens as it was
     Given the file "theme.json" without its indentation:
       """json
@@ -199,7 +225,7 @@ Feature: A theme as Design Tokens for design tools
           "seedHue": 30.5
         },
         "Spacing": { "unit": 5 },
-        "Shape": { "small": 2, "full": 9999 },
+        "Corners": { "small": 2, "full": 9999 },
         "Typography": { "bodySize": 15, "bodyWeight": 500 },
         "Motion": {
           "press": 90,
@@ -217,8 +243,8 @@ Feature: A theme as Design Tokens for design tools
     And the JSON file "again.json" has "/Colors/scrim" equal to "#80000000"
     And the JSON file "again.json" has "/Colors/seedHue" equal to 30.5
     And the JSON file "again.json" has "/Spacing/unit" equal to 5
-    And the JSON file "again.json" has "/Shape/small" equal to 2
-    And the JSON file "again.json" has "/Shape/full" equal to 9999
+    And the JSON file "again.json" has "/Corners/small" equal to 2
+    And the JSON file "again.json" has "/Corners/full" equal to 9999
     And the JSON file "again.json" has "/Typography/bodySize" equal to 15
     And the JSON file "again.json" has "/Typography/bodyWeight" equal to 500
     And the JSON file "again.json" has "/Motion/press" equal to 90

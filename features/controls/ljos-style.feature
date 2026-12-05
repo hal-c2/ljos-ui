@@ -932,16 +932,16 @@ Feature: Ljós's own style: the controls of Ljos.Controls
         """
       Then the property "tip.background.radius" of "root" is 0
 
-  Rule: The corners are Ljos.Design's shape roles
+  Rule: A control's corners are the roles of Ljos.Design's Corners
 
-    # A control is rounded by Shape.medium, what sits inside one by
-    # Shape.small and a surface by Shape.large, so a theme.json rounds
+    # A control is rounded by Corners.medium, what sits inside one by
+    # Corners.small and a surface by Corners.large, so a theme.json rounds
     # every control at once; a tab's corner is between the small and the
     # control's.
-    Scenario: Shape.medium is a radius every block reads
+    Scenario: Corners.medium is a radius every block reads
       Given the theme file "theme.json" is:
         """json
-        { "Shape": { "small": 2, "medium": 6, "large": 10 } }
+        { "Corners": { "small": 2, "medium": 6, "large": 10 } }
         """
       And the QML:
         """qml
