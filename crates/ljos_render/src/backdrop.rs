@@ -1125,16 +1125,14 @@ pub fn glass_cpu(
         let [a, b, c, d, _, _] = place.to_device.as_coeffs();
         Affine::new([a, b, c, d, 0.0, 0.0])
     };
-    let blurred = m
-        .samples()
-        .then(|| {
-            Blurred::new(
-                beneath,
-                m.blur.max(0.0) * scale as f32,
-                m.clarity > 0.0,
-                sharp_spread(scale as f32),
-            )
-        });
+    let blurred = m.samples().then(|| {
+        Blurred::new(
+            beneath,
+            m.blur.max(0.0) * scale as f32,
+            m.clarity > 0.0,
+            sharp_spread(scale as f32),
+        )
+    });
     let (lx, ly) = light_direction(m.light_angle);
     let lens_px = f64::from(m.lensing) * scale;
     let edge_px = f64::from(m.edge.max(0.0)) * scale;
