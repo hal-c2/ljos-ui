@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 
 use ljos_runtime::{DrainBudget, SystemClock, UiHandle, UiInbox};
 use ljos_worker::{
-    Api, Delivery, LogLevel, Refused, Source, Worker, WorkerConfig, WorkerFault, WorkerId,
-    WorkerLimits, WorkerValue,
+    Api, Delivery, LogLevel, LoweredScript, Refused, Source, Worker, WorkerConfig, WorkerFault,
+    WorkerId, WorkerLimits, WorkerValue,
 };
 
 const ID: WorkerId = WorkerId {
@@ -695,6 +695,88 @@ fn a_module_worker_posts_what_on_message_returns() {
         vec![s("posted now"), s("returned now"), s("settled later")]
     );
     assert!(owner.warnings().is_empty(), "{:?}", owner.warnings());
+}
+
+/// A module as the compiler ships it: a function of its URL and what it
+/// imports, that gives back what it exports.
+fn lowered(key: &str, body: &str, exports: &[&str], imports: &[&str]) -> LoweredScript {
+    let members: Vec<String> = exports
+        .iter()
+        .map(|name| format!("get {name}() {{ return {name}; }}"))
+        .collect();
+    LoweredScript {
+        key: key.to_owned(),
+        name: format!("file:///app/{key}"),
+        source: format!(
+            "(function (__ljos_url, __ljos_imports) {{\"use strict\";{body}\n;return {{ {} }};\n}})",
+            members.join(", ")
+        ),
+        imports: imports.iter().map(|k| (*k).to_owned()).collect(),
+    }
+}
+
+#[test]
+fn a_shipped_module_imports_what_was_shipped_with_it_and_answers() {
+    let (mut owner, ui) = Owner::new(64);
+    let maths = lowered(
+        "maths.lts",
+        "function square(n) { return n * n }",
+        &["square"],
+        &[],
+    );
+    let squares = lowered(
+        "squares.lts",
+        "const { square } = __ljos_imports[0];\nfunction onMessage(n) {\n  if (n < 0) throw new RangeError('no negative numbers')\n  postMessage('squaring')\n  return square(n)\n}",
+        &["onMessage"],
+        &["maths.lts"],
+    );
+    let source = Source::Lowered {
+        entry: "squares.lts".to_owned(),
+        scripts: vec![squares, maths],
+    };
+    let config = WorkerConfig {
+        api: Api::Module,
+        ..WorkerConfig::default()
+    };
+    let worker = start(ui, source, config);
+    worker.send(n(-1.0)).expect("room");
+    worker.send(n(7.0)).expect("room");
+    owner.until("two answers", |got| count_replies(got) == 2);
+    assert_eq!(owner.replies(), vec![s("squaring"), n(49.0)]);
+    // The line is the module's own: the wrapper keeps its lines.
+    assert_eq!(
+        owner.warnings(),
+        vec!["file:///app/squares.lts:3: RangeError: no negative numbers".to_owned()]
+    );
+}
+
+#[test]
+fn a_shipped_module_missing_an_import_warns_and_answers_nothing() {
+    let (mut owner, ui) = Owner::new(64);
+    let alone = lowered(
+        "alone.lts",
+        "const { square } = __ljos_imports[0];\nfunction onMessage(n) { return square(n) }",
+        &["onMessage"],
+        &["maths.lts"],
+    );
+    let source = Source::Lowered {
+        entry: "alone.lts".to_owned(),
+        scripts: vec![alone],
+    };
+    let config = WorkerConfig {
+        api: Api::Module,
+        ..WorkerConfig::default()
+    };
+    let worker = start(ui, source, config);
+    owner.until("the warning", |got| {
+        got.iter().any(|d| matches!(d, Delivery::Warning { .. }))
+    });
+    worker.send(n(2.0)).expect("room");
+    assert!(
+        owner.warnings()[0].contains("maths.lts was not shipped"),
+        "{:?}",
+        owner.warnings()
+    );
 }
 
 #[test]

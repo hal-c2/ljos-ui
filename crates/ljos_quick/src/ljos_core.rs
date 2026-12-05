@@ -2,8 +2,10 @@
 //! (docs/DIALECT.md §4.1): a timer, a handler for another object's
 //! signals, a binding set from outside, a component, a plain object of
 //! properties, the locale's enums, and the `Controller` an item is given
-//! behaviour with (§4.20), the `Task` that runs async work (§4.19), and
-//! `Clock` and `Instant`, the time as a value (§4.3).
+//! behaviour with (§4.20), the `Task` that runs async work (§4.19),
+//! `Clock` and `Instant`, the time as a value (§4.3), and the `Worker`
+//! that runs a typed module on a thread of its own (§4.29), which
+//! `ljos_platform` registers here.
 //!
 //! They are `QtQml`'s types, exported from this module too, so a file of
 //! Ljós's API and the Qt file it was lowered from make the same objects.
@@ -73,6 +75,7 @@ mod tests {
             "Task",
             "Clock",
             "Instant",
+            "Worker",
         ] {
             assert!(engine.lookup_type(MODULE, name).is_some(), "{name}");
             assert!(
