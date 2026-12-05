@@ -2,7 +2,10 @@
 //! its root, as `reaches QtQuick, QtQuick.Controls`
 //! (docs/research/14-tree-shaking.md §4). `mise run bundle` builds in the
 //! opt-in crates these name and no others: a module only a file nothing
-//! reaches imports is not built in. Then what the build carries of the
+//! reaches imports is not built in. Then the dependencies of the runtime
+//! it needs (§5, S5), as `needs network, regex` or `needs nothing`: the
+//! bundle turns on `ljos`'s features of those names, and a build that
+//! does not shake needs every one. Then what the build carries of the
 //! controls' styles (§6.4): `style: Basic` and the style files its QML
 //! reaches, or `carries every style` for a build that does not shake.
 
@@ -65,6 +68,12 @@ pub fn run(check: &Check) -> anyhow::Result<()> {
     }
     let modules: Vec<String> = modules.into_iter().collect();
     outln!("reaches {}", modules.join(", "));
+    let needs: Vec<&str> = options.needs(&reach).into_iter().map(|need| need.feature()).collect();
+    if needs.is_empty() {
+        outln!("needs nothing");
+    } else {
+        outln!("needs {}", needs.join(", "));
+    }
     // Against every module a build has, as `ljos::build` follows the
     // style files: the style is the one the bundle's build script
     // chooses, from this process's variables and the program's own
