@@ -315,12 +315,33 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         let Some(Target::Namespace(Source::Path(path))) = self.c.lookup(name, at)?.target else {
             return None;
         };
-        let key = self.c.project.front().import_dir(self.c.key, &path);
-        if erase::is_module(&path) {
+        self.script_module(&path)
+    }
+
+    /// The module the script the file imports as `path` is read as: the
+    /// module itself, or the declarations beside a JavaScript file.
+    pub(super) fn script_module(&mut self, path: &str) -> Option<usize> {
+        let key = self.c.project.front().import_dir(self.c.key, path);
+        if erase::is_module(path) {
             self.module_at(&key)
         } else {
             self.module_at(&erase::declarations_of(&key)?)
         }
+    }
+
+    /// The script and the name in it that the `.ljos` file imports by name
+    /// as `local` (`import { type Filter } from "./logic.lts"`), if it does.
+    pub(super) fn named_import(&self, local: &str) -> Option<(String, String)> {
+        if self.module.is_some() {
+            return None;
+        }
+        let front = self.c.project.front();
+        let (import, name) = front.summary(self.c.key)?.named(local)?;
+        let script = matches!(
+            ljos_front::imports::resolve(front, self.c.key, &import.specifier),
+            ljos_front::imports::Resolved::Script(_)
+        );
+        script.then(|| (import.specifier.clone(), name.imported.clone()))
     }
 
     /// The JavaScript file at `key` as a value: the module its
@@ -395,12 +416,20 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     /// when its first part names a module the file imports
     /// (`property Logic.Row picked`).
     pub(super) fn module_type(&mut self, parts: &[&str], span: Span) -> Option<Ty> {
-        let [namespace, name] = parts else {
-            return None;
+        let (index, name, at) = match parts {
+            [namespace, name] => (
+                self.imported_module(namespace, span.start)?,
+                (*name).to_string(),
+                Span::new(span.end - name.len() as u32, span.end),
+            ),
+            // `property Filter working` of `import { type Filter } from`.
+            [local] => {
+                let (specifier, name) = self.named_import(local)?;
+                (self.script_module(&specifier)?, name, span)
+            }
+            _ => return None,
         };
-        let index = self.imported_module(namespace, span.start)?;
-        let at = Span::new(span.end - name.len() as u32, span.end);
-        Some(self.exported_type(index, name, at))
+        Some(self.exported_type(index, &name, at))
     }
 
     /// Reports `name`, written at `span`, as one the module at `index`
