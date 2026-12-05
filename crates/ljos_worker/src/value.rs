@@ -16,7 +16,7 @@
 //! Where Qt crashes (a value that holds itself) or would recurse without
 //! end, the copy is refused with a [`CopyError`] instead.
 
-use rquickjs::{Ctx, Filter, Function, Object, Type, Value, qjs};
+use rquickjs::{Constructor, Ctx, Filter, Function, Object, Type, Value, qjs};
 
 /// How deep a value may nest. A deeper one is refused rather than copied
 /// on a stack that may not have room for it.
@@ -98,7 +98,7 @@ impl WorkerValue {
                 unsafe { Value::from_raw(ctx.clone(), raw) }
             }
             Self::RegExp { source, flags } => {
-                let make: Function = ctx.globals().get("RegExp")?;
+                let make: Constructor = ctx.globals().get("RegExp")?;
                 make.construct::<_, Value>((source.as_str(), flags.as_str()))?
             }
             Self::Array(items) => {
