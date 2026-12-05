@@ -3675,7 +3675,11 @@ again, and the rename rewrites the strings that name the file.
 
 ### 4.24 A `.ljos` file is strict, and starts from a prelude
 
-Designed 2026-12-02 (dialect 2, §13's M8), not built. It builds on §4.23:
+Designed 2026-12-02 (dialect 2, §13's M8). Built 2026-12-05: the
+prelude, its lookup order, `pragma Prelude: none`, and `prelude-shadow`,
+`import-clash` and `import-shadow`. Not built yet: `ljos-untyped-property`,
+`ljos-redundant-pragma`, `prelude-import`, and `Bound` as the default. It
+builds on §4.23:
 once the extension says a file is Ljós's, nothing about the file has to be
 guessed from what it imports, so a `.ljos` file can say less and be held to
 more. A `.qml` file is untouched by everything in §4.24 to §4.27: it has
@@ -3844,7 +3848,13 @@ another file).
 
 ### 4.25 Imports and exports: TC39's modules
 
-Designed 2026-12-02 (M8), not built. A `.ljos` file imports scripts,
+Designed 2026-12-02 (M8). Built 2026-12-05: named, type, star, file and
+directory imports, `export component`, files of components, their
+lowering to QML's forms (the IR and the engine are unchanged),
+`ljos-import-names`, `import-shadow`, an `unknown-type` that lists what a
+file exports, and `qml-ljos-syntax` for these forms in a `.qml` file. Not
+built yet: `ljos-qml-import`, `ljos migrate`'s rewrite, and a hot reload
+that follows an export. A `.ljos` file imports scripts,
 TypeScript types and other files' components with TC39's import
 declaration, and exports the components it declares with TC39's `export`.
 The syntax is ECMAScript's, character for character; what is new is only
