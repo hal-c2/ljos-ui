@@ -10,10 +10,14 @@
 //! reaches, or `carries every style` for a build that does not shake.
 //! Then what it leaves out of the files beside its QML (§7, S6): `leaves
 //! out img/old.png, fonts/title.ttf`, `leaves out no files`, or `carries
-//! every file` for a build that does not shake. Last, when it leaves any
-//! out, each path computed with nothing of it written out, which names
-//! nothing the build can see: `computed: Main.qml:4:27 may name a file
-//! the build leaves out (--keep keeps it)`.
+//! every file` for a build that does not shake. When it leaves any out,
+//! each path computed with nothing of it written out, which names nothing
+//! the build can see: `computed: Main.qml:4:27 may name a file the build
+//! leaves out (--keep keeps it)`. Last what it leaves out of the files it
+//! carries (§7, S7): `drops Main.qml Old, logic.lts cube, unread.lts (not
+//! run)`, each inline component nothing reaches, export nothing reads and
+//! module nothing reads anything of, `drops no components or exports`, or
+//! `keeps every component and export` for a build that does not shake.
 
 use std::collections::BTreeSet;
 
@@ -116,5 +120,6 @@ pub fn run(check: &Check) -> anyhow::Result<()> {
             }
         }
     }
+    outln!("{}", options.dead_code(&source, &reach).line());
     Ok(())
 }

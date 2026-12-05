@@ -12,6 +12,9 @@
 #USAGE flag "--keep-style <style>" help="Carry every file of this style (Universal) besides the one the QML was compiled for (QT_QUICK_CONTROLS_STYLE), so the program started with it is not told its build left it out; may be given again"
 #USAGE flag "--list-styles" help="Also list the style files the build carries"
 #USAGE flag "--list-files" help="Also list the files beside the QML the build leaves out (without it, they are counted)"
+#USAGE flag "--list-code" help="Also list the components and exports the build drops (without it, they are counted)"
+#USAGE flag "--strip-docs" help="Drop the files' /// descriptions from the pack, as a shaken build does unless told --keep-docs; the inspector keeps them"
+#USAGE flag "--keep-docs" help="Carry the files' /// descriptions in a shaken build too"
 #USAGE flag "--profile <name>" help="Cargo's profile (default: small, for size; release builds quicker and larger)"
 #USAGE flag "--out <file>" help="Where the program goes (default: bundle/<directory's name> under this checkout's corner of the target directory)"
 #USAGE flag "--report" help="Say what the program weighs: its stripped size, its size under gzip -9, its sections and its symbols by crate and by family of crates (scripts/size_report.py), also written as <out>.size.json; needs python3, and nm and strip (binutils, or LLVM's)"
@@ -24,6 +27,7 @@ set -euo pipefail
 # variables, so that the script runs the same when it is started directly.
 dir=. root=Main title="" triple="" features=() out="" dry=false profile=small report=false
 shake=types keep=() keep_styles=() inspector=false list_styles=false list_files=false
+list_code=false docs=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --root) root="${2:?--root needs a name}"; shift ;;
@@ -44,6 +48,9 @@ while [ $# -gt 0 ]; do
     --keep-style=*) keep_styles+=("${1#*=}") ;;
     --list-styles) list_styles=true ;;
     --list-files) list_files=true ;;
+    --list-code) list_code=true ;;
+    --strip-docs) docs=strip ;;
+    --keep-docs) docs=keep ;;
     --profile) profile="${2:?--profile needs a name}"; shift ;;
     --profile=*) profile="${1#*=}" ;;
     --out) out="${2:?--out needs a file}"; shift ;;
@@ -78,6 +85,19 @@ if [ "$inspector" = true ]; then
 elif [ "$shake" = none ]; then
   echo "keeps every module (--shake none)"
 fi
+# The descriptions (`///`) are read by an author's tools, never by what
+# runs: a shaken pack drops them unless told to keep them, one that keeps
+# everything carries them unless told to drop them, and a program that
+# links the compiler always carries them, for its author's tools.
+if [ "$inspector" = true ]; then
+  [ "$docs" != strip ] || echo "malleable: keeps its descriptions (--strip-docs is not for --inspector)"
+  docs=keep
+fi
+case "$docs" in
+  keep) docs_line="keeps descriptions" ;;
+  strip) docs_line="drops descriptions" ;;
+  *) if [ "$shake" = none ]; then docs_line="keeps descriptions"; else docs_line="drops descriptions"; fi ;;
+esac
 
 # What the QML reaches, as `ljos check --reaches` reads it: the opt-in
 # modules among it are built in, and no others. A program that keeps
@@ -105,11 +125,14 @@ fi
 # does not shake), the style the QML is compiled for (`style: Basic`, or
 # `carries every style`), for a build that shakes the style files it
 # carries, the files beside the QML it leaves out (`leaves out
-# img/old.png`, `leaves out no files`, or `carries every file`), and where
-# a path it cannot see is computed (`computed: Main.qml:4:27 …`). Read by
-# what each begins with, as the style files' line is not always there.
+# img/old.png`, `leaves out no files`, or `carries every file`), where
+# a path it cannot see is computed (`computed: Main.qml:4:27 …`), and the
+# components and exports it drops (`drops Main.qml Old, logic.lts cube`,
+# `drops no components or exports`, or `keeps every component and
+# export`). Read by what each begins with, as the style files' line is not
+# always there.
 reach_out="$("$ljos" "${reach_args[@]}" "$dir")" || die "$(task_name): cannot tell what $dir reaches"
-reaches="" needs="" style="" carries="" files="" computed=()
+reaches="" needs="" style="" carries="" files="" computed=() code=""
 while IFS= read -r line; do
   case "$line" in
     "reaches "*) reaches="${line#reaches }" ;;
@@ -117,6 +140,7 @@ while IFS= read -r line; do
     "style: "* | "carries every style") [ -n "$style" ] || style="$line" ;;
     "carries every file" | "leaves out "*) files="$line" ;;
     "computed: "*) computed+=("$line") ;;
+    "keeps every component and export" | "drops "*) code="$line" ;;
     "carries "*) carries="$line" ;;
   esac
 done <<<"$reach_out"
@@ -142,6 +166,22 @@ case "$files" in
 esac
 # Always, as the files such a path names are the ones a program misses.
 for line in ${computed[@]+"${computed[@]}"}; do echo "$line"; done
+# As the files: counted, and listed when asked.
+case "$code" in
+  "") ;;
+  "keeps every component and export" | "drops no components or exports") echo "$code" ;;
+  *)
+    if [ "$list_code" = true ]; then
+      echo "$code"
+    else
+      # A comma ends each but the last (`drops Main.qml Old, logic.lts cube`).
+      count=$(($(printf '%s' "$code" | tr -cd ',' | wc -c) + 1))
+      if [ "$count" = 1 ]; then noun="component or export"; else noun="components and exports"; fi
+      echo "drops $count $noun nothing uses (--list-code lists them)"
+    fi
+    ;;
+esac
+echo "$docs_line"
 IFS=, read -r -a reached <<<"${reaches// /}"
 # Each opt-in module's crate (examples/packed-app/Cargo.toml), by the
 # modules it registers. `Ljos.Models` is the JSON model's and some of
@@ -198,7 +238,7 @@ if [ "$report" = true ]; then
 fi
 
 if [ "$dry" = true ]; then
-  printf '%sLJOS_APP_DIR=%s LJOS_APP_ROOT=%s LJOS_APP_TITLE=%q LJOS_APP_SHAKE=%s LJOS_APP_KEEP=%q LJOS_APP_KEEP_STYLE=%q cargo %s --message-format=json-render-diagnostics\n' "${keep_symbols:+$keep_symbols=false }" "$dir" "$root" "$title" "$shake" "$kept" "$kept_styles" "${args[*]}"
+  printf '%sLJOS_APP_DIR=%s LJOS_APP_ROOT=%s LJOS_APP_TITLE=%q LJOS_APP_SHAKE=%s LJOS_APP_KEEP=%q LJOS_APP_KEEP_STYLE=%q LJOS_APP_DOCS=%s cargo %s --message-format=json-render-diagnostics\n' "${keep_symbols:+$keep_symbols=false }" "$dir" "$root" "$title" "$shake" "$kept" "$kept_styles" "$docs" "${args[*]}"
   echo "into $out"
   if [ "$report" = true ]; then
     # What a report would hold, without a size: nothing was built to weigh.
@@ -274,7 +314,7 @@ fi
 # where the workspace is, wherever the script was started.
 pins="$(mkdir -p "$(checkout_dir bundle)" && mktemp -d "$(checkout_dir bundle)/run.XXXXXX")"
 trap 'rm -rf "$pins"' EXIT
-programs="$(cd "$ljos_root" && LJOS_APP_DIR="$dir" LJOS_APP_ROOT="$root" LJOS_APP_TITLE="$title" LJOS_APP_SHAKE="$shake" LJOS_APP_KEEP="$kept" LJOS_APP_KEEP_STYLE="$kept_styles" pin_programs "$pins" "${args[@]}")" ||
+programs="$(cd "$ljos_root" && LJOS_APP_DIR="$dir" LJOS_APP_ROOT="$root" LJOS_APP_TITLE="$title" LJOS_APP_SHAKE="$shake" LJOS_APP_KEEP="$kept" LJOS_APP_KEEP_STYLE="$kept_styles" LJOS_APP_DOCS="$docs" pin_programs "$pins" "${args[@]}")" ||
   die "$(task_name): cargo failed"
 built="$(pinned_program packed-app "$programs")"
 [ -n "$built" ] || die "$(task_name): cargo built no program"

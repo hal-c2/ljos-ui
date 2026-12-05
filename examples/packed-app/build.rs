@@ -13,6 +13,10 @@
 //! `LJOS_APP_KEEP_STYLE` the styles whose files it carries besides the one
 //! the QML is compiled for (`QT_QUICK_CONTROLS_STYLE`): a shaken build
 //! writes those it carries beside the pack, which `modules.rs` embeds.
+//! A shaken build also leaves out of the files it carries the components
+//! and exports nothing uses, and their `///` descriptions:
+//! `LJOS_APP_DOCS=keep` carries those, `strip` drops them from a build
+//! that does not shake too. The inspector always carries them.
 //!
 //! The package's features `network`, `regex` and `markdown` say which of
 //! the runtime's optional dependencies the program links; a shaken build
@@ -76,6 +80,7 @@ fn main() {
         "LJOS_APP_SHAKE",
         "LJOS_APP_KEEP",
         "LJOS_APP_KEEP_STYLE",
+        "LJOS_APP_DOCS",
     ] {
         println!("cargo:rerun-if-env-changed={var}");
     }
@@ -94,7 +99,8 @@ fn main() {
     };
     // The inspector links the compiler, and what it is asked to make may
     // name anything (ARCHITECTURE.md goal 1).
-    if std::env::var_os("CARGO_FEATURE_INSPECTOR").is_some() && shake != Shake::None {
+    let inspector = std::env::var_os("CARGO_FEATURE_INSPECTOR").is_some();
+    if inspector && shake != Shake::None {
         println!("cargo:warning=malleable: keeps every standard module");
         shake = Shake::None;
     }
@@ -104,6 +110,15 @@ fn main() {
         .with_shake(shake)
         .registering(CRATES)
         .linking_cargo_features();
+    // The inspector is an author's tool, and an author's tools read them.
+    let docs = std::env::var("LJOS_APP_DOCS").unwrap_or_default();
+    options = match docs.as_str() {
+        _ if inspector => options.keeping_docs(),
+        "" => options,
+        "strip" => options.stripping_docs(),
+        "keep" => options.keeping_docs(),
+        text => panic!("LJOS_APP_DOCS={text}: it is strip or keep"),
+    };
     for pattern in std::env::var("LJOS_APP_KEEP").unwrap_or_default().lines() {
         let pattern = pattern.trim();
         if !pattern.is_empty() {
