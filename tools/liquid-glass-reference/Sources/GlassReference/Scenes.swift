@@ -241,10 +241,14 @@ struct ControlsScene: View {
         sceneRoot(BarsBackdrop()) {
             Button("Glass") {}.buttonStyle(.glass).offset(x: 30, y: 30)
             Button("Prominent") {}.buttonStyle(.glassProminent).offset(x: 130, y: 30)
-            Menu("Menu") {
-                Button("One") {}
-                Button("Two") {}
-            }.offset(x: 260, y: 30)
+            // A pop-up button, as Ljós's scene has a ComboBox: the current
+            // item, "Menu", with up and down chevrons, and the same three items.
+            Picker("", selection: .constant(0)) {
+                Text("Menu").tag(0)
+                Text("One").tag(1)
+                Text("Two").tag(2)
+            }
+            .pickerStyle(.menu).labelsHidden().offset(x: 260, y: 30)
             Toggle("Toggle", isOn: .constant(true)).toggleStyle(.switch).offset(x: 30, y: 90)
             Slider(value: .constant(0.4)).frame(width: 220).offset(x: 30, y: 140)
             Picker("", selection: .constant(1)) {

@@ -30,7 +30,7 @@ its own opaque backdrop, because glass composites what is behind it):
 | `container` | 400×300 | two capsules 10 px apart in `GlassEffectContainer(spacing: 20)`, and two in spacing 4 | §10.9 bridge |
 | `sizes` | 640×300 | a mini-button-sized, a toolbar-group-sized and a sheet-sized glass shape | §5's tier table, §10.1, §10.8 shadow |
 | `variants` | 400×300 | `.regular`, `.clear`, `.regular.tint(.blue)`, `.regular.interactive()` | §10.5 Clear and tint alphas, §10.13 |
-| `controls` | 480×360 | Button(.glass), `.glassProminent`, Menu, Toggle, Slider, segmented Picker, a toolbar of glass buttons | looks: ΔE of the whole picture |
+| `controls` | 480×360 | Button(.glass), `.glassProminent`, a pop-up Picker(.menu), Toggle, Slider, segmented Picker, a toolbar of glass buttons | looks: ΔE of the whole picture |
 | `heights` | 400×200 | glass buttons at mini, small, regular, large, extraLarge | §10.12 heights (printed) |
 
 ## What you need
