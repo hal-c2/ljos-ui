@@ -253,9 +253,11 @@ pub mod registration {
     pub use ljos_styles::registration as styles;
 
     /// Parts kept whenever the first of a pair is, though the program
-    /// names nothing of the second: the styles draw the controls, and
-    /// which of them does is chosen when the program starts, not when it
-    /// is built.
+    /// names nothing of the second: `ljos_styles`' files draw the
+    /// controls over `ljos_controls`' of the same keys (Material, macOS),
+    /// so a program with the controls registers both. A shaken build
+    /// registers each from its own packs, with only the style files its
+    /// QML reaches (`ljos::build`, docs/research/14-tree-shaking.md §6.4).
     pub static FOLLOWS: &[(&str, &str)] = &[("controls::CONTROLS", "styles::STYLES")];
 }
 #[cfg(any(feature = "render", feature = "testing"))]

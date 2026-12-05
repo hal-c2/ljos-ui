@@ -97,8 +97,19 @@
 //!
 //! The program's `ljos` then leaves out the feature `standard`, which
 //! registers every module whatever the program names.
+//!
+//! The style the controls are drawn in is chosen as the QML is compiled
+//! (`QT_QUICK_CONTROLS_STYLE`, `QT_QUICK_CONTROLS_CONF`), so a shaken
+//! build carries that style and its fallback, and of them only the files
+//! its QML reaches (§6.4): it writes them beside the pack as
+//! [`STYLE_PACK`] and [`STYLES_PACK`], which `modules.rs` embeds in place
+//! of every style's files. A style the program may be started with is
+//! kept with [`Options::keeping_style`]; started with another of Ljós's,
+//! the program says, as an error, that its build left it out. A build
+//! that does not shake carries every style.
 
 mod shake;
+mod styles;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -109,6 +120,7 @@ use ljos_compiler::sources::PackSources;
 use ljos_engine::{Engine, EngineError, MapSource, TypeDump, TypeDumpError};
 
 pub use self::shake::{Crate, Registration, Shake};
+pub use self::styles::{Carried, STYLE_PACK, STYLES_PACK, Style};
 pub use crate::compile::{CompileError, EngineOracle, EngineType, NativeTypeError};
 use crate::compile::{OnError, compile_dirs as compile_to_source, compile_with_oracle};
 use crate::types::WRITE_VAR;
@@ -318,6 +330,9 @@ pub struct Options {
     /// Patterns of the files and types kept whatever reaches them
     /// (`pages/*.qml`, `QtQuick.Canvas`).
     keep: Vec<String>,
+    /// The styles kept whatever the QML was compiled for
+    /// ([`keeping_style`](Self::keeping_style)), as Qt names them.
+    styles: Vec<String>,
     /// The crates the program registers whole, which `modules.rs` names.
     crates: Vec<Crate>,
 }
@@ -349,6 +364,7 @@ impl Default for Options {
             root: "Main".to_owned(),
             shake: Shake::None,
             keep: Vec::new(),
+            styles: Vec::new(),
             crates: Vec::new(),
         }
     }
@@ -424,6 +440,23 @@ impl Options {
     #[must_use]
     pub fn keeping(mut self, pattern: impl Into<String>) -> Self {
         self.keep.push(pattern.into());
+        self
+    }
+
+    /// A build that shakes carries every file of the style `name`
+    /// (`Universal`, as Qt names it) whatever its QML was compiled for,
+    /// so the program started with `QT_QUICK_CONTROLS_STYLE=name` is not
+    /// told its build left the style out. It is
+    /// `keeping("QtQuick/Controls/<name>/*")`, and names the style among
+    /// those the build carries. The program is still drawn in the style
+    /// its QML was compiled for, as every Ljós program is.
+    #[must_use]
+    pub fn keeping_style(mut self, name: impl Into<String>) -> Self {
+        let name = name.into();
+        self.keep.push(format!("QtQuick/Controls/{name}/*"));
+        if !self.styles.iter().any(|s| s.eq_ignore_ascii_case(&name)) {
+            self.styles.push(name);
+        }
         self
     }
 
@@ -723,16 +756,103 @@ impl Options {
             source: std::io::Error::other(e),
         })?;
         write_file(path, &text)?;
-        let registration = shake::registration(
+        let closure = self.closure(engine, &reach, oracle);
+        let packs = if shake != Shake::None && closure.registration.parts.contains(&shake::CONTROLS) {
+            // The style is the one the compile chose: the build runs
+            // again when what chose it changes.
+            for var in STYLE_VARS {
+                println!("cargo:rerun-if-env-changed={var}");
+            }
+            if let Some(conf) = std::env::var_os("QT_QUICK_CONTROLS_CONF") {
+                println!("cargo:rerun-if-changed={}", Path::new(&conf).display());
+            }
+            let style = styles::style_of(
+                &reach,
+                |name| std::env::var(name).ok(),
+                |path| std::fs::read_to_string(path).ok(),
+            );
+            let carried = styles::styles_of(style.as_ref(), &self.styles);
+            Some(styles::write_packs(out, style, carried, &closure.files)?)
+        } else {
+            None
+        };
+        write_file(
+            modules_path(out),
+            &closure
+                .registration
+                .modules_rs_with(&self.crates, packs.as_ref()),
+        )?;
+        Ok(packed)
+    }
+
+    /// What this build keeps of the standard modules and of the style
+    /// files for `reach`. A build that does not shake keeps every part
+    /// and names no file: it registers the whole of each.
+    fn closure<O: ljos_front::TypeOracle>(
+        &self,
+        engine: &Engine,
+        reach: &Reach,
+        oracle: &O,
+    ) -> shake::Closure {
+        let shake = self.shake();
+        // Only a build that shakes reads the style files: one that does
+        // not keeps them all.
+        let keys = if shake == Shake::None {
+            Vec::new()
+        } else {
+            styles::keys()
+        };
+        shake::closure(
             engine,
-            &reach,
+            reach,
             shake,
             &self.keep,
             crate::registration::FOLLOWS,
+            &keys,
             oracle,
+        )
+    }
+
+    /// What this build carries of the controls' styles for `reach`: the
+    /// style its QML was compiled for (with this process's
+    /// `QT_QUICK_CONTROLS_STYLE` and `QT_QUICK_CONTROLS_CONF`, as a build
+    /// script reads them) and the style files its QML reaches, or every
+    /// style when it does not shake. What a build's report prints.
+    /// `engine` has every module the QML was compiled against.
+    pub fn carried<O: ljos_front::TypeOracle>(
+        &self,
+        engine: &Engine,
+        reach: &Reach,
+        oracle: &O,
+    ) -> Carried {
+        if self.shake() == Shake::None {
+            return Carried::Every;
+        }
+        let closure = self.closure(engine, reach, oracle);
+        if !closure.registration.parts.contains(&shake::CONTROLS) {
+            return Carried::Reached {
+                style: None,
+                styles: Vec::new(),
+                files: Default::default(),
+            };
+        }
+        let style = styles::style_of(
+            reach,
+            |name| std::env::var(name).ok(),
+            |path| std::fs::read_to_string(path).ok(),
         );
-        write_file(modules_path(out), &registration.modules_rs(&self.crates))?;
-        Ok(packed)
+        let styles = styles::styles_of(style.as_ref(), &self.styles);
+        let keys: std::collections::BTreeSet<String> = styles::keys().into_iter().collect();
+        let files = closure
+            .files
+            .into_iter()
+            .filter(|file| keys.contains(file))
+            .collect();
+        Carried::Reached {
+            style,
+            styles,
+            files,
+        }
     }
 
     /// What this build registers of the standard modules for `reach`:
@@ -744,14 +864,7 @@ impl Options {
         reach: &Reach,
         oracle: &O,
     ) -> Registration {
-        shake::registration(
-            engine,
-            reach,
-            self.shake(),
-            &self.keep,
-            crate::registration::FOLLOWS,
-            oracle,
-        )
+        self.closure(engine, reach, oracle).registration
     }
 
     /// What `source`'s files, compiled from `dirs` against `oracle`,
@@ -982,6 +1095,14 @@ fn typed_source(
 /// The registration a build writes beside a `qml.pack`
 /// ([`Registration::modules_rs`], [`modules_path`]).
 pub const MODULES_FILE: &str = "modules.rs";
+
+/// What chooses the style the controls are drawn in as the QML is
+/// compiled (`ljos_compiler::controls_style`).
+const STYLE_VARS: &[&str] = &[
+    "QT_QUICK_CONTROLS_STYLE",
+    "QT_QUICK_CONTROLS_CONF",
+    "QT_QUICK_CONTROLS_FALLBACK_STYLE",
+];
 
 /// Where a build writes the registration of the pack `pack`, named as
 /// its reach is ([`reach_path`]): `modules.rs` beside a `qml.pack`, else

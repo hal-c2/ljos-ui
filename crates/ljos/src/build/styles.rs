@@ -1,0 +1,348 @@
+//! What a shaken build carries of the controls' styles
+//! (docs/research/14-tree-shaking.md §6.4, step S4).
+//!
+//! A program's style is chosen as its QML compiles: a file that imports
+//! `QtQuick.Controls` names the controls of one style
+//! (`QtQuick.Controls.Basic.Button`). So a shaken build carries that
+//! style and its fallback, and of them only the files its QML reaches,
+//! in two packs of its own beside its QML's: `style.pack` of
+//! `ljos_controls`' files and `styles.pack` of `ljos_styles`'. The
+//! program's `modules.rs` embeds those, and names neither crate's whole
+//! pack, so the linker leaves both out of its binary.
+
+use std::collections::BTreeSet;
+use std::fmt;
+use std::path::{Path, PathBuf};
+
+use ljos_compiler::reach::Reach;
+
+use super::BuildError;
+
+/// The pack of `ljos_controls`' style files a shaken build writes beside
+/// its QML's.
+pub const STYLE_PACK: &str = "style.pack";
+/// The pack of `ljos_styles`' files a shaken build writes beside its QML's.
+pub const STYLES_PACK: &str = "styles.pack";
+
+/// Every built-in style's fallback: a style without a file of a control
+/// draws Basic's.
+const BASIC: &str = "Basic";
+
+/// The style a program's QML was compiled for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Style {
+    /// As Qt names it: `Basic`, `Material`.
+    pub name: String,
+    /// The style it draws a control with when it has no file of it: the
+    /// one the configuration names, else Basic; none for Basic itself.
+    pub fallback: Option<String>,
+}
+
+/// What a build carries of the controls' styles.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Carried {
+    /// Every style, whole: a build that does not shake, a malleable one
+    /// among them, whose users may restyle it as it runs.
+    Every,
+    /// What a shaken build carries.
+    Reached {
+        /// The style its QML was compiled for; none when its QML names
+        /// none of `QtQuick.Controls`' modules (a program in Ljós's
+        /// dialect).
+        style: Option<Style>,
+        /// The styles it carries files of: `style`, its fallback, then
+        /// those it was told to keep.
+        styles: Vec<String>,
+        /// The keys of the style files it carries
+        /// (`QtQuick/Controls/Basic/Button`), sorted.
+        files: BTreeSet<String>,
+    },
+}
+
+impl Carried {
+    /// The line a build's report says the style in: `style: Basic`,
+    /// `style: Material, falling back to Basic`, `style: none`, or
+    /// `carries every style`.
+    pub fn style_line(&self) -> String {
+        match self {
+            Carried::Every => "carries every style".to_owned(),
+            Carried::Reached { style: None, .. } => "style: none".to_owned(),
+            Carried::Reached {
+                style: Some(style), ..
+            } => match &style.fallback {
+                Some(fallback) => format!("style: {}, falling back to {fallback}", style.name),
+                None => format!("style: {}", style.name),
+            },
+        }
+    }
+
+    /// The line a build's report lists the style files it carries in:
+    /// `carries QtQuick/Controls/Basic/Button, …`.
+    pub fn files_line(&self) -> String {
+        match self {
+            Carried::Every => "carries every style".to_owned(),
+            Carried::Reached { files, .. } if files.is_empty() => {
+                "carries no style files".to_owned()
+            }
+            Carried::Reached { files, .. } => {
+                let files: Vec<&str> = files.iter().map(String::as_str).collect();
+                format!("carries {}", files.join(", "))
+            }
+        }
+    }
+}
+
+impl fmt::Display for Carried {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        writeln!(f, "{}", self.style_line())?;
+        f.write_str(&self.files_line())
+    }
+}
+
+/// The style `reach`'s QML was compiled for, with `var` and `read` as
+/// the compile read them: none when it names none of `QtQuick.Controls`'
+/// modules. A module's `impl` is no style: Ljós's own controls are built
+/// on `QtQuick.Controls.impl` and draw in none of Qt's.
+pub fn style_of(
+    reach: &Reach,
+    var: impl Fn(&str) -> Option<String>,
+    read: impl Fn(&str) -> Option<String>,
+) -> Option<Style> {
+    let names_controls = reach.modules.keys().any(|module| {
+        module == "QtQuick.Controls"
+            || module
+                .strip_prefix("QtQuick.Controls.")
+                .is_some_and(|rest| rest != "impl" && !rest.ends_with(".impl"))
+    });
+    if !names_controls {
+        return None;
+    }
+    // As the compile chose: the platform's own style when the program
+    // links it.
+    ljos_compiler::add_linked_styles(ljos_styles::style_names());
+    let chosen = ljos_compiler::controls_style(var, read);
+    let name = chosen
+        .as_ref()
+        .map_or_else(|| BASIC.to_owned(), |style| style.name.clone());
+    let fallback = chosen
+        .and_then(|style| style.fallback)
+        .or_else(|| (name != BASIC).then(|| BASIC.to_owned()));
+    Some(Style { name, fallback })
+}
+
+/// The styles a build of `style` carries files of: it, its fallback, then
+/// `kept`, each once.
+pub fn styles_of(style: Option<&Style>, kept: &[String]) -> Vec<String> {
+    let mut styles: Vec<String> = Vec::new();
+    let named = style
+        .into_iter()
+        .flat_map(|style| std::iter::once(&style.name).chain(&style.fallback));
+    for name in named.chain(kept) {
+        if !styles.iter().any(|s| s.eq_ignore_ascii_case(name)) {
+            styles.push(name.clone());
+        }
+    }
+    styles
+}
+
+/// The keys of every style file this build's controls and styles have,
+/// `ljos_controls`' then `ljos_styles`': what a keep pattern
+/// (`QtQuick/Controls/Universal/*`) may name besides types and the
+/// program's files.
+pub fn keys() -> Vec<String> {
+    let controls = ljos_controls::style_kit::pack_entries(ljos_controls::style_kit::embedded_pack());
+    let styles = ljos_controls::style_kit::pack_entries(ljos_styles::pack());
+    controls
+        .into_iter()
+        .chain(styles)
+        .map(|(key, _)| key.to_owned())
+        .collect()
+}
+
+/// The pack of the files of `pack` whose keys `files` has, in `pack`'s
+/// order.
+pub fn filter(pack: &[u8], files: &BTreeSet<String>) -> Vec<u8> {
+    let entries = ljos_controls::style_kit::pack_entries(pack);
+    ljos_controls::style_kit::write_pack(
+        entries
+            .into_iter()
+            .filter(|(key, _)| files.contains(*key)),
+    )
+}
+
+/// Where a shaken build's two packs are, which its `modules.rs` embeds.
+#[derive(Clone, Debug)]
+pub(crate) struct Packs {
+    pub style: Option<Style>,
+    pub styles: Vec<String>,
+    /// `style.pack`, `ljos_controls`' files, absolute: `modules.rs` is
+    /// included from wherever the program keeps it.
+    pub controls: PathBuf,
+    /// `styles.pack`, `ljos_styles`' files, absolute.
+    pub styles_pack: PathBuf,
+}
+
+/// Writes the two packs of the style files of `files` beside `out`.
+pub(crate) fn write_packs(
+    out: &Path,
+    style: Option<Style>,
+    styles: Vec<String>,
+    files: &BTreeSet<String>,
+) -> Result<Packs, BuildError> {
+    let write = |name: &str, pack: Vec<u8>| -> Result<PathBuf, BuildError> {
+        let path = out.with_file_name(name);
+        std::fs::write(&path, pack).map_err(|source| BuildError::Write {
+            path: path.clone(),
+            source,
+        })?;
+        std::path::absolute(&path).map_err(|source| BuildError::Write { path, source })
+    };
+    let controls = write(
+        STYLE_PACK,
+        filter(ljos_controls::style_kit::embedded_pack(), files),
+    )?;
+    let styles_pack = write(STYLES_PACK, filter(ljos_styles::pack(), files))?;
+    Ok(Packs {
+        style,
+        styles,
+        controls,
+        styles_pack,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn reaching(modules: &[&str]) -> Reach {
+        let mut reach = Reach::default();
+        for module in modules {
+            reach
+                .modules
+                .entry((*module).to_owned())
+                .or_default()
+                .insert("Button".to_owned());
+        }
+        reach
+    }
+
+    fn vars<'a>(set: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> + 'a {
+        move |name| {
+            set.iter()
+                .find(|(n, _)| *n == name)
+                .map(|(_, v)| (*v).to_owned())
+        }
+    }
+
+    #[test]
+    fn the_style_is_the_one_the_compile_chose_with_its_fallback() {
+        let reach = reaching(&["QtQuick", "QtQuick.Controls.Basic"]);
+        let basic = style_of(
+            &reach,
+            vars(&[("QT_QUICK_CONTROLS_STYLE", "Basic")]),
+            |_| None,
+        )
+        .unwrap();
+        assert_eq!(basic.name, "Basic");
+        assert_eq!(basic.fallback, None);
+        let conf = "[Controls]\nStyle=Material\n";
+        let material = style_of(
+            &reach,
+            vars(&[("QT_QUICK_CONTROLS_CONF", "x.conf")]),
+            |_| Some(conf.to_owned()),
+        )
+        .unwrap();
+        assert_eq!(material.name, "Material");
+        assert_eq!(material.fallback.as_deref(), Some("Basic"));
+        let chosen = style_of(
+            &reach,
+            vars(&[
+                ("QT_QUICK_CONTROLS_STYLE", "Kit"),
+                ("QT_QUICK_CONTROLS_FALLBACK_STYLE", "Fusion"),
+            ]),
+            |_| None,
+        )
+        .unwrap();
+        assert_eq!(chosen.fallback.as_deref(), Some("Fusion"));
+    }
+
+    #[test]
+    fn qml_that_names_no_style_has_none() {
+        let style = vars(&[("QT_QUICK_CONTROLS_STYLE", "Basic")]);
+        assert_eq!(style_of(&reaching(&["QtQuick"]), &style, |_| None), None);
+        // Ljós's dialect, and the helpers its controls are built on.
+        let dialect = reaching(&["Ljos.Ui", "Ljos.Controls", "QtQuick.Controls.impl"]);
+        assert_eq!(style_of(&dialect, &style, |_| None), None);
+        let basic_impl = reaching(&["QtQuick.Controls.Basic.impl"]);
+        assert_eq!(style_of(&basic_impl, &style, |_| None), None);
+    }
+
+    #[test]
+    fn the_lines_say_the_style_and_the_files() {
+        let reached = |style: Option<Style>, files: &[&str]| Carried::Reached {
+            styles: styles_of(style.as_ref(), &[]),
+            style,
+            files: files.iter().map(|f| (*f).to_owned()).collect(),
+        };
+        let basic = Style {
+            name: "Basic".to_owned(),
+            fallback: None,
+        };
+        let material = Style {
+            name: "Material".to_owned(),
+            fallback: Some("Basic".to_owned()),
+        };
+        let carried = reached(Some(basic), &["QtQuick/Controls/Basic/Button"]);
+        assert_eq!(carried.style_line(), "style: Basic");
+        assert_eq!(
+            carried.files_line(),
+            "carries QtQuick/Controls/Basic/Button"
+        );
+        assert_eq!(
+            carried.to_string(),
+            "style: Basic\ncarries QtQuick/Controls/Basic/Button"
+        );
+        let carried = reached(Some(material), &[]);
+        assert_eq!(
+            carried.style_line(),
+            "style: Material, falling back to Basic"
+        );
+        assert_eq!(carried.files_line(), "carries no style files");
+        assert_eq!(reached(None, &[]).style_line(), "style: none");
+        assert_eq!(Carried::Every.style_line(), "carries every style");
+    }
+
+    #[test]
+    fn the_styles_carried_are_the_style_its_fallback_and_those_kept_once_each() {
+        let material = Style {
+            name: "Material".to_owned(),
+            fallback: Some("Basic".to_owned()),
+        };
+        let kept = ["Universal".to_owned(), "basic".to_owned()];
+        assert_eq!(
+            styles_of(Some(&material), &kept),
+            ["Material", "Basic", "Universal"]
+        );
+        assert_eq!(styles_of(None, &kept), ["Universal", "basic"]);
+    }
+
+    #[test]
+    fn a_filtered_pack_has_only_the_files_named() {
+        let full = ljos_controls::style_kit::embedded_pack();
+        let files = BTreeSet::from(["QtQuick/Controls/Basic/Button".to_owned()]);
+        let pack = filter(full, &files);
+        let keys: Vec<&str> = ljos_controls::style_kit::pack_entries(&pack)
+            .into_iter()
+            .map(|(key, _)| key)
+            .collect();
+        assert_eq!(keys, ["QtQuick/Controls/Basic/Button"]);
+        assert!(pack.len() < full.len());
+        assert!(keys_have(&keys()[..], "QtQuick/Controls/Fusion/Button"));
+    }
+
+    fn keys_have(keys: &[String], key: &str) -> bool {
+        keys.iter().any(|k| k == key)
+    }
+}
