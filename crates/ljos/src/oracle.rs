@@ -77,6 +77,8 @@ struct NativeProperty {
     /// QML's `final` (`PropertyFlags::SEALED`), not the `FINAL` every Rust
     /// property has.
     sealed: bool,
+    /// `undefined` resets it (`PropertyInfo::reset`).
+    reset: bool,
 }
 
 impl NativeType {
@@ -97,6 +99,7 @@ impl NativeType {
                     readonly: p.is_readonly(),
                     required: p.flags.contains(PropertyFlags::REQUIRED),
                     sealed: p.flags.contains(PropertyFlags::SEALED),
+                    reset: p.reset.is_some(),
                 })
                 .collect(),
             signals: meta
@@ -145,6 +148,9 @@ impl NativeType {
                 readonly: p.readonly,
                 required: p.required,
                 sealed: p.sealed,
+                // The dump does not say which properties reset: a type
+                // known only from it takes `undefined` nowhere.
+                reset: false,
             });
         }
         // The dump leaves out the change signals the Engine makes for a
@@ -433,6 +439,7 @@ fn qt_property(property: FrontProperty<QtType>) -> FrontProperty<EngineType> {
         is_list: property.is_list,
         is_readonly: property.is_readonly,
         is_final: property.is_final,
+        has_reset: property.has_reset,
         value: property.value.map(EngineType::Qt),
     }
 }
@@ -512,6 +519,7 @@ impl TypeOracle for EngineOracle {
                     is_list: info.list || matches!(info.ty, TypeTag::List(_)),
                     is_readonly: info.readonly,
                     is_final: info.sealed,
+                    has_reset: info.reset,
                     value: match &info.ty {
                         TypeTag::Group(n) | TypeTag::Object(Some(n)) | TypeTag::List(Some(n)) => {
                             self.named(n.as_str())
