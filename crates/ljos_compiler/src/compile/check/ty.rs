@@ -2,6 +2,7 @@
 //! the brief's TYPES.md maps QML onto them, interned so that a type is a
 //! number and the same type is made once.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 
 /// A type, by its place in the [`Arena`].
@@ -382,6 +383,50 @@ impl Arena {
         }
     }
 
+    /// The type parameters `generics` of one function, each after those
+    /// its `extends` names, so that what stands in for them is known when
+    /// its bound is read (`<T extends U, U>` reads `U` first). Those of a
+    /// cycle, which the checker lets extend anything, keep their place
+    /// at the end.
+    pub(crate) fn in_bound_order(&mut self, generics: &[Ty]) -> Vec<Ty> {
+        let mut order: Vec<Ty> = Vec::with_capacity(generics.len());
+        while order.len() < generics.len() {
+            let mut next = None;
+            for &param in generics {
+                if order.contains(&param) {
+                    continue;
+                }
+                let Kind::Param { constraint, .. } = *self.kind(param) else {
+                    next = Some(param);
+                    break;
+                };
+                let waits = Cell::new(false);
+                self.substitute(constraint, &|other| {
+                    if other != param && generics.contains(&other) && !order.contains(&other) {
+                        waits.set(true);
+                    }
+                    None
+                });
+                if !waits.get() {
+                    next = Some(param);
+                    break;
+                }
+            }
+            match next {
+                Some(param) => order.push(param),
+                None => {
+                    let left: Vec<Ty> = generics
+                        .iter()
+                        .copied()
+                        .filter(|param| !order.contains(param))
+                        .collect();
+                    order.extend(left);
+                }
+            }
+        }
+        order
+    }
+
     /// `ty` with each type parameter in it put as `with` says: what it
     /// gives for one, or the parameter itself where it gives nothing. A
     /// signature's own type parameters are its own: what stands in the
@@ -451,14 +496,20 @@ impl Arena {
                 // number): one whose bound changes is a new parameter, of
                 // the new bound, in its place.
                 let mut renamed: Vec<(Ty, Ty)> = Vec::new();
-                let mut own = generics.into_vec();
-                for at in 0..own.len() {
+                // In bound order, so that one that `extends` another of
+                // its own (`<V extends U, U extends T>`) is read after that
+                // one's rename and follows it, not the `U` no longer there.
+                let mut own = generics.to_vec();
+                for param in self.in_bound_order(&generics) {
+                    let Some(at) = generics.iter().position(|g| *g == param) else {
+                        continue;
+                    };
                     let Kind::Param {
                         index,
                         ref name,
                         constraint,
                         ..
-                    } = *self.kind(own[at])
+                    } = *self.kind(param)
                     else {
                         continue;
                     };
@@ -473,7 +524,7 @@ impl Arena {
                     let bounded = self.substitute_under(constraint, &put, bound);
                     if bounded != constraint {
                         let new = self.param(&name, index, bounded);
-                        renamed.push((own[at], new));
+                        renamed.push((param, new));
                         bound[depth + at] = new;
                         own[at] = new;
                     }

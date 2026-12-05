@@ -367,6 +367,28 @@ Feature: Checking the scripts of a file written in Ljós's API
         ljos: 3 errors
         """
 
+    Scenario: A returned function's type parameter that extends a later one of its own follows the outer call's type arguments
+      Given the file "make.ts":
+        """ts
+        export function factory<T>(x: T): { m<V extends U, U extends T>(v: V, u: U): V } { return { m: (v, u) => x === undefined ? v : u === undefined ? v : v } }
+        """
+      And the file "Show.ljos":
+        """ljos
+        import Ljos.Ui
+        import "make.ts" as Make
+        Item {
+          property real fits: Make.factory<number>(1).m<number, number>(1, 2)
+          property string wrong: Make.factory<number>(1).m<string, number>("x", 2)
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Show.ljos:5:60: error: `V` extends a number, and is given a string [ts-assign-type]
+        2 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
     Scenario: A component's own generic function is read with its type parameters
       Given the file "Show.ljos":
         """ljos
