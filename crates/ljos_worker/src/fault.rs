@@ -118,3 +118,35 @@ pub enum LogLevel {
     /// `console.error`.
     Critical,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ljos_runtime::Fault;
+
+    #[test]
+    fn each_fault_is_the_supervisors_of_the_same_kind() {
+        let label = || "w.js".to_owned();
+        let after = Duration::from_millis(250);
+        assert_eq!(
+            WorkerFault::OutOfMemory { label: label() }.to_fault(),
+            Fault::JsOutOfMemory
+        );
+        assert_eq!(
+            WorkerFault::Interrupted {
+                label: label(),
+                after
+            }
+            .to_fault(),
+            Fault::JsInterrupted { slice: after }
+        );
+        assert_eq!(
+            WorkerFault::Panic {
+                label: label(),
+                message: "boom".to_owned()
+            }
+            .to_fault(),
+            Fault::Panic("boom".into())
+        );
+    }
+}
