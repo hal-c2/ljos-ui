@@ -27,6 +27,7 @@ pub mod lts;
 mod natives;
 mod oracle;
 mod project;
+pub mod reach;
 pub mod reload;
 pub mod reload_lint;
 pub mod rename;
@@ -133,6 +134,10 @@ pub enum Severity {
     /// Compiled, but to something only the running program can settle: a
     /// name that is not in sight, say.
     Warning,
+    /// Nothing is wrong, but the author may want to know: a file nothing
+    /// reaches, say ([`reach`]). It counts as neither an error nor a
+    /// warning, so a project that is clean stays clean.
+    Hint,
 }
 
 /// The kind of a [`Diagnostic`], by which a program tells kinds apart
@@ -279,6 +284,13 @@ pub enum Code {
     ImportShadow,
     /// An import of a `.ljos` file that names nothing it brings.
     LjosImportNames,
+    // What a build that leaves out what nothing reaches cannot see
+    // (docs/research/14-tree-shaking.md §6.1).
+    /// A warning: a file, a type or a picture named by a value computed
+    /// when the program runs, which a shaken build cannot follow.
+    DynamicReach,
+    /// A hint: a component file nothing reaches from the program's root.
+    UnreachedFile,
 }
 
 impl Code {
@@ -342,6 +354,8 @@ impl Code {
             Code::ImportClash => "import-clash",
             Code::ImportShadow => "import-shadow",
             Code::LjosImportNames => "ljos-import-names",
+            Code::DynamicReach => "dynamic-reach",
+            Code::UnreachedFile => "unreached-file",
         }
     }
 }
@@ -400,6 +414,15 @@ impl Diagnostic {
             span,
         }
     }
+
+    pub fn hint(code: Code, message: impl Into<String>, span: SourceSpan) -> Self {
+        Self {
+            severity: Severity::Hint,
+            code,
+            message: message.into(),
+            span,
+        }
+    }
 }
 
 impl fmt::Display for Diagnostic {
@@ -407,6 +430,7 @@ impl fmt::Display for Diagnostic {
         let severity = match self.severity {
             Severity::Error => "error",
             Severity::Warning => "warning",
+            Severity::Hint => "hint",
         };
         write!(
             f,
