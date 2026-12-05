@@ -54,14 +54,13 @@ mod open_url;
 mod paths;
 mod permissions;
 mod platform;
+pub mod registration;
 mod sensors;
 mod settings;
 mod web_fetch;
 mod window_handle;
 mod xhr;
 mod xml_dom;
-
-use std::cell::Cell;
 
 use ljos_engine::{Engine, LogLevel, Value, Version};
 
@@ -118,37 +117,23 @@ pub use sensors::{
 pub use settings::{Settings, flush_writes};
 pub use window_handle::NativeWindow;
 
-/// Set once the modules are in an engine.
-#[derive(Default)]
-struct Registered(Cell<bool>);
-
 /// Registers `QtQuick.Dialogs`, `QtCore`, `Ljos.Platform`, `QtSensors`, `QtNetwork`'s
 /// `NetworkInformation`, `Qt.platform`, `Qt.openUrlExternally` and the
-/// `XMLHttpRequest` global. Calling it again does nothing. The drawn dialogs are QtQuick.Controls, so a host
-/// registers those too.
+/// `XMLHttpRequest` global: every part of [`registration`], in its order.
+/// Calling it again does nothing. The drawn dialogs are QtQuick.Controls,
+/// so a host registers those too.
 pub fn register(engine: &Engine) {
-    if engine.extension::<Registered>().0.replace(true) {
-        return;
+    for part in registration::ALL {
+        engine.register_part(part);
     }
+}
+
+// What each part of `registration` registers.
+
+fn register_dialogs(engine: &Engine) {
     engine.register_module(ljos_engine::module!("QtQuick.Dialogs" 6.0 => [
         FileDialog, FolderDialog, ColorDialog, FontDialog, MessageDialog,
     ]));
-    engine.register_module(ljos_engine::module!("QtCore" 6.0 => [Settings]));
-    engine.register_singleton::<StandardPaths>("QtCore", Version::new(6, 0));
-    // The permissions came with Qt 6.5.
-    engine.register_module(ljos_engine::module!("QtCore" 6.5 => [
-        CameraPermission, MicrophonePermission, LocationPermission, CalendarPermission,
-        ContactsPermission, BluetoothPermission,
-    ]));
-    // QtCore has no permission for notifications; Ljós's own is of the
-    // same shape (docs/DIALECT.md §4.1).
-    engine.register_module(ljos_engine::module!("Ljos.Platform" 1.0 => [
-        NotificationPermission,
-    ]));
-
-    sensors::register(engine);
-    network::register(engine);
-
     let (library, undecoded) = DialogLibrary::embedded();
     let empty = library.is_empty();
     engine.add_component_library(library);
@@ -167,7 +152,24 @@ pub fn register(engine: &Engine) {
              built (its build script says why)",
         );
     }
+}
 
+fn register_core(engine: &Engine) {
+    engine.register_module(ljos_engine::module!("QtCore" 6.0 => [Settings]));
+    engine.register_singleton::<StandardPaths>("QtCore", Version::new(6, 0));
+    // The permissions came with Qt 6.5.
+    engine.register_module(ljos_engine::module!("QtCore" 6.5 => [
+        CameraPermission, MicrophonePermission, LocationPermission, CalendarPermission,
+        ContactsPermission, BluetoothPermission,
+    ]));
+    // QtCore has no permission for notifications; Ljós's own is of the
+    // same shape (docs/DIALECT.md §4.1).
+    engine.register_module(ljos_engine::module!("Ljos.Platform" 1.0 => [
+        NotificationPermission,
+    ]));
+}
+
+fn register_globals(engine: &Engine) {
     open_url::register(engine);
     xhr::register(engine);
     web_fetch::register(engine);

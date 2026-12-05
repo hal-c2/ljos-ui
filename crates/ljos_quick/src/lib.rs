@@ -73,6 +73,7 @@ mod positioners;
 mod press_and_hold;
 mod rectangle;
 mod rectangular_shadow;
+pub mod registration;
 mod repeater;
 mod reread;
 pub mod roots;
@@ -247,11 +248,27 @@ pub use ljos_text::{FaceInfo, TextEngine, TextStyle};
 
 use ljos_engine::Engine;
 
-/// Registers module `QtQuick` (contract item 3).
+/// Registers module `QtQuick` (contract item 3), and the platform's
+/// modules: every part of [`registration`] in its order. A build that
+/// leaves parts out names the ones it keeps instead
+/// (docs/ARCHITECTURE.md §5.5).
 ///
 /// Also keeps `Item.parent`, `children` and `data` in step with the
 /// engine's visual parent, whoever changes it.
 pub fn register(engine: &Engine) {
+    for part in registration::ALL {
+        engine.register_part(part);
+    }
+    // The platform's modules (QtQuick.Dialogs, QtCore): its drawn dialogs
+    // are items of this crate.
+    ljos_platform::register(engine);
+}
+
+// What each part of `registration` registers. Each is one area of the
+// crate's code, so that a program whose QML names nothing of it has none
+// of its types' code linked in.
+
+fn register_quick(engine: &Engine) {
     engine.register_module(ljos_engine::module!("QtQuick" 2.15 => [
         Item, Rectangle, Text, MouseArea, TapHandler, Row, Column, Loader, MouseEvent,
         Accessible, Repeater,
@@ -267,23 +284,52 @@ pub fn register(engine: &Engine) {
     ]));
     // A file that imports `QtQuick` has `Timer` and `QtObject` too.
     engine.register_import("QtQuick", "QtQml");
+}
+
+fn register_layouts(engine: &Engine) {
     engine.register_module(ljos_engine::module!("QtQuick.Layouts" 1.15 => [
         Layout, RowLayout, ColumnLayout, GridLayout, StackLayout, LayoutItemProxy,
     ]));
+    layouts::register(engine);
+}
+
+fn register_multi_touch(engine: &Engine) {
     multi_touch::register(engine);
+}
+
+fn register_basics(engine: &Engine) {
     mirroring::register(engine);
     safe_area::register(engine);
     positioners::register(engine);
-    layouts::register(engine);
+}
+
+fn register_input(engine: &Engine) {
     accessible::register(engine);
     system_prefs::register(engine);
     input_method::register(engine);
+}
+
+fn register_animation(engine: &Engine) {
     animation::register(engine);
+}
+
+fn register_states(engine: &Engine) {
     states::register(engine);
+}
+
+fn register_font_enums(engine: &Engine) {
     font_enums::register(engine);
-    ljos_ui::register(engine);
+}
+
+fn register_ljos_core(engine: &Engine) {
     ljos_core::register(engine);
+}
+
+fn register_ljos_layout(engine: &Engine) {
     ljos_layout::register(engine);
+}
+
+fn register_scene(engine: &Engine) {
     // What a scene shows of an item goes with it, and a child made in
     // slices is shown once it is whole.
     engine.on_destroyed(scene::destroyed);
@@ -333,38 +379,103 @@ pub fn register(engine: &Engine) {
     // After the listener above: focus reads the lists it keeps.
     focus::register(engine);
     keys::register(engine);
+}
+
+fn register_flickable(engine: &Engine) {
     flickable::register(engine);
+}
+
+fn register_views(engine: &Engine) {
     views::register(engine);
+}
+
+fn register_text_input(engine: &Engine) {
     text_input::register(engine);
+}
+
+fn register_text(engine: &Engine) {
     text::register(engine);
-    // Module `Ljos`, and Loader and ErrorBoundary as UI boundaries.
+}
+
+// Module `Ljos`, and Loader and ErrorBoundary as UI boundaries.
+fn register_ljos(engine: &Engine) {
     error_boundary::register(engine);
     back::register(engine);
     router::register(engine);
+}
+
+fn register_pdf(engine: &Engine) {
     #[cfg(feature = "pdf")]
     pdf::register(engine);
+    #[cfg(not(feature = "pdf"))]
+    let _ = engine;
+}
+
+fn register_loader(engine: &Engine) {
     loader::register(engine);
-    // Module `Ljos.Blocks`, and ShellLoader as a UI boundary.
+}
+
+// Module `Ljos.Blocks`, and ShellLoader as a UI boundary.
+fn register_blocks(engine: &Engine) {
     blocks::register(engine);
+}
+
+fn register_shapes(engine: &Engine) {
     shapes::register(engine);
+}
+
+fn register_transform(engine: &Engine) {
     transform::register(engine);
+}
+
+fn register_flipable(engine: &Engine) {
     flipable::register(engine);
+}
+
+fn register_canvas(engine: &Engine) {
     canvas::register(engine);
+}
+
+fn register_effects(engine: &Engine) {
     effects::register(engine);
+}
+
+fn register_vector_image(engine: &Engine) {
     engine.register_module(ljos_engine::module!("QtQuick.VectorImage" 1.0 => [VectorImage]));
+}
+
+fn register_shader_effect(engine: &Engine) {
     shader_effect::register(engine);
+}
+
+fn register_particles(engine: &Engine) {
     particles::register(engine);
+}
+
+fn register_sprites(engine: &Engine) {
     sprites::register(engine);
+}
+
+fn register_handlers(engine: &Engine) {
     handlers::register(engine);
+}
+
+fn register_drag(engine: &Engine) {
     drag::register(engine);
+}
+
+fn register_grab(engine: &Engine) {
     grab::register(engine);
+}
+
+fn register_drop_area(engine: &Engine) {
     drop_area::register(engine);
-    // FontLoader, SystemPalette, a Palette to give whole, Qt.fontFamilies,
-    // and the platform's modules (QtQuick.Dialogs, QtCore) whose drawn
-    // dialogs are items.
+}
+
+// FontLoader, SystemPalette, a Palette to give whole, and Qt.fontFamilies.
+fn register_fonts(engine: &Engine) {
     engine.register_module(ljos_engine::module!("QtQuick" 2.15 => [
         FontLoader, SystemPalette, Palette,
     ]));
     font_loader::register(engine);
-    ljos_platform::register(engine);
 }
