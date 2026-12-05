@@ -8,7 +8,7 @@ mod images;
 mod layout_content_overflow;
 mod layout_fill_crushed;
 mod layout_occluded;
-mod layout_offscreen;
+pub(crate) mod layout_offscreen;
 mod layout_popup_fit;
 mod layout_under_minimum;
 mod names;

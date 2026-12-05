@@ -10,7 +10,8 @@
 //! and come in with it: a "skip to content" link. An audit that may act
 //! gives each such stop focus as Tab gives it, lets what that started
 //! run, and measures it there; only one still outside is reported. An
-//! audit that may not act measures it as it stands.
+//! audit that may not act measures it as it stands, and so does one that
+//! may for the stops past the most it focuses.
 
 use std::collections::HashSet;
 
@@ -27,7 +28,7 @@ use crate::cx::{
 use crate::focus_walk::rounds;
 
 /// No audit focuses more than this many stops to see them come in.
-const MOST: usize = 64;
+pub(crate) const MOST: usize = 64;
 
 /// Whether a Flickable that holds `item` (its box `rect`) can scroll it
 /// into the part of that Flickable the window shows. A `ScrollView`
@@ -100,12 +101,14 @@ fn has_active_focus(e: &Engine, item: ObjectId) -> bool {
         .to_boolean()
 }
 
+/// One thing outside the window: how, and past which edges by how much.
+type Outside = (ObjectId, &'static str, String);
+
 /// What lies outside the window as the scene is now, and the stops of
 /// the Tab order among it that have no keyboard focus, which an audit
 /// that may act measures again with focus. Without acting, those are
 /// what lies outside too.
-#[allow(clippy::type_complexity)]
-fn found(cx: &Cx) -> (Vec<(ObjectId, &'static str, String)>, Vec<ObjectId>) {
+fn found(cx: &Cx) -> (Vec<Outside>, Vec<Outside>) {
     let mut out = Vec::new();
     let mut unfocused = Vec::new();
     let mut stops: Option<HashSet<ObjectId>> = None;
@@ -128,7 +131,7 @@ fn found(cx: &Cx) -> (Vec<(ObjectId, &'static str, String)>, Vec<ObjectId>) {
                 })
                 .contains(&item)
         {
-            unfocused.push(item);
+            unfocused.push((item, how, past));
         } else {
             out.push((item, how, past));
         }
@@ -159,13 +162,31 @@ pub(crate) fn check(cx: &mut Cx) {
 /// run. Focus is put back as it was, for the reason it had.
 pub(crate) fn focused(act: &mut Act) {
     act.rest();
-    let stops: Vec<ObjectId> = found(&act.cx()).1.into_iter().take(MOST).collect();
+    let mut stops = found(&act.cx()).1;
     if stops.is_empty() {
         return;
     }
+    // Past the most an audit focuses, a stop is reported as it stands, as
+    // an audit that may not act reports it: left out, it would vanish from
+    // the report, and the reading pass leaves every stop to this one.
+    let beyond: Vec<(ObjectId, String, String)> = {
+        let cx = act.cx();
+        stops
+            .split_off(stops.len().min(MOST))
+            .into_iter()
+            .map(|(stop, how, past)| {
+                let message = format!(
+                    "{}; not given keyboard focus to see whether it comes in, as an audit \
+                     focuses at most {MOST} stops",
+                    message(&cx, stop, how, &past)
+                );
+                (stop, message, past)
+            })
+            .collect()
+    };
     let held = hold_focus(act);
     let mut still = Vec::new();
-    for stop in stops {
+    for (stop, _, _) in stops {
         force_active_focus(act.engine, stop, FocusReason::Tab);
         act.finish();
         let cx = act.cx();
@@ -182,5 +203,9 @@ pub(crate) fn focused(act: &mut Act) {
     for (stop, message, past) in still {
         let f = act.report("layout-offscreen", Some(stop), message);
         f.measured = Some(format!("past {past} with focus"));
+    }
+    for (stop, message, past) in beyond {
+        let f = act.report("layout-offscreen", Some(stop), message);
+        f.measured = Some(format!("past {past}"));
     }
 }
