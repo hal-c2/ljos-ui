@@ -135,6 +135,21 @@ pub struct BackdropEffect {
     /// How far in the spill reaches, in logical pixels.
     #[ljos(notify)]
     pub spill_width: f64,
+    /// How wide the tone curve's knee is, on the luma.
+    #[ljos(notify)]
+    pub tone_width: f64,
+    /// 0..1: how much of the sharp picture beneath shows, mixed with the
+    /// blurred one; 1 shows it sharp.
+    #[ljos(notify)]
+    pub clarity: f64,
+    /// Laid over `fill` where what lies beneath is busy, as much as the
+    /// sharp picture differs from the blurred one, times `clarity`.
+    #[ljos(notify)]
+    pub contrast_fill: Color,
+    /// The light the outline's outermost line adds, as a share of the
+    /// blurred colour just beyond it, on every edge.
+    #[ljos(notify)]
+    pub rim_spike: f64,
     #[ljos(notify)]
     pub highlight: f64,
     #[ljos(notify)]
@@ -193,6 +208,12 @@ impl Default for BackdropEffect {
             tone_slope: 1.0,
             spill: 0.0,
             spill_width: 0.0,
+            // ljos_render::TONE_WIDTH, written out: widened from f32 it
+            // would read back in QML as 0.20000000298.
+            tone_width: 0.2,
+            clarity: 0.0,
+            contrast_fill: Color::TRANSPARENT,
+            rim_spike: 0.0,
             highlight: 0.0,
             highlight_at: Point::default(),
             noise: 0.0,
@@ -285,6 +306,11 @@ fn material(e: &Engine, obj: ObjectId) -> Material {
         tone_slope: n(B::TONE_SLOPE.index).clamp(0.0, 1.0),
         spill: n(B::SPILL.index).clamp(0.0, 1.0),
         spill_width: n(B::SPILL_WIDTH.index).max(0.0),
+        tone_width: n(B::TONE_WIDTH.index).max(0.0),
+        clarity: n(B::CLARITY.index).clamp(0.0, 1.0),
+        contrast_fill: to_rgba(color(e, obj, B::CONTRAST_FILL.index)),
+        rim_spike: n(B::RIM_SPIKE.index).clamp(0.0, 1.0),
+        rim_spike_width: ljos_render::RIM_SPIKE_WIDTH,
         highlight: n(B::HIGHLIGHT.index).clamp(0.0, 1.0),
         highlight_at: point(e, obj, B::HIGHLIGHT_AT.index),
         noise: n(B::NOISE.index).clamp(0.0, 1.0),

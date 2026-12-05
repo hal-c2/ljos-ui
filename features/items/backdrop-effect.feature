@@ -55,6 +55,10 @@ Feature: BackdropEffect
         | toneSlope        | 1           |
         | spill            | 0           |
         | spillWidth       | 0           |
+        | toneWidth        | 0.2         |
+        | clarity          | 0           |
+        | contrastFill     | "#00000000" |
+        | rimSpike         | 0           |
         | highlight        | 0           |
         | fallbackColor    | "#f2f2f2"   |
         | quality          | 0           |
@@ -247,6 +251,102 @@ Feature: BackdropEffect
       Then the pixel at 75, 100 of the window is within 2 of "#404040"
       And the pixel at 125, 100 of the window is within 2 of "#a0a0a0"
       And the pixel at 175, 100 of the window is "#c0c0c0"
+
+    Scenario: A wider knee starts bending sooner
+      # Knee 0.5, slope 0, width 0.6: the curve bends from 0.2. #808080
+      # (0.502) is 0.302 into it and comes out 0.502 - 0.302² / 1.2 =
+      # 0.426, 109 levels. The default width, 0.2, would leave it at 121.
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          width: 200; height: 200; fill: "#808080"
+          BackdropEffect {
+            x: 50; y: 50; width: 100; height: 100
+            toneKnee: 0.5; toneSlope: 0; toneWidth: 0.6
+          }
+        }
+        """
+      When 100 milliseconds pass
+      Then the pixel at 100, 100 of the window is within 2 of "#6d6d6d"
+
+    Scenario Outline: Clarity shows the sharp picture beneath through the blur
+      # Black up to 100, white past it, under a blur of 8: at 98 the blur
+      # alone reads about 0.43 of white; clarity 1 shows the black as it is.
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          width: 200; height: 200; fill: "#000000"
+          Rectangle { x: 100; width: 100; height: 200; fill: "#ffffff" }
+          BackdropEffect {
+            x: 50; y: 50; width: 100; height: 100
+            blur: 8; clarity: <clarity>
+          }
+        }
+        """
+      When 100 milliseconds pass
+      Then the pixel at 98, 100 of the window is within <near> of "<left>"
+      And the pixel at 102, 100 of the window is within <near> of "<right>"
+
+      Examples:
+        | clarity | near | left    | right   |
+        | 1       | 1    | #000000 | #ffffff |
+        | 0       | 20   | #6c6c6c | #939393 |
+
+    Scenario: The contrast fill thickens the glass over a busy backdrop only
+      # Clarity 1 over 4 px stripes blurred by 6: the sharp picture is 0 or
+      # 1 where the blur reads a half, a difference that counts fully, so
+      # half of white is laid over: a black stripe reads half white. Over
+      # the flat grey the two pictures agree and nothing is laid over.
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          width: 200; height: 200; fill: "#404040"
+          Repeater {
+            model: 12
+            Rectangle { x: index * 8; width: 4; height: 200; fill: "#ffffff" }
+          }
+          Rectangle { x: 4; width: 4; height: 200; fill: "#000000" }
+          Repeater {
+            model: 11
+            Rectangle { x: 12 + index * 8; width: 4; height: 200; fill: "#000000" }
+          }
+          BackdropEffect {
+            x: 10; y: 50; width: 180; height: 100
+            blur: 6; clarity: 1; contrastFill: "#80ffffff"
+          }
+        }
+        """
+      When 100 milliseconds pass
+      Then the pixel at 46, 100 of the window is within 4 of "#808080"
+      And the pixel at 42, 100 of the window is within 2 of "#ffffff"
+      And the pixel at 160, 100 of the window is within 1 of "#404040"
+
+    Scenario: The rim's spike follows the light beyond the edge, on every edge
+      # White ends 10 px before the glass's left edge, black elsewhere. The
+      # spike reads the picture an edge band (20) beyond the outline: white
+      # on the left, black above, below and on the right. Half a pixel
+      # wide at 1x, it covers half the edge pixel: 0.5 × 0.5 of white, 64
+      # levels.
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          width: 200; height: 200; fill: "#000000"
+          Rectangle { width: 40; height: 200; fill: "#ffffff" }
+          BackdropEffect {
+            x: 50; y: 50; width: 100; height: 100
+            edge: 20; rimSpike: 0.5
+          }
+        }
+        """
+      When 100 milliseconds pass
+      Then the pixel at 50, 100 of the window is within 2 of "#404040"
+      And the pixel at 51, 100 of the window is "#000000"
+      And the pixel at 149, 100 of the window is "#000000"
+      And the pixel at 100, 50 of the window is "#000000"
 
     Scenario: Under the tone curve a colour keeps its hue
       # Apple's dark glass, its numbers: saturation 1.4, brightness 0.14,

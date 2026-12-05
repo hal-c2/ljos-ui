@@ -22,9 +22,11 @@ T.ComboBox {
     // The square's distance from the edge it sits against.
     readonly property real arrowsInset: 3
     // Liquid Glass (macOS 26): a pop-up button that is not editable is a
-    // plain plate with one chevron (impl/PopUpPlate.qml), measured on
-    // macOS 27: 24 high, the text 13 in from the start, a 12-point chevron
-    // whose middle is 13 in from the end. It is drawn whether or not the
+    // plain plate (impl/PopUpPlate.qml), measured on macOS 27: 24 high, the
+    // text 13 in from the start, a 12-point indicator whose middle is 13 in
+    // from the end. The indicator is the pop-up button's up and down
+    // chevrons (HIG "Pop-up buttons": it picks one of a list), not the
+    // pull-down menu's single one the measured SwiftUI Menu draws. It is drawn whether or not the
     // combo box is flat, as macOS 26's menu-style Picker has it.
     readonly property bool plated: look.glass && !editable
 
@@ -104,7 +106,7 @@ T.ComboBox {
             implicitWidth: control.plated ? 12 : 16
             implicitHeight: control.plated ? 12 : 16
             look: control.look
-            pullDown: control.editable || control.plated
+            pullDown: control.editable
             filled: !control.plated
             down: control.down
             visible: control.plated || !control.flat || control.down || control.editable

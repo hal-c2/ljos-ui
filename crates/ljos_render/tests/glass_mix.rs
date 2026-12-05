@@ -1,0 +1,198 @@
+//! The glass's two pictures and its rim spike, drawn by the R backend
+//! (`glass_cpu`): clarity mixes the backdrop as it is with the frosted one,
+//! the contrast fill thickens the glass only where the two disagree, and
+//! the spike lights the outline's device pixel with the picture beyond the
+//! edge band (docs/research/liquid-glass.md §10.1, §10.4). The numbers are
+//! worked by hand in each test.
+
+use std::sync::Arc;
+
+use ljos_render::kurbo::{Rect, Size};
+use ljos_render::{
+    BackdropOp, BackdropShape, DisplayListBuilder, FrameView, Material, NodeId, RasterConfig,
+    RenderTree, Rgba, RgbaImage, TextMode, Tier, VelloCpuReference,
+};
+
+const BLACK: Rgba = Rgba::from_premul(0.0, 0.0, 0.0, 1.0);
+const WHITE: Rgba = Rgba::WHITE;
+
+struct Scene {
+    tree: RenderTree,
+    vp: Rect,
+}
+
+impl Scene {
+    fn new(w: f64, h: f64) -> Self {
+        let mut tree = RenderTree::new();
+        let r = tree.root();
+        tree.set_size(r, Size::new(w, h));
+        Self {
+            tree,
+            vp: Rect::new(0.0, 0.0, w, h),
+        }
+    }
+
+    fn rect(&mut self, x: f64, y: f64, w: f64, h: f64, color: Rgba) {
+        let root = self.tree.root();
+        let n = self.tree.add_child(root);
+        self.tree.set_pos(n, x, y);
+        self.tree.set_size(n, Size::new(w, h));
+        let mut b = DisplayListBuilder::new();
+        b.fill_rect(Rect::new(0.0, 0.0, w, h), color);
+        self.tree.set_content(n, Some(b.finish_arc()));
+    }
+
+    fn glass(&mut self, rect: Rect, material: Material) -> NodeId {
+        let root = self.tree.root();
+        let n = self.tree.add_child(root);
+        self.tree.set_size(n, self.vp.size());
+        let op = Arc::new(BackdropOp::single(
+            BackdropShape::rounded(rect, 0.0),
+            material,
+        ));
+        let mut b = DisplayListBuilder::new();
+        b.backdrop(rect, op);
+        self.tree.set_content(n, Some(b.finish_arc()));
+        n
+    }
+
+    fn render(&mut self, scale: f32) -> RgbaImage {
+        let snap = self.tree.compose(self.vp, 1);
+        VelloCpuReference::new(RasterConfig {
+            background: BLACK,
+            text: TextMode::Skip,
+        })
+        .render(&FrameView::new(&snap, scale))
+        .unwrap()
+    }
+}
+
+fn grey(img: &RgbaImage, x: u32, y: u32) -> i32 {
+    i32::from(img.pixel(x, y)[0])
+}
+
+fn full(material: Material) -> Material {
+    Material {
+        tier: Tier::Full,
+        ..material
+    }
+}
+
+fn split(clarity: f32) -> RgbaImage {
+    let mut s = Scene::new(200.0, 200.0);
+    s.rect(100.0, 0.0, 100.0, 200.0, WHITE);
+    s.glass(
+        Rect::new(50.0, 50.0, 150.0, 150.0),
+        full(Material {
+            blur: 8.0,
+            clarity,
+            ..Material::default()
+        }),
+    );
+    s.render(1.0)
+}
+
+/// Clarity 1 shows the edge between black and white as it is through a
+/// blur of 8; clarity 0 is the blur alone, which at 2 px from the edge
+/// reads about 0.4 and 0.6 of white.
+#[test]
+fn clarity_shows_the_backdrop_as_it_is() {
+    let sharp = split(1.0);
+    assert!(grey(&sharp, 98, 100) <= 1, "{}", grey(&sharp, 98, 100));
+    assert!(grey(&sharp, 102, 100) >= 254, "{}", grey(&sharp, 102, 100));
+    let frosted = split(0.0);
+    let (l, r) = (grey(&frosted, 98, 100), grey(&frosted, 102, 100));
+    assert!(
+        (88..=128).contains(&l) && (127..=167).contains(&r),
+        "{l} {r}"
+    );
+    // Half and half is halfway between the two.
+    let half = split(0.5);
+    let h = grey(&half, 98, 100);
+    assert!((h - l / 2).abs() <= 2, "{h} against {l}");
+}
+
+/// The contrast fill is laid over where the sharp picture and the frosted
+/// one disagree: over 4 px stripes blurred by 6 each stripe is a full half
+/// from the blur's grey, so half of white goes over a black stripe; over a
+/// flat grey the two agree and the glass is the grey.
+#[test]
+fn the_contrast_fill_thickens_only_a_busy_backdrop() {
+    let mut s = Scene::new(200.0, 200.0);
+    s.rect(
+        100.0,
+        0.0,
+        100.0,
+        200.0,
+        Rgba::from_premul(0.25, 0.25, 0.25, 1.0),
+    );
+    for i in 0..13 {
+        s.rect(f64::from(i) * 8.0, 0.0, 4.0, 200.0, WHITE);
+    }
+    s.glass(
+        Rect::new(10.0, 50.0, 190.0, 150.0),
+        full(Material {
+            blur: 6.0,
+            clarity: 1.0,
+            contrast_fill: Rgba::from_premul(0.5, 0.5, 0.5, 0.5),
+            ..Material::default()
+        }),
+    );
+    let img = s.render(1.0);
+    // A black stripe (44..48) under half of white.
+    assert!(
+        (grey(&img, 46, 100) - 128).abs() <= 4,
+        "{}",
+        grey(&img, 46, 100)
+    );
+    // A white one stays white.
+    assert!(grey(&img, 42, 100) >= 253, "{}", grey(&img, 42, 100));
+    // The flat grey, far from the stripes.
+    assert!(
+        (grey(&img, 160, 100) - 64).abs() <= 1,
+        "{}",
+        grey(&img, 160, 100)
+    );
+}
+
+fn spike(scale: f32) -> RgbaImage {
+    let mut s = Scene::new(200.0, 200.0);
+    s.rect(0.0, 0.0, 40.0, 200.0, WHITE);
+    s.glass(
+        Rect::new(50.0, 50.0, 150.0, 150.0),
+        full(Material {
+            edge: 20.0,
+            rim_spike: 0.5,
+            ..Material::default()
+        }),
+    );
+    s.render(scale)
+}
+
+/// The spike reads the picture an edge band beyond the outline: white on
+/// the left, black elsewhere. At 1x its half point covers half the edge
+/// pixel (0.5 × 0.5 of white, 64 levels) and nothing inside it.
+#[test]
+fn the_rim_spike_follows_the_light_beyond_the_edge() {
+    let img = spike(1.0);
+    assert!(
+        (grey(&img, 50, 100) - 64).abs() <= 2,
+        "{}",
+        grey(&img, 50, 100)
+    );
+    assert_eq!(grey(&img, 51, 100), 0);
+    assert_eq!(grey(&img, 149, 100), 0, "black beyond the right edge");
+    assert_eq!(grey(&img, 100, 50), 0, "black beyond the top edge");
+}
+
+/// At 2x the half point is one device pixel, wholly lit: 0.5 of white.
+#[test]
+fn the_rim_spike_is_one_device_pixel_at_2x() {
+    let img = spike(2.0);
+    assert!(
+        (grey(&img, 100, 200) - 128).abs() <= 2,
+        "{}",
+        grey(&img, 100, 200)
+    );
+    assert_eq!(grey(&img, 101, 200), 0);
+}

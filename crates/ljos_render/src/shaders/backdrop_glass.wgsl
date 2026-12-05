@@ -18,7 +18,10 @@
 //   1: the blurred picture of what lies beneath, premultiplied, covering
 //      `Glass::captured` (any 1×1 texture for the opaque tier);
 //   2: a linear sampler that clamps at the edges;
-//   3: `Quad`, from `backdrop::quad_uniforms`: where to draw.
+//   3: `Quad`, from `backdrop::quad_uniforms`: where to draw;
+//   4: the sharp picture of what lies beneath, covering the same; read only
+//      where the clarity is above 0 (the blurred one serves when nothing is
+//      blurred).
 // Blend premultiplied source-over: one, one minus source alpha. Draw six
 // vertices, no buffers.
 
@@ -42,14 +45,17 @@ struct Glass {
     params3: vec4<f32>,
     // rim width (device px), the rim's opposite side, tone knee, tone slope.
     params4: vec4<f32>,
-    // spill, its width (device px), unused, unused.
+    // spill, its width (device px), clarity, tone width.
     params5: vec4<f32>,
+    // rim spike, its width (device px), unused, unused.
+    params6: vec4<f32>,
     // highlight centre x, y (item units), its radius (item units), border
     // width (device px).
     highlight: vec4<f32>,
     // Premultiplied colours.
     tint: vec4<f32>,
     fill: vec4<f32>,
+    contrast_fill: vec4<f32>,
     opaque: vec4<f32>,
     border_color: vec4<f32>,
     // offset x, y and blur, item units.
@@ -70,12 +76,12 @@ struct Quad {
 @group(0) @binding(1) var beneath: texture_2d<f32>;
 @group(0) @binding(2) var beneath_sampler: sampler;
 @group(0) @binding(3) var<uniform> quad: Quad;
+@group(0) @binding(4) var sharp: texture_2d<f32>;
 
 // How much further red reads than green at full dispersion:
 // `backdrop::DISPERSION`.
 const DISPERSION: f32 = 0.35;
-// `backdrop::TONE_WIDTH` and `backdrop::RIM_REACH`.
-const TONE_WIDTH: f32 = 0.2;
+// `backdrop::RIM_REACH`.
 const RIM_REACH: f32 = 7.0;
 
 struct Varyings {
@@ -168,14 +174,15 @@ fn over(dst: vec4<f32>, src: vec4<f32>) -> vec4<f32> {
     return src + dst * (1.0 - src.a);
 }
 
-// `backdrop::tone`, on a luma.
+// `backdrop::tone`, on a luma; its width is already clamped.
 fn tone(v: f32) -> f32 {
     let knee = glass.params4.z;
     let slope = glass.params4.w;
-    let lo = knee - TONE_WIDTH * 0.5;
-    let hi = knee + TONE_WIDTH * 0.5;
+    let width = glass.params5.w;
+    let lo = knee - width * 0.5;
+    let hi = knee + width * 0.5;
     let x = max(v - lo, 0.0);
-    let bend = v + (slope - 1.0) * x * x / (2.0 * TONE_WIDTH);
+    let bend = v + (slope - 1.0) * x * x / (2.0 * width);
     let line = knee + (v - knee) * slope;
     return select(select(bend, v, v <= lo), line, v >= hi);
 }
@@ -223,6 +230,30 @@ fn beneath_at(dev: vec2<f32>) -> vec4<f32> {
     return textureSampleLevel(beneath, beneath_sampler, uv, 0.0);
 }
 
+// `backdrop::contrast`.
+fn contrast(sharp_c: vec3<f32>, frosted: vec3<f32>) -> f32 {
+    return clamp(2.0 * abs(luma(sharp_c) - luma(frosted)), 0.0, 1.0);
+}
+
+// `Blurred::mixed`: the sharp picture `clarity` of the way, straight, and
+// in `w` how much the two differ.
+fn mixed(dev: vec2<f32>, clarity: f32) -> vec4<f32> {
+    let frosted = straight(beneath_at(dev));
+    if (clarity <= 0.0) {
+        return vec4<f32>(frosted, 0.0);
+    }
+    let uv = (dev - glass.captured.xy) / glass.captured.zw;
+    let s = straight(textureSampleLevel(sharp, beneath_sampler, uv, 0.0));
+    return vec4<f32>(mix(frosted, s, clarity), contrast(s, frosted));
+}
+
+// `backdrop::spike_cover`.
+fn spike_cover(depth: f32, width: f32) -> f32 {
+    let lo = max(depth - 0.5, 0.0);
+    let hi = min(depth + 0.5, width);
+    return clamp(hi - lo, 0.0, 1.0);
+}
+
 // `backdrop::grain`: the same hash, so R and the GPU draw the same grain.
 fn grain(x: i32, y: i32) -> f32 {
     var h = (bitcast<u32>(x) * 0x8da6b343u) ^ (bitcast<u32>(y) * 0xd8163841u);
@@ -263,8 +294,12 @@ fn shade(local: vec2<f32>, dev: vec2<f32>, d_px: f32) -> vec4<f32> {
         let k = clamp(1.0 + d_px / spill_px, 0.0, 1.0);
         spill = glass.params5.x * k * k;
     }
+    var spike = 0.0;
+    if (full && glass.params6.x > 0.0) {
+        spike = glass.params6.x * spike_cover(-d_px, glass.params6.y);
+    }
     var normal = vec2<f32>(0.0);
-    if (full && (e > 0.0 || rim_on || spill > 0.0)) {
+    if (full && (e > 0.0 || rim_on || spill > 0.0 || spike > 0.0)) {
         let n = field_normal(local);
         let m = glass.to_device_linear;
         let on_screen = vec2<f32>(m.x * n.x + m.y * n.y, m.z * n.x + m.w * n.y);
@@ -273,28 +308,36 @@ fn shade(local: vec2<f32>, dev: vec2<f32>, d_px: f32) -> vec4<f32> {
     }
 
     var c: vec3<f32>;
+    var busy = 0.0;
+    let clarity = select(glass.params5.z, 0.0, opaque_tier);
     if (opaque_tier) {
         c = glass.opaque.rgb;
     } else {
         let bend = lens_px * e * e;
         if (bend != 0.0 && dispersion > 0.0) {
             let spread = clamp(dispersion, 0.0, 1.0) * DISPERSION;
-            let r = straight(beneath_at(dev + normal * (bend * (1.0 + spread))));
-            let g = straight(beneath_at(dev + normal * bend));
-            let b = straight(beneath_at(dev + normal * (bend * (1.0 - spread))));
+            let r = mixed(dev + normal * (bend * (1.0 + spread)), clarity);
+            let g = mixed(dev + normal * bend, clarity);
+            let b = mixed(dev + normal * (bend * (1.0 - spread)), clarity);
             c = vec3<f32>(r.r, g.g, b.b);
+            busy = g.w;
         } else {
-            c = straight(beneath_at(dev + normal * bend));
+            let m = mixed(dev + normal * bend, clarity);
+            c = m.rgb;
+            busy = m.w;
         }
         if (spill > 0.0) {
             // The edge nearest this pixel.
-            let rim_c = straight(beneath_at(dev - normal * d_px));
+            let rim_c = mixed(dev - normal * d_px, clarity).rgb;
             c = c + (rim_c - c) * spill;
         }
         c = colour(c);
     }
 
     var p = over(vec4<f32>(c, 1.0), glass.fill);
+    if (clarity > 0.0 && glass.contrast_fill.a > 0.0 && busy > 0.0) {
+        p = over(p, glass.contrast_fill * busy);
+    }
     if (noise > 0.0 && !opaque_tier) {
         let n = grain(i32(floor(dev.x)), i32(floor(dev.y))) * noise;
         p = vec4<f32>(clamp(p.rgb + vec3<f32>(n), vec3<f32>(0.0), vec3<f32>(1.0)), p.a);
@@ -308,6 +351,11 @@ fn shade(local: vec2<f32>, dev: vec2<f32>, d_px: f32) -> vec4<f32> {
         // The line adds light, as `shade` says why.
         let lift = rim * rim_profile(depth) * lit;
         p = vec4<f32>(min(p.rgb + vec3<f32>(lift), vec3<f32>(1.0)), p.a);
+    }
+    if (spike > 0.0 && !opaque_tier) {
+        // The frosted picture a band's width beyond the edge.
+        let beyond = straight(beneath_at(dev - normal * (d_px - edge_px)));
+        p = vec4<f32>(min(p.rgb + beyond * spike, vec3<f32>(1.0)), p.a);
     }
     let highlight = glass.params3.z;
     if (full && highlight > 0.0) {

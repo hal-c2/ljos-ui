@@ -37,56 +37,84 @@ QtObject {
     readonly property int clearLook: 0
     readonly property int tintedLook: 1
 
-    // One tier's numbers. `fill` is the alpha of white in light mode and
-    // of #1c1c1e in dark mode; the shadow's alpha is of black; `rim` is the
-    // light the rim line adds at the edge facing the light.
+    // One tier's numbers: the shadow's alpha is of black; `rim` is the
+    // light the rim line adds at the edge facing the light. The fill is
+    // the look's (materialFor).
     // Measured on macOS 27 against SwiftUI's glassEffect(.regular) with
     // tools/liquid-glass-reference (PR #942, shots/pr-942-mac): it shows
     // no dispersion, and its rim is a 1-point line on the top and bottom
     // edges, +57 levels at the edge pixel (§10.4). The small and medium
     // shadows were not measured cleanly and keep the first guesses. The
-    // blur, the lens and the light spilled in at the edge are not the
-    // tier's but the shape's: see blurFor, edgeFor, lensingFor and
-    // spillWidthFor.
+    // blur, the clarity, the lens and the light spilled in at the edge
+    // are not the tier's but the shape's: see blurFor, clarityFor,
+    // edgeFor, lensingFor and spillWidthFor.
     function tier(size: int): var {
         switch (size) {
         case glass.medium:
             return {
                 dispersion: 0, rim: 0.25,
-                fillLight: 0.38, fillDark: 0.30,
                 shadowBlur: 14, shadowAlpha: 0.14, shadowOffset: 4
             }
         case glass.large:
             return {
                 dispersion: 0, rim: 0.25,
-                fillLight: 0.38, fillDark: 0.30,
                 shadowBlur: 30, shadowAlpha: 0.10, shadowOffset: 8
             }
         default:
             return {
                 dispersion: 0, rim: 0.25,
-                fillLight: 0.39, fillDark: 0.24,
                 shadowBlur: 6, shadowAlpha: 0.10, shadowOffset: 2
             }
         }
     }
 
-    // The blur for a glass this size, the deviation in points. Apple's
-    // grows with the shape, whatever it is used for (§10.1): sigma 1.7 up
-    // to 44 points, 2.7 at 100, 6.4 at 150, measured on macOS 27.
+    // How far the look is from Clear (0) to Tinted (1), for a glass drawn
+    // with `look`: the system's amount where it reports one
+    // (Qt.styleHints.glassTint, macOS's NSGlassTintAmount, §7), else
+    // the end the look names. A glass told a look other than the
+    // system's is drawn at that look's end.
+    function tintFor(look: int): real {
+        const hint = Qt.styleHints.glassTint
+        if (typeof hint === "number" && look === glass.glassLook)
+            return Math.max(0, Math.min(1, hint))
+        return look === glass.tintedLook ? 1 : 0
+    }
+    // DECISION: every Clear-to-Tinted number is a straight line between
+    // the two ends measured on macOS 27 (§10.14); nothing between them
+    // was measured.
+    function lerp(clear: real, tinted: real, t: real): real {
+        return clear + (tinted - clear) * t
+    }
+
+    // The frosted blur for a glass this size, the deviation in points
+    // (§10.1). Apple's glass is two pictures: the backdrop as it is and
+    // a frosted one, mixed by clarityFor. The frost grows with the
+    // shorter side, 6.4 measured at 150 (7.2 given, as Ljós's blur
+    // measures 0.88 of what it is given), never under 4.5, to a cap of
+    // 16 past what was measured; Tinted frosts 1.8 times as much (σ 7.7
+    // to 8.2 measured at 150).
+    // DECISION: the Tinted gain matches what the measure reads, not the
+    // ratio of the two sigmas: the measure's 30-point window cuts the
+    // wider step's tails, so 1.23 read 7.2 where Apple's reads 8, and
+    // 1.8 reads 7.8 to 8.1 through the same window.
     // DECISION: the shorter side drives it: a 64 x 24 pill and a
     // 168 x 44 bar measure the same, so a long toolbar is not blurred
-    // more than its height asks for. 7.2 at 150 because Ljós's blur
-    // measures about 0.88 of the deviation it is given over Apple's
-    // stripes; past 150 nothing was measured, and the line goes on to a
-    // cap of 16.
-    function blurFor(width: real, height: real): real {
+    // more than its height asks for.
+    function blurFor(width: real, height: real, tint: real): real {
+        const line = 2.7 + (Math.min(width, height) - 100) * 0.09
+        const t = tint === undefined ? 0 : tint
+        return Math.min(16, Math.max(4.5, line * glass.lerp(1, 1.8, t)))
+    }
+    // How much of the backdrop as it is shows through the frost: all of it
+    // under Clear glass up to 44 points, a quarter at 100 and none from
+    // 150 on, where Apple's stripes read sharp, partly and wholly
+    // frosted (§10.1). Tinted glass is all frost.
+    function clarityFor(width: real, height: real, tint: real): real {
         const side = Math.min(width, height)
-        if (side <= 44)
-            return 1.7
-        if (side <= 100)
-            return 1.7 + (side - 44) / 56
-        return Math.min(16, 2.7 + (side - 100) * 0.09)
+        const c = side <= 44 ? 1
+                : side <= 100 ? 1 - 0.75 * (side - 44) / 56
+                : Math.max(0, 0.25 * (150 - side) / 50)
+        return c * (1 - (tint === undefined ? 0 : tint))
     }
 
     // The band at the rim that bends, in points, for a glass this size.
@@ -116,47 +144,84 @@ QtObject {
     // and 0.67 dark; only the 150-point glass was measured.
     readonly property real spillLight: 0.75
     readonly property real spillDark: 0.375
-    function spillWidthFor(width: real, height: real, dark: bool): real {
-        return Math.min(width, height) * (dark ? 0.67 : 0.29)
+    // Tinted glass lets more of it in under its thicker fill: Apple's
+    // lifts 26 levels at the edge to 1 forty in over light, 37 to 7 over
+    // dark (§10.14), the dark band shorter: half the side, not 0.67.
+    // Light Tinted takes 0.6: its wider frost already carries 20 levels of
+    // the edge's light 8 points in, so more spill overshoots Apple's.
+    readonly property real spillLightTinted: 0.6
+    readonly property real spillDarkTinted: 1
+    function spillFor(dark: bool, tint: real): real {
+        return dark ? glass.lerp(glass.spillDark, glass.spillDarkTinted, tint)
+                    : glass.lerp(glass.spillLight, glass.spillLightTinted, tint)
+    }
+    function spillWidthFor(width: real, height: real, dark: bool, tint: real): real {
+        const t = tint === undefined ? 0 : tint
+        return Math.min(width, height) * (dark ? glass.lerp(0.67, 0.5, t) : 0.29)
     }
 
     // DECISION: the research gives each tier's shadow blur and alpha but
     // no offset; a third of the blur, rounded, puts the light above as
     // macOS's other shadows do (2, 4 and 8 above).
 
-    // §5: vivid in both; a touch lighter in light mode, and in dark mode
-    // lighter still in the shadows with the highlights held down by the
-    // tone's knee (§10.6): beneath 0, 128 and 190 Apple's dark small glass
-    // reads 33, 122 and 137.
-    // The tone curve bends the luma, so a colour keeps its chroma under
-    // the knee: Apple's dark glass over #cccc66 reads (148, 150, 66),
-    // whose blue pins the saturation.
-    // DECISION: saturationDark 1.4, from that blue channel with the fill
-    // at 0.30 (1.35) and 0.24 (1.4); the measured ramp is grey and does
-    // not see it.
-    readonly property real saturationLight: 1.6
-    readonly property real saturationDark: 1.4
-    readonly property real brightnessLight: 0.04
-    readonly property real brightnessDark: 0.14
-    readonly property real toneKneeDark: 0.58
-    readonly property real toneSlopeDark: 0.3
+    // The material's colour (§5, §10.6, §10.14), fitted to Apple's grey
+    // ramp, colour bars and stripes under small and large glass at both
+    // ends of the look in both appearances: saturate, brighten, bend the
+    // luma by the tone curve (toneKnee, toneWidth, toneSlope), then lay
+    // the fill over (white light, #1c1c1e dark). Tinted is more vivid
+    // and far more opaque; the curve and the brightness are one per
+    // appearance. `contrast` is the fill Clear glass adds where what is
+    // beneath is busy (BackdropEffect.contrastFill), to keep a label
+    // legible over sharp stripes. DECISION: medium glass takes the small
+    // fill: a 44-point bar measures as a pill does.
+    // DECISION: saturationDark is 1.41 at both ends, the fit's, not the
+    // 1.6 Clear / 1.4 Tinted first suggested: the colour bars under dark
+    // Clear glass pin it.
+    readonly property var lightLook: ({
+        brightness: 0.35, toneKnee: 0.539, toneWidth: 0.286, toneSlope: 0.534,
+        saturation: [1.452, 1.871], fillSmall: [0, 0.481], fillLarge: [0.089, 0.574],
+        contrast: [0.388, 0]
+    })
+    readonly property var darkLook: ({
+        brightness: 0.131, toneKnee: 0.581, toneWidth: 0.05, toneSlope: 0.429,
+        saturation: [1.405, 1.425], fillSmall: [0.142, 0.568], fillLarge: [0.266, 0.635],
+        contrast: [0.182, 0]
+    })
+    // The material at `tint` (0 Clear, 1 Tinted) for a tier.
+    function materialFor(size: int, dark: bool, tint: real): var {
+        const l = dark ? glass.darkLook : glass.lightLook
+        const at = pair => glass.lerp(pair[0], pair[1], tint)
+        return {
+            saturation: at(l.saturation), brightness: l.brightness,
+            toneKnee: l.toneKnee, toneWidth: l.toneWidth, toneSlope: l.toneSlope,
+            fill: at(size === glass.large ? l.fillLarge : l.fillSmall),
+            contrast: at(l.contrast)
+        }
+    }
+    // SwiftUI's `.clear` variant, one material in both appearances: no
+    // fill, no curve, the backdrop as it is over Clear (Apple's stripes
+    // read 34 and 253) and frosted over Tinted (154), lifted by this.
+    readonly property var clearVariant: ({ brightness: [0.125, 0.104], blur: 4.5 })
     // The rim line (§10.4): a point wide, lit from above and as brightly
     // below, so the top and bottom edges show it and the sides do not.
     readonly property real rimWidth: 1
     readonly property real lightAngle: -90
     readonly property real rimOpposite: 1
-    // DECISION: the `.clear` variant is one material in both appearances,
-    // as Apple's measures (146 over the same stripes in light and dark):
-    // the light numbers with no knee, and this share of the light fill.
-    readonly property real clearFill: 0.3
-    // The Tinted setting makes every fill this much more opaque.
-    readonly property real tintedFill: 0.32
+    // The rim's spike: the one device pixel at the outline (half a point
+    // at 2x) carries the light beneath the glass's edge band, top and
+    // bottom alike (BackdropEffect.rimSpike, §10.4): Apple's first
+    // device pixel reads 61 levels over what its neighbour does.
+    readonly property real rimSpike: 0.28
     // Increase Contrast: the fill this opaque, the border 1 px of half
     // black or half white.
     readonly property real contrastFill: 0.85
     readonly property real borderAlpha: 0.5
-    // Over dark content the shadow is "more prominent".
-    readonly property real darkShadow: 1.5
+    // Dark glass's shadow is darker and wider: Apple's is 1.55 times as
+    // dark and 1.1 times as blurred in dark mode over the same content
+    // (§10.8). DECISION: it follows the glass's appearance, not what
+    // lies beneath it.
+    readonly property real darkShadow: 1.55
+    readonly property real darkShadowBlur: 1.1
 
     // §4: a press lights the glass to this at the press point, scales it
     // by this with a spring, and the light fades over this long after.
@@ -172,10 +237,11 @@ QtObject {
     // A tinted glass is filled with its colour at this alpha, as Apple's
     // `.tint(.blue)` measures on macOS 27: (0, 120, 229) over white in
     // light mode, a blue that reads the colour with little of what lies
-    // beneath (§10.5). DECISION: a prominent one (a default button, a
-    // Done button) keeps its first-guess alpha until it is measured.
+    // beneath (§10.5). A prominent one (a default button, a Done button)
+    // is the colour alone: Apple's reads (1, 117, 242) light and (27, 138,
+    // 253) dark, the accent with nothing of what lies beneath.
     readonly property real tintAlpha: 0.95
-    readonly property real prominentAlpha: 0.8
+    readonly property real prominentAlpha: 1
 
     // DECISION: elements in one group closer than 12 points flow into one
     // glass. A group bridges what is nearer than half its spacing, as
@@ -191,6 +257,8 @@ QtObject {
     readonly property bool reducedTransparency: Qt.styleHints.accessibility !== undefined
                                                 && Qt.styleHints.accessibility.reducedTransparency === true
     readonly property int glassLook: Qt.styleHints.glassLook === glass.tintedLook ? glass.tintedLook : glass.clearLook
+    // The look as an amount, 0 Clear to 1 Tinted (tintFor).
+    readonly property real glassTint: glass.tintFor(glass.glassLook)
     readonly property bool highContrast: Qt.styleHints.accessibility !== undefined
                                          && Qt.styleHints.accessibility.contrastPreference === 1
     // Show Borders and Differentiate Without Color draw the border only.

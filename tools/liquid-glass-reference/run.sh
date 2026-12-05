@@ -84,7 +84,7 @@ done
 # draws its active look without being activated (main.swift, SceneWindow).
 # `ljos render` has no system appearance at all: each pass renders a copy of
 # scenes/ with Glass.ljos's `dark` and `tinted` and the controls' MacOSTheme.dark
-# written in. `--example` makes render compile against the running engine,
+# and MacOSTheme.glassLook written in. `--example` makes render compile against the running engine,
 # which knows the dialect styles (Ljos.Controls.macOS) the table does not.
 for look in $looks; do
     sdir="$out/scenes-$look"
@@ -96,6 +96,7 @@ for look in $looks; do
     fi
     if [[ "$tint" == "1" ]]; then
         sed -i '' 's/readonly property bool tinted: false/readonly property bool tinted: true/' "$sdir/Glass.ljos"
+        sed -i '' 's/MacOSTheme.glassLook = 0/MacOSTheme.glassLook = 1/' "$sdir"/*.ljos
     fi
     for s in $scenes; do
         read -r w h entry < <(scene_info "$s")

@@ -84,10 +84,15 @@ struct Linked {
 /// A backdrop's blurred picture and what it was taken of.
 struct Entry {
     key: Key,
-    /// The capture, then each halving. After a draw, level 0 holds the
-    /// blurred picture of [`Key::captured`]; empty when it could not be
-    /// taken, which is not tried again while the key holds.
+    /// The capture, then each halving, then, for a material that shows
+    /// the sharp picture, the blurred one's own level. After a draw,
+    /// level [`Self::frosted`] holds the blurred picture of
+    /// [`Key::captured`] and level 0 the capture; empty when it could not
+    /// be taken, which is not tried again while the key holds.
     levels: Vec<Level>,
+    /// Which level holds the blurred picture: 0 when the blur draws back
+    /// over the capture.
+    frosted: usize,
 }
 
 struct Level {
@@ -245,10 +250,19 @@ impl Backdrops {
         match level {
             MemoryPressure::Moderate => {
                 for e in cache.nodes.values_mut() {
-                    if e.levels.len() > 1 {
+                    // The capture and the blurred picture stay, which may
+                    // be one level.
+                    let keep = e.frosted.max(1);
+                    if keep > 1 {
+                        let halvings: Vec<Level> = e.levels.drain(1..keep).collect();
                         // SAFETY: as above.
-                        unsafe { delete_levels(gl, &e.levels[1..]) };
-                        e.levels.truncate(1);
+                        unsafe { delete_levels(gl, &halvings) };
+                        e.frosted = 1;
+                    }
+                    if e.levels.len() > e.frosted + 1 {
+                        // SAFETY: as above.
+                        unsafe { delete_levels(gl, &e.levels[e.frosted + 1..]) };
+                        e.levels.truncate(e.frosted + 1);
                     }
                 }
             }
@@ -377,10 +391,25 @@ unsafe fn draw(
                 .unwrap_or_default();
             let plan = paint.blur_plan();
             let size = [captured.width() as i32, captured.height() as i32];
-            let ok = fit_levels(gl, &mut levels, &level_sizes(size, plan.levels)) && {
+            let mut sizes = level_sizes(size, plan.levels);
+            // Only a material that shows the sharp picture pays for a
+            // second full-size picture.
+            let frosted = if plan.levels > 0 && paint.op.material.clarity > 0.0 {
+                sizes.push(size);
+                sizes.len() - 1
+            } else {
+                0
+            };
+            let ok = fit_levels(gl, &mut levels, &sizes) && {
                 gl.bind_framebuffer(glow::READ_FRAMEBUFFER, drawn_into);
                 capture(gl, &levels[0], captured, px[1] as i32);
-                blur(gl, linked, &levels, plan.offset);
+                blur(
+                    gl,
+                    linked,
+                    &levels[..=plan.levels as usize],
+                    &levels[frosted],
+                    plan.offset,
+                );
                 true
             };
             if !ok {
@@ -392,17 +421,19 @@ unsafe fn draw(
                 Entry {
                     key: Key::of(paint, captured),
                     levels,
+                    frosted,
                 },
             );
             gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, drawn_into);
             gl.bind_framebuffer(glow::READ_FRAMEBUFFER, read_from);
             gl.enable(glow::SCISSOR_TEST);
         }
-        let Some(blurred) = nodes.get(&paint.node).and_then(|e| e.levels.first()) else {
+        let Some(e) = nodes.get(&paint.node).filter(|e| !e.levels.is_empty()) else {
             unbind(gl);
             return;
         };
-        glass(gl, linked, paint, blurred.texture, captured, px);
+        let pictures = [e.levels[e.frosted].texture, e.levels[0].texture];
+        glass(gl, linked, paint, pictures, captured, px);
         unbind(gl);
     }
 }
@@ -438,10 +469,12 @@ unsafe fn capture(gl: &glow::Context, level: &Level, captured: Rect, target_h: i
     }
 }
 
-/// The dual filter over `levels`: down into each halving, then up again
-/// into level 0.
-unsafe fn blur(gl: &glow::Context, linked: &Linked, levels: &[Level], offset: f32) {
-    if levels.len() < 2 {
+/// The dual filter over `levels`, the capture and its halvings: down into
+/// each halving, then up again, the last doubling into `into` (the
+/// capture itself, or a level of its own that leaves it sharp).
+unsafe fn blur(gl: &glow::Context, linked: &Linked, levels: &[Level], into: &Level, offset: f32) {
+    let n = levels.len().saturating_sub(1);
+    if n == 0 {
         return;
     }
     // SAFETY: the caller's context is current.
@@ -462,22 +495,24 @@ unsafe fn blur(gl: &glow::Context, linked: &Linked, levels: &[Level], offset: f3
             gl.bind_texture(glow::TEXTURE_2D, Some(from.texture));
             gl.draw_arrays(glow::TRIANGLES, 0, 3);
         };
-        for i in 1..levels.len() {
+        for i in 1..=n {
             pass(linked.down, &levels[i - 1], &levels[i]);
         }
-        for i in (1..levels.len()).rev() {
+        for i in (2..=n).rev() {
             pass(linked.up, &levels[i], &levels[i - 1]);
         }
+        pass(linked.up, &levels[1], into);
     }
 }
 
 /// The composite, over the whole of the target so its device pixels are
-/// those of the uniforms, cut by the callback's scissor.
+/// those of the uniforms, cut by the callback's scissor. `pictures` are
+/// the blurred picture and the sharp one, on texture units 0 and 1.
 unsafe fn glass(
     gl: &glow::Context,
     linked: &Linked,
     paint: &BackdropPaint,
-    blurred: glow::Texture,
+    pictures: [glow::Texture; 2],
     captured: Rect,
     [w, h]: [u32; 2],
 ) {
@@ -493,9 +528,12 @@ unsafe fn glass(
         write_ubo(gl, linked.ubos[1], 0, &paint.uniforms(captured));
         let quad = ljos_render::quad_uniforms(paint.paint_px(), (w, h));
         write_ubo(gl, linked.ubos[2], 1, &floats(&quad));
+        for (unit, texture) in pictures.into_iter().enumerate() {
+            gl.active_texture(glow::TEXTURE0 + unit as u32);
+            gl.bind_texture(glow::TEXTURE_2D, Some(texture));
+            gl.bind_sampler(unit as u32, Some(linked.sampler));
+        }
         gl.active_texture(glow::TEXTURE0);
-        gl.bind_texture(glow::TEXTURE_2D, Some(blurred));
-        gl.bind_sampler(0, Some(linked.sampler));
         gl.bind_vertex_array(Some(linked.vao));
         gl.draw_arrays(glow::TRIANGLES, 0, 6);
     }
@@ -505,6 +543,10 @@ unsafe fn glass(
 unsafe fn unbind(gl: &glow::Context) {
     // SAFETY: the caller's context is current.
     unsafe {
+        gl.active_texture(glow::TEXTURE1);
+        gl.bind_sampler(1, None);
+        gl.bind_texture(glow::TEXTURE_2D, None);
+        gl.active_texture(glow::TEXTURE0);
         gl.bind_sampler(0, None);
         gl.bind_texture(glow::TEXTURE_2D, None);
         gl.bind_buffer_base(glow::UNIFORM_BUFFER, 0, None);
@@ -630,8 +672,8 @@ struct Text {
     fragment: String,
     /// Each uniform block's name and the buffer binding it takes.
     blocks: Vec<(String, u32)>,
-    /// The combined samplers, all read from texture unit 0.
-    samplers: Vec<String>,
+    /// The combined samplers and the texture unit each reads.
+    samplers: Vec<(String, u32)>,
 }
 
 /// The GLSL version GL runs: ES 3.00 on GLES, 3.30 on desktop GL, as the
@@ -700,15 +742,18 @@ fn write(
 }
 
 /// A program's uniform blocks with the buffer binding each takes, and its
-/// samplers: what [`Text`] keeps as `blocks` and `samplers`.
-type Bound = (Vec<(String, u32)>, Vec<String>);
+/// samplers with their texture units: what [`Text`] keeps as `blocks` and
+/// `samplers`.
+type Bound = (Vec<(String, u32)>, Vec<(String, u32)>);
 
 /// What the shaders read: `uniforms` are the WGSL bindings of the uniform
-/// blocks, in the order of the buffer bindings they take.
+/// blocks, in the order of the buffer bindings they take, and `textures`
+/// those of the textures, in the order of the units they are read from.
 fn bound(
     module: &naga::Module,
     reflections: &[&glsl::ReflectionInfo],
     uniforms: &[u32],
+    textures: &[u32],
 ) -> Result<Bound, String> {
     let mut blocks = Vec::new();
     let mut samplers = Vec::new();
@@ -724,7 +769,19 @@ fn bound(
                 .ok_or_else(|| format!("{name}: a uniform block of no known binding"))?;
             blocks.push((name.clone(), slot as u32));
         }
-        samplers.extend(r.texture_mapping.keys().cloned());
+        for (name, mapping) in &r.texture_mapping {
+            let binding = module.global_variables[mapping.texture]
+                .binding
+                .as_ref()
+                .map(|b| b.binding);
+            let unit = textures
+                .iter()
+                .position(|&t| Some(t) == binding)
+                .ok_or_else(|| format!("{name}: a texture of no known binding"))?;
+            if !samplers.iter().any(|(n, _)| n == name) {
+                samplers.push((name.clone(), unit as u32));
+            }
+        }
     }
     Ok((blocks, samplers))
 }
@@ -743,7 +800,7 @@ fn blur_text(es: bool) -> Result<[Text; 2], String> {
     )?;
     let program = |entry: &str| -> Result<Text, String> {
         let (fragment, fr) = write(&module, &info, naga::ShaderStage::Fragment, entry, es, true)?;
-        let (blocks, samplers) = bound(&module, &[&vr, &fr], &[0])?;
+        let (blocks, samplers) = bound(&module, &[&vr, &fr], &[0], &[1])?;
         Ok(Text {
             vertex: vertex.clone(),
             fragment,
@@ -775,7 +832,7 @@ fn glass_text(es: bool) -> Result<Text, String> {
         es,
         false,
     )?;
-    let (blocks, samplers) = bound(&module, &[&vr, &fr], &[0, 3])?;
+    let (blocks, samplers) = bound(&module, &[&vr, &fr], &[0, 3], &[1, 4])?;
     Ok(Text {
         vertex,
         fragment: from_top(&fragment),
@@ -928,9 +985,9 @@ unsafe fn link(gl: &glow::Context, text: &Text) -> Result<glow::Program, String>
             }
         }
         gl.use_program(Some(p));
-        for name in &text.samplers {
+        for (name, unit) in &text.samplers {
             if let Some(at) = gl.get_uniform_location(p, name) {
-                gl.uniform_1_i32(Some(&at), 0);
+                gl.uniform_1_i32(Some(&at), *unit as i32);
             }
         }
         gl.use_program(None);
@@ -1045,13 +1102,17 @@ mod tests {
                 assert_eq!(t.blocks[0].1, 0);
                 assert_eq!(t.samplers.len(), 1, "{:?}", t.samplers);
                 assert!(t.fragment.contains(&t.blocks[0].0));
-                assert!(t.fragment.contains(&t.samplers[0]));
+                assert!(t.fragment.contains(&t.samplers[0].0));
+                assert_eq!(t.samplers[0].1, 0);
             }
             let g = glass_text(es).unwrap_or_else(|e| panic!("glass, es {es}: {e}"));
             let mut slots: Vec<u32> = g.blocks.iter().map(|b| b.1).collect();
             slots.sort_unstable();
             assert_eq!(slots, vec![0, 1], "{:?}", g.blocks);
-            assert_eq!(g.samplers.len(), 1, "{:?}", g.samplers);
+            // The blurred picture on unit 0, the sharp one on unit 1.
+            let mut units: Vec<u32> = g.samplers.iter().map(|s| s.1).collect();
+            units.sort_unstable();
+            assert_eq!(units, vec![0, 1], "{:?}", g.samplers);
             assert!(g.fragment.contains(TARGET_HEIGHT));
             let head = if es {
                 "#version 300 es"

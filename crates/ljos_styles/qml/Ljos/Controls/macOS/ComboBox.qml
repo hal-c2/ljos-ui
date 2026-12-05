@@ -34,9 +34,11 @@ T.ComboBox {
     // The icon's room is at the start and the arrows' at the end, which
     // mirroring swaps.
     // Liquid Glass (macOS 26): a pop-up button that is not editable is a
-    // plain plate with one chevron (impl/PopUpPlate.qml), measured on
-    // macOS 27: 24 high, the text 13 in from the start, a 12-point chevron
-    // whose middle is 13 in from the end. DECISION: drawn with or without
+    // plain plate (impl/PopUpPlate.qml), measured on macOS 27: 24 high, the
+    // text 13 in from the start, a 12-point indicator whose middle is 13 in
+    // from the end. The indicator is the pop-up button's up and down
+    // chevrons (HIG "Pop-up buttons": it picks one of a list), not the
+    // pull-down menu's single one the measured SwiftUI Menu draws. DECISION: drawn with or without
     // `outline`, as macOS 26's menu-style Picker has it; `outline` frames
     // only the flat look.
     readonly property bool plated: MacOSTheme.glass && !editable
@@ -120,7 +122,7 @@ T.ComboBox {
             implicitWidth: control.plated ? 12 : 16
             implicitHeight: control.plated ? 12 : 16
             look: MacOSTheme
-            pullDown: control.editable || control.plated
+            pullDown: control.editable
             down: control.down
             // A pop-up button without `outline` is borderless: its chevrons
             // show without the square, as they do on the glass plate.

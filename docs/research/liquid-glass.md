@@ -213,66 +213,107 @@ custom glass. [glassEffect docs; WWDC25 284]
 The style's tiers, measured on macOS 27 against SwiftUI's
 `glassEffect(.regular)` with `tools/liquid-glass-reference/` (PR #942,
 `shots/pr-942-mac`). Lengths are logical pixels. The alphas are of white in
-light mode and of `#1c1c1e` in dark mode. Apple's blur follows the shape's
-size, not its use: σ 1.7 for shapes up to 44 tall, 2.7 at 100, 6.4 at 150.
-`LiquidGlass.blurFor(width, height)` draws it from the shorter side (7.2 at
-150, as Ljós's blur measures 0.88 of what it is given; a cap of 16 past
-what was measured). The lens also follows the size: it reads inward and
+light mode and of `#1c1c1e` in dark mode. Apple's glass is two pictures
+mixed: the backdrop as it is and a frosted copy. How much of the sharp
+one shows (`clarity`, `LiquidGlass.clarityFor`) follows the shape's size,
+not its use: all of it under Clear glass up to 44 tall, a quarter at 100,
+none from 150; Tinted glass is all frost. The frost
+(`LiquidGlass.blurFor(width, height, tint)`) is σ 6.4 at 150 (7.2 given,
+as Ljós's blur measures 0.88 of what it is given), growing with the
+shorter side by 0.09 a point, never under 4.5 and capped at 16 past what
+was measured; Tinted frosts 1.8 times as much (σ 7.7 to 8.2 measured at
+150; DECISION: the gain matches what the measure reads through its
+30-point window, which cuts a wider step's tails, so 1.23, the ratio of
+the sigmas, read 7.2 and 1.8 reads 7.8 to 8.1). Over a busy backdrop Clear glass thickens: where the sharp picture
+and the frosted one disagree, the material's own colour is laid over
+(`contrastFill`, as much as twice their luma difference, up to 1), which
+keeps a label legible over sharp stripes. The lens also follows the size: it reads inward and
 magnifies, in a band of 0.23 of the shorter side up to 12
 (`LiquidGlass.edgeFor`) bending by −1.25 of it (`lensingFor`). The faint
 lift that reaches 20 (light) to 40 (dark) px in is not the lens but the
 light beyond the edge spilling in (`spill`, `spillWidth`): 0.75 of it over
 0.29 of the shorter side in light mode, 0.375 over 0.67 in dark
-(`spillWidthFor`). Its rim is a 1 px line on the top and bottom edges
-only, +57 levels at the edge pixel, which the styles draw with `rimWidth`
-1, `lightAngle` -90 and `rimOpposite` 1; no dispersion shows. The small and medium shadows are still the first
-guesses (the scenes do not separate them from the stripes).
+(`spillWidthFor`); Tinted takes 0.6 light, as its wider frost already
+carries the edge's light in, and 1 dark over half the side (`spillFor`),
+so it reads 24 at the edge to 1 forty in over light and 34 to 7 over
+dark against Apple's 26 to 1 and 37 to 7 (fitted on the 150-point glass
+only). Its rim
+is a 1 px line on the top and bottom edges only, +57 levels at the edge
+pixel, which the styles draw with `rimWidth` 1, `lightAngle` -90 and
+`rimOpposite` 1. On top of it the outline's one device pixel (half a
+point at 2x) carries the light beneath the edge band, top and bottom
+alike, whatever the light's angle (`rimSpike` 0.28, `LiquidGlass.rimSpike`):
+Apple's first device pixel is +61 over its neighbour. No dispersion
+shows. The small and medium shadows are still the first guesses (the
+scenes do not separate them from the stripes).
 
-| Tier | Used by | blur | lensing | edge | spill | dispersion | rim | fill (light / dark) | shadow (blur, alpha) |
+| Tier | Used by | blur, clarity | lensing | edge | spill | dispersion | rim | fill, Clear → Tinted (light / dark) | shadow (blur, alpha) |
 |---|---|---|---|---|---|---|---|---|---|
-| small | buttons, toggles' thumbs, slider thumbs, segment pills, toolbar items | by size | by size | by size | by size | 0 | 0.25 | 0.39 / 0.24 | 6, 0.10 |
-| medium | toolbars, tab bars, search fields, popovers | by size | by size | by size | by size | 0 | 0.25 | 0.38 / 0.30 | 14, 0.14 |
-| large | sidebars, menus, sheets, alerts | by size | by size | by size | by size | 0 | 0.25 | 0.38 / 0.30 | 30, 0.10 (offset 8) |
+| small | buttons, toggles' thumbs, slider thumbs, segment pills, toolbar items | by size | by size | by size | by size | 0 | 0.25 | 0 → 0.481 / 0.142 → 0.568 | 6, 0.10 |
+| medium | toolbars, tab bars, search fields, popovers | by size | by size | by size | by size | 0 | 0.25 | as small | 14, 0.14 |
+| large | sidebars, menus, sheets, alerts | by size | by size | by size | by size | 0 | 0.25 | 0.089 → 0.574 / 0.266 → 0.635 | 30, 0.10 (offset 8) |
+
+DECISION: medium glass takes the small fill, as a 168 × 44 bar measures
+as a 64 × 24 pill does.
 
 By size, for a 24-tall pill, a 44-tall capsule and a 150-tall panel:
-edge 5.5, 10.1 and 12; lensing −6.9, −12.7 and −15; spill width (light /
-dark) 7 / 16, 12.8 / 29.5 and 43.5 / 100.5.
+clarity (Clear) 1, 1 and 0; frost (Clear / Tinted) 4.5 / 4.5, 4.5 / 4.5
+and 7.2 / 13; edge 5.5, 10.1 and 12; lensing −6.9, −12.7 and −15; spill
+width (light / dark, Clear; dark Tinted) 7 / 16, 12.8 / 29.5 and
+43.5 / 100.5; 12, 22 and 75.
 
 How these values change:
 
-- **Saturation.** 1.6 in light mode, measured; 1.4 in dark mode. The
-  dark one is pinned by a colour, not the grey ramp: over a `#cccc66`
-  bar Apple's dark glass reads (148, 150, 66), and its blue channel
-  gives 1.35 with the fill at 0.30 and 1.4 at 0.24 (DECISION: 1.4).
-- **Brightness.** +0.04 in light mode and +0.14 in dark mode (measured:
-  Apple's dark glass over black is 33, lighter than its fill could make
-  it). Dark glass also compresses bright content (0 → 33, 128 → 122,
-  190 → 137), which one brightness cannot draw: the dark material's tone
-  curve bends at a knee of 0.58 to a slope of 0.3 (`toneKnee`,
-  `toneSlope`; identity below, a parabola 0.2 wide between). With the
-  `#1c1c1e` fill at 0.24 it gives 34, 122 and 137. The curve bends the
-  luma and scales the channels by what it did, so a colour keeps its hue
-  and chroma: on each channel it pulled a `#6666cc` bar's blue down to
-  135, where Apple's reads 211 (§10.6).
-- **Clear** is one material in both appearances, as Apple's `.clear`
-  reads 146 over the same stripes in light and dark: the light numbers,
-  no knee, the light fill × 0.3 (`clearFill`), and a third of the blur.
+- **The colour.** Fitted on macOS 27 to Apple's grey ramp, colour bars
+  and stripes under small and large glass, at both ends of the look in
+  both appearances (§10.6, §10.14): saturate, add the brightness, bend
+  the luma by the tone curve (`toneKnee`, `toneWidth`, `toneSlope`;
+  identity below the knee's band, a parabola across it, the slope past
+  it), then lay the fill over and, under Clear, the contrast fill.
+
+  | | saturation (Clear → Tinted) | brightness | knee | width | slope | contrast fill (Clear) |
+  |---|---|---|---|---|---|---|
+  | light | 1.452 → 1.871 | 0.35 | 0.539 | 0.286 | 0.534 | 0.388 of white |
+  | dark | 1.405 → 1.425 | 0.131 | 0.581 | 0.05 | 0.429 | 0.182 of `#1c1c1e` |
+
+  The curve bends the luma and scales the channels by what it did, so a
+  colour keeps its hue and chroma (Apple's dark glass keeps a blue bar
+  blue). Light glass bends too: white beneath reads 0.97 before the
+  fill. DECISION: saturationDark is 1.41 at both ends, the fit's, not
+  1.6 Clear / 1.4 Tinted; the colour bars pin it. The contrast fill
+  scales with Clear's clarity, so it fades with the sharp picture on
+  larger glass, where Apple's shows none (DECISION).
+- **Clear** (`Glass.clear`, SwiftUI's `.clear`) is one material in both
+  appearances: no fill, no curve, saturation 1, brightness 0.125, the
+  backdrop as it is under the Clear look (Apple's reads 34 and 253 over
+  the stripes) and frosted at 4.5 under Tinted (154), brightness 0.104
+  there (`LiquidGlass.clearVariant`). DECISION: its clarity replaces
+  the third of the blur it had.
 - **A tint** (`Glass.tint`, `.tint(.blue)`) is laid over the material's
   fill at 0.95 of the colour's alpha (`tintAlpha`): an opaque one is
   nearly the colour, as Apple's light `.tint(.blue)` reads (0, 120, 229)
-  over white. A prominent glass keeps 0.8 (`prominentAlpha`) until it is
-  measured. The iOS style fills only its filled button and a highlighted
+  over white. A prominent glass is opaque (`prominentAlpha` 1): Apple's
+  prominent button reads (1, 117, 242) light and (27, 138, 253) dark,
+  the accent alone (our accents, `#007aff` and `#0a84ff`, are a few
+  levels off it). The iOS style fills only its filled button and a highlighted
   tool button with the accent; a tinted button (the default) and a
   checked tool button pass the style's tinted fill, the accent at 0.15
   (0.24 in the dialect's dark mode), a wash over the material; a plain
   button has no glass. DECISION: the wash is the flat style's own tinted
   fill, not measured on glass.
-- **Tinted** (the user setting, §7) adds 0.32 to the fill alpha
-  (measured: 0.31 light, 0.36 dark). The setting is readable:
-  `NSGlassTintAmount` in the global defaults, 0 Clear to 1 Tinted.
-- **Over content that is dark**, the shadow alpha is multiplied by 1.5:
-  Apple says shadows are "more prominent" over text. Measured, the shadow
-  is 1.6 times as dark in dark mode over the same content.
+- **Tinted** (the user setting, §7) is the other end of every number
+  above: more saturated, all frost, frosted 1.8 times as much, and far
+  more opaque. The setting is readable: `NSGlassTintAmount` in the global
+  defaults, 0 Clear to 1 Tinted, which the styles take as
+  `Qt.styleHints.glassTint` where the system reports it, else the end
+  `glassLook` names (`LiquidGlass.tintFor`). DECISION: a value between
+  the ends is a straight line between them in each number
+  (`LiquidGlass.lerp`); nothing between them was measured.
+- **Dark glass's shadow** is 1.55 times as dark and 1.1 times as blurred
+  as light glass's over the same content (`darkShadow`,
+  `darkShadowBlur`). DECISION: it follows the glass's appearance, not
+  what lies beneath it: Apple's measured the same over black and white
+  stripes.
 
 ## 6. Per-control use
 
@@ -315,6 +356,39 @@ How UIKit groups toolbar items:
 
 [WWDC25 284] Ljós's `ToolBar` in the iOS and macOS styles follows the same
 rule: one `BackdropGroup` per run of icon buttons.
+
+How the macOS controls lay out, measured on macOS 27 against
+`tools/liquid-glass-reference/` (`ControlsScene`):
+
+- **A labelled toggle** puts the text first and the switch after it,
+  8 apart (text 30.5–70.5, switch 79–133). Mirrored, the two swap. The
+  iOS style's labelled switch sits at the row's end after its text too,
+  as a Settings row draws it.
+- **Switch sizes**, mini to large: 36 × 16, 44 × 20, 54 × 24 and 64 × 28.
+  DECISION: extra large keeps large's, unmeasured.
+- **Nothing pads a switch, a slider or a toolbar under glass**: each draws
+  from where it is put. The flat style kept 4 (8 sideways on a toolbar),
+  which drew a switch and a slider 4 px low, and a toolbar 4 low and 9
+  right of Apple's.
+- **A slider's track spans the control** (Apple 29–250 for a 220-wide
+  slider at 30; Ljós drew 34–246).
+- **A segmented control's segments share one width**, the widest
+  segment's (each pads its text 12, as a glass button does), and the
+  control hugs them, centred in a wider frame: three segments are 178
+  wide at x 71–249 in a 260 frame at 30.
+- **A pop-up button** (`Picker(.menu)`) shows up and down chevrons; a
+  pull-down (`Menu`) one down chevron. Held, its plate darkens to 16.5 %
+  black (white in dark mode).
+- **A prominent button's fill is opaque**: Apple's light one reads
+  (1, 116, 242) over both an orange and a yellow bar. Ljós's
+  `prominentAlpha` is 1 (§5): the accent alone, `#007aff` a few levels
+  off Apple's.
+- **A small control's glass** over the scene's red bar, Apple | Ljós:
+  Clear light (255, 151, 149) | (255, 146, 146), dark (217, 106, 106) |
+  (219, 103, 103); Tinted light (255, 201, 200) | (255, 193, 193), dark
+  (123, 70, 68) | (125, 66, 67). The scene sets `MacOSTheme.glassLook`,
+  so its Tinted pass draws the controls Tinted too; before it did not,
+  and Ljós's Tinted controls were drawn Clear.
 
 Legibility:
 
@@ -416,7 +490,16 @@ What the settings do to the glass:
       - the env vars `LJOS_GLASS_TINT=0..1` and `LJOS_GLASS_LOOK=clear|tinted`
         (the tint wins);
       - the conf key `[macOS] GlassLook` or `[iOS] GlassLook`.
-    - `Tinted` adds 0.32 to the fill alpha.
+    - The styles draw the look as an amount, 0 Clear to 1 Tinted
+      (`Glass.glassTint`): `Qt.styleHints.glassTint` where the system
+      reports one (macOS keeps `NSGlassTintAmount` in the global
+      defaults, §5), else the end `glassLook` names. Every number of the
+      material is a straight line between the two ends measured (§5;
+      DECISION: nothing between them was measured).
+    - If Apple publishes an API, the settings code reads it there and
+      nothing else changes.
+  - UNKNOWN: whether iOS's slider (iPhone guide, current) stores more
+    than two values; macOS's is continuous.
 
 Fallbacks elsewhere. These are the same SystemPrefs names, read once and
 then updated on change:
@@ -501,8 +584,12 @@ and notify API, per platform).
 
 1. Blur strength per size, and whether it is gaussian at all. To measure:
    the stripes scene, the width of the transition.
-   Measured on macOS 27: σ 1.7 up to 44, 2.7 at 100, 6.4 at 150, by
-   size and not by tier (§5, `blurFor`). Still open: past 150, and
+   Measured on macOS 27: what read as σ 1.7 up to 44 and 2.7 at 100 is
+   the backdrop as it is showing through the frost (the stripes keep
+   their full contrast under a 44-tall glass), mixed by size
+   (`clarityFor`); the frost is σ 6.4 at 150 under Clear and 7.7 to 8.2
+   under Tinted, which frosts small glass too (σ ≥ 4.1). DECISION: the
+   frost never falls under 4.5 (`blurFor`). Still open: past 150, and
    whether it stays gaussian on sheets.
 2. The lens profile: how far, how wide, and the curve. To measure: the
    edge scene, a hard black and white boundary 4 px outside the shape.
@@ -529,8 +616,11 @@ and notify API, per platform).
    pointer on macOS.
    Measured on macOS 27: a 1 px line on the top and bottom edges alike,
    +57 levels over light glass and +59 over dark at the edge pixel, none
-   on the sides; it did not move in still pictures. Still open: pointer
-   and motion.
+   on the sides; it did not move in still pictures. At 2x the first
+   device pixel is brighter still (+61, +62 over its neighbour), on every
+   edge and following the brightness beneath: the spike (`rimSpike`).
+   DECISION: it reads the picture an edge band beyond the outline, half
+   a point wide. Still open: pointer and motion.
 5. Fill and tint alphas per size, in light and dark mode, Clear and
    Tinted.
    Measured on macOS 27: the fills in §5's table; `.clear` 146 over the
@@ -567,6 +657,8 @@ and notify API, per platform).
    ramp; it keeps the window's appearance (§6, `adaptsToContent`). Still
    open: iOS's threshold and hysteresis.
 8. The shadow per size, and how much it rises over text.
+   Measured on macOS 27: in dark mode 1.55 times as dark and 1.1 times
+   as wide, over light and dark content alike (§5).
 9. The spacing and bridge profile of `GlassEffectContainer(spacing: 20)`
    with a 10 px gap.
    Measured on macOS 27: the 10 px gap stays open at rest, so a group
@@ -580,6 +672,11 @@ and notify API, per platform).
     decay.
 14. Whether the Clear/Tinted slider stores a value an app can read: a
     `defaults read -g` diff before and after moving it on the Mac.
+    Measured on macOS 27: `NSGlassTintAmount`, 0 to 1 (§5). Both ends
+    were measured with the reference kit's TINT pass, Apple's numbers
+    fitted per end (§5's colour table, the fills, the frost); the
+    styles draw a value between them on a straight line
+    (`Glass.glassTint`).
     The 26.1 release notes name no API for it, and Apple's support pages
     call it a slider on iPhone while the 26.1 press called it a switch
     (liquid-glass-settings.md); the Mac shows which.
