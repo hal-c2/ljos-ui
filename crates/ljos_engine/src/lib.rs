@@ -118,6 +118,7 @@ mod table_model;
 mod timing;
 mod trace;
 mod tree;
+pub mod update;
 mod tree_model;
 mod turns;
 mod types;
