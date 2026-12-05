@@ -307,6 +307,11 @@ impl Audio {
         *self.device.borrow_mut() = Device::Absent;
     }
 
+    /// Whether the host sent all sound nowhere ([`crate::use_null_audio`]).
+    pub(crate) fn is_forced_null(&self) -> bool {
+        self.null.get()
+    }
+
     /// The device's format, to be known off the Engine thread; `None` for
     /// the null sink. Starts opening the device the first time.
     pub(crate) fn soon(&self) -> Option<Soon> {
