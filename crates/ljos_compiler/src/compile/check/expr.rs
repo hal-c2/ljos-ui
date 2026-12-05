@@ -157,50 +157,6 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         declared_params
     }
 
-    /// The type parameters `generics` of one function, each after those
-    /// its `extends` names, so that what stands in for them is known when
-    /// its bound is read (`<T extends U, U>` reads `U` first). Those of a
-    /// cycle, which `bind_generics` lets extend anything, keep their place
-    /// at the end.
-    fn in_bound_order(&mut self, generics: &[Ty]) -> Vec<Ty> {
-        let mut order: Vec<Ty> = Vec::with_capacity(generics.len());
-        while order.len() < generics.len() {
-            let mut next = None;
-            for &param in generics {
-                if order.contains(&param) {
-                    continue;
-                }
-                let Kind::Param { constraint, .. } = *self.arena.kind(param) else {
-                    next = Some(param);
-                    break;
-                };
-                let waits = Cell::new(false);
-                self.arena.substitute(constraint, &|other| {
-                    if other != param && generics.contains(&other) && !order.contains(&other) {
-                        waits.set(true);
-                    }
-                    None
-                });
-                if !waits.get() {
-                    next = Some(param);
-                    break;
-                }
-            }
-            match next {
-                Some(param) => order.push(param),
-                None => {
-                    let left: Vec<Ty> = generics
-                        .iter()
-                        .copied()
-                        .filter(|param| !order.contains(param))
-                        .collect();
-                    order.extend(left);
-                }
-            }
-        }
-        order
-    }
-
     /// `walk` of a function that declares `generics`: its body reads each
     /// as itself, a type only itself is, not as what lets anything by, and
     /// what it gives is generic in them.
@@ -2108,7 +2064,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         }
         let ret = self.sig_ret(f);
         let mut with = Vec::with_capacity(generics.len());
-        for param in self.in_bound_order(&generics) {
+        for param in self.arena.in_bound_order(&generics) {
             // `U extends T` extends what `T` was found to be.
             let constraint = self.constraint_under(param, &with, &generics);
             let candidates: Vec<Ty> = found
@@ -2569,7 +2525,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             self.infer(f, params, &mut from_params);
         }
         let mut with: Vec<(Ty, Ty)> = Vec::with_capacity(generics.len());
-        for param in self.in_bound_order(&generics) {
+        for param in self.arena.in_bound_order(&generics) {
             let constraint = self.constraint_under(param, &with, &generics);
             let of = |found: &[(Ty, Ty)]| -> Vec<Ty> {
                 found
