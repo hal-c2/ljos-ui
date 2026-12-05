@@ -32,8 +32,6 @@ Feature: A Worker runs a typed module on a thread of its own
   Scenario: What the module returns comes back to onMessage
     Given the file "Main.ljos":
       """ljos
-      import Ljos.Core
-      import Ljos.Ui
       Item {
         id: root
         objectName: "root"
@@ -62,8 +60,6 @@ Feature: A Worker runs a typed module on a thread of its own
       """
     And the file "Main.ljos":
       """ljos
-      import Ljos.Core
-      import Ljos.Ui
       Item {
         id: root
         objectName: "root"
@@ -87,8 +83,6 @@ Feature: A Worker runs a typed module on a thread of its own
       """
     And the file "Main.ljos":
       """ljos
-      import Ljos.Core
-      import Ljos.Ui
       Item {
         id: root
         objectName: "root"
@@ -114,8 +108,6 @@ Feature: A Worker runs a typed module on a thread of its own
       """
     And the file "Main.ljos":
       """ljos
-      import Ljos.Core
-      import Ljos.Ui
       Item {
         id: root
         objectName: "root"
@@ -139,8 +131,6 @@ Feature: A Worker runs a typed module on a thread of its own
       """
     And the file "Main.ljos":
       """ljos
-      import Ljos.Core
-      import Ljos.Ui
       Item {
         id: root
         objectName: "root"
@@ -162,8 +152,6 @@ Feature: A Worker runs a typed module on a thread of its own
     Scenario: What the file sends and what it reads are checked against the module's types
       Given the file "Main.ljos":
         """ljos
-        import Ljos.Core
-        import Ljos.Ui
         Item {
           property string shown: ""
           Worker {
@@ -177,8 +165,8 @@ Feature: A Worker runs a typed module on a thread of its own
       When the files are checked
       Then the check reports:
         """
-        Main.ljos:8:43: error: `reply` is a `Reply` of "./sort.lts", which has no `total` [unknown-member]
-        Main.ljos:10:51: error: `items` is a readonly number[]; this gives it a string[] [ts-assign-type]
+        Main.ljos:6:43: error: `reply` is a `Reply` of "./sort.lts", which has no `total` [unknown-member]
+        Main.ljos:8:51: error: `items` is a readonly number[]; this gives it a string[] [ts-assign-type]
         2 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
@@ -191,7 +179,6 @@ Feature: A Worker runs a typed module on a thread of its own
         """
       And the file "Main.ljos":
         """ljos
-        import Ljos.Core
         Worker { module: "./callback.lts" }
         """
       When the files are checked
@@ -205,7 +192,6 @@ Feature: A Worker runs a typed module on a thread of its own
     Scenario: The module is a relative path written in place
       Given the file "Main.ljos":
         """ljos
-        import Ljos.Core
         QtObject {
           property string which: "./sort.lts"
           property Worker worker: Worker { module: which }
@@ -214,7 +200,7 @@ Feature: A Worker runs a typed module on a thread of its own
       When the files are checked
       Then the check reports:
         """
-        Main.ljos:4:44: error: a Worker's `module` is a relative path written in place, so the checker can read it: `module: "./sort.lts"` [worker-module]
+        Main.ljos:3:44: error: a Worker's `module` is a relative path written in place, so the checker can read it: `module: "./sort.lts"` [worker-module]
         2 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
@@ -228,7 +214,6 @@ Feature: A Worker runs a typed module on a thread of its own
         """
       And the file "Main.ljos":
         """ljos
-        import Ljos.Core
         Worker { module: "./reach.lts" }
         """
       When the files are checked
@@ -246,13 +231,12 @@ Feature: A Worker runs a typed module on a thread of its own
         """
       And the file "Main.ljos":
         """ljos
-        import Ljos.Core
         Worker { module: "./empty.lts" }
         """
       When the files are checked
       Then the check reports:
         """
-        Main.ljos:2:18: error: "./empty.lts" exports no `onMessage(message)` for a Worker to call [worker-module]
+        Main.ljos:1:18: error: "./empty.lts" exports no `onMessage(message)` for a Worker to call [worker-module]
         3 files, 1 errors, 0 warnings
         ljos: 1 errors
         """

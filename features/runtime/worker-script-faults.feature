@@ -27,7 +27,8 @@ Feature: A worker's faults stay in its worker
       """js
       var count = 0
       WorkerScript.onMessage = function (message) {
-          if (message === "spin") for (;;) { }
+          // Says it spins before it spins, so the UI acts on a script that runs.
+          if (message === "spin") { WorkerScript.sendMessage("spinning"); for (;;) { } }
           count += 1
           WorkerScript.sendMessage(message + count)
       }
@@ -43,16 +44,21 @@ Feature: A worker's faults stay in its worker
           id: root
           objectName: "root"
           property var made: null
-          property Component maker: Component { WorkerScript { source: "echo.js" } }
+          property bool dropped: false
+          property Component maker: Component {
+              WorkerScript {
+                  source: "echo.js"
+                  onMessage: (answer) => { if (answer === "spinning") root.drop() }
+              }
+          }
           function start() { made = maker.createObject(root); made.sendMessage("spin") }
-          function drop() { made.destroy() }
+          function drop() { dropped = true; made.destroy() }
       }
       """
     When the method "start" of "root" is called
-    And 200 milliseconds pass
-    And the method "drop" of "root" is called
-    And 300 milliseconds pass
-    Then the application runs no worker
+    And 500 milliseconds pass
+    Then the property "dropped" of "root" is true
+    And the application runs no worker
     And the application has no fault
     And the log has no warnings
 
@@ -74,7 +80,10 @@ Feature: A worker's faults stay in its worker
           property var worker: WorkerScript {
               id: script
               source: "echo.js"
-              onMessage: (answer) => root.reply = answer
+              onMessage: (answer) => {
+                  if (answer === "spinning") root.switchTo("again.js")
+                  else root.reply = answer
+              }
           }
           function send(text) { script.sendMessage(text) }
           function switchTo(file) { script.source = file }
@@ -82,9 +91,7 @@ Feature: A worker's faults stay in its worker
       """
     When 300 milliseconds pass
     And the method "send" of "root" is called with "spin"
-    And 200 milliseconds pass
-    And the method "switchTo" of "root" is called with "again.js"
-    And 300 milliseconds pass
+    And 500 milliseconds pass
     And the method "send" of "root" is called with "c"
     And 300 milliseconds pass
     Then the property "reply" of "root" is "again c"
@@ -102,13 +109,17 @@ Feature: A worker's faults stay in its worker
           objectName: "root"
           property string reply: ""
           property int clicks: 0
-          property var stuck: WorkerScript { id: stuck; source: "echo.js" }
+          property var stuck: WorkerScript {
+              id: stuck
+              source: "echo.js"
+              onMessage: (answer) => { if (answer === "spinning") other.sendMessage("b") }
+          }
           property var other: WorkerScript {
               id: other
               source: "echo.js"
               onMessage: (answer) => root.reply = answer
           }
-          function send() { stuck.sendMessage("spin"); other.sendMessage("b") }
+          function send() { stuck.sendMessage("spin") }
           function click() { clicks += 1 }
       }
       """
