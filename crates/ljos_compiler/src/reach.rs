@@ -197,11 +197,7 @@ impl Finding {
 /// What `files` reach from `root` (a key, `Main`), with what a build
 /// could not see. Without a root, or with one that is not among the
 /// files, every file is a root and none is unreached.
-pub fn analyse<O: TypeOracle>(
-    files: &[ReachFile<'_>],
-    root: Option<&str>,
-    oracle: &O,
-) -> Analysis {
+pub fn analyse<O: TypeOracle>(files: &[ReachFile<'_>], root: Option<&str>, oracle: &O) -> Analysis {
     let project = Project::new(files, oracle);
     let root = root.filter(|root| project.files.contains_key(root));
     let roots: Vec<&str> = match root {
@@ -273,7 +269,9 @@ pub fn analyse<O: TypeOracle>(
 /// Whether the key is a test's (`tst_button`), which a test runner makes
 /// on its own.
 fn is_test(key: &str) -> bool {
-    key.rsplit('/').next().is_some_and(|stem| stem.starts_with("tst_"))
+    key.rsplit('/')
+        .next()
+        .is_some_and(|stem| stem.starts_with("tst_"))
 }
 
 struct Project<'r, O> {
@@ -462,7 +460,10 @@ impl<'r, O: TypeOracle> Project<'r, O> {
             .collect();
         if components.is_empty() {
             if let Some(inline) = inline {
-                w.unresolved(&here, &format!("{}.{inline}", ljos_ir::files::stem(&here.name)));
+                w.unresolved(
+                    &here,
+                    &format!("{}.{inline}", ljos_ir::files::stem(&here.name)),
+                );
             }
             return;
         }
@@ -496,7 +497,14 @@ impl<'r, O: TypeOracle> Project<'r, O> {
         }
         self.members(here, object, Some(&[][..]), &object.members, urls, w);
         for group in &object.grouped {
-            self.members(here, object, Some(group.path.as_slice()), &group.members, urls, w);
+            self.members(
+                here,
+                object,
+                Some(group.path.as_slice()),
+                &group.members,
+                urls,
+                w,
+            );
         }
     }
 
@@ -814,7 +822,14 @@ impl<'r, O: TypeOracle> Project<'r, O> {
             self.arg(here, &param.arg, compiled, &mut namespaces, w);
         }
         for reference in &binding.refs {
-            self.resolved(here, &reference.name, &reference.resolved, compiled, &namespaces, w);
+            self.resolved(
+                here,
+                &reference.name,
+                &reference.resolved,
+                compiled,
+                &namespaces,
+                w,
+            );
         }
         let text = here
             .file
@@ -1002,7 +1017,9 @@ impl<'r, O: TypeOracle> Project<'r, O> {
                 for parts in value {
                     match joined(parts) {
                         Value::Written(text) => {
-                            if !text.is_empty() && !is_outside(&text) && !self.file_edge(here, &text, w)
+                            if !text.is_empty()
+                                && !is_outside(&text)
+                                && !self.file_edge(here, &text, w)
                             {
                                 w.unresolved(here, &text);
                             }
@@ -1254,7 +1271,7 @@ fn resolve(dir: &str, path: &str) -> Option<String> {
 
 /// Whether `name` is one of what `pattern` keeps, where `*` stands for
 /// any run of characters.
-fn matches(pattern: &str, name: &str) -> bool {
+pub fn matches(pattern: &str, name: &str) -> bool {
     let mut pieces = pattern.split('*');
     let first = pieces.next().unwrap_or_default();
     let Some(mut rest) = name.strip_prefix(first) else {
@@ -1577,10 +1594,8 @@ impl<'a> Visit<'a> for Scanner<'_> {
         if let Expression::Identifier(object) = &it.object
             && self.namespaces.contains_key(object.name.as_str())
         {
-            self.reads.push((
-                object.name.to_string(),
-                Some(it.property.name.to_string()),
-            ));
+            self.reads
+                .push((object.name.to_string(), Some(it.property.name.to_string())));
             return;
         }
         walk::walk_static_member_expression(self, it);
@@ -1613,8 +1628,14 @@ mod tests {
     #[test]
     fn a_path_is_from_the_project_root_and_none_leaves_it() {
         assert_eq!(resolve("", "Page.qml").as_deref(), Some("Page.qml"));
-        assert_eq!(resolve("views", "./Page.qml").as_deref(), Some("views/Page.qml"));
-        assert_eq!(resolve("views", "../icons/a.png").as_deref(), Some("icons/a.png"));
+        assert_eq!(
+            resolve("views", "./Page.qml").as_deref(),
+            Some("views/Page.qml")
+        );
+        assert_eq!(
+            resolve("views", "../icons/a.png").as_deref(),
+            Some("icons/a.png")
+        );
         assert_eq!(resolve("", "../a.png"), None);
     }
 
@@ -1628,7 +1649,10 @@ mod tests {
         let [Call::Address { value, .. }] = scanned.calls.as_slice() else {
             panic!("one call");
         };
-        let values: Vec<String> = value.iter().map(|parts| joined(parts).text().to_owned()).collect();
+        let values: Vec<String> = value
+            .iter()
+            .map(|parts| joined(parts).text().to_owned())
+            .collect();
         assert_eq!(values, ["A.qml", "pages/*.qml"]);
     }
 }

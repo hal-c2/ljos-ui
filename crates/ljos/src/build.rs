@@ -69,10 +69,34 @@
 //! Beside the pack every build also writes `reach.json`: what the files
 //! reach from the program's root (`Main`, [`Options::with_root`]), by
 //! module, file, script and asset, and what a build could not follow
-//! (docs/research/14-tree-shaking.md §3). Nothing is left out of the pack
-//! for it yet; it says what a build that shakes would keep, so the size
-//! that saves can be read first. A program that links the compiler keeps
-//! everything whatever it says (ARCHITECTURE.md goal 1).
+//! (docs/research/14-tree-shaking.md §3). And `modules.rs`: the program's
+//! registration of the standard modules, a `register` function it names
+//! in place of the whole of them.
+//!
+//! A build that shakes ([`Options::with_shake`]) registers in it only the
+//! parts of the modules the QML reaches (§3, §6.2), so the code of the
+//! others is not linked in, and leaves out of the pack the files nothing
+//! reaches. What a value computed while the program runs names is kept
+//! with [`Options::keeping`]; anything else it names is told it was left
+//! out. A program that links the compiler keeps everything (ARCHITECTURE.md
+//! goal 1): a pack with its sources is never shaken.
+//!
+//! ```ignore
+//! // main.rs, beside a pack built with `Options::new().with_shake(Shake::Types)`
+//! mod modules {
+//!     include!(concat!(env!("OUT_DIR"), "/modules.rs"));
+//! }
+//! ljos::App::new("Hello")
+//!     .register(modules::register)
+//!     .source(ljos::include_qml!("qml.pack"))
+//!     .root("Main")
+//!     .run()?;
+//! ```
+//!
+//! The program's `ljos` then leaves out the feature `standard`, which
+//! registers every module whatever the program names.
+
+mod shake;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -82,6 +106,7 @@ pub use ljos_compiler::reach::{self, Reach};
 use ljos_compiler::sources::PackSources;
 use ljos_engine::{Engine, EngineError, MapSource, TypeDump, TypeDumpError};
 
+pub use self::shake::{Crate, Registration, Shake};
 pub use crate::compile::{CompileError, EngineOracle, EngineType, NativeTypeError};
 use crate::compile::{OnError, compile_dirs as compile_to_source, compile_with_oracle};
 use crate::types::WRITE_VAR;
@@ -143,6 +168,15 @@ pub enum BuildError {
         #[source]
         source: std::io::Error,
     },
+    /// A build that shakes met names it could not follow (a type no
+    /// import has, a file that is not there): it cannot tell what they
+    /// need, so it would leave out what they may be. One a line, after the
+    /// file that names it (`Main.qml: Gauge`).
+    #[error(
+        "{}\nnot found, so a build that shakes cannot tell what they need: import the module that has each, or build with --shake none",
+        names.join("\n")
+    )]
+    Unresolved { names: Vec<String> },
 }
 
 /// Compiles every `.qml` file under `dir` into the pack `out`, against
@@ -180,17 +214,25 @@ pub fn compile_dirs_to_rust(
     Options::default().compile_dirs_to_rust(dirs, register, out)
 }
 
+/// The files compiled against the standard modules, `crates` and what
+/// `register` registers, and the Engine they were compiled against: what
+/// a build keeps is read from its registration.
 fn registered_source(
     dirs: &[&Path],
+    crates: &[Crate],
     register: impl Fn(&Engine),
-) -> Result<(MapSource, EngineOracle), BuildError> {
+) -> Result<(MapSource, EngineOracle, Engine), BuildError> {
     for dir in dirs {
         rerun_if_changed(dir);
     }
     let engine = crate::engine();
+    for krate in crates {
+        (krate.register)(&engine);
+    }
     register(&engine);
     let source = compile_to_source(dirs, Some(&engine), OnError::Fail)?;
-    Ok((source, EngineOracle::from_engine(&engine)))
+    let oracle = EngineOracle::from_engine(&engine);
+    Ok((source, oracle, engine))
 }
 
 /// Compiles every `.qml` file under `dir` into the pack `out`, against
@@ -270,6 +312,12 @@ pub struct Options {
     files: Vec<String>,
     /// The key of the file `reach.json` reads the program from.
     root: String,
+    shake: Shake,
+    /// Patterns of the files and types kept whatever reaches them
+    /// (`pages/*.qml`, `QtQuick.Canvas`).
+    keep: Vec<String>,
+    /// The crates the program registers whole, which `modules.rs` names.
+    crates: Vec<Crate>,
 }
 
 /// The file that claims an address in a pack ([`Options::pack`]).
@@ -297,6 +345,9 @@ impl Default for Options {
             sources: cfg!(feature = "user-qml"),
             files: FILE_KINDS.iter().map(|&kind| kind.to_owned()).collect(),
             root: "Main".to_owned(),
+            shake: Shake::None,
+            keep: Vec::new(),
+            crates: Vec::new(),
         }
     }
 }
@@ -354,6 +405,44 @@ impl Options {
         self
     }
 
+    /// The program registers of the standard modules what `shake` says
+    /// (`modules.rs`), and its pack leaves out the files nothing reaches
+    /// from the root. A pack with its sources is never shaken: what its
+    /// users write may name anything (ARCHITECTURE.md goal 1).
+    #[must_use]
+    pub fn with_shake(mut self, shake: Shake) -> Self {
+        self.shake = shake;
+        self
+    }
+
+    /// A build that shakes keeps the files (`pages/*.qml`) and the types
+    /// (`QtQuick.Canvas`, `QtQuick.*`) `pattern` names, where `*` stands
+    /// for any run of characters, whatever reaches them: what a value
+    /// computed while the program runs names.
+    #[must_use]
+    pub fn keeping(mut self, pattern: impl Into<String>) -> Self {
+        self.keep.push(pattern.into());
+        self
+    }
+
+    /// The program also registers `crates` whole (`ljos_quick3d`): the
+    /// QML is compiled against them, and `modules.rs` registers them after
+    /// the standard modules.
+    #[must_use]
+    pub fn registering(mut self, crates: &[Crate]) -> Self {
+        self.crates.extend_from_slice(crates);
+        self
+    }
+
+    /// How this build shakes: not at all when the pack carries its sources.
+    pub fn shake(&self) -> Shake {
+        if self.sources {
+            Shake::None
+        } else {
+            self.shake
+        }
+    }
+
     /// `source`, compiled from `dirs`, as a pack: what the module's
     /// functions write, for a build that compiled it some other way.
     /// The pack carries the files under `dirs` of the kinds this build
@@ -376,6 +465,47 @@ impl Options {
         source
             .to_pack_with_trailer(&trailer)
             .map_err(BuildError::Pack)
+    }
+
+    /// [`pack`](Self::pack), leaving out the component files `reach` does
+    /// not reach from the root: each is in the pack as a failure that
+    /// says so, so that a value computed while the program runs that names
+    /// it is told it was left out, not that it is not there. Kept all the
+    /// same are the files a keep pattern names ([`keeping`](Self::keeping)),
+    /// tests (`tst_*`) and the files the compiler writes for a module.
+    /// With no root every file is one, and none is left out.
+    pub fn pack_reached(
+        &self,
+        source: &MapSource,
+        dirs: &[&Path],
+        reach: &Reach,
+    ) -> Result<Vec<u8>, BuildError> {
+        use ljos_engine::ComponentSource as _;
+
+        if reach.root.is_none() {
+            return self.pack(source, dirs);
+        }
+        // Not `reach.unreached`: that leaves out what a computed address
+        // may name, which a build that shakes leaves out unless it is kept.
+        let left_out: Vec<_> = source
+            .keys()
+            .filter_map(|key| {
+                let file = source.load(key)?;
+                let name = file.dialect.file_name(key);
+                let base = name.rsplit('/').next().unwrap_or(&name);
+                let kept = reach.files.contains(&name)
+                    || base.starts_with("tst_")
+                    || ljos_compiler::is_generated(key)
+                    || self.keep.iter().any(|keep| reach::matches(keep, &name));
+                (!kept).then(|| (key.to_owned(), file.dialect))
+            })
+            .collect();
+        let mut source = source.clone();
+        for (key, dialect) in left_out {
+            source.remove(&key);
+            source.insert_failure_as(key, dialect, ljos_engine::LEFT_OUT);
+        }
+        self.pack(&source, dirs)
     }
 
     /// Puts the files under `dirs` this build carries into `source`.
@@ -517,8 +647,9 @@ impl Options {
         register: impl Fn(&Engine),
         out: &Path,
     ) -> Result<(), BuildError> {
-        let (source, oracle) = registered_source(dirs, register)?;
-        self.write_pack(&source, dirs, &oracle, out).map(drop)
+        let (source, oracle, engine) = registered_source(dirs, &self.crates, register)?;
+        self.write_pack(&source, dirs, &engine, &oracle, out)
+            .map(drop)
     }
 
     /// See [`compile_dirs_to_rust`].
@@ -528,8 +659,8 @@ impl Options {
         register: impl Fn(&Engine),
         out: &Path,
     ) -> Result<Vec<CompiledFile>, BuildError> {
-        let (source, oracle) = registered_source(dirs, register)?;
-        let pack = self.write_pack(&source, dirs, &oracle, out)?;
+        let (source, oracle, engine) = registered_source(dirs, &self.crates, register)?;
+        let pack = self.write_pack(&source, dirs, &engine, &oracle, out)?;
         write_rust(&pack, &oracle, &out.with_extension("rs"))
     }
 
@@ -540,8 +671,9 @@ impl Options {
         types: &Path,
         out: &Path,
     ) -> Result<(), BuildError> {
-        let (source, oracle) = typed_source(dirs, types)?;
-        self.write_pack(&source, dirs, &oracle, out).map(drop)
+        let (source, oracle, engine) = typed_source(dirs, types, &self.crates)?;
+        self.write_pack(&source, dirs, &engine, &oracle, out)
+            .map(drop)
     }
 
     /// See [`compile_dirs_with_types_to_rust`].
@@ -551,43 +683,71 @@ impl Options {
         types: &Path,
         out: &Path,
     ) -> Result<Vec<CompiledFile>, BuildError> {
-        let (source, oracle) = typed_source(dirs, types)?;
-        let pack = self.write_pack(&source, dirs, &oracle, out)?;
+        let (source, oracle, engine) = typed_source(dirs, types, &self.crates)?;
+        let pack = self.write_pack(&source, dirs, &engine, &oracle, out)?;
         write_rust(&pack, &oracle, &out.with_extension("rs"))
     }
 
-    /// Writes the pack `out` and `reach.json` beside it.
+    /// Writes the pack `out`, and `reach.json` and `modules.rs` beside
+    /// it. `engine` has every module the QML was compiled against.
     fn write_pack(
         &self,
         source: &MapSource,
         dirs: &[&Path],
+        engine: &Engine,
         oracle: &EngineOracle,
         out: &Path,
     ) -> Result<MapSource, BuildError> {
-        let packed = write_pack(&self.pack(source, dirs)?, out)?;
-        self.write_reach(source, dirs, oracle, out)?;
+        let reach = self.reach(source, dirs, oracle);
+        let shake = self.shake();
+        let pack = if shake == Shake::None {
+            self.pack(source, dirs)?
+        } else {
+            let names: Vec<String> = reach
+                .unresolved
+                .iter()
+                .flat_map(|(file, names)| names.iter().map(move |name| format!("{file}: {name}")))
+                .collect();
+            if !names.is_empty() {
+                return Err(BuildError::Unresolved { names });
+            }
+            self.pack_reached(source, dirs, &reach)?
+        };
+        let packed = write_pack(&pack, out)?;
+        let text = reach.to_json().map_err(|e| BuildError::Write {
+            path: out.with_file_name(reach::FILE_NAME),
+            source: std::io::Error::other(e),
+        })?;
+        write_beside(out, reach::FILE_NAME, &text)?;
+        let registration = shake::registration(
+            engine,
+            &reach,
+            shake,
+            &self.keep,
+            crate::registration::FOLLOWS,
+            oracle,
+        );
+        write_beside(out, MODULES_FILE, &registration.modules_rs(&self.crates))?;
         Ok(packed)
     }
 
-    /// Writes what `source`'s files reach from the root as `reach.json`
-    /// beside `out`. What the pass warns of is `ljos check`'s to say: a
-    /// build prints nothing of it, as nothing is left out yet.
-    fn write_reach(
+    /// What this build registers of the standard modules for `reach`:
+    /// what `modules.rs` names, for a build that compiled its QML some
+    /// other way. `engine` has every module the QML was compiled against.
+    pub fn registration<O: ljos_front::TypeOracle>(
         &self,
-        source: &MapSource,
-        dirs: &[&Path],
-        oracle: &EngineOracle,
-        out: &Path,
-    ) -> Result<(), BuildError> {
-        let path = out.with_file_name(reach::FILE_NAME);
-        let text = self
-            .reach(source, dirs, oracle)
-            .to_json()
-            .map_err(|e| BuildError::Write {
-                path: path.clone(),
-                source: std::io::Error::other(e),
-            })?;
-        std::fs::write(&path, text).map_err(|source| BuildError::Write { path, source })
+        engine: &Engine,
+        reach: &Reach,
+        oracle: &O,
+    ) -> Registration {
+        shake::registration(
+            engine,
+            reach,
+            self.shake(),
+            &self.keep,
+            crate::registration::FOLLOWS,
+            oracle,
+        )
     }
 
     /// What `source`'s files, compiled from `dirs` against `oracle`,
@@ -679,7 +839,11 @@ fn sources_of(dirs: &[&Path]) -> PackSources {
     }
 }
 
-fn typed_source(dirs: &[&Path], types: &Path) -> Result<(MapSource, EngineOracle), BuildError> {
+fn typed_source(
+    dirs: &[&Path],
+    types: &Path,
+    crates: &[Crate],
+) -> Result<(MapSource, EngineOracle, Engine), BuildError> {
     for dir in dirs {
         rerun_if_changed(dir);
     }
@@ -708,6 +872,9 @@ fn typed_source(dirs: &[&Path], types: &Path) -> Result<(MapSource, EngineOracle
         Err(e) => return Err(e),
     };
     let engine = crate::engine();
+    for krate in crates {
+        (krate.register)(&engine);
+    }
     let oracle =
         EngineOracle::from_dump(&dump, &engine).map_err(|source| BuildError::NativeTypes {
             path: path(),
@@ -732,7 +899,16 @@ fn typed_source(dirs: &[&Path], types: &Path) -> Result<(MapSource, EngineOracle
             });
         }
     };
-    Ok((source, oracle))
+    Ok((source, oracle, engine))
+}
+
+/// The registration a build writes beside the pack ([`Registration::modules_rs`]).
+pub const MODULES_FILE: &str = "modules.rs";
+
+/// Writes `text` as the file `name` beside `out`.
+fn write_beside(out: &Path, name: &str, text: &str) -> Result<(), BuildError> {
+    let path = out.with_file_name(name);
+    std::fs::write(&path, text).map_err(|source| BuildError::Write { path, source })
 }
 
 /// Writes the pack and hands back the files as the program will read
