@@ -109,7 +109,29 @@ shell = ["dep:ljos_shell"]
 # leaves it off and registers what its QML reaches in its own
 # registration, so the code of the types it never names is not linked
 # in. `engine()` registers them all, with it or without.
-standard = ["ljos_shell?/standard"]
+#
+# It also turns on `network`, `regex` and `markdown`, so that a program that
+# is not shaken, and one its users change, keeps every dependency a type
+# may need. A shaken build turns on only those its QML reaches
+# (`build::Options::needs`).
+standard = ["ljos_shell?/standard", "network", "regex", "markdown"]
+# The network client (ureq on rustls) the shell fetches with: `http:` and
+# `https:` pictures, fonts, documents and XMLHttpRequest. Without it such a
+# request fails with an error that names this feature. On with `standard`;
+# a shaken build turns it on when its QML reaches an address on the network
+# or a request (docs/research/14-tree-shaking.md S5).
+network = ["ljos_shell?/network"]
+# RegularExpressionValidator's pattern engines (regex-automata and
+# fancy-regex). Without them a pattern accepts everything, with a warning
+# that names this feature. On with `standard`; a shaken build turns it on
+# when its QML reaches a RegularExpressionValidator.
+regex = ["ljos_quick/regex"]
+# Markdown in Text and TextEdit (pulldown-cmark). Without it Markdown is
+# shown as the plain text it is written in, with a warning that names this
+# feature. On with `standard`; a shaken build turns it on when its QML
+# reaches Markdown, and a format computed at run time is a warning of
+# `ljos check --reaches`.
+markdown = ["ljos_quick/markdown", "ljos_text/markdown"]
 # An Android application (`run_android`): the shell's Android host on
 # GameActivity. Nothing on any other target.
 android = ["shell", "ljos_shell/android"]

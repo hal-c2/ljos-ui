@@ -111,11 +111,11 @@
 mod shake;
 mod styles;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use ljos_compiler::reach::ReachFile;
-pub use ljos_compiler::reach::{self, Reach};
+pub use ljos_compiler::reach::{self, Need, Reach};
 use ljos_compiler::sources::PackSources;
 use ljos_engine::{Engine, EngineError, MapSource, TypeDump, TypeDumpError};
 use ljos_front::project::ControlsStyle;
@@ -192,6 +192,16 @@ pub enum BuildError {
         names.join("\n")
     )]
     Unresolved { names: Vec<String> },
+    /// A build that shakes reaches QML that needs a dependency of the
+    /// runtime its program is built without ([`Options::linking`]): the
+    /// program would run, and say so only when it got there. The
+    /// features of `ljos` it needs, by name.
+    #[error(
+        "the QML this program reaches needs {}, which it is built without: build with --with {} (the features of `ljos` of those names), or with --shake none",
+        needs.join(", "),
+        needs.join(",")
+    )]
+    Needs { needs: Vec<String> },
 }
 
 /// Compiles every `.qml` file under `dir` into the pack `out`, against
@@ -337,6 +347,10 @@ pub struct Options {
     styles: Vec<String>,
     /// The crates the program registers whole, which `modules.rs` names.
     crates: Vec<Crate>,
+    /// The dependencies of the runtime the program links
+    /// ([`linking`](Self::linking)), or none when the build script did not
+    /// say: then nothing is checked.
+    linked: Option<BTreeSet<Need>>,
 }
 
 /// The file that claims an address in a pack ([`Options::pack`]).
@@ -368,6 +382,7 @@ impl Default for Options {
             keep: Vec::new(),
             styles: Vec::new(),
             crates: Vec::new(),
+            linked: None,
         }
     }
 }
@@ -469,6 +484,52 @@ impl Options {
     pub fn registering(mut self, crates: &[Crate]) -> Self {
         self.crates.extend_from_slice(crates);
         self
+    }
+
+    /// The program links `needs` of the runtime's optional dependencies
+    /// (the features of `ljos` of their names, [`Need::feature`]): a build
+    /// that shakes fails, naming the features, when its QML needs one of
+    /// the others. The `ljos` a build script builds with is its own, not
+    /// the program's, so the script says what the program turns on; see
+    /// [`linking_cargo_features`](Self::linking_cargo_features).
+    #[must_use]
+    pub fn linking(mut self, needs: impl IntoIterator<Item = Need>) -> Self {
+        self.linked = Some(needs.into_iter().collect());
+        self
+    }
+
+    /// [`linking`](Self::linking) what the program's package turns on of
+    /// its own features named as the dependencies are (`network`, `regex`,
+    /// `markdown`), each forwarding to `ljos`'s feature of the name: what
+    /// Cargo tells the package's build script (`CARGO_FEATURE_NETWORK`).
+    #[must_use]
+    pub fn linking_cargo_features(self) -> Self {
+        let on = Need::ALL.into_iter().filter(|need| {
+            let var = format!("CARGO_FEATURE_{}", need.feature().to_ascii_uppercase());
+            std::env::var_os(var).is_some()
+        });
+        self.linking(on)
+    }
+
+    /// The dependencies of the runtime a program built from `reach` needs
+    /// (docs/research/14-tree-shaking.md §5): what the QML reaches needs,
+    /// and what the types the build keeps besides need, those of every
+    /// module reached when it keeps whole modules. A build that does not
+    /// shake needs every one: what its program may load is not read.
+    pub fn needs(&self, reach: &Reach) -> BTreeSet<Need> {
+        let shake = self.shake();
+        if shake == Shake::None {
+            return Need::ALL.into_iter().collect();
+        }
+        let mut needs = reach.needs.clone();
+        for &(module, name, need) in reach::TYPE_NEEDS {
+            let whole = shake == Shake::Modules && reach.modules.contains_key(module);
+            let named = format!("{module}.{name}");
+            if whole || self.keep.iter().any(|pattern| reach::matches(pattern, &named)) {
+                needs.insert(need);
+            }
+        }
+        needs
     }
 
     /// How this build shakes: not at all when the pack carries its sources.
@@ -753,6 +814,16 @@ impl Options {
             if !names.is_empty() {
                 return Err(BuildError::Unresolved { names });
             }
+            if let Some(linked) = &self.linked {
+                let needs: Vec<String> = self
+                    .needs(&reach)
+                    .difference(linked)
+                    .map(|need| need.feature().to_owned())
+                    .collect();
+                if !needs.is_empty() {
+                    return Err(BuildError::Needs { needs });
+                }
+            }
             self.pack_reached(source, dirs, &reach)?
         };
         let packed = write_pack(&pack, out)?;
@@ -1007,6 +1078,7 @@ fn merge(into: &mut Reach, from: Reach) {
         into.scripts.entry(script).or_default().extend(names);
     }
     into.assets.extend(from.assets);
+    into.needs.extend(from.needs);
     for (context, texts) in from.strings {
         into.strings.entry(context).or_default().extend(texts);
     }
@@ -1018,6 +1090,13 @@ fn merge(into: &mut Reach, from: Reach) {
         if !into.dynamic.contains(&dynamic) {
             into.dynamic.push(dynamic);
         }
+    }
+    // A format that may be Markdown is nothing to follow where another
+    // file links the Markdown reader anyway, as the pass leaves it out
+    // within one reach.
+    if into.needs.contains(&Need::Markdown) {
+        into.dynamic
+            .retain(|dynamic| dynamic.kind != reach::DynamicKind::TextFormat);
     }
     into.dynamic.sort();
     let reached = &into.files;
