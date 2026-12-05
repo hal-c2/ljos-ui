@@ -1,7 +1,7 @@
 # Tree shaking: what a Ljós application can leave out
 
 Research note, 2026-12-02. It measures; the plan at the end is the writer's,
-for the lead to take or leave. Nothing here is built. The plan starts after
+for the lead to take or leave. Of the plan, S2 is built (section 7). The plan starts after
 three pieces of work have merged: the `.ljos` extension (LJOS-EXT); TC39
 imports and exports in `.ljos` files (DIALECT-2, PR #916, not yet on main);
 and the Rust rename from QML names to Ljós ones. Crate names
@@ -550,7 +550,7 @@ profile, unless a step says otherwise.
 | # | Step | Expected win | Depends on |
 |---|---|---|---|
 | S1 | **Size report and budget.** `bundle --report` prints the stripped size, sections and the by-crate table (this note's script, made a tool), and writes `size.json`. `bench` gains a size section for the minimal app and two corpus apps at `small`. The cross-toolkit table gets the bundled app in place of the CLI. A CI budget on the minimal app fails on +2 %. Built: `mise run bundle --report`, `mise run bench:size [--check]` (BENCHMARKS, "What a program weighs"). | 0 bytes. Ljós's row in the comparison goes from 139 MB to ≈ 30–38 MB (`small`) on day one | — |
-| S2 | **The reach graph and the checker's warnings.** A `Reach` pass in `ljos_compiler` over the compiled project, as section 6.1 lists. `dynamic-reach` and `unreached-file` in `ljos check` and `ljos lsp`. `reach.json` beside the pack. No build uses it yet. | 0 bytes. Authors see their dynamic reaches and dead files. | DIALECT-2 |
+| S2 | **Built.** **The reach graph and the checker's warnings.** A `Reach` pass in `ljos_compiler` over the compiled project, as section 6.1 lists. `dynamic-reach` and `unreached-file` in `ljos check` and `ljos lsp`. `reach.json` beside the pack. No build uses it yet. As built: `ljos_compiler::reach`; `ljos::build` writes `reach.json` beside `qml.pack` (`Options::reach` for other builds); the language server sends `unreached-file` as a hint (severity 4); scenarios in `features/tooling/tree-shaking.feature`. | 0 bytes. Authors see their dynamic reaches and dead files. | DIALECT-2 |
 | S3 | **Generated registration.** Per-module and per-type register functions in the toolkit crates. `ljos::build` writes `modules.rs` from the reach and `bundle` derives its features. A build-time error for `TypeRef::Unresolved` in a shaken build. `shaken-out` at run time. The disk fallback is off when shaken. | **3.5–4 MB** (6–7 %); 0.5–0.8 MB of private memory per process from relocated tables | S2 |
 | S4 | **Styles and toolkit QML by reach.** The style pack becomes an input of the app's build, filtered by reach. Studio and Design packs are registered only when reached. | **1.0–1.1 MB** (1.8 %) | S2 |
 | S5 | **Dependencies behind reach.** `http` stops being on unconditionally in `ljos_quick` and `ljos`: a reached network source, or `XMLHttpRequest`, turns it on. The same goes for the validator's regex engines and Markdown. | **2.7 MB** (4.6 %) | S3 |
