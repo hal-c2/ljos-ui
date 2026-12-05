@@ -166,6 +166,46 @@ fn a_script_module_is_reached_for_the_exports_read_of_it() {
 }
 
 #[test]
+fn an_export_imported_under_another_name_is_read() {
+    let (analysis, results) = analyse(&[
+        (
+            "Main.ljos",
+            "import { cube as volume } from \"./logic.lts\"\n\nItem {\n    width: volume(2)\n}\n",
+        ),
+        (
+            "logic.lts",
+            "export function square(n: number): number {\n  return n * n\n}\n\n\
+             export function cube(n: number): number {\n  return n * n * n\n}\n",
+        ),
+    ]);
+    let main = &results
+        .iter()
+        .find(|result| result.key == "Main")
+        .expect("Main")
+        .result
+        .as_ref()
+        .expect("Main compiles")
+        .file;
+    let logic = &main
+        .scripts
+        .iter()
+        .find(|script| script.path.ends_with("logic.lts"))
+        .unwrap_or_else(|| panic!("logic.lts in {:?}", main.scripts))
+        .key;
+    // The binding reads `volume`, the name it sees; the module is read for
+    // `cube`, the name it exports.
+    let scripts = &analysis.reach.scripts;
+    assert!(
+        scripts.get(logic).is_some_and(|read| read.contains("cube")),
+        "{scripts:?}"
+    );
+    assert!(
+        scripts.get(logic).is_some_and(|read| !read.contains("square")),
+        "{scripts:?}"
+    );
+}
+
+#[test]
 fn an_asset_written_out_is_reached() {
     let (analysis, _) = analyse(&[(
         "Main.qml",
