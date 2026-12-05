@@ -9,7 +9,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use ljos_syntax::{
-    Allocator,
+    Allocator, Span,
     ast::*,
     js::{Expression, Function, IdentifierReference, TSType, TSTypeName},
 };
@@ -84,6 +84,65 @@ pub struct Summary {
     pub is_bound: bool,
     /// The file's component, then its inline components.
     pub shapes: Vec<Shape>,
+    /// The file is in Ljós's dialect (`.ljos`): it sees the prelude and
+    /// may import by TC39's forms. Said by [`Project::add_ljos`], as a file's
+    /// key does not keep its extension.
+    pub ljos: bool,
+    /// `pragma Prelude: none`: the file sees what it imports and nothing
+    /// else (docs/DIALECT.md §4.24).
+    pub prelude_none: bool,
+    /// The file holds components and no root object: what it gives is its
+    /// exported components, and it is not a type itself.
+    pub rootless: bool,
+    /// TC39's imports, as written (docs/DIALECT.md §4.25).
+    pub module_imports: Vec<ModuleImport>,
+}
+
+impl Summary {
+    /// Whether the file sees `Ljos.Ui`, `Ljos.Core` and `Ljos.Layout`
+    /// without importing them.
+    pub fn prelude(&self) -> bool {
+        self.ljos && !self.prelude_none
+    }
+
+    /// The import that gives the file the name `local` by name, and the
+    /// name the module exports it under.
+    pub fn named(&self, local: &str) -> Option<(&ModuleImport, &ImportedName)> {
+        self.module_imports.iter().find_map(|import| {
+            import
+                .names
+                .iter()
+                .find(|name| name.local == local)
+                .map(|name| (import, name))
+        })
+    }
+}
+
+/// `import { a, type T, b as c } from "./m.lts"` or `import * as M from
+/// "./parts/"`, as a `.ljos` file writes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModuleImport {
+    pub span: Span,
+    pub type_only: bool,
+    /// `* as M`.
+    pub namespace: Option<String>,
+    pub names: Vec<ImportedName>,
+    /// As written, without its quotes.
+    pub specifier: String,
+    pub specifier_span: Span,
+}
+
+/// One name of `import { … }`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportedName {
+    pub span: Span,
+    /// The span of the name the file reads it by: `c` of `b as c`.
+    pub local_span: Span,
+    pub type_only: bool,
+    /// The name the module exports.
+    pub imported: String,
+    /// The name the file reads it by.
+    pub local: String,
 }
 
 /// One `import` of a file.
@@ -92,6 +151,9 @@ pub struct Import {
     pub source: Source,
     /// `import QtQuick.Controls as C`: its types are `C.Button`.
     pub alias: Option<String>,
+    /// Not written: what one of [`Summary::module_imports`] reads, in QML's
+    /// form.
+    pub lowered: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -110,6 +172,9 @@ pub struct Shape {
     pub inline: Option<String>,
     /// The type of the root object, as written.
     pub root: Vec<String>,
+    /// `export component`: another `.ljos` file may name it. The file's own
+    /// component is always exported, under the file's name.
+    pub exported: bool,
     pub properties: HashMap<String, Declaration>,
     /// A signal's parameter names.
     pub signals: HashMap<String, Vec<String>>,
@@ -348,6 +413,17 @@ impl Project {
         Err(errors)
     }
 
+    /// Adds the `.ljos` file `name`, as [`add`](Self::add) does: it sees the
+    /// prelude, and what it imports by TC39's forms is resolved as
+    /// [`crate::imports`] says.
+    pub fn add_ljos(&mut self, name: &str, source: &str) -> Result<(), Vec<Error>> {
+        let added = self.add(name, source);
+        if let Some(summary) = self.files.get_mut(name) {
+            summary.ljos = true;
+        }
+        added
+    }
+
     /// Adds a summary. The file is taken to have parsed whole.
     pub fn insert(&mut self, name: &str, summary: Summary) {
         self.diagnostics.remove(name);
@@ -432,6 +508,21 @@ impl Project {
                     && !is_script(path)
                 {
                     directories.insert(self.import_dir(file, path));
+                }
+            }
+            // `import { Badge } from "../kit/Kit.ljos"` and `from "./parts/"`:
+            // the file, or the directory, is to be read with the others
+            // there.
+            for import in &summary.module_imports {
+                match crate::imports::resolve(self, file, &import.specifier) {
+                    crate::imports::Resolved::File(key) if directory(&key) != directory(file) => {
+                        directories.insert(directory(&key).to_string());
+                    }
+                    crate::imports::Resolved::Directory(key) if key != directory(file) => {
+                        directories.insert(key);
+                    }
+                    crate::imports::Resolved::File(_) | crate::imports::Resolved::Directory(_) => {}
+                    crate::imports::Resolved::Script(_) => {}
                 }
             }
         }
@@ -603,6 +694,7 @@ pub fn summarize(document: &LjosDocument<'_>) -> Summary {
                     LjosImportSource::Path(path) => Source::Path((*path).to_string()),
                 },
                 alias: import.alias.as_ref().map(|alias| alias.name.to_string()),
+                lowered: import.lowered,
             })
             .collect(),
         is_singleton: document
@@ -614,6 +706,37 @@ pub fn summarize(document: &LjosDocument<'_>) -> Summary {
             .iter()
             .any(|pragma| pragma.name == "ComponentBehavior" && pragma.value == Some("Bound")),
         shapes: Vec::new(),
+        ljos: false,
+        prelude_none: document
+            .pragmas
+            .iter()
+            .any(|pragma| pragma.name == "Prelude" && pragma.value == Some("none")),
+        rootless: document.rootless,
+        module_imports: document
+            .module_imports
+            .iter()
+            .map(|import| ModuleImport {
+                span: import.span,
+                type_only: import.type_only,
+                namespace: import
+                    .namespace
+                    .as_ref()
+                    .map(|namespace| namespace.name.to_string()),
+                names: import
+                    .names
+                    .iter()
+                    .map(|name| ImportedName {
+                        span: name.span,
+                        local_span: name.local.as_ref().unwrap_or(&name.imported).span,
+                        type_only: name.type_only || import.type_only,
+                        imported: name.imported.name.to_string(),
+                        local: name.local_name().to_string(),
+                    })
+                    .collect(),
+                specifier: import.specifier.to_string(),
+                specifier_span: import.specifier_span,
+            })
+            .collect(),
     };
     shape(&mut summary, None, &document.root);
     summary
@@ -640,6 +763,7 @@ fn shape(summary: &mut Summary, inline: Option<&str>, root: &LjosObject<'_>) {
         ids: HashSet::new(),
         mentions: HashSet::new(),
         bound: HashSet::new(),
+        exported: false,
     };
     bound_names(root, "", &mut shape.bound);
     shape.mentions = names
@@ -857,6 +981,16 @@ fn inline_shapes(summary: &mut Summary, object: &LjosObject<'_>) {
             },
             LjosMember::InlineComponent(inline) => {
                 shape(summary, Some(inline.name.name.as_str()), &inline.object);
+                // `shape` pushed the component's own shape before those of
+                // the components inside it.
+                let name = inline.name.name.as_str();
+                if let Some(own) = summary
+                    .shapes
+                    .iter_mut()
+                    .find(|shape| shape.inline.as_deref() == Some(name))
+                {
+                    own.exported = inline.export.is_some();
+                }
             }
             _ => {}
         }

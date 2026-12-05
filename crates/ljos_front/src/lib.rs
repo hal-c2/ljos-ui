@@ -13,12 +13,15 @@
 //! - [`scope`]: the objects of a file, the components (contexts) they are in,
 //!   and what each object declares.
 //! - [`names`]: what a free name in a script is, in QML's lookup order.
+//! - [`imports`]: what a `.ljos` file's TC39 imports lead to, what a file
+//!   exports, and the findings about both.
 //!
 //! Nothing here emits code or decides how a binding is evaluated: it says
 //! *what* a name is, and a back end decides what to do with it. The front end
 //! is shared by Ljós and qml-solid (ARCHITECTURE.md §4, §5.2).
 
 pub mod discover;
+pub mod imports;
 pub mod names;
 pub mod oracle;
 pub mod project;
@@ -59,6 +62,17 @@ pub enum Code {
     UnknownAliasTarget,
     /// A free name in a script that nothing in reach has.
     UnresolvedName,
+    /// A name a `.ljos` file imports by name is also one of its own: a
+    /// property, an id or a component it declares (docs/DIALECT.md §4.25).
+    ImportShadow,
+    /// Two imports of a `.ljos` file give one name (docs/DIALECT.md §4.24).
+    ImportClash,
+    /// A file beside a `.ljos` file has the name of a type of the prelude,
+    /// which it hides without saying so (docs/DIALECT.md §4.24). A warning.
+    PreludeShadow,
+    /// A `.ljos` file imports a script or a file without naming what it
+    /// brings (docs/DIALECT.md §4.25).
+    LjosImportNames,
     /// Anything else.
     Other,
 }
@@ -77,6 +91,10 @@ impl Code {
             Code::FinalOverride => "final-override",
             Code::UnknownAliasTarget => "unknown-alias-target",
             Code::UnresolvedName => "unresolved-name",
+            Code::ImportShadow => "import-shadow",
+            Code::ImportClash => "import-clash",
+            Code::PreludeShadow => "prelude-shadow",
+            Code::LjosImportNames => "ljos-import-names",
             Code::Other => "semantic",
         }
     }
