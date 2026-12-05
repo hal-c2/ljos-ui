@@ -27,7 +27,15 @@ pub const DIRECTORY: &str = "Ljos/Controls";
 const PARTS_MODULE: &str = "Ljos.Controls.impl";
 pub const PARTS: &str = "Ljos/Controls/impl";
 
-pub(crate) fn register(engine: &Engine, own: &[String], parts: &[String], basic: &[String]) {
+/// `built` says the files are a shaken build's, which has none of the
+/// style's when its QML does not import the module: no warning then.
+pub(crate) fn register(
+    engine: &Engine,
+    own: &[String],
+    parts: &[String],
+    basic: &[String],
+    built: bool,
+) {
     let version = Version::new(1, 0);
     for meta in TEMPLATES {
         engine.register_type(MODULE, version, MetaRef::Static(meta()));
@@ -36,7 +44,7 @@ pub(crate) fn register(engine: &Engine, own: &[String], parts: &[String], basic:
     for meta in [FileDialog::static_meta(), FolderDialog::static_meta()] {
         engine.register_type(MODULE, version, MetaRef::Static(meta));
     }
-    if own.is_empty() {
+    if own.is_empty() && !built {
         util::warn(
             engine,
             format!(
