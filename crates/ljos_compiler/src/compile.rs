@@ -608,12 +608,18 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             .filter(|p| p.component == at.component)
             .map(|p| p.object);
         let span = self.span(object.span);
-        // The one object a singleton file is cannot be made again. A type
-        // the runtime provides is left to it: the type table says what Qt
+        // The one object a singleton file is cannot be made again, the
+        // project's or a module's (Ljos.Design's `Colors`). A type the
+        // runtime implements is left to it: the type table says what Qt
         // calls a singleton, not what this runtime can make.
-        if let Some(kind @ Kind::Component(_)) = &self.tree.objects[index].kind
-            && self.types.is_singleton(kind)
-        {
+        let singleton_file = match &self.tree.objects[index].kind {
+            Some(kind @ Kind::Component(_)) => self.types.is_singleton(kind),
+            Some(Kind::Builtin(ty)) => {
+                self.types.oracle.is_singleton(*ty) && self.types.oracle.is_file(*ty)
+            }
+            None => false,
+        };
+        if singleton_file {
             self.diagnostics.push(Diagnostic::error(
                 Code::NotCreatable,
                 format!(
