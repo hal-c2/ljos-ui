@@ -155,6 +155,22 @@ fn qml_imports_are_not_taken_for_tc39_ones() {
 }
 
 #[test]
+fn a_type_import_is_tc39_across_a_line_break() {
+    // QML's import of a module has nothing but a version or `as` after
+    // its name, so `type {` and `type *` are TC39's wherever the line
+    // breaks.
+    let allocator = Allocator::default();
+    let document = parse(
+        &allocator,
+        "import\n    type { Filter } from \"./m.ts\"\nimport\n    type * as M from \"./m.ts\"\nItem {}\n",
+    );
+    assert_eq!(
+        module_imports(&document),
+        ["type {Filter} from ./m.ts", "type * as M from ./m.ts"]
+    );
+}
+
+#[test]
 fn a_default_import_is_refused() {
     let found = diagnostics("import Kit from \"./Kit.ljos\"\nItem {}\n");
     assert!(

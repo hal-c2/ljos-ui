@@ -182,7 +182,8 @@ impl<'a, C: Config> ParserImpl<'a, C> {
         if matches!(kind, Kind::Function | Kind::Enum) {
             return true;
         }
-        let declaration = matches!(kind, Kind::Default | Kind::Readonly)
+        // `export component`, of a `.ljos` file, is a member as `component` is.
+        let declaration = matches!(kind, Kind::Default | Kind::Readonly | Kind::Export)
             || (kind == Kind::Ident
                 && matches!(self.cur_src(), "property" | "required" | "final" | "signal" | "component"));
         self.lookahead(|p| {
