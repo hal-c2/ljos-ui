@@ -194,8 +194,10 @@ impl<'p, O: TypeOracle> Types<'p, O> {
                     origin: Origin::Inline,
                 });
             }
-            if let Some(found) = self.named(summary, name) {
-                return Some(found);
+            // A name the file imports by name is what the import gives, or
+            // nothing: never another of the name further down the order.
+            if summary.named(name).is_some() {
+                return self.named(summary, name);
             }
         }
         // The last such module the file imports, if the name is nothing
@@ -380,19 +382,42 @@ impl<'p, O: TypeOracle> Types<'p, O> {
     }
 
     /// The file `qualifier` names in `Kit.Badge`: what `import * as Kit from
-    /// "./Kit.ljos"` imports, else `Kit` beside the file.
+    /// "./Kit.ljos"` imports, else the file a module the file imports names
+    /// `Kit` (a `qmldir` line), `Kit` beside the file, or the file a module
+    /// the file is in names `Kit`, in the order types are looked for.
     fn qualified_file(&self, summary: &Summary, qualifier: &str) -> Option<String> {
-        let starred = summary
+        let mut starred = summary
             .module_imports
             .iter()
             .filter(|import| import.namespace.as_deref() == Some(qualifier))
-            .find_map(|import| {
+            .peekable();
+        // `import * as Kit` says what `Kit` is, whatever it leads to: a
+        // directory's `Kit.Badge` is its file, which `find` looks for.
+        if starred.peek().is_some() {
+            return starred.find_map(|import| {
                 match imports::resolve(self.project, self.file, &import.specifier) {
                     Resolved::File(file) => Some(file),
                     Resolved::Script(_) | Resolved::Directory(_) => None,
                 }
             });
-        starred.or_else(|| self.file_named(directory(self.file), qualifier))
+        }
+        let module_file = |uri: &str| self.project.module_type(uri, qualifier).map(str::to_string);
+        summary
+            .imports
+            .iter()
+            .rev()
+            .filter(|import| import.alias.is_none())
+            .find_map(|import| match &import.source {
+                Source::Module(uri) => module_file(uri),
+                Source::Path(_) => None,
+            })
+            .or_else(|| self.file_named(directory(self.file), qualifier))
+            .or_else(|| {
+                self.project
+                    .modules_of(self.file)
+                    .iter()
+                    .find_map(|uri| module_file(uri))
+            })
     }
 
     /// What an error says of the type name `parts` that [`find`](Self::find)

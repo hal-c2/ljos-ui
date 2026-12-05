@@ -12,7 +12,9 @@ use std::collections::HashMap;
 
 use crate::{
     Code, Error,
+    oracle::TypeOracle,
     project::{Key, Project, Source, Summary, is_script},
+    types::Types,
 };
 
 /// The modules every `.ljos` file sees without importing them, in the
@@ -112,24 +114,46 @@ pub fn listed(names: &[String]) -> String {
     }
 }
 
-/// What is wrong with the imports of the `.ljos` file `file`: two that give
-/// one name ([`Code::ImportClash`]), and a name imported that the file also
-/// declares ([`Code::ImportShadow`]). A `.qml` file has none of these
+/// What is wrong with the imports of the `.ljos` file `types.file`: two that
+/// give one name ([`Code::ImportClash`]), and a name imported that the file
+/// also declares ([`Code::ImportShadow`]). A `.qml` file has none of these
 /// imports, and nothing here is said of it.
-pub fn findings(project: &Project, file: &str) -> Vec<Error> {
-    let Some(summary) = project.summary(file) else {
+pub fn findings<O: TypeOracle>(types: &Types<'_, O>) -> Vec<Error> {
+    let Some(summary) = types.project.summary(types.file) else {
         return Vec::new();
     };
     if !summary.ljos {
         return Vec::new();
     }
-    let mut errors = clashes(summary);
+    let mut errors = clashes(types, summary);
     errors.extend(shadows(summary));
     errors
 }
 
+/// The module of those the file imports by its own line (`import Shop`)
+/// that has a type called `name`. The prelude is left out: a name imported
+/// hides the prelude's (§4.24), which is no clash.
+fn module_giving<'s, O: TypeOracle>(
+    types: &Types<'_, O>,
+    summary: &'s Summary,
+    name: &str,
+) -> Option<&'s str> {
+    summary
+        .imports
+        .iter()
+        .filter(|import| import.alias.is_none() && !import.lowered)
+        .filter_map(|import| match &import.source {
+            Source::Module(uri) if !PRELUDE.contains(&uri.as_str()) => Some(uri.as_str()),
+            Source::Module(_) | Source::Path(_) => None,
+        })
+        .find(|uri| {
+            types.project.module_type(uri, name).is_some()
+                || types.oracle.module_type(uri, name).is_some()
+        })
+}
+
 /// The second of two imports that give one name, at that name.
-fn clashes(summary: &Summary) -> Vec<Error> {
+fn clashes<O: TypeOracle>(types: &Types<'_, O>, summary: &Summary) -> Vec<Error> {
     // The name, and what gives it as a message names it.
     let mut given: HashMap<&str, &str> = HashMap::new();
     // What the file writes QML's way gives its alias first.
@@ -154,7 +178,13 @@ fn clashes(summary: &Summary) -> Vec<Error> {
                     .map(|name| (name.local.as_str(), Some(name))),
             );
         for (local, name) in names {
-            match given.get(local) {
+            // A module imported unqualified gives every type it has: one of
+            // them is as much the name as an alias is.
+            let first = given
+                .get(local)
+                .copied()
+                .or_else(|| module_giving(types, summary, local));
+            match first {
                 Some(first) => {
                     let span = name.map_or(import.span, |name| name.local_span);
                     let rename = match name {
