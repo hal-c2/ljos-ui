@@ -233,6 +233,47 @@ Feature: A worker's faults stay in its worker
     And the log has a warning matching "echo\.js.*stopped"
     And the application runs no worker
 
+  # Qt shows these as warnings and has no faults to read
+  # (language/worker-script.feature has the warnings).
+  @ljos-only
+  Scenario Outline: An exception in a worker's script is a warning, not a fault (<case>)
+    Given the file "broken.js":
+      """js
+      <script>
+      WorkerScript.onMessage = function (message) {
+          if (message === "boom") throw new Error("boom")
+          WorkerScript.sendMessage("ok " + message)
+      }
+      """
+    And the QML:
+      """qml
+      import QtQml
+      QtObject {
+          id: root
+          objectName: "root"
+          property string reply: "none"
+          property var worker: WorkerScript {
+              id: script
+              source: "<source>"
+              onMessage: (answer) => root.reply = answer
+          }
+          function send(text) { script.sendMessage(text) }
+      }
+      """
+    When 300 milliseconds pass
+    And the method "send" of "root" is called with "boom"
+    And the method "send" of "root" is called with "after"
+    And 300 milliseconds pass
+    Then the property "reply" of "root" is "<reply>"
+    And the application has no fault
+
+    Examples:
+      | case                | source     | script                       | reply    |
+      | throw in a handler  | broken.js  | var fine = 1                 | ok after |
+      | syntax error        | broken.js  | var x = (1                   | none     |
+      | throw at the top    | broken.js  | throw new Error("top level") | none     |
+      | missing file        | missing.js | var fine = 1                 | none     |
+
   @ljos-only
   Scenario: A worker given a time limit is interrupted, and answers the next message
     Given the worker time limit is 200 milliseconds
