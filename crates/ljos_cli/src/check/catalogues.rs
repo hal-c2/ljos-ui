@@ -5,7 +5,7 @@
 //! `ljos i18n extract` does, so it is the check's to do and not the run's:
 //! a run loads its catalogues and reads nothing else.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::render::CATALOGUES;
 
@@ -36,30 +36,56 @@ pub(super) fn project(dir: &Path, label: &str) -> Vec<String> {
         );
         super::shown_name(label, &key)
     };
-    let sources = match crate::i18n::message_keys(dir) {
+    findings(&files, crate::i18n::message_keys(dir), shown)
+}
+
+/// The findings for the catalogues `files`, given the sources' messages or
+/// why they did not read.
+fn findings(
+    files: &[PathBuf],
+    sources: anyhow::Result<Vec<(Option<String>, String)>>,
+    shown: impl Fn(&Path) -> String,
+) -> Vec<String> {
+    // Every catalogue is as unknown as the next, and a finding is where an
+    // editor jumps to: one line for each, not one for the first.
+    let sources = match sources {
         Ok(sources) => sources,
         Err(error) => {
-            return vec![format!(
-                "{}:1:1: warning: the sources' messages do not read ({error:#}), so what \
-                 the catalogues lack is not known [catalogue-lacks]",
-                shown(&files[0])
-            )];
+            return files
+                .iter()
+                .map(|path| {
+                    format!(
+                        "{}:1:1: warning: the sources' messages do not read ({error:#}), so \
+                         what this catalogue lacks is not known [catalogue-lacks]",
+                        shown(path)
+                    )
+                })
+                .collect();
         }
     };
     let mut lines = Vec::new();
-    for path in &files {
+    for path in files {
         let name = shown(path);
-        let po = match std::fs::read_to_string(path)
-            .map_err(anyhow::Error::from)
-            .and_then(|text| Ok(ljos_i18n::po::PoFile::parse(&text)?))
-        {
-            Ok(po) => po,
+        let unknown = |line: u32, why: &dyn std::fmt::Display| {
+            format!(
+                "{name}:{line}:1: warning: the catalogue does not read ({why}), so what it \
+                 lacks is not known [catalogue-lacks]"
+            )
+        };
+        let po = match std::fs::read_to_string(path) {
             Err(error) => {
-                lines.push(format!(
-                    "{name}:1:1: warning: the catalogue does not read ({error:#}) [catalogue-lacks]"
-                ));
+                lines.push(unknown(1, &error));
                 continue;
             }
+            Ok(text) => match ljos_i18n::po::PoFile::parse(&text) {
+                Ok(po) => po,
+                // At the line that does not read, so a translator's slip is
+                // found where it is.
+                Err(error) => {
+                    lines.push(unknown(error.line.max(1), &error.reason));
+                    continue;
+                }
+            },
         };
         let has: std::collections::HashSet<(Option<&str>, &str)> = po
             .entries
@@ -91,4 +117,34 @@ pub(super) fn project(dir: &Path, label: &str) -> Vec<String> {
         ));
     }
     lines
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn shown(path: &Path) -> String {
+        format!("i18n/{}", path.file_name().unwrap().to_string_lossy())
+    }
+
+    /// What every catalogue lacks is unknown when the sources do not read,
+    /// so each one is named, not only the first.
+    #[test]
+    fn sources_that_do_not_read_name_every_catalogue() {
+        let files = [PathBuf::from("i18n/de.po"), PathBuf::from("i18n/is.po")];
+        let lines = findings(
+            &files,
+            Err(anyhow::anyhow!("reading Main.ljos: permission denied")),
+            shown,
+        );
+        assert_eq!(
+            lines,
+            [
+                "i18n/de.po:1:1: warning: the sources' messages do not read (reading Main.ljos: \
+                 permission denied), so what this catalogue lacks is not known [catalogue-lacks]",
+                "i18n/is.po:1:1: warning: the sources' messages do not read (reading Main.ljos: \
+                 permission denied), so what this catalogue lacks is not known [catalogue-lacks]",
+            ]
+        );
+    }
 }

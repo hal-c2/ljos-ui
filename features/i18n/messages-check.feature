@@ -121,6 +121,34 @@ Feature: Checking translated text
       1 files, 0 errors, 1 warnings
       """
 
+  Scenario: A catalogue that does not read is a warning at its line, and the others are still checked
+    Given the file "Main.ljos" without its indentation:
+      """ljos
+      import Ljos.Ui
+      import Ljos.Core
+      Item {
+        property string who: "Ada"
+        property string greeting: t`Hello ${who}`
+      }
+      """
+    And the file "i18n/de.po" without its indentation:
+      """po
+      msgid "Hello {who}"
+      msgstr "Hallo {who}
+      """
+    And the file "i18n/is.po" without its indentation:
+      """po
+      msgid "Hello {name}"
+      msgstr "Halló {name}"
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      i18n/de.po:2:1: warning: the catalogue does not read (expected a string in double quotes), so what it lacks is not known [catalogue-lacks]
+      i18n/is.po:1:1: warning: lacks 1 of the application's messages ("Hello {who}"); `ljos i18n extract` adds them [catalogue-lacks]
+      1 files, 0 errors, 2 warnings
+      """
+
   Scenario: A message a catalogue has without a translation is not lacking
     Given the file "Main.ljos" without its indentation:
       """ljos
