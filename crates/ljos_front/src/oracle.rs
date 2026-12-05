@@ -320,6 +320,9 @@ pub struct Property<T> {
     /// No type deriving from the one that has it may declare a member of
     /// its name.
     pub is_final: bool,
+    /// Giving it `undefined` resets it, as a size goes back to its implicit
+    /// size and an anchor is taken away: it is written `reset` in the table.
+    pub has_reset: bool,
     /// The type of the value, for what is under it: `font.bold`.
     pub value: Option<T>,
 }
@@ -336,6 +339,7 @@ impl<T> Property<T> {
             is_list,
             is_readonly,
             is_final: false,
+            has_reset: false,
             value: None,
         }
     }
@@ -673,6 +677,7 @@ fn qt_property(property: &'static qt_types::Property) -> Property<QtType> {
         is_list: property.is_list,
         is_readonly: property.is_readonly,
         is_final: property.is_final,
+        has_reset: property.has_reset,
         value: property.value_type().map(QtType),
     }
 }

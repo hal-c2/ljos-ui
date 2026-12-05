@@ -344,6 +344,7 @@ impl TypeOracle for Runtime {
             is_list: false,
             is_readonly: false,
             is_final: false,
+            has_reset: false,
             value: value.and_then(|value| self.named(value)),
         })
     }
