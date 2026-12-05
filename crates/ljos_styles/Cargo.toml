@@ -31,6 +31,9 @@ toml.workspace = true
 [dev-dependencies]
 # Tests create the style files, which are drawn on `QtQuick`'s items.
 ljos_quick = { path = "../ljos_quick" }
+# A style's file is `.qml` or `.ljos`; the tests read its stem as the build
+# script does (`ljos_ir::files`).
+ljos_ir = { path = "../ljos_ir" }
 
 # Every style is off unless asked for: a program carries only the look it
 # shows. `ljos` turns them on with `styles-<name>`, and `ljos_shell` turns
