@@ -451,6 +451,7 @@ impl Engine {
         for module in &mut dump.modules {
             for ty in &mut module.types {
                 ty.singleton = self.is_native_singleton(&module.uri, &ty.name);
+                ty.singleton_file = !ty.singleton && self.is_singleton_type(&module.uri, &ty.name);
             }
         }
         dump

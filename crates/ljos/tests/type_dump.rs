@@ -406,3 +406,72 @@ fn a_list_of_contributions_is_a_slot_to_a_block_registry() {
     assert!(toolbar.inputs.iter().any(|i| i.name == "title"));
     assert!(toolbar.inputs.iter().all(|i| i.name != "tools"));
 }
+
+/// An application's own library of QML files: `Kit.Palette` says
+/// `pragma Singleton`, `Kit.Swatch` does not.
+fn register_kit(engine: &Engine) {
+    let mut project = ljos_compiler::Project::new(ljos_front::QtTypeOracle);
+    project.add(
+        "Kit/Palette",
+        "pragma Singleton\nimport QtQml\nQtObject {\n    property string accent: \"teal\"\n}\n",
+    );
+    project.add("Kit/Swatch", "import QtQml\nQtObject { }\n");
+    let mut library = ljos::MapSource::new();
+    for key in ["Kit/Palette", "Kit/Swatch"] {
+        let c = ljos_compiler::compile_file(&project, key).unwrap_or_else(|d| panic!("{d:?}"));
+        assert!(!c.has_errors(), "{key}: {:?}", c.diagnostics);
+        library.insert(key, c.file);
+    }
+    engine.add_component_library(library);
+    for key in ["Kit/Palette", "Kit/Swatch"] {
+        engine
+            .register_file_type("Kit", Version::new(1, 0), key)
+            .unwrap();
+    }
+}
+
+/// `main` in a QML directory beside the dump of [`register_kit`].
+fn kit_project(main: &str) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("qml")).unwrap();
+    std::fs::write(dir.path().join("qml/Main.qml"), main).unwrap();
+    let dump = ljos::types::dump(register_kit);
+    std::fs::write(dir.path().join("ljostypes.json"), dump.to_json()).unwrap();
+    dir
+}
+
+/// A singleton written in QML is one object, as a native one is. The
+/// build reads only the dump, so the dump has to say so: without it a
+/// file that declares `Palette { }` built, and made an object nothing of
+/// the declaration reached, where Qt refuses the file (#973).
+#[test]
+fn the_dump_says_which_library_files_are_singletons() {
+    let dump = ljos::types::dump(register_kit);
+    let kit = dump.modules.iter().find(|m| m.uri == "Kit").expect("Kit");
+    let singleton_file = |name: &str| {
+        let ty = kit.types.iter().find(|t| t.name == name).expect(name);
+        (ty.singleton, ty.singleton_file)
+    };
+    assert_eq!(singleton_file("Palette"), (false, true));
+    assert_eq!(singleton_file("Swatch"), (false, false));
+    let text = dump.to_json();
+    assert_eq!(text.matches("\"singletonFile\"").count(), 1, "{text}");
+    assert_eq!(ljos::types::TypeDump::from_json(&text).unwrap(), dump);
+}
+
+#[test]
+fn a_build_refuses_an_object_of_a_library_singleton_file() {
+    let dir = kit_project("import QtQuick\nimport Kit\nItem {\n    Palette { }\n}\n");
+    let err = build_error(&dir);
+    assert!(
+        err.contains("Composite Singleton Type Palette is not creatable."),
+        "{err}"
+    );
+
+    // Its members are read from the one object, and a file of the library
+    // that is not a singleton is still made.
+    let dir = kit_project(
+        "import QtQuick\nimport Kit\nItem {\n    property string accent: Palette.accent\n    Swatch { }\n}\n",
+    );
+    compile(&dir).unwrap_or_else(|e| panic!("{e}"));
+}
