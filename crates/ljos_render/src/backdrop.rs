@@ -1949,10 +1949,11 @@ mod tests {
         assert_eq!(u.0[32..36], [2.0, 0.35, 1.0, 1.0]);
         // params5 follows it: the spill and its width in device pixels,
         // the clarity and the tone's width; params6 the rim's spike and
-        // its width in device pixels, a device pixel at 2x, then the sharp
-        // picture's tap spread, half a device pixel at 2x.
+        // its width in device pixels, a device pixel and 0.28 of the next
+        // at 2x, then the sharp picture's tap spread, half a device pixel
+        // at 2x.
         assert_eq!(u.0[36..40], [0.0, 0.0, 0.0, TONE_WIDTH]);
-        assert_eq!(u.0[40..42], [0.0, 1.0]);
+        assert_eq!(u.0[40..42], [0.0, RIM_SPIKE_WIDTH * 2.0]);
         assert!((u.0[42] - 0.5).abs() < 1e-6, "{}", u.0[42]);
         assert_eq!(u.0[43], 0.0);
         let op = BackdropOp::single(
