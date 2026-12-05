@@ -20,6 +20,12 @@
 //! - `kept`: nothing is written while it runs ([`ljos::App::log_to_stderr`]
 //!   with `false`); the Engine keeps the log, and at the end the program
 //!   says on stdout how many entries it kept.
+//!
+//! With `LJOS_PACKED_KEPT` naming the `kept.json` a build wrote and
+//! `LJOS_PACKED_UPDATE` an update's pack, it runs the update in place of
+//! the pack when the program the kept set describes takes it, and else
+//! says why not and runs the pack ([`ljos::App::update`];
+//! `features/tooling/tree-shaking.feature`).
 
 use std::cell::RefCell;
 use std::process::ExitCode;
@@ -56,7 +62,20 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let app = ljos::App::new("Packed").source(source).arguments(own);
+    let mut app = ljos::App::new("Packed").source(source).arguments(own);
+    if let (Some(kept), Some(update)) = (
+        std::env::var_os("LJOS_PACKED_KEPT"),
+        std::env::var_os("LJOS_PACKED_UPDATE"),
+    ) {
+        let kept = match std::fs::read_to_string(&kept) {
+            Ok(kept) => kept,
+            Err(e) => {
+                eprintln!("packed_log: {}: {e}", kept.to_string_lossy());
+                return ExitCode::FAILURE;
+            }
+        };
+        app = app.update(&kept, update);
+    }
     let root = root.clone();
     let kept: Rc<RefCell<Option<Rc<Engine>>>> = Rc::default();
     let ran = match rest.first().map(String::as_str).unwrap_or("stderr") {

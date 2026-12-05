@@ -135,6 +135,17 @@
 //! kept with [`Options::keeping_style`]; started with another of Ljós's,
 //! the program says, as an error, that its build left it out. A build
 //! that does not shake carries every style.
+//!
+//! Every build also says what it kept (§7 S9): [`Installed`], written
+//! beside the pack ([`kept_path`]) and into `modules.rs` as `KEPT`, a
+//! string the program carries. An update of the program's QML is built
+//! with [`Options::for_installed`]'s options and [`Options::update_pack`]
+//! writes into it what it reaches ([`Wants`]); the program checks it
+//! against `KEPT` before it runs it (`App::update`) and refuses one that
+//! reaches what it was built without, naming it ([`Missing`]).
+//! [`Options::write_update`] makes the same refusal before the update is
+//! written, as `ljos update` does. A build that does not shake has left
+//! nothing out, so it takes an update reaching any type of its modules.
 
 mod assets;
 mod catalogs;
@@ -150,6 +161,7 @@ pub use ljos_compiler::reach::{self, Need, Reach};
 use ljos_compiler::sources::PackSources;
 use ljos_engine::{Engine, EngineError, MapSource, TypeDump, TypeDumpError};
 use ljos_front::project::ControlsStyle;
+pub use ljos_engine::update::{Installed, KEPT_FILE, Missing, Wants};
 
 pub use self::catalogs::Catalogues;
 pub use self::fonts::Fonts;
@@ -239,6 +251,10 @@ pub enum BuildError {
         needs.join(",")
     )]
     Needs { needs: Vec<String> },
+    /// An update reaches what the program it is for was built without
+    /// ([`Options::write_update`]): the program would refuse it.
+    #[error(transparent)]
+    Refused(#[from] Missing),
 }
 
 /// Compiles every `.qml` file under `dir` into the pack `out`, against
@@ -738,7 +754,11 @@ impl Options {
     /// module reached when it keeps whole modules. A build that does not
     /// shake needs every one: what its program may load is not read.
     pub fn needs(&self, reach: &Reach) -> BTreeSet<Need> {
-        let shake = self.shake();
+        self.needs_as(reach, self.shake())
+    }
+
+    /// [`needs`](Self::needs) for a build that shakes as `shake`.
+    fn needs_as(&self, reach: &Reach, shake: Shake) -> BTreeSet<Need> {
         if shake == Shake::None {
             return Need::ALL.into_iter().collect();
         }
@@ -1418,12 +1438,13 @@ impl Options {
         } else {
             None
         };
-        write_file(
-            modules_path(out),
-            &closure
-                .registration
-                .modules_rs_with(&self.crates, packs.as_ref()),
-        )?;
+        let installed = self.installed_from(engine, &reach, &closure);
+        write_file(kept_path(out), &installed.to_json())?;
+        let mut modules_rs = closure
+            .registration
+            .modules_rs_with(&self.crates, packs.as_ref());
+        modules_rs.push_str(&kept_rs(&installed));
+        write_file(modules_path(out), &modules_rs)?;
         Ok((packed, dead))
     }
 
@@ -1460,6 +1481,174 @@ impl Options {
             |path| std::fs::read_to_string(path).ok(),
             conf.as_deref(),
         )
+    }
+
+    /// What a program built from `reach` keeps (docs/research/14-tree-shaking.md
+    /// §7, S9): what its build writes beside the pack ([`kept_path`]) and
+    /// into `modules.rs` as `KEPT`, which an update of its QML is checked
+    /// against. `engine` has every module the QML was compiled against.
+    pub fn installed<O: ljos_front::TypeOracle>(
+        &self,
+        engine: &Engine,
+        reach: &Reach,
+        oracle: &O,
+    ) -> Installed {
+        let closure = self.closure(engine, reach, oracle);
+        self.installed_from(engine, reach, &closure)
+    }
+
+    fn installed_from(
+        &self,
+        engine: &Engine,
+        reach: &Reach,
+        closure: &shake::Closure,
+    ) -> Installed {
+        let shake = self.shake();
+        // Every module the program has a type of, kept or left out, and
+        // what its own QML reached: a module none of them names is one it
+        // was built without.
+        let mut modules: BTreeSet<String> = engine
+            .registered_types()
+            .into_iter()
+            .map(|ty| ty.module)
+            .collect();
+        modules.extend(reach.modules.keys().cloned());
+        modules.extend(closure.registration.left_out.keys().cloned());
+        let style_files = (shake != Shake::None).then(|| self.style_files(closure));
+        // A program that did not shake links what its runtime has whole:
+        // its users' edits may need any of it.
+        let needs = self.linked.as_ref().filter(|_| shake != Shake::None).map(|linked| {
+            linked
+                .iter()
+                .map(|need| need.feature().to_owned())
+                .collect()
+        });
+        Installed {
+            shake: shake.name().to_owned(),
+            sources: self.sources,
+            root: self.root.clone(),
+            keep: self.keep.clone(),
+            keep_styles: self.styles.clone(),
+            locales: self.locales.clone(),
+            subset_fonts: self.subset.clone(),
+            strip_docs: self.strip_docs,
+            modules,
+            left_out: closure.registration.left_out.clone(),
+            style_files,
+            needs,
+            ..Installed::default()
+        }
+    }
+
+    /// The style files a shaken build carries: those of its closure the
+    /// style packs take, none when it keeps no control.
+    fn style_files(&self, closure: &shake::Closure) -> BTreeSet<String> {
+        if !closure.registration.parts.contains(&shake::CONTROLS) {
+            return BTreeSet::new();
+        }
+        let keys: BTreeSet<String> = styles::keys().into_iter().collect();
+        closure
+            .files
+            .iter()
+            .filter(|file| keys.contains(*file))
+            .cloned()
+            .collect()
+    }
+
+    /// The options an update of the program `installed` describes is
+    /// built with: its shake, root, keep patterns, styles, locales, fonts
+    /// and descriptions, so that the update's pack is made as the
+    /// program's was. The crates it registers whole are the caller's to
+    /// add ([`registering`](Self::registering)), as the kept set names
+    /// them by module alone. A shake this version does not know builds the
+    /// update unshaken, which a shaken program refuses only where it lacks
+    /// what the update reaches.
+    #[must_use]
+    pub fn for_installed(installed: &Installed) -> Self {
+        let mut options = Options::new()
+            .with_root(installed.root.clone())
+            .with_shake(Shake::parse(&installed.shake).unwrap_or(Shake::None));
+        options.sources = installed.sources;
+        options.keep = installed.keep.clone();
+        options.styles = installed.keep_styles.clone();
+        options.locales = installed.locales.clone();
+        options.subset = installed.subset_fonts.clone();
+        options.strip_docs = installed.strip_docs;
+        options
+    }
+
+    /// `source`, compiled from `dirs` against `engine` (which `oracle`
+    /// reads), as an update's pack: packed as this build packs, shaken
+    /// when it shakes, with what it reaches of the program written into
+    /// it ([`Wants`], at [`ljos_engine::update::WANTS`]), which the
+    /// program checks before it runs it ([`App::update`](crate::App::update)).
+    /// Fails as a build that shakes fails on names it cannot follow.
+    pub fn update_pack<O: ljos_front::TypeOracle>(
+        &self,
+        source: &MapSource,
+        dirs: &[&Path],
+        engine: &Engine,
+        oracle: &O,
+    ) -> Result<(Vec<u8>, Wants), BuildError> {
+        let reach = self.reach(source, dirs, oracle);
+        let shake = self.shake();
+        let pack = if shake == Shake::None {
+            self.pack(source, dirs)?
+        } else {
+            let names: Vec<String> = reach
+                .unresolved
+                .iter()
+                .flat_map(|(file, names)| names.iter().map(move |name| format!("{file}: {name}")))
+                .collect();
+            if !names.is_empty() {
+                return Err(BuildError::Unresolved { names });
+            }
+            self.pack_shaken(source, dirs, &reach)?.0
+        };
+        let closure = self.closure(engine, &reach, oracle);
+        let wants = Wants {
+            sources: self.sources,
+            types: reach.modules.clone(),
+            style_files: self.style_files(&closure),
+            // What a shaken program would have to link to run it; a
+            // program that did not shake checks none.
+            needs: self
+                .needs_as(&reach, if shake == Shake::None { Shake::Types } else { shake })
+                .iter()
+                .map(|need| need.feature().to_owned())
+                .collect(),
+            ..Wants::default()
+        };
+        // The pack read back, so that what it reaches goes in beside its
+        // files and its sources stay after them.
+        let mut packed = MapSource::from_pack(&pack).map_err(BuildError::Pack)?;
+        wants.put(&mut packed);
+        let trailer = packed.trailer().map(<[u8]>::to_vec).unwrap_or_default();
+        let pack = packed
+            .to_pack_with_trailer(&trailer)
+            .map_err(BuildError::Pack)?;
+        Ok((pack, wants))
+    }
+
+    /// Compiles every `.qml` file under `dirs`, against the standard
+    /// modules, the crates this build registers and what `register`
+    /// registers, into the update `out` for the program `installed`
+    /// describes, built with [`for_installed`](Self::for_installed)'s
+    /// options and these crates. Fails with what the program lacks when it
+    /// would refuse the update, and writes nothing then: what `ljos update`
+    /// says up front. Hands back what the update reaches.
+    pub fn write_update(
+        &self,
+        dirs: &[&Path],
+        register: impl Fn(&Engine),
+        installed: &Installed,
+        out: &Path,
+    ) -> Result<Wants, BuildError> {
+        let (source, oracle, engine) = registered_source(dirs, &self.crates, register)?;
+        let (pack, wants) = self.update_pack(&source, dirs, &engine, &oracle)?;
+        installed.takes(&wants)?;
+        write_pack(&pack, out)?;
+        Ok(wants)
     }
 
     /// What this build keeps of the standard modules and of the style
@@ -1811,6 +2000,32 @@ pub fn modules_path(pack: &Path) -> PathBuf {
     let mut name = pack.file_stem().unwrap_or_default().to_os_string();
     name.push(".modules.rs");
     pack.with_file_name(name)
+}
+
+/// Where a build writes what the program built with the pack `pack`
+/// kept, named as its reach is ([`reach_path`]): [`KEPT_FILE`] beside a
+/// `qml.pack`, else `<pack's stem>.kept.json` beside it.
+pub fn kept_path(pack: &Path) -> PathBuf {
+    if pack.file_name().is_some_and(|name| name == "qml.pack") {
+        return pack.with_file_name(KEPT_FILE);
+    }
+    let mut name = pack.file_stem().unwrap_or_default().to_os_string();
+    name.push(".kept.json");
+    pack.with_file_name(name)
+}
+
+/// `modules.rs`'s `KEPT`: the program's kept set in the form
+/// [`Installed::find`] reads out of its bytes, and [`App::update`](crate::App::update)
+/// takes.
+fn kept_rs(installed: &Installed) -> String {
+    format!(
+        "\n/// What the program kept (docs/research/14-tree-shaking.md §7, S9): what an\n\
+         /// update of its QML is checked against (`ljos::App::update`, `ljos update`).\n\
+         #[allow(dead_code)]\n\
+         #[used]\n\
+         pub static KEPT: &str = {:?};\n",
+        installed.to_embedded()
+    )
 }
 
 /// Writes `text` as the file at `path`.
