@@ -16,6 +16,8 @@ When a `TextInput` is created with initial `text`, or when your code assigns a n
 
 Typing inserts characters at the cursor (emitting `textEdited`), or replaces any active selection. In `overwriteMode`, a typed character replaces the character immediately after the cursor instead of inserting. Backspace and Delete remove characters or the current selection. Pressing Return or keypad Enter emits `editingFinished` followed by `accepted`. Losing focus also emits `editingFinished`, hides the cursor (`cursorVisible`) and drops the selection unless `persistentSelection` is `true`.
 
+When the text's laid-out size changes, `contentWidth` and `contentHeight` update and `contentSizeChanged` is emitted once, even if both sizes moved. A view that scrolls a growing `TextEdit` or `TextArea` can connect to it (`edit.contentSizeChanged.connect(scrollToEnd)`).
+
 Watch out for the differences between `TextInput`, `TextEdit` and `readOnly`:
 - Assigning `text` in `TextEdit` places the cursor at the start (`0`), whereas `TextInput` places it at the end.
 - `TextInput` cuts assigned, inserted or typed text to `maximumLength` (default `32767`), whereas `TextEdit` keeps text longer than 32,767 characters and supports multi-line wrapping via `wrapMode` (`TextEdit.NoWrap`, `TextEdit.WordWrap`, `TextEdit.WrapAnywhere`) as well as `paintedWidth` and `paintedHeight`.
