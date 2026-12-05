@@ -1604,7 +1604,9 @@ impl Engine {
     }
 
     /// Refuses a file that imports a module the engine does not have,
-    /// unless the compiler made its types stand in as empty Items: then
+    /// unless the import is the file's prelude's, which the file may name
+    /// but need not ([`CompiledFile::from_prelude`]), or the compiler made
+    /// its types stand in as empty Items: then
     /// what stands in is given back, the module, or of one the runtime
     /// builds part of, each type of it that stands in, where the file
     /// first names it. It changes nothing: [`Engine::note_stood_in`] puts
@@ -1620,6 +1622,7 @@ impl Engine {
                 && !import.in_project
                 && import.stood_in.is_none()
                 && !import.stands_in
+                && !ir.from_prelude(import)
                 && !self.has_module(uri)
             {
                 let hint = self.missing_module_hint(uri);

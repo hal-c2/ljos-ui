@@ -434,6 +434,54 @@ fn a_file_that_uses_a_missing_module_is_rejected() {
     assert!(err.to_string().contains("No such file"), "{err}");
 }
 
+/// An engine with `Ljos.Ui`'s `Item` and no other module of the prelude.
+fn engine_with_ljos_ui_alone() -> support::Harness {
+    let h = engine();
+    h.engine
+        .register_module(ljos_engine::module!("Ljos.Ui" 1.0 => [support::Item]));
+    h
+}
+
+#[test]
+fn a_ljos_file_loads_on_a_program_without_a_module_of_its_prelude() {
+    // The prelude is what a `.ljos` file may name, not what it needs
+    // (docs/DIALECT.md §4.24): a program built without `Ljos.Layout`
+    // still loads a file that names nothing of it.
+    let h = engine_with_ljos_ui_alone();
+    h.files(&[("Main.ljos", "Item {\n    property int n: 2\n}\n")]);
+    let root = h
+        .engine
+        .create_from_url("Main", None, vec![])
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(h.num(root, "n"), 2.0);
+    assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}
+
+#[test]
+fn a_type_of_a_prelude_module_the_program_lacks_is_said_where_named() {
+    let h = engine_with_ljos_ui_alone();
+    h.files(&[("Main.ljos", "Item {\n    Row { }\n}\n")]);
+    let err = h.engine.create_from_url("Main", None, vec![]).unwrap_err();
+    assert!(err.to_string().contains("Row"), "{err}");
+}
+
+#[test]
+fn a_file_without_the_prelude_needs_every_module_it_imports() {
+    // `pragma Prelude: none` makes `import Ljos.Layout` the file's own
+    // line, as it is in a `.qml` file.
+    let h = engine_with_ljos_ui_alone();
+    h.files(&[(
+        "Main.ljos",
+        "pragma Prelude: none\nimport Ljos.Ui\nimport Ljos.Layout\nItem { }\n",
+    )]);
+    let err = h.engine.create_from_url("Main", None, vec![]).unwrap_err();
+    assert!(
+        err.to_string()
+            .contains("module \"Ljos.Layout\" is not installed"),
+        "{err}"
+    );
+}
+
 /// Loads `source`, runs `drop()` and the deferred deletes, and returns
 /// what the handlers wrote to `events`.
 fn events_after_drop(source: &str) -> String {

@@ -18,6 +18,8 @@ use crate::{
 /// The modules every `.ljos` file sees without importing them, in the
 /// order they are looked in. `Ljos.Core` is last, so a name of the other
 /// two is that one; its functions are the last names a script finds.
+/// `ljos_ir::PRELUDE` is the engine's copy, which links no front end; a
+/// test of `ljos_compiler` holds the two the same.
 pub const PRELUDE: &[&str] = &["Ljos.Ui", "Ljos.Layout", "Ljos.Core"];
 
 /// What a specifier leads to, as a key of the project.
