@@ -276,6 +276,21 @@ impl Runtime {
                 returns: vec![("ticks", "real")],
                 ..Ty::default()
             },
+            // Ljos.Core's `Worker`, as its table writes it: what it is sent
+            // and posts back are `var` until the checker reads its module.
+            Ty {
+                name: "Worker",
+                module: "Ljos.Core",
+                prototype: Some("QtObject"),
+                properties: vec![
+                    p("module", "QString"),
+                    p("ready", "bool"),
+                    p("error", "QString"),
+                ],
+                signals: vec![("message", vec!["message"])],
+                methods: vec!["postMessage", "terminate"],
+                ..Ty::default()
+            },
         ]);
         Runtime { types }
     }

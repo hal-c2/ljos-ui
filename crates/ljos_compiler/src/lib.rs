@@ -269,6 +269,16 @@ pub enum Code {
     UnknownRoute,
     /// A path with parameters given other parameters than it names.
     RouteParams,
+    // `Worker` and the module it runs (docs/DIALECT.md §4.28).
+    /// A message a worker sends or answers with that cannot be copied
+    /// to another thread: a function, a Promise, a QML object.
+    WorkerMessage,
+    /// A `Worker`'s `module` the checker cannot read: not a relative
+    /// path written in place, no module there, or one with no
+    /// `onMessage`.
+    WorkerModule,
+    /// `Qt` in a worker module, which runs on a thread with no QML.
+    WorkerScope,
 }
 
 impl Code {
@@ -328,6 +338,9 @@ impl Code {
             Code::LeftOut => "left-out",
             Code::UnknownRoute => "unknown-route",
             Code::RouteParams => "route-params",
+            Code::WorkerMessage => "worker-message",
+            Code::WorkerModule => "worker-module",
+            Code::WorkerScope => "worker-scope",
         }
     }
 }
