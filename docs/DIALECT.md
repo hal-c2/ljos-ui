@@ -3665,10 +3665,13 @@ again, and the rename rewrites the strings that name the file.
 ### 4.24 A `.ljos` file is strict, and starts from a prelude
 
 Designed 2026-12-02 (dialect 2, §13's M8). Built 2026-12-05: the
-prelude, its lookup order, `pragma Prelude: none`, and `prelude-shadow`,
-`import-clash` and `import-shadow`. Not built yet: `ljos-untyped-property`,
-`ljos-redundant-pragma`, `prelude-import`, and `Bound` as the default. It
-builds on §4.23:
+prelude, its lookup order, `pragma Prelude: none`, `prelude-shadow`,
+`import-shadow`, and `import-clash` where a TC39 import gives a name an
+alias, another TC39 import or a module the file imports unqualified gives.
+Not built yet: `import-clash` between two modules imported unqualified
+(`import Kit` and `import Shop` that both have `Badge`: the last is taken,
+as in Qt), `ljos-untyped-property`, `ljos-redundant-pragma`,
+`prelude-import`, and `Bound` as the default. It builds on §4.23:
 once the extension says a file is Ljós's, nothing about the file has to be
 guessed from what it imports, so a `.ljos` file can say less and be held to
 more. A `.qml` file is untouched by everything in §4.24 to §4.27: it has
