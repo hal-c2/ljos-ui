@@ -150,7 +150,7 @@ Feature: A program built from a directory carries only what its files reach
         1 files, 0 errors, 1 warnings
         """
 
-  Rule: A build writes down what its files reach, and leaves nothing out yet
+  Rule: A build writes down what its files reach, and one that does not shake leaves nothing out
 
     Background:
       Given the file "Main.qml":
