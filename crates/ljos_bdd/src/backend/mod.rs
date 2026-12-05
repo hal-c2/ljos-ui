@@ -1283,6 +1283,15 @@ pub trait Platform: Backend {
         self.set_clipboard(text)
     }
 
+    /// Another application copies only a picture, `width` by `height`
+    /// pixels, while this one runs: what the clipboard held is gone, text
+    /// included, and nobody tells this one.
+    fn copy_picture_elsewhere(&mut self, _width: u32, _height: u32) -> Result<()> {
+        Err(BackendError::NotImplemented(
+            "pictures copied in another application",
+        ))
+    }
+
     /// The system asks the user before it grants a permission. Said before
     /// anything is loaded.
     fn permissions_ask(&mut self) -> Result<()> {
