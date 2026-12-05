@@ -63,5 +63,14 @@ pub fn stack_for_this_thread(given: Option<usize>) -> usize {
     stack::for_js(given)
 }
 
+/// The lowest address of the calling thread's stack, where it runs out;
+/// `None` where the platform does not say. Read once per thread: on a
+/// process's main thread finding it reads `/proc`. Native code that
+/// recurses on what a script made (a copy of a nested value) stops short of
+/// it rather than overflow when the script left it little room.
+pub fn stack_end_of_this_thread() -> Option<usize> {
+    stack::end()
+}
+
 /// Re-export so callers write closures against the exact rquickjs we link.
 pub use rquickjs;
