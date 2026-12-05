@@ -345,6 +345,12 @@ impl TextEditor {
     #[ljos(signal, name = "editingFinished")]
     fn editing_finished();
 
+    /// `contentWidth` or `contentHeight` moved, or both did: told once,
+    /// after both have their new values. Qt's TextEdit and TextInput each
+    /// declare it.
+    #[ljos(signal, name = "contentSizeChanged")]
+    fn content_size_changed();
+
     #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         crate::app_font::follow(cx.engine, cx.this, TextEditor::FONT.index);

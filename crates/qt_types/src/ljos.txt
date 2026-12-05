@@ -6501,6 +6501,7 @@ module QtQuick
 		signal bottomPaddingChanged
 		signal renderTypeChanged
 		signal editingFinished
+		signal contentSizeChanged
 		method select
 		method selectAll
 		method selectWord
