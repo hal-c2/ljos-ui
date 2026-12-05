@@ -347,10 +347,15 @@ fn show(engine: &Engine, label: ObjectId, made: &Made) -> Result<(), EngineError
         // The theme's picture when it has one, as Qt's wins over the source.
         // Drawn at three times the icon's size: the store keeps those
         // pixels and makes a sharp copy at the display's scale from them.
+        // An icon with no size is the theme's own size.
+        let no_size = icon.limit.0 <= 0.0 && icon.limit.1 <= 0.0;
         let themed = (!icon.name.is_empty())
             .then(|| {
-                let side = icon.limit.0.max(icon.limit.1);
-                let side = if side > 0.0 { side } else { THEMED_SIDE };
+                let side = if no_size {
+                    THEMED_SIDE
+                } else {
+                    icon.limit.0.max(icon.limit.1)
+                };
                 engine.untrack(|| {
                     crate::icon_theme::themed(engine, &icon.name, (side * 3.0).ceil() as u32)
                 })
@@ -372,7 +377,14 @@ fn show(engine: &Engine, label: ObjectId, made: &Made) -> Result<(), EngineError
         } else {
             (0.0, 0.0)
         };
-        icon_size = fitted(natural, icon.limit);
+        // A themed picture is drawn larger than it is shown, so one with
+        // no size is still held to the side it was drawn for.
+        let limit = if themed.is_some() && no_size {
+            (THEMED_SIDE, THEMED_SIDE)
+        } else {
+            icon.limit
+        };
+        icon_size = fitted(natural, limit);
     }
     let mut text_size = (0.0, 0.0);
     if let Some(words) = words {

@@ -1106,3 +1106,46 @@ fn without_a_theme_a_named_icon_shows_its_source_or_nothing() {
     assert!(icon_source(&e, themed).is_some_and(|s| s.ends_with("nowhere.png")));
     assert_eq!(icon_source(&e, find(&e, root, "unknown")), None);
 }
+
+/// A PNG `side` pixels square, all red: a theme's picture drawn at the
+/// size it was asked for.
+fn red_square(side: u32) -> Vec<u8> {
+    let mut png = Vec::new();
+    let mut encoder = png::Encoder::new(&mut png, side, side);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().expect("a header");
+    writer
+        .write_image_data(&[255, 0, 0, 255].repeat((side * side) as usize))
+        .expect("the pixels");
+    writer.finish().expect("a PNG");
+    png
+}
+
+#[test]
+fn a_named_icon_with_no_size_is_shown_at_the_themes_own_size() {
+    let e = engine();
+    ljos_controls::set_icon_theme(&e, |name, side| {
+        (name == "gearshape").then(|| red_square(side))
+    });
+    let root = load(
+        &e,
+        r#"
+import QtQuick
+import QtQuick.Controls.impl
+Item {
+    width: 400; height: 300
+    IconLabel { objectName: "label"; icon.name: "gearshape" }
+}
+"#,
+    );
+    let mut s = scene(&e, root);
+    settle(&mut s, &e, Time::ZERO);
+    let label = find(&e, root, "label");
+    // Drawn at three times its size for sharpness, shown at its size.
+    let size = (
+        e.read_by_name(label, "implicitWidth").to_number(),
+        e.read_by_name(label, "implicitHeight").to_number(),
+    );
+    assert_eq!(size, (16.0, 16.0));
+}

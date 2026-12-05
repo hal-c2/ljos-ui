@@ -4343,6 +4343,7 @@ dependencies = [
  "ljos_runtime",
  "ljos_studio",
  "ljos_test",
+ "png",
  "qt_types",
  "slotmap",
  "smallvec",
