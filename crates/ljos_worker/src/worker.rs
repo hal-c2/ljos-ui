@@ -1,10 +1,11 @@
 //! The owner's side of a worker: its inbox, and the thread it stops.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Weak};
 use std::thread::JoinHandle;
 
 use ljos_runtime::UiHandle;
+use ljos_runtime::observe;
 use tokio::sync::mpsc::{self, error::TrySendError};
 
 use crate::counters::Shared;
@@ -63,12 +64,19 @@ impl Worker {
     ) -> Result<Self, WorkerError> {
         let n = NEXT_THREAD.fetch_add(1, Ordering::Relaxed);
         let thread_name = format!("ljos-worker-{n}");
+        let label = source.name();
+        let mailbox = config.name.clone().unwrap_or_else(|| label.clone());
         let shared = Arc::new(Shared::new(
             id,
-            source.name(),
+            label,
             thread_name.clone(),
+            mailbox,
             INBOX_CAPACITY,
         ));
+        // Listed among the process's mailboxes until the worker's last
+        // holder lets go; sampled only when an observer asks.
+        let weak: Weak<Shared> = Arc::downgrade(&shared);
+        observe::register(weak);
         let (tx, rx) = mpsc::channel(INBOX_CAPACITY);
         let stack = config.limits.thread_stack;
         let start = Start {
@@ -121,7 +129,7 @@ impl Worker {
             }
             Err(TrySendError::Full(_)) => {
                 shared.depth.fetch_sub(1, Ordering::Relaxed);
-                Shared::bump(&shared.refused);
+                Shared::count(&shared.refused);
                 let first = !shared.full_spell.swap(true, Ordering::AcqRel);
                 Err(Refused::Full {
                     capacity: shared.capacity,
@@ -161,6 +169,7 @@ impl Worker {
     /// not cut. The worker ends once its inbox is empty ([`Delivery::Ended`]);
     /// dropping the [`Retired`] stops it sooner.
     pub fn retire(mut self) -> Retired {
+        self.shared.retired.store(true, Ordering::Release);
         self.shared.cut_running();
         // Without a sender the inbox ends once the worker has emptied it.
         drop(self.inbox.take());
@@ -178,6 +187,7 @@ impl Worker {
     /// has passed is cut, the script's first run too, so that a script
     /// that never returns still ends. Nothing is said of a cut.
     pub fn retire_within(mut self, grace: std::time::Duration) -> Retired {
+        self.shared.retired.store(true, Ordering::Release);
         self.shared.cut_within(grace);
         drop(self.inbox.take());
         Retired {

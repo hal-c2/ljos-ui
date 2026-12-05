@@ -17,6 +17,7 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use ljos_js::JsFault;
+use ljos_runtime::observe;
 use ljos_runtime::{SendError, UiHandle};
 use rquickjs::context::EvalOptions;
 use rquickjs::function::{Opt, Rest, This};
@@ -67,12 +68,16 @@ enum Why {
 struct Clock {
     deadline: Cell<Option<Instant>>,
     fired: Cell<Option<Why>>,
+    /// What the message running now waited for room in the UI inbox.
+    waited: Cell<Duration>,
 }
 
 impl Clock {
     /// Time spent waiting for room in the UI inbox is the UI's, not the
-    /// script's: it moves the limit on.
+    /// script's: it moves the limit on, and is not counted as the script's
+    /// time.
     fn extend(&self, by: Duration) {
+        self.waited.set(self.waited.get().saturating_add(by));
         if let Some(at) = self.deadline.get() {
             self.deadline.set(Some(at + by));
         }
@@ -154,7 +159,7 @@ impl Outbox {
     }
 
     fn fault(&self, fault: WorkerFault) {
-        Shared::bump(&self.shared.faults);
+        Shared::count(&self.shared.faults);
         let id = self.shared.id;
         self.deliver(Delivery::Fault { id, fault });
     }
@@ -324,7 +329,7 @@ pub(crate) fn run<M: Send + 'static>(start: Start<M>) {
             std::mem::forget(ctx);
             std::mem::forget(rt);
             let message = panic_text(payload.as_ref());
-            Shared::bump(&shared.faults);
+            Shared::count(&shared.faults);
             out.last_word(Delivery::Fault {
                 id: shared.id,
                 fault: WorkerFault::Panic {
@@ -454,7 +459,7 @@ impl Serve {
                         self.idle(rt);
                         match inbox.recv().await {
                             Some(entry) => {
-                                Shared::bump(&self.shared.wakes);
+                                Shared::count(&self.shared.wakes);
                                 entry
                             }
                             None => break,
@@ -472,7 +477,18 @@ impl Serve {
                         seq += 1;
                         self.shared.running.store(seq, Ordering::Release);
                         self.arm();
+                        // One flag load a message while nobody records.
+                        let timed = self
+                            .shared
+                            .profiled
+                            .load(Ordering::Relaxed)
+                            .then(Instant::now);
                         ctx.with(|ctx| self.handle(&ctx, &value));
+                        if let Some(began) = timed {
+                            let waited = self.clock.waited.get();
+                            self.shared
+                                .record_script(began.elapsed().saturating_sub(waited));
+                        }
                         self.settle(rt);
                     }
                 }
@@ -483,6 +499,7 @@ impl Serve {
     /// Starts the time limit of what runs next.
     fn arm(&self) {
         self.clock.fired.set(None);
+        self.clock.waited.set(Duration::ZERO);
         let deadline = self
             .config
             .limits
@@ -502,11 +519,15 @@ impl Serve {
 
     /// The inbox is empty: what an observer reads of an idle worker. The
     /// heap is measured now, between messages, because measuring walks it
-    /// and needs the runtime free; no clock asks for it.
+    /// and needs the runtime free; no clock asks for it, and nobody but an
+    /// observer reads it, so it is measured only while one is attached.
     fn idle(&self, rt: &Runtime) {
-        let usage = rt.memory_usage();
-        let bytes = u64::try_from(usage.malloc_size).unwrap_or(0);
-        self.shared.heap_bytes.store(bytes, Ordering::Relaxed);
+        if observe::is_enabled() {
+            let usage = rt.memory_usage();
+            // At least 1: 0 says it was never measured.
+            let bytes = u64::try_from(usage.malloc_size).unwrap_or(0).max(1);
+            self.shared.heap_bytes.store(bytes, Ordering::Relaxed);
+        }
         // Caught up: the next full inbox is a new spell, and warns again.
         self.shared.full_spell.store(false, Ordering::Release);
         let drained = self.shared.drained.load(Ordering::Relaxed);

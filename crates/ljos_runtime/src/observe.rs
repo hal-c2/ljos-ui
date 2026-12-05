@@ -17,6 +17,7 @@
 //! the owner gave, and never holds or prints the message itself: a
 //! mailbox may carry a password field's text or a file's bytes.
 
+use std::borrow::Cow;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
@@ -75,9 +76,14 @@ impl MailboxKind {
 /// One mailbox as an observer sees it at one moment.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MailboxSample {
-    /// The name its owner gave it.
-    pub name: &'static str,
+    /// The name its owner gave it. Owned when it is made at run time: a
+    /// worker's inbox is named after the object that owns it.
+    pub name: Cow<'static, str>,
     pub kind: MailboxKind,
+    /// The thread that empties it, when that is not the UI thread: a
+    /// worker's inbox is emptied by the worker, so what waits in it wakes
+    /// the worker, never the UI. `None` for the UI thread's own.
+    pub thread: Option<Cow<'static, str>>,
     pub capacity: usize,
     /// Messages waiting now.
     pub depth: usize,
@@ -116,8 +122,9 @@ pub trait MailboxProbe: Send + Sync {
 }
 
 /// Adds a mailbox to the ones [`mailboxes`] samples. Kept weakly, so a
-/// dropped inbox leaves on its own.
-pub(crate) fn register(probe: Weak<dyn MailboxProbe>) {
+/// dropped inbox leaves on its own. Public so that a queue this crate does
+/// not make (a worker's inbox) is listed beside the UI thread's.
+pub fn register(probe: Weak<dyn MailboxProbe>) {
     let mut all = MAILBOXES.lock().unwrap_or_else(|e| e.into_inner());
     all.retain(|w| w.strong_count() > 0);
     all.push(probe);
