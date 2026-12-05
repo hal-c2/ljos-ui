@@ -167,6 +167,67 @@ impl Outbox {
     }
 }
 
+/// The `Qt` a WorkerScript's script sees: the constructors of the values a
+/// message may carry, as plain objects of their fields in the order Qt's
+/// copy gives them, so that one sent back arrives as the same fields. What
+/// else Qt's worker `Qt` has (formatting, colours, `include`, the UI's
+/// objects) is left out: a worker computes, and the UI shows.
+/// `Qt.vector2d`, `vector3d`, `vector4d` and `quaternion` return
+/// `undefined` in Qt 6.11's worker; here they make their fields.
+const QT_VALUES: &str = r#"(function () {
+    function arity(args, n) {
+        if (args.length < n) throw new Error("Insufficient arguments")
+        if (args.length > n) throw new Error("Too many arguments")
+    }
+    function named(o, text) {
+        Object.defineProperty(o, "toString", { value: text, writable: true, configurable: true })
+        return o
+    }
+    const Qt = {}
+    Qt.point = function (x, y) {
+        arity(arguments, 2)
+        return named({ x: +x, y: +y }, function () { return "QPointF(" + this.x + ", " + this.y + ")" })
+    }
+    Qt.size = function (width, height) {
+        arity(arguments, 2)
+        return named({ width: +width, height: +height },
+                     function () { return "QSizeF(" + this.width + ", " + this.height + ")" })
+    }
+    Qt.rect = function (x, y, width, height) {
+        arity(arguments, 4)
+        const r = { x: +x, y: +y, width: +width, height: +height }
+        Object.defineProperties(r, {
+            left: { get: function () { return this.x }, enumerable: true },
+            right: { get: function () { return this.x + this.width }, enumerable: true },
+            top: { get: function () { return this.y }, enumerable: true },
+            bottom: { get: function () { return this.y + this.height }, enumerable: true }
+        })
+        return named(r, function () {
+            return "QRectF(" + this.x + ", " + this.y + ", " + this.width + ", " + this.height + ")"
+        })
+    }
+    function vector(type, keys) {
+        return function () {
+            arity(arguments, keys.length)
+            const v = {}
+            for (let i = 0; i < keys.length; i++) v[keys[i]] = +arguments[i]
+            return named(v, function () {
+                return type + "(" + keys.map(function (k) { return this[k] }, this).join(", ") + ")"
+            })
+        }
+    }
+    Qt.vector2d = vector("QVector2D", ["x", "y"])
+    Qt.vector3d = vector("QVector3D", ["x", "y", "z"])
+    Qt.vector4d = vector("QVector4D", ["x", "y", "z", "w"])
+    Qt.quaternion = function (scalar, x, y, z) {
+        arity(arguments, 4)
+        return named({ scalar: +scalar, x: +x, y: +y, z: +z }, function () {
+            return "QQuaternion(scalar:" + this.scalar + ", vector:(" + this.x + ", " + this.y + ", " + this.z + "))"
+        })
+    }
+    return Qt
+})()"#;
+
 /// Where a message goes in the script.
 enum Handler {
     /// The script could not start: messages are dropped, as Qt drops them.
@@ -201,6 +262,7 @@ pub(crate) fn run<M: Send + 'static>(start: Start<M>) {
         ui,
         wrap,
     } = start;
+    let on_rest = config.on_rest.clone();
     let clock = Rc::new(Clock::default());
     let out = Rc::new(Outbox {
         shared: shared.clone(),
@@ -216,7 +278,7 @@ pub(crate) fn run<M: Send + 'static>(start: Start<M>) {
                 "{}: cannot make a script runtime: {e}",
                 shared.label
             ));
-            end(&shared, &out);
+            end(&shared, &out, on_rest.as_deref());
             return;
         }
     };
@@ -259,15 +321,18 @@ pub(crate) fn run<M: Send + 'static>(start: Start<M>) {
             });
         }
     }
-    end(&shared, &out);
+    end(&shared, &out, on_rest.as_deref());
 }
 
-fn end(shared: &Shared, out: &Outbox) {
+fn end(shared: &Shared, out: &Outbox, on_rest: Option<&(dyn Fn() + Send + Sync)>) {
     shared.ready.store(false, Ordering::Release);
     shared.running.store(0, Ordering::Release);
     shared.depth.store(0, Ordering::Relaxed);
     shared.alive.store(false, Ordering::Release);
     out.last_word(Delivery::Ended { id: shared.id });
+    if let Some(on_rest) = on_rest {
+        on_rest();
+    }
 }
 
 fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
@@ -431,10 +496,15 @@ impl Serve {
         self.shared.heap_bytes.store(bytes, Ordering::Relaxed);
         // Caught up: the next full inbox is a new spell, and warns again.
         self.shared.full_spell.store(false, Ordering::Release);
+        let drained = self.shared.drained.load(Ordering::Relaxed);
+        self.shared.rested.store(drained, Ordering::Release);
+        if let Some(on_rest) = &self.config.on_rest {
+            on_rest();
+        }
     }
 
     /// The globals a worker's script has beside the language's own: no
-    /// timers, no `Qt`, nothing of the UI.
+    /// timers and nothing of the UI; of `Qt`, only what makes a value.
     fn install<'js>(&self, ctx: &Ctx<'js>) {
         let globals = ctx.globals();
         let made = (|| -> rquickjs::Result<()> {
@@ -469,6 +539,11 @@ impl Serve {
                     worker.set("sendMessage", send)?;
                     worker.set("onMessage", Value::new_undefined(ctx.clone()))?;
                     globals.set("WorkerScript", worker)?;
+                    let mut options = EvalOptions::default();
+                    options.strict = true;
+                    options.filename = Some("Qt".to_owned());
+                    let qt: Object = ctx.eval_with_options(QT_VALUES, options)?;
+                    globals.set("Qt", qt)?;
                 }
                 Api::Module => globals.set("postMessage", send)?,
             }

@@ -475,6 +475,37 @@ fn a_retired_worker_cuts_what_runs_and_answers_what_was_queued() {
 }
 
 #[test]
+fn a_worker_retired_with_grace_answers_what_runs_and_cuts_what_outlasts_it() {
+    let (mut owner, ui) = Owner::new(64);
+    let text = "WorkerScript.onMessage = function (m) {
+    if (m === 'spin') while (true) {}
+    var end = Date.now() + 50
+    while (Date.now() < end) {}
+    WorkerScript.sendMessage('old ' + m)
+}";
+    let worker = start(ui, script("old.js", text), WorkerConfig::default());
+    worker.send(s("slow")).expect("room");
+    running(&worker);
+    worker.send(s("spin")).expect("room");
+    // Retired while "slow" runs: a plain retirement would cut its answer.
+    let retired = worker.retire_within(Duration::from_millis(200));
+    owner.until("the worker ended", |got| {
+        got.iter().any(|d| matches!(d, Delivery::Ended { .. }))
+    });
+    assert_eq!(owner.replies(), vec![s("old slow")]);
+    assert!(owner.warnings().is_empty(), "{:?}", owner.warnings());
+    assert!(owner.faults().is_empty(), "{:?}", owner.faults());
+    let give_up = Instant::now() + PATIENCE;
+    while !retired.is_finished() {
+        assert!(
+            Instant::now() < give_up,
+            "the retired worker's thread never ended"
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+#[test]
 fn a_panic_ends_the_worker_and_what_is_sent_after_is_refused() {
     let (mut owner, ui) = Owner::new(64);
     let worker = start(ui, script("echo.js", ECHO), WorkerConfig::default());
@@ -715,4 +746,109 @@ fn the_heap_is_measured_once_the_worker_is_idle() {
     assert_eq!(stats.depth, 0);
     assert!(stats.ready && stats.alive && !stats.running);
     assert!(owner.got.iter().all(|d| d.id() == ID));
+}
+
+#[test]
+fn an_error_is_copied_as_qt_copies_it() {
+    let (mut owner, ui) = Owner::new(64);
+    let dir = scratch("error");
+    let path = dir.join("throws.js");
+    std::fs::write(
+        &path,
+        "WorkerScript.onMessage = function () {\n\
+         \x20   var e = new Error('boom'); e.code = 7\n\
+         \x20   WorkerScript.sendMessage(e)\n\
+         }\n",
+    )
+    .expect("the script");
+    let worker = start(ui, Source::File(path.clone()), WorkerConfig::default());
+    worker.send(n(0.0)).expect("room");
+    owner.until("the error", |got| count_replies(got) == 1);
+    let WorkerValue::Object(fields) = &owner.replies()[0] else {
+        panic!("not an object: {:?}", owner.replies());
+    };
+    let keys: Vec<&str> = fields.iter().map(|(k, _)| k.as_str()).collect();
+    assert_eq!(keys, ["stack", "fileName", "lineNumber", "message", "code"]);
+    let field = |key: &str| {
+        fields
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.clone())
+    };
+    assert_eq!(
+        field("fileName"),
+        Some(s(&format!("file://{}", path.display())))
+    );
+    assert_eq!(field("lineNumber"), Some(n(2.0)));
+    assert_eq!(field("message"), Some(s("boom")));
+    assert_eq!(field("code"), Some(n(7.0)));
+}
+
+#[test]
+fn the_scripts_qt_makes_values_of_their_fields() {
+    let (mut owner, ui) = Owner::new(64);
+    let text = "WorkerScript.onMessage = function () {
+    WorkerScript.sendMessage([JSON.stringify(Qt.point(1, 2)), JSON.stringify(Qt.size(3, 4)),
+        JSON.stringify(Qt.rect(1, 2, 3, 4)), String(Qt.rect(1.5, 2, 3, 4)), typeof Qt.formatDate])
+    try { Qt.point(1) } catch (e) { WorkerScript.sendMessage(e.message) }
+}";
+    let worker = start(ui, script("qt.js", text), WorkerConfig::default());
+    worker.send(n(0.0)).expect("room");
+    owner.until("the values", |got| count_replies(got) == 2);
+    assert_eq!(
+        owner.replies(),
+        vec![
+            WorkerValue::Array(vec![
+                s(r#"{"x":1,"y":2}"#),
+                s(r#"{"width":3,"height":4}"#),
+                s(r#"{"x":1,"y":2,"width":3,"height":4,"left":1,"right":4,"top":2,"bottom":6}"#),
+                s("QRectF(1.5, 2, 3, 4)"),
+                s("undefined"),
+            ]),
+            s("Insufficient arguments"),
+        ]
+    );
+}
+
+#[test]
+fn a_worker_says_when_it_comes_to_rest() {
+    let (mut owner, ui) = Owner::new(64);
+    let rests = std::sync::Arc::new(AtomicU64::new(0));
+    let counted = rests.clone();
+    let config = WorkerConfig {
+        on_rest: Some(std::sync::Arc::new(move || {
+            counted.fetch_add(1, Ordering::Relaxed);
+        })),
+        ..WorkerConfig::default()
+    };
+    let worker = start(ui, script("echo.js", ECHO), config);
+    owner.ready();
+    let probe = worker.probe();
+    let give_up = Instant::now() + PATIENCE;
+    while !probe.at_rest() {
+        assert!(
+            Instant::now() < give_up,
+            "never at rest: {:?}",
+            worker.stats()
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let before = rests.load(Ordering::Relaxed);
+    assert!(before >= 1, "the first rest was not told");
+    worker.send(s("one")).expect("room");
+    owner.until("the answer", |got| count_replies(got) == 1);
+    while !probe.at_rest() {
+        assert!(
+            Instant::now() < give_up,
+            "never at rest again: {:?}",
+            worker.stats()
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(
+        rests.load(Ordering::Relaxed) > before,
+        "the second rest was not told"
+    );
+    drop(worker);
+    assert!(probe.at_rest(), "an ended worker is at rest");
 }
