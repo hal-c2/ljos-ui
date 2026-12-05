@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="Build a directory of QML into one small program of its own (examples/packed-app): the QML compiled into a pack it carries, no parser, only the parts of the toolkit asked for, built for size and stripped; --target builds it for another machine, --dry says what it would build"
+#MISE description="Build a directory of QML into one small program of its own (examples/packed-app): the QML compiled into a pack it carries, no parser, only the parts of the toolkit asked for, built for size and stripped; --target builds it for another machine, --report says what it weighs and where, --dry says what it would build"
 #USAGE arg "[dir]" help="The application's directory (default: the current one)"
 #USAGE flag "--root <name>" help="The root component, a file of the directory without .ljos or .qml (default: Main)"
 #USAGE flag "--title <title>" help="The window's title for a root that does not set one (default: the root's name)"
@@ -9,6 +9,7 @@
 #USAGE flag "--with <parts>" help="What else to build in, comma-separated: the facade's optional parts (collation, woff, monospace) and the opt-in modules (folderlistmodel, localstorage, xml, jsonmodel, lottie, timeline, positioning); see examples/packed-app/Cargo.toml"
 #USAGE flag "--profile <name>" help="Cargo's profile (default: small, for size; release builds quicker and larger)"
 #USAGE flag "--out <file>" help="Where the program goes (default: bundle/<directory's name> under this checkout's corner of the target directory)"
+#USAGE flag "--report" help="Say what the program weighs: its stripped size, its size under gzip -9, its sections and its symbols by crate and by family of crates (scripts/size_report.py), also written as <out>.size.json; needs python3, and nm and strip (binutils, or LLVM's)"
 #USAGE flag "--dry" help="Say what would be built, and build nothing"
 set -euo pipefail
 # shellcheck source-path=SCRIPTDIR source=_lib/env.sh
@@ -16,7 +17,7 @@ set -euo pipefail
 # Not cd'd to the checkout: a directory named on the command line is where
 # the author is. The arguments are read here rather than from mise's usage
 # variables, so that the script runs the same when it is started directly.
-dir=. root=Main title="" triple="" features=() out="" dry=false profile=small
+dir=. root=Main title="" triple="" features=() out="" dry=false profile=small report=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --root) root="${2:?--root needs a name}"; shift ;;
@@ -34,6 +35,7 @@ while [ $# -gt 0 ]; do
     --out) out="${2:?--out needs a file}"; shift ;;
     --out=*) out="${1#*=}" ;;
     --dry) dry=true ;;
+    --report) report=true ;;
     -*) die "$(task_name): no option $1" ;;
     *) dir="$1" ;;
   esac
@@ -55,13 +57,33 @@ if [ ${#features[@]} -gt 0 ]; then
 fi
 [ -z "$triple" ] || args+=(--target "$triple")
 
+# The report reads the symbols the profile would strip: the program is built
+# with them, and stripped by the report into what ships, as the profile would
+# have. Cargo names a profile's variables in capitals, with _ for -.
+keep_symbols=""
+if [ "$report" = true ]; then
+  case "$triple" in
+    *-apple-* | *-windows-*)
+      die "$(task_name): --report reads ELF programs (Linux, Android), not $triple's" ;;
+  esac
+  keep_symbols="CARGO_PROFILE_$(printf '%s' "${profile//-/_}" | tr '[:lower:]' '[:upper:]')_STRIP"
+fi
+
 if [ "$dry" = true ]; then
-  printf 'LJOS_APP_DIR=%s LJOS_APP_ROOT=%s LJOS_APP_TITLE=%q cargo %s --message-format=json-render-diagnostics\n' "$dir" "$root" "$title" "${args[*]}"
+  printf '%sLJOS_APP_DIR=%s LJOS_APP_ROOT=%s LJOS_APP_TITLE=%q cargo %s --message-format=json-render-diagnostics\n' "${keep_symbols:+$keep_symbols=false }" "$dir" "$root" "$title" "${args[*]}"
   echo "into $out"
+  if [ "$report" = true ]; then
+    # What a report would hold, without a size: nothing was built to weigh.
+    echo "would report into $out.size.json: the stripped size, the size under gzip -9, the sections (.text, .rodata, .eh_frame, .gcc_except_table, .rela.dyn, .data.rel.ro) and the symbols by crate and by family"
+  fi
   exit 0
 fi
 
 need_pinned_rust
+if [ "$report" = true ]; then
+  need_python3
+  export "$keep_symbols=false"
+fi
 if [ -n "$triple" ]; then
   need_rust_target "$triple"
   env_triple="$(printf '%s' "${triple//-/_}" | tr '[:lower:]' '[:upper:]')"
@@ -129,5 +151,19 @@ programs="$(cd "$ljos_root" && LJOS_APP_DIR="$dir" LJOS_APP_ROOT="$root" LJOS_AP
 built="$(pinned_program packed-app "$programs")"
 [ -n "$built" ] || die "$(task_name): cargo built no program"
 mkdir -p "$(dirname "$out")"
-cp "$built" "$out"
+if [ "$report" = true ]; then
+  # A report names the machine it was built for, so that a budget of one
+  # machine's program is never held to another's.
+  report_args=(--name "$name" --profile "$profile")
+  if [ -n "$triple" ]; then
+    report_args+=(--target "$triple" --cross)
+  else
+    report_args+=(--target "$(cd "$ljos_root" && rustc -vV | sed -n 's/^host: //p')")
+  fi
+  python3 -I "$ljos_root/scripts/size_report.py" report "$built" --stripped "$out" --json "$out.size.json" \
+    "${report_args[@]}" --rustc "$(cd "$ljos_root" && rustc --version)" ||
+    die "$(task_name): the size report failed"
+else
+  cp "$built" "$out"
+fi
 echo "$out: $(wc -c <"$out" | tr -d ' ') bytes ($profile profile${triple:+, $triple}${features[0]:+, ${features[*]}})"

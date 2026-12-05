@@ -306,7 +306,7 @@ want() {
   local tool="$1" why="$2"
   command -v "$tool" >/dev/null 2>&1 || skip "$tool not found: $why"
 }
-want python3 "gallery, gallery:*, ci:changes, ci:test and bench need it, and desktop:cua gives its seat a keyboard with it"
+want python3 "gallery, gallery:*, ci:changes, ci:test, bench, bench:size and bundle --report need it, and desktop:cua gives its seat a keyboard with it"
 want timeout "gallery, gallery:reference, qttest:parity, bench:js and bench:3d hold their runs to a time limit with GNU timeout (macOS: brew install coreutils, then put its gnubin first on PATH)"
 want curl "accesskit:diff, quickjs:diff, oxc:diff and oxc:check fetch upstream with it"
 want qml6 "features:parity, gallery:reference, fuzz:qt, lottie --qt and bench's Qt side run Qt 6's QML runtime"
@@ -320,7 +320,8 @@ find_atspi_registry >/dev/null || skip "at-spi2-registryd not found (at-spi2-cor
 want cua-driver "desktop:cua:call and gallery:drive click through apps with cua-driver"
 want xdotool "desktop:cua:call's drags and long presses go through XTEST with xdotool"
 want valgrind "bench:js and bench:hot count instructions with callgrind"
-want nm "bench:hot reads ljos's symbols with nm (binutils)"
+want nm "bench:hot reads ljos's symbols with nm, and bundle --report and bench:size a program's (binutils)"
+want strip "bundle --report and bench:size strip the program they weigh with strip (binutils)"
 want systemd-run "bench and bench:cross hold each run to a memory and CPU budget with systemd-run"
 want shellcheck "tasks:smoke lints every task with it"
 
