@@ -128,7 +128,9 @@ pub struct Check {
     /// modules it prints the style the QML was compiled for and the style
     /// files the build carries, or `carries every style` for `none`; then
     /// the files beside the QML it leaves out (`leaves out img/old.png`),
-    /// or `carries every file` for `none`.
+    /// or `carries every file` for `none`; last the components and
+    /// exports it drops (`drops Main.qml Old, logic.lts cube`), or `keeps
+    /// every component and export` for `none`.
     #[arg(long, requires = "reaches", value_parser = ["none", "modules", "types"], value_name = "HOW")]
     shake: Option<String>,
     /// With `--reaches`: a style (`Universal`) whose files the build
