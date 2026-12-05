@@ -655,6 +655,18 @@ impl<'r, O: TypeOracle> Project<'r, O> {
             for import in &script.imports {
                 w.read(&import.key, "*");
             }
+        }
+        // A binding reads a named import by its local name, which a
+        // renamed one (`import { count as n }`) does not share with the
+        // export: the export each names is read where it is imported.
+        if compiled.dialect == ljos_ir::Dialect::Ljos
+            && let Some(source) = here.file.source
+        {
+            for (script, name) in named_imports(compiled, source) {
+                w.read(&script, &name);
+            }
+        }
+        for script in &compiled.scripts {
             if w.scripts.insert(script.key.clone()) {
                 let read = read_script(&script.source);
                 if read.network {
@@ -1904,7 +1916,7 @@ fn imported_names(source: &str) -> HashMap<String, String> {
 
 /// The file's own component (none) or the inline component a component
 /// of the file is part of: a template is its outer component's.
-fn owner(file: &CompiledFile, mut at: CompIdx) -> Option<&str> {
+pub(crate) fn owner(file: &CompiledFile, mut at: CompIdx) -> Option<&str> {
     // A template's outer component comes before it; the bound only stops
     // an IR that is not so from looping.
     for _ in 0..=file.components.len() {
@@ -2035,6 +2047,28 @@ fn inline_reach(file: &ReachFile<'_>, units: &HashSet<Unit>) -> Vec<InlineReach>
         })
         .collect();
     out.sort();
+    out
+}
+
+/// What a `.ljos` file imports by name from its script modules: each
+/// module's key with the name it exports (`count` of
+/// `import { count as n } from "./logic.lts"`). A type imported alone
+/// (`import type`, `{ type Row }`) runs nothing, so it reads nothing.
+fn named_imports(file: &CompiledFile, source: &str) -> Vec<(String, String)> {
+    let allocator = ljos_syntax::Allocator::default();
+    let parsed = ljos_syntax::parse(&allocator, source);
+    let mut out = Vec::new();
+    for import in &parsed.document.module_imports {
+        if import.type_only {
+            continue;
+        }
+        let Some(script) = script_key(file, import.specifier) else {
+            continue;
+        };
+        for name in import.names.iter().filter(|name| !name.type_only) {
+            out.push((script.to_owned(), name.imported.name.to_string()));
+        }
+    }
     out
 }
 
