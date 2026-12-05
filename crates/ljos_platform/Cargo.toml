@@ -1,6 +1,6 @@
 [package]
 name = "ljos_platform"
-description = "Ljós platform services behind traits (clipboard, dialogs, settings, standard paths, remote resources, drops from other applications, opening URLs, sensors), their fakes, and the QML modules QtCore, QtQuick.Dialogs and QtSensors"
+description = "Ljós platform services behind traits (clipboard, dialogs, settings, standard paths, remote resources, drops from other applications, opening URLs, sensors), their fakes, and the QML modules QtCore, QtQuick.Dialogs, QtSensors and QtQml's WorkerScript"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -23,6 +23,8 @@ ljos_engine = { path = "../ljos_engine" }
 ljos_ir = { path = "../ljos_ir" }
 ljos_reactive = { path = "../ljos_reactive" }
 ljos_runtime = { path = "../ljos_runtime" }
+# WorkerScript's script runs on a thread of its own, in a runtime of its own.
+ljos_worker = { path = "../ljos_worker" }
 # The Android document picker's portable half warns on every host.
 log.workspace = true
 # responseXML's document is read with the reader XmlListModel uses.
