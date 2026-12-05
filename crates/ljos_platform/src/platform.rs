@@ -503,12 +503,14 @@ impl Platform {
         Nudge(Arc::clone(&self.signal))
     }
 
-    /// Delivers what arrives, as a frame would (nothing while answers are
-    /// [held](Platform::set_held)), until `done` holds or `deadline`
-    /// passes, sleeping between: true when `done` held. For a
-    /// harness whose time passes while threads of the application work
-    /// (a worker's script), so that they get that time and no more. It
-    /// wakes on every answer and every [`Nudge`], so nothing polls.
+    /// Delivers what arrives, held or not, as [`Platform::finish`] does,
+    /// until `done` holds or `deadline` passes, sleeping between: true
+    /// when `done` held. For a harness whose time passes while threads of
+    /// the application work (a worker's script), so that they get that
+    /// time and no more. Held answers are delivered too: a worker that
+    /// says more than the inbox holds waits for room, and would wait out
+    /// the whole time unheard. It wakes on every answer and every
+    /// [`Nudge`], so nothing polls.
     pub fn deliver_until(
         &self,
         engine: &Engine,
@@ -517,7 +519,7 @@ impl Platform {
     ) -> bool {
         loop {
             let seen = self.signal.count();
-            self.deliver(engine);
+            self.deliver_now(engine);
             if done(engine) {
                 return true;
             }
