@@ -26,6 +26,20 @@ Feature: The design module built in
     Then the property "canvas" of "root" is "#f8f9fa"
     And the property "enter" of "root" is 250
 
+  # As the files of tokens.feature do on Qt: a singleton written in QML is
+  # one object, and a file that declares it as one more is refused rather
+  # than given an object none of the declaration reaches.
+  Scenario: A singleton of the module built in is not a type to make objects of
+    Given the file "Wrong.qml":
+      """qml
+      import QtQuick
+      import Ljos.Design
+      Item {
+        Colors { }
+      }
+      """
+    Then loading "Wrong.qml" is rejected
+
   Scenario Outline: The palette follows what the system asks for
     Given the system setting "<setting>" is <value>
     And the QML:
