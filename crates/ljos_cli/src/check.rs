@@ -445,10 +445,8 @@ impl Checked {
         for (file, source) in results.iter().zip(sources) {
             match &file.result {
                 Ok(compiled) => {
-                    failed |= compiled
-                        .diagnostics
-                        .iter()
-                        .any(|diagnostic| diagnostic.severity == Severity::Error);
+                    // A module the file imports may be what has the error.
+                    failed |= compiled.has_errors();
                     files.push(reach::ReachFile {
                         key: &file.key,
                         compiled: &compiled.file,

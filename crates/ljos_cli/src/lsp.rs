@@ -609,16 +609,31 @@ fn check(project: &Project<QtTypeOracle>, key: &str, text: &str) -> Vec<Value> {
     let (failed, found) = if let Some((file, _)) = ljos_ir::files::split(&key) {
         match compile_file(project, file) {
             Ok(compiled) => {
-                // What a shaken build could not see in this file: the file
-                // alone is a root, so nothing is said to be unreached.
-                let alone = [reach::ReachFile {
+                // What a shaken build could not see in this file: with the
+                // component files it is built from, which say whether what
+                // it sets holds a url (`AsyncLoader { source }` of a
+                // Loader). Every file is a root, so nothing is said to be
+                // unreached, and only this file's findings are its own.
+                let used = used_components(project, file, &compiled.file);
+                let mut files = vec![reach::ReachFile {
                     key: file,
                     compiled: &compiled.file,
                     source: Some(text),
                 }];
-                let unseen = reach::analyse(&alone, None, project.oracle()).findings;
+                files.extend(used.iter().map(|(key, used)| reach::ReachFile {
+                    key,
+                    compiled: &used.file,
+                    source: project.written(key),
+                }));
+                let name = files[0].name();
+                let unseen = reach::analyse(&files, None, project.oracle()).findings;
                 let mut found = compiled.diagnostics;
-                found.extend(unseen.into_iter().map(|finding| finding.diagnostic));
+                found.extend(
+                    unseen
+                        .into_iter()
+                        .filter(|finding| finding.file == name)
+                        .map(|finding| finding.diagnostic),
+                );
                 (false, found)
             }
             Err(diagnostics) => (true, diagnostics),
@@ -659,6 +674,46 @@ fn check(project: &Project<QtTypeOracle>, key: &str, text: &str) -> Vec<Value> {
         .collect()
 }
 
+/// How many component files a check of one file compiles for what its
+/// objects are built on: a project deeper than this is one an edit is not
+/// to wait on, and what is past it is only not known to hold a url.
+const USED_COMPONENTS: usize = 64;
+
+/// The component files of `project` the objects of `file` (key `key`) are
+/// built on, and theirs, compiled.
+fn used_components(
+    project: &Project<QtTypeOracle>,
+    key: &str,
+    file: &ljos_ir::CompiledFile,
+) -> Vec<(String, ljos_compiler::Compiled)> {
+    fn built_on(file: &ljos_ir::CompiledFile, queue: &mut std::collections::VecDeque<String>) {
+        for component in &file.components {
+            for object in &component.objects {
+                if let ljos_ir::TypeRef::Component { file, .. } = &object.ty {
+                    queue.push_back(file.clone());
+                }
+            }
+        }
+    }
+    let mut seen = HashSet::from([key.to_owned()]);
+    let mut queue = std::collections::VecDeque::new();
+    built_on(file, &mut queue);
+    let mut out = Vec::new();
+    while let Some(key) = queue.pop_front() {
+        if out.len() >= USED_COMPONENTS {
+            break;
+        }
+        if !seen.insert(key.clone()) {
+            continue;
+        }
+        if let Ok(compiled) = compile_file(project, &key) {
+            built_on(&compiled.file, &mut queue);
+            out.push((key, compiled));
+        }
+    }
+    out
+}
+
 /// The files of `project` nothing reaches from `Main`, by name; none when
 /// it has no `Main` or a file of it does not compile, as an edge from a
 /// file with errors may be missing.
@@ -670,14 +725,8 @@ fn unreached_files(project: &Project<QtTypeOracle>) -> BTreeSet<String> {
     let mut compiled = Vec::with_capacity(keys.len());
     for key in keys {
         match compile_file(project, key) {
-            Ok(file)
-                if file
-                    .diagnostics
-                    .iter()
-                    .all(|diagnostic| diagnostic.severity != Severity::Error) =>
-            {
-                compiled.push((key, file));
-            }
+            // A module the file imports may be what has the error.
+            Ok(file) if !file.has_errors() => compiled.push((key, file)),
             _ => return BTreeSet::new(),
         }
     }

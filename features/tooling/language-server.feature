@@ -46,6 +46,26 @@ Feature: An editor reads Ljós through `ljos lsp`
       4:47: warning: this `Qt.createComponent` address is computed; a shaken build cannot see which file it names. Name the component (`Page.createObject(parent)`) or keep the files it may load (`--keep "*.qml"`) [dynamic-reach]
       """
 
+  Scenario: A Loader made from a component of the project is told its computed source
+    Given the file "AsyncLoader.qml":
+      """qml
+      import QtQuick
+      Loader { asynchronous: true }
+      """
+    And the file "Main.qml":
+      """qml
+      import QtQuick
+      Item {
+          property string page: "Page"
+          AsyncLoader { source: page + ".qml" }
+      }
+      """
+    When the language server opens "Main.qml"
+    Then the language server publishes for "Main.qml":
+      """
+      4:27: warning: this AsyncLoader's source is computed; a shaken build cannot see which files it names. Name the component (`sourceComponent: Page`) or keep the files it may load (`--keep "*.qml"`) [dynamic-reach]
+      """
+
   Scenario: A file nothing reaches from Main is told so as a hint
     Given the file "Main.qml":
       """qml
