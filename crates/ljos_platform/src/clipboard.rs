@@ -58,8 +58,28 @@ pub trait ClipboardService {
         false
     }
 
+    /// The text on the clipboard. `None` is nothing to say, unless
+    /// [`ClipboardService::has_text`] answers: then it is no text.
     fn text(&self, mode: ClipboardMode) -> Option<String>;
     fn set_text(&self, mode: ClipboardMode, text: &str) -> Result<(), ClipboardError>;
+
+    /// Whether the clipboard holds text to paste, asked without reading
+    /// it. `canPaste` asks this whenever a window comes back or an editor
+    /// gets the keyboard, and asking is not pasting: iOS shows the user a
+    /// prompt when an application reads what another one copied, but not
+    /// when it asks what kind of thing is there.
+    ///
+    /// `None` only when the service has nothing to say (no clipboard to
+    /// ask, or not this one on this system), and a caller may then use
+    /// text of its own, such as what was copied in the application
+    /// before. A clipboard that is there and holds no text answers
+    /// `Some(false)`, never `None`, whatever its `text` answers: a paste
+    /// then gets nothing. The default reads the text, taking a `None`
+    /// there for nothing to say; a system that can tell without handing
+    /// the text over says so instead.
+    fn has_text(&self, mode: ClipboardMode) -> Option<bool> {
+        self.text(mode).map(|text| !text.is_empty())
+    }
 
     /// HTML that was copied, if the clipboard holds some.
     fn html(&self) -> Option<String>;
@@ -243,6 +263,17 @@ mod tests {
         assert_eq!(c.text(ClipboardMode::Clipboard), None);
         c.set_text(ClipboardMode::Clipboard, "typed").unwrap();
         assert!(!c.has_urls());
+    }
+
+    #[test]
+    fn whether_there_is_text_follows_the_text_unless_the_service_says_otherwise() {
+        let c = MemoryClipboard::default();
+        assert_eq!(c.has_text(ClipboardMode::Clipboard), None);
+        c.set_text(ClipboardMode::Clipboard, "copied").unwrap();
+        assert_eq!(c.has_text(ClipboardMode::Clipboard), Some(true));
+        c.set_text(ClipboardMode::Clipboard, "").unwrap();
+        assert_eq!(c.has_text(ClipboardMode::Clipboard), Some(false));
+        assert_eq!(c.has_text(ClipboardMode::Selection), None);
     }
 
     #[test]

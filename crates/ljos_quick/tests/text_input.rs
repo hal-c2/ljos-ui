@@ -568,6 +568,171 @@ fn a_system_clipboard_without_text_leaves_nothing_to_paste() {
     *board.text.borrow_mut() = Some(String::new());
     Clipboard::of(&e).refresh(&e);
     assert_eq!(get(&e, input, "canPaste"), Value::Bool(false));
+    set(&e, input, "cursorPosition", Value::Int(0));
+    e.invoke_by_name(input, "paste", &[]).unwrap();
+    assert_eq!(string(&e, input, "text"), "hello brave world");
+}
+
+/// A phone's clipboard that shows the user a prompt for every read of
+/// what another application copied, and none for asking what kind of
+/// thing it holds (iOS 16's `UIPasteboard`).
+struct PromptingBoard {
+    text: String,
+    reads: std::cell::Cell<usize>,
+    asks: std::cell::Cell<usize>,
+}
+
+impl ljos_platform::ClipboardService for PromptingBoard {
+    fn is_system(&self) -> bool {
+        true
+    }
+    fn text(&self, _: ljos_platform::ClipboardMode) -> Option<String> {
+        self.reads.set(self.reads.get() + 1);
+        Some(self.text.clone())
+    }
+    fn has_text(&self, _: ljos_platform::ClipboardMode) -> Option<bool> {
+        self.asks.set(self.asks.get() + 1);
+        Some(!self.text.is_empty())
+    }
+    fn set_text(
+        &self,
+        _: ljos_platform::ClipboardMode,
+        _: &str,
+    ) -> Result<(), ljos_platform::ClipboardError> {
+        Ok(())
+    }
+    fn html(&self) -> Option<String> {
+        None
+    }
+    fn set_html(&self, _: &str, _: &str) -> Result<(), ljos_platform::ClipboardError> {
+        Ok(())
+    }
+    fn image(&self) -> Option<ljos_platform::ClipboardImage> {
+        None
+    }
+    fn set_image(
+        &self,
+        _: ljos_platform::ClipboardImage,
+    ) -> Result<(), ljos_platform::ClipboardError> {
+        Ok(())
+    }
+    fn clear(&self, _: ljos_platform::ClipboardMode) -> Result<(), ljos_platform::ClipboardError> {
+        Ok(())
+    }
+}
+
+#[test]
+fn can_paste_asks_what_the_clipboard_holds_and_only_a_paste_reads_it() {
+    let e = engine();
+    let board = Rc::new(PromptingBoard {
+        text: "from elsewhere ".into(),
+        reads: std::cell::Cell::new(0),
+        asks: std::cell::Cell::new(0),
+    });
+    ljos_platform::Platform::of(&e).set_clipboard(board.clone());
+    let (root, mut s) = ready(&e, EDITORS);
+    let input = find(&e, root, "input");
+    assert_eq!(get(&e, input, "canPaste"), Value::Bool(true));
+
+    // The window comes back, then an editor gets the keyboard: the moments
+    // canPaste asks again.
+    let asked = board.asks.get();
+    s.set_window_active(&e, false);
+    frame(&mut s, &e);
+    s.set_window_active(&e, true);
+    frame(&mut s, &e);
+    focus(&e, &mut s, input);
+    assert_eq!(
+        board.reads.get(),
+        0,
+        "asking whether to paste read the text"
+    );
+    assert!(board.asks.get() > asked, "canPaste did not ask again");
+    assert_eq!(get(&e, input, "canPaste"), Value::Bool(true));
+
+    set(&e, input, "cursorPosition", Value::Int(0));
+    e.invoke_by_name(input, "paste", &[]).unwrap();
+    assert_eq!(board.reads.get(), 1);
+    assert_eq!(
+        string(&e, input, "text"),
+        "from elsewhere hello brave world"
+    );
+}
+
+/// A phone's pasteboard as iOS's `UIPasteboard` answers: `hasStrings`
+/// says whether it holds text, and without text its `strings` is nil, so
+/// `text` is `None` while the pasteboard is there all along.
+#[derive(Default)]
+struct Pasteboard {
+    strings: std::cell::RefCell<Option<String>>,
+}
+
+impl ljos_platform::ClipboardService for Pasteboard {
+    fn is_system(&self) -> bool {
+        true
+    }
+    fn text(&self, _: ljos_platform::ClipboardMode) -> Option<String> {
+        self.strings.borrow().clone()
+    }
+    fn has_text(&self, _: ljos_platform::ClipboardMode) -> Option<bool> {
+        Some(
+            self.strings
+                .borrow()
+                .as_ref()
+                .is_some_and(|s| !s.is_empty()),
+        )
+    }
+    fn set_text(
+        &self,
+        _: ljos_platform::ClipboardMode,
+        text: &str,
+    ) -> Result<(), ljos_platform::ClipboardError> {
+        *self.strings.borrow_mut() = Some(text.to_owned());
+        Ok(())
+    }
+    fn html(&self) -> Option<String> {
+        None
+    }
+    fn set_html(&self, _: &str, alt: &str) -> Result<(), ljos_platform::ClipboardError> {
+        *self.strings.borrow_mut() = Some(alt.to_owned());
+        Ok(())
+    }
+    fn image(&self) -> Option<ljos_platform::ClipboardImage> {
+        None
+    }
+    fn set_image(
+        &self,
+        _: ljos_platform::ClipboardImage,
+    ) -> Result<(), ljos_platform::ClipboardError> {
+        Ok(())
+    }
+    fn clear(&self, _: ljos_platform::ClipboardMode) -> Result<(), ljos_platform::ClipboardError> {
+        *self.strings.borrow_mut() = None;
+        Ok(())
+    }
+}
+
+#[test]
+fn a_pasteboard_without_text_pastes_nothing_copied_here_before() {
+    let e = engine();
+    let board = Rc::new(Pasteboard::default());
+    ljos_platform::Platform::of(&e).set_clipboard(board.clone());
+    let (root, mut s) = ready(&e, EDITORS);
+    let input = find(&e, root, "input");
+    focus(&e, &mut s, input);
+    e.invoke_by_name(input, "select", &[Value::Int(6), Value::Int(11)])
+        .unwrap();
+    e.invoke_by_name(input, "copy", &[]).unwrap();
+    assert_eq!(get(&e, input, "canPaste"), Value::Bool(true));
+
+    // Another application copied a picture: the pasteboard is there and
+    // holds no text, which is not a clipboard with nothing to say.
+    *board.strings.borrow_mut() = None;
+    Clipboard::of(&e).refresh(&e);
+    assert_eq!(get(&e, input, "canPaste"), Value::Bool(false));
+    // At the start, not over the selection: pasting "brave" over "brave"
+    // would leave the text as it was.
+    set(&e, input, "cursorPosition", Value::Int(0));
     e.invoke_by_name(input, "paste", &[]).unwrap();
     assert_eq!(string(&e, input, "text"), "hello brave world");
 }

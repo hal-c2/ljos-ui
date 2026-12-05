@@ -26,8 +26,16 @@ use crate::{wayland_drag, x11_drag};
 pub(crate) enum At {
     /// The surface's logical pixels, as Wayland says it.
     Logical(f64, f64),
-    /// The window's pixels, as X11 and Windows say it.
-    #[cfg_attr(any(target_os = "macos", target_os = "android"), allow(dead_code))]
+    /// The window's pixels, as X11 and Windows say it. Only they make it
+    /// (`x11_drag`, `win32_drag`); elsewhere the loop still reads it, as
+    /// the one loop serves every window system, and nothing makes it.
+    #[cfg_attr(
+        not(any(
+            target_os = "windows",
+            all(unix, not(target_vendor = "apple"), not(target_os = "android"))
+        )),
+        allow(dead_code)
+    )]
     Physical(f64, f64),
 }
 
@@ -64,9 +72,17 @@ pub(crate) enum DragStep {
         answer: Answer,
     },
     /// Not a step of a drag in: the drag out of the application ended,
-    /// which wakes the loop to settle it ([`DragOut::settle`]). Android
-    /// has no drag out of the application yet.
-    #[cfg_attr(target_os = "android", allow(dead_code))]
+    /// which wakes the loop to settle it ([`DragOut::settle`]). Only the
+    /// desktops drag out of the application (X11, Wayland, Windows,
+    /// macOS); a phone has no drag out of it yet.
+    #[cfg_attr(
+        not(any(
+            target_os = "windows",
+            target_os = "macos",
+            all(unix, not(target_vendor = "apple"), not(target_os = "android"))
+        )),
+        allow(dead_code)
+    )]
     OutEnded,
 }
 

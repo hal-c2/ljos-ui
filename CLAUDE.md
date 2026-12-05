@@ -23,6 +23,7 @@ Ljós is a general-purpose Rust UI toolkit for malleable software: apps that peo
 | Build / install the `ljos` CLI | `mise run build [--release] [--workspace]`, `mise run install [--root <dir>]` |
 | Format, clippy (prints `cargo --version`); format only | `mise run check`, `mise run fmt [--check]` |
 | The web build of the protocol half (`check` runs it) | `mise run check:wasm` |
+| `cargo check` for iOS from any machine (device and simulator; a stand-in C compiler off a Mac) | `mise run check:ios [--target T] [cargo args]` |
 | Rust tests | `mise run test [-p <crate>]` |
 | API docs (rustdoc warnings printed) and the Markdown links | `mise run docs [-p <crate>] [--open]` |
 | Gherkin ledger | `mise run features` |

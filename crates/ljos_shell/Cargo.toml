@@ -145,9 +145,11 @@ wgpu = { workspace = true, optional = true, features = ["gles"] }
 [target.'cfg(target_os = "ios")'.dependencies]
 ljos_styles = { path = "../ljos_styles", features = ["ios"] }
 
-# arboard and rfd have no Android side: a phone's clipboard and pickers
-# are the system's, reached through Java.
-[target.'cfg(not(target_os = "android"))'.dependencies]
+# arboard and rfd have no phone side: a phone's clipboard and pickers are
+# the system's, reached through Java on Android and UIKit on iOS
+# (ljos_platform's `android` and `ios`). On iOS arboard does not even
+# build: it takes iOS for a Unix with Wayland (#971).
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 ljos_platform = { path = "../ljos_platform", features = ["native"] }
 
 [target.'cfg(target_os = "android")'.dependencies]

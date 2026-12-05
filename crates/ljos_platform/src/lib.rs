@@ -43,6 +43,8 @@ mod file_access;
 #[cfg(feature = "http")]
 mod http;
 mod icon;
+#[cfg(target_os = "ios")]
+pub mod ios;
 mod library;
 mod menu_bar;
 mod network;
