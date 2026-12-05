@@ -36,16 +36,12 @@ fn a_type_of_qtqml_brings_ljos_core_onto_the_import_line() {
 #[test]
 fn a_font_enum_beside_qt_font_is_the_font_type_s() {
     assert_eq!(
-        lowered(
-            "import QtQuick\nItem { property font f: Qt.font({ weight: Font.DemiBold }) }\n"
-        ),
+        lowered("import QtQuick\nItem { property font f: Qt.font({ weight: Font.DemiBold }) }\n"),
         "pragma Scripts: JavaScript; import Ljos.Ui; import Ljos.Core\n\
          Item { property font f: Font.of({ weight: Font.DemiBold }) }\n"
     );
     assert_eq!(
-        kept_for(
-            "import QtQuick\nItem { function f() { const Font = 1; return Qt.font({}) } }\n"
-        ),
+        kept_for("import QtQuick\nItem { function f() { const Font = 1; return Qt.font({}) } }\n"),
         "`Qt.font` needs `Font`, which the file names something else"
     );
 }

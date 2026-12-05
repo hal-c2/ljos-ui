@@ -176,11 +176,7 @@ fn the_style_draws_only_the_themes_roles() {
             }
             // A shadow's rgba is decoration, drawn under the popup's edge.
             if code.contains("rgba(") {
-                assert!(
-                    code.contains("rgba(0, 0, 0,"),
-                    "{name}:{}: {line}",
-                    n + 1
-                );
+                assert!(code.contains("rgba(0, 0, 0,"), "{name}:{}: {line}", n + 1);
             }
             assert!(
                 !code.contains("\"#"),

@@ -200,7 +200,9 @@ impl ComponentSource for StyleLibrary {
     /// A style's files are `.ljos` or, not yet migrated, `.qml`: the URL
     /// names the extension the file was compiled from.
     fn url(&self, key: &str) -> String {
-        let dialect = self.load(key).map_or(ljos_ir::Dialect::Qml, |file| file.dialect);
+        let dialect = self
+            .load(key)
+            .map_or(ljos_ir::Dialect::Qml, |file| file.dialect);
         format!("{}{}", self.url_prefix, dialect.file_name(key))
     }
 
