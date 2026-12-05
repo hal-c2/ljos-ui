@@ -61,6 +61,13 @@ fn the_prelude_comes_after_what_the_file_imports() {
 }
 
 #[test]
+fn the_engine_knows_the_prelude_the_compiler_writes() {
+    // The engine lets a prelude import of a module it lacks go by, and
+    // finds which imports are the prelude's in the IR's copy of the list.
+    assert_eq!(ljos_front::imports::PRELUDE, ljos_ir::PRELUDE);
+}
+
+#[test]
 fn a_module_the_file_imports_is_not_imported_twice() {
     let mut project = Project::new(Runtime::new());
     project.add_ljos("Main", "import Ljos.Ui\nItem { }\n");
