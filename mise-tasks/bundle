@@ -13,6 +13,8 @@
 #USAGE flag "--list-styles" help="Also list the style files the build carries"
 #USAGE flag "--list-files" help="Also list the files beside the QML the build leaves out (without it, they are counted)"
 #USAGE flag "--list-code" help="Also list the components and exports the build drops (without it, they are counted)"
+#USAGE flag "--locale <locale>" help="Carry the catalogue (i18n/*.po, *.ts, *.ljl) of this locale (de, pt_BR) and leave out the others', which the program names when its UI language would use one; without it every language's is carried; may be given again"
+#USAGE flag "--subset-font <pattern>" help="Cut this font (fonts/icons.ttf, fonts/*.ttf) to the characters the QML and its catalogues write out; one whose glyphs are drawn other than by character is kept whole, and the report says why; may be given again"
 #USAGE flag "--strip-docs" help="Drop the files' /// descriptions from the pack, as a shaken build does unless told --keep-docs; the inspector keeps them"
 #USAGE flag "--keep-docs" help="Carry the files' /// descriptions in a shaken build too"
 #USAGE flag "--profile <name>" help="Cargo's profile (default: small, for size; release builds quicker and larger)"
@@ -28,6 +30,7 @@ set -euo pipefail
 dir=. root=Main title="" triple="" features=() out="" dry=false profile=small report=false
 shake=types keep=() keep_styles=() inspector=false list_styles=false list_files=false
 list_code=false docs=""
+locales=() subset_fonts=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --root) root="${2:?--root needs a name}"; shift ;;
@@ -46,6 +49,10 @@ while [ $# -gt 0 ]; do
     --keep=*) keep+=("${1#*=}") ;;
     --keep-style) keep_styles+=("${2:?--keep-style needs a style}"); shift ;;
     --keep-style=*) keep_styles+=("${1#*=}") ;;
+    --locale) locales+=("${2:?--locale needs a locale}"); shift ;;
+    --locale=*) locales+=("${1#*=}") ;;
+    --subset-font) subset_fonts+=("${2:?--subset-font needs a pattern}"); shift ;;
+    --subset-font=*) subset_fonts+=("${1#*=}") ;;
     --list-styles) list_styles=true ;;
     --list-files) list_files=true ;;
     --list-code) list_code=true ;;
@@ -120,6 +127,10 @@ else
   for pattern in ${keep[@]+"${keep[@]}"}; do reach_args+=(--keep "$pattern"); done
   for style in ${keep_styles[@]+"${keep_styles[@]}"}; do reach_args+=(--keep-style "$style"); done
 fi
+# A build that does not shake carries every catalogue and font whole, and
+# says so for those it was asked to cut.
+for locale in ${locales[@]+"${locales[@]}"}; do reach_args+=(--locale "$locale"); done
+for pattern in ${subset_fonts[@]+"${subset_fonts[@]}"}; do reach_args+=(--subset-font "$pattern"); done
 # Its lines: the modules reached, the dependencies of the runtime they
 # need (`needs network, regex`, `needs nothing`; every one for a build that
 # does not shake), the style the QML is compiled for (`style: Basic`, or
@@ -129,10 +140,14 @@ fi
 # a path it cannot see is computed (`computed: Main.qml:4:27 …`), and the
 # components and exports it drops (`drops Main.qml Old, logic.lts cube`,
 # `drops no components or exports`, or `keeps every component and
-# export`). Read by what each begins with, as the style files' line is not
-# always there.
+# export`), what it carries of the catalogues (`carries catalogues de (12
+# of 40 messages), leaves out catalogues fr`, or `carries no catalogues`)
+# and, with --subset-font, what it does to those fonts (`subsets
+# fonts/icons.ttf (14 of 2234 glyphs)`, `keeps fonts/emoji.ttf whole (it
+# has colour glyphs)`). Read by what each begins with, as the style files'
+# line is not always there.
 reach_out="$("$ljos" "${reach_args[@]}" "$dir")" || die "$(task_name): cannot tell what $dir reaches"
-reaches="" needs="" style="" carries="" files="" computed=() code=""
+reaches="" needs="" style="" carries="" files="" computed=() code="" catalogues="" fonts=""
 while IFS= read -r line; do
   case "$line" in
     "reaches "*) reaches="${line#reaches }" ;;
@@ -141,6 +156,8 @@ while IFS= read -r line; do
     "carries every file" | "leaves out "*) files="$line" ;;
     "computed: "*) computed+=("$line") ;;
     "keeps every component and export" | "drops "*) code="$line" ;;
+    "carries catalogues "* | "carries no catalogues"*) catalogues="$line" ;;
+    "subsets "* | "keeps "*) fonts="$line" ;;
     "carries "*) carries="$line" ;;
   esac
 done <<<"$reach_out"
@@ -197,6 +214,8 @@ case "$code" in
     fi
     ;;
 esac
+[ -z "$catalogues" ] || echo "$catalogues"
+[ -z "$fonts" ] || echo "$fonts"
 echo "$docs_line"
 IFS=, read -r -a reached <<<"${reaches// /}"
 # Each opt-in module's crate (examples/packed-app/Cargo.toml), by the
@@ -234,6 +253,8 @@ done
 features=(${unique[@]+"${unique[@]}"})
 kept="$(printf '%s\n' ${keep[@]+"${keep[@]}"})"
 kept_styles="$(printf '%s\n' ${keep_styles[@]+"${keep_styles[@]}"})"
+kept_locales="$(printf '%s\n' ${locales[@]+"${locales[@]}"})"
+subset="$(printf '%s\n' ${subset_fonts[@]+"${subset_fonts[@]}"})"
 
 args=(build -p ljos_example_packed_app --bin packed-app --profile "$profile")
 if [ ${#features[@]} -gt 0 ]; then
@@ -254,7 +275,7 @@ if [ "$report" = true ]; then
 fi
 
 if [ "$dry" = true ]; then
-  printf '%sLJOS_APP_DIR=%s LJOS_APP_ROOT=%s LJOS_APP_TITLE=%q LJOS_APP_SHAKE=%s LJOS_APP_KEEP=%q LJOS_APP_KEEP_STYLE=%q LJOS_APP_DOCS=%s cargo %s --message-format=json-render-diagnostics\n' "${keep_symbols:+$keep_symbols=false }" "$dir" "$root" "$title" "$shake" "$kept" "$kept_styles" "$docs" "${args[*]}"
+  printf '%sLJOS_APP_DIR=%s LJOS_APP_ROOT=%s LJOS_APP_TITLE=%q LJOS_APP_SHAKE=%s LJOS_APP_KEEP=%q LJOS_APP_KEEP_STYLE=%q LJOS_APP_DOCS=%s LJOS_APP_LOCALES=%q LJOS_APP_SUBSET_FONTS=%q cargo %s --message-format=json-render-diagnostics\n' "${keep_symbols:+$keep_symbols=false }" "$dir" "$root" "$title" "$shake" "$kept" "$kept_styles" "$docs" "$kept_locales" "$subset" "${args[*]}"
   echo "into $out"
   if [ "$report" = true ]; then
     # What a report would hold, without a size: nothing was built to weigh.
@@ -330,7 +351,7 @@ fi
 # where the workspace is, wherever the script was started.
 pins="$(mkdir -p "$(checkout_dir bundle)" && mktemp -d "$(checkout_dir bundle)/run.XXXXXX")"
 trap 'rm -rf "$pins"' EXIT
-programs="$(cd "$ljos_root" && LJOS_APP_DIR="$dir" LJOS_APP_ROOT="$root" LJOS_APP_TITLE="$title" LJOS_APP_SHAKE="$shake" LJOS_APP_KEEP="$kept" LJOS_APP_KEEP_STYLE="$kept_styles" LJOS_APP_DOCS="$docs" pin_programs "$pins" "${args[@]}")" ||
+programs="$(cd "$ljos_root" && LJOS_APP_DIR="$dir" LJOS_APP_ROOT="$root" LJOS_APP_TITLE="$title" LJOS_APP_SHAKE="$shake" LJOS_APP_KEEP="$kept" LJOS_APP_KEEP_STYLE="$kept_styles" LJOS_APP_DOCS="$docs" LJOS_APP_LOCALES="$kept_locales" LJOS_APP_SUBSET_FONTS="$subset" pin_programs "$pins" "${args[@]}")" ||
   die "$(task_name): cargo failed"
 built="$(pinned_program packed-app "$programs")"
 [ -n "$built" ] || die "$(task_name): cargo built no program"

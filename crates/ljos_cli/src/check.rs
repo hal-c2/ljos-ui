@@ -138,6 +138,21 @@ pub struct Check {
     /// `--keep-style`.
     #[arg(long = "keep-style", requires = "reaches", value_name = "STYLE")]
     keep_style: Vec<String>,
+    /// With `--reaches`: a locale (`de`, `pt_BR`) whose catalogue in the
+    /// directory's `i18n` the build carries, as the bundle's `--locale`;
+    /// without one it carries every language's. A locale ships its
+    /// language's catalogue too, and a language its locales'. It prints
+    /// what it carries of each (`carries catalogues de (12 of 40
+    /// messages)`) and the languages it leaves out.
+    #[arg(long, requires = "reaches", value_name = "LOCALE")]
+    locale: Vec<String>,
+    /// With `--reaches`: a font (`fonts/icons.ttf`, `fonts/*.ttf`) the
+    /// build cuts to the characters its QML and catalogues write out, as
+    /// the bundle's `--subset-font`. It prints what it cuts (`subsets
+    /// fonts/icons.ttf (14 of 2234 glyphs)`) and what it keeps whole and
+    /// why.
+    #[arg(long = "subset-font", requires = "reaches", value_name = "PATTERN")]
+    subset_font: Vec<String>,
 }
 
 /// How a lint that is certain counts.
