@@ -64,7 +64,7 @@ Feature: Checking that Ljós still builds for iOS, from any machine
         C compiled by: true
       """
 
-  Scenario: Other crates are checked when named
+  Scenario: Other packages are checked when named
     When the author runs "mise-tasks/check/ios -p ljos_js"
     Then the command exits with status 0
     And the file "built.log" is:
