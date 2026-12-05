@@ -77,6 +77,9 @@ pub struct Packing {
     /// A file that does not compile is packed as a failure, where a build
     /// would stop.
     pub keep_failing: bool,
+    /// The pack carries the sources, for a program whose users change it
+    /// while it runs (`Options::with_sources`).
+    pub sources: bool,
 }
 
 /// A packed application that ran to its end.
@@ -97,7 +100,11 @@ impl Rig {
         };
         let source = ljos::dev::compile(self.dir.path(), None, on_error)
             .map_err(|e| format!("the project does not compile: {e}"))?;
-        let options = ljos::build::Options::new().without_sources();
+        let options = if packing.sources {
+            ljos::build::Options::new().with_sources()
+        } else {
+            ljos::build::Options::new().without_sources()
+        };
         let options = match &packing.kinds {
             Some(kinds) => options.with_files(kinds.iter().map(String::as_str)),
             None => options,
@@ -107,6 +114,21 @@ impl Rig {
             .map_err(|e| format!("the project cannot be packed: {e}"))?;
         let file: PathBuf = self.outside.path().join("app.pack");
         std::fs::write(&file, &pack).map_err(|e| format!("cannot write the pack: {e}"))?;
+        // Beside the pack, as a build writes it, and read back from the
+        // file: what the scenario reads is what a reader of the file gets.
+        // `ljos::dev::compile` with no Engine compiles against the table.
+        let reach = options.reach(&source, &[self.dir.path()], &ljos_front::QtTypeOracle);
+        let reach_file = file.with_file_name(ljos::build::reach::FILE_NAME);
+        let text = reach
+            .to_json()
+            .map_err(|e| format!("the reach cannot be written: {e}"))?;
+        std::fs::write(&reach_file, text).map_err(|e| format!("cannot write the reach: {e}"))?;
+        let text = std::fs::read_to_string(&reach_file)
+            .map_err(|e| format!("cannot read the reach back: {e}"))?;
+        self.reach = Some(
+            ljos::build::Reach::from_json(&text)
+                .map_err(|e| format!("the reach cannot be read: {e}"))?,
+        );
         self.pack = Some(
             ljos_engine::MapSource::from_pack(&pack)
                 .map_err(|e| format!("the pack cannot be read: {e}"))?,
