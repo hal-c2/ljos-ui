@@ -43,6 +43,15 @@ pub enum ClipboardError {
     Other(String),
 }
 
+/// Whether a clipboard holds text, from what reading its text gave: `""`
+/// is a clipboard that is there and holds none, `None` a read that had
+/// nothing to say (refused, or no clipboard), which lets a caller fall
+/// back to text of its own. The default [`ClipboardService::has_text`],
+/// and Android's, whose `clipboardText` keeps the two apart.
+pub(crate) fn has_text_from_read(text: Option<&str>) -> Option<bool> {
+    text.map(|text| !text.is_empty())
+}
+
 /// The system's clipboard, or a stand-in. Reads are synchronous: the
 /// system answers a clipboard read at once, and a paste cannot wait for a
 /// frame anyway.
@@ -78,7 +87,7 @@ pub trait ClipboardService {
     /// there for nothing to say; a system that can tell without handing
     /// the text over says so instead.
     fn has_text(&self, mode: ClipboardMode) -> Option<bool> {
-        self.text(mode).map(|text| !text.is_empty())
+        has_text_from_read(self.text(mode).as_deref())
     }
 
     /// HTML that was copied, if the clipboard holds some.
@@ -302,6 +311,15 @@ mod tests {
         assert_eq!(Said(None).has_text(mode), None);
         assert_eq!(Said(Some("copied")).has_text(mode), Some(true));
         assert_eq!(Said(Some("")).has_text(mode), Some(false));
+    }
+
+    #[test]
+    fn a_read_of_no_text_is_no_text_and_a_refused_read_says_nothing() {
+        // Android's `clipboardText` answers "" for a copied picture and null
+        // for a clipboard it was refused; only the refusal may fall back.
+        assert_eq!(has_text_from_read(Some("")), Some(false));
+        assert_eq!(has_text_from_read(Some("copied")), Some(true));
+        assert_eq!(has_text_from_read(None), None);
     }
 
     #[test]
