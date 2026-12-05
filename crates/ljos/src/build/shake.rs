@@ -360,12 +360,6 @@ impl Registration {
     }
 }
 
-/// The modules `reach` names, sorted: what `ljos check --reaches` prints
-/// and `mise run bundle` derives its features from.
-pub fn reached_modules(reach: &Reach) -> Vec<&str> {
-    reach.modules.keys().map(String::as_str).collect()
-}
-
 #[cfg(test)]
 mod tests {
     use ljos_engine::{Component, ComponentAttached, QtObject, Timer};
