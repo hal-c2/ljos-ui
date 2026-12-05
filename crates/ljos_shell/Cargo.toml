@@ -165,7 +165,14 @@ ndk-context = { workspace = true, optional = true }
 libc.workspace = true
 
 [features]
-default = ["media", "media-audio", "media-camera"]
+default = ["standard", "media", "media-audio", "media-camera"]
+# The standard modules (QtQml, QtQuick, QtQuick.Controls and its styles)
+# registered on the Engine the shell makes, as `ljos::engine()` registers
+# them. A shaken build (docs/research/14-tree-shaking.md) leaves it off and
+# registers only the parts its QML reaches, in the program's own
+# registration (the `modules.rs` `ljos::build` writes): the shell naming
+# every part would keep every type's code in the binary.
+standard = []
 # The Android shell (src/android.rs): the application on a thread of its
 # own, lent a surface by each activity. Only does anything on Android.
 android = ["ljos_host/android", "dep:android-activity", "dep:ndk", "dep:log", "dep:raw-window-handle", "dep:android_logger", "dep:accesskit_android", "dep:ndk-context"]
@@ -188,8 +195,9 @@ eframe = ["dep:eframe"]
 # A shipped application its users change while it runs:
 # `Setup::user_qml` lays the files of one directory over the application's
 # compiled QML and applies every save. Links the compiler (run only once
-# the user has a file), and no overlay, `top` or inspector.
-user-qml = ["dep:ljos_dev"]
+# the user has a file), and no overlay, `top` or inspector. Has the
+# standard modules whole: a user's file may name any of their types.
+user-qml = ["standard", "dep:ljos_dev"]
 # Dev hot reload: `Setup::watch` compiles a directory of QML, watches it
 # and applies every save to the running application, with the error
 # overlay and `top` drawn over it.
