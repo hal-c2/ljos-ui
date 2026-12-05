@@ -439,7 +439,7 @@ impl Walk {
 
     /// A string written in what is reached, which may name a file.
     fn name(&mut self, text: &str) {
-        if let Some(path) = named_path(text) {
+        if let Some(path) = file_named(text) {
             self.reach.named.insert(path);
         }
     }
@@ -979,8 +979,14 @@ impl<'r, O: TypeOracle> Project<'r, O> {
             w.name(text);
             return;
         }
-        if let Some(path) = path {
-            w.reach.assets.insert(path);
+        match path {
+            Some(path) => {
+                w.reach.assets.insert(path);
+            }
+            // It climbs above the project's root: from where, in a build
+            // of several directories, is not known, so it is read as a
+            // string that may name a file (one with a scheme names none).
+            None => w.name(text),
         }
     }
 
@@ -2083,7 +2089,7 @@ const LONGEST_NAME: usize = 512;
 /// (`icons/sun`, a picture named without its suffix). What is read of it
 /// only keeps files, so a word that looks like a file's name keeps too
 /// much rather than too little.
-fn named_path(text: &str) -> Option<String> {
+pub fn file_named(text: &str) -> Option<String> {
     let text = text.split(['?', '#']).next().unwrap_or_default();
     if text.is_empty()
         || text.len() > LONGEST_NAME
@@ -3020,7 +3026,7 @@ mod tests {
 
     #[test]
     fn a_string_names_a_file_when_it_has_an_extension_or_a_directory() {
-        let named = |text| named_path(text);
+        let named = |text| file_named(text);
         assert_eq!(named("sun.png").as_deref(), Some("sun.png"));
         assert_eq!(named("icons/sun").as_deref(), Some("icons/sun"));
         assert_eq!(named("./icons/sun.png").as_deref(), Some("icons/sun.png"));
