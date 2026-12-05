@@ -24,13 +24,19 @@
 #   or directory`; the scenario holds only the name, so Ljós may word it better.
 # - In the worker: `console`, `print`, `Qt`, `XMLHttpRequest` and `Promise`
 #   (its jobs run), no `setTimeout`, no `globalThis`. `WorkerScript` has only
-#   `sendMessage` and `onMessage`.
+#   `sendMessage` and `onMessage`. The worker's `Qt.rect` gives the fields and
+#   the edges `left`, `right`, `top`, `bottom`; `Qt.point`, `Qt.size` and
+#   `Qt.rect` print as `QPointF(1, 2)`, `QSizeF(3, 4)`, `QRectF(1, 2, 3, 4)`;
+#   `Qt.vector3d` prints `undefined`. Ljós's worker has the `Qt` that makes
+#   values only, and no `XMLHttpRequest`.
 # - An `.mjs` source is a module: it imports `./helper.mjs`. A `.js` source
 #   cannot `.import` another script (`ReferenceError: H is not defined`).
 # - A message is copied as the Examples below say. Besides them: -0 stays -0,
 #   2^53 + 1 is the double 2^53, the same object reached twice is copied twice,
 #   an Error is a plain object of `stack`, `fileName`, `lineNumber` and
-#   `message`, and a `url` is `{}`. An object or array that holds itself
+#   `message`, then the properties it was given (`code`), and not an Error;
+#   a `url` is `{}` (Ljós gives its text); `Qt.size` and `Qt.rect` are their
+#   fields, a rect's edges with them. An object or array that holds itself
 #   crashed qml6; Ljós refuses that send (runtime/worker-script-inbox.feature).
 # - A ListModel sent to the worker is the same model: what the worker appends
 #   shows in the UI after the worker calls `sync()`, and not before.
@@ -50,7 +56,7 @@
 #   reads `broken.js:2:7: SyntaxError: Expected token `,'`. The column is where
 #   Qt's own parser gave up; the scenario holds the line, not the column.
 
-@qt-parity @backlog
+@qt-parity
 Feature: WorkerScript runs a script on a thread of its own
   A WorkerScript loads its `source` on a thread of its own. `sendMessage`
   copies a value to the script's `WorkerScript.onMessage`; the script's
@@ -324,6 +330,8 @@ Feature: WorkerScript runs a script on a thread of its own
       | ({ [Symbol("s")]: 1, k: 2 })                                            | object{k=number:2}                       |
       | Object.create({ inherited: 1 }, { own: { value: 2, enumerable: true } }) | object{own=number:2}                     |
       | Qt.point(1, 2)                                                          | object{x=number:1,y=number:2}            |
+      | Qt.size(3, 4)                                                           | object{width=number:3,height=number:4}   |
+      | Qt.rect(1, 2, 3, 4)                                                     | object{x=number:1,y=number:2,width=number:3,height=number:4,left=number:1,right=number:4,top=number:2,bottom=number:6} |
 
   Scenario: Every answer of a flood comes back, in order
     Given the file "flood.js":
@@ -381,6 +389,67 @@ Feature: WorkerScript runs a script on a thread of its own
     And the method "send" of "root" is called
     And 300 milliseconds pass
     Then the property "seen" of "root" is "true true g undefined NaN"
+
+  Scenario: An Error is copied as a plain object of its stack, place and message
+    Given the file "error.js":
+      """js
+      WorkerScript.onMessage = function (message) {
+          const e = message.error
+          WorkerScript.sendMessage([Object.keys(e).join(","), e.message, e.code,
+                                    typeof e.lineNumber, typeof e.stack, e instanceof Error].join(" "))
+      }
+      """
+    And the QML:
+      """qml
+      import QtQml
+      QtObject {
+          id: root
+          objectName: "root"
+          property string seen: ""
+          property var worker: WorkerScript {
+              id: script
+              source: "error.js"
+              onMessage: (answer) => root.seen = answer
+          }
+          function send() { script.sendMessage({ error: Object.assign(new Error("boom"), { code: 7 }) }) }
+      }
+      """
+    When 300 milliseconds pass
+    And the method "send" of "root" is called
+    And 300 milliseconds pass
+    Then the property "seen" of "root" is "stack,fileName,lineNumber,message,code boom 7 number string false"
+
+  Scenario: The worker's Qt makes points, sizes and rects
+    Given the file "values.js":
+      """js
+      function describe(v) {
+          return "object{" + Object.keys(v).map(function (k) { return k + "=" + v[k] }).join(",") + "}"
+      }
+      WorkerScript.onMessage = function () {
+          WorkerScript.sendMessage([describe(Qt.rect(1, 2, 3, 4)), describe(Qt.size(3, 4)),
+                                    String(Qt.point(1, 2)), String(Qt.size(3, 4)),
+                                    String(Qt.rect(1, 2, 3, 4))].join(" | "))
+      }
+      """
+    And the QML:
+      """qml
+      import QtQml
+      QtObject {
+          id: root
+          objectName: "root"
+          property string seen: ""
+          property var worker: WorkerScript {
+              id: script
+              source: "values.js"
+              onMessage: (answer) => root.seen = answer
+          }
+          function send() { script.sendMessage(0) }
+      }
+      """
+    When 300 milliseconds pass
+    And the method "send" of "root" is called
+    And 300 milliseconds pass
+    Then the property "seen" of "root" is "object{x=1,y=2,width=3,height=4,left=1,right=4,top=2,bottom=6} | object{width=3,height=4} | QPointF(1, 2) | QSizeF(3, 4) | QRectF(1, 2, 3, 4)"
 
   Scenario: The worker runs promise jobs and has no timers
     Given the file "jobs.js":
@@ -472,6 +541,8 @@ Feature: WorkerScript runs a script on a thread of its own
     Then the property "reply" of "root" is "none"
     And the log has no warning matching "slow[.]js|done|WorkerScript"
 
+  # A ListModel crosses as `undefined` for now: the model shared with a worker is not built.
+  @backlog
   Scenario Outline: A ListModel the worker changes shows its rows after sync() (<when>)
     Given the file "fill.js":
       """js
