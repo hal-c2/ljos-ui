@@ -416,6 +416,9 @@ fn intercept_member(
         // it goes on from where the member is, with nothing held.
         unhold(e, target, prop, RestoreMode::None, false);
     }
+    // As in `intercept`: a binding's value replaces one still waiting to
+    // start, and a write leaves none waiting.
+    let replaced = take_waiting(e, behavior, None) && how == Interception::Binding;
     let shown = e.peek(target, prop).member(member).map(|m| m.to_number());
     let running = anim.is_some_and(|a| driver::has_run(e, a));
     if through {
@@ -447,7 +450,7 @@ fn intercept_member(
     } else {
         shown
     };
-    if goal == Some(to) && !running {
+    if goal == Some(to) && !running && !replaced {
         // The member does not change: the others go in at once.
         return false;
     }
@@ -458,11 +461,8 @@ fn intercept_member(
     // value with this member as it is shown.
     // DECISION: so a value equal to the one the animation shows now does
     // not retarget it, unlike on Qt, which sees which member was written.
-    let restart = goal != Some(to) && shown != Some(to);
-    let start = move |e: &Engine| {
-        if !e.is_alive(anim) || !e.is_alive(proxy) {
-            return;
-        }
+    let restart = replaced || (goal != Some(to) && shown != Some(to));
+    let from = move |e: &Engine| {
         if let Some(from) = shown {
             let _ = e.write_internal(
                 proxy,
@@ -471,25 +471,62 @@ fn intercept_member(
                 WriteKind::Animation,
             );
         }
-        retarget(e, behavior, anim, &defaults);
     };
     match how {
         Interception::Write => {
             let _ = e.write_internal(target, prop, held, WriteKind::Imperative);
-            if restart {
-                start(e);
+            if restart && e.is_alive(anim) && e.is_alive(proxy) {
+                from(e);
+                retarget(e, behavior, anim, &defaults);
             }
         }
         // The binding stays: what it gave goes in, the member held back,
         // once it has given it.
-        Interception::Binding => e.after_binding(move |e| {
+        Interception::Binding if !restart => e.after_binding(move |e| {
             let _ = e.write_internal(target, prop, held, WriteKind::Animation);
-            if restart {
-                start(e);
-            }
         }),
+        Interception::Binding => {
+            let to = Value::Real(to);
+            let _ = e.with_mut::<Behavior, _>(behavior, |b| b.waiting = Some(to.clone()));
+            e.after_binding(move |e| {
+                // Unless a later value, or a write, came in between.
+                if !waiting_for(e, behavior, &to) || !e.is_alive(anim) || !e.is_alive(proxy) {
+                    return;
+                }
+                // As in `intercept`: what is still to run runs at the
+                // batch's end, before the start, and may replace this value.
+                e.batch(|| {
+                    let _ = e.write_internal(target, prop, held, WriteKind::Animation);
+                    from(e);
+                    note_target(e, behavior, &to);
+                });
+                if take_waiting(e, behavior, Some(&to)) && e.is_alive(anim) {
+                    driver::start_driven(e, anim, &defaults, None);
+                }
+            });
+        }
     }
     true
+}
+
+/// Whether the value a binding handed over that waits for its start is
+/// `to`.
+fn waiting_for(e: &Engine, behavior: ObjectId, to: &Value) -> bool {
+    e.with_mut::<Behavior, _>(behavior, |b| b.waiting.as_ref() == Some(to))
+        .unwrap_or(false)
+}
+
+/// Takes the value waiting for its start: any (`None`), or only `to`.
+/// True if one was taken.
+fn take_waiting(e: &Engine, behavior: ObjectId, to: Option<&Value>) -> bool {
+    e.with_mut::<Behavior, _>(behavior, |b| {
+        let take = b.waiting.is_some() && to.is_none_or(|to| b.waiting.as_ref() == Some(to));
+        if take {
+            b.waiting = None;
+        }
+        take
+    })
+    .unwrap_or(false)
 }
 
 /// A value on its way into the property. True: held back, the animation
@@ -534,6 +571,9 @@ fn intercept(
         e.after_binding(move |e| note_target(e, behavior, &to));
         return false;
     };
+    // A value a binding handed over earlier in this step, whose animation
+    // has yet to start: this one takes its place.
+    let replaced = take_waiting(e, behavior, None);
     if through {
         // The value goes in as it is; an animation on its way to an
         // older value must not carry on over it.
@@ -567,14 +607,19 @@ fn intercept(
         }
         return false;
     }
-    if driver::has_run(e, anim) {
-        // Already on its way there.
-        if e.untrack(|| e.read(behavior, Behavior::TARGET_VALUE.index)) == to {
-            return true;
+    // A value that goes and comes back within one step still starts the
+    // animation, to where it came back to, as a write does (and as on Qt):
+    // the one it replaced must not start after it.
+    if !replaced {
+        if driver::has_run(e, anim) {
+            // Already on its way there.
+            if e.untrack(|| e.read(behavior, Behavior::TARGET_VALUE.index)) == to {
+                return true;
+            }
+        } else if e.peek(target, prop) == to {
+            // No change, nothing to animate.
+            return false;
         }
-    } else if e.peek(target, prop) == to {
-        // No change, nothing to animate.
-        return false;
     }
     match how {
         Interception::Write => retarget(e, behavior, anim, &defaults),
@@ -582,18 +627,17 @@ fn intercept(
             let _ = e.with_mut::<Behavior, _>(behavior, |b| b.waiting = Some(to.clone()));
             e.after_binding(move |e| {
                 // Unless a later value, or a write, came in between.
-                let still = e
-                    .with_mut::<Behavior, _>(behavior, |b| {
-                        if b.waiting.as_ref() == Some(&to) {
-                            b.waiting = None;
-                            true
-                        } else {
-                            false
-                        }
-                    })
-                    .unwrap_or(false);
-                if still && e.is_alive(anim) {
-                    retarget(e, behavior, anim, &defaults);
+                if !waiting_for(e, behavior, &to) || !e.is_alive(anim) {
+                    return;
+                }
+                // The handlers still to run of what changed the binding's
+                // input, and of `targetValue`, run at the batch's end, not
+                // inside the start: one may hand the binding a newer value
+                // (a fade in that a handler takes back), which is then
+                // started instead of this one.
+                e.batch(|| note_target(e, behavior, &to));
+                if take_waiting(e, behavior, Some(&to)) && e.is_alive(anim) {
+                    driver::start_driven(e, anim, &defaults, None);
                 }
             });
         }
