@@ -193,15 +193,15 @@ fn renamed(specifier: &str, local: &str) -> String {
     let from = file.split('.').next().unwrap_or(file);
     let upper = |text: &str| {
         let mut chars = text.chars();
-        chars
-            .next()
-            .map_or(String::new(), |first| first.to_uppercase().chain(chars).collect())
+        chars.next().map_or(String::new(), |first| {
+            first.to_uppercase().chain(chars).collect()
+        })
     };
     let lower = |text: &str| {
         let mut chars = text.chars();
-        chars
-            .next()
-            .map_or(String::new(), |first| first.to_lowercase().chain(chars).collect())
+        chars.next().map_or(String::new(), |first| {
+            first.to_lowercase().chain(chars).collect()
+        })
     };
     if local.starts_with(|c: char| c.is_uppercase()) {
         format!("{}{local}", upper(from))

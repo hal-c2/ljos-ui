@@ -272,7 +272,9 @@ fn a_pipe_is_kept_as_written() {
 #[test]
 fn tc39_imports_are_one_canonical_line_each() {
     assert_eq!(
-        fmt("import Ljos.Controls\nimport {a,type T,  b as c} from \"./m.lts\";\nimport   *  as  P from './parts/'\nItem {}\n"),
+        fmt(
+            "import Ljos.Controls\nimport {a,type T,  b as c} from \"./m.lts\";\nimport   *  as  P from './parts/'\nItem {}\n"
+        ),
         "import Ljos.Controls\nimport { a, type T, b as c } from \"./m.lts\"\nimport * as P from './parts/'\n\nItem {}\n"
     );
     assert_eq!(
@@ -284,7 +286,9 @@ fn tc39_imports_are_one_canonical_line_each() {
 #[test]
 fn a_file_of_components_keeps_them_at_the_top() {
     assert_eq!(
-        fmt("import { gap } from \"./logic.lts\"\n/// A count.\nexport component Badge: Rectangle { width: gap }\n\ncomponent Spacer: Item {}\n"),
+        fmt(
+            "import { gap } from \"./logic.lts\"\n/// A count.\nexport component Badge: Rectangle { width: gap }\n\ncomponent Spacer: Item {}\n"
+        ),
         "import { gap } from \"./logic.lts\"\n\n/// A count.\nexport component Badge: Rectangle {\n    width: gap\n}\n\ncomponent Spacer: Item {}\n"
     );
     assert_eq!(

@@ -94,14 +94,21 @@ fn component(file: &str) -> Option<(Origin, Option<String>)> {
 #[test]
 fn a_component_imported_by_name_is_the_one_its_file_exports() {
     let files = [
-        ("app/Main", "import { Badge } from \"./Kit.ljos\"\nItem { Badge {} }\n"),
+        (
+            "app/Main",
+            "import { Badge } from \"./Kit.ljos\"\nItem { Badge {} }\n",
+        ),
         ("app/Kit", KIT),
     ];
     assert_eq!(
         found(&files, "app/Main", "Badge"),
         Some((Origin::File("app/Kit".into()), Some("app/Kit/Badge".into())))
     );
-    assert!(messages(&files, "app/Main").is_empty(), "{:?}", messages(&files, "app/Main"));
+    assert!(
+        messages(&files, "app/Main").is_empty(),
+        "{:?}",
+        messages(&files, "app/Main")
+    );
 }
 
 #[test]
@@ -123,13 +130,19 @@ fn a_name_imported_as_another_is_found_by_the_other() {
 #[test]
 fn a_file_imported_by_name_is_its_own_component() {
     let files = [
-        ("app/Main", "import { Card } from \"./ui/Card.ljos\"\nItem { Card {} }\n"),
+        (
+            "app/Main",
+            "import { Card } from \"./ui/Card.ljos\"\nItem { Card {} }\n",
+        ),
         ("app/ui/Card", "Rectangle {}\n"),
         ("app/ui/Old.qml", "import QtQuick\nItem {}\n"),
     ];
     assert_eq!(found(&files, "app/Main", "Card"), component("app/ui/Card"));
     let files = [
-        ("app/Main", "import { Old } from \"./ui/Old.qml\"\nItem { Old {} }\n"),
+        (
+            "app/Main",
+            "import { Old } from \"./ui/Old.qml\"\nItem { Old {} }\n",
+        ),
         ("app/ui/Old.qml", "import QtQuick\nItem {}\n"),
     ];
     assert_eq!(found(&files, "app/Main", "Old"), component("app/ui/Old"));
@@ -146,19 +159,29 @@ fn a_directory_gives_its_files_by_name_and_a_star_reaches_its_exports() {
         ("app/parts/Card", "Rectangle {}\n"),
         ("app/Kit", KIT),
     ];
-    assert_eq!(found(&files, "app/Main", "Card"), component("app/parts/Card"));
+    assert_eq!(
+        found(&files, "app/Main", "Card"),
+        component("app/parts/Card")
+    );
     let (origin, chip) = found(&files, "app/Main", "Kit.Chip").expect("Kit.Chip");
     assert_eq!(origin, Origin::Namespace);
     assert_eq!(chip.as_deref(), Some("app/Kit/Chip"));
     // A component that is not exported is the file's own.
     assert_eq!(found(&files, "app/Main", "Kit.Spacer"), None);
-    assert!(messages(&files, "app/Main").is_empty(), "{:?}", messages(&files, "app/Main"));
+    assert!(
+        messages(&files, "app/Main").is_empty(),
+        "{:?}",
+        messages(&files, "app/Main")
+    );
 }
 
 #[test]
 fn a_component_a_file_does_not_export_is_said_with_what_it_does() {
     let files = [
-        ("Main", "import * as Kit from \"./Kit.ljos\"\nItem { Kit.Spacer {} }\n"),
+        (
+            "Main",
+            "import * as Kit from \"./Kit.ljos\"\nItem { Kit.Spacer {} }\n",
+        ),
         ("Kit", KIT),
     ];
     let said = messages(&files, "Main");
@@ -168,7 +191,10 @@ fn a_component_a_file_does_not_export_is_said_with_what_it_does() {
         "{said:?}"
     );
     let files = [
-        ("Main", "import { Spacer } from \"./Kit.ljos\"\nItem { Spacer {} }\n"),
+        (
+            "Main",
+            "import { Spacer } from \"./Kit.ljos\"\nItem { Spacer {} }\n",
+        ),
         ("Kit", KIT),
     ];
     let said = messages(&files, "Main");
@@ -206,7 +232,11 @@ fn the_prelude_is_seen_without_an_import_unless_the_file_says_none() {
         found(&files, "Main", "Timer"),
         Some((Origin::Module("Ljos.Core".into()), None))
     );
-    assert!(messages(&files, "Main").is_empty(), "{:?}", messages(&files, "Main"));
+    assert!(
+        messages(&files, "Main").is_empty(),
+        "{:?}",
+        messages(&files, "Main")
+    );
 
     let files = [("Main", "pragma Prelude: none\nRectangle {}\n")];
     assert_eq!(found(&files, "Main", "Rectangle"), None);
@@ -228,16 +258,25 @@ fn a_file_beside_another_comes_before_the_prelude_and_says_so() {
     let said = messages(&files, "Main");
     assert_eq!(
         said,
-        ["prelude-shadow: `Text` is `Text.ljos` beside this file, which hides the prelude's `Text`; import it by name to say so"]
+        [
+            "prelude-shadow: `Text` is `Text.ljos` beside this file, which hides the prelude's `Text`; import it by name to say so"
+        ]
     );
 
     // Imported by name, it is what the file means.
     let files = [
-        ("Main", "import { Text } from \"./Text.ljos\"\nItem { Text {} }\n"),
+        (
+            "Main",
+            "import { Text } from \"./Text.ljos\"\nItem { Text {} }\n",
+        ),
         ("Text", "Rectangle {}\n"),
     ];
     assert_eq!(found(&files, "Main", "Text"), component("Text"));
-    assert!(messages(&files, "Main").is_empty(), "{:?}", messages(&files, "Main"));
+    assert!(
+        messages(&files, "Main").is_empty(),
+        "{:?}",
+        messages(&files, "Main")
+    );
 }
 
 #[test]
@@ -253,7 +292,9 @@ fn two_imports_that_give_one_name_clash_at_the_second() {
     let said = messages(&files, "Main");
     assert_eq!(
         said,
-        ["import-clash: `./Kit.ljos` and `./Shop.ljos` both give `Badge`; import one of them under another name (`import { Badge as ShopBadge }`)"]
+        [
+            "import-clash: `./Kit.ljos` and `./Shop.ljos` both give `Badge`; import one of them under another name (`import { Badge as ShopBadge }`)"
+        ]
     );
     let errors = analyzed(&files, "Main", |_, _, errors| errors.to_vec());
     let source = files[0].1;
@@ -265,12 +306,10 @@ fn two_imports_that_give_one_name_clash_at_the_second() {
 
 #[test]
 fn a_name_imported_that_the_file_declares_is_said() {
-    let files = [
-        (
-            "Main",
-            "import { total } from \"./shop.ts\"\nItem {\n    property int total\n}\n",
-        ),
-    ];
+    let files = [(
+        "Main",
+        "import { total } from \"./shop.ts\"\nItem {\n    property int total\n}\n",
+    )];
     let said = messages(&files, "Main");
     assert_eq!(
         said,
@@ -305,7 +344,10 @@ fn a_value_imported_from_a_script_is_that_scripts() {
 #[test]
 fn a_qml_file_reaches_a_ljos_files_components_as_qt_reaches_its_own() {
     let files = [
-        ("Main.qml", "import QtQuick\nItem { Kit.Badge {} Kit.Spacer {} }\n"),
+        (
+            "Main.qml",
+            "import QtQuick\nItem { Kit.Badge {} Kit.Spacer {} }\n",
+        ),
         ("Kit", KIT),
     ];
     // What a `.ljos` file does not export, no file reaches.

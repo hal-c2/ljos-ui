@@ -386,12 +386,12 @@ impl<'p, O: TypeOracle> Types<'p, O> {
             .module_imports
             .iter()
             .filter(|import| import.namespace.as_deref() == Some(qualifier))
-            .find_map(
-                |import| match imports::resolve(self.project, self.file, &import.specifier) {
+            .find_map(|import| {
+                match imports::resolve(self.project, self.file, &import.specifier) {
                     Resolved::File(file) => Some(file),
                     Resolved::Script(_) | Resolved::Directory(_) => None,
-                },
-            );
+                }
+            });
         starred.or_else(|| self.file_named(directory(self.file), qualifier))
     }
 

@@ -183,17 +183,16 @@ impl<'s> Printer<'s> {
         let mut nodes: Vec<Node<'_, '_>> = Vec::new();
         nodes.extend(doc.pragmas.iter().map(Node::Pragma));
         // A lowered import is a TC39 one again, at the same span.
-        nodes.extend(
-            doc.imports
-                .iter()
-                .filter(|i| !i.lowered)
-                .map(Node::Import),
-        );
+        nodes.extend(doc.imports.iter().filter(|i| !i.lowered).map(Node::Import));
         nodes.extend(doc.module_imports.iter().map(Node::ModuleImport));
         if doc.rootless {
             // A file of components: each is at the top, as a root would be.
             for (index, member) in doc.root.members.iter().enumerate() {
-                let next = doc.root.members.get(index + 1).map(|m| member_span(m).start);
+                let next = doc
+                    .root
+                    .members
+                    .get(index + 1)
+                    .map(|m| member_span(m).start);
                 nodes.push(Node::Member(member, next));
             }
         } else {
