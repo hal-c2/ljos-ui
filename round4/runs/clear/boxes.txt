@@ -1,0 +1,4 @@
+light apple {'buttons row': (29, 29, 341, 55), 'switch+label': (30, 89, 134, 115), 'slider': (29, 140, 250, 158), 'segmented': (71, 189, 249, 215), 'toolbar': (29, 260, 233, 284)}
+light ljos {'buttons row': (30, 30, 340, 55), 'switch+label': (30, 90, 133, 114), 'slider': (30, 140, 250, 156), 'segmented': (72, 190, 248, 214), 'toolbar': (30, 260, 236, 285)}
+dark apple {'buttons row': (29, 29, 333, 55), 'switch+label': (30, 89, 134, 115), 'slider': (29, 140, 240, 159), 'segmented': (88, 189, 240, 215), 'toolbar': (29, 260, 233, 284)}
+dark ljos {'buttons row': (30, 30, 331, 57), 'switch+label': (30, 90, 133, 114), 'slider': (30, 140, 240, 157), 'segmented': (90, 190, 236, 214), 'toolbar': (30, 260, 236, 287)}
