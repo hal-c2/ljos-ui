@@ -553,12 +553,17 @@ files above) are a project, compiled into a pack the way a program's build scrip
 | `When the project is packed with the files that do not compile` | the same, with a file that does not compile kept in the pack with why |
 | `When the project is packed for a program its users may change` | the same, the pack carrying the sources its files were compiled from; packed as a shaken build packs, which for such a program leaves nothing out |
 | `When the project is packed carrying only "png, ttf" files` / `carrying no other files` | the same, carrying the files of those kinds alone, or none besides the QML; the files a module's build keeps (`RESOURCES`) are carried either way |
-| `When the project is packed shaken` | the same, leaving out the files nothing reaches from `Main`, as a shaken build does; each is kept as a failure that says it was left out, and a packed application that runs after it runs that pack. It carries only the pictures, fonts and other files its QML and scripts name |
+| `When the project is packed shaken` | the same, leaving out the files nothing reaches from `Main`, as a shaken build does; each is kept as a failure that says it was left out, and a packed application that runs after it runs that pack. It carries only the pictures, fonts and other files its QML and scripts name; of the files it carries it leaves out the inline components nothing makes, the exports nothing reads and the `///` descriptions |
 | `When the project is packed shaken keeping "img/*.png"` | the same, also keeping what the pattern names (`--keep`): files, pictures and types |
+| `When the project is packed shaken keeping its descriptions` | packed shaken, carrying the files' `///` descriptions |
 | `Then the packed application's errors mention "text"` / `do not mention "text"` | what the program wrote as errors (its log) |
 | `Then the pack carries the files:` + table `file` | every file the pack carries besides its QML, by its path under the project |
 | `Then the pack carries no files besides its QML` | |
 | `Then the pack carries the QML files:` + table `file` | every QML file the pack carries, by its key (`Main`, `parts/Gauge`) |
+| `Then the pack's file "Main" carries the inline component "Card"` / `leaves out the inline component "Old"` | the inline component of the QML file the pack carries by that key, with what is written in it, or with its root's type alone, as a shaken pack leaves one out; a component left out is given something in it to lose |
+| `Then the pack's module "logic.lts" exports "cube, square"` | every name the module exports, in order, in each file of the pack that imports it |
+| `Then the pack's module "logic.lts" is not run` | in each file of the pack that imports it the module is one that runs nothing and exports nothing, as a shaken pack carries a module nothing reads |
+| `Then the pack carries the descriptions` / `leaves out the descriptions` | whether some QML file the pack carries has its `///` descriptions, or none does |
 | `Then the reach names the types "Button, Item"` / `does not name the type "Slider"` | what the reach beside the pack (`ljos::build::reach_path`) says the files reach from `Main`: each type is in some module of it, or in none |
 | `Then the reach names the files:` + table `file` | every component file the reach beside the pack says is reached from `Main`, with its extension |
 | `Then the pack names its files at the addresses:` + table `address`, `file` | every `qrc:` address the pack names a file by, in order, with the file's path under the project |

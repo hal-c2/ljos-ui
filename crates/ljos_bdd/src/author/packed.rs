@@ -86,6 +86,11 @@ pub struct Packing {
     /// What the build keeps whatever reaches it (`Options::keeping`):
     /// files, pictures and types, as `--keep` names them.
     pub keep: Vec<String>,
+    /// Whether the pack leaves out the files' descriptions (`///`
+    /// comments): `Some(true)` strips them (`Options::stripping_docs`),
+    /// `Some(false)` keeps them (`Options::keeping_docs`), `None` is the
+    /// build's own choice, which strips them in a shaken pack.
+    pub docs: Option<bool>,
 }
 
 /// A packed application that ran to its end.
@@ -118,6 +123,11 @@ impl Rig {
         for pattern in &packing.keep {
             options = options.keeping(pattern.as_str());
         }
+        options = match packing.docs {
+            Some(true) => options.stripping_docs(),
+            Some(false) => options.keeping_docs(),
+            None => options,
+        };
         // Beside the pack, as a build writes it, and read back from the
         // file: what the scenario reads is what a reader of the file gets.
         // `ljos::dev::compile` with no Engine compiles against the table.
