@@ -20,7 +20,9 @@ Feature: Workers in the inspector
       """js
       const kept = []
       WorkerScript.onMessage = function (message) {
-          if (message === "wait") { const end = Date.now() + 500; while (Date.now() < end) { } }
+          // Holds until it is stopped, once it has said so: what waits in
+          // its inbox stays there while the inspector looks.
+          if (message === "hold") { WorkerScript.sendMessage("holding"); for (;;) { } }
           if (message === "keep") kept.push(new ArrayBuffer(4194304))
           WorkerScript.sendMessage(kept.length)
       }
@@ -32,12 +34,18 @@ Feature: Workers in the inspector
           id: root
           objectName: "root"
           property int answered: 0
+          property int burst: 0
+          property bool holding: false
           property var worker: WorkerScript {
               id: keeper
               source: "keep.js"
-              onMessage: root.answered += 1
+              onMessage: (answer) => {
+                  if (answer === "holding") { root.holding = true; root.send("hello", root.burst) }
+                  else root.answered += 1
+              }
           }
           function send(message, times) { for (let i = 0; i < times; i++) keeper.sendMessage(message) }
+          function hold(times) { burst = times; keeper.sendMessage("hold") }
       }
       """
     And the inspector is connected
@@ -46,7 +54,8 @@ Feature: Workers in the inspector
     When 300 milliseconds pass
     And the method "send" of "root" is called with "hello", 3
     And 300 milliseconds pass
-    And the agent calls the tool "app_processes" with:
+    Then the property "answered" of "root" is 3
+    When the agent calls the tool "app_processes" with:
       """json
       {"kind": "worker"}
       """
@@ -66,10 +75,10 @@ Feature: Workers in the inspector
 
   Scenario: A busy worker shows what waits in its inbox
     When 300 milliseconds pass
-    And the method "send" of "root" is called with "wait", 1
-    And 100 milliseconds pass
-    And the method "send" of "root" is called with "hello", 10
-    And the agent calls the tool "app_processes" with:
+    And the method "hold" of "root" is called with 10
+    And 300 milliseconds pass
+    Then the property "holding" of "root" is true
+    When the agent calls the tool "app_processes" with:
       """json
       {"kind": "worker"}
       """
@@ -79,10 +88,10 @@ Feature: Workers in the inspector
 
   Scenario: What a full inbox refused is counted
     When 300 milliseconds pass
-    And the method "send" of "root" is called with "wait", 1
-    And 100 milliseconds pass
-    And the method "send" of "root" is called with "hello", 300
-    And the agent calls the tool "app_processes" with:
+    And the method "hold" of "root" is called with 300
+    And 300 milliseconds pass
+    Then the property "holding" of "root" is true
+    When the agent calls the tool "app_processes" with:
       """json
       {"kind": "worker"}
       """
@@ -93,7 +102,8 @@ Feature: Workers in the inspector
     When 300 milliseconds pass
     And the method "send" of "root" is called with "keep", 2
     And 300 milliseconds pass
-    And the agent calls the tool "app_processes" with:
+    Then the property "answered" of "root" is 2
+    When the agent calls the tool "app_processes" with:
       """json
       {"kind": "worker"}
       """
@@ -114,4 +124,7 @@ Feature: Workers in the inspector
       """json
       {"kind": "thread"}
       """
-    Then the answer's text contains "thread ljos-worker-1 [worker]"
+    # Threads are numbered for the process: an earlier scenario's worker
+    # may have taken 1.
+    Then the answer's text contains "thread ljos-worker-"
+    And the answer's text contains "[worker]"

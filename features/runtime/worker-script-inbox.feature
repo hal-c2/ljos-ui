@@ -23,7 +23,11 @@ Feature: A worker's inbox holds 256 messages and refuses the rest
     Given the file "slow.js":
       """js
       WorkerScript.onMessage = function (message) {
-          if (message === "wait") { const end = Date.now() + 300; while (Date.now() < end) { } }
+          if (message === "wait") {
+              // Says it holds before it holds, so the burst lands while it does.
+              WorkerScript.sendMessage("holding")
+              const end = Date.now() + 1000; while (Date.now() < end) { }
+          }
           WorkerScript.sendMessage(message)
       }
       """
@@ -41,7 +45,10 @@ Feature: A worker's inbox holds 256 messages and refuses the rest
           property var worker: WorkerScript {
               id: script
               source: "slow.js"
-              onMessage: root.answered += 1
+              onMessage: (answer) => {
+                  if (answer === "holding") root.burst(300)
+                  else root.answered += 1
+              }
           }
           function hold() { script.sendMessage("wait") }
           function burst(n) { for (let i = 0; i < n; i++) script.sendMessage(i) }
@@ -49,9 +56,7 @@ Feature: A worker's inbox holds 256 messages and refuses the rest
       """
     When 300 milliseconds pass
     And the method "hold" of "root" is called
-    And 100 milliseconds pass
-    And the method "burst" of "root" is called with 300
-    And 600 milliseconds pass
+    And 1500 milliseconds pass
     Then the property "answered" of "root" is 257
     And the log has 1 warning matching "slow\.js.*full"
     And the application has no fault
@@ -69,7 +74,10 @@ Feature: A worker's inbox holds 256 messages and refuses the rest
           property var worker: WorkerScript {
               id: script
               source: "slow.js"
-              onMessage: root.answered += 1
+              onMessage: (answer) => {
+                  if (answer === "holding") root.burst(300)
+                  else root.answered += 1
+              }
           }
           function hold() { script.sendMessage("wait") }
           function burst(n) { for (let i = 0; i < n; i++) script.sendMessage(i) }
@@ -77,9 +85,7 @@ Feature: A worker's inbox holds 256 messages and refuses the rest
       """
     When 300 milliseconds pass
     And the method "hold" of "root" is called
-    And 100 milliseconds pass
-    And the method "burst" of "root" is called with 300
-    And 600 milliseconds pass
+    And 1500 milliseconds pass
     And the method "burst" of "root" is called with 10
     And 300 milliseconds pass
     Then the property "answered" of "root" is 267
