@@ -567,6 +567,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             }
             _ => {}
         }
+        if let Some(ty) = self.worker_name(name, id.span) {
+            return ty;
+        }
         // Qt's translation functions, which `ljos migrate` writes as
         // `Ljos.Core`'s; a file of the project or the context may still
         // have one.
@@ -1684,6 +1687,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     // Calls.
 
     fn call(&mut self, call: &CallExpression<'a>, short: &mut bool) -> Ty {
+        if let Some(ty) = self.worker_post(call) {
+            return ty;
+        }
         if self.is_controller(call) {
             return self.controller(call);
         }

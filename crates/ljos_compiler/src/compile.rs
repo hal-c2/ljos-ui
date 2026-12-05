@@ -2666,6 +2666,28 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             }
             scripts.push(script);
         }
+        // The modules its `Worker`s run, by the path each writes, which is
+        // how the runtime finds one: they run on a thread with no parser,
+        // so they go erased, with the file, or not at all. Shipping one
+        // makes nothing on this thread; only an import is made here.
+        for (path, span) in check::written_modules(document) {
+            if scripts.iter().any(|s| s.path == path) {
+                continue;
+            }
+            let key = self.project.front().import_dir(self.key, path);
+            let Some(text) = self.project.script(&key) else {
+                continue;
+            };
+            let script = crate::script::lower(path, &key, text);
+            if let Some(trouble) = self.unavailable(&script, &mut vec![key.clone()]) {
+                self.diagnostics.push(Diagnostic::error(
+                    Code::ScriptUnavailable,
+                    format!("the worker module \"{path}\" is unavailable: {trouble}"),
+                    self.span(span),
+                ));
+            }
+            scripts.push(script);
+        }
         // Those only scripts import, after the file's own, so a lookup by
         // the path the file writes finds its own first.
         let mut next = 0;
