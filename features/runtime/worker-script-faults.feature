@@ -197,6 +197,8 @@ Feature: A worker's faults stay in its worker
     And the property "second" of "root" is 20
     And the application has no fault
 
+  # A first fault of the heap is tried again at once, which clears `fault`:
+  # what the boundary took is read when it fails.
   @ljos-only
   Scenario: An ErrorBoundary around a worker takes its fault
     Given the file "hog.js":
@@ -211,7 +213,12 @@ Feature: A worker's faults stay in its worker
       ErrorBoundary {
           id: boundary
           objectName: "boundary"
-          property string kind: fault.kind
+          property string kind: ""
+          property bool named: false
+          onFailedChanged: if (failed) {
+              kind = fault.kind
+              named = fault.message.endsWith("hog.js: JS out of memory")
+          }
           property var worker: WorkerScript { id: script; source: "hog.js" }
           function send() { script.sendMessage(0) }
       }
@@ -220,6 +227,8 @@ Feature: A worker's faults stay in its worker
     And the method "send" of "boundary" is called
     And 500 milliseconds pass
     Then the property "kind" of "boundary" is "JsOutOfMemory"
+    And the property "named" of "boundary" is true
+    And the log has a warning matching "ErrorBoundary: JS out of memory, making the content again"
     And the application has no fault
 
   @ljos-only
