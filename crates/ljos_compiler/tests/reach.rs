@@ -261,3 +261,275 @@ fn a_reach_file_with_no_version_is_refused() {
         other => panic!("a file with no version reads as {other:?}"),
     }
 }
+
+/// The files nothing reaches from `Main`, which the check says are unused.
+fn unreached(analysis: &Analysis) -> BTreeSet<String> {
+    analysis
+        .findings
+        .iter()
+        .filter(|finding| finding.diagnostic.code == Code::UnreachedFile)
+        .map(|finding| finding.file.clone())
+        .collect()
+}
+
+fn warnings(analysis: &Analysis) -> Vec<String> {
+    analysis
+        .findings
+        .iter()
+        .filter(|finding| finding.diagnostic.code == Code::DynamicReach)
+        .map(|finding| finding.line(&finding.file))
+        .collect()
+}
+
+fn keeps(analysis: &Analysis, kind: DynamicKind) -> Vec<Vec<String>> {
+    analysis
+        .reach
+        .dynamic
+        .iter()
+        .filter(|dynamic| dynamic.kind == kind)
+        .map(|dynamic| dynamic.keep.clone())
+        .collect()
+}
+
+#[test]
+fn a_file_a_test_may_load_is_not_said_to_be_unused() {
+    let (analysis, _) = analyse(&[
+        ("Main.qml", "import QtQuick\n\nItem {\n}\n"),
+        (
+            "tst_navigation.qml",
+            "import QtQuick\n\nItem {\n    property string page: \"Help\"\n    \
+             Loader {\n        source: \"pages/\" + page + \".qml\"\n    }\n}\n",
+        ),
+        ("pages/Details.qml", "import QtQuick\n\nItem {\n}\n"),
+        ("Old.qml", "import QtQuick\n\nItem {\n}\n"),
+    ]);
+    assert_eq!(unreached(&analysis), set(&["Old.qml"]));
+    // The program's own report is still what Main reaches.
+    assert_eq!(analysis.reach.files, set(&["Main.qml"]));
+}
+
+#[test]
+fn what_a_kept_file_reaches_is_not_said_to_be_unused() {
+    let (analysis, _) = analyse(&[
+        (
+            "Main.qml",
+            "import QtQuick\n\nItem {\n    property string page: \"Help\"\n    \
+             Loader {\n        source: \"pages/\" + page + \".qml\"\n    }\n}\n",
+        ),
+        (
+            "pages/Details.qml",
+            "import QtQuick\nimport \"../parts\"\n\nItem {\n    Gauge {\n    }\n}\n",
+        ),
+        ("parts/Gauge.qml", "import QtQuick\n\nItem {\n}\n"),
+        ("parts/Dial.qml", "import QtQuick\n\nItem {\n}\n"),
+    ]);
+    assert_eq!(unreached(&analysis), set(&["parts/Dial.qml"]));
+}
+
+#[test]
+fn a_type_made_by_its_module_and_name_keeps_no_file() {
+    let (analysis, _) = analyse(&[
+        (
+            "Main.qml",
+            "import QtQuick\n\nItem {\n    property string uri: \"QtQuick\"\n    \
+             property string kind: \"Text\"\n    \
+             Component.onCompleted: Qt.createComponent(uri, `${kind}`)\n}\n",
+        ),
+        ("Old.qml", "import QtQuick\n\nItem {\n}\n"),
+    ]);
+    assert_eq!(keeps(&analysis, DynamicKind::Type), [["*.*"]]);
+    assert_eq!(unreached(&analysis), set(&["Old.qml"]));
+}
+
+#[test]
+fn an_address_with_a_query_reaches_its_file() {
+    let (analysis, _) = analyse(&[
+        (
+            "Main.qml",
+            "import QtQuick\n\nItem {\n    Loader {\n        \
+             source: \"Page.qml?generation=3\"\n    }\n    \
+             Component.onCompleted: Qt.createComponent(\"Other.qml#top\")\n}\n",
+        ),
+        ("Page.qml", "import QtQuick\n\nItem {\n}\n"),
+        ("Other.qml", "import QtQuick\n\nItem {\n}\n"),
+    ]);
+    let reach = &analysis.reach;
+    assert_eq!(reach.files, set(&["Main.qml", "Other.qml", "Page.qml"]));
+    assert!(reach.assets.is_empty(), "{:?}", reach.assets);
+    assert!(reach.unresolved.is_empty(), "{:?}", reach.unresolved);
+    assert!(unreached(&analysis).is_empty(), "{:?}", analysis.findings);
+}
+
+#[test]
+fn an_address_that_is_all_computed_may_name_a_file_of_either_api() {
+    let (analysis, _) = analyse(&[
+        (
+            "Main.qml",
+            "import QtQuick\n\nItem {\n    id: root\n    property string page\n    \
+             Loader {\n        source: root.page\n    }\n    \
+             Loader {\n        source: \"pages/\" + root.page + \".qml\"\n    }\n}\n",
+        ),
+        ("Page.ljos", "Item {\n}\n"),
+        ("pages/Settings.ljos", "Item {\n}\n"),
+    ]);
+    assert_eq!(
+        keeps(&analysis, DynamicKind::Loader),
+        [
+            vec!["*.qml".to_owned(), "*.ljos".to_owned()],
+            vec!["pages/*.qml".to_owned()]
+        ]
+    );
+    assert!(unreached(&analysis).is_empty(), "{:?}", analysis.findings);
+}
+
+#[test]
+fn a_computed_part_stepped_back_over_may_hold_directories() {
+    let (analysis, _) = analyse(&[
+        (
+            "Main.qml",
+            "import QtQuick\n\nItem {\n    property string route\n    \
+             Loader {\n        source: \"pages/\" + route + \"/../Details.qml\"\n    }\n}\n",
+        ),
+        ("pages/admin/Details.qml", "import QtQuick\n\nItem {\n}\n"),
+    ]);
+    assert_eq!(keeps(&analysis, DynamicKind::Loader), [["*Details.qml"]]);
+    assert!(unreached(&analysis).is_empty(), "{:?}", analysis.findings);
+}
+
+#[test]
+fn what_a_state_sets_is_its_targets() {
+    let (analysis, _) = analyse(&[
+        (
+            "Main.qml",
+            "import QtQuick\n\nItem {\n    Image {\n        id: picture\n    }\n    \
+             Loader {\n        id: loader\n    }\n    \
+             states: State {\n        name: \"on\"\n        \
+             PropertyChanges {\n            target: picture\n            \
+             source: \"icons/active.png\"\n        }\n        \
+             PropertyChanges {\n            loader.source: \"Page.qml\"\n        }\n    }\n}\n",
+        ),
+        ("Page.qml", "import QtQuick\n\nItem {\n}\n"),
+    ]);
+    let reach = &analysis.reach;
+    assert_eq!(reach.assets, set(&["icons/active.png"]));
+    assert_eq!(reach.files, set(&["Main.qml", "Page.qml"]));
+}
+
+#[test]
+fn a_state_whose_target_is_not_known_keeps_what_it_may_load() {
+    let (analysis, _) = analyse(&[
+        (
+            "Main.qml",
+            "import QtQuick\n\nItem {\n    property string page\n    \
+             Loader {\n        id: loader\n    }\n    \
+             states: State {\n        name: \"on\"\n        \
+             PropertyChanges {\n            target: loader.item\n            \
+             source: \"pages/\" + page + \".qml\"\n        }\n    }\n}\n",
+        ),
+        ("pages/Help.qml", "import QtQuick\n\nItem {\n}\n"),
+    ]);
+    assert_eq!(keeps(&analysis, DynamicKind::Loader), [["pages/*.qml"]]);
+    // Not known to be a url: kept, and not warned of.
+    assert!(warnings(&analysis).is_empty(), "{:?}", analysis.findings);
+    assert!(unreached(&analysis).is_empty(), "{:?}", analysis.findings);
+}
+
+#[test]
+fn an_alias_of_a_loaders_source_is_its_source() {
+    let (analysis, _) = analyse(&[
+        (
+            "Main.qml",
+            "import QtQuick\n\nShell {\n    property string name: \"Help\"\n    \
+             page: \"pages/\" + name + \".qml\"\n}\n",
+        ),
+        (
+            "Shell.qml",
+            "import QtQuick\n\nItem {\n    property alias page: loader.source\n    \
+             Loader {\n        id: loader\n    }\n}\n",
+        ),
+        ("pages/Help.qml", "import QtQuick\n\nItem {\n}\n"),
+    ]);
+    assert_eq!(keeps(&analysis, DynamicKind::Loader), [["pages/*.qml"]]);
+    assert_eq!(warnings(&analysis).len(), 1, "{:?}", analysis.findings);
+    assert!(unreached(&analysis).is_empty(), "{:?}", analysis.findings);
+}
+
+#[test]
+fn a_renamed_import_reads_the_name_it_is_exported_as() {
+    let (analysis, _) = analyse(&[
+        (
+            "logic.lts",
+            "export function count(n: number): number {\n  return n\n}\n\
+             export function other(n: number): number {\n  return n\n}\n",
+        ),
+        (
+            "Main.ljos",
+            "import { count as tally } from \"./logic.lts\"\nItem {\n  \
+             property int size: tally(2)\n}\n",
+        ),
+    ]);
+    let scripts = &analysis.reach.scripts;
+    assert_eq!(
+        scripts.values().collect::<Vec<_>>(),
+        [&set(&["count"])],
+        "{scripts:?}"
+    );
+}
+
+#[test]
+fn a_component_made_with_a_computed_mode_is_made_by_its_address() {
+    let (analysis, _) = analyse(&[
+        (
+            "Main.qml",
+            "import QtQuick\n\nItem {\n    property int mode: Component.PreferSynchronous\n    \
+             property string name: \"Help\"\n    \
+             Component.onCompleted: Qt.createComponent(\"pages/\" + name + \".qml\", mode)\n}\n",
+        ),
+        ("pages/Help.qml", "import QtQuick\n\nItem {\n}\n"),
+    ]);
+    assert_eq!(keeps(&analysis, DynamicKind::Component), [["pages/*.qml"]]);
+    assert!(
+        keeps(&analysis, DynamicKind::Type).is_empty(),
+        "{:?}",
+        analysis.reach.dynamic
+    );
+    assert!(unreached(&analysis).is_empty(), "{:?}", analysis.findings);
+}
+
+#[test]
+fn set_source_on_what_is_no_loader_loads_nothing() {
+    let (analysis, _) = analyse(&[
+        (
+            "Main.qml",
+            "import QtQuick\n\nItem {\n    property string page\n    \
+             QtObject {\n        id: settings\n        property string kept\n        \
+             function setSource(value) { kept = value }\n    }\n    \
+             Loader {\n        id: loader\n    }\n    \
+             Component.onCompleted: {\n        settings.setSource(page)\n        \
+             loader.setSource(\"pages/\" + page + \".qml\")\n    }\n}\n",
+        ),
+        ("Old.qml", "import QtQuick\n\nItem {\n}\n"),
+    ]);
+    assert_eq!(keeps(&analysis, DynamicKind::Component), [["pages/*.qml"]]);
+    assert_eq!(warnings(&analysis).len(), 1, "{:?}", analysis.findings);
+    assert_eq!(unreached(&analysis), set(&["Old.qml"]));
+}
+
+#[test]
+fn a_url_on_a_components_root_may_be_read_beside_the_file_that_places_it() {
+    let (analysis, _) = analyse(&[
+        (
+            "Main.qml",
+            "import QtQuick\nimport \"parts\"\n\nItem {\n    Chooser {\n    }\n}\n",
+        ),
+        (
+            "parts/Chooser.qml",
+            "import QtQuick\n\nLoader {\n    source: \"Page.qml\"\n}\n",
+        ),
+        ("Page.qml", "import QtQuick\n\nItem {\n}\n"),
+    ]);
+    // Beside Chooser.qml, and beside whatever places it, silently.
+    assert_eq!(keeps(&analysis, DynamicKind::Loader), [["*Page.qml"]]);
+    assert!(warnings(&analysis).is_empty(), "{:?}", analysis.findings);
+    assert!(unreached(&analysis).is_empty(), "{:?}", analysis.findings);
+}

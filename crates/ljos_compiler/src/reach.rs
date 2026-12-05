@@ -186,6 +186,14 @@ impl ReachFile<'_> {
     }
 }
 
+/// Whether `compiled` was compiled from `text` (its
+/// [`CompiledFile::source_hash`]): a text edited since, or another copy of
+/// the path, would have the pass read scripts the compiled file does not
+/// run, at the same places.
+pub fn compiled_from(compiled: &CompiledFile, text: &str) -> bool {
+    blake3::hash(text.as_bytes()).as_bytes() == &compiled.source_hash
+}
+
 /// What the pass found: what is reached, and what to tell the author.
 #[derive(Debug, Clone, Default)]
 pub struct Analysis {
@@ -226,8 +234,8 @@ impl Finding {
 /// could not see. Without a root, or with one that is not among the
 /// files, every file is a root and none is unreached.
 pub fn analyse<O: TypeOracle>(files: &[ReachFile<'_>], root: Option<&str>, oracle: &O) -> Analysis {
-    let project = Project::new(files, oracle);
-    let root = root.filter(|root| project.files.contains_key(root));
+    let root = root.filter(|root| files.iter().any(|file| file.key == *root));
+    let project = Project::new(files, root, oracle);
     let roots: Vec<&str> = match root {
         Some(root) => vec![root],
         None => files.iter().map(|file| file.key).collect(),
@@ -239,34 +247,12 @@ pub fn analyse<O: TypeOracle>(files: &[ReachFile<'_>], root: Option<&str>, oracl
     reach.version = VERSION;
     reach.root = root.map(str::to_owned);
     if let Some(root) = root {
-        // A test is run on its own, so what it reaches is not unused,
-        // though a build of the program leaves it out.
-        let tests: Vec<&str> = files
-            .iter()
-            .map(|file| file.key)
-            .filter(|key| is_test(key))
-            .collect();
-        let seen = if tests.is_empty() {
-            reach.files.clone()
-        } else {
-            let mut roots = roots.clone();
-            roots.extend(tests);
-            project.walk(&roots).reach.files
-        };
-        let keeps: Vec<&str> = reach
-            .dynamic
-            .iter()
-            .flat_map(|dynamic| dynamic.keep.iter().map(String::as_str))
-            .collect();
+        let seen = project.seen(&roots);
         let mut unreached = BTreeSet::new();
         for file in files {
             let name = file.name();
-            // A module's Controller is made from the module, and a file a
-            // computed address may name is not known to be unused.
-            if seen.contains(&name)
-                || crate::is_generated(file.key)
-                || keeps.iter().any(|keep| matches(keep, &name))
-            {
+            // A module's Controller is made from the module.
+            if seen.contains(&name) || crate::is_generated(file.key) {
                 continue;
             }
             unreached.insert(name);
@@ -304,8 +290,12 @@ fn is_test(key: &str) -> bool {
 
 struct Project<'r, O> {
     files: HashMap<&'r str, &'r ReachFile<'r>>,
-    /// Each file's name with its extension, to its key.
-    names: HashMap<String, &'r str>,
+    /// The key of the file everything is reached from, which the program
+    /// loads itself rather than placing it in another file.
+    root: Option<String>,
+    /// Of each `.ljos` file with its text, the name each name it imports
+    /// from a script is exported as: `count` of `import { count as tally }`.
+    exports: HashMap<&'r str, HashMap<String, String>>,
     oracle: &'r O,
 }
 
@@ -385,13 +375,43 @@ struct UrlProperty {
     /// The runtime's, which the author did not declare: a value the
     /// author computes for a property of their own they know about.
     native: bool,
+    /// Not known to hold a url, only not known not to: what it may name
+    /// is kept, and nothing is said of it.
+    quiet: bool,
+    /// Of a component's root, so read from the file that places it, which
+    /// may be in any directory.
+    placed: bool,
+}
+
+impl UrlProperty {
+    fn kind(&self) -> DynamicKind {
+        if self.loader {
+            DynamicKind::Loader
+        } else {
+            DynamicKind::Asset
+        }
+    }
+}
+
+/// What an object's members set: the object's own properties, or a
+/// PropertyChanges's target's, which may be one the pass cannot find.
+#[derive(Clone, Copy)]
+enum Set<'r> {
+    Object(&'r ObjectDef),
+    /// The PropertyChanges whose target is not known.
+    Unknown(&'r ObjectDef),
 }
 
 impl<'r, O: TypeOracle> Project<'r, O> {
-    fn new(files: &'r [ReachFile<'r>], oracle: &'r O) -> Self {
+    fn new(files: &'r [ReachFile<'r>], root: Option<&str>, oracle: &'r O) -> Self {
         Self {
             files: files.iter().map(|file| (file.key, file)).collect(),
-            names: files.iter().map(|file| (file.name(), file.key)).collect(),
+            root: root.map(str::to_owned),
+            exports: files
+                .iter()
+                .filter(|file| file.compiled.dialect == ljos_ir::Dialect::Ljos)
+                .filter_map(|file| Some((file.key, imported_names(file.source?))))
+                .collect(),
             oracle,
         }
     }
@@ -431,6 +451,42 @@ impl<'r, O: TypeOracle> Project<'r, O> {
         Walked {
             reach: w.reach,
             findings: w.findings,
+        }
+    }
+
+    /// The files the program may load from `roots`: what they reach, what
+    /// a test reaches (a test is run on its own, so what it reaches is not
+    /// unused, though a build of the program leaves it out), and each file
+    /// a computed address may name, with what that reaches in turn, until
+    /// nothing is added. A file a pattern keeps is not known to be unused,
+    /// and nor is what it reaches.
+    fn seen(&self, roots: &[&str]) -> BTreeSet<String> {
+        let mut roots: Vec<&str> = roots.to_vec();
+        roots.extend(self.files.keys().copied().filter(|key| is_test(key)));
+        loop {
+            let walked = self.walk(&roots);
+            // A type made by its module and name is the runtime's: the
+            // engine makes it from the registry, never from a file.
+            let keeps: Vec<&str> = walked
+                .reach
+                .dynamic
+                .iter()
+                .filter(|dynamic| dynamic.kind != DynamicKind::Type)
+                .flat_map(|dynamic| dynamic.keep.iter().map(String::as_str))
+                .collect();
+            let more: Vec<&str> = self
+                .files
+                .values()
+                .filter(|file| {
+                    !walked.reach.files.contains(&file.name())
+                        && keeps.iter().any(|keep| keeps_file(keep, file))
+                })
+                .map(|file| file.key)
+                .collect();
+            if more.is_empty() {
+                return walked.reach.files;
+            }
+            roots.extend(more);
         }
     }
 
@@ -497,8 +553,14 @@ impl<'r, O: TypeOracle> Project<'r, O> {
         }
         let mut urls: HashMap<usize, UrlProperty> = HashMap::new();
         for &component in &components {
-            for object in &compiled.components[component].objects {
-                self.object(&here, object, &mut urls, w);
+            let component = &compiled.components[component];
+            // A component's root is placed by the file that uses it, and its
+            // relative urls are read from there (`ljos_engine`'s
+            // `resolve_url`): which file that is, the walk does not carry.
+            let placed = !matches!(component.kind, ComponentKind::Template { .. })
+                && self.root.as_deref() != Some(file.key);
+            for (index, object) in component.objects.iter().enumerate() {
+                self.object(&here, object, placed && index == 0, &mut urls, w);
             }
         }
         for (index, binding) in compiled.exprs.iter().enumerate() {
@@ -508,10 +570,13 @@ impl<'r, O: TypeOracle> Project<'r, O> {
         }
     }
 
+    /// `placed`: the object is the root of a component another file may
+    /// place.
     fn object(
         &self,
         here: &Here<'r>,
-        object: &ObjectDef,
+        object: &'r ObjectDef,
+        placed: bool,
         urls: &mut HashMap<usize, UrlProperty>,
         w: &mut Walk,
     ) {
@@ -521,43 +586,108 @@ impl<'r, O: TypeOracle> Project<'r, O> {
         }
         for attached in &object.attached {
             self.type_edge(here, &attached.ty, w);
-            self.members(here, object, None, &attached.members, urls, w);
+            let set = Set::Object(object);
+            self.members(here, set, None, false, &attached.members, urls, w);
         }
-        self.members(here, object, Some(&[][..]), &object.members, urls, w);
+        // What a PropertyChanges sets is its target's: `source` there is
+        // the target's, a Loader's maybe.
+        let changes = self.is_native(&object.ty, "PropertyChanges");
+        let set = if changes {
+            target(here, object).map_or(Set::Unknown(object), Set::Object)
+        } else {
+            Set::Object(object)
+        };
+        let placed = placed && !changes;
+        self.members(here, set, Some(&[][..]), placed, &object.members, urls, w);
         for group in &object.grouped {
-            self.members(
-                here,
-                object,
-                Some(group.path.as_slice()),
-                &group.members,
-                urls,
-                w,
-            );
+            // `rect.source: …` of a PropertyChanges: the group is the
+            // object with that id.
+            let by_id = group
+                .path
+                .split_first()
+                .filter(|_| changes)
+                .and_then(|(id, rest)| Some((by_id(here.compiled(), id)?, rest)));
+            let (set, path, placed) = match by_id {
+                Some((found, rest)) => (Set::Object(found), rest, false),
+                None => (set, group.path.as_slice(), placed),
+            };
+            self.members(here, set, Some(path), placed, &group.members, urls, w);
         }
     }
 
     /// `path` is the group the members are in, none for what a type
-    /// attaches, whose urls the pass does not look up.
+    /// attaches, whose urls the pass does not look up. `placed`: they are
+    /// of a component's root.
+    #[allow(clippy::too_many_arguments)]
     fn members(
         &self,
         here: &Here<'r>,
-        object: &ObjectDef,
+        set: Set<'r>,
         path: Option<&[String]>,
+        placed: bool,
         members: &Members,
         urls: &mut HashMap<usize, UrlProperty>,
         w: &mut Walk,
     ) {
-        for assignment in &members.assignments {
-            let url = path.and_then(|path| self.url_property(object, path, &assignment.name));
-            self.literal(here, &assignment.value, url.is_some(), w);
-        }
-        let Some(path) = path else {
-            return;
+        let url_member = |name: &str| {
+            let mut url = self.url_member(here, set, path?, name)?;
+            url.placed = placed && !url.quiet;
+            Some(url)
         };
+        for assignment in &members.assignments {
+            let url = url_member(&assignment.name);
+            let is_url = url.as_ref().is_some_and(|url| !url.quiet);
+            self.literal(here, &assignment.value, is_url, w);
+            if let Some(url) = url.filter(|url| url.placed) {
+                let mut keeps = Vec::new();
+                placed_keeps(&assignment.value, &mut keeps);
+                placed_dynamic(here, &url, assignment.span, keeps, w);
+            }
+        }
         for binding in &members.bindings {
-            if let Some(url) = self.url_property(object, path, &binding.name) {
+            if let Some(url) = url_member(&binding.name) {
                 urls.insert(binding.expr.index(), url);
             }
+        }
+    }
+
+    /// Whether `name`, in the group `path`, of what the members set, is a
+    /// property that holds a url.
+    fn url_member(
+        &self,
+        here: &Here<'r>,
+        set: Set<'r>,
+        path: &[String],
+        name: &str,
+    ) -> Option<UrlProperty> {
+        match set {
+            Set::Object(object) => self.url_property(here.compiled(), object, path, name),
+            // A PropertyChanges's own (`target`, `explicit`) is no url.
+            Set::Unknown(changes)
+                if path.is_empty()
+                    && self
+                        .native_of(&changes.ty, 0)
+                        .is_some_and(|ty| self.oracle.property(ty, name).is_some()) =>
+            {
+                None
+            }
+            // DECISION: what a PropertyChanges sets on a target the pass
+            // cannot find (`target: loader.item`) may be a Loader's source:
+            // what it may name is kept, and not warned of, so no file it
+            // loads is said to be unused.
+            Set::Unknown(_) => Some(UrlProperty {
+                owner: "PropertyChanges".to_owned(),
+                property: path
+                    .iter()
+                    .map(String::as_str)
+                    .chain([name])
+                    .collect::<Vec<_>>()
+                    .join("."),
+                loader: true,
+                native: false,
+                quiet: true,
+                placed: false,
+            }),
         }
     }
 
@@ -589,35 +719,37 @@ impl<'r, O: TypeOracle> Project<'r, O> {
 
     /// A url written out: a component file, or a file to keep as it is.
     fn url_value(&self, here: &Here<'r>, text: &str, w: &mut Walk) {
-        if text.is_empty() || is_outside(text) {
+        let Some(path) = locate(here.dir, text).filter(|path| !path.is_empty()) else {
+            return;
+        };
+        if self.file_at(&path, w) {
             return;
         }
-        if ljos_ir::files::is_component_file(text) {
-            if !self.file_edge(here, text, w) {
-                w.unresolved(here, text);
-            }
+        if ljos_ir::files::is_component_file(&path) {
+            w.unresolved(here, text);
             return;
         }
-        if let Some(path) = resolve(here.dir, text) {
-            w.reach.assets.insert(path);
-        }
+        w.reach.assets.insert(path);
     }
 
     /// Any string that names a component file of the project reaches it:
     /// `property string page: "Page.qml"` is read by a Loader somewhere.
     fn named_file(&self, here: &Here<'r>, text: &str, w: &mut Walk) {
-        if ljos_ir::files::is_component_file(text) && !is_outside(text) {
-            self.file_edge(here, text, w);
+        if let Some(path) = locate(here.dir, text)
+            && ljos_ir::files::is_component_file(&path)
+        {
+            self.file_at(&path, w);
         }
     }
 
-    fn file_edge(&self, here: &Here<'r>, text: &str, w: &mut Walk) -> bool {
-        let Some(path) = resolve(here.dir, text) else {
+    /// Reaches the component file at `path`, from the project's root, as
+    /// the engine finds it: by its key, the path without its extension, so
+    /// `Page.qml` loads `Page.ljos` where that is the file there is.
+    fn file_at(&self, path: &str, w: &mut Walk) -> bool {
+        let key = ljos_ir::files::stem(path);
+        if !self.files.contains_key(key) {
             return false;
-        };
-        let Some(key) = self.names.get(path.as_str()) else {
-            return false;
-        };
+        }
         w.enqueue(key, None);
         true
     }
@@ -745,26 +877,61 @@ impl<'r, O: TypeOracle> Project<'r, O> {
     }
 
     /// Whether `name`, in the group `path`, is a property of the object
-    /// that holds a url. A property the object declares is its own; a
-    /// component's is found on its root, then on what that is built on.
-    fn url_property(&self, object: &ObjectDef, path: &[String], name: &str) -> Option<UrlProperty> {
-        let owner = type_name(&object.ty).to_owned();
+    /// of `file` that holds a url. A property the object declares is its
+    /// own, or the one it aliases; a component's is found on its root, then
+    /// on what that is built on.
+    fn url_property(
+        &self,
+        file: &CompiledFile,
+        object: &ObjectDef,
+        path: &[String],
+        name: &str,
+    ) -> Option<UrlProperty> {
+        let (loader, native) = self.url_kind(file, object, path, name, 0)?;
+        let property = if path.is_empty() {
+            name.to_owned()
+        } else {
+            format!("{}.{name}", path.join("."))
+        };
+        Some(UrlProperty {
+            owner: type_name(&object.ty).to_owned(),
+            property,
+            loader,
+            native,
+            quiet: false,
+            placed: false,
+        })
+    }
+
+    /// Whether the property holds a url: (it is a Loader's `source`, it is
+    /// the runtime's).
+    fn url_kind(
+        &self,
+        file: &CompiledFile,
+        object: &ObjectDef,
+        path: &[String],
+        name: &str,
+        depth: usize,
+    ) -> Option<(bool, bool)> {
+        if depth >= DEPTH {
+            return None;
+        }
         if path.is_empty() {
             if let Some(declared) = object.properties.iter().find(|p| p.name == name) {
-                return (declared.ty == "url" && !declared.is_list).then(|| UrlProperty {
-                    owner,
-                    property: name.to_owned(),
-                    loader: false,
-                    native: false,
-                });
+                // `property alias page: loader.source` is the Loader's.
+                if let Some(alias) = &declared.alias {
+                    let at = alias.object?;
+                    let target = file
+                        .components
+                        .get(at.component.index())?
+                        .objects
+                        .get(at.object.index())?;
+                    let (last, group) = alias.path.split_last()?;
+                    return self.url_kind(file, target, group, last, depth + 1);
+                }
+                return (declared.ty == "url" && !declared.is_list).then_some((false, false));
             }
-            let (loader, native) = self.url_of_type(&object.ty, name, 0)?;
-            return Some(UrlProperty {
-                owner,
-                property: name.to_owned(),
-                loader,
-                native,
-            });
+            return self.url_of_type(&object.ty, name, depth + 1);
         }
         // `icon.source`: a group is the runtime's, through the type of
         // the value of each property on the way.
@@ -773,12 +940,7 @@ impl<'r, O: TypeOracle> Project<'r, O> {
             ty = self.oracle.property(ty, part)?.value?;
         }
         let property = self.oracle.property(ty, name)?;
-        (property.is_url && !property.is_list).then(|| UrlProperty {
-            owner,
-            property: format!("{}.{name}", path.join(".")),
-            loader: false,
-            native: true,
-        })
+        (property.is_url && !property.is_list).then_some((false, true))
     }
 
     /// Whether the property `name` of `ty` holds a url: (it is a Loader's
@@ -797,15 +959,9 @@ impl<'r, O: TypeOracle> Project<'r, O> {
                 Some((name == "source" && self.is_loader(found), true))
             }
             TypeRef::Component { file, inline } => {
-                if depth >= DEPTH {
-                    return None;
-                }
                 let other = self.files.get(file.as_str())?.compiled;
                 let root = component_root(other, inline.as_deref())?;
-                if let Some(declared) = root.properties.iter().find(|p| p.name == name) {
-                    return (declared.ty == "url" && !declared.is_list).then_some((false, false));
-                }
-                self.url_of_type(&root.ty, name, depth + 1)
+                self.url_kind(other, root, &[], name, depth)
             }
             TypeRef::Unresolved(_) => None,
         }
@@ -825,12 +981,43 @@ impl<'r, O: TypeOracle> Project<'r, O> {
     }
 
     fn is_loader(&self, ty: O::Type) -> bool {
+        self.descends(ty, "Loader")
+    }
+
+    /// Whether what `ty` is built on is the runtime's `name` or made from it.
+    fn is_native(&self, ty: &TypeRef, name: &str) -> bool {
+        self.native_of(ty, 0)
+            .is_some_and(|ty| self.descends(ty, name))
+    }
+
+    /// Whether the id `name`, as the binding reads it, is an object of the
+    /// file built on a type of the runtime that is no Loader.
+    fn is_not_loader(&self, here: &Here<'r>, binding: &Binding, name: &str) -> bool {
+        let Some(reference) = binding.refs.iter().find(|r| r.name == name) else {
+            return false;
+        };
+        let (Resolved::Id(at) | Resolved::OuterId(at)) = &reference.resolved else {
+            return false;
+        };
+        let Some(object) = here
+            .compiled()
+            .components
+            .get(at.component.index())
+            .and_then(|component| component.objects.get(at.object.index()))
+        else {
+            return false;
+        };
+        self.native_of(&object.ty, 0)
+            .is_some_and(|ty| !self.is_loader(ty))
+    }
+
+    fn descends(&self, ty: O::Type, name: &str) -> bool {
         let mut at = Some(ty);
         for _ in 0..DEPTH {
             let Some(ty) = at else {
                 return false;
             };
-            if self.oracle.name(ty) == "Loader" {
+            if self.oracle.name(ty) == name {
                 return true;
             }
             at = self.oracle.prototype(ty);
@@ -949,7 +1136,14 @@ impl<'r, O: TypeOracle> Project<'r, O> {
                 if is_script_path(path) && !namespaces.contains_key(name) =>
             {
                 if let Some(script) = script_key(compiled, path) {
-                    w.read(script, name);
+                    // DECISION: without the file's text the export a name
+                    // stands for is not known, so all of them are read.
+                    let export = self
+                        .exports
+                        .get(here.file.key)
+                        .and_then(|names| names.get(name))
+                        .map_or("*", String::as_str);
+                    w.read(script, export);
                 }
             }
             _ => {}
@@ -966,45 +1160,59 @@ impl<'r, O: TypeOracle> Project<'r, O> {
         w: &mut Walk,
     ) {
         let mut keeps: Vec<String> = Vec::new();
+        let mut placed: Vec<String> = Vec::new();
         let mut only_anything = true;
         for parts in value {
-            let pattern = match joined(parts) {
+            let pattern = match address(parts) {
+                // Of a property not known to hold a url, a string is one
+                // only where it names a component file.
+                Value::Written(text) if url.quiet => {
+                    self.named_file(here, &text, w);
+                    continue;
+                }
                 Value::Written(text) => {
                     self.url_value(here, &text, w);
+                    if url.placed {
+                        placed.extend(anywhere(&text).filter(|keep| keep != "*"));
+                    }
                     continue;
                 }
                 Value::Pattern(pattern) => pattern,
             };
-            if is_outside(&pattern) {
-                continue;
-            }
-            only_anything &= pattern == "*";
-            let pattern = if url.loader && pattern == "*" {
-                format!("*.{}", here.file.compiled.dialect.extension())
+            let keep = if url.placed {
+                anywhere(&pattern)
             } else {
-                pattern
+                locate(here.dir, &pattern)
             };
-            if let Some(keep) = resolve(here.dir, &pattern)
-                && !keeps.contains(&keep)
-            {
-                keeps.push(keep);
+            let Some(keep) = keep else {
+                continue;
+            };
+            only_anything &= keep == "*";
+            let more = if url.loader {
+                component_keeps(keep, here.file.compiled.dialect)
+            } else {
+                vec![keep]
+            };
+            for keep in more {
+                if !keeps.contains(&keep) {
+                    keeps.push(keep);
+                }
             }
         }
+        placed_dynamic(here, url, binding.span, placed, w);
         if keeps.is_empty() {
             return;
         }
-        let kind = if url.loader {
-            DynamicKind::Loader
-        } else {
-            DynamicKind::Asset
-        };
         w.reach.dynamic.push(Dynamic {
             file: here.name.clone(),
             line: binding.span.line,
             column: binding.span.column,
-            kind,
+            kind: url.kind(),
             keep: keeps.clone(),
         });
+        if url.quiet {
+            return;
+        }
         // DECISION: a picture whose address is all computed
         // (`modelData.icon`) has nothing the author could write out, so
         // it is recorded and not warned of; one of the author's own
@@ -1037,34 +1245,40 @@ impl<'r, O: TypeOracle> Project<'r, O> {
         match call {
             Call::Address {
                 callee,
+                receiver,
                 value,
                 at,
                 warn,
             } => {
+                // DECISION: `setSource` on an object of the file known to be
+                // no Loader (`settings.setSource(x)` of a Settings) loads
+                // nothing; on anything else (a Loader, a name the pass cannot
+                // find) it may load a component, and is kept and warned of.
+                if receiver
+                    .as_deref()
+                    .is_some_and(|receiver| self.is_not_loader(here, binding, receiver))
+                {
+                    return;
+                }
                 let mut keeps: Vec<String> = Vec::new();
                 for parts in value {
-                    match joined(parts) {
+                    match address(parts) {
                         Value::Written(text) => {
-                            if !text.is_empty()
-                                && !is_outside(&text)
-                                && !self.file_edge(here, &text, w)
+                            if let Some(path) =
+                                locate(here.dir, &text).filter(|path| !path.is_empty())
+                                && !self.file_at(&path, w)
                             {
                                 w.unresolved(here, &text);
                             }
                         }
                         Value::Pattern(pattern) => {
-                            if is_outside(&pattern) {
+                            let Some(keep) = locate(here.dir, &pattern) else {
                                 continue;
-                            }
-                            let pattern = if pattern == "*" {
-                                format!("*.{}", here.file.compiled.dialect.extension())
-                            } else {
-                                pattern
                             };
-                            if let Some(keep) = resolve(here.dir, &pattern)
-                                && !keeps.contains(&keep)
-                            {
-                                keeps.push(keep);
+                            for keep in component_keeps(keep, here.file.compiled.dialect) {
+                                if !keeps.contains(&keep) {
+                                    keeps.push(keep);
+                                }
                             }
                         }
                     }
@@ -1150,6 +1364,84 @@ impl<'r, O: TypeOracle> Project<'r, O> {
     }
 }
 
+/// The addresses written in a value given to a url of a component's root,
+/// as [`anywhere`] keeps them.
+fn placed_keeps(value: &Literal, keeps: &mut Vec<String>) {
+    match value {
+        Literal::String(text) => keeps.extend(anywhere(text).filter(|keep| keep != "*")),
+        Literal::List(items) => {
+            for item in items {
+                placed_keeps(item, keeps);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// DECISION: a url written on a component's root is read from the file
+/// that places the component, which the walk does not carry: it reaches
+/// the file beside the component's own, and what it names beside any
+/// other file is kept too, without a word, so no file it loads is said to
+/// be unused.
+fn placed_dynamic(
+    here: &Here<'_>,
+    url: &UrlProperty,
+    span: SourceSpan,
+    mut keeps: Vec<String>,
+    w: &mut Walk,
+) {
+    keeps.dedup();
+    if keeps.is_empty() {
+        return;
+    }
+    let kind = url.kind();
+    let keeps = if kind == DynamicKind::Loader {
+        keeps
+            .into_iter()
+            .flat_map(|keep| component_keeps(keep, here.file.compiled.dialect))
+            .collect()
+    } else {
+        keeps
+    };
+    w.reach.dynamic.push(Dynamic {
+        file: here.name.clone(),
+        line: span.line,
+        column: span.column,
+        kind,
+        keep: keeps,
+    });
+}
+
+/// What an address written in a file of any directory may name: what
+/// follows its leading `./` and `../`, after anything (`*icons/a.png`).
+/// None for one outside the project, or a `qrc:` one, which is from the
+/// project's root wherever it is written.
+fn anywhere(text: &str) -> Option<String> {
+    let text = strip_query(text);
+    if is_outside(text) {
+        return None;
+    }
+    let mut tail = text;
+    while let Some(rest) = tail.strip_prefix("./").or_else(|| tail.strip_prefix("../")) {
+        tail = rest;
+    }
+    resolve("", &format!("*{}", tail.trim_start_matches('*')))
+}
+
+/// Of a `.ljos` file's text, each name it imports from a module by the
+/// name the module exports it as.
+fn imported_names(source: &str) -> HashMap<String, String> {
+    let allocator = ljos_syntax::Allocator::default();
+    let parsed = ljos_syntax::parse(&allocator, source);
+    let summary = ljos_front::project::summarize(&parsed.document);
+    summary
+        .module_imports
+        .iter()
+        .flat_map(|import| &import.names)
+        .map(|name| (name.local.clone(), name.imported.clone()))
+        .collect()
+}
+
 /// The file's own component (none) or the inline component a component
 /// of the file is part of: a template is its outer component's.
 fn owner(file: &CompiledFile, mut at: CompIdx) -> Option<&str> {
@@ -1175,6 +1467,52 @@ fn component_root<'f>(file: &'f CompiledFile, inline: Option<&str>) -> Option<&'
             .find(|c| matches!(c.kind, ComponentKind::Inline) && c.name == name)?,
     };
     component.objects.first()
+}
+
+/// The object a PropertyChanges sets, by the id its `target` is written
+/// as: none where it is anything else (`loader.item`), or where the text
+/// that would say so is gone.
+fn target<'r>(here: &Here<'r>, changes: &ObjectDef) -> Option<&'r ObjectDef> {
+    let file = here.compiled();
+    let binding = changes
+        .members
+        .bindings
+        .iter()
+        .find(|binding| binding.name == "target")?;
+    let expr = file.exprs.get(binding.expr.index())?;
+    let [only] = expr.refs.as_slice() else {
+        return None;
+    };
+    let written = here
+        .file
+        .source?
+        .get(expr.span.start as usize..expr.span.end as usize)?
+        .trim()
+        .trim_end_matches(';')
+        .trim();
+    if written != only.name {
+        return None;
+    }
+    match &only.resolved {
+        Resolved::Id(at) | Resolved::OuterId(at) => file
+            .components
+            .get(at.component.index())?
+            .objects
+            .get(at.object.index()),
+        _ => None,
+    }
+}
+
+/// The one object of the file with the id `id`; none where none has it,
+/// or where components of the file each have one.
+fn by_id<'f>(file: &'f CompiledFile, id: &str) -> Option<&'f ObjectDef> {
+    let mut found = file
+        .components
+        .iter()
+        .flat_map(|component| &component.objects)
+        .filter(|object| object.id.as_deref() == Some(id));
+    let first = found.next()?;
+    found.next().is_none().then_some(first)
 }
 
 fn type_name(ty: &TypeRef) -> &str {
@@ -1282,19 +1620,72 @@ fn is_outside(path: &str) -> bool {
 }
 
 /// `path`, written in a file of the directory `dir`, from the project's
-/// root; none when it leaves the project.
+/// root; none when it leaves the project. A `..` that steps back over a
+/// computed part (`*`) may land wherever that part reaches, which may be
+/// directories deep: what is left is what follows, after anything.
 fn resolve(dir: &str, path: &str) -> Option<String> {
     let mut parts: Vec<&str> = dir.split('/').filter(|part| !part.is_empty()).collect();
+    let mut loose = false;
     for segment in path.split('/') {
         match segment {
             "" | "." => {}
-            ".." => {
-                parts.pop()?;
-            }
+            ".." => match parts.pop() {
+                Some(part) if part.contains('*') => {
+                    loose = true;
+                    parts.clear();
+                }
+                Some(_) => {}
+                None if loose => {}
+                None => return None,
+            },
             segment => parts.push(segment),
         }
     }
-    Some(parts.join("/"))
+    let path = parts.join("/");
+    Some(if loose { format!("*{path}") } else { path })
+}
+
+/// Where the address `text`, written in a file of the directory `dir`,
+/// is in the project, as the engine reads it: without its query or
+/// fragment, a `qrc:` address from the project's root (`ljos_engine`'s
+/// `plain_key`), and a pattern that starts computed from anywhere, as
+/// what is computed may hold directories and `..`. None for an address
+/// outside the project.
+fn locate(dir: &str, text: &str) -> Option<String> {
+    let text = strip_query(text);
+    if let Some(rest) = text.strip_prefix("qrc:") {
+        return resolve("", rest);
+    }
+    if is_outside(text) {
+        return None;
+    }
+    if text.starts_with('*') {
+        return resolve("", text);
+    }
+    resolve(dir, text)
+}
+
+/// An address without its query or fragment, which name no file.
+fn strip_query(url: &str) -> &str {
+    url.find(['?', '#']).map_or(url, |at| &url[..at])
+}
+
+/// What to keep for a component address that is a pattern: one that is
+/// all computed may name a file of either API, as the engine finds a
+/// component by its key (`Page.qml` loads `Page.ljos`); the file's own
+/// comes first.
+fn component_keeps(keep: String, dialect: ljos_ir::Dialect) -> Vec<String> {
+    if keep != "*" {
+        return vec![keep];
+    }
+    let other = match dialect {
+        ljos_ir::Dialect::Qml => ljos_ir::Dialect::Ljos,
+        ljos_ir::Dialect::Ljos => ljos_ir::Dialect::Qml,
+    };
+    vec![
+        format!("*.{}", dialect.extension()),
+        format!("*.{}", other.extension()),
+    ]
 }
 
 /// Whether `name` is one of what `pattern` keeps, where `*` stands for
@@ -1318,6 +1709,14 @@ fn matches(pattern: &str, name: &str) -> bool {
     rest.ends_with(last)
 }
 
+/// Whether the keep `pattern` keeps `file`: by its name, or by its key,
+/// as the engine finds a component by its address without the extension
+/// (`ljos_engine`'s `plain_key`), so `pages/*.qml` keeps
+/// `pages/Settings.ljos` too.
+fn keeps_file(pattern: &str, file: &ReachFile<'_>) -> bool {
+    matches(pattern, &file.name()) || matches(ljos_ir::files::stem(pattern), file.key)
+}
+
 /// One value an expression may have: what is written, with a hole (none)
 /// for each part only the running program knows.
 type Parts = Vec<Option<String>>;
@@ -1333,6 +1732,22 @@ impl Value {
     fn text(&self) -> &str {
         match self {
             Value::Written(text) | Value::Pattern(text) => text,
+        }
+    }
+}
+
+/// A value as an address: what of it the engine reads, cut at its query
+/// or fragment, so `Page.qml?v=${n}` is written out.
+fn address(parts: &Parts) -> Value {
+    match joined(parts) {
+        Value::Written(text) => Value::Written(strip_query(&text).to_owned()),
+        Value::Pattern(text) => {
+            let cut = strip_query(&text);
+            if cut.contains('*') {
+                Value::Pattern(cut.to_owned())
+            } else {
+                Value::Written(cut.to_owned())
+            }
         }
     }
 }
@@ -1470,6 +1885,8 @@ enum Call {
     /// `Component.load(url)`.
     Address {
         callee: String,
+        /// The id the method is called on: `loader` of `loader.setSource`.
+        receiver: Option<String>,
         value: Vec<Parts>,
         /// Where the argument starts, in bytes into the binding's text.
         at: u32,
@@ -1571,35 +1988,79 @@ impl Scanner<'_> {
         };
         let at = first.span().start.saturating_sub(self.shift);
         match (object, method) {
-            (Some("Qt"), "createComponent") => match call.arguments.get(1) {
-                // `(url, mode, parent)` or `(module, type, mode, parent)`:
-                // the second is a type when it is no mode.
-                Some(second) if !is_mode(second) => self.calls.push(Call::Type {
-                    module: value_of(first),
-                    ty: value_of(second),
-                    at,
-                }),
-                _ => self.calls.push(Call::Address {
+            (Some("Qt"), "createComponent") => {
+                let first = value_of(first);
+                let by_address = |value: Vec<Parts>| Call::Address {
                     callee: "Qt.createComponent".to_owned(),
-                    value: value_of(first),
+                    receiver: None,
+                    value,
                     at,
                     warn: true,
-                }),
-            },
+                };
+                match call.arguments.get(1) {
+                    // `(url, mode, parent)` or `(module, type, mode,
+                    // parent)`: the second is a type when it is a string.
+                    Some(second) if is_text(second) => self.calls.push(Call::Type {
+                        module: first,
+                        ty: value_of(second),
+                        at,
+                    }),
+                    None => self.calls.push(by_address(first)),
+                    Some(second) if is_mode(second) => self.calls.push(by_address(first)),
+                    // DECISION: a second the text does not say is a mode
+                    // or a string (`mode`, `names[i]`) may be either: the
+                    // first is taken both ways, but for what it cannot be.
+                    Some(second) => {
+                        let (component, module): (Vec<Parts>, Vec<Parts>) =
+                            first.into_iter().partition(|parts| {
+                                ljos_ir::files::is_component_file(address(parts).text())
+                            });
+                        let urls: Vec<Parts> = module
+                            .iter()
+                            .filter(|parts| matches!(address(parts), Value::Pattern(_)))
+                            .cloned()
+                            .chain(component)
+                            .collect();
+                        if !urls.is_empty() {
+                            self.calls.push(by_address(urls));
+                        }
+                        if !module.is_empty() {
+                            self.calls.push(Call::Type {
+                                module,
+                                ty: value_of(second),
+                                at,
+                            });
+                        }
+                    }
+                }
+            }
             (Some("Component"), "load") => self.calls.push(Call::Address {
                 callee: "Component.load".to_owned(),
+                receiver: None,
                 value: value_of(first),
                 at,
                 warn: false,
             }),
             (object, "setSource") => self.calls.push(Call::Address {
                 callee: object.map_or_else(|| "setSource".to_owned(), |o| format!("{o}.setSource")),
+                receiver: object.map(str::to_owned),
                 value: value_of(first),
                 at,
                 warn: true,
             }),
             _ => {}
         }
+    }
+}
+
+/// A string, written or put together: the type of `Qt.createComponent`.
+fn is_text(argument: &Argument<'_>) -> bool {
+    match argument {
+        Argument::SpreadElement(_) => false,
+        argument => matches!(
+            argument.to_expression().without_parentheses(),
+            Expression::StringLiteral(_) | Expression::TemplateLiteral(_)
+        ),
     }
 }
 
@@ -1684,6 +2145,123 @@ mod tests {
             Some("icons/a.png")
         );
         assert_eq!(resolve("", "../a.png"), None);
+        // A `..` over a computed part lands wherever that part reaches.
+        assert_eq!(
+            resolve("", "pages/*/../Details.qml").as_deref(),
+            Some("*Details.qml")
+        );
+        assert_eq!(resolve("", "*/../../a.png").as_deref(), Some("*a.png"));
+        assert_eq!(
+            resolve("", "pages/*/x.qml").as_deref(),
+            Some("pages/*/x.qml")
+        );
+    }
+
+    #[test]
+    fn an_address_is_found_as_the_engine_reads_it() {
+        assert_eq!(
+            locate("views", "Page.qml?v=3").as_deref(),
+            Some("views/Page.qml")
+        );
+        assert_eq!(
+            locate("views", "Page.qml#top").as_deref(),
+            Some("views/Page.qml")
+        );
+        assert_eq!(
+            locate("views", "qrc:/pages/A.qml").as_deref(),
+            Some("pages/A.qml")
+        );
+        assert_eq!(locate("views", "*.qml").as_deref(), Some("*.qml"));
+        assert_eq!(locate("views", "http://host/a.qml"), None);
+        assert_eq!(locate("views", "/abs/a.qml"), None);
+        let written = |text: &str| match address(&vec![Some(text.to_owned()), None]) {
+            Value::Written(text) => format!("written {text}"),
+            Value::Pattern(text) => format!("pattern {text}"),
+        };
+        // What follows the query is no part of the file's name.
+        assert_eq!(written("Page.qml?v="), "written Page.qml");
+        assert_eq!(written("pages/"), "pattern pages/*");
+    }
+
+    #[test]
+    fn a_component_address_all_computed_keeps_both_apis() {
+        assert_eq!(
+            component_keeps("*".to_owned(), ljos_ir::Dialect::Qml),
+            ["*.qml", "*.ljos"]
+        );
+        assert_eq!(
+            component_keeps("*".to_owned(), ljos_ir::Dialect::Ljos),
+            ["*.ljos", "*.qml"]
+        );
+        assert_eq!(
+            component_keeps("pages/*.qml".to_owned(), ljos_ir::Dialect::Qml),
+            ["pages/*.qml"]
+        );
+    }
+
+    #[test]
+    fn an_address_on_a_components_root_may_be_beside_any_file() {
+        assert_eq!(anywhere("Page.qml").as_deref(), Some("*Page.qml"));
+        assert_eq!(anywhere("./icons/a.png").as_deref(), Some("*icons/a.png"));
+        assert_eq!(anywhere("../../a.png?x").as_deref(), Some("*a.png"));
+        assert_eq!(anywhere("pages/*.qml").as_deref(), Some("*pages/*.qml"));
+        assert_eq!(anywhere("qrc:/a.png"), None);
+    }
+
+    #[test]
+    fn create_component_is_made_by_its_address_unless_its_second_is_a_string() {
+        let calls = |text: &str| {
+            scan(text, &HashMap::new())
+                .unwrap()
+                .calls
+                .iter()
+                .map(|call| match call {
+                    Call::Address { value, .. } => format!(
+                        "address {}",
+                        value
+                            .iter()
+                            .map(|p| joined(p).text().to_owned())
+                            .collect::<Vec<_>>()
+                            .join("|")
+                    ),
+                    Call::Type { module, .. } => format!(
+                        "type {}",
+                        module
+                            .iter()
+                            .map(|p| joined(p).text().to_owned())
+                            .collect::<Vec<_>>()
+                            .join("|")
+                    ),
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            calls(r#"Qt.createComponent("QtQuick", "Text")"#),
+            ["type QtQuick"]
+        );
+        assert_eq!(calls(r#"Qt.createComponent(m, `${t}`)"#), ["type *"]);
+        assert_eq!(
+            calls(r#"Qt.createComponent("A.qml", Component.Asynchronous)"#),
+            ["address A.qml"]
+        );
+        assert_eq!(
+            calls(r#"Qt.createComponent("A.qml", 1)"#),
+            ["address A.qml"]
+        );
+        // A second the text cannot tell: the first both ways, but for what
+        // it cannot be.
+        assert_eq!(
+            calls(r#"Qt.createComponent("pages/" + n + ".qml", mode)"#),
+            ["address pages/*.qml"]
+        );
+        assert_eq!(
+            calls(r#"Qt.createComponent("QtQuick", kind)"#),
+            ["type QtQuick"]
+        );
+        assert_eq!(
+            calls(r#"Qt.createComponent(m, kind)"#),
+            ["address *", "type *"]
+        );
     }
 
     #[test]
