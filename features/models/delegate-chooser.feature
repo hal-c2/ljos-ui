@@ -20,6 +20,8 @@ Feature: DelegateChooser
           property string shown: ""
           function show() { var s = []; for (var i = 0; i < rep.count; ++i) { var o = rep.itemAt(i); s.push(o ? o.tag : "none") } shown = s.join(",") }
           function reset() { rep.model = 0; rep.model = lm }
+          function writeBySet(row, role, value) { var o = {}; o[role] = value; lm.set(row, o) }
+          function writeOnElement(row, role, value) { lm.get(row)[role] = value }
           ListModel {
             id: lm; objectName: "lm"
             ListElement { kind: "a"; n: 1 }
@@ -57,6 +59,32 @@ Feature: DelegateChooser
     Scenario: A change of another role keeps the delegate
       When the method "setProperty" of "lm" is called with 0, "n", 7
       Then the property "made" of "root" is 3
+
+    Scenario Outline: A write of the chooser's role through <path> makes the row's delegate again, even of the value it had
+      When the method "<write>" of "root" is called with <row>, "kind", "a"
+      And the method "show" of "root" is called
+      Then the property "shown" of "root" is "<shown>"
+      And the property "made" of "root" is 4
+
+      Examples:
+        | path              | write          | row | shown     |
+        | set()             | writeBySet     | 1   | A0,A1,I2c |
+        | set()             | writeBySet     | 0   | A0,D1,I2c |
+        | the row's element | writeOnElement | 1   | A0,A1,I2c |
+        | the row's element | writeOnElement | 0   | A0,D1,I2c |
+
+    Scenario Outline: A write of another role through <path> keeps the delegate, at a new value or the one it had
+      When the method "<write>" of "root" is called with 0, "n", <n>
+      And the method "show" of "root" is called
+      Then the property "shown" of "root" is "A0,D1,I2c"
+      And the property "made" of "root" is 3
+
+      Examples:
+        | path              | write          | n |
+        | set()             | writeBySet     | 7 |
+        | set()             | writeBySet     | 1 |
+        | the row's element | writeOnElement | 7 |
+        | the row's element | writeOnElement | 1 |
 
     Scenario: A choice by index is made when the delegate is, and kept when the row moves
       When the method "insert" of "lm" is called with 0, {"kind": "c", "n": 0}
@@ -123,7 +151,7 @@ Feature: DelegateChooser
 
   Rule: Every view that takes a delegate takes a chooser
 
-    Scenario: An Instantiator makes the chosen object for each row
+    Scenario Outline: An Instantiator makes the chosen object for each row, again when a write through <path> changes its role
       Given the QML:
         """qml
         import QtQuick
@@ -132,6 +160,8 @@ Feature: DelegateChooser
           id: root; objectName: "root"
           property string shown: ""
           function show() { var s = []; for (var i = 0; i < inst.count; ++i) { var o = inst.objectAt(i); s.push(o ? o.tag : "none") } shown = s.join(",") }
+          function writeBySet(row, role, value) { var o = {}; o[role] = value; lm.set(row, o) }
+          function writeOnElement(row, role, value) { lm.get(row)[role] = value }
           ListModel {
             id: lm; objectName: "lm"
             ListElement { kind: "a" }
@@ -148,9 +178,15 @@ Feature: DelegateChooser
           }
         }
         """
-      When the method "setProperty" of "lm" is called with 1, "kind", "a"
+      When the method "<write>" of "<target>" is called with 1, "kind", "a"
       And the method "show" of "root" is called
       Then the property "shown" of "root" is "A0,A1"
+
+      Examples:
+        | path              | target | write          |
+        | setProperty()     | lm     | setProperty    |
+        | set()             | root   | writeBySet     |
+        | the row's element | root   | writeOnElement |
 
     Scenario Outline: A <view> shows the chosen delegate for each row
       Given the QML:
@@ -187,7 +223,7 @@ Feature: DelegateChooser
         | ListView |
         | GridView |
 
-    Scenario Outline: A <view> makes a row's delegate again when the chooser's role changes
+    Scenario Outline: A <view> makes a row's delegate again when a write through <path> changes the chooser's role
       Given the QML:
         """qml
         import QtQuick
@@ -197,6 +233,8 @@ Feature: DelegateChooser
           width: 200; height: 300
           property string shown: ""
           function show() { var s = []; for (var i = 0; i < view.count; ++i) { var o = view.itemAtIndex(i); s.push(o ? o.tag : "none") } shown = s.join(",") }
+          function writeBySet(row, role, value) { var o = {}; o[role] = value; lm.set(row, o) }
+          function writeOnElement(row, role, value) { lm.get(row)[role] = value }
           ListModel {
             id: lm; objectName: "lm"
             ListElement { kind: "a" }
@@ -212,12 +250,16 @@ Feature: DelegateChooser
           }
         }
         """
-      When the method "setProperty" of "lm" is called with 1, "kind", "a"
+      When the method "<write>" of "<target>" is called with 1, "kind", "a"
       And 50 milliseconds pass
       And the method "show" of "root" is called
       Then the property "shown" of "root" is "A0,A1"
 
       Examples:
-        | view     |
-        | ListView |
-        | GridView |
+        | view     | path              | target | write          |
+        | ListView | setProperty()     | lm     | setProperty    |
+        | ListView | set()             | root   | writeBySet     |
+        | ListView | the row's element | root   | writeOnElement |
+        | GridView | setProperty()     | lm     | setProperty    |
+        | GridView | set()             | root   | writeBySet     |
+        | GridView | the row's element | root   | writeOnElement |
