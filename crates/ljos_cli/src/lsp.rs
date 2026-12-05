@@ -606,6 +606,7 @@ impl<W: Write> Server<W> {
 /// passes (members, lints, `--tsc`) stay with `ljos check`.
 fn check(project: &Project<QtTypeOracle>, key: &str, text: &str) -> Vec<Value> {
     let key = key.to_owned();
+    let mut cut = false;
     let (failed, found) = if let Some((file, _)) = ljos_ir::files::split(&key) {
         match compile_file(project, file) {
             Ok(compiled) => {
@@ -614,7 +615,8 @@ fn check(project: &Project<QtTypeOracle>, key: &str, text: &str) -> Vec<Value> {
                 // it sets holds a url (`AsyncLoader { source }` of a
                 // Loader). Every file is a root, so nothing is said to be
                 // unreached, and only this file's findings are its own.
-                let used = used_components(project, file, &compiled.file);
+                let (used, left_out) = used_components(project, file, &compiled.file);
+                cut = left_out;
                 let mut files = vec![reach::ReachFile {
                     key: file,
                     compiled: &compiled.file,
@@ -671,7 +673,31 @@ fn check(project: &Project<QtTypeOracle>, key: &str, text: &str) -> Vec<Value> {
                 "message": d.message,
             })
         })
+        .chain(cut.then(components_cut_note))
         .collect()
+}
+
+/// That the check stopped at [`USED_COMPONENTS`] component files, said
+/// at the file's start as information: a url set in one of the files
+/// past them is not known to be one, so its `dynamic-reach` warning may
+/// be missing. Nothing is said to be unused for it.
+///
+/// DECISION: a note in the file's diagnostics, not a log line: the server
+/// has no log channel, and the note is where the missing warning would
+/// have been looked for.
+fn components_cut_note() -> Value {
+    let start = json!({"line": 0, "character": 0});
+    json!({
+        "range": {"start": start, "end": start},
+        // The protocol's Information.
+        "severity": 3,
+        "code": "dynamic-reach",
+        "source": "ljos",
+        "message": format!(
+            "only the first {USED_COMPONENTS} component files this file is built on were read; \
+             a computed url set in one of the rest is not warned of"
+        ),
+    })
 }
 
 /// How many component files a check of one file compiles for what its
@@ -680,12 +706,13 @@ fn check(project: &Project<QtTypeOracle>, key: &str, text: &str) -> Vec<Value> {
 const USED_COMPONENTS: usize = 64;
 
 /// The component files of `project` the objects of `file` (key `key`) are
-/// built on, and theirs, compiled.
+/// built on, and theirs, compiled; and whether there were more than
+/// [`USED_COMPONENTS`] of them, so some were left out.
 fn used_components(
     project: &Project<QtTypeOracle>,
     key: &str,
     file: &ljos_ir::CompiledFile,
-) -> Vec<(String, ljos_compiler::Compiled)> {
+) -> (Vec<(String, ljos_compiler::Compiled)>, bool) {
     fn built_on(file: &ljos_ir::CompiledFile, queue: &mut std::collections::VecDeque<String>) {
         for component in &file.components {
             for object in &component.objects {
@@ -700,18 +727,20 @@ fn used_components(
     built_on(file, &mut queue);
     let mut out = Vec::new();
     while let Some(key) = queue.pop_front() {
-        if out.len() >= USED_COMPONENTS {
-            break;
-        }
         if !seen.insert(key.clone()) {
             continue;
+        }
+        // Past the cap only on a file not yet read: one met again is no
+        // more left out than it was.
+        if out.len() >= USED_COMPONENTS {
+            return (out, true);
         }
         if let Ok(compiled) = compile_file(project, &key) {
             built_on(&compiled.file, &mut queue);
             out.push((key, compiled));
         }
     }
-    out
+    (out, false)
 }
 
 /// The files of `project` nothing reaches from `Main`, by name; none when
@@ -1083,6 +1112,70 @@ mod tests {
             let answer = messages.iter().find(|m| m["id"] == id).unwrap();
             assert_eq!(answer["result"], json!([]), "{answer}");
         }
+    }
+
+    /// What is published for `Main.qml`, which places `before` components
+    /// of the project and then a Loader of the project with a computed
+    /// source.
+    fn published_past(before: usize) -> Vec<Value> {
+        let dir = tempfile::tempdir().unwrap();
+        let mut main = String::from("import QtQuick\nItem {\n    property string page: \"Page\"\n");
+        for n in 0..before {
+            std::fs::write(
+                dir.path().join(format!("Part{n}.qml")),
+                "import QtQuick\nItem {}\n",
+            )
+            .unwrap();
+            main.push_str(&format!("    Part{n} {{}}\n"));
+        }
+        std::fs::write(
+            dir.path().join("AsyncLoader.qml"),
+            "import QtQuick\nLoader { asynchronous: true }\n",
+        )
+        .unwrap();
+        main.push_str("    AsyncLoader { source: page + \".qml\" }\n}\n");
+        let path = dir.path().join("Main.qml");
+        std::fs::write(&path, &main).unwrap();
+        let mut server = super::Server::new(dir.path().to_owned(), Vec::new());
+        server
+            .handle(&json!({"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": {"uri": url(&path), "languageId": "qml", "version": 1, "text": main}}}))
+            .unwrap();
+        let mut heard = &server.out[..];
+        let mut published = None;
+        while let Some(message) = read(&mut heard).unwrap() {
+            if message["method"] == "textDocument/publishDiagnostics" {
+                published = message["params"]["diagnostics"].as_array().cloned();
+            }
+        }
+        published.expect("Main.qml is published")
+    }
+
+    /// The component walk stops at its cap, and says so: the Loader that
+    /// is the 65th component file is not read, so its computed source is
+    /// not warned of, and the file is told the walk was cut.
+    #[test]
+    fn a_composition_past_the_component_cap_is_told_it_was_cut() {
+        let at = |found: &[Value], severity: i64| {
+            found
+                .iter()
+                .filter(|d| d["code"] == "dynamic-reach" && d["severity"] == severity)
+                .count()
+        };
+        let within = published_past(super::USED_COMPONENTS - 1);
+        assert_eq!(at(&within, 2), 1, "the 64th is read: {within:?}");
+        assert_eq!(at(&within, 3), 0, "nothing was cut: {within:?}");
+        let past = published_past(super::USED_COMPONENTS);
+        assert_eq!(at(&past, 2), 0, "the 65th is not read: {past:?}");
+        assert_eq!(at(&past, 3), 1, "the cut is said: {past:?}");
+        let note = past.iter().find(|d| d["severity"] == 3).unwrap();
+        assert_eq!(note["range"]["start"], json!({"line": 0, "character": 0}));
+        assert!(
+            note["message"]
+                .as_str()
+                .unwrap()
+                .contains("first 64 component files"),
+            "{note}"
+        );
     }
 
     #[test]
