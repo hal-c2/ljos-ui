@@ -128,13 +128,14 @@ impl Owner {
             .count()
     }
 
-    /// Whether `generation` is one of this owner's workers that has not
-    /// gone: what it says is still wanted.
-    fn knows(&self, generation: u32) -> bool {
-        self.current
-            .as_ref()
-            .is_some_and(|w| w.id().generation == generation)
-            || self.retired.iter().any(|r| r.id().generation == generation)
+    /// Whether `id` is one of this owner's workers, current or retired:
+    /// what it says is still wanted. A retired worker's thread may end,
+    /// and be swept, before the answers it gave last are delivered, so
+    /// this asks whose worker it was, not whether it is still held. A
+    /// WorkerScript destroyed takes its owner with it, and one made after
+    /// in the same place has a serial of its own.
+    fn knows(&self, id: WorkerId) -> bool {
+        id.owner == self.serial && id.generation <= self.generation
     }
 
     /// Lets go of the retired workers whose threads have ended.
@@ -269,7 +270,7 @@ fn deliver(e: &Engine, me: ObjectId, d: Delivery) {
         let Some(owner) = owners.get_mut(&me) else {
             return;
         };
-        if !owner.knows(id.generation) {
+        if !owner.knows(id) {
             return;
         }
         owner.sweep();
