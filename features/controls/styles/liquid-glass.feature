@@ -340,7 +340,7 @@ Feature: Liquid Glass in the macOS and iOS styles
         import Ljos.Controls.LiquidGlass
         Item {
           objectName: "probe"
-          property var look: LiquidGlass.materialFor(LiquidGlass.small, false, <tint>)
+          property var look: LiquidGlass.materialFor(64, 24, false, <tint>)
           property real fill: look.fill
           property real saturation: look.saturation
           property real contrast: look.contrast
@@ -585,6 +585,84 @@ Feature: Liquid Glass in the macOS and iOS styles
         | #6666cc | false | LiquidGlass.tintedLook | 0.462 | 0.609 | #d6d6ff |
         | #6666cc | true  | LiquidGlass.clearLook  | 0.313 | 0.227 | #6b6bcb |
         | #808080 | true  | LiquidGlass.tintedLook | 0.151 | 0.603 | #4c4c4c |
+
+    Scenario Outline: The material follows the glass's shorter side
+      # Small material up to a shorter side of 44 (a 168 x 44 bar measures
+      # as a 64 x 24 pill), large from 150, a line between: Apple's
+      # 140 x 100 glass reads between the two, so it takes 56 / 106 =
+      # 0.528 of the way. Light Clear fill 0.089 x 0.528; dark Clear fill
+      # 0.142 to 0.227 and slope 0.429 to 0.313; light Tinted fill 0.481
+      # to 0.609.
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.LiquidGlass
+        Item {
+          objectName: "probe"
+          property var look: LiquidGlass.materialFor(<width>, <height>, <dark>, <tint>)
+          property real fill: look.fill
+          property real slope: look.toneSlope
+        }
+        """
+      Then the property "fill" of "probe" is within 0.001 of <fill>
+      And the property "slope" of "probe" is within 0.001 of <slope>
+
+      Examples:
+        | width | height | dark  | tint | fill  | slope |
+        | 168   | 44     | false | 0    | 0     | 0.534 |
+        | 140   | 100    | false | 0    | 0.047 | 0.534 |
+        | 140   | 100    | true  | 0    | 0.187 | 0.368 |
+        | 140   | 100    | false | 1    | 0.549 | 0.496 |
+        | 400   | 300    | true  | 0    | 0.227 | 0.313 |
+
+    Scenario Outline: A tint takes the contrast fill's place
+      # Apple's light .tint(.blue) reads (0, 120, 228); white laid under the
+      # blue over a busy backdrop paled Ljós's to (33, 134, 233). The
+      # contrast fill (0.388 of white on a 40-tall glass) goes as far as
+      # the tint is opaque: all of it under an opaque tint, 0.15 of it
+      # under a style's 15 % wash.
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.LiquidGlass
+        Rectangle {
+          objectName: "probe"
+          width: 200; height: 200
+          property real contrast: glass.contrastFillAmount.a
+          Glass { id: glass; width: 100; height: 40; adaptsToContent: false; tint: "<tint>" }
+        }
+        """
+      Then the property "contrast" of "probe" is within 0.001 of <contrast>
+
+      Examples:
+        | tint      | contrast |
+        | #00000000 | 0.388    |
+        | #260a84ff | 0.330    |
+        | #0a84ff   | 0        |
+
+    Scenario Outline: The clear variant casts no shadow
+      # Apple's .clear reads nothing beside it in either appearance.
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.LiquidGlass
+        Rectangle {
+          objectName: "probe"
+          width: 200; height: 200
+          property real shadowAlpha: glass.shadowColorAmount.a
+          Glass {
+            id: glass; width: 140; height: 100; size: LiquidGlass.medium
+            clear: <clear>; schemeDark: <dark>; adaptsToContent: false
+          }
+        }
+        """
+      Then the property "shadowAlpha" of "probe" is within 0.001 of <alpha>
+
+      Examples:
+        | clear | dark  | alpha |
+        | false | false | 0.14  |
+        | true  | false | 0     |
+        | true  | true  | 0     |
 
     Scenario Outline: Dark glass casts a darker, wider shadow
       # Apple's shadow is 1.55 times as dark and 1.1 times as blurred in

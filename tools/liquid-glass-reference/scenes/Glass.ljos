@@ -38,13 +38,19 @@ BackdropEffect {
     function at(clear: number, tinted: number): number {
         return clear + (tinted - clear) * glass.tintAmount
     }
-    readonly property real lookFill: match (tier) {
-        when "large": darkMaterial ? at(0.227, 0.603) : at(0.089, 0.609);
-        default: darkMaterial ? at(0.142, 0.568) : at(0, 0.481);
+    // LiquidGlass.heftFor: small material up to a shorter side of 44, large
+    // from 150, a line between.
+    readonly property real heft: Math.max(0, Math.min(1, (side - 44) / 106))
+    function bySize(small: number, large: number): number {
+        return small + (large - small) * glass.heft
     }
+    readonly property real lookFill: darkMaterial ? bySize(at(0.142, 0.568), at(0.227, 0.603))
+                                                  : bySize(at(0, 0.481), at(0.089, 0.609))
     readonly property real fillAlpha: variant ? 0 : lookFill
+    // A tint takes the contrast fill's place as far as it is opaque.
     readonly property real contrastAlpha: variant ? 0
                                           : (darkMaterial ? at(0.182, 0) : at(0.388, 0)) * clearClarity
+                                            * (1 - tintColor.a)
 
     blur: variant ? 4.5 : frost
     clarity: variant ? 1 - tintAmount : clearClarity * (1 - tintAmount)
@@ -53,10 +59,8 @@ BackdropEffect {
     toneKnee: variant ? 1 : darkMaterial ? 0.581 : 0.539
     toneWidth: variant ? 0.2 : darkMaterial ? 0.05 : 0.286
     // LiquidGlass's toneSlopeLarge: large glass bends its highlights further.
-    readonly property real lookSlope: match (tier) {
-        when "large": darkMaterial ? at(0.313, 0.151) : at(0.534, 0.462);
-        default: darkMaterial ? 0.429 : 0.534;
-    }
+    readonly property real lookSlope: darkMaterial ? bySize(0.429, at(0.313, 0.151))
+                                                   : bySize(0.534, at(0.534, 0.462))
     toneSlope: variant ? 1 : lookSlope
     contrastFill: darkMaterial ? rgba(28 / 255, 28 / 255, 30 / 255, contrastAlpha)
                                : rgba(1, 1, 1, contrastAlpha)
@@ -105,7 +109,8 @@ BackdropEffect {
         default: 0.10;
     }
     shadowBlur: tierShadowBlur * (dark ? 1.1 : 1)
-    shadowColor: rgba(0, 0, 0, tierShadowAlpha * (dark ? 1.55 : 1))
+    // `.clear` casts none.
+    shadowColor: rgba(0, 0, 0, variant ? 0 : tierShadowAlpha * (dark ? 1.55 : 1))
     shadowOffsetY: match (tier) {
         when "small": 2;
         when "medium": 4;

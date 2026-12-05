@@ -172,8 +172,7 @@ QtObject {
     // and far more opaque; the curve and the brightness are one per
     // appearance. `contrast` is the fill Clear glass adds where what is
     // beneath is busy (BackdropEffect.contrastFill), to keep a label
-    // legible over sharp stripes. DECISION: medium glass takes the small
-    // fill: a 44-point bar measures as a pill does.
+    // legible over sharp stripes.
     // DECISION: saturationDark is 1.41 at both ends, the fit's, not the
     // 1.6 Clear / 1.4 Tinted first suggested: the colour bars under dark
     // Clear glass pin it.
@@ -196,16 +195,28 @@ QtObject {
         saturation: [1.405, 1.425], fillSmall: [0.142, 0.568], fillLarge: [0.227, 0.603],
         contrast: [0.182, 0]
     })
-    // The material at `tint` (0 Clear, 1 Tinted) for a tier.
-    function materialFor(size: int, dark: bool, tint: real): var {
+    // How far a glass this size is from the small material (0) to the
+    // large one (1): none up to a shorter side of 44, where a 168 x 44 bar
+    // measures as a 64 x 24 pill does, all of it from 150, where the large
+    // one was measured. Apple's 140 x 100 variants read between the two:
+    // 188 / 119 over the stripes (light / dark) where the small material
+    // reads 187 / 126 and the large 193 / 112, Tinted 220 / 76 between
+    // 216 / 82 and 223 / 74.
+    // DECISION: the shorter side drives the fill and the slope, not the
+    // tier: a straight line between the two sides measured.
+    function heftFor(width: real, height: real): real {
+        return Math.max(0, Math.min(1, (Math.min(width, height) - 44) / 106))
+    }
+    // The material at `tint` (0 Clear, 1 Tinted) for a glass this size.
+    function materialFor(width: real, height: real, dark: bool, tint: real): var {
         const l = dark ? glass.darkLook : glass.lightLook
         const at = pair => glass.lerp(pair[0], pair[1], tint)
-        const large = size === glass.large
+        const h = glass.heftFor(width, height)
         return {
             saturation: at(l.saturation), brightness: l.brightness,
             toneKnee: l.toneKnee, toneWidth: l.toneWidth,
-            toneSlope: large ? at(l.toneSlopeLarge) : l.toneSlope,
-            fill: at(large ? l.fillLarge : l.fillSmall),
+            toneSlope: glass.lerp(l.toneSlope, at(l.toneSlopeLarge), h),
+            fill: glass.lerp(at(l.fillSmall), at(l.fillLarge), h),
             contrast: at(l.contrast)
         }
     }

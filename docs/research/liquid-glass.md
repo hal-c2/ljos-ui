@@ -252,11 +252,19 @@ scenes do not separate them from the stripes).
 | Tier | Used by | blur, clarity | lensing | edge | spill | dispersion | rim | fill, Clear → Tinted (light / dark) | shadow (blur, alpha) |
 |---|---|---|---|---|---|---|---|---|---|
 | small | buttons, toggles' thumbs, slider thumbs, segment pills, toolbar items | by size | by size | by size | by size | 0 | 0.25 | 0 → 0.481 / 0.142 → 0.568 | 6, 0.10 |
-| medium | toolbars, tab bars, search fields, popovers | by size | by size | by size | by size | 0 | 0.25 | as small | 14, 0.14 |
+| medium | toolbars, tab bars, search fields, popovers | by size | by size | by size | by size | 0 | 0.25 | by size | 14, 0.14 |
 | large | sidebars, menus, sheets, alerts | by size | by size | by size | by size | 0 | 0.25 | 0.089 → 0.609 / 0.227 → 0.603 | 30, 0.10 (offset 8) |
 
-DECISION: medium glass takes the small fill, as a 168 × 44 bar measures
-as a 64 × 24 pill does.
+The fill and the slope follow the glass's shorter side, not its tier
+(`LiquidGlass.heftFor`): the small material up to 44, as a 168 × 44 bar
+measures as a 64 × 24 pill does, the large one from 150, where it was
+measured, and a straight line between. Apple's 140 × 100 variants read
+between the two (round 4): 188 / 119 over the stripes, light / dark,
+where the small material reads 187 / 126 and the large 193 / 112;
+Tinted 220 / 76 between 216 / 82 and 223 / 74. That is why dark regular
+glass read 118 / 128 against Ljós's small fill: a 140 × 100 glass takes
+0.53 of the way to the large one. DECISION: a line in the shorter side,
+two points measured.
 
 By size, for a 24-tall pill, a 44-tall capsule and a 150-tall panel:
 clarity (Clear) 1, 1 and 0; frost (Clear / Tinted) 4.5 / 4.5, 4.5 / 4.5
@@ -298,12 +306,15 @@ How these values change:
   appearances: no fill, no curve, saturation 1, brightness 0.125, the
   backdrop as it is under the Clear look (Apple's reads 34 and 253 over
   the stripes) and frosted at 4.5 under Tinted (154), brightness 0.104
-  there (`LiquidGlass.clearVariant`). DECISION: its clarity replaces
+  there (`LiquidGlass.clearVariant`). It casts no shadow: Apple's reads
+  nothing beside it in either appearance. DECISION: its clarity replaces
   the third of the blur it had.
 - **A tint** (`Glass.tint`, `.tint(.blue)`) is laid over the material's
   fill at 0.95 of the colour's alpha (`tintAlpha`): an opaque one is
   nearly the colour, as Apple's light `.tint(.blue)` reads (0, 120, 229)
-  over white. A prominent glass is opaque (`prominentAlpha` 1): Apple's
+  over white. The tint takes the contrast fill's place as far as it is
+  opaque: white laid under the blue over the stripes paled Ljós's to
+  (33, 134, 233); without it Ljós predicts (9, 121, 231). A prominent glass is opaque (`prominentAlpha` 1): Apple's
   prominent button reads (1, 117, 242) light and (27, 138, 253) dark,
   the accent alone (our accents, `#007aff` and `#0a84ff`, are a few
   levels off it). The iOS style fills only its filled button and a highlighted
@@ -642,7 +653,11 @@ and notify API, per platform).
    `#0076e9` (0, 118, 233) in light mode and `#0a96ff` (10, 150, 255) in
    dark; the kit's `variants` scene passes those, and predicts (7, 120,
    229) light and (17, 150, 250) dark against Apple's (0, 120, 228) and
-   (17, 151, 252); Apple's red channel is clipped at 0. The styles' tint
+   (17, 151, 252); Apple's red channel is clipped at 0. Round 4 read
+   Ljós's light one at (33, 134, 233): Clear's contrast fill was laid
+   under the tint; a tint now replaces it as far as it is opaque (§5).
+   The fill per size is no longer per tier: the shorter side moves it
+   from the small material to the large (`heftFor`, §5). The styles' tint
    is systemBlue for the appearance (`#007aff`, `#0a84ff`), which
    through 0.95 misses Apple's by up to about 20 levels (its blue in
    light mode, its green in dark). Still open: the prominent
@@ -669,7 +684,8 @@ and notify API, per platform).
    open: iOS's threshold and hysteresis.
 8. The shadow per size, and how much it rises over text.
    Measured on macOS 27: in dark mode 1.55 times as dark and 1.1 times
-   as wide, over light and dark content alike (§5).
+   as wide, over light and dark content alike (§5). `.clear` casts none
+   in either appearance.
 9. The spacing and bridge profile of `GlassEffectContainer(spacing: 20)`
    with a 10 px gap.
    Measured on macOS 27: the 10 px gap stays open at rest, so a group

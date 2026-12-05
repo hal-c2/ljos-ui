@@ -12,7 +12,7 @@
 // draws both and a test can set each without the system.
 //
 // `glassTint` is how far the user's look is from Clear (0) to Tinted (1):
-// every number of the material is a line between the two ends
+// every number of the material lies between the two ends
 // (LiquidGlass.materialFor). The `clear` property is a different thing,
 // SwiftUI's `Glass.clear` variant for glass over media: one material in
 // both appearances, with no fill and no curve (LiquidGlass.clearVariant).
@@ -84,7 +84,7 @@ Item {
     property point glowAt: Qt.point(width / 2, height / 2)
 
     // The material, from the tier and the settings (§5, §7).
-    readonly property var look: LiquidGlass.materialFor(size, darkMaterial, glassTint)
+    readonly property var look: LiquidGlass.materialFor(width, height, darkMaterial, glassTint)
     readonly property real fillAlpha: highContrast ? LiquidGlass.contrastFill
                                       : clear ? 0 : Math.min(1, look.fill)
     // The material's own fill: white in light mode, #1c1c1e in dark.
@@ -123,9 +123,12 @@ Item {
     // The fill Clear glass adds over a busy backdrop: the material's own
     // colour. DECISION: it scales with Clear's clarity, so it fades out
     // with the sharp picture on larger glass, where Apple's shows none.
+    // A tint takes its place as far as the tint is opaque: Apple's light
+    // `.tint(.blue)` reads (0, 120, 228), which white laid under the blue
+    // would pale to (33, 134, 233) (§10.5).
     readonly property color contrastFillAmount: {
         const a = highContrast || clear || prominent ? 0
-                : look.contrast * LiquidGlass.clarityFor(width, height, 0) * presence
+                : look.contrast * LiquidGlass.clarityFor(width, height, 0) * (1 - tint.a) * presence
         return darkMaterial ? Qt.rgba(0x1c / 255, 0x1c / 255, 0x1e / 255, a) : Qt.rgba(1, 1, 1, a)
     }
     readonly property real saturationAmount: highContrast || clear ? 1 : look.saturation
@@ -150,8 +153,11 @@ Item {
     readonly property real borderWidthAmount: highContrast || borders ? 1 : 0
     readonly property color borderColorAmount: dark ? Qt.rgba(1, 1, 1, LiquidGlass.borderAlpha * presence)
                                                     : Qt.rgba(0, 0, 0, LiquidGlass.borderAlpha * presence)
-    readonly property color shadowColorAmount: Qt.rgba(0, 0, 0, tier.shadowAlpha * presence
-                                                       * (dark ? LiquidGlass.darkShadow : 1))
+    // SwiftUI's `.clear` casts none: Apple's reads nothing beside it in
+    // either appearance (§10.8).
+    readonly property color shadowColorAmount: Qt.rgba(0, 0, 0, clear ? 0
+                                                       : tier.shadowAlpha * presence
+                                                         * (dark ? LiquidGlass.darkShadow : 1))
     readonly property real shadowBlurAmount: tier.shadowBlur * (dark ? LiquidGlass.darkShadowBlur : 1)
     // DECISION: under Reduce Transparency BackdropEffect draws this
     // instead (quality Auto). The styles go flat there anyway; it is for
