@@ -265,7 +265,8 @@ fn a_value_the_script_makes_is_copied_by_qts_rules() {
     // Kept apart: NaN is not equal to itself, and -0 equals 0.
     worker.send(s("[NaN, -0]")).expect("room in the inbox");
     owner.until("NaN and -0", |got| count_replies(got) == want + 1);
-    let WorkerValue::Array(items) = owner.replies().pop().expect("a reply") else {
+    let reply = owner.replies().pop().expect("a reply");
+    let WorkerValue::Array(items) = &reply else {
         panic!("not an array");
     };
     assert!(matches!(items[0], WorkerValue::Number(x) if x.is_nan()));
@@ -1078,8 +1079,27 @@ fn a_reply_a_retirement_cut_off_while_it_waited_for_room_is_dropped() {
     // retirement cuts "a" off: its answer is not given once room is made.
     let (mut owner, ui) = Owner::new(1);
     let worker = start(ui, script("echo.js", ECHO), WorkerConfig::default());
+    owner.inbox.observe_as("ljos_worker.test.cut-reply", None);
     worker.send(s("a")).expect("room");
     running(&worker);
+    // Retired only once the answer waits for room, so that the cut is the
+    // one this test is about.
+    let give_up = Instant::now() + PATIENCE;
+    loop {
+        let waiting = ljos_runtime::observe::mailboxes(0)
+            .into_iter()
+            .find(|m| m.name == "ljos_worker.test.cut-reply")
+            .map(|m| m.waiting);
+        if waiting == Some(1) {
+            break;
+        }
+        assert!(
+            Instant::now() < give_up,
+            "the answer never waited for room ({waiting:?} waiting); the worker said {:#?}",
+            owner.got
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
     let retired = worker.retire();
     let give_up = Instant::now() + PATIENCE;
     while !retired.is_finished() {
@@ -1247,6 +1267,54 @@ fn a_value_sent_nested_deeper_than_a_copy_may_be_is_a_warning() {
     assert!(warnings[0].contains("nested deeper"), "{warnings:?}");
 }
 
+/// A million arrays, one in the other: deeper than any stack could drop
+/// by recursion.
+fn a_million_deep() -> WorkerValue {
+    let mut deep = WorkerValue::Null;
+    for _ in 0..1_000_000 {
+        deep = WorkerValue::Array(vec![deep]);
+    }
+    deep
+}
+
+/// Runs `test` on a thread with the default 2 MiB stack.
+fn on_a_normal_thread(test: impl FnOnce() + Send + 'static) {
+    std::thread::Builder::new()
+        .stack_size(2 * 1024 * 1024)
+        .spawn(test)
+        .expect("a thread")
+        .join()
+        .expect("the test's thread ended without a panic");
+}
+
+#[test]
+fn a_value_deeper_than_the_stack_is_dropped() {
+    on_a_normal_thread(|| {
+        drop(a_million_deep());
+        let mut object = WorkerValue::Null;
+        for i in 0..1_000_000 {
+            object = WorkerValue::Object(vec![(format!("k{}", i % 3), object)]);
+        }
+        drop(object);
+    });
+}
+
+#[test]
+fn a_value_deeper_than_the_stack_sent_to_a_worker_is_refused_and_dropped() {
+    on_a_normal_thread(|| {
+        let (mut owner, ui) = Owner::new(64);
+        let text = "WorkerScript.onMessage = function (m) { WorkerScript.sendMessage(m === 'after' ? m : 'got') }";
+        let worker = start(ui, script("deeper.js", text), WorkerConfig::default());
+        worker.send(a_million_deep()).expect("room");
+        worker.send(s("after")).expect("room");
+        owner.until("the answer after", |got| count_replies(got) == 1);
+        assert_eq!(owner.replies(), vec![s("after")]);
+        let warnings = owner.warnings();
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("nested deeper"), "{warnings:?}");
+    });
+}
+
 #[test]
 fn negative_zero_crosses_both_ways() {
     let (mut owner, ui) = Owner::new(64);
@@ -1297,4 +1365,17 @@ fn a_lone_surrogate_is_sent_as_a_replacement_character() {
     worker.send(s("go")).expect("room");
     owner.until("the answer", |got| count_replies(got) == 1);
     assert_eq!(owner.replies(), vec![s("a\u{FFFD}b")]);
+}
+
+#[test]
+fn a_lone_surrogate_is_replaced_whatever_the_script_made_of_to_well_formed() {
+    let (mut owner, ui) = Owner::new(64);
+    let text = "String.prototype.toWellFormed = function () { throw new Error('replaced') }
+WorkerScript.onMessage = function (m) { WorkerScript.sendMessage('\\ud800') }";
+    let worker = start(ui, script("replaced.js", text), WorkerConfig::default());
+    worker.send(s("go")).expect("room");
+    owner.until("the answer", |got| count_replies(got) == 1);
+    assert_eq!(owner.replies(), vec![s("\u{FFFD}")]);
+    assert!(owner.warnings().is_empty(), "{:?}", owner.warnings());
+    assert!(owner.faults().is_empty(), "{:?}", owner.faults());
 }
