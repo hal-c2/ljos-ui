@@ -74,14 +74,24 @@ impl Clipboard {
     }
 
     /// What the clipboard holds: the service's text, else what was last
-    /// copied here.
+    /// copied here when the service has nothing to say.
+    ///
+    /// A service that said it holds no text ([`has_text`] answered)
+    /// pastes nothing, even when its `text` is `None`: what was copied
+    /// here before is not on the clipboard any more, and pasting it would
+    /// put back what another application replaced.
+    ///
+    /// [`has_text`]: ClipboardService::has_text
     pub fn text(&self) -> String {
-        let asked = self
-            .platform
-            .borrow()
-            .as_ref()
-            .and_then(|p| p.clipboard().text(ClipboardMode::Clipboard));
-        asked.unwrap_or_else(|| self.text.borrow().clone())
+        let service = self.platform.borrow().as_ref().map(|p| p.clipboard());
+        let Some(service) = service else {
+            return self.text.borrow().clone();
+        };
+        match service.text(ClipboardMode::Clipboard) {
+            Some(text) => text,
+            None if service.has_text(ClipboardMode::Clipboard).is_some() => String::new(),
+            None => self.text.borrow().clone(),
+        }
     }
 
     /// Whether [`Clipboard::text`] would be something to paste, asked
