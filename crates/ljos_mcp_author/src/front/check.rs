@@ -128,14 +128,14 @@ pub(super) fn run(
                     "io",
                     format!("cannot read the file: {why}"),
                 ));
-                loader.insert(&key, None);
+                loader.insert(&key, path, None);
                 continue;
             }
         };
         let allocator = Allocator::default();
         let parsed = ljos_syntax::parse(&allocator, &text);
         if parsed.is_ok() {
-            loader.insert(&key, Some(summarize(&parsed.document)));
+            loader.insert(&key, path, Some(summarize(&parsed.document)));
             parsed_ok.push((index, key, text));
             continue;
         }
@@ -160,7 +160,7 @@ pub(super) fn run(
             ));
         }
         // Others that build on this file still know what of it parsed.
-        loader.insert_partial(&key, &text);
+        loader.insert_partial(&key, path, &text);
     }
 
     for (index, _, _) in &parsed_ok {
