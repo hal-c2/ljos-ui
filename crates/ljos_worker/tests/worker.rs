@@ -495,12 +495,11 @@ fn a_panic_ends_the_worker_and_what_is_sent_after_is_refused() {
 
 #[test]
 fn a_full_inbox_refuses_and_says_so_once() {
-    let (mut owner, ui) = Owner::new(1024);
-    let text = "WorkerScript.onMessage = function (m) {
-    if (m === 'wait') { var end = Date.now() + 300; while (Date.now() < end) {} }
-    WorkerScript.sendMessage(m)
-}";
-    let worker = start(ui, script("slow.js", text), WorkerConfig::default());
+    // The UI inbox holds one delivery, and `Ready` fills it: the worker's
+    // answer to the first message waits for room the owner does not make
+    // until every message is sent, so the worker takes nothing meanwhile.
+    let (mut owner, ui) = Owner::new(1);
+    let worker = start(ui, script("echo.js", ECHO), WorkerConfig::default());
     worker.send(s("wait")).expect("room");
     running(&worker);
     let mut refused = Vec::new();
@@ -577,14 +576,39 @@ fn an_idle_worker_thread_does_not_wake() {
     let worker = start(ui, script("echo.js", ECHO), WorkerConfig::default());
     worker.send(s("one")).expect("room");
     owner.until("the answer", |got| count_replies(got) == 1);
-    // Let it reach the inbox's `recv` and sleep there.
-    std::thread::sleep(Duration::from_millis(100));
+    asleep(worker.thread_name());
     let before = switches_of(worker.thread_name());
     let wakes = worker.stats().wakes;
     std::thread::sleep(Duration::from_millis(300));
     let after = switches_of(worker.thread_name());
     assert_eq!(before, after, "the idle worker's thread was switched in");
     assert_eq!(worker.stats().wakes, wakes);
+}
+
+/// Waits until the thread named `name` sleeps: an idle worker sleeps only
+/// in its inbox's `recv`, after the idle work is done.
+#[cfg(target_os = "linux")]
+fn asleep(name: &str) {
+    let comm: String = name.chars().take(15).collect();
+    let give_up = Instant::now() + PATIENCE;
+    loop {
+        let state = std::fs::read_dir("/proc/self/task")
+            .expect("/proc/self/task")
+            .filter_map(|task| {
+                let path = task.ok()?.path();
+                let found = std::fs::read_to_string(path.join("comm")).ok()?;
+                (found.trim() == comm).then(|| std::fs::read_to_string(path.join("stat")).ok())?
+            })
+            .next()
+            .unwrap_or_else(|| panic!("no thread named {comm}"));
+        // `pid (comm) state ...`: the state follows the last `)`.
+        let state = state[state.rfind(')').expect("a stat line") + 1..].trim_start();
+        if state.starts_with('S') {
+            return;
+        }
+        assert!(Instant::now() < give_up, "{comm} never slept: {state}");
+        std::thread::sleep(Duration::from_millis(1));
+    }
 }
 
 /// The context switches of the thread named `name`, as the kernel counts
