@@ -34,7 +34,17 @@
 //!   is an error but the first is kept.
 //! - [`Parsed::panicked`] is set only when no root object could be started
 //!   (its type name is missing). The document then has the header and an
-//!   empty root whose type name is `""`.
+//!   empty root whose type name is `""`. A file of components
+//!   ([`ast::LjosDocument::rootless`]) has such a root too, holding them, and
+//!   is not panicked.
+//!
+//! # TC39's imports
+//!
+//! A `.ljos` file's `import { a } from "./m.lts"` and `import * as M from …`
+//! are kept as written in `module_imports`. Each that brings a script, or a
+//! directory under a name, is also added to `imports` in QML's form, marked
+//! `lowered` (see `imports.rs`), so what reads a file's scripts reads these
+//! too; a printer leaves the lowered ones out.
 //!
 //! [`Parsed::is_ok`] is still the test for a clean file. Code that must not
 //! act on a damaged file (the compiler) keeps checking it; code that wants the
@@ -74,6 +84,7 @@ pub use oxc_parser::qml::ast;
 use oxc_diagnostics::OxcDiagnostic;
 use oxc_parser::Parser;
 
+mod imports;
 mod literals;
 mod sugar;
 
@@ -124,7 +135,8 @@ fn parse_first<'a>(
     allocator: &'a Allocator,
     source: &'a str,
 ) -> (Parsed<'a>, Vec<oxc_parser::qml::sugar::Edit>) {
-    let parsed = Parser::new(allocator, source, SourceType::ts()).parse_qml();
+    let mut parsed = Parser::new(allocator, source, SourceType::ts()).parse_qml();
+    imports::lower(&mut parsed.document);
     (
         Parsed {
             document: parsed.document,

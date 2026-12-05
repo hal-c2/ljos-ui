@@ -693,11 +693,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             .filter_map(|module| oracle.module_type(module, name))
             .any(|ty| oracle.is_value(ty));
         if !is_value {
-            self.report(
-                Code::UnknownType,
-                ljos_front::unknown_type(oracle, one),
-                span,
-            );
+            self.report(Code::UnknownType, types.unknown_type(&[one]), span);
         }
     }
 

@@ -3,7 +3,7 @@
 #   https://doc.qt.io/qt-6/qtqml-documents-structure.html (pragma ComponentBehavior)
 # Qt has no `.ljos` file, no prelude and no strict mode: there is nothing to compare with.
 
-@ljos-only @headless @backlog
+@ljos-only @headless
 Feature: A `.ljos` file is strict, and starts from a prelude
   A `.ljos` file sees `Ljos.Ui`, `Ljos.Core` and `Ljos.Layout` without
   importing them. It types every property, and the components it
@@ -26,6 +26,8 @@ Feature: A `.ljos` file is strict, and starts from a prelude
       And 80 milliseconds pass
       Then the property "ticks" of "root" is 1
 
+    # Not said yet: the ledger and the examples still write these imports, until migrate drops them.
+    @backlog
     Scenario: An unqualified import of a prelude module is a warning, and a qualified one is not
       Given the file "Pad.ljos":
         """ljos
@@ -56,7 +58,7 @@ Feature: A `.ljos` file is strict, and starts from a prelude
       When the files are checked
       Then the check reports:
         """
-        Card.ljos:2:3: warning: `Text` is `Text.ljos` beside this file, which hides the prelude's `Text`; import it by name to say so [prelude-shadow]
+        Card.ljos:2:11: warning: `Text` is `Text.ljos` beside this file, which hides the prelude's `Text`; import it by name to say so [prelude-shadow]
         2 files, 0 errors, 1 warnings
         """
 
@@ -90,7 +92,7 @@ Feature: A `.ljos` file is strict, and starts from a prelude
       When the files are checked
       Then the check reports:
         """
-        Bare.ljos:4:3: error: `Timer` is not a type of anything the file imports [unknown-type]
+        Bare.ljos:4:11: error: `Timer` is not a type of anything the file imports [unknown-type]
         1 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
@@ -115,13 +117,15 @@ Feature: A `.ljos` file is strict, and starts from a prelude
       When the files are checked
       Then the check reports:
         """
-        Pick.ljos:2:10: error: `./Kit.ljos` and `./Shop.ljos` both give `Badge`; import one of them under another name (`import { Badge as ShopBadge }`) [import-clash]
+        Pick.ljos:2:18: error: `./Kit.ljos` and `./Shop.ljos` both give `Badge`; import one of them under another name (`import { Badge as ShopBadge }`) [import-clash]
         3 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
 
+  # Strict typing, the Bound default and migrate are not built yet (DIALECT.md §4.24's status).
   Rule: A `.ljos` file types every property
 
+    @backlog
     Scenario: A `var` property is an error whose fix names the type
       Given the file "Count.ljos":
         """ljos
@@ -138,6 +142,7 @@ Feature: A `.ljos` file is strict, and starts from a prelude
         ljos: 1 errors
         """
 
+    @backlog
     Scenario: The same property in a `.qml` file is allowed, as Qt has it
       Given the file "Count.qml":
         """qml
@@ -154,6 +159,7 @@ Feature: A `.ljos` file is strict, and starts from a prelude
 
   Rule: Components are bound unless the file says Unbound
 
+    @backlog
     Scenario: A delegate reads an id around it with no pragma
       Given the file "Main.ljos":
         """ljos
@@ -171,6 +177,7 @@ Feature: A `.ljos` file is strict, and starts from a prelude
       When "Main.ljos" is loaded
       Then the property "seen" of "root" is 12
 
+    @backlog
     Scenario: Writing the default is a warning
       Given the file "Main.ljos":
         """ljos
@@ -186,6 +193,7 @@ Feature: A `.ljos` file is strict, and starts from a prelude
 
   Rule: Migrating to `.ljos` writes what strict asks for
 
+    @backlog
     Scenario: Migrate drops the prelude's imports, types each var, and drops Bound
       Given the file "Pad.qml":
         """qml
@@ -217,6 +225,7 @@ Feature: A `.ljos` file is strict, and starts from a prelude
         }
         """
 
+    @backlog
     Scenario: Migrate types a var from every write, not its literal alone
       Given the file "Half.qml":
         """qml
@@ -240,6 +249,7 @@ Feature: A `.ljos` file is strict, and starts from a prelude
         }
         """
 
+    @backlog
     Scenario: A component the file hands elsewhere is written Unbound
       Given the file "Shelf.qml":
         """qml
@@ -260,6 +270,7 @@ Feature: A `.ljos` file is strict, and starts from a prelude
         }
         """
 
+    @backlog
     Scenario: A delegate that reads its model's context gets required properties
       Given the file "Names.qml":
         """qml

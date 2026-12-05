@@ -205,6 +205,9 @@ impl TypeOracle for Runtime {
         // QtQuick comes with QtQml, as Qt's does.
         let modules: &[&str] = match uri {
             "QtQuick" => &["QtQuick", "QtQml"],
+            // What a `.ljos` file's prelude gives, from the types here.
+            "Ljos.Ui" => &["QtQuick"],
+            "Ljos.Core" => &["QtQml"],
             uri => &[uri][..],
         };
         self.types

@@ -1,6 +1,7 @@
 import Ljos.Ui
 import Ljos.Core
 import Ljos.Design
+import { Pages } from "./Pages.ljos"
 import "logic/dial.ts" as Dial
 
 // Kestrel, a made-up watch: its software, for a round screen of 454 by

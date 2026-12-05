@@ -95,6 +95,9 @@ fn lookups(source: &str, queries: &[(&str, &str)]) -> Vec<String> {
                     Some(Target::Global(Global::Qml)) => "QML global".to_string(),
                     Some(Target::Global(Global::Js)) => "JS global".to_string(),
                     Some(Target::Global(Global::Core)) => "Ljos.Core global".to_string(),
+                    Some(Target::Imported { specifier, name }) => {
+                        format!("{name} of {specifier}")
+                    }
                 });
                 said
             })
