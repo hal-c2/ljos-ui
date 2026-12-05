@@ -1,7 +1,7 @@
 # The theme file
 
 A theme file sets the roles of `Ljos.Design` (`Colors`, `Spacing`,
-`Shape`, `Typography`, `Motion`) without a change to the QML and without Rust. This
+`Corners`, `Typography`, `Motion`) without a change to the QML and without Rust. This
 page is the contract: every runtime that reads a theme (the desktop runner,
 `ljos render`, `ljos audit`, the dev host, ljos-web) finds the same file and
 reads it the same way. How the native runner applies it, and how a running
@@ -44,7 +44,7 @@ module's value.
     "scrim": "#80000000"
   },
   "Spacing": { "md": 20 },
-  "Shape": { "medium": 10, "large": 16 },
+  "Corners": { "medium": 10, "large": 16 },
   "Typography": { "bodySize": 15 },
   "Motion": { "press": 90, "easeOut": [0.2, 0, 0, 1, 1, 1] }
 }
@@ -55,7 +55,7 @@ module's value.
 | `Colors` | `seedHue` | a number, the hue the palette is made from |
 | `Colors` | the colour roles below | a colour, or an object with any of `light`, `dark`, `lightHigh`, `darkHigh`, each a colour |
 | `Spacing` | `unit`, `none`, `xxs`, `xs`, `sm`, `md`, `lg`, `xl`, `xxl`, `xxxl` | a whole number of pixels, at least 0 |
-| `Shape` | `small`, `medium`, `large`, `full` | a whole number of pixels, at least 0 |
+| `Corners` | `small`, `medium`, `large`, `full` | a whole number of pixels, at least 0 |
 | `Typography` | `{step}Size`, `{step}LineHeight` | a whole number of pixels, at least 0 |
 | `Typography` | `{step}Weight` | a whole number, 1 to 1000 |
 | `Motion` | the durations, and `press` | a whole number of milliseconds, at least 0 |
@@ -71,13 +71,20 @@ is negative. `Typography`'s line heights do not follow
 `unit`: they are on a baseline grid of their own, 4 px, and a theme changes
 one with its `{step}LineHeight`.
 
-`Shape`'s roles are corner radii: `small` (4) for what sits inside
+`Corners`' roles are corner radii: `small` (4) for what sits inside
 something else, `medium` (8) for a control, `large` (12) for a surface and
 `full` (9999) for a pill, which a `Rectangle` takes as half its shorter
 side whatever its size. They do not follow `unit`; a theme sets each on its
-own. `Ljos.Controls`' `Theme.radius` is `Shape.medium`, and its small and
-large corners are `Shape.small` and `Shape.large`, so a theme that rounds
+own. `Ljos.Controls`' `Theme.radius` is `Corners.medium`, and its small and
+large corners are `Corners.small` and `Corners.large`, so a theme that rounds
 the module rounds the controls too.
+
+`Corners` was called `Shape` at first, and a singleton of that name hid the
+`Shape` item from every file that imports `Ljos.Design` after
+`QtQuick.Shapes` or `Ljos.Ui`. A theme file or Design Tokens with a
+`"Shape"` group are still read for one release, as `Corners`, with a
+warning that names the new key: `"Shape" is now "Corners": rename the
+group to "Corners"`.
 
 A `pressScale` the theme gives is the scale a control takes while it is
 pressed. With reduced motion it is 1 whatever the theme gives, as the
@@ -146,7 +153,7 @@ The groups are the singletons and the tokens their roles:
 |---|---|
 | a colour | `color`, in sRGB with its `hex`; a group of `light`, `dark`, `lightHigh` and `darkHigh` tokens when the variants differ |
 | `seedHue`, `enterScale`, `pressScale`, the gestures | `number` |
-| `Spacing`, `Shape`, `Typography`'s sizes and line heights | `dimension` in `px` |
+| `Spacing`, `Corners`, `Typography`'s sizes and line heights | `dimension` in `px` |
 | `Typography`'s weights | `fontWeight` |
 | `Motion`'s durations | `duration` in `ms` |
 | `Motion`'s curves | `cubicBezier`; a curve of more than one segment is kept whole under `$extensions."dev.ljos".bezierCurve` |
