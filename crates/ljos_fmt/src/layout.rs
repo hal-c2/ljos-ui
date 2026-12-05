@@ -5,7 +5,7 @@ use ljos_syntax::{
     Comment, GetSpan, Parsed, Span,
     ast::{
         LjosBinding, LjosBindingValue, LjosImport, LjosImportSource, LjosInlineComponent,
-        LjosMember, LjosObject, LjosPragma, LjosPropertyDeclaration,
+        LjosMember, LjosModuleImport, LjosObject, LjosPragma, LjosPropertyDeclaration,
     },
 };
 
@@ -34,6 +34,8 @@ enum Node<'t, 'a> {
     Comment(&'t Comment),
     Pragma(&'t LjosPragma<'a>),
     Import(&'t LjosImport<'a>),
+    /// TC39's `import { … } from "…"`.
+    ModuleImport(&'t LjosModuleImport<'a>),
     Root(&'t LjosObject<'a>),
     /// A member and the start of the one after it, if any.
     Member(&'t LjosMember<'a>, Option<u32>),
@@ -45,6 +47,7 @@ impl Node<'_, '_> {
             Node::Comment(c) => c.span,
             Node::Pragma(p) => p.span,
             Node::Import(i) => i.span,
+            Node::ModuleImport(i) => i.span,
             Node::Root(o) => o.span,
             Node::Member(m, _) => member_span(m),
         }
@@ -55,7 +58,10 @@ impl Node<'_, '_> {
     }
 
     fn is_header(&self) -> bool {
-        matches!(self, Node::Pragma(_) | Node::Import(_))
+        matches!(
+            self,
+            Node::Pragma(_) | Node::Import(_) | Node::ModuleImport(_)
+        )
     }
 }
 
@@ -176,8 +182,23 @@ impl<'s> Printer<'s> {
         let doc = &parsed.document;
         let mut nodes: Vec<Node<'_, '_>> = Vec::new();
         nodes.extend(doc.pragmas.iter().map(Node::Pragma));
-        nodes.extend(doc.imports.iter().map(Node::Import));
-        nodes.push(Node::Root(&doc.root));
+        // A lowered import is a TC39 one again, at the same span.
+        nodes.extend(
+            doc.imports
+                .iter()
+                .filter(|i| !i.lowered)
+                .map(Node::Import),
+        );
+        nodes.extend(doc.module_imports.iter().map(Node::ModuleImport));
+        if doc.rootless {
+            // A file of components: each is at the top, as a root would be.
+            for (index, member) in doc.root.members.iter().enumerate() {
+                let next = doc.root.members.get(index + 1).map(|m| member_span(m).start);
+                nodes.push(Node::Member(member, next));
+            }
+        } else {
+            nodes.push(Node::Root(&doc.root));
+        }
         nodes.sort_by_key(|n| n.span().start);
         let spans: Vec<Span> = nodes.iter().map(Node::span).collect();
         let loose = self.loose_comments(0, self.src.len() as u32, spans.into_iter());
@@ -235,6 +256,10 @@ impl<'s> Printer<'s> {
                 }
                 Node::Import(i) => {
                     self.import(i);
+                    self.line_has_code = true;
+                }
+                Node::ModuleImport(i) => {
+                    self.module_import(i);
                     self.line_has_code = true;
                 }
                 Node::Root(o) => {
@@ -296,6 +321,46 @@ impl<'s> Printer<'s> {
             canonical.push_str(" as ");
             canonical.push_str(alias.name.as_str());
         }
+        self.header(import.span, canonical);
+    }
+
+    /// `import { a, type T, b as c } from "./m.lts"` or `import * as M from
+    /// "./m.lts"`, with the specifier's quotes as written.
+    fn module_import(&mut self, import: &LjosModuleImport<'_>) {
+        let mut canonical = String::from("import ");
+        if import.type_only {
+            canonical.push_str("type ");
+        }
+        if let Some(namespace) = &import.namespace {
+            canonical.push_str("* as ");
+            canonical.push_str(namespace.name.as_str());
+        } else {
+            let names: Vec<String> = import
+                .names
+                .iter()
+                .map(|name| {
+                    let mut written = String::new();
+                    if name.type_only {
+                        written.push_str("type ");
+                    }
+                    written.push_str(name.imported.name.as_str());
+                    if let Some(local) = &name.local {
+                        written.push_str(" as ");
+                        written.push_str(local.name.as_str());
+                    }
+                    written
+                })
+                .collect();
+            if names.is_empty() {
+                canonical.push_str("{}");
+            } else {
+                canonical.push_str("{ ");
+                canonical.push_str(&names.join(", "));
+                canonical.push_str(" }");
+            }
+        }
+        canonical.push_str(" from ");
+        canonical.push_str(self.text(import.specifier_span));
         self.header(import.span, canonical);
     }
 
@@ -438,6 +503,9 @@ impl<'s> Printer<'s> {
             || self.has_comment(object.span.end, span.end)
         {
             return self.as_written(span, level);
+        }
+        if component.export.is_some() {
+            self.out.push_str("export ");
         }
         self.out.push_str("component ");
         self.out.push_str(component.name.name.as_str());
