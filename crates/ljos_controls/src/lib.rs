@@ -46,6 +46,7 @@ mod page_indicator;
 mod parts;
 mod platform_menu;
 mod popup;
+pub mod registration;
 mod rows;
 mod scroll_bar;
 mod scroll_view;
@@ -70,8 +71,6 @@ mod tumbler;
 mod util;
 mod value_controls;
 mod window;
-
-use std::cell::Cell;
 
 use ljos_engine::{Engine, LjosType, MetaRef, Version};
 
@@ -145,17 +144,19 @@ const CONTROLS: [&str; 6] = [
     "QtQuick.Controls.macOS",
 ];
 
-/// Set once the modules are in an engine.
-#[derive(Default)]
-struct Registered(Cell<bool>);
-
 /// Registers `QtQuick.Templates`, `QtQuick.Controls` and
 /// `QtQuick.Controls.Basic`, and `Window` in `QtQuick`. Call it after
 /// `ljos_quick::register`; calling it again does nothing.
+///
+/// It is one part, [`registration::CONTROLS`]: a control's template, its
+/// style's file and the popups it opens reach one another through the
+/// style's QML, which a build cannot follow type by type, so a program
+/// that names a control keeps them all.
 pub fn register(engine: &Engine) {
-    if engine.extension::<Registered>().0.replace(true) {
-        return;
-    }
+    engine.register_part(&registration::CONTROLS);
+}
+
+fn register_controls(engine: &Engine) {
     engine.register_module(ljos_engine::module!("QtQuick.Templates" 2.15 => [
         Control, AbstractButton, Button, ToolButton, CheckBox, RadioButton, Switch,
         Pane, Frame, GroupBox, ToolBar, Page, Label,
