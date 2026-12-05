@@ -383,6 +383,12 @@ How the macOS controls lay out, measured on macOS 27 against
   (1, 116, 242) over both an orange and a yellow bar. Ljós's
   `prominentAlpha` is 1 (§5): the accent alone, `#007aff` a few levels
   off Apple's.
+- **A small control's glass** over the scene's red bar, Apple | Ljós:
+  Clear light (255, 151, 149) | (255, 146, 146), dark (217, 106, 106) |
+  (219, 103, 103); Tinted light (255, 201, 200) | (255, 193, 193), dark
+  (123, 70, 68) | (125, 66, 67). The scene sets `MacOSTheme.glassLook`,
+  so its Tinted pass draws the controls Tinted too; before it did not,
+  and Ljós's Tinted controls were drawn Clear.
 
 Legibility:
 

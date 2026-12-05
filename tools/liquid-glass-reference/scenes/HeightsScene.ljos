@@ -12,10 +12,12 @@ Item {
     width: 400; height: 200
     BarsBackdrop { anchors.fill: parent }
     // `ljos render` has no system: the scene turns the style's glass on itself,
-    // and run.sh's dark pass renders a copy with dark set to true.
+    // and run.sh's dark pass renders a copy with dark set to true, its TINT=1
+    // pass one with the Tinted look (1).
     Component.onCompleted: {
         MacOSTheme.glass = true
         MacOSTheme.dark = false
+        MacOSTheme.glassLook = 0
     }
 
     Button {
