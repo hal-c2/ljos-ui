@@ -151,6 +151,12 @@ impl ClipboardService for MemoryClipboard {
         }
     }
 
+    // Always there: without text it holds none, which is an answer, so a
+    // paste after a picture was copied gets nothing.
+    fn has_text(&self, mode: ClipboardMode) -> Option<bool> {
+        Some(self.text(mode).is_some_and(|text| !text.is_empty()))
+    }
+
     fn set_text(&self, mode: ClipboardMode, text: &str) -> Result<(), ClipboardError> {
         match mode {
             ClipboardMode::Clipboard => {
@@ -267,13 +273,53 @@ mod tests {
 
     #[test]
     fn whether_there_is_text_follows_the_text_unless_the_service_says_otherwise() {
+        // A service that keeps the default.
+        struct Said(Option<&'static str>);
+        impl ClipboardService for Said {
+            fn text(&self, _: ClipboardMode) -> Option<String> {
+                self.0.map(str::to_owned)
+            }
+            fn set_text(&self, _: ClipboardMode, _: &str) -> Result<(), ClipboardError> {
+                Ok(())
+            }
+            fn html(&self) -> Option<String> {
+                None
+            }
+            fn set_html(&self, _: &str, _: &str) -> Result<(), ClipboardError> {
+                Ok(())
+            }
+            fn image(&self) -> Option<ClipboardImage> {
+                None
+            }
+            fn set_image(&self, _: ClipboardImage) -> Result<(), ClipboardError> {
+                Ok(())
+            }
+            fn clear(&self, _: ClipboardMode) -> Result<(), ClipboardError> {
+                Ok(())
+            }
+        }
+        let mode = ClipboardMode::Clipboard;
+        assert_eq!(Said(None).has_text(mode), None);
+        assert_eq!(Said(Some("copied")).has_text(mode), Some(true));
+        assert_eq!(Said(Some("")).has_text(mode), Some(false));
+    }
+
+    #[test]
+    fn the_application_s_own_clipboard_always_says_whether_it_holds_text() {
         let c = MemoryClipboard::default();
-        assert_eq!(c.has_text(ClipboardMode::Clipboard), None);
+        assert_eq!(c.has_text(ClipboardMode::Clipboard), Some(false));
         c.set_text(ClipboardMode::Clipboard, "copied").unwrap();
         assert_eq!(c.has_text(ClipboardMode::Clipboard), Some(true));
-        c.set_text(ClipboardMode::Clipboard, "").unwrap();
+        c.set_image(ClipboardImage {
+            width: 1,
+            height: 1,
+            rgba: vec![0; 4],
+        })
+        .unwrap();
         assert_eq!(c.has_text(ClipboardMode::Clipboard), Some(false));
-        assert_eq!(c.has_text(ClipboardMode::Selection), None);
+        assert_eq!(c.has_text(ClipboardMode::Selection), Some(false));
+        c.set_text(ClipboardMode::Selection, "picked").unwrap();
+        assert_eq!(c.has_text(ClipboardMode::Selection), Some(true));
     }
 
     #[test]

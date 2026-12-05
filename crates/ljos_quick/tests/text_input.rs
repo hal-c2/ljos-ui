@@ -738,6 +738,35 @@ fn a_pasteboard_without_text_pastes_nothing_copied_here_before() {
 }
 
 #[test]
+fn a_picture_copied_over_the_text_leaves_nothing_to_paste() {
+    let e = engine();
+    let (root, mut s) = ready(&e, EDITORS);
+    let input = find(&e, root, "input");
+    focus(&e, &mut s, input);
+    e.invoke_by_name(input, "select", &[Value::Int(6), Value::Int(11)])
+        .unwrap();
+    e.invoke_by_name(input, "copy", &[]).unwrap();
+    assert_eq!(get(&e, input, "canPaste"), Value::Bool(true));
+
+    // A picture replaced the text on the application's own clipboard, as
+    // one copied in another application replaces it on a desktop's: the
+    // clipboard is there and holds no text.
+    ljos_platform::Platform::of(&e)
+        .clipboard()
+        .set_image(ljos_platform::ClipboardImage {
+            width: 3,
+            height: 2,
+            rgba: vec![0; 3 * 2 * 4],
+        })
+        .unwrap();
+    Clipboard::of(&e).refresh(&e);
+    assert_eq!(get(&e, input, "canPaste"), Value::Bool(false));
+    set(&e, input, "cursorPosition", Value::Int(0));
+    e.invoke_by_name(input, "paste", &[]).unwrap();
+    assert_eq!(string(&e, input, "text"), "hello brave world");
+}
+
+#[test]
 fn an_assistive_technology_selects_and_types_in_an_editor() {
     let e = engine();
     let (root, mut s) = ready(&e, EDITORS);
