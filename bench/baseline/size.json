@@ -1,0 +1,9 @@
+{
+  "app": "bench/hello",
+  "profile": "small",
+  "target": "x86_64-unknown-linux-gnu",
+  "measure": "stripped",
+  "growth_percent": 2,
+  "bytes": null,
+  "rustc": null
+}

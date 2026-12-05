@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+#MISE description="What a program weighs: build the minimal app (bench/hello) and two corpus apps (calqlatr's controls, alarms' lists and text input) with `bundle --report` at the small profile, stripped, and print their sizes, sections and symbols by crate; --check holds the minimal app to its budget (bench/baseline/size.json, at most 2 % of growth)"
+#USAGE flag "--check" help="Build the minimal app alone and fail if its stripped size grew past what the budget allows"
+#USAGE flag "--update" help="Build the minimal app alone and write its stripped size into the budget (say why in the commit)"
+#USAGE flag "--budget <file>" help="The budget (default: bench/baseline/size.json)"
+#USAGE flag "--from <report>" help="Read a size.json a run wrote instead of building: with --check or --update, compare it with the budget or write it there; alone, print it as a table"
+#USAGE flag "--dry" help="Say what would be built and measured, and build nothing"
+set -euo pipefail
+# The runtime benches (bench, bench:egui) measure release builds in a
+# sandbox; this one weighs what ships, a `small` build (fat LTO, one
+# codegen unit, opt-level s), which takes long enough to link that it is a
+# task of its own rather than a section every bench run waits for.
+# shellcheck source-path=SCRIPTDIR source=../_lib/env.sh
+. "$(dirname "$0")/../_lib/env.sh"
+# Not cd'd to the checkout: a budget or a report named on the command line
+# is where the author is (from_asked).
+check=false update=false dry=false budget="" from=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --check) check=true ;;
+    --update) update=true ;;
+    --dry) dry=true ;;
+    --budget) budget="${2:?--budget needs a file}"; shift ;;
+    --budget=*) budget="${1#*=}" ;;
+    --from) from="${2:?--from needs a size.json}"; shift ;;
+    --from=*) from="${1#*=}" ;;
+    *) die "$(task_name): no option $1" ;;
+  esac
+  shift
+done
+[ "$check" = false ] || [ "$update" = false ] ||
+  die "$(task_name): --check compares with the budget and --update rewrites it: one or the other"
+if [ -n "$budget" ]; then budget="$(from_asked "$budget")"; else budget="$ljos_root/bench/baseline/size.json"; fi
+tool="$ljos_root/scripts/size_report.py"
+verdict=()
+[ "$check" = false ] || verdict=(check)
+[ "$update" = false ] || verdict=(check --update)
+
+if [ -n "$from" ]; then
+  from="$(from_asked "$from")"
+  [ -f "$from" ] || die "$(task_name): there is no report $from"
+  need_python3
+  if [ ${#verdict[@]} -gt 0 ]; then
+    exec python3 -I "$tool" "${verdict[@]}" "$from" --budget "$budget"
+  fi
+  exec python3 -I "$tool" table "$from"
+fi
+
+# The budget is the minimal app's alone: the corpus apps change with the
+# corpus, and say where a change went rather than whether it is allowed.
+apps=("$ljos_root/bench/hello")
+if [ ${#verdict[@]} -eq 0 ]; then
+  if [ -d "$ljos_root/corpus/qtdoc/examples" ]; then
+    # calqlatr is mostly controls (a pad of buttons in layouts); alarms is
+    # a list, a dialog, a text field, a tumbler and switches.
+    apps+=("$ljos_root/corpus/qtdoc/examples/demos/calqlatr" "$ljos_root/corpus/qtdoc/examples/tutorials/alarms")
+  else
+    echo "the qtdoc corpus is not checked out, so bench/hello is weighed alone (git submodule update --init --depth 1 corpus/qtdoc)"
+  fi
+fi
+out="$(checkout_dir bench-size)"
+bundle="$ljos_root/mise-tasks/bundle"
+
+if [ "$dry" = true ]; then
+  for app in "${apps[@]}"; do
+    "$bundle" "$app" --profile small --report --dry --out "$out/$(basename "$app")"
+  done
+  if [ ${#verdict[@]} -gt 0 ]; then
+    echo "then: python3 scripts/size_report.py ${verdict[*]} $out/hello.size.json --budget $budget"
+  fi
+  exit 0
+fi
+
+need_python3
+reports=()
+for app in "${apps[@]}"; do
+  name="$(basename "$app")"
+  "$bundle" "$app" --profile small --report --out "$out/$name" ||
+    die "$(task_name): $name did not build"
+  reports+=("$out/$name.size.json")
+  echo
+done
+if [ ${#verdict[@]} -gt 0 ]; then
+  exec python3 -I "$tool" "${verdict[@]}" "$out/hello.size.json" --budget "$budget"
+fi
+python3 -I "$tool" table "${reports[@]}"
+echo
+# Said, not enforced: --check is the gate.
+python3 -I "$tool" check "$out/hello.size.json" --budget "$budget" || true
