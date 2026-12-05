@@ -783,6 +783,43 @@ fn the_own_table_alone_has_the_modules_ljos_implements() {
     assert!(own.types.iter().all(|ty| ty.is_own));
 }
 
+/// A singleton named as a type of a module a file imports with it hides the
+/// type, or is hidden by it, by the order of the imports alone: `Shape`
+/// once hid the `Shape` item from files that imported `Ljos.Design` after
+/// `QtQuick.Shapes` or `Ljos.Ui` (#991).
+#[test]
+fn no_singleton_of_ljos_design_takes_the_name_of_another_modules_type() {
+    let own = own();
+    let design = own.modules.get("Ljos.Design").expect("Ljos.Design");
+    let mut singletons: Vec<&str> = design
+        .exports
+        .iter()
+        .filter(|(_, index)| own.types[**index].is_singleton)
+        .map(|(name, _)| *name)
+        .collect();
+    singletons.sort_unstable();
+    let mut clashes: Vec<String> = own
+        .modules
+        .iter()
+        .filter(|(uri, _)| **uri != "Ljos.Design")
+        .flat_map(|(uri, module)| {
+            singletons
+                .iter()
+                .filter(|name| module.exports.contains_key(*name))
+                .map(move |name| format!("{name} of {uri}"))
+        })
+        .collect();
+    clashes.sort_unstable();
+    assert!(
+        clashes.is_empty(),
+        "Ljos.Design has singletons named as these types: {clashes:?}"
+    );
+    assert_eq!(
+        singletons,
+        ["Colors", "Corners", "Motion", "Spacing", "Typography"]
+    );
+}
+
 #[test]
 fn the_own_table_alone_says_what_a_rectangle_is() {
     let rectangle = own_type("QtQuick", "Rectangle");
