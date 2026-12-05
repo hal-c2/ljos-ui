@@ -243,8 +243,82 @@ Feature: A program built from a directory carries only what its files reach
       And the packed application runs
       Then the packed application's errors mention "Page.qml was left out of this build: nothing reached it. Keep it with --keep"
 
+  Rule: A shaken build carries only the style it was built for
+
+    A program's style is chosen as its QML compiles (QT_QUICK_CONTROLS_STYLE,
+    else the configuration file QT_QUICK_CONTROLS_CONF names, else the
+    platform's), so a shaken build carries that style, its fallback, and
+    of them only the files its controls reach.
+
+    Background:
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Controls
+        ApplicationWindow {
+          Button { text: "Click" }
+        }
+        """
+      And the author's environment has no "MISE_ORIGINAL_CWD"
+      And the author's environment has no "QT_QUICK_CONTROLS_CONF"
+      And the author's environment has no "QT_QUICK_CONTROLS_FALLBACK_STYLE"
+
+    Scenario: Only the style the program uses is carried
+      Given the author's environment has "QT_QUICK_CONTROLS_STYLE" set to "Basic"
+      When the author runs "mise-tasks/bundle . --dry --report"
+      Then the command exits with status 0
+      And the command's output mentions "style: Basic"
+      And the command's output mentions "QtQuick/Controls/Basic/Button"
+      And the command's output does not mention "QtQuick/Controls/Fusion"
+      And the command's output does not mention "QtQuick/Controls/Material"
+      And the command's output does not mention "QtQuick/Controls/Universal"
+      And the command's output does not mention "Ljos/Controls"
+
+    Scenario: A style chosen by the configuration file is carried with its fallback, and no other
+      Given the text file "qtquickcontrols2.conf":
+        """
+        [Controls]
+        Style=Material
+        """
+      And the author's environment has no "QT_QUICK_CONTROLS_STYLE"
+      And the author's environment has "QT_QUICK_CONTROLS_CONF" set to "{project}/qtquickcontrols2.conf"
+      When the author runs "mise-tasks/bundle . --dry --report"
+      Then the command exits with status 0
+      And the command's output mentions "style: Material, falling back to Basic"
+      And the command's output mentions "QtQuick/Controls/Material/Button"
+      And the command's output does not mention "QtQuick/Controls/Fusion"
+      And the command's output does not mention "QtQuick/Controls/Universal"
+      And the command's output does not mention "Ljos/Controls"
+
+    Scenario: A program in Ljós's dialect carries none of QtQuick.Controls' styles
+      Given the file "App.ljos":
+        """ljos
+        import Ljos.Ui
+        import Ljos.Controls
+        Item {
+          Button { text: "Click" }
+        }
+        """
+      And the author's environment has "QT_QUICK_CONTROLS_STYLE" set to "Basic"
+      When the author runs "mise-tasks/bundle . --dry --report --root App"
+      Then the command exits with status 0
+      And the command's output mentions "style: none"
+      And the command's output mentions "Ljos/Controls/Button"
+      And the command's output does not mention "QtQuick/Controls/"
+
+    Scenario: A program started with a style its build left out says how to keep it
+      Given the author's environment has "QT_QUICK_CONTROLS_STYLE" set to "Universal"
+      When the shaken program built for the style "Basic" starts
+      Then the shaken program's errors mention "QT_QUICK_CONTROLS_STYLE names Universal, which this build left out"
+      And the shaken program's errors mention "--keep-style Universal"
+
+    Scenario: A program started with the style it was built for says nothing of it
+      Given the author's environment has "QT_QUICK_CONTROLS_STYLE" set to "Basic"
+      When the shaken program built for the style "Basic" starts
+      Then the shaken program's errors do not mention "left out"
+
   @backlog
-  Rule: A shaken build takes only the client, styles and pictures its QML reaches
+  Rule: A shaken build takes only the client and pictures its QML reaches
 
     Background:
       Given the file "Main.qml":
@@ -261,11 +335,6 @@ Feature: A program built from a directory carries only what its files reach
       When the author runs "mise-tasks/bundle . --dry --report"
       Then the command exits with status 0
       And the command's output does not mention "http"
-
-    Scenario: Only the style the program uses is carried
-      When the project is packed shaken
-      Then the shaken pack carries the style "Basic"
-      And the shaken pack carries no style besides "Basic"
 
     Scenario: A picture no file names is left out, and a kept one stays
       Given a 4 by 4 image file "img/used.png" filled with "#ff0000"
@@ -295,8 +364,10 @@ Feature: A program built from a directory carries only what its files reach
       When the author runs "mise-tasks/bundle . --dry --inspector"
       Then the command exits with status 0
       And the command's output mentions "malleable: keeps every standard module"
+      And the command's output mentions "carries every style"
 
     Scenario: Shaking is turned off by name
       When the author runs "mise-tasks/bundle . --dry --shake none"
       Then the command exits with status 0
       And the command's output mentions "--shake none"
+      And the command's output mentions "carries every style"
