@@ -8,6 +8,7 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
 use tokio::sync::Notify;
 
@@ -34,6 +35,11 @@ pub(crate) struct Shared {
     /// Messages up to this number are interrupted: the one running when the
     /// owner moved on to another script (see `Worker::retire`). 0: none.
     pub(crate) cut: AtomicU64,
+    /// Past this many nanoseconds after `born`, whatever runs is cut off,
+    /// the script's first run too: the grace a retirement gave the worker
+    /// (see `Worker::retire_within`). 0: no such limit.
+    pub(crate) cut_after: AtomicU64,
+    pub(crate) born: Instant,
     /// The number of the message being handled, counted from 1;
     /// [`LOADING`] while the script itself runs; 0 while the worker waits.
     pub(crate) running: AtomicU64,
@@ -50,7 +56,13 @@ pub(crate) struct Shared {
     pub(crate) wakes: AtomicU64,
     pub(crate) faults: AtomicU64,
     pub(crate) heap_bytes: AtomicU64,
+    /// `drained` when the worker last ran out of messages; [`NEVER`] before
+    /// it first did. At rest while it is at least `sent`.
+    pub(crate) rested: AtomicU64,
 }
+
+/// [`Shared::rested`] before the worker first ran out of messages.
+pub(crate) const NEVER: u64 = u64::MAX;
 
 impl Shared {
     pub(crate) fn new(id: WorkerId, label: String, thread_name: String, capacity: usize) -> Self {
@@ -62,6 +74,8 @@ impl Shared {
             stop: AtomicBool::new(false),
             wake: Notify::new(),
             cut: AtomicU64::new(0),
+            cut_after: AtomicU64::new(0),
+            born: Instant::now(),
             running: AtomicU64::new(0),
             ready: AtomicBool::new(false),
             alive: AtomicBool::new(true),
@@ -73,7 +87,23 @@ impl Shared {
             wakes: AtomicU64::new(0),
             faults: AtomicU64::new(0),
             heap_bytes: AtomicU64::new(0),
+            rested: AtomicU64::new(NEVER),
         }
+    }
+
+    /// Whether the worker has nothing to do: it has handled every message
+    /// it took, its replies are sent, and it waits for the next; or it has
+    /// ended. Its replies may still wait in the UI inbox.
+    pub(crate) fn at_rest(&self) -> bool {
+        if !self.alive.load(Ordering::Acquire) {
+            return true;
+        }
+        let rested = self.rested.load(Ordering::Acquire);
+        // A message taken counts in `drained` before the owner counts it
+        // in `sent`, so a rest may see more drained than sent.
+        rested != NEVER
+            && self.running.load(Ordering::Acquire) == 0
+            && rested >= self.sent.load(Ordering::Acquire)
     }
 
     pub(crate) fn stopping(&self) -> bool {
@@ -100,11 +130,28 @@ impl Shared {
         }
     }
 
-    /// Whether the message running now was cut off by a retirement.
+    /// Cuts off whatever runs once `grace` has passed from now.
+    pub(crate) fn cut_within(&self, grace: Duration) {
+        let at = self.born.elapsed().saturating_add(grace).as_nanos();
+        // At least 1: 0 means no limit.
+        let at = u64::try_from(at).unwrap_or(u64::MAX).max(1);
+        self.cut_after.store(at, Ordering::Release);
+    }
+
+    /// Whether the message running now was cut off by a retirement, or a
+    /// retirement's grace has run out while it runs.
     pub(crate) fn cut_off(&self) -> bool {
-        let cut = self.cut.load(Ordering::Acquire);
         let running = self.running.load(Ordering::Acquire);
-        cut != 0 && running != 0 && running <= cut
+        if running == 0 {
+            return false;
+        }
+        let cut = self.cut.load(Ordering::Acquire);
+        if cut != 0 && running <= cut {
+            return true;
+        }
+        // Only a retired worker reads the clock here.
+        let after = self.cut_after.load(Ordering::Acquire);
+        after != 0 && self.born.elapsed().as_nanos() >= u128::from(after)
     }
 
     pub(crate) fn bump(counter: &AtomicU64) {
@@ -184,6 +231,13 @@ impl WorkerProbe {
     /// list it.
     pub fn thread_name(&self) -> &str {
         &self.0.thread_name
+    }
+
+    /// Whether the worker has handled everything it was sent and sleeps,
+    /// or has ended. What it sent back may not have been delivered yet.
+    /// [`crate::WorkerConfig::on_rest`] is told each time it comes to rest.
+    pub fn at_rest(&self) -> bool {
+        self.0.at_rest()
     }
 }
 
