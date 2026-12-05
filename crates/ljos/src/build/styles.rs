@@ -9,6 +9,11 @@
 //! `ljos_controls`' files and `styles.pack` of `ljos_styles`'. The
 //! program's `modules.rs` embeds those, and names neither crate's whole
 //! pack, so the linker leaves both out of its binary.
+//!
+//! The files are taken from the packs of the build script's own
+//! `ljos_controls` and `ljos_styles`: a program that turns a style on
+//! (`styles-material`) turns it on in its `[build-dependencies]` `ljos`
+//! too, or its build carries none of that style's files.
 
 use std::collections::BTreeSet;
 use std::fmt;
