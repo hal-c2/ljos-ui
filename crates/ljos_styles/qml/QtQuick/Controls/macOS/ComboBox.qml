@@ -17,9 +17,16 @@ T.ComboBox {
     id: control
 
     readonly property var look: Aqua.roles(control.palette)
-    readonly property var metrics: Aqua.metrics(Aqua.regular)
+    // macOS 26's measures while Liquid Glass is on (Aqua.glassMetrics).
+    readonly property var metrics: look.glass ? Aqua.glassMetrics(Aqua.regular) : Aqua.metrics(Aqua.regular)
     // The square's distance from the edge it sits against.
     readonly property real arrowsInset: 3
+    // Liquid Glass (macOS 26): a pop-up button that is not editable is a
+    // plain plate with one chevron (impl/PopUpPlate.qml), measured on
+    // macOS 27: 24 high, the text 13 in from the start, a 12-point chevron
+    // whose middle is 13 in from the end. It is drawn whether or not the
+    // combo box is flat, as macOS 26's menu-style Picker has it.
+    readonly property bool plated: look.glass && !editable
 
     implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
                             implicitContentWidth + leftPadding + rightPadding)
@@ -31,8 +38,12 @@ T.ComboBox {
     verticalPadding: 2
     // The text keeps clear of the indicator, whichever side it is on, and
     // sits 8 in from a plate's edge or 6 from a field's.
-    readonly property real textInset: control.editable ? 6 : 8
-    readonly property real arrowsSpace: !indicator || !indicator.visible ? 0
+    readonly property real textInset: control.plated ? 13 : control.editable ? 6 : 8
+    // DECISION: with the plate, 33 from the text to the end: the chevron's
+    // box and the 13 to its middle, and 14 between it and the text, which
+    // makes Apple's "Menu" 81.5 wide with its 35-point word.
+    readonly property real arrowsSpace: control.plated ? 33 - textInset
+                                        : !indicator || !indicator.visible ? 0
                                         : indicator.width + arrowsInset + spacing
     leftPadding: textInset + (control.mirrored ? arrowsSpace : 0)
     rightPadding: textInset + (control.mirrored ? 0 : arrowsSpace)
@@ -87,12 +98,16 @@ T.ComboBox {
 
     indicator: Component {
         PopUpArrows {
-            x: control.mirrored ? control.arrowsInset : control.width - width - control.arrowsInset
+            readonly property real inset: control.plated ? 13 - width / 2 : control.arrowsInset
+            x: control.mirrored ? inset : control.width - width - inset
             y: (control.height - height) / 2
+            implicitWidth: control.plated ? 12 : 16
+            implicitHeight: control.plated ? 12 : 16
             look: control.look
-            pullDown: control.editable
+            pullDown: control.editable || control.plated
+            filled: !control.plated
             down: control.down
-            visible: !control.flat || control.down || control.editable
+            visible: control.plated || !control.flat || control.down || control.editable
             opacity: control.enabled ? 1 : 0.5
         }
     }
@@ -135,12 +150,25 @@ T.ComboBox {
 
     background: Component {
         Item {
-            implicitWidth: 120
-            implicitHeight: control.metrics.fieldHeight
+            // DECISION: with the plate it is as wide as what it holds, as
+            // Apple's pop-up button is; 120 otherwise.
+            implicitWidth: control.plated ? control.metrics.buttonMinWidth : 120
+            implicitHeight: control.plated ? control.metrics.buttonHeight : control.metrics.fieldHeight
+
+            PopUpPlate {
+                objectName: "popUpPlate"
+                anchors.fill: parent
+                visible: control.plated
+                look: control.look
+                down: control.down || control.popup.visible
+                hovered: control.hovered
+                focusShown: control.visualFocus
+                opacity: control.enabled ? 1 : 0.5
+            }
 
             Bezel {
                 anchors.fill: parent
-                visible: !control.editable
+                visible: !control.editable && !control.plated
                 look: control.look
                 radius: control.metrics.buttonRadius
                 down: control.down

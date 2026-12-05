@@ -18,7 +18,11 @@ T.TabButton {
     pressesOnEnter: true
 
     property string iconName: ""
-    readonly property color ink: !enabled ? MacOSTheme.disabledControlText : MacOSTheme.label
+    // The accent-filled selection of Liquid Glass (impl/Segment.qml) takes
+    // the text on the accent.
+    readonly property color ink: !enabled ? MacOSTheme.disabledControlText
+                                 : MacOSTheme.glass && checked && !down ? MacOSTheme.accentText
+                                 : MacOSTheme.label
 
     // Its own width, so the bar does not share its width out among the
     // tabs: a tab is as wide as what it says.
@@ -108,6 +112,8 @@ T.TabButton {
             look: MacOSTheme
             selected: control.checked
             down: control.down
+            pressX: control.pressX
+            pressY: control.pressY
             focusShown: control.visualFocus
             radius: MacOSTheme.boxRadius
             mirrored: control.mirrored

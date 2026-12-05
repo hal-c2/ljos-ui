@@ -2122,6 +2122,13 @@ impl QuickScene {
             .is_some_and(|s| Arc::ptr_eq(s, &snap));
         self.snapshot = Some(Arc::clone(&snap));
         self.pictured = self.root;
+        // What lies beneath a backdrop is measured on the picture just
+        // composed; a picture that did not change has nothing new beneath.
+        // Its writes mark what reads them, so the answer shows next frame.
+        if changed {
+            let by_node = &self.by_node;
+            crate::backdrop::measure(engine, &snap, |n| by_node.get(n).copied());
+        }
         // Last, so the tree describes the items as this frame left them.
         self.a11y.set_viewport(self.viewport);
         self.a11y.sync(engine, self.root);

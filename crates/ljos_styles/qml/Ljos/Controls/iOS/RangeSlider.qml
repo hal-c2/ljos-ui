@@ -37,6 +37,8 @@ T.RangeSlider {
     // pattern has a reader told.
     first.handle: Component {
         SliderHandle {
+            glass: IOSTheme.glass
+            glassLook: IOSTheme.glassLook
             x: control.leftPadding + (control.horizontal
                                       ? control.first.visualPosition * (control.availableWidth - width)
                                       : (control.availableWidth - width) / 2)
@@ -58,6 +60,8 @@ T.RangeSlider {
 
     second.handle: Component {
         SliderHandle {
+            glass: IOSTheme.glass
+            glassLook: IOSTheme.glassLook
             x: control.leftPadding + (control.horizontal
                                       ? control.second.visualPosition * (control.availableWidth - width)
                                       : (control.availableWidth - width) / 2)

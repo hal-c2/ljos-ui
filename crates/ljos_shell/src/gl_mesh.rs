@@ -278,10 +278,12 @@ impl Meshes {
         let Primitive::Callback(cb) = &p.primitive else {
             return;
         };
-        let Some(shaded) = cb.callback.downcast_ref::<crate::gl_shader::Shaded>() else {
+        let shaded = cb.callback.downcast_ref::<crate::gl_shader::Shaded>();
+        let glassed = cb.callback.downcast_ref::<crate::gl_backdrop::Glassed>();
+        if shaded.is_none() && glassed.is_none() {
             painter.paint_primitives(px, pixels_per_point, std::slice::from_ref(p));
             return;
-        };
+        }
         if !cb.rect.is_positive() {
             return;
         }
@@ -299,7 +301,11 @@ impl Meshes {
             gl.scissor(s[0], s[1], s[2], s[3]);
             gl.viewport(v.left_px, v.from_bottom_px, v.width_px, v.height_px);
         }
-        shaded.call(&info, painter);
+        if let Some(shaded) = shaded {
+            shaded.call(&info, painter);
+        } else if let Some(glassed) = glassed {
+            glassed.call(&info, painter);
+        }
     }
 
     /// The frame's vertices, indices and draws.

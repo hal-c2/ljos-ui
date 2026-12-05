@@ -72,9 +72,15 @@ QtObject {
         solidSecondary: "#ffeeeeee",
         solidTertiary: "#fff9f9f9",
         solidQuarternary: "#ffffffff",
-        // Acrylic in app, as the solid colour it settles on over a plain
-        // window: Ljós draws no blur behind a popup.
+        // The solid colour Acrylic settles on: AcrylicBackdrop's
+        // fallback, and what a popup is under reduced transparency.
         flyoutFill: "#fffcfcfc",
+        // Acrylic's tint layer over the blurred backdrop (acrylic page:
+        // a tint colour at a tint opacity). DECISION: Microsoft's tint
+        // opacity for in-app Acrylic is 0.85 in the light theme and 0.96
+        // in the dark one, on the flyout's own colour, so it reads as
+        // today's solid with a little of what lies beneath coming through.
+        acrylicFill: "#d9fcfcfc",
         smokeFill: "#4d000000",
         focusOuter: "#e4000000",
         focusInner: "#b3ffffff",
@@ -125,6 +131,7 @@ QtObject {
         solidTertiary: "#ff282828",
         solidQuarternary: "#ff2c2c2c",
         flyoutFill: "#ff2c2c2c",
+        acrylicFill: "#f52c2c2c",
         smokeFill: "#4d000000",
         focusOuter: "#ffffffff",
         focusInner: "#b3000000",
@@ -268,8 +275,12 @@ QtObject {
         return t
     }
 
-    // The tokens a control with this palette draws with.
+    // The tokens a control with this palette draws with. A part is created
+    // before its control is set, so with no palette yet it draws the light
+    // theme in Windows' default accent until the control arrives.
     function of(palette: var): var {
+        if (!palette)
+            return make(false, "#0078d4", null, false)
         return make(isDark(palette.window), palette.accent, palette.windowText, false)
     }
 }

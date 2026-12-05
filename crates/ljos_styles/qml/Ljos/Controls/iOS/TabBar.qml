@@ -7,6 +7,7 @@
 import QtQuick
 import QtQuick.Templates as T
 import QtQuick.Controls.iOS.impl
+import Ljos.Controls.LiquidGlass
 
 T.TabBar {
     id: control
@@ -16,7 +17,9 @@ T.TabBar {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              contentHeight + topPadding + bottomPadding)
 
-    clip: true
+    // DECISION: under glass the row clips its tabs and the bar does not,
+    // so the glass's shadow is not cut at the bar's edge.
+    clip: !IOSTheme.glass
     spacing: 0
     // The pill's inset from the track.
     padding: IOSTheme.spacingSmall / 2
@@ -38,6 +41,7 @@ T.TabBar {
             highlightRangeMode: ListView.ApplyRange
             preferredHighlightBegin: IOSTheme.minimumTarget
             preferredHighlightEnd: width - IOSTheme.minimumTarget
+            clip: IOSTheme.glass
 
             Item {
                 id: pill
@@ -67,7 +71,10 @@ T.TabBar {
                     NumberAnimation { duration: IOSTheme.settle; easing.type: Easing.OutCubic }
                 }
 
+                // On glass: a capsule of plain fill, no shadow, since glass
+                // is never laid on glass (docs/research/liquid-glass.md §6).
                 SoftShadow {
+                    visible: !IOSTheme.glass
                     width: parent.width
                     height: parent.height
                     radius: IOSTheme.segmentRadius - control.padding
@@ -78,18 +85,43 @@ T.TabBar {
                 Rectangle {
                     width: parent.width
                     height: parent.height
-                    radius: IOSTheme.segmentRadius - control.padding
-                    color: IOSTheme.selectedSegment
+                    radius: IOSTheme.glass ? height / 2 : IOSTheme.segmentRadius - control.padding
+                    color: IOSTheme.glass ? IOSTheme.tertiarySystemFill : IOSTheme.selectedSegment
                 }
             }
         }
     }
 
     background: Component {
-        Rectangle {
+        Item {
             implicitHeight: IOSTheme.segmentHeight
-            radius: IOSTheme.segmentRadius
-            color: IOSTheme.tertiarySystemFill
+
+            Rectangle {
+                objectName: "track"
+                width: parent.width
+                height: parent.height
+                radius: IOSTheme.segmentRadius
+                color: IOSTheme.tertiarySystemFill
+                visible: !IOSTheme.glass
+            }
+            // Liquid Glass (iOS 26; docs/research/liquid-glass.md §6): the bar is
+            // a capsule of glass floating over the content, the current tab a
+            // capsule of plain fill on it. DECISION: the style gives the shape and
+            // the material; where the bar floats (inset from the bottom edge) is
+            // the app's layout, as any control's place is.
+            Glass {
+                objectName: "glass"
+                width: parent.width
+                height: parent.height
+                visible: IOSTheme.glass
+                size: LiquidGlass.medium
+                schemeDark: IOSTheme.dark
+                highContrast: IOSTheme.highContrast
+                borders: IOSStyle.glassBorders
+                reducedMotion: IOSTheme.reducedMotion
+                glassLook: IOSTheme.glassLook
+                radius: height / 2
+            }
         }
     }
 }

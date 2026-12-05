@@ -45,8 +45,10 @@ T.TabBar {
         Rectangle {
             implicitHeight: MacOSTheme.metrics.segmentHeight
             radius: MacOSTheme.boxRadius
-            color: MacOSTheme.well
-            border.width: 0.5
+            // With Liquid Glass on, a plain fill with no edge (Aqua.glassWell,
+            // measured on macOS 27).
+            color: MacOSTheme.glass ? Aqua.glassWell(MacOSTheme.dark) : MacOSTheme.well
+            border.width: MacOSTheme.glass ? 0 : 0.5
             border.color: MacOSTheme.fieldStroke
             opacity: control.enabled ? 1 : 0.5
         }

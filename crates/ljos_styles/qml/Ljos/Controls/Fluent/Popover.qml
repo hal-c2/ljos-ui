@@ -33,6 +33,7 @@ PopoverBase {
 
     background: Component {
         PopupBackground {
+            acrylic: true
             theme: FluentTheme.tokens
             radius: FluentTheme.overlayCornerRadius
             color: FluentTheme.flyoutFill

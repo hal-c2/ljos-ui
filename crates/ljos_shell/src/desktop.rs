@@ -1064,12 +1064,14 @@ impl<M: Send + 'static> Desktop<M> {
         let fills = painter.is_some_and(Painter::fills_rects);
         let shaders = painter.is_some_and(Painter::draws_shaders);
         let scenes3d = painter.is_some_and(Painter::draws_3d);
+        let materials = painter.is_some_and(Painter::draws_backdrop_materials);
         let encodes = !painter.is_some_and(Painter::draws_scene);
         let view = view_of_mut(&mut self.slots[i].view, &mut self.app);
         view.set_drawn(true);
         view.set_solid_rects(fills);
         view.set_draws_shaders(shaders);
         view.set_draws_scenes3d(scenes3d);
+        view.set_draws_backdrop_materials(materials);
         view.set_encodes(encodes);
     }
 
@@ -1164,6 +1166,8 @@ impl<M: Send + 'static> Desktop<M> {
             return false;
         };
         if let Some(painter) = slot.painter.as_mut() {
+            // While the window's surface can still be made current.
+            painter.trim_backdrops(MemoryPressure::Critical);
             painter.forget_window();
         }
         let id = surface.id;
@@ -1188,6 +1192,9 @@ impl<M: Send + 'static> Desktop<M> {
     fn trim(&mut self) {
         for i in 0..self.slots.len() {
             let level = crate::pressure::pressure_for(self.slots[i].surface.is_some());
+            if let Some(painter) = &self.slots[i].painter {
+                painter.trim_backdrops(level);
+            }
             let view = view_of_mut(&mut self.slots[i].view, &mut self.app);
             view.trim(level);
         }

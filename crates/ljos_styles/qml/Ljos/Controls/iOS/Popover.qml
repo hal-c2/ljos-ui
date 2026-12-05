@@ -4,6 +4,7 @@ import QtQuick.Templates as T
 import QtQuick.Controls.iOS.impl
 import Ljos.Controls.impl
 import Ljos.Controls.iOS.impl as I
+import Ljos.Controls.LiquidGlass
 
 PopoverBase {
     id: control
@@ -27,6 +28,11 @@ PopoverBase {
         Platter {
             radius: IOSTheme.radiusMenu
             color: IOSTheme.elevatedBackground
+            // Liquid Glass follows the app's IOSTheme, not only the system.
+            glass: IOSTheme.glass
+            glassLook: IOSTheme.glassLook
+            // A popover is the middle tier (docs/research/liquid-glass.md §3).
+            glassSize: LiquidGlass.medium
         }
     }
 }

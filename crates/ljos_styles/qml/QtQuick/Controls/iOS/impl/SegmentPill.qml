@@ -6,6 +6,10 @@
 // The raised pill of a segmented control's current segment. Give it the
 // `target` item (the current button) and it springs to its place inside
 // the track; it is not shown while there is no target.
+//
+// On a track of Liquid Glass (iOS 26's tab bar) it is a capsule of plain
+// fill with no shadow. DECISION: not glass itself, since glass is never
+// laid on glass (docs/research/liquid-glass.md §6).
 import QtQuick
 import QtQuick.Controls.iOS.impl
 
@@ -18,6 +22,8 @@ Item {
     property Item target
     property real offsetX: 0
     property real offsetY: 0
+    // The track under it is glass.
+    property bool onGlass: false
 
     visible: target !== null
     x: (target ? target.x : 0) + offsetX + IOSStyle.segmentInset
@@ -42,6 +48,7 @@ Item {
     }
 
     SoftShadow {
+        visible: !pill.onGlass
         width: parent.width
         height: parent.height
         radius: IOSStyle.segmentRadius - IOSStyle.segmentInset
@@ -51,9 +58,9 @@ Item {
     Rectangle {
         width: parent.width
         height: parent.height
-        radius: IOSStyle.segmentRadius - IOSStyle.segmentInset
-        color: IOSStyle.selectedSegment
-        border.width: IOSStyle.dark ? 0 : 0.5
+        radius: pill.onGlass ? height / 2 : IOSStyle.segmentRadius - IOSStyle.segmentInset
+        color: pill.onGlass ? IOSStyle.tertiarySystemFill : IOSStyle.selectedSegment
+        border.width: IOSStyle.dark || pill.onGlass ? 0 : 0.5
         border.color: IOSStyle.alpha("#000000", 0.04)
     }
 }

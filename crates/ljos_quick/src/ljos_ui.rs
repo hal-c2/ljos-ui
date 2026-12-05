@@ -19,6 +19,7 @@ use ljos_engine::{
     Version,
 };
 
+use crate::backdrop::{BackdropEffect, BackdropGroup};
 use crate::canvas::Canvas;
 use crate::effects::MultiEffect;
 use crate::font_enums::FontEnums;
@@ -285,7 +286,8 @@ pub(crate) fn register(engine: &Engine) {
     // `LayoutMirroring` is how a file mirrors its anchors and reads that
     // it does. Qt's `QtQuick.Effects` (`RectangularShadow`, `MultiEffect`)
     // are items and visuals, so they are this module's, not one of their
-    // own. A `FocusScope` is Qt's explicit scope, while whether every root
+    // own, and so are Ljós's `BackdropEffect` and `BackdropGroup` beside
+    // them. A `FocusScope` is Qt's explicit scope, while whether every root
     // is one is still open (§18); `StandardKey` names the platform's keys
     // for a `Shortcut`.
     engine.register_module(ljos_engine::module!("Ljos.Ui" 1.0 => [
@@ -294,7 +296,8 @@ pub(crate) fn register(engine: &Engine) {
         TextMetrics, FontMetrics,
         keys::Keys, keys::KeyEventObject, keys::Shortcut, Accessible,
         keys::KeyNavigation, Canvas, PathView, Rotation, Scale, Translate,
-        LayoutMirroring, RectangularShadow, MultiEffect, focus::FocusScope, keys::StandardKey,
+        LayoutMirroring, RectangularShadow, MultiEffect, BackdropEffect, BackdropGroup,
+        focus::FocusScope, keys::StandardKey,
     ]));
     // Qt's animations, as they are (docs/DIALECT.md §4.9, M1): a `Behavior`,
     // a `Transition` and what they run, and the `ViewTransition` a view or
@@ -666,6 +669,8 @@ mod tests {
         for (name, native) in [
             ("RectangularShadow", RectangularShadow::static_meta()),
             ("MultiEffect", MultiEffect::static_meta()),
+            ("BackdropEffect", BackdropEffect::static_meta()),
+            ("BackdropGroup", BackdropGroup::static_meta()),
         ] {
             let ours = engine.lookup_type(MODULE, name).expect(name);
             let qt = engine.lookup_type("QtQuick.Effects", name).expect(name);

@@ -1,0 +1,504 @@
+# Sources:
+#   https://developer.apple.com/design/human-interface-guidelines/materials
+#   https://developer.apple.com/documentation/swiftui/view/glasseffect(_:in:)
+#   https://developer.apple.com/documentation/swiftui/glasseffectcontainer
+#   https://developer.apple.com/documentation/appkit/nsworkspace/accessibilitydisplayshouldreducetransparency
+#   https://learn.microsoft.com/en-us/windows/apps/design/style/acrylic
+#   docs/research/liquid-glass.md (the measures, and what is still unknown)
+#   docs/ARCHITECTURE.md §7.1.1 (Backdrop materials)
+# BackdropEffect is Ljós's own item: Qt has no item that draws what lies
+# beneath it. It is the one primitive behind Apple's Liquid Glass, Fluent's
+# Acrylic and an application's own frosted panels; a style decides the
+# numbers, the item only draws them.
+# Expected colours are worked by hand in each comment from the formulas in
+# crates/ljos_render/src/backdrop.rs (luma 0.299, 0.587, 0.114, as
+# MultiEffect's saturation).
+
+@ljos-only
+Feature: BackdropEffect
+  A BackdropEffect draws, inside its own rounded shape, a picture of what
+  the items painted before it show there: blurred, its saturation and
+  brightness changed, tinted, and bent at the rim as a lens would bend it,
+  with a light rim on its edge. It tells the items on it whether what lies
+  beneath is light or dark, so that their text stays legible. Several
+  effects in a BackdropGroup flow together where they come close.
+
+  Rule: Properties
+
+    Scenario Outline: Defaults
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        Item {
+          width: 200; height: 200
+          BackdropEffect { objectName: "glass"; width: 100; height: 100 }
+        }
+        """
+      Then the property "<property>" of "glass" is <value>
+
+      Examples:
+        | property         | value       |
+        | radius           | 0           |
+        | blur             | 0           |
+        | saturation       | 1           |
+        | brightness       | 0           |
+        | tint             | "#00000000" |
+        | fill             | "#00000000" |
+        | lensing          | 0           |
+        | edge             | 0           |
+        | dispersion       | 0           |
+        | rim              | 0           |
+        | rimWidth         | 1           |
+        | lightAngle       | -45         |
+        | rimOpposite      | 0.35        |
+        | toneKnee         | 1           |
+        | toneSlope        | 1           |
+        | spill            | 0           |
+        | spillWidth       | 0           |
+        | highlight        | 0           |
+        | fallbackColor    | "#f2f2f2"   |
+        | quality          | 0           |
+
+  Rule: What it draws
+
+    Scenario: With nothing set it shows what lies beneath unchanged
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          width: 200; height: 200; fill: "#3366cc"
+          BackdropEffect { x: 50; y: 50; width: 100; height: 100 }
+        }
+        """
+      When 100 milliseconds pass
+      Then the pixel at 100, 100 of the window is within 2 of "#3366cc"
+
+    Scenario: It blurs what lies beneath
+      # Stripes of 4 pixels, black and white, under a blur of 20: the
+      # middle is their mean, half white.
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          width: 200; height: 200; fill: "#000000"
+          Repeater {
+            model: 25
+            Rectangle { x: index * 8; width: 4; height: 200; fill: "#ffffff" }
+          }
+          BackdropEffect { x: 50; y: 50; width: 100; height: 100; blur: 20 }
+        }
+        """
+      When 100 milliseconds pass
+      Then the pixel at 100, 100 of the window is within 12 of "#808080"
+      And the pixel at 101, 100 of the window is within 12 of "#808080"
+      And the pixel at 17, 20 of the window is "#ffffff"
+
+    Scenario: Saturation 0 shows what lies beneath in grey
+      # Red's luma: 0.299 × 255 = 76.
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          width: 200; height: 200; fill: "#ff0000"
+          BackdropEffect { x: 50; y: 50; width: 100; height: 100; saturation: 0 }
+        }
+        """
+      When 100 milliseconds pass
+      Then the pixel at 100, 100 of the window is within 2 of "#4c4c4c"
+      And the pixel at 20, 20 of the window is "#ff0000"
+
+    Scenario: The fill lies over what it shows
+      # Half white over black: 0.5 × 255.
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          width: 200; height: 200; fill: "#000000"
+          BackdropEffect { x: 50; y: 50; width: 100; height: 100; fill: "#80ffffff" }
+        }
+        """
+      When 100 milliseconds pass
+      Then the pixel at 100, 100 of the window is within 2 of "#808080"
+
+    Scenario: Outside its rounded corners what lies beneath shows untouched
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          width: 200; height: 200; fill: "#ff0000"
+          BackdropEffect {
+            x: 50; y: 50; width: 100; height: 100; radius: 30
+            saturation: 0
+          }
+        }
+        """
+      When 100 milliseconds pass
+      Then the pixel at 52, 52 of the window is "#ff0000"
+      And the pixel at 100, 52 of the window is within 2 of "#4c4c4c"
+
+    Scenario: Lensing at the rim shows what lies just outside the shape
+      # A white band ends 4 pixels before the shape does: with a lens of 12
+      # pixels the rim inside the shape bends it in, so the pixel 2 inside
+      # the left edge is light though what lies beneath it is black.
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          width: 200; height: 200; fill: "#000000"
+          Rectangle { x: 0; width: 46; height: 200; fill: "#ffffff" }
+          BackdropEffect { x: 50; y: 50; width: 100; height: 100; lensing: 12; edge: 12 }
+        }
+        """
+      When 100 milliseconds pass
+      Then the pixel at 52, 100 of the window is within 60 of "#ffffff"
+      And the pixel at 100, 100 of the window is within 2 of "#000000"
+
+    Scenario: A negative lens reads inward and magnifies a capsule's end
+      # Apple's capsules bend what lies under their ends inward: a stripe
+      # 10 pixels inside a 44-tall capsule's end shows again at its very
+      # rim (docs/research/liquid-glass.md §10.2). Lensing -12.5 over an
+      # edge of 10: the pixel at depth u reads u + 12.5 × (1 - u/10)²
+      # inside, so depths 0.5 and 1.5 read 11.8 and 10.5, inside the
+      # stripe from 10 to 14, and depth 5.5 reads 8.0, short of it.
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          width: 200; height: 200; fill: "#000000"
+          Rectangle { x: 60; width: 4; height: 200; fill: "#ffffff" }
+          BackdropEffect {
+            x: 50; y: 80; width: 100; height: 44; radius: 22
+            lensing: -12.5; edge: 10
+          }
+        }
+        """
+      When 100 milliseconds pass
+      Then the pixel at 50, 102 of the window is within 30 of "#ffffff"
+      And the pixel at 51, 102 of the window is within 30 of "#ffffff"
+      And the pixel at 55, 102 of the window is within 10 of "#000000"
+      And the pixel at 61, 102 of the window is "#ffffff"
+
+    Scenario: Light from beyond the edge spills into a band inside it
+      # The light at the nearest edge is mixed in by spill × k², k going
+      # from 1 at the edge to 0 spillWidth in: white ends at 60, past the
+      # edge at 50, and black lies beneath from there. 15.5 in, 0.5 ×
+      # 0.6125² = 0.188 of white, 48 levels; 20.5 in, 30; 30.5 in, 7;
+      # 50.5 in, none.
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          width: 200; height: 200; fill: "#000000"
+          Rectangle { x: 0; width: 60; height: 200; fill: "#ffffff" }
+          BackdropEffect {
+            x: 50; y: 50; width: 100; height: 100
+            spill: 0.5; spillWidth: 40
+          }
+        }
+        """
+      When 100 milliseconds pass
+      Then the pixel at 65, 100 of the window is within 3 of "#303030"
+      And the pixel at 70, 100 of the window is within 3 of "#1e1e1e"
+      And the pixel at 80, 100 of the window is within 3 of "#070707"
+      And the pixel at 100, 100 of the window is within 1 of "#000000"
+      And the pixel at 55, 100 of the window is "#ffffff"
+
+    Scenario: The rim is a line on the edges that face the light
+      # The light from above and as bright opposite it: the top and bottom
+      # edges are lit, the sides are not. The rim line is 1 pixel wide
+      # whatever the lens band: at the edge pixel's centre, half a width
+      # in, it adds 0.25 × rim_profile(0.5) = 0.25 × 0.747 of white, 48
+      # levels; a pixel further in, 0.25 × 0.15, 10 levels.
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          width: 200; height: 200; fill: "#000000"
+          BackdropEffect {
+            x: 50; y: 50; width: 100; height: 100
+            rim: 0.25; rimWidth: 1; lightAngle: -90; rimOpposite: 1
+          }
+        }
+        """
+      When 100 milliseconds pass
+      Then the pixel at 100, 50 of the window is within 3 of "#303030"
+      And the pixel at 100, 149 of the window is within 3 of "#303030"
+      And the pixel at 100, 51 of the window is within 3 of "#0a0a0a"
+      And the pixel at 50, 100 of the window is within 1 of "#000000"
+      And the pixel at 100, 100 of the window is "#000000"
+
+    Scenario: Past the tone's knee what lies beneath is compressed
+      # Knee 0.5, slope 0.5: the curve bends between 0.4 and 0.6. #404040
+      # (0.25) is under it and stays; #c0c0c0 (0.753) is over it and comes
+      # out 0.5 + 0.253 × 0.5 = 0.627, 160 levels.
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          width: 200; height: 200; fill: "#404040"
+          Rectangle { x: 100; width: 100; height: 200; fill: "#c0c0c0" }
+          BackdropEffect {
+            x: 50; y: 50; width: 100; height: 100
+            toneKnee: 0.5; toneSlope: 0.5
+          }
+        }
+        """
+      When 100 milliseconds pass
+      Then the pixel at 75, 100 of the window is within 2 of "#404040"
+      And the pixel at 125, 100 of the window is within 2 of "#a0a0a0"
+      And the pixel at 175, 100 of the window is "#c0c0c0"
+
+    Scenario: Under the tone curve a colour keeps its hue
+      # Apple's dark glass, its numbers: saturation 1.4, brightness 0.14,
+      # knee 0.58, slope 0.3. #6666cc saturated and lifted is (133, 133,
+      # 276), luma 149, which the curve takes to 144: every channel × 0.967
+      # is (129, 129, 267), and 255 at most. A curve on each channel would
+      # have pulled the blue down to 186. #cccc66 is (244, 244, 102), luma
+      # 228, to 172: × 0.754 is (184, 184, 77).
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          width: 200; height: 200; fill: "#6666cc"
+          Rectangle { x: 100; width: 100; height: 200; fill: "#cccc66" }
+          BackdropEffect {
+            x: 50; y: 50; width: 100; height: 100
+            saturation: 1.4; brightness: 0.14; toneKnee: 0.58; toneSlope: 0.3
+          }
+        }
+        """
+      When 100 milliseconds pass
+      Then the pixel at 75, 100 of the window is within 3 of "#8181ff"
+      And the pixel at 125, 100 of the window is within 3 of "#b8b84d"
+
+    Scenario: Items it covers that are drawn after it are not in its picture
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          width: 200; height: 200; fill: "#000000"
+          BackdropEffect { x: 50; y: 50; width: 100; height: 100; blur: 20 }
+          Rectangle { x: 90; y: 90; width: 20; height: 20; fill: "#ffffff" }
+        }
+        """
+      When 100 milliseconds pass
+      Then the pixel at 100, 100 of the window is "#ffffff"
+      And the pixel at 75, 100 of the window is within 2 of "#000000"
+
+    Scenario: It follows what lies beneath when that changes
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          objectName: "back"
+          width: 200; height: 200; fill: "#000000"
+          BackdropEffect { x: 50; y: 50; width: 100; height: 100; blur: 10 }
+        }
+        """
+      When 100 milliseconds pass
+      And the property "fill" of "back" is set to "#ffffff"
+      And 100 milliseconds pass
+      Then the pixel at 100, 100 of the window is within 2 of "#ffffff"
+
+  Rule: When the user asks for less transparency
+
+    Scenario: It draws its fallback colour, opaque
+      Given the system setting "reduced transparency" is true
+      And the QML:
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          width: 200; height: 200; fill: "#ff0000"
+          BackdropEffect {
+            x: 50; y: 50; width: 100; height: 100; blur: 20
+            fallbackColor: "#202020"
+          }
+        }
+        """
+      When 100 milliseconds pass
+      Then the pixel at 100, 100 of the window is "#202020"
+
+    Scenario: It turns opaque while the application runs
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          width: 200; height: 200; fill: "#ff0000"
+          BackdropEffect {
+            x: 50; y: 50; width: 100; height: 100
+            fallbackColor: "#202020"
+          }
+        }
+        """
+      When 100 milliseconds pass
+      And the system setting "reduced transparency" changes to true
+      And 100 milliseconds pass
+      Then the pixel at 100, 100 of the window is "#202020"
+
+    Scenario: A chosen quality is kept over the setting
+      Given the system setting "reduced transparency" is true
+      And the QML:
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          width: 200; height: 200; fill: "#ff0000"
+          BackdropEffect {
+            x: 50; y: 50; width: 100; height: 100
+            quality: BackdropEffect.Full; fallbackColor: "#202020"
+          }
+        }
+        """
+      When 100 milliseconds pass
+      Then the pixel at 100, 100 of the window is within 2 of "#ff0000"
+
+  Rule: Whether what lies beneath is light or dark
+
+    Scenario Outline: It measures what lies beneath
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          width: 200; height: 200; fill: "<back>"
+          BackdropEffect { objectName: "glass"; x: 50; y: 50; width: 100; height: 100 }
+        }
+        """
+      When 100 milliseconds pass
+      Then the property "contentIsDark" of "glass" is <dark>
+
+      Examples:
+        | back    | dark  |
+        | #ffffff | false |
+        | #f0f0f0 | false |
+        | #000000 | true  |
+        | #1e3a8a | true  |
+
+    Scenario: The answer changes once what lies beneath changes clearly
+      # A little past the middle and back does not flip it: the answer
+      # holds until the luminance passes the middle by 0.1 either way.
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          objectName: "back"
+          width: 200; height: 200; fill: "#ffffff"
+          BackdropEffect { objectName: "glass"; x: 50; y: 50; width: 100; height: 100 }
+        }
+        """
+      When 100 milliseconds pass
+      And the property "fill" of "back" is set to "#000000"
+      And 100 milliseconds pass
+      Then the property "contentIsDark" of "glass" is true
+      When the property "fill" of "back" is set to "#8a8a8a"
+      And 100 milliseconds pass
+      Then the property "contentIsDark" of "glass" is true
+
+  Rule: A group flows its effects together
+
+    Scenario: Two effects nearer than half the group's spacing join
+      # The gap is 10 and the spacing 30: the smooth union pulls the shape
+      # in by spacing / 4 where the capsules are equally near, so the gap's
+      # middle lies 5 - 7.5 = 2.5 inside the bridge.
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          width: 200; height: 200; fill: "#ff0000"
+          BackdropGroup {
+            anchors.fill: parent
+            spacing: 30
+            BackdropEffect { x: 20; y: 80; width: 60; height: 40; radius: 20; saturation: 0 }
+            BackdropEffect { x: 90; y: 80; width: 60; height: 40; radius: 20; saturation: 0 }
+          }
+        }
+        """
+      When 100 milliseconds pass
+      Then the pixel at 85, 100 of the window is within 8 of "#4c4c4c"
+
+    Scenario: A gap of half the spacing is not bridged at rest
+      # Apple's GlassEffectContainer, measured on macOS 27, leaves a gap of
+      # half its spacing open (docs/research/liquid-glass.md §10.9). Gap 10,
+      # spacing 20: at the gap's middle the union only reaches the middle,
+      # and 10 above it, where the caps curve away 6.3 and 7.2 pixels, it
+      # pulls in 4.5 and leaves 1.7 open.
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          width: 200; height: 200; fill: "#ff0000"
+          BackdropGroup {
+            anchors.fill: parent
+            spacing: 20
+            BackdropEffect { x: 20; y: 80; width: 60; height: 40; radius: 20; saturation: 0 }
+            BackdropEffect { x: 90; y: 80; width: 60; height: 40; radius: 20; saturation: 0 }
+          }
+        }
+        """
+      When 100 milliseconds pass
+      Then the pixel at 85, 90 of the window is "#ff0000"
+      And the pixel at 85, 110 of the window is "#ff0000"
+
+    Scenario: Effects further apart than its spacing stay apart
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          width: 200; height: 200; fill: "#ff0000"
+          BackdropGroup {
+            anchors.fill: parent
+            spacing: 4
+            BackdropEffect { x: 20; y: 80; width: 60; height: 40; radius: 20; saturation: 0 }
+            BackdropEffect { x: 90; y: 80; width: 60; height: 40; radius: 20; saturation: 0 }
+          }
+        }
+        """
+      When 100 milliseconds pass
+      Then the pixel at 85, 100 of the window is "#ff0000"
+
+  Rule: It costs nothing while nothing changes
+
+    # Only a shell's process can be read, so this runs in the desktop sandbox.
+    # It settles a whole second before counting, as rest-wakes.feature does:
+    # a window collects once after it settles, and that wake is the rest's,
+    # not the glass's. Counted after that rest, no wake is seen.
+    @desktop
+    Scenario: A still window with glass sleeps
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          width: 200; height: 200; fill: "#3366cc"
+          BackdropEffect {
+            x: 50; y: 50; width: 100; height: 100; radius: 20
+            blur: 20; lensing: 10; edge: 12; rim: 0.6
+          }
+        }
+        """
+      When 1000 milliseconds pass
+      And the wakes of the application's threads are counted
+      And 2000 milliseconds pass
+      Then the window's thread woke at most 0 times since the wakes were counted
+      And no thread but the window's woke since they were counted
+
+  Rule: A frame that changes only part of the window
+
+    # The GL painter keeps each effect's blurred picture while what lies
+    # beneath is the same (crates/ljos_shell/src/gl_backdrop.rs), and
+    # draws only where the frame changed.
+    Scenario: Something changing away from it leaves its picture as it was
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          width: 200; height: 200; fill: "#000000"
+          Rectangle {
+            objectName: "corner"
+            width: 20; height: 20; fill: "#ff0000"
+          }
+          BackdropEffect { x: 100; y: 100; width: 60; height: 60; blur: 10 }
+        }
+        """
+      When 100 milliseconds pass
+      And the property "fill" of "corner" is set to "#00ff00"
+      And 100 milliseconds pass
+      Then the pixel at 10, 10 of the window is "#00ff00"
+      And the pixel at 130, 130 of the window is within 2 of "#000000"

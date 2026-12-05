@@ -11,7 +11,7 @@ Item {
     id: groove
 
     property T.Control control
-    property var theme: Tokens.of(control.palette)
+    property var theme: Tokens.of(control ? control.palette : null)
     property bool vertical: false
     property real offset: 0
     property real progress: 0

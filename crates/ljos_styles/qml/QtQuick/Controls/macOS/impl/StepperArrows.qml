@@ -28,6 +28,7 @@ Item {
         anchors.fill: parent
         look: stepper.look
         radius: stepper.radius
+        glass: false
     }
 
     // The half held down, darker.

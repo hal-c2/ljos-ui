@@ -91,6 +91,26 @@ Feature: A type cannot redeclare a final member of the type it derives from
         | function left() { } |
         | signal left()       |
 
+    # A style's own `vertical` passed in a build without Qt's table and
+    # stopped one with it (#942).
+    Scenario Outline: <declaration> on <type> does not load
+      Given the file "Final.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Templates as T
+        <type> {
+          <declaration>
+        }
+        """
+      Then loading "Final.qml" is rejected
+
+      Examples:
+        | type              | declaration                                                       |
+        | T.ScrollBar       | readonly property bool vertical: orientation === Qt.Vertical      |
+        | T.ScrollBar       | property bool horizontal                                          |
+        | T.ScrollIndicator | readonly property bool vertical: orientation === Qt.Vertical      |
+        | T.ScrollIndicator | property bool horizontal                                          |
+
   Rule: `final property` declares a property no derived type may declare again
 
     Scenario Outline: `<declaration>` declares a property

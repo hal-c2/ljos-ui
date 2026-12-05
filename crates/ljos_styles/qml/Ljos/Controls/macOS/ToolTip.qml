@@ -8,6 +8,7 @@ import QtQuick
 import QtQuick.Templates as T
 import QtQuick.Controls.macOS.impl
 import Ljos.Controls.macOS.impl
+import Ljos.Controls.LiquidGlass
 
 T.ToolTip {
     id: control
@@ -40,9 +41,26 @@ T.ToolTip {
     background: Component {
         Rectangle {
             radius: Aqua.toolTipRadius
-            color: MacOSTheme.toolTipBackground
-            border.width: 0.5
+            color: MacOSTheme.glass ? "transparent" : MacOSTheme.toolTipBackground
+            border.width: MacOSTheme.glass ? 0 : 0.5
             border.color: MacOSTheme.separator
+
+            // Liquid Glass (macOS 26; docs/research/liquid-glass.md §5).
+            // DECISION: a tooltip is the medium tier, a popover's: it
+            // floats over content as one does.
+            Glass {
+                anchors.fill: parent
+                visible: MacOSTheme.glass
+                size: LiquidGlass.medium
+                // Apple's macOS glass keeps the window's appearance.
+                adaptsToContent: false
+                schemeDark: MacOSTheme.dark
+                highContrast: MacOSTheme.glassContrast
+                borders: MacOSTheme.glassBorders
+                reducedMotion: Aqua.reducedMotion
+                glassLook: MacOSTheme.glassLook
+                radius: parent.radius
+            }
         }
     }
 }

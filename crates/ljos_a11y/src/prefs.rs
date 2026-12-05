@@ -64,6 +64,52 @@ impl Contrast {
     }
 }
 
+/// How the user wants Liquid Glass drawn (macOS 26.1, iOS 26.1): Apple's
+/// "Clear is more transparent, revealing the content beneath. Tinted
+/// increases opacity and adds more contrast."
+///
+/// Apple publishes no API and no defaults key for the user's choice
+/// (docs/research/liquid-glass.md §7), so no platform reports it: it is
+/// `Clear` until an application, a test or `LJOS_GLASS_LOOK` says
+/// otherwise. The numbers are `Qt.styleHints.glassLook`'s.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum GlassLook {
+    #[default]
+    Clear,
+    Tinted,
+}
+
+impl GlassLook {
+    pub fn qml_value(self) -> i32 {
+        match self {
+            GlassLook::Clear => 0,
+            GlassLook::Tinted => 1,
+        }
+    }
+
+    /// A number the property does not list is `Clear`, the default.
+    pub fn from_qml(value: i32) -> GlassLook {
+        if value == 1 {
+            GlassLook::Tinted
+        } else {
+            GlassLook::Clear
+        }
+    }
+
+    /// `clear` or `tinted`, in any case, as `LJOS_GLASS_LOOK` and a
+    /// feature step write it.
+    pub fn named(name: &str) -> Option<GlassLook> {
+        let name = name.trim();
+        if name.eq_ignore_ascii_case("clear") {
+            Some(GlassLook::Clear)
+        } else if name.eq_ignore_ascii_case("tinted") {
+            Some(GlassLook::Tinted)
+        } else {
+            None
+        }
+    }
+}
+
 /// The settings of the system an application adapts to.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SystemPrefs {
@@ -77,6 +123,20 @@ pub struct SystemPrefs {
     pub font_scale: f64,
     /// An assistive technology reads the application.
     pub screen_reader_active: bool,
+    /// The user asked for solid backgrounds in place of translucent ones
+    /// (Reduce Transparency on Apple's systems, transparency effects off
+    /// on Windows): a material such as Liquid Glass is drawn opaque.
+    pub reduced_transparency: bool,
+    /// The user asked that nothing be told by colour alone.
+    pub differentiate_without_color: bool,
+    /// The user asked for shapes around controls (iOS's Show Borders,
+    /// once Button Shapes).
+    pub show_borders: bool,
+    /// The platform itself draws Liquid Glass: macOS 26 or iOS 26 and
+    /// later. A style that imitates it uses it where the platform does.
+    pub liquid_glass: bool,
+    /// Clear or Tinted Liquid Glass; see [`GlassLook`].
+    pub glass_look: GlassLook,
 }
 
 impl Default for SystemPrefs {
@@ -88,6 +148,11 @@ impl Default for SystemPrefs {
             reduced_motion: false,
             font_scale: 1.0,
             screen_reader_active: false,
+            reduced_transparency: false,
+            differentiate_without_color: false,
+            show_borders: false,
+            liquid_glass: false,
+            glass_look: GlassLook::Clear,
         }
     }
 }
@@ -117,6 +182,11 @@ pub struct HostPrefs {
     pub reduced_motion: Option<bool>,
     pub font_scale: Option<f64>,
     pub screen_reader_active: Option<bool>,
+    pub reduced_transparency: Option<bool>,
+    pub differentiate_without_color: Option<bool>,
+    pub show_borders: Option<bool>,
+    pub liquid_glass: Option<bool>,
+    pub glass_look: Option<GlassLook>,
 }
 
 impl HostPrefs {
@@ -130,6 +200,53 @@ impl HostPrefs {
             screen_reader_active: self
                 .screen_reader_active
                 .unwrap_or(prefs.screen_reader_active),
+            reduced_transparency: self
+                .reduced_transparency
+                .unwrap_or(prefs.reduced_transparency),
+            differentiate_without_color: self
+                .differentiate_without_color
+                .unwrap_or(prefs.differentiate_without_color),
+            show_borders: self.show_borders.unwrap_or(prefs.show_borders),
+            liquid_glass: self.liquid_glass.unwrap_or(prefs.liquid_glass),
+            glass_look: self.glass_look.unwrap_or(prefs.glass_look),
+        }
+    }
+
+    /// What this says, and where it says nothing, what `under` says: a
+    /// host puts the choices it was started with over what its platform
+    /// says.
+    pub fn or(self, under: HostPrefs) -> HostPrefs {
+        HostPrefs {
+            color_scheme: self.color_scheme.or(under.color_scheme),
+            contrast: self.contrast.or(under.contrast),
+            reduced_motion: self.reduced_motion.or(under.reduced_motion),
+            font_scale: self.font_scale.or(under.font_scale),
+            screen_reader_active: self.screen_reader_active.or(under.screen_reader_active),
+            reduced_transparency: self.reduced_transparency.or(under.reduced_transparency),
+            differentiate_without_color: self
+                .differentiate_without_color
+                .or(under.differentiate_without_color),
+            show_borders: self.show_borders.or(under.show_borders),
+            liquid_glass: self.liquid_glass.or(under.liquid_glass),
+            glass_look: self.glass_look.or(under.glass_look),
+        }
+    }
+
+    /// What the variables `LJOS_LIQUID_GLASS` (`1`/`0`, `true`/`false`)
+    /// and `LJOS_GLASS_LOOK` (`clear`/`tinted`) say, given their values:
+    /// a way to try an application under the look of a platform it does
+    /// not run on, and to choose Tinted, which no platform reports. A
+    /// value that means nothing says nothing.
+    pub fn from_variables(liquid_glass: Option<&str>, glass_look: Option<&str>) -> HostPrefs {
+        let flag = |v: &str| match v.trim().to_ascii_lowercase().as_str() {
+            "1" | "true" | "yes" | "on" => Some(true),
+            "0" | "false" | "no" | "off" => Some(false),
+            _ => None,
+        };
+        HostPrefs {
+            liquid_glass: liquid_glass.and_then(flag),
+            glass_look: glass_look.and_then(GlassLook::named),
+            ..HostPrefs::default()
         }
     }
 }
@@ -146,6 +263,51 @@ mod tests {
         assert!(!p.reduced_motion);
         assert_eq!(p.font_scale, 1.0);
         assert!(!p.screen_reader_active);
+        assert!(!p.reduced_transparency);
+        assert!(!p.differentiate_without_color);
+        assert!(!p.show_borders);
+        assert!(!p.liquid_glass);
+        assert_eq!(p.glass_look, GlassLook::Clear);
+    }
+
+    #[test]
+    fn glass_looks_have_the_numbers_of_the_property() {
+        for (g, n) in [(GlassLook::Clear, 0), (GlassLook::Tinted, 1)] {
+            assert_eq!(g.qml_value(), n);
+            assert_eq!(GlassLook::from_qml(n), g);
+        }
+        assert_eq!(GlassLook::from_qml(5), GlassLook::Clear);
+        assert_eq!(GlassLook::named(" Tinted"), Some(GlassLook::Tinted));
+        assert_eq!(GlassLook::named("clear"), Some(GlassLook::Clear));
+        assert_eq!(GlassLook::named("frosted"), None);
+    }
+
+    #[test]
+    fn the_variables_say_only_what_they_mean() {
+        let said = HostPrefs::from_variables(Some("1"), Some("tinted"));
+        assert_eq!(said.liquid_glass, Some(true));
+        assert_eq!(said.glass_look, Some(GlassLook::Tinted));
+        assert_eq!(said.reduced_motion, None);
+        let said = HostPrefs::from_variables(Some("off"), Some("glossy"));
+        assert_eq!(said.liquid_glass, Some(false));
+        assert_eq!(said.glass_look, None);
+        assert_eq!(HostPrefs::from_variables(None, None), HostPrefs::default());
+    }
+
+    #[test]
+    fn a_fixed_choice_stays_over_what_the_platform_says() {
+        let fixed = HostPrefs {
+            liquid_glass: Some(false),
+            ..HostPrefs::default()
+        };
+        let heard = HostPrefs {
+            liquid_glass: Some(true),
+            reduced_transparency: Some(true),
+            ..HostPrefs::default()
+        };
+        let both = fixed.or(heard);
+        assert_eq!(both.liquid_glass, Some(false));
+        assert_eq!(both.reduced_transparency, Some(true));
     }
 
     #[test]
@@ -174,11 +336,14 @@ mod tests {
         };
         let after = HostPrefs {
             reduced_motion: Some(true),
+            glass_look: Some(GlassLook::Tinted),
             ..HostPrefs::default()
         }
         .over(before);
         assert_eq!(after.contrast, Contrast::High);
         assert!(after.reduced_motion);
+        assert_eq!(after.glass_look, GlassLook::Tinted);
+        assert!(!after.reduced_transparency);
     }
 
     #[test]

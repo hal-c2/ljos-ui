@@ -45,5 +45,10 @@ egui = { workspace = true, optional = true }
 # the workspace pins: only this backend uses it.
 lyon_tessellation = { workspace = true, optional = true }
 
+[dev-dependencies]
+# To check the backdrop shaders parse, match their uniforms and translate to
+# the GLSL a GL host runs, with no GPU.
+naga = { workspace = true, features = ["wgsl-in", "glsl-out"] }
+
 [lints]
 workspace = true

@@ -9,8 +9,14 @@
 // checked toggle), it is the accent. A borderless (flat) one shows
 // nothing until held down or filled. Its focus ring is a FocusRing round
 // it.
+//
+// With Liquid Glass on (macOS 26; docs/research/liquid-glass.md §5, §6)
+// the plate is a small piece of glass instead, the default button's
+// tinted with the accent, a capsule at the large size; a borderless one
+// stays bare, as glass is never put on content.
 import QtQuick
 import QtQuick.Controls.macOS.impl
+import Ljos.Controls.LiquidGlass
 
 Item {
     id: bezel
@@ -26,8 +32,22 @@ Item {
     property bool borderless: false
     property bool hovered: false
     property bool focusShown: false
+    // Liquid Glass: on while the look has it. DECISION: a dial and a
+    // stepper set it false: they are not buttons, and the HIG's glass
+    // controls list has neither.
+    property bool glass: look ? look.glass === true : false
+    // A capsule rather than the rounded rectangle, as macOS 26 draws a
+    // large button.
+    property bool capsule: false
+    // Where a press is, for the glass's light.
+    property real pressX: width / 2
+    property real pressY: height / 2
+    // The glass's own group, not its toolbar's (a text or prominent item).
+    property bool ownGlass: false
 
     readonly property bool plate: !borderless || down || filled
+    readonly property bool glassy: glass && (!borderless || filled)
+    readonly property real shapeRadius: glassy && capsule ? height / 2 : radius
     readonly property color face: !look ? "transparent"
         : filled ? (down ? Aqua.pressed(fillColor, look.dark) : fillColor)
         : borderless ? (down ? look.quaternaryLabel : "transparent")
@@ -40,7 +60,7 @@ Item {
         height: parent.height
         radius: bezel.radius
         color: bezel.look ? bezel.look.bezelShadow : "transparent"
-        visible: bezel.plate && !bezel.borderless
+        visible: bezel.plate && !bezel.borderless && !bezel.glassy
     }
 
     Rectangle {
@@ -49,7 +69,7 @@ Item {
         height: parent.height
         radius: bezel.radius
         color: bezel.face
-        visible: bezel.plate
+        visible: bezel.plate && !bezel.glassy
         border.width: bezel.filled || bezel.borderless ? 0 : 0.5
         border.color: bezel.look ? bezel.look.bezelStroke : "transparent"
 
@@ -64,8 +84,32 @@ Item {
         }
     }
 
+    Glass {
+        anchors.fill: parent
+        visible: bezel.glassy
+        size: LiquidGlass.small
+        // Apple's macOS glass keeps the window's appearance.
+        adaptsToContent: false
+        schemeDark: bezel.look ? bezel.look.dark === true : false
+        highContrast: bezel.look ? bezel.look.glassContrast === true : false
+        borders: bezel.look ? bezel.look.glassBorders === true : false
+        reducedMotion: Aqua.reducedMotion
+        glassLook: bezel.look && bezel.look.glassLook !== undefined ? bezel.look.glassLook
+                                                                     : LiquidGlass.clearLook
+        prominent: bezel.filled
+        // Only a filled plate is its colour; Glass lays any other tint
+        // over the material.
+        tint: bezel.filled ? bezel.fillColor : "transparent"
+        interactive: true
+        pressed: bezel.down
+        pressX: bezel.pressX
+        pressY: bezel.pressY
+        radius: bezel.shapeRadius
+        own: bezel.ownGlass
+    }
+
     FocusRing {
-        shapeRadius: bezel.radius
+        shapeRadius: bezel.shapeRadius
         ringColor: bezel.look ? bezel.look.keyboardFocusIndicator : "transparent"
         shown: bezel.focusShown
     }

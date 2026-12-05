@@ -131,7 +131,7 @@ pub fn roles() -> Vec<RoleSpec> {
 
 /// The properties of the singletons that are not roles, and why a theme
 /// leaves them alone.
-pub(crate) const NOT_ROLES: [(&str, &str, &str); 5] = [
+pub(crate) const NOT_ROLES: [(&str, &str, &str); 9] = [
     (
         "Colors",
         "dark",
@@ -158,6 +158,26 @@ pub(crate) const NOT_ROLES: [(&str, &str, &str); 5] = [
         "Motion",
         "reduced",
         "is the user's to choose, as reduced motion",
+    ),
+    (
+        "Materials",
+        "reducedTransparency",
+        "is the user's to choose, as reduced transparency",
+    ),
+    (
+        "Materials",
+        "borders",
+        "is the user's to choose, as differentiate without colour or button shapes",
+    ),
+    (
+        "Materials",
+        "liquidGlass",
+        "is the system's: Liquid Glass is drawn from macOS 26 and iOS 26 on",
+    ),
+    (
+        "Materials",
+        "glassLook",
+        "is the user's to choose, as Clear or Tinted",
     ),
 ];
 
@@ -277,9 +297,10 @@ pub fn parse(file: &str, text: &str) -> Result<Theme, Vec<ThemeError>> {
     let Json::Object(sections) = doc.value else {
         return Err(vec![error(
             doc.at,
-            "a theme is an object of the singletons it sets: Colors, Motion, Shape, Spacing \
-             or Typography"
-                .to_owned(),
+            format!(
+                "a theme is an object of the singletons it sets: {}",
+                singleton_list()
+            ),
         )]);
     };
     let specs = roles();
@@ -293,8 +314,8 @@ pub fn parse(file: &str, text: &str) -> Result<Theme, Vec<ThemeError>> {
             errors.push(error(
                 at,
                 format!(
-                    "Ljos.Design has no singleton \"{section}\"; a theme sets Colors, Motion, \
-                     Shape, Spacing or Typography"
+                    "Ljos.Design has no singleton \"{section}\"; a theme sets {}",
+                    singleton_list()
                 ),
             ));
             continue;
@@ -339,6 +360,24 @@ pub fn parse(file: &str, text: &str) -> Result<Theme, Vec<ThemeError>> {
         })
     } else {
         Err(errors)
+    }
+}
+
+/// The sections a theme can set, as an error message lists them:
+/// "Colors, Motion, Shape, Spacing or Typography". A singleton with no
+/// role a theme may set is left out: Materials is the user's glass
+/// settings (every member is in `NOT_ROLES`), so naming it would invite a
+/// group whose every member is refused.
+pub(crate) fn singleton_list() -> String {
+    let specs = roles();
+    let names: Vec<&str> = crate::module::SINGLETONS
+        .into_iter()
+        .filter(|s| specs.iter().any(|r| r.singleton == *s))
+        .collect();
+    match names.split_last() {
+        Some((last, [])) => (*last).to_owned(),
+        Some((last, rest)) => format!("{} or {last}", rest.join(", ")),
+        None => String::new(),
     }
 }
 
@@ -1090,6 +1129,19 @@ mod tests {
         );
         let e = one_error("{ \"Colours\": {} }");
         assert!(e.message.contains("no singleton \"Colours\""), "{e}");
+        assert!(
+            e.message
+                .ends_with("a theme sets Colors, Motion, Shape, Spacing or Typography"),
+            "{e}"
+        );
+        // Materials is a singleton, but a theme sets none of it, so the
+        // list does not offer it; its members are each refused with why.
+        let e = one_error("{ \"Materials\": { \"reducedTransparency\": true } }");
+        assert!(
+            e.message
+                .starts_with("Materials.reducedTransparency is the user's to choose"),
+            "{e}"
+        );
         let e = one_error("{ \"Colors\": { \"accent\": 12 } }");
         assert!(e.message.starts_with("Colors.accent is a colour"), "{e}");
         let e = one_error("{ \"Colors\": { \"accent\": \"#6a1b9z\" } }");

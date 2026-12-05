@@ -30,6 +30,8 @@ T.Switch {
             control: host
             onColor: IOSTheme.switchOn
             offColor: IOSTheme.systemFill
+            glass: IOSTheme.glass
+            glassLook: IOSTheme.glassLook
             x: host.text.length > 0
                ? (host.mirrored ? host.width - width - host.rightPadding : host.leftPadding)
                : host.leftPadding + (host.availableWidth - width) / 2

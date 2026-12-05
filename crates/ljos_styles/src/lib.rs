@@ -81,6 +81,8 @@ pub fn register(engine: &Engine) {
     windows::register(engine);
     #[cfg(feature = "fluentwinui3")]
     fluent::register(engine);
+    // Before the styles: their files import it.
+    register_shared(engine, &names);
     for style in STYLES {
         register_compat(engine, style, &names);
         register_dialect(engine, style, &names);
@@ -185,6 +187,20 @@ fn register_dialect(engine: &Engine, style: &'static Style, names: &HashMap<Stri
                 style.theme
             ),
         );
+    }
+}
+
+/// `Ljos.Controls.LiquidGlass`: the glass the macOS and iOS styles draw
+/// (`build.rs` packs it when either is on), a module an app may import
+/// too, for glass of its own that looks as the controls' does.
+fn register_shared(engine: &Engine, names: &HashMap<String, Vec<String>>) {
+    let (uri, directory) = ("Ljos.Controls.LiquidGlass", "Ljos/Controls/LiquidGlass");
+    for name in names.get(directory).map_or(&[][..], Vec::as_slice) {
+        if let Err(err) =
+            engine.register_file_type(uri, Version::new(1, 0), &format!("{directory}/{name}"))
+        {
+            style_kit::warn(engine, format!("{uri}.{name}: {err}"));
+        }
     }
 }
 

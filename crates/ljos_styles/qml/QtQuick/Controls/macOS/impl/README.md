@@ -160,20 +160,30 @@ reduced, it pulses.
 | `RadioMark` | `look`, `checked`, `down`, `focusShown`, `dimmed` | a radio circle, 14 |
 | `SwitchMark` | `look`, `checked`, `down`, `focusShown`, `dimmed`, `mirrored`, `position` | a switch capsule with its knob, 38×22 |
 | `SliderTrack` | `look`, `horizontal`, `mirrored`, `thickness`, `fillFrom`, `fillTo`, `tickCount`, `tickLength`, `knobSize`, `dimmed` | a slider's groove, accent fill (none with tick marks), ticks below |
-| `SliderKnob` | `look`, `down`, `focusShown`, `ticked`, `horizontal`, `size`, `dimmed` | a round knob, or an upright capsule pointing at the ticks |
+| `SliderKnob` | `look`, `down`, `focusShown`, `ticked`, `horizontal`, `size`, `cross`, `dimmed` | a round knob (a capsule `size` along and `cross` across with Liquid Glass), or an upright capsule pointing at the ticks |
 | `StepperArrows` | `look`, `upPressed`, `downPressed`, `upEnabled`, `downEnabled`, `dimmed`, `radius` | a stepper's two halves, 13×22 |
 | `PopUpArrows` | `look`, `pullDown`, `down`, `filled`, `radius` | the accent square with ⌃⌄ (pop-up) or ⌄ (pull-down / combo box), 16×16 |
+| `PopUpPlate` | `look`, `down`, `hovered`, `focusShown` | a pop-up button's plain plate and focus ring while Liquid Glass is on; size it from the parent |
 | `FieldBezel` | `look`, `radius`, `focusShown`, `dimmed` | a text field's ground, edge and focus ring, 120×22 |
 | `ProgressTrack` | `look`, `position`, `indeterminate`, `mirrored`, `thickness`, `running`, `dimmed` | a progress bar's track and fill |
 | `Spinner` | `look`, `running`, `size` | the 12-spoke spinning indicator |
 | `MenuSurface` | `look`, `radius`, `menu` | a menu's, popup's or popover's panel with its shadow; `menu: false` uses `windowBackground` (a dialog, a sheet) |
-| `Segment` | `look`, `selected`, `down`, `focusShown`, `radius`, `separatorAfter`, `mirrored` | one segment of a segmented control (a tab) |
+| `Segment` | `look`, `selected`, `down`, `focusShown`, `radius`, `separatorAfter`, `mirrored` | one segment of a segmented control (a tab); `accentFilled` says the selection is the accent (Liquid Glass) |
 | `PopupFade`, `PopupFadeOut` | `grows` | enter and exit transitions |
 
 `impl/README.md` is this file. A worker may add a part only if no part
 above draws it, keep it in the same pattern, and add it to `impl/qmldir`.
 
 ## How each control looks (HIG)
+
+The measures below are the flat ones. While Liquid Glass is on, the
+controls read `Aqua.glassMetrics(size)` instead, macOS 26's as measured
+on macOS 27 (`features/controls/styles/macos-glass-controls.feature`):
+buttons 13/20/24/28/36 high from mini to extra large with no minimum
+width beyond their height (large and up capsules), a 54×24 switch with a
+32×20 capsule knob, a 6-point slider track with a 20×16 capsule knob,
+24-high segmented controls whose selection is the accent, and a pop-up
+button that is a `PopUpPlate` with one 12-point chevron.
 
 - **Button**: push button, 21 high, radius 6, min width 64, padding 12.
   Default/highlighted/checked = accent fill (the dialect's `primary`).

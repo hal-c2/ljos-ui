@@ -13,7 +13,7 @@ Rectangle {
     id: thumb
 
     property T.Control control
-    property var theme: Tokens.of(control.palette)
+    property var theme: Tokens.of(control ? control.palette : null)
     property bool pressed: false
     property bool hovered: control.enabled && control.hovered
 

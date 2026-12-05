@@ -1,5 +1,6 @@
 module Ljos.Design
 singleton Colors 1.0 Colors.qml
+singleton Materials 1.0 Materials.qml
 singleton Motion 1.0 Motion.qml
 singleton Shape 1.0 Shape.qml
 singleton Spacing 1.0 Spacing.qml

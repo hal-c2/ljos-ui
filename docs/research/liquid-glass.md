@@ -1,0 +1,578 @@
+# Liquid Glass: what it looks like, what changes it, and how Ljós draws it
+
+<!--
+Sources (the only ones; CLEAN_ROOM.md). No code of any Liquid Glass
+implementation was read or copied; third-party prose was read only where
+marked "prose".
+
+Apple:
+  https://developer.apple.com/design/human-interface-guidelines/materials
+  https://developer.apple.com/design/human-interface-guidelines/color
+  https://developer.apple.com/design/human-interface-guidelines/toolbars
+  https://developer.apple.com/design/human-interface-guidelines/buttons
+  https://developer.apple.com/documentation/technologyoverviews/liquid-glass
+  https://developer.apple.com/documentation/technologyoverviews/adopting-liquid-glass
+  https://developer.apple.com/documentation/swiftui/glass (regular, clear, identity, interactive, tint)
+  https://developer.apple.com/documentation/swiftui/view/glasseffect(_:in:)
+  https://developer.apple.com/documentation/swiftui/glasseffectcontainer
+  https://developer.apple.com/documentation/swiftui/view/glasseffectid(_:in:)
+  https://developer.apple.com/documentation/swiftui/view/glasseffectunion(id:namespace:)
+  https://developer.apple.com/documentation/swiftui/view/glasseffecttransition(_:)
+  https://developer.apple.com/documentation/swiftui/concentricrectangle
+  https://developer.apple.com/documentation/swiftui/view/scrolledgeeffectstyle(_:for:)
+  https://developer.apple.com/documentation/swiftui/view/backgroundextensioneffect()
+  https://developer.apple.com/documentation/swiftui/primitivebuttonstyle/glass
+  https://developer.apple.com/documentation/swiftui/primitivebuttonstyle/glassprominent
+  https://developer.apple.com/documentation/uikit/uiglasseffect
+  https://developer.apple.com/documentation/uikit/uiglasscontainereffect
+  https://developer.apple.com/documentation/uikit/uivisualeffectview
+  https://developer.apple.com/documentation/appkit/nsglasseffectview
+  https://developer.apple.com/documentation/appkit/nsglasseffectview/style-swift.enum
+  https://developer.apple.com/documentation/appkit/nsglasseffectcontainerview
+  https://developer.apple.com/documentation/appkit/nsglasseffectcontainerview/spacing
+  https://developer.apple.com/documentation/appkit/nsworkspace (accessibilityDisplayShould*)
+  https://developer.apple.com/documentation/appkit/nsworkspace/accessibilitydisplayoptionsdidchangenotification
+  https://developer.apple.com/documentation/appkit/nsappearance/name-swift.struct
+  https://developer.apple.com/documentation/uikit/uiaccessibility (is*Enabled, *DidChangeNotification)
+  https://developer.apple.com/documentation/uikit/uitraitcollection
+  https://developer.apple.com/documentation/uikit/uitraitchangeobservable-7qoet/registerfortraitchanges:withhandler:
+  macOS 26 / 26.1 and iOS 26.1 release notes (developer.apple.com)
+  https://support.apple.com/guide/mac-help/unac089/26/mac/26 (Accessibility > Display)
+  https://support.apple.com/en-us/guide/mac-help/mchlp1225/26/mac/26 (Appearance)
+  https://support.apple.com/guide/iphone/adjust-iphone-display-and-text-settings-iphd6804774e/ios
+  https://support.apple.com/guide/iphone/customize-onscreen-motion-iph0b691d3ed/ios
+  https://support.apple.com/guide/iphone/make-onscreen-elements-easier-to-see-zokq2zmg6rn1/ios
+  WWDC25 sessions 219 (Meet Liquid Glass), 356 (Get to know the new design
+  system), 323 (Build a SwiftUI app with the new design), 284 (Build a
+  UIKit app with the new design), 310 (Build an AppKit app with the new
+  design): https://developer.apple.com/videos/play/wwdc2025/<n>/
+  https://www.apple.com/newsroom/2025/06/apple-introduces-a-delightful-and-elegant-new-software-design/
+
+Press (what Apple's settings say on screen, and what they do), prose:
+  https://www.macrumors.com/2025/10/20/ios-26-1-transparency-option-liquid-glass/
+  https://www.macrumors.com/how-to/ios-26-1-reduce-liquid-glass-effects/
+  https://sixcolors.com/post/2025/11/soaping-up-liquid-glass-less-transparency-more-contrast/
+  https://eclecticlight.co/2025/09/15/appearance-matters-get-tahoe-looking-in-better-shape/
+  https://eclecticlight.co/2025/11/05/appearance-revisited-get-tahoe-26-1-looking-in-better-shape/
+  https://tidbits.com/2025/10/09/how-to-turn-liquid-glass-into-a-solid-interface/
+
+Others, prose only (no code read):
+  https://docs.flutter.dev/platform-integration/ios/ios-latest
+  https://github.com/flutter/flutter/issues/170310 (and #138627, #187820)
+  pub.dev pages of liquid_glass_renderer, just_liquid_glass, glass_mt,
+  fluid_glass, glass_forge, fresnel_shader (their README prose)
+  https://learn.microsoft.com/en-us/windows/apps/design/style/acrylic
+  https://learn.microsoft.com/en-us/windows/apps/design/style/mica
+  https://learn.microsoft.com/en-us/uwp/api/windows.ui.viewmanagement.uisettings
+  https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.Settings.html
+  Marius Bjørge, "Bandwidth-Efficient Rendering", SIGGRAPH 2015 (slides)
+-->
+
+Status: research for the branch `native-styles/liquid-glass`.
+ARCHITECTURE.md §7.1.1 holds the design once it lands, and it wins where
+the two differ.
+
+How to read this document:
+
+- `UNKNOWN:` marks something Apple does not publish. Every such number in
+  the code is marked `DECISION:` or `UNKNOWN:` at the line that sets it,
+  and is checked against the reference app in `tools/liquid-glass-reference/`.
+- A quotation in the body comes from the source named after it.
+
+## 1. What Liquid Glass is
+
+Liquid Glass bends light rather than scattering it. Apple: "Where as previous materials scattered light, this new set
+of materials dynamically bends, shapes, and concentrates light in real
+time." The named mechanism is **lensing**: "warping and bending of light"
+through a transparent object, used as a cue for presence and form while the
+content shows through. [WWDC25 219]
+
+What can be observed, and what Ljós's `Material` field draws each part
+(`crates/ljos_render/src/backdrop.rs`):
+
+| What Apple shows | Source | Ljós |
+|---|---|---|
+| The picture beneath, softened | WWDC25 219, HIG Materials | `blur` |
+| Bent at the rim like a thick convex lens; the middle is barely bent | WWDC25 219 ("lensing") | `lensing`, `edge` |
+| Colour fringes at the rim, chiefly on large elements ("light … bleeds into the shadow") | WWDC25 219 | `dispersion` |
+| "Highlights that respond to geometry", a light rim lit from one side | WWDC25 219 | `rim`, `lightAngle` |
+| A glow under the finger that "spreads throughout the element and onto any Liquid Glass elements nearby" | WWDC25 219 | `highlight`, `highlightAt` |
+| A tint whose tones are "mapped to content brightness underneath" | WWDC25 219 | `tint` (luminance kept) |
+| A dimming or lightening layer for legibility | WWDC25 219, `Glass.clear` docs | `fill` |
+| Shadows "more prominent" over text, lighter over a light solid background | WWDC25 219 | `BackdropShadow` (UNKNOWN: how much; the style raises its alpha over dark content) |
+| Each small element flips light or dark with what lies beneath | WWDC25 219, 310 | `contentIsDark` (hysteresis) |
+| Larger elements are "more opaque", thicker, with "deeper, richer shadows" and "more pronounced lensing" | WWDC25 219, 284 | the style's size tiers, §5 |
+| Shapes "merge like small droplets of water" | WWDC25 284, 310 | `BackdropGroup` smooth union |
+| Materialize and dematerialize by changing the lensing, not the opacity | WWDC25 219, 284 | `appear` (§4) |
+| On touch: it "flexes and energizes with light", with a "gel-like flexibility" | WWDC25 219 | `interactive` (§4) |
+
+Apple publishes no number for any of these. Every number Ljós draws is
+therefore `UNKNOWN:`, chosen by eye (`DECISION:`), and then calibrated
+against the reference app. Each one lives in a style's theme and never in
+the primitive.
+
+## 2. Variants
+
+| Apple | API | What it is | Ljós |
+|---|---|---|---|
+| Regular | `Glass.regular` (SwiftUI default), `UIGlassEffect.Style.regular`, `NSGlassEffectView.Style.regular` | "Standard glass effect style" | `GlassTheme.regular(size, dark)` |
+| Clear | `Glass.clear`, `.clear` | "Highly translucent … needs a dimming layer" (the docs' example: `.black.opacity(0.3)` beneath) | `GlassTheme.clear(size, dark)`: less fill, no blur boost; the dimming is the app's |
+| Identity | `Glass.identity` | "Content remains unaffected" | `BackdropEffect { visible: false }`, or `quality: Opaque` with a transparent fallback |
+| Tinted | `Glass.tint(_:)`, `UIGlassEffect.tintColor`, `NSGlassEffectView.tintColor` | Hue mapped to the brightness beneath, kept "without deviating too much" | `tint` |
+| Interactive | `Glass.interactive(_:)`, `isInteractive`, `effectIsInteractive` | Scales, bounces, shimmers on touch | the style's `interactive` part, §4 |
+| Prominent button | `.glassProminent`, `UIButton.Configuration.prominentGlass()`, AppKit `tintProminence = .primary` | Like `borderedProminent`: an accent tint | the dialect's `primary: true`, the compat `highlighted` |
+
+The default shape is a **capsule** for `glassEffect(_:in:)` and for UIKit
+custom glass. [glassEffect docs; WWDC25 284]
+
+## 3. Containers, merging, morphing
+
+- **Glass cannot sample glass.** "Glass can not sample other glass, so
+  having nearby glass elements in different containers will result in
+  inconsistent behavior." A container lets its elements share one
+  sampling region, and on AppKit "only needs one sampling pass for the
+  entire group." [WWDC25 323, 310]
+  Ljós: a backdrop captures only the items painted before it
+  (`raster.rs`, `b0.rs`). Glass that lies over glass therefore sees the
+  lower glass as it is drawn. That is the "inconsistent" case Apple warns
+  of, and `BackdropGroup` is how to avoid it: one op, one capture.
+- **Spacing.** It is a threshold, not a gap: "higher spacing = sooner
+  blending." [GlassEffectContainer docs]
+  - `NSGlassEffectContainerView.spacing` defaults to **0**.
+    [nsglasseffectcontainerview/spacing]
+  - `UIGlassContainerEffect.spacing` default: UNKNOWN.
+  - SwiftUI's examples use 10, but that is an example, not a default.
+  - Ljós: `BackdropGroup.spacing`, default 0 (AppKit's). The op's
+    `smooth` is the spacing itself: a gap under half of it is bridged, a
+    gap under all of it leans together, and a gap of half touches at
+    most at a point (`BackdropOp::smooth`, unit tests
+    `smooth_union_bridges_gaps` and
+    `a_gap_of_half_the_smoothness_touches_at_most_at_a_point`).
+  - Measured on macOS 27 (§10.9): Apple's `GlassEffectContainer(spacing:
+    20)` leaves a 10 px gap open at rest; the polynomial smooth minimum
+    with `smooth = spacing` does the same. The styles' groups use
+    `LiquidGlass.groupSpacing`, 24, so a run of buttons 8 apart (the
+    HIG's gap) joins and a fixed space keeps two runs apart.
+- **Shared look.** In a group, "the adaptive appearance of the glass is
+  shared across the grouped elements." [WWDC25 310] Ljós measures
+  `contentIsDark` once per group, over its whole sample region.
+- **Union.** `glassEffectUnion` merges effects of "the same shape and
+  Liquid Glass variant … into a single shape". Ljós: shapes in one
+  `BackdropGroup` with `spacing` large enough to cover the gap.
+- **Morph.** `glassEffectID` makes matching ids morph across a state
+  change. Ljós: two shapes in one group whose rectangles animate. The
+  smooth union makes the neck as they part, so there is no separate
+  morph primitive. UNKNOWN: Apple's timing curve. DECISION: the theme's
+  spring, 0.35 s with no overshoot, and Reduce Motion cross-fades
+  instead (§6).
+- **Transition.** `glassEffectTransition` controls how glass is added and
+  removed. "Instead of fading, Liquid Glass objects materialize in and out
+  by gradually modulating the light bending and lensing"; UIKit: "prefer
+  setting the effect property over the alpha." [WWDC25 219, 284] Ljós:
+  the style's `appear` animates `lensing`, `blur` and `fill` from 0 to
+  their values, never the item's `opacity`. An `opacity` below 1 on a
+  backdrop is drawn, but it is the wrong look (Apple warns of the same
+  thing for `UIVisualEffectView`).
+
+## 4. Interaction
+
+- **Flex and energise.** It "responds to interaction by instantly flexing
+  and energizing with light", has "an inherent gel-like flexibility", and
+  stays "visually quiet" at rest. [WWDC25 219]
+  - Ljós's `interactive` part, used by the iOS and macOS styles' buttons
+    when glass is on:
+    - on press, `highlight` goes 0 → 0.6 at the press point;
+    - the shape scales by 1.04 (DECISION) with a spring;
+    - on release, the glow decays over 0.4 s.
+  - UNKNOWN: Apple's numbers for all of this.
+- **Glow spreads to neighbours.** In a group, the press point is the
+  group's, so every shape within `highlight_radius` lights up
+  (`backdrop.rs`: `highlight_radius`, 0.6 of the shorter side, DECISION).
+- **Device motion.** "In some cases the lighting responds to device
+  motion." [WWDC25 219] UNKNOWN: which cases. DECISION: Ljós keeps
+  `lightAngle` fixed. The renderer's default is -45° (from the top
+  left); the styles set -90° with `rimOpposite` 1, because Apple's rim
+  on macOS 27 is a line on the top and bottom edges alike and none on
+  the sides (§10.4). A style may bind it to a motion sensor later;
+  nothing polls for one.
+- **Sheet lift.** Dragging a sheet up makes its glass "more opaque and
+  gently growing in size". [WWDC25 356] That is the style's sheet, which
+  animates `fill` alpha.
+
+## 5. Sizes and shapes
+
+| Fact | Source |
+|---|---|
+| Three shape kinds. Fixed: a constant corner radius. Capsule: half the height. Concentric: "the parent's radius minus padding" | WWDC25 356 |
+| `ConcentricRectangle`: each corner concentric with its container; `concentric(minimum:)` stops a far corner going to 0 | ConcentricRectangle docs |
+| macOS: mini, small and medium keep rounded rectangles; large and the new extra-large are capsules | WWDC25 310 |
+| macOS: mini, small and medium are "slightly taller" than before. UNKNOWN: by how much. `prefersCompactControlSizeMetrics` restores the old heights | WWDC25 310 |
+| Windows with a toolbar have a larger corner radius, concentric with the toolbar glass; titlebar-only windows keep a smaller one. UNKNOWN: both values | WWDC25 310 |
+| A larger size is "more opaque", has thicker material, "deeper, richer shadows, … more pronounced lensing and refraction … softer scattering". A smaller size is "clearer" and flips light and dark | WWDC25 219, 284 |
+
+The style's tiers, measured on macOS 27 against SwiftUI's
+`glassEffect(.regular)` with `tools/liquid-glass-reference/` (PR #942,
+`shots/pr-942-mac`). Lengths are logical pixels. The alphas are of white in
+light mode and of `#1c1c1e` in dark mode. Apple's blur follows the shape's
+size, not its use: σ 1.7 for shapes up to 44 tall, 2.7 at 100, 6.4 at 150.
+`LiquidGlass.blurFor(width, height)` draws it from the shorter side (7.2 at
+150, as Ljós's blur measures 0.88 of what it is given; a cap of 16 past
+what was measured). The lens also follows the size: it reads inward and
+magnifies, in a band of 0.23 of the shorter side up to 12
+(`LiquidGlass.edgeFor`) bending by −1.25 of it (`lensingFor`). The faint
+lift that reaches 20 (light) to 40 (dark) px in is not the lens but the
+light beyond the edge spilling in (`spill`, `spillWidth`): 0.75 of it over
+0.29 of the shorter side in light mode, 0.375 over 0.67 in dark
+(`spillWidthFor`). Its rim is a 1 px line on the top and bottom edges
+only, +57 levels at the edge pixel, which the styles draw with `rimWidth`
+1, `lightAngle` -90 and `rimOpposite` 1; no dispersion shows. The small and medium shadows are still the first
+guesses (the scenes do not separate them from the stripes).
+
+| Tier | Used by | blur | lensing | edge | spill | dispersion | rim | fill (light / dark) | shadow (blur, alpha) |
+|---|---|---|---|---|---|---|---|---|---|
+| small | buttons, toggles' thumbs, slider thumbs, segment pills, toolbar items | by size | by size | by size | by size | 0 | 0.25 | 0.39 / 0.24 | 6, 0.10 |
+| medium | toolbars, tab bars, search fields, popovers | by size | by size | by size | by size | 0 | 0.25 | 0.38 / 0.30 | 14, 0.14 |
+| large | sidebars, menus, sheets, alerts | by size | by size | by size | by size | 0 | 0.25 | 0.38 / 0.30 | 30, 0.10 (offset 8) |
+
+By size, for a 24-tall pill, a 44-tall capsule and a 150-tall panel:
+edge 5.5, 10.1 and 12; lensing −6.9, −12.7 and −15; spill width (light /
+dark) 7 / 16, 12.8 / 29.5 and 43.5 / 100.5.
+
+How these values change:
+
+- **Saturation.** 1.6 in light mode, measured; 1.4 in dark mode. The
+  dark one is pinned by a colour, not the grey ramp: over a `#cccc66`
+  bar Apple's dark glass reads (148, 150, 66), and its blue channel
+  gives 1.35 with the fill at 0.30 and 1.4 at 0.24 (DECISION: 1.4).
+- **Brightness.** +0.04 in light mode and +0.14 in dark mode (measured:
+  Apple's dark glass over black is 33, lighter than its fill could make
+  it). Dark glass also compresses bright content (0 → 33, 128 → 122,
+  190 → 137), which one brightness cannot draw: the dark material's tone
+  curve bends at a knee of 0.58 to a slope of 0.3 (`toneKnee`,
+  `toneSlope`; identity below, a parabola 0.2 wide between). With the
+  `#1c1c1e` fill at 0.24 it gives 34, 122 and 137. The curve bends the
+  luma and scales the channels by what it did, so a colour keeps its hue
+  and chroma: on each channel it pulled a `#6666cc` bar's blue down to
+  135, where Apple's reads 211 (§10.6).
+- **Clear** is one material in both appearances, as Apple's `.clear`
+  reads 146 over the same stripes in light and dark: the light numbers,
+  no knee, the light fill × 0.3 (`clearFill`), and a third of the blur.
+- **A tint** (`Glass.tint`, `.tint(.blue)`) is laid over the material's
+  fill at 0.95 of the colour's alpha (`tintAlpha`): an opaque one is
+  nearly the colour, as Apple's light `.tint(.blue)` reads (0, 120, 229)
+  over white. A prominent glass keeps 0.8 (`prominentAlpha`) until it is
+  measured. The iOS style fills only its filled button and a highlighted
+  tool button with the accent; a tinted button (the default) and a
+  checked tool button pass the style's tinted fill, the accent at 0.15
+  (0.24 in the dialect's dark mode), a wash over the material; a plain
+  button has no glass. DECISION: the wash is the flat style's own tinted
+  fill, not measured on glass.
+- **Tinted** (the user setting, §7) adds 0.32 to the fill alpha
+  (measured: 0.31 light, 0.36 dark). The setting is readable:
+  `NSGlassTintAmount` in the global defaults, 0 Clear to 1 Tinted.
+- **Over content that is dark**, the shadow alpha is multiplied by 1.5:
+  Apple says shadows are "more prominent" over text. Measured, the shadow
+  is 1.6 times as dark in dark mode over the same content.
+
+## 6. Per-control use
+
+Glass is used on:
+
+- toolbars and navigation bars;
+- tab bars, which can recede on scroll (`tabBarMinimizeBehavior`);
+- sidebars, which float as a pane; on AppKit "the legacy sidebar material
+  is no longer necessary";
+- inspectors;
+- sheets: inset with glass at part height, opaque at full height;
+- menus, alerts, popovers, dialogs and action sheets;
+- search fields;
+- buttons, toggles, segmented pickers, and sliders (thumb and fill);
+- custom views.
+
+[WWDC25 323, 284, 310; Adopting Liquid Glass]
+
+Glass is not used for:
+
+- **Glass on glass.** Glass elements share a container instead.
+- **Non-interactive toolbar items.** "Non-interactive items like custom
+  titles and status indicators should avoid the glass material"
+  (`isBordered = false`).
+- **Custom backgrounds behind bars, sheets or toolbars.** These
+  "interfere with the glass appearance".
+- **A symbol-only control grouped with a text button.**
+- **Content.** Glass is the navigation layer above content: "limit Liquid
+  Glass to the most important elements".
+- **A child of the control.** On AppKit, apply it to the control itself.
+
+[WWDC25 310, 284, 323, 356]
+
+How UIKit groups toolbar items:
+
+- Image buttons share one background.
+- Text buttons, Done/Close and prominent buttons each get their own.
+- A fixed space breaks a group.
+- `sharedBackgroundVisibility` removes an item's background.
+
+[WWDC25 284] Ljós's `ToolBar` in the iOS and macOS styles follows the same
+rule: one `BackdropGroup` per run of icon buttons.
+
+Legibility:
+
+- Text and the tint use a "vibrant" colour that adapts to what lies
+  beneath. [WWDC25 323, 284]
+- Small elements flip fully between light and dark. Large ones adapt
+  their tone but do not flip. [WWDC25 219]
+- Ljós's styles therefore bind a small control's label colour to
+  `contentIsDark`, and a large surface's label colour to the window's
+  appearance.
+- Measured on macOS 27 (§10.7), Apple's small glass does not flip at all:
+  over a ramp from black to white it keeps the window's appearance. The
+  `Glass` item's `adaptsToContent` (default true, iOS's behaviour) is
+  false in every macOS style block, so there small glass and its label
+  follow the window.
+
+The scroll edge effect:
+
+- It is "a subtle blur and fade" under bars. Soft is the default on iOS;
+  hard, "a stronger, more opaque boundary", is mostly used on macOS.
+  [WWDC25 356]
+- Ljós: a `BackdropEffect` with a gradient mask is out of this branch's
+  scope. It needs a mask on the backdrop op. Not started.
+
+## 7. Settings
+
+Everything Apple lets an app observe without polling. Apple's own wording
+is quoted from the Support guides.
+
+| Setting | macOS read | macOS change | iOS read | iOS change |
+|---|---|---|---|---|
+| Reduce Transparency | `NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency` (10.10) | `NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification` on **`NSWorkspace.shared.notificationCenter`** (no userInfo, re-read) | `UIAccessibility.isReduceTransparencyEnabled` | `reduceTransparencyStatusDidChangeNotification` |
+| Increase Contrast | `…ShouldIncreaseContrast` (10.10); also the `accessibilityHighContrast*Aqua` appearance names | same notification | `isDarkerSystemColorsEnabled`; trait `accessibilityContrast` | `darkerSystemColorsStatusDidChangeNotification` |
+| Differentiate Without Color | `…ShouldDifferentiateWithoutColor` | same | `shouldDifferentiateWithoutColor` | `differentiateWithoutColorDidChangeNotification` |
+| Reduce Motion | `…ShouldReduceMotion` (10.12) | same | `isReduceMotionEnabled`; `prefersCrossFadeTransitions` (14) | `reduceMotionStatusDidChangeNotification`, `prefersCrossFadeTransitionsStatusDidChange` |
+| Show Borders (iOS; was Button Shapes) | none | — | `buttonShapesEnabled` (deprecated 26.1 for `AccessibilitySettings` show-borders) | `buttonShapesEnabledStatusDidChangeNotification` |
+| Light / dark | `NSApp.effectiveAppearance.name` | KVO on `effectiveAppearance` (community pattern), or the view's `viewDidChangeEffectiveAppearance` | trait `userInterfaceStyle` | `registerForTraitChanges` (17+) |
+| Accent | `NSColor.controlAccentColor` | `NSSystemColorsDidChangeNotification` | the app's `tintColor` | — |
+| **Liquid Glass: Clear / Tinted** (26.1; now a slider on iPhone) | **none** | **none** | **none** | **none** |
+| Icon & widget style, wallpaper tinting, menu bar background | none | none | — | — |
+
+What the settings do to the glass:
+
+- **Reduce Transparency.**
+  - Apple's wording for macOS: "Replace the transparent effect used on
+    some backgrounds … with a solid background".
+  - Press reports that it turns Liquid Glass off and restores solid bars
+    [eclecticlight, Six Colors].
+  - UNKNOWN: the solid colour Apple uses.
+  - Ljós: `quality: Auto` becomes `Tier::Opaque` with the theme's
+    `fallbackColor`. The styles also switch to their flat pre-26 look,
+    as the branch brief asks.
+- **Increase Contrast.**
+  - "Makes elements predominantly black or white and highlights them with
+    a contrasting border." [WWDC25 219]
+  - Ljós:
+    - `fill` alpha goes up to 0.85;
+    - saturation goes to 1;
+    - `border` is set to 1 px of 50 % black in light mode and 50 % white
+      in dark mode (DECISION);
+    - the rim and dispersion go to 0.
+- **Reduce Motion.**
+  - It "decreases the intensity of some effects and disables any elastic
+    properties for the material". [WWDC25 219]
+  - Press reports that it "removes the refraction effects on Notification
+    Center's glass edge". [TidBITS]
+  - Ljós:
+    - `lensing` is halved and `dispersion` goes to 0;
+    - the interactive scale and the spring overshoot are off; the glow
+      is kept;
+    - merging and morphing cross-fade.
+  - This follows the memory rule *reduced motion reduces movement, never
+    snaps all*.
+- **Show Borders** (iOS) and **Differentiate Without Color** draw the
+  same `border` as Increase Contrast, without its other changes.
+- **Clear / Tinted.**
+  - Apple's in-UI copy, quoted by press: "Clear is more transparent,
+    revealing the content beneath. Tinted increases opacity and adds more
+    contrast."
+  - Changing it requires Reduce Transparency and Increase Contrast to be
+    off.
+  - **It has no public API and no published defaults key.** The macOS
+    26.1 and iOS 26.1 release notes do not mention it at all.
+  - DECISION:
+    - Ljós cannot follow it, and says so.
+    - `SystemPrefs.glassLook` is `Clear` everywhere. An app or a user
+      overrides it with:
+      - `MacOSTheme.glassLook`, `IOSTheme.glassLook`;
+      - the env var `LJOS_GLASS_LOOK=clear|tinted`;
+      - the conf key `[macOS] GlassLook` or `[iOS] GlassLook`.
+    - `Tinted` adds 0.32 to the fill alpha.
+    - If Apple publishes an API, the settings code reads it there and
+      nothing else changes.
+  - UNKNOWN: whether the slider (iPhone guide, current) stores more than
+    two values.
+
+Fallbacks elsewhere. These are the same SystemPrefs names, read once and
+then updated on change:
+
+- **Windows:** `UISettings.AdvancedEffectsEnabled` with
+  `AdvancedEffectsEnabledChanged` (transparency, which Acrylic and Mica
+  follow), and `SPI_GETHIGHCONTRAST` on `WM_SYSCOLORCHANGE`.
+- **Linux:** the portal's `org.freedesktop.appearance` `contrast` key with
+  `SettingChanged`. The portal has no reduce-transparency key, so it
+  stays false.
+- **Web:** the `prefers-reduced-transparency` and `prefers-contrast`
+  media queries with `change` events. This is ljos-web's part.
+
+## 8. How Ljós draws it (summary; ARCHITECTURE.md §7.1.1 is the design)
+
+- **One primitive.** It is `DrawOp::Backdrop { rect, op: Arc<BackdropOp> }`,
+  drawn by:
+  - R, on the processor with `glass_cpu`;
+  - B0, which hands a `BackdropPaint` callback to the shell's painter:
+    GL on Linux, wgpu on macOS, iOS and Windows.
+- **The shaders** are `crates/ljos_render/src/shaders/backdrop_blur.wgsl` and
+  `backdrop_glass.wgsl`. GL runs them through naga.
+  - The capture is the target as painted up to the backdrop, copied over
+    the sample region.
+  - The blur is dual-filter: `blur_plan` picks the levels.
+  - One pass then does lens, dispersion, colour, rim, glow, border,
+    coverage and shadow, from the SDF of the merged shapes.
+- **Tiers:**
+  - Full;
+  - BlurOnly: no lens, rim or glow, for small devices and for a painter
+    that cannot afford the pass;
+  - Opaque: no capture, for Reduce Transparency and for a backend with no
+    painter (the B0 fallback mesh).
+- **Idle cost.** A backdrop re-renders only when:
+  - something beneath it changes, which `beneath_fingerprint` and the
+    damage spread in `damage.rs` detect;
+  - its own op changes (geometry, material or settings, an `Arc`
+    change);
+  - the device scale changes.
+
+  Settings arrive through OS notifications into `SystemPrefs`. Nothing
+  polls.
+- **Rejected alternative: native glass.** Ljós does not place
+  `NSGlassEffectView` or `UIVisualEffectView(effect: UIGlassEffect)`
+  under its Metal layer.
+  - That glass samples only what the window server composites beneath
+    it. It cannot see Ljós's own content drawn in the same layer, which
+    is what the glass sits on.
+  - It cannot interleave with content above the glass.
+  - It cannot exist off macOS and iOS (Linux, Windows, web, tests).
+  - Its picture cannot be compared with R's.
+
+## 9. What others ran into (prose only)
+
+- **Flutter.** Liquid Glass is not implemented in the framework. Issue
+  #170310 tracks it.
+- **Shader-based glass is expensive.** Packages ship a shader-free
+  "fake" tier. Ljós's BlurOnly tier answers the same need.
+- **A shader in a backdrop filter is handed the whole screen.** It cannot
+  see the element's own geometry. Ljós passes the shapes as uniforms and
+  computes the SDF in the shader.
+- **A glass over another backdrop can read a stale frame on iPhones.**
+  [glass_forge prose, flutter#187820] Ljós captures in paint order within
+  the same frame, so it cannot read a stale frame. The B0 painter must
+  copy from the current target, never from last frame's texture.
+- **Shape textures for animated shapes leak memory.** [flutter#138627]
+  Ljós uses an analytic SDF from uniforms, so it keeps no shape textures.
+- **Grouping shapes into one layer is cheaper.** That is Apple's
+  container rule again, and `BackdropGroup`.
+
+## 10. Open unknowns, to measure on a Mac
+
+Each is checked by `tools/liquid-glass-reference/` (a SwiftUI app that
+shows the same scenes as the `.ljos` files in `tools/liquid-glass-reference/scenes/`,
+with the geometry both share in `scenes.json`) and `diff.py`; its
+`README.md` says which number in §5 each measurement updates. The cited
+notes this chapter was condensed from are
+[liquid-glass-optics.md](liquid-glass-optics.md) (optics, variants,
+containers, sizes, per-control use) and
+[liquid-glass-settings.md](liquid-glass-settings.md) (every setting's read
+and notify API, per platform).
+
+1. Blur strength per size, and whether it is gaussian at all. To measure:
+   the stripes scene, the width of the transition.
+   Measured on macOS 27: σ 1.7 up to 44, 2.7 at 100, 6.4 at 150, by
+   size and not by tier (§5, `blurFor`). Still open: past 150, and
+   whether it stays gaussian on sheets.
+2. The lens profile: how far, how wide, and the curve. To measure: the
+   edge scene, a hard black and white boundary 4 px outside the shape.
+   Measured on macOS 27, two things. The lens reads inward and magnifies:
+   the stripes under a 44-tall capsule's end move outward by 12 px at
+   0.75 in, 8.75 at 1.75, 6.5 at 2.75, 4.6 at 3.75, 3.3 at 4.75, 2.1 at
+   5.75 and 1.4 at 6.75; under a 24-tall one by 3.25 at 1.75, 2.25 at
+   2.75, 1.25 at 3.75 and none at 4.75. `lensing` −12.5 over an `edge` of
+   10, and −7 over 6, fit them (`bend = lensing × e²`); the band is 0.23
+   of the shorter side, the lens −1.25 of the band, and the band stops at
+   12 (DECISION: larger glass blurs the stripes away, so it is not
+   measured). The faint lift reaching 20 to 40 px in is the light beyond
+   the edge spilling in: white beside a 150-tall glass reads 142 at the
+   edge, 124 at 10 px in, 112 at 20 and 104 at 40 over light glass, and
+   56 at the edge to 39 at 40 over dark. The edge's own colour mixed in
+   by `spill × k²`, k falling from 1 at the edge to 0 `spillWidth` in,
+   fits light with 0.75 over 44 (rms 0.6 levels) and dark with 0.375
+   over 100 (rms 3.1). DECISION: the width scales with the shorter side
+   (0.29 light, 0.67 dark), from that one size. Still open: the spill on
+   other sizes, and the lens past 44.
+3. Dispersion: present on small controls or only on large ones? To
+   measure: the same scene, the R−B offset at the rim.
+4. Rim: the light direction, its width, and whether it moves with the
+   pointer on macOS.
+   Measured on macOS 27: a 1 px line on the top and bottom edges alike,
+   +57 levels over light glass and +59 over dark at the edge pixel, none
+   on the sides; it did not move in still pictures. Still open: pointer
+   and motion.
+5. Fill and tint alphas per size, in light and dark mode, Clear and
+   Tinted.
+   Measured on macOS 27: the fills in §5's table; `.clear` 146 over the
+   stripes in both appearances; `.tint(.blue)` (0, 120, 229) over white
+   in light mode, nearly opaque. That is darker than `#0a84ff` laid over
+   at 0.95 would make it. The blue Apple's tinted glass draws, solved
+   back through 0.95 over its material (148 light, 152 dark), is
+   `#0076e9` (0, 118, 233) in light mode and `#0a96ff` (10, 150, 255) in
+   dark; the kit's `variants` scene passes those, and predicts (7, 120,
+   229) light and (17, 150, 250) dark against Apple's (0, 120, 228) and
+   (17, 151, 252); Apple's red channel is clipped at 0. The styles' tint
+   is systemBlue for the appearance (`#007aff`, `#0a84ff`), which
+   through 0.95 misses Apple's by up to about 20 levels (its blue in
+   light mode, its green in dark). Still open: the prominent
+   (`.borderedProminent`) alpha, the tint per size, and whether a style
+   should take the drawn blue over systemBlue.
+6. The saturation and brightness of the regular material.
+   Measured on macOS 27: saturation 1.6 in light mode; brightness +0.04
+   light and +0.14 dark, with dark glass's highlights compressed past a
+   knee (§5). Over the colours scene's bars (`#6666cc`, `#cccc66`)
+   Apple's large dark glass reads (105, 106, 211) and (148, 150, 66): the
+   knee bends the luma, not each channel, or the blue bar's blue would
+   be 135. With the luma curve, saturation 1.4 and the fill at 0.30,
+   Ljós predicts (98, 98, 188) and (137, 137, 63): the yellow's blue
+   pins the saturation at 1.4, the blue bar's blue is held by the clamp
+   at 1 before the fill, and the 7 to 11 levels of lightness still short
+   fit a fill of 0.24 better than 0.30 (DECISION: the fill stays 0.30
+   until the medium and large tiers are measured apart). Still open:
+   that fill.
+7. The threshold and hysteresis of the light/dark flip. To measure: the
+   grey-ramp scene, the grey at which the label flips on the way up and
+   on the way down.
+   Measured on macOS 27: Apple's macOS glass does not flip over the
+   ramp; it keeps the window's appearance (§6, `adaptsToContent`). Still
+   open: iOS's threshold and hysteresis.
+8. The shadow per size, and how much it rises over text.
+9. The spacing and bridge profile of `GlassEffectContainer(spacing: 20)`
+   with a 10 px gap.
+   Measured on macOS 27: the 10 px gap stays open at rest, so a group
+   bridges under half its spacing (§3). Still open: the neck's profile
+   while two shapes part.
+10. The Reduce Transparency solid colour, per size and appearance.
+11. The Increase Contrast border width and colour.
+12. The control heights on macOS 26 (mini to extra-large) and the window
+    corner radii.
+13. The materialize timing curve, and the interactive scale and glow
+    decay.
+14. Whether the Clear/Tinted slider stores a value an app can read: a
+    `defaults read -g` diff before and after moving it on the Mac.
+    The 26.1 release notes name no API for it, and Apple's support pages
+    call it a slider on iPhone while the 26.1 press called it a switch
+    (liquid-glass-settings.md); the Mac shows which.

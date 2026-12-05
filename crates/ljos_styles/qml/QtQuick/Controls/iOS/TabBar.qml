@@ -7,6 +7,7 @@
 import QtQuick
 import QtQuick.Templates as T
 import QtQuick.Controls.iOS.impl
+import Ljos.Controls.LiquidGlass
 
 T.TabBar {
     id: host
@@ -38,6 +39,11 @@ T.TabBar {
 
     // The track, and the pill under the labels. The buttons draw the
     // hairlines between themselves.
+    // Liquid Glass (iOS 26; docs/research/liquid-glass.md §6): the bar is
+    // a capsule of glass floating over the content, the current tab a
+    // capsule of plain fill on it. DECISION: the style gives the shape and
+    // the material; where the bar floats (inset from the bottom edge) is
+    // the app's layout, as any control's place is.
     background: Component {
         Item {
             implicitWidth: 200
@@ -47,8 +53,21 @@ T.TabBar {
                 anchors.fill: parent
                 radius: IOSStyle.segmentRadius
                 color: IOSStyle.tertiarySystemFill
+                visible: !IOSStyle.glass
+            }
+            Glass {
+                anchors.fill: parent
+                visible: IOSStyle.glass
+                size: LiquidGlass.medium
+                schemeDark: IOSStyle.dark
+                highContrast: IOSStyle.highContrast
+                borders: IOSStyle.glassBorders
+                reducedMotion: IOSStyle.reducedMotion
+                glassLook: IOSStyle.glassLook
+                radius: height / 2
             }
             SegmentPill {
+                onGlass: IOSStyle.glass
                 target: host.currentItem
                 offsetX: host.leftPadding - host.leftInset
                 offsetY: host.topPadding - host.topInset
