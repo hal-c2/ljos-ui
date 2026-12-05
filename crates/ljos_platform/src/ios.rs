@@ -60,8 +60,16 @@ impl ClipboardService for UiKitClipboard {
     }
 
     fn html(&self) -> Option<String> {
-        let data = general().dataForPasteboardType(ns_string!("public.html"))?;
-        String::from_utf8(data.to_vec()).ok()
+        // Any item may carry the HTML, not only the first: another
+        // application may put it after a picture or a link. Asking only
+        // the items that have it keeps every answer an `NSData`.
+        let board = general();
+        let html = ns_string!("public.html");
+        let items = board.itemSetWithPasteboardTypes(&NSArray::from_slice(&[html]))?;
+        let data = board.dataForPasteboardType_inItemSet(html, Some(&items))?;
+        data.to_vec()
+            .into_iter()
+            .find_map(|data| String::from_utf8(data.to_vec()).ok())
     }
 
     fn set_html(&self, html: &str, alt_text: &str) -> Result<(), ClipboardError> {
@@ -99,5 +107,40 @@ impl ClipboardService for UiKitClipboard {
         // SAFETY: as `text`.
         unsafe { general().setItems(&NSArray::new()) };
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // What iOS has no answer for is refused before UIKit is asked, so
+    // these hold without a pasteboard.
+
+    #[test]
+    fn ios_has_no_selection_clipboard() {
+        let board = UiKitClipboard;
+        assert_eq!(board.text(ClipboardMode::Selection), None);
+        assert_eq!(board.has_text(ClipboardMode::Selection), None);
+        assert_eq!(
+            board.set_text(ClipboardMode::Selection, "a"),
+            Err(ClipboardError::Unavailable)
+        );
+        assert_eq!(
+            board.clear(ClipboardMode::Selection),
+            Err(ClipboardError::Unavailable)
+        );
+    }
+
+    #[test]
+    fn pictures_are_not_offered_yet() {
+        let board = UiKitClipboard;
+        assert_eq!(board.image(), None);
+        let picture = ClipboardImage {
+            width: 1,
+            height: 1,
+            rgba: vec![0, 0, 0, 0xff],
+        };
+        assert_eq!(board.set_image(picture), Err(ClipboardError::Unavailable));
     }
 }
