@@ -480,6 +480,19 @@ fn a_ljos_module_the_pass_writes_beside_qt_s_keeps_the_file() {
     );
 }
 
+/// `Ljos.Core` beside Qt's modules is the import the lowered file has:
+/// its types of Qt's names are Qt's (`Timer` is QtQml's), so none stands
+/// for another, and the lowered file imports it once.
+#[test]
+fn ljos_core_beside_qt_s_is_the_import_the_lowered_file_has() {
+    assert_eq!(
+        lowered("import QtQuick\nimport Ljos.Core\nItem { Timer { } }\n"),
+        "pragma Scripts: JavaScript; import Ljos.Ui\nimport Ljos.Core\nItem { Timer { } }\n"
+    );
+    let text = lowered("import Ljos.Core\nimport QtQml\nQtObject { }\n");
+    assert_eq!(text.matches("import Ljos.Core").count(), 1, "{text}");
+}
+
 /// A `Slot` is an item as Ljós's table writes it, built on `QtQuick.Item`:
 /// what is read or set on one is as on an `Item`. A name neither has is
 /// left as it is on both, for the checker to name; an attached `Drag` read

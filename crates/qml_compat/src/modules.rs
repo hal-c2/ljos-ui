@@ -380,6 +380,11 @@ impl Modules {
         self.ui
     }
 
+    /// Every Qt module the pass has read.
+    pub(crate) fn read_qt(&self) -> impl Iterator<Item = &'static Module> + '_ {
+        self.qt.iter().flatten().copied()
+    }
+
     /// Qt's description of `qt`, where the pass has read it.
     pub(crate) fn qt(&self, qt: Qt) -> Option<&'static Module> {
         self.qt[qt as usize]
@@ -524,14 +529,19 @@ pub(crate) fn lines(imports: &[&Row]) -> Vec<Line> {
 /// modules with no line of their own: `QtQuick`'s, else `QtQml`'s, else
 /// that of the first import that takes a line (`carrier`'s). `own`
 /// says which Ljós modules a Qt import's line is, `named` which the file
-/// names a type of.
+/// names a type of, `imported` which the file imports itself, and so has
+/// its line already.
 pub(crate) fn shared_line(
     carrier: Ljos,
     own: impl Fn(Ljos) -> bool,
     named: impl Fn(Ljos) -> bool,
+    imported: impl Fn(Ljos) -> bool,
 ) -> String {
     let mut line = crate::JAVASCRIPT.to_owned();
     for ljos in Ljos::ALL {
+        if imported(ljos) {
+            continue;
+        }
         if ljos == carrier || (!own(ljos) && named(ljos) && ljos.shares().is_some()) {
             line.push_str("; import ");
             line.push_str(ljos.uri());

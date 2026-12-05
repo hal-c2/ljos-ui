@@ -365,6 +365,21 @@ pub fn is_ljos_api(uri: &str) -> bool {
     uri == "Ljos" || uri.starts_with("Ljos.")
 }
 
+/// `source`, a `.qml` file in Ljós's API that imports a module of Qt's
+/// under a name, as its `.ljos` file: the import taken out and each
+/// `Q.Name` written `Name`, with the number of edits, where each is Qt's
+/// type in a module of Ljós's API the file imports (docs/DIALECT.md §6);
+/// why not where one is not. None where it imports no module of Qt's
+/// under a name, or no module of Ljós's API, or does not parse.
+pub fn without_qt_names(source: &str) -> Option<Result<(String, usize), Kept>> {
+    let allocator = Allocator::default();
+    let parsed = ljos_syntax::parse(&allocator, source);
+    if !parsed.is_ok() {
+        return None;
+    }
+    unalias::unalias_in_ljos_api(source, &parsed.document)
+}
+
 /// No files beside this one.
 pub fn no_locals(_: &str) -> Option<Root> {
     None
@@ -945,12 +960,20 @@ impl<'s> Pass<'s> {
             ));
         }
         for ((_, span), line) in qt_imports.iter().zip(&lines) {
+            // A Ljós module the file imports itself keeps that import: the
+            // lowered file imports it once.
+            let imported = |ljos: Ljos| self.scope.imports_ljos(ljos);
             let import = match line {
                 modules::Line::Takes(ljos) if *ljos == shared => {
-                    let line =
-                        modules::shared_line(shared, own, |ljos| self.scope.modules.is_named(ljos));
+                    let line = modules::shared_line(
+                        shared,
+                        own,
+                        |ljos| self.scope.modules.is_named(ljos),
+                        imported,
+                    );
                     format!("{line}{rows}")
                 }
+                modules::Line::Takes(ljos) if imported(*ljos) => String::new(),
                 modules::Line::Takes(ljos) => format!("import {}", ljos.uri()),
                 modules::Line::Emptied => String::new(),
             };

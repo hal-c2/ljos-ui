@@ -83,17 +83,17 @@ fn the_shared_line_names_what_has_no_line_of_its_own() {
     let none = |_: Ljos| false;
     let all = |_: Ljos| true;
     assert_eq!(
-        shared_line(Ljos::Ui, |l| l == Ljos::Ui, none),
+        shared_line(Ljos::Ui, |l| l == Ljos::Ui, none, none),
         "pragma Scripts: JavaScript; import Ljos.Ui"
     );
     assert_eq!(
-        shared_line(Ljos::Ui, |l| l == Ljos::Ui, all),
+        shared_line(Ljos::Ui, |l| l == Ljos::Ui, all, none),
         "pragma Scripts: JavaScript; import Ljos.Ui; import Ljos.Core; \
          import Ljos.Models; import Ljos.Layout"
     );
     // A file of QtQml alone names Ljos.Ui first, as every other file does.
     assert_eq!(
-        shared_line(Ljos::Core, |l| l == Ljos::Core, |l| l == Ljos::Ui),
+        shared_line(Ljos::Core, |l| l == Ljos::Core, |l| l == Ljos::Ui, none),
         "pragma Scripts: JavaScript; import Ljos.Ui; import Ljos.Core"
     );
     // A module with a line of its own is not named again, and Ljós's
@@ -102,9 +102,19 @@ fn the_shared_line_names_what_has_no_line_of_its_own() {
         shared_line(
             Ljos::Ui,
             |l| matches!(l, Ljos::Ui | Ljos::Core | Ljos::Controls),
-            all
+            all,
+            none
         ),
         "pragma Scripts: JavaScript; import Ljos.Ui; import Ljos.Models; import Ljos.Layout"
+    );
+    // Nor is one the file imports itself, beside Qt's modules.
+    assert_eq!(
+        shared_line(Ljos::Ui, |l| l == Ljos::Ui, all, |l| l == Ljos::Core),
+        "pragma Scripts: JavaScript; import Ljos.Ui; import Ljos.Models; import Ljos.Layout"
+    );
+    assert_eq!(
+        shared_line(Ljos::Core, |l| l == Ljos::Core, none, |l| l == Ljos::Core),
+        "pragma Scripts: JavaScript"
     );
 }
 

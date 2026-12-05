@@ -3630,8 +3630,18 @@ cannot read says so in its name, and so does a component that Qt cannot.
   or becomes that module's import where the file has none. One whose
   types Ljós's API names otherwise (`QtQuick` beside `Ljos.Ui`) keeps the
   file `.qml`, and migrate names the import: what the file names of it is
-  a person's to rewrite. Without `--write` it says
-  `would rename Gauge.qml to Gauge.ljos`.
+  a person's to rewrite. One imported under a name (`import QtQuick as
+  Q`) is taken out with the name when each `Q.Name` the file says is the
+  same type in a Ljós module it imports; where one is not (`Q.ShaderEffect`,
+  which Ljós's API has not yet), the file stays `.qml` and migrate names
+  that type. A file is written for Ljós when it imports `Ljos.Ui`, or
+  only modules of Ljós's API (a singleton of `Ljos.Core`, a file of
+  `pragma Scripts`), or says `match` or `is`; one that imports `Ljos.Core`
+  beside `QtQuick` is Qt's, lowered to one import of each Ljós module.
+  The program's own modules, on its import path (`ljos migrate -I lib`),
+  are its own, `.qml` or `.ljos`, not Qt's. A `qmldir`'s `# block` lines
+  name the file as its type lines do, and both are rewritten. Without
+  `--write` it says `would rename Gauge.qml to Gauge.ljos`.
 - **`ljos fmt`.** Formats a `.ljos` file as a `.qml` one and keeps its
   syntax as written (§4.21); a directory gives both.
 - **Editors.** `editors/` holds a tree-sitter grammar and TextMate
@@ -4599,6 +4609,8 @@ reason says which and to what.
 | A module of the project whose types are native (C++ with no QML file here) | Kept while its types are not described to the pass |
 | A module of the project imported under a name (`import Gauges as G`) | Kept until the pass follows a qualified type |
 | A module of Qt's imported under a name whose uses cannot lose it (`Item` beside `Q.Item`, `Q` read as a value, `Name` another type without `Q.`; §6.1) | Kept until the author writes the file one way; the reason says which use |
+| A file in Ljós's API names a type of Qt's under an import's name (`Q.ShaderEffect`) that Ljós's API has not, has as a type of its own (`Q.Rectangle`), or has in a module the file does not import (`Q.Timer`, `Ljos.Core`'s) | Kept, `ljos migrate` naming the type; lowered once the API has it, or once a person writes Ljós's type (#788) |
+| A Ljós module beside Qt's that has a type of its own under one of Qt's names (`Ljos.Ui` or `Ljos.Layout` beside `QtQuick`); `Ljos.Core` beside it is merged into the lowered imports | Kept until the author writes the file one way |
 | A file in Ljós's API binds on the file's type a name lowering renames (`color` on a `Rectangle`) | Lowered with that binding renamed to Ljós's name (`fill`) by hand, as the reason says |
 | `createQmlObject` read off something other than `Qt`, or `Qt.createComponent` with a mode, a parent or a module | Kept. `Qt.createQmlObject(t, p, place)` is `Component.createFromText`; its text runs as written, and is lowered only if the pass runs at that call too (M5) |
 | A name built at run time (`obj[name]`, `"col" + "or"`) | Kept for good. A static analysis cannot follow it |

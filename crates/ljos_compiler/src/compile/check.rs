@@ -43,7 +43,7 @@ use ljos_front::{
 };
 use ljos_syntax::{
     GetSpan, Span,
-    ast::{LjosBindingValue, LjosDocument, LjosImportSource, LjosMember, LjosObject},
+    ast::{LjosBindingValue, LjosDocument, LjosMember, LjosObject},
     js::Expression,
 };
 
@@ -58,14 +58,6 @@ pub(crate) const MODULE: &str = "Ljos.Ui";
 
 /// The module of Ljós's API that arranges children.
 pub(crate) const LAYOUT: &str = "Ljos.Layout";
-
-/// Whether `document` imports [`MODULE`] itself: what `qml-ljos-syntax`
-/// finds in a `.qml` file, and what its rename looks for.
-pub(crate) fn imports_ljos_ui(document: &LjosDocument<'_>) -> bool {
-    document.imports.iter().any(|import| {
-        matches!(&import.source, LjosImportSource::Module(name) if name.to_string() == MODULE)
-    })
-}
 
 /// Whether `document` says its scripts are Qt's JavaScript, not yet the
 /// subset: `pragma Scripts: JavaScript`.

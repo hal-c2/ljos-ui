@@ -71,8 +71,9 @@ pub(crate) struct Scope<'s> {
     pub(crate) natives: Option<&'s dyn Natives>,
     /// The modules of the program's own types the file imports.
     native_modules: Vec<String>,
-    /// The first import of a Ljós module the pass writes, and where.
-    writes: Option<(String, usize)>,
+    /// Each import of a Ljós module the pass writes, where, and whether
+    /// under a name.
+    writes: Vec<(String, usize, bool)>,
     pub(crate) ids: Vec<(String, Ty)>,
     pub(crate) inline: Vec<(String, Root)>,
     /// The names the file imports under (`import "box.js" as Box`), which
@@ -101,7 +102,7 @@ impl<'s> Scope<'s> {
             // modules still are: they are in the table the pass reads.
             natives: Some(locals.natives().unwrap_or(&crate::own::Own)),
             native_modules: Vec::new(),
-            writes: None,
+            writes: Vec::new(),
             ids: Vec::new(),
             inline: Vec::new(),
             qualifiers: Vec::new(),
@@ -165,8 +166,9 @@ impl<'s> Scope<'s> {
                 // The program's own types are what it registers, in Qt's
                 // API and in Ljós's: the import stays as it is written.
                 other if self.natives.is_some_and(|n| n.has_module(other)) => {
-                    if self.writes.is_none() && modules::written(other) {
-                        self.writes = Some((other.to_owned(), at));
+                    if modules::written(other) {
+                        self.writes
+                            .push((other.to_owned(), at, import.alias.is_some()));
                     }
                     if import.alias.is_none() {
                         self.native_modules.push(other.to_owned());
@@ -216,14 +218,48 @@ impl<'s> Scope<'s> {
     }
 
     /// Keeps a file that imports, beside the Qt modules the pass lowers,
-    /// a Ljós module the pass writes for them: Ljós's types of Qt's names
-    /// would stand for Qt's, whose members are then not renamed, and the
-    /// lowered file would import the module twice.
+    /// a Ljós module the pass writes for them that has a type of its own
+    /// under a name of Qt's (`Ljos.Ui`'s `Rectangle`): Ljós's type would
+    /// stand for Qt's, whose members are then not renamed. One whose types
+    /// are Qt's where they share a name (`Ljos.Core`, whose `Timer` is
+    /// QtQml's) is the import the lowered file has, once
+    /// ([`imports_ljos`](Self::imports_ljos)).
     pub(crate) fn beside_what_it_lowers_to(&self) -> Result<(), Kept> {
-        match &self.writes {
-            Some((uri, at)) => Err(no(Cause::ImportsWhatItLowersTo { uri: uri.clone() }, *at)),
+        match self
+            .writes
+            .iter()
+            .find(|(uri, _, aliased)| *aliased || self.names_qt_s_types_otherwise(uri))
+        {
+            Some((uri, at, _)) => Err(no(Cause::ImportsWhatItLowersTo { uri: uri.clone() }, *at)),
             None => Ok(()),
         }
+    }
+
+    /// Whether the Ljós module `uri` has a type of its own whose name is
+    /// another type in a Qt module the pass has read.
+    fn names_qt_s_types_otherwise(&self, uri: &str) -> bool {
+        let Some(ljos) = qt_types::module(uri) else {
+            return true;
+        };
+        let own = qt_types::native_types(uri)
+            .into_iter()
+            .chain(qt_types::written_types(uri))
+            .flatten();
+        own.into_iter().any(|name| {
+            ljos.type_named(name).is_some_and(|ty| {
+                self.modules
+                    .read_qt()
+                    .any(|qt| qt.type_named(name).is_some_and(|q| !std::ptr::eq(q, ty)))
+            })
+        })
+    }
+
+    /// Whether the file imports `ljos` itself, without a name, beside the
+    /// Qt modules that lower to it: the lowered file imports it there.
+    pub(crate) fn imports_ljos(&self, ljos: Ljos) -> bool {
+        self.writes
+            .iter()
+            .any(|(uri, _, aliased)| !aliased && uri == ljos.uri())
     }
 
     /// What may take `name`, which lowering a member of `Qt` would bring
