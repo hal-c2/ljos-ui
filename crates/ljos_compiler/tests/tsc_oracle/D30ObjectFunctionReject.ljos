@@ -1,0 +1,9 @@
+// expect: reject-subset ts-no-any
+// `typeof f === "function"` narrows an `object` to a function, whose call gives what a decoder narrows, not what anything takes.
+import Ljos.Ui
+Item {
+    property real shown: 0
+    function poke(f: object): void {
+        if (typeof f === "function") { shown = f().size }
+    }
+}

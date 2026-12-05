@@ -4347,6 +4347,16 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                                 _ => part,
                             });
                         }
+                        if part == Ty::OBJECT {
+                            // TypeScript's `object` holds functions too:
+                            // `"function"` makes it one, and neither test
+                            // of the two leaves it nothing.
+                            match (equal, name) {
+                                (true, "function") => return Some(self.any_function()),
+                                (_, "function" | "object") => return Some(part),
+                                _ => {}
+                            }
+                        }
                         let of = self.arena.type_of(part);
                         let same = of.is_none_or(|of| of == name);
                         (same == equal || of.is_none()).then_some(part)
