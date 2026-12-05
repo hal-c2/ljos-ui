@@ -116,10 +116,11 @@ Feature: WebRTC data channels between two connections
       And the property "channel.readyState" of "bob" is "closed"
       And the application has nothing scheduled
 
-    # Blocked on rtc-ice 0.21.2: a connected agent still ticks every 200 ms,
-    # its check interval, not every 2 s, its keepalive interval
-    # (`Agent::get_timeout_interval` starts from the check interval and only
-    # lowers it). Two connections tick together: 296 wakes in these 60 s.
+    # Blocked on rtc-ice 0.21.2, https://github.com/webrtc-rs/rtc/issues/351:
+    # a connected agent still ticks every 200 ms, its check interval, not
+    # every 2 s, its keepalive interval (`Agent::get_timeout_interval` starts
+    # from the check interval and only lowers it). Two connections tick
+    # together: 296 wakes in these 60 s.
     @blocked
     Scenario: A connected pair left alone wakes only for the protocol's own timers
       When the method "call" of "alice" is called with "chat"
