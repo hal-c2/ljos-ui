@@ -1,0 +1,10 @@
+// expect: accept
+// A generic function where a function is wanted is made that function, as far as what its type parameter extends allows.
+import Ljos.Ui
+import "D29Fit.ts" as M
+Item {
+    function pick(): number {
+        const f: (x: number) => number = M.id
+        return f(1)
+    }
+}

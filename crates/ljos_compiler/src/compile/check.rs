@@ -314,6 +314,11 @@ pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
     module_found: Vec<(usize, Code, String, Span)>,
     /// Above 0, nothing is reported: a path is read again for a fact.
     quiet: u32,
+    /// The generic function the last call of one was made, by the module
+    /// and span of the call: what its guard narrows to is what its
+    /// arguments made of it as they were read, not as reading them again
+    /// would, after what they assign.
+    generic_call: Option<(Option<usize>, Span, Ty)>,
     locals: Vec<Local<'a>>,
     next_local: u32,
     /// The `let`s and `const`s declared with no written type, by id:
@@ -377,6 +382,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             found: Vec::new(),
             module_found: Vec::new(),
             quiet: 0,
+            generic_call: None,
             locals: Vec::new(),
             next_local: 0,
             inferred: Vec::new(),
@@ -1359,30 +1365,14 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                     let walked = self.function(function, None);
                     self.this = outer;
                     if let Some(name) = name {
-                        // The body reads its type parameters as what lets
-                        // anything by; a call reads the signature they are
-                        // declared in, with the return the body gives where
-                        // none is written.
-                        let declared = self
-                            .own
-                            .get(&(index, name))
-                            .map(|own| own.ty)
-                            .filter(|_| function.type_parameters.is_some());
-                        let ty = match declared.map(|ty| self.arena.kind(ty).clone()) {
-                            Some(Kind::Function(sig)) if function.return_type.is_none() => {
-                                let ret = match self.arena.kind(walked) {
-                                    Kind::Function(walked) => walked.ret,
-                                    _ => Ty::ERROR,
-                                };
-                                self.arena.function(Sig { ret, ..*sig })
-                            }
-                            Some(_) => declared.unwrap_or(walked),
-                            None => walked,
-                        };
+                        // A generic one's body read its type parameters as
+                        // themselves, and what it gives is generic in them,
+                        // its return what the body returns where none is
+                        // written.
                         self.own.insert(
                             (index, name),
                             Own {
-                                ty,
+                                ty: walked,
                                 written: None,
                                 property: false,
                             },
@@ -1815,11 +1805,18 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         self.takes_in(target, source, strict, &mut Vec::new())
     }
 
-    /// `takes_as`, where the type parameters in `loose` are those of a
-    /// generic function given where one is wanted: what the function
-    /// would be called with in their place, which lets by what stands
-    /// there.
-    fn takes_in(&self, target: Ty, source: Ty, strict: bool, loose: &mut Vec<Ty>) -> bool {
+    /// `takes_as`, where `put` says what each type parameter of a generic
+    /// function given where one is wanted stands for: what the wanted
+    /// function's parameters make of it, as TypeScript infers, or the
+    /// error, which lets by what stands there, where they say nothing
+    /// that settles it.
+    fn takes_in(&self, target: Ty, source: Ty, strict: bool, put: &mut Vec<(Ty, Ty)>) -> bool {
+        let settled = |ty: Ty| {
+            put.iter()
+                .find(|(param, _)| *param == ty)
+                .map_or(ty, |(_, ty)| *ty)
+        };
+        let (target, source) = (settled(target), settled(source));
         if target == source
             || source == Ty::ERROR
             || target == Ty::ERROR
@@ -1828,19 +1825,19 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         {
             return true;
         }
-        if loose.contains(&target) || loose.contains(&source) {
-            return true;
-        }
+        let loose = put;
         let arena = &self.arena;
         if let Kind::Union(parts) = arena.kind(source) {
             return parts
                 .iter()
                 .all(|part| self.takes_in(target, *part, strict, loose));
         }
-        // A type parameter goes where its constraint does; where one is
-        // wanted, only itself goes (TypeScript's TS2322).
+        // A type parameter goes where it is one of the union wanted, and
+        // where its constraint does; where one is wanted, only itself goes
+        // (TypeScript's TS2322).
         if let Kind::Param { constraint, .. } = arena.kind(source) {
-            return self.takes_in(target, *constraint, strict, loose);
+            return matches!(arena.kind(target), Kind::Union(parts) if parts.contains(&source))
+                || self.takes_in(target, *constraint, strict, loose);
         }
         if let Kind::Union(parts) = arena.kind(target) {
             return parts
@@ -1909,7 +1906,8 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             }
             (Kind::Function(t), Kind::Function(s)) => {
                 let depth = loose.len();
-                loose.extend(s.generics.iter().copied());
+                let settle = self.settle(t, s, loose);
+                loose.extend(settle);
                 let params_ok = s.params.iter().enumerate().all(|(at, given)| {
                     let wanted = t.params.get(at).map(|p| p.ty).or(t.rest);
                     match wanted {
@@ -1928,6 +1926,59 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             (Kind::Function(_), Kind::Method(..)) => true,
             _ => false,
         }
+    }
+
+    /// What each type parameter of the generic function `s` stands for
+    /// where the function `t` is wanted: what `t`'s parameters give for
+    /// it, else what its return does (not a `void` one, which takes any
+    /// return), the one of those that takes the others; what it `extends`
+    /// where that does not meet it; the error, which lets by, where they
+    /// give nothing or nothing that takes the rest.
+    fn settle(&self, t: &Sig, s: &Sig, put: &mut Vec<(Ty, Ty)>) -> Vec<(Ty, Ty)> {
+        if s.generics.is_empty() {
+            return Vec::new();
+        }
+        let mut from_params = Vec::new();
+        for (at, given) in s.params.iter().enumerate() {
+            if let Some(wanted) = t.params.get(at).map(|p| p.ty).or(t.rest) {
+                self.infer(given.ty, wanted, &mut from_params);
+            }
+        }
+        let mut from_ret = Vec::new();
+        if t.ret != Ty::VOID {
+            self.infer(s.ret, t.ret, &mut from_ret);
+        }
+        let mut settled: Vec<(Ty, Ty)> = Vec::with_capacity(s.generics.len());
+        for &param in s.generics.iter() {
+            let of = |found: &[(Ty, Ty)]| -> Vec<Ty> {
+                found
+                    .iter()
+                    .filter(|(p, ty)| *p == param && *ty != Ty::ERROR)
+                    .map(|(_, ty)| *ty)
+                    .collect()
+            };
+            let mut candidates = of(&from_params);
+            if candidates.is_empty() {
+                candidates = of(&from_ret);
+            }
+            let widest = candidates
+                .iter()
+                .copied()
+                .find(|c| candidates.iter().all(|other| self.takes(*c, *other)));
+            let ty = match (widest, self.arena.kind(param)) {
+                (Some(ty), Kind::Param { constraint, .. }) => {
+                    let depth = put.len();
+                    put.extend(settled.iter().copied());
+                    let meets = self.takes_in(*constraint, ty, true, put);
+                    put.truncate(depth);
+                    if meets { ty } else { *constraint }
+                }
+                (Some(ty), _) => ty,
+                (None, _) => Ty::ERROR,
+            };
+            settled.push((param, ty));
+        }
+        settled
     }
 
     /// The readonly member of `given` that `target` would let be written.

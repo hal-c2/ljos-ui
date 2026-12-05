@@ -1,0 +1,10 @@
+// expect: reject-type 7 TS2322
+// The arm whose members the argument has gives `T` a number, not a string.
+import Ljos.Ui
+import "D31Arms.ts" as M
+Item {
+    function read(v: M.Right): string {
+        const got: string = M.unwrap(v)
+        return got
+    }
+}

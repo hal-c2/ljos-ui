@@ -1,0 +1,10 @@
+// expect: reject-type 7 TS2322
+// A type parameter that extends a number is not made a string where a function of strings is wanted.
+import Ljos.Ui
+import "D29Fit.ts" as M
+Item {
+    function pick(): string {
+        const f: (x: string) => string = M.id
+        return f("a")
+    }
+}

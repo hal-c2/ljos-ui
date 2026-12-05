@@ -1,0 +1,7 @@
+// expect: accept
+// A generic function given by name to a generic call is made what the call's other arguments say.
+import Ljos.Ui
+import "D35Named.ts" as M
+Item {
+    readonly property real size: M.project(1, M.id)
+}
