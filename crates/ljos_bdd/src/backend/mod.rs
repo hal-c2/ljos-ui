@@ -1798,6 +1798,24 @@ pub trait Probes: Backend {
         })
     }
 
+    /// Starts counting the application's wakes: each time time that passes
+    /// stops because a timer, a frame or an answer is due, as a host's
+    /// event loop would wake. The oracle's event loop cannot be read.
+    fn count_timer_wakes(&mut self) -> Result<()> {
+        Err(BackendError::Unsupported {
+            backend: self.name(),
+            what: "counting the application's wakes",
+        })
+    }
+
+    /// The wakes since [`Probes::count_timer_wakes`].
+    fn timer_wakes_since_counted(&mut self) -> Result<u64> {
+        Err(BackendError::Unsupported {
+            backend: self.name(),
+            what: "counting the application's wakes",
+        })
+    }
+
     /// What the application would wake for if no one touched it: the
     /// next timer, the next frame of something moving, an answer it waits
     /// for. Empty when it is idle. The oracle's event loop cannot be read.
