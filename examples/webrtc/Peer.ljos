@@ -1,0 +1,51 @@
+// One end of the call. The application carries the offer, the answer and
+// each candidate to the other end itself: here the other end is in the
+// same window, so it hands them over directly, as the webrtc samples'
+// datachannel/basic page does.
+import Ljos.Core
+import Ljos.WebRtc
+
+PeerConnection {
+    id: peer
+    property PeerConnection other
+    property DataChannel channel
+    property int offer: -1
+    property int answer: -1
+    property string received: ""
+    readonly property string channelState: channel !== undefined ? channel.readyState : "none"
+
+    function call(label: string) {
+        channel = createDataChannel(label, { ordered: true })
+        offer = createOffer({})
+    }
+
+    // A connection holds no children, so what listens to the channel is a
+    // property's value.
+    readonly property Connections listener: Connections {
+        target: channel
+        function onMessage(data: unknown, binary: boolean) {
+            received = binary ? "some bytes" : `${data}`
+            console.log(`${peer.objectName} got: ${received}`)
+        }
+    }
+
+    onIceCandidate: (candidate) => other.addIceCandidate(candidate)
+    onDataChannel: (c) => { channel = c }
+    // Each request settles with its id: the offer goes to the other end,
+    // which answers; the answer comes back.
+    function offered(description: unknown) {
+        setLocalDescription(description)
+        other.setRemoteDescription(description)
+        other.answer = other.createAnswer({})
+    }
+    function answered(description: unknown) {
+        setLocalDescription(description)
+        other.setRemoteDescription(description)
+    }
+    onResolved: (request, value) => match (request) {
+        when offer: offered(value);
+        when answer: answered(value);
+        default: undefined;
+    }
+    onRejected: (request, name, message) => console.warn(`request ${request}: ${name}: ${message}`)
+}
