@@ -8,18 +8,19 @@
 # `mise-tasks/check/ios` is Ljós's own: Qt has nothing to compare it with.
 # Nothing is compiled: "bin/cargo" stands in for cargo and "bin/rustup" for
 # rustup (first on the PATH the author's commands see). The stand-in cargo
-# notes in "built.log" what it was asked to check and which C compiler the
-# target was given, and fails for the target "failing" names; the stand-in
-# rustup lists the targets "installed" names.
+# notes in "built.log" what it was asked to check, which C compiler the
+# target was given, whether SDKROOT names a folder and what rustc runs
+# through, and fails for the target "failing" names; the stand-in rustup lists the targets "installed"
+# names.
 
 @ljos-only @headless
 Feature: Checking that Ljós still builds for iOS, from any machine
   `mise run check:ios` runs `cargo check` for the iPhone and for the iPhone
   simulator on an Apple chip, the shell and the styles by default. No
-  machine but a Mac has Apple's C compiler, and `cargo check` links
-  nothing, so off a Mac the C the toolkit carries (QuickJS) is handed to a
-  compiler that makes nothing: what is checked is the Rust, every line of
-  it that only iOS compiles. A target that fails does not stop the other
+  machine but a Mac has Apple's C compiler or its SDK, and `cargo check`
+  links nothing, so off a Mac the C the toolkit carries (QuickJS) is handed
+  to a compiler that makes nothing, with an empty folder for the SDK: what
+  is checked is the Rust, every line of it that only iOS compiles. A target that fails does not stop the other
   from being checked, and the task fails naming each one that failed.
 
   Background:
@@ -33,6 +34,12 @@ Feature: Checking that Ljós still builds for iOS, from any machine
       # A linked worktree's task hands cargo its main checkout's settings.
       echo "cargo $*" | sed 's/--config [^ ]* //g' >> "$root/built.log"
       echo "  C compiled by: ${cc:+$(basename "$cc")}" >> "$root/built.log"
+      sdk=""
+      if [ -n "${SDKROOT:-}" ] && [ "$SDKROOT" != / ] && [ -d "$SDKROOT" ]; then
+        sdk="a folder"
+      fi
+      echo "  SDK: $sdk" >> "$root/built.log"
+      echo "  rustc through: ${RUSTC_WRAPPER:-nothing}" >> "$root/built.log"
       if [ -f "$root/failing" ] && [ "$(cat "$root/failing")" = "$target" ]; then
         echo "error[E0425]: cannot find function in this scope" >&2
         exit 101
@@ -52,7 +59,8 @@ Feature: Checking that Ljós still builds for iOS, from any machine
       """
     And the author's environment has "PATH" set to "{project}/bin:{PATH}"
 
-  # `true`, a program that makes nothing, is the C compiler off a Mac.
+  # `true`, a program that makes nothing, is the C compiler off a Mac, and
+  # an empty folder its SDK, so nothing asks for Xcode's `xcrun`.
   Scenario: The shell and the styles are checked for the iPhone and its simulator
     When the author runs "mise-tasks/check/ios"
     Then the command exits with status 0
@@ -60,8 +68,12 @@ Feature: Checking that Ljós still builds for iOS, from any machine
       """
       cargo check --target aarch64-apple-ios -p ljos_shell -p ljos_styles
         C compiled by: true
+        SDK: a folder
+        rustc through: nothing
       cargo check --target aarch64-apple-ios-sim -p ljos_shell -p ljos_styles
         C compiled by: true
+        SDK: a folder
+        rustc through: nothing
       """
 
   Scenario: Other packages are checked when named
@@ -71,8 +83,26 @@ Feature: Checking that Ljós still builds for iOS, from any machine
       """
       cargo check --target aarch64-apple-ios -p ljos_js
         C compiled by: true
+        SDK: a folder
+        rustc through: nothing
       cargo check --target aarch64-apple-ios-sim -p ljos_js
         C compiled by: true
+        SDK: a folder
+        rustc through: nothing
+      """
+
+  # sccache, wrapping rustc, is put in front of the C compiler too, and it
+  # cannot run one that makes nothing.
+  Scenario: A compile cache the author's cargo runs through is left out off a Mac
+    Given the author's environment has "RUSTC_WRAPPER" set to "sccache"
+    When the author runs "mise-tasks/check/ios --target aarch64-apple-ios"
+    Then the command exits with status 0
+    And the file "built.log" is:
+      """
+      cargo check --target aarch64-apple-ios -p ljos_shell -p ljos_styles
+        C compiled by: true
+        SDK: a folder
+        rustc through: nothing
       """
 
   Scenario: One target is checked when named
@@ -82,6 +112,8 @@ Feature: Checking that Ljós still builds for iOS, from any machine
       """
       cargo check --target aarch64-apple-ios-sim -p ljos_shell -p ljos_styles
         C compiled by: true
+        SDK: a folder
+        rustc through: nothing
       """
 
   Scenario: A target that no longer checks fails the task, and the other is still checked
