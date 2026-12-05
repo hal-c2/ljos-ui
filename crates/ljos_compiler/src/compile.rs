@@ -79,6 +79,33 @@ fn extension_findings(
     let mut found = Vec::new();
     match dialect {
         Dialect::Ljos => {
+            // A script imported for its effect alone: shaking a build
+            // (note 14) leaves out a module no file reads a name of, so an
+            // import that names nothing would be an import of nothing.
+            for import in &document.imports {
+                let LjosImportSource::Path(path) = &import.source else {
+                    continue;
+                };
+                if !import.lowered
+                    && import.alias.is_none()
+                    && ljos_front::project::is_script(path)
+                {
+                    found.push(Diagnostic::error(
+                        Code::LjosImportNames,
+                        "an import of a `.ljos` file names what it brings",
+                        lowered(import.span),
+                    ));
+                }
+            }
+            for import in &document.module_imports {
+                if import.namespace.is_none() && import.names.is_empty() {
+                    found.push(Diagnostic::error(
+                        Code::LjosImportNames,
+                        "an import of a `.ljos` file names what it brings",
+                        lowered(import.span),
+                    ));
+                }
+            }
             for import in &document.imports {
                 let LjosImportSource::Module(uri) = &import.source else {
                     continue;
@@ -98,6 +125,30 @@ fn extension_findings(
         }
         Dialect::Qml => {
             let rename = format!("rename `{name}.qml` to `{name}.ljos`");
+            // TC39's imports, `export component` and a file of components
+            // are Ljós's; Qt's tools read none of them.
+            let exported = document.root.members.iter().find_map(|member| match member {
+                LjosMember::InlineComponent(component) => component.export,
+                _ => None,
+            });
+            let tc39 = document
+                .module_imports
+                .first()
+                .map(|import| ("TC39's `import … from`", import.span))
+                .or(exported.map(|at| ("`export component`", at)))
+                .or(document
+                    .rootless
+                    .then_some(("a file of components with no root", document.root.span)));
+            if let Some((what, at)) = tc39 {
+                found.push(Diagnostic::error(
+                    Code::QmlLjosSyntax,
+                    format!(
+                        "{what} is Ljós's, which Qt's tools cannot read in a `.qml` file; \
+                         {rename}"
+                    ),
+                    lowered(at),
+                ));
+            }
             if let Some(import) = document.imports.iter().find(|import| {
                 matches!(&import.source, LjosImportSource::Module(uri)
                     if uri.to_string() == check::MODULE)
@@ -192,7 +243,17 @@ fn compile_alone<O: TypeOracle>(
     diagnostics.extend(
         errors
             .into_iter()
-            .map(|e| Diagnostic::error(e.code.into(), e.message, lines.span(source, e.span))),
+            .map(|e| {
+                let code = Code::from(e.code);
+                let span = lines.span(source, e.span);
+                // The file beside wins, as Qt's directory does: the file
+                // runs, and is told what it hides.
+                if code == Code::PreludeShadow {
+                    Diagnostic::warning(code, e.message, span)
+                } else {
+                    Diagnostic::error(code, e.message, span)
+                }
+            }),
     );
     let mut compiler = Compiler::new(project, key, source, text, lines, types, &tree);
     compiler.diagnostics = diagnostics;
@@ -1297,7 +1358,26 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
     /// nothing once the file is checked.
     fn module_typed(&self, parts: &[&str], at: u32) -> bool {
         let [namespace, _] = parts else {
-            return false;
+            // `Filter` of `import { type Filter } from "./logic.lts"`, unless
+            // the script files a type of the name, which is an object's.
+            return match parts {
+                [local] => {
+                    self.types.find(parts).is_none()
+                        && self.project.front.summary(self.key).is_some_and(|summary| {
+                            summary.named(local).is_some_and(|(import, _)| {
+                                matches!(
+                                    ljos_front::imports::resolve(
+                                        &self.project.front,
+                                        self.key,
+                                        &import.specifier
+                                    ),
+                                    ljos_front::imports::Resolved::Script(_)
+                                )
+                            })
+                        })
+                }
+                _ => false,
+            };
         };
         matches!(
             self.lookup(namespace, at).and_then(|found| found.target),
@@ -1398,7 +1478,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                 if self.types.find(&path[..n]).is_none() {
                     self.diagnostics.push(Diagnostic::error(
                         Code::UnknownType,
-                        ljos_front::unknown_type(self.types.oracle, &path[..n].join(".")),
+                        self.types.unknown_type(&path[..n]),
                         self.span(span),
                     ));
                 }
@@ -2506,6 +2586,41 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
 
     // ---- the file ---------------------------------------------------------
 
+    /// What a `.ljos` file sees without importing it (docs/DIALECT.md
+    /// §4.24), as the imports the runtime reads: first, so what the file
+    /// writes comes before them, with `Ljos.Core` the first of all. One the
+    /// file writes itself, or one the type table does not have, is left out.
+    fn prelude_imports(&self, document: &LjosDocument<'a>) -> Vec<Import> {
+        let has_prelude = self
+            .project
+            .front
+            .summary(self.key)
+            .is_some_and(|summary| summary.prelude());
+        if !has_prelude {
+            return Vec::new();
+        }
+        ljos_front::imports::PRELUDE
+            .iter()
+            .rev()
+            .filter(|uri| self.types.oracle.has_module(uri))
+            .filter(|uri| {
+                !document.imports.iter().any(|import| {
+                    import.alias.is_none()
+                        && matches!(&import.source,
+                            LjosImportSource::Module(name) if name.to_string() == **uri)
+                })
+            })
+            .map(|uri| Import {
+                source: ImportSource::Module((*uri).to_string()),
+                version: None,
+                alias: None,
+                in_project: self.project.front.has_module(uri),
+                stands_in: false,
+                stood_in: None,
+            })
+            .collect()
+    }
+
     /// The scripts the file imports by path, then those they import, each
     /// once. A script that leads to one that is not there, or back to
     /// itself, does not load, nor does the file: Qt says the script is
@@ -2520,6 +2635,11 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                 continue;
             }
             let key = self.project.front().import_dir(self.key, path);
+            // `import * as L` and `import { a }` of one script lower to two
+            // of QML's imports of it; it is still one script.
+            if scripts.iter().any(|script| script.key == key) {
+                continue;
+            }
             let Some(text) = self.project.script(&key) else {
                 continue;
             };
@@ -2717,15 +2837,15 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                 }
             }
         }
+        let prelude = self.prelude_imports(document);
         let mut file = CompiledFile {
             version: IR_VERSION,
             file: self.key.to_string(),
             dialect: self.project.dialect(self.key),
             source_hash: *blake3::hash(self.original.as_bytes()).as_bytes(),
-            imports: document
-                .imports
-                .iter()
-                .map(|import| Import {
+            imports: prelude
+                .into_iter()
+                .chain(document.imports.iter().map(|import| Import {
                     source: match &import.source {
                         LjosImportSource::Module(name) => ImportSource::Module(name.to_string()),
                         LjosImportSource::Path(path) => ImportSource::Path(path.to_string()),
@@ -2751,7 +2871,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                         }
                         _ => None,
                     },
-                })
+                }))
                 .collect(),
             pragmas: document
                 .pragmas
