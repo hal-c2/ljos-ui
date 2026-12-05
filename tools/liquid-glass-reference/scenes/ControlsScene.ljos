@@ -34,8 +34,12 @@ Item {
         TabButton { text: "Two" }
         TabButton { text: "Three" }
     }
+    // Apple's side is a row of glass buttons in a container, not a window's
+    // toolbar (Sources/GlassReference/Scenes.swift), so this bar pads
+    // nothing and its items start where Apple's do.
     ToolBar {
         x: 30; y: 260
+        padding: 0; leftPadding: 0; rightPadding: 0
         Row {
             spacing: 8
             ToolButton { text: "Back" }

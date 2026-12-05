@@ -458,14 +458,14 @@ Feature: The macOS controls' Liquid Glass measures
         | text: "Back"      | 12      |
         | iconName: "share" | 8       |
 
-  Rule: A glass toolbar is its items: it pads nothing
+  Rule: A glass toolbar loses its plate, not its room
 
     Background:
       Given the system setting "liquid glass" is true
 
-    Scenario: A glass toolbar's items start where the toolbar does
-      # Apple's row of glass buttons placed at 30, 260 draws from 30, 260:
-      # the bar draws no plate, so it has no edge to keep its items from.
+    Scenario: A glass toolbar keeps its items off the window's edge
+      # Only the plate and the separator go under glass: a window's toolbar
+      # still keeps its first item 8 points from the edge and 4 from the top.
       Given the QML:
         """qml
         import QtQuick
@@ -479,8 +479,28 @@ Feature: The macOS controls' Liquid Glass measures
           }
         }
         """
-      Then the property "leftPadding" of "bar" is 0
-      And the property "topPadding" of "bar" is 0
-      And the property "contentItem.x" of "bar" is 0
+      Then the property "leftPadding" of "bar" is 8
+      And the property "topPadding" of "bar" is 4
+      And the property "contentItem.x" of "bar" is 8
+      And the property "contentItem.y" of "bar" is 4
+      And the property "implicitHeight" of "bar" is 38
+
+    Scenario: A toolbar padded 0 draws its items from where it is put
+      # The reference kit's row of glass buttons: Apple's placed at 30, 260
+      # draws from 30, 260, and so does a bar that pads nothing.
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.macOS
+        ToolBar {
+          objectName: "bar"
+          padding: 0; leftPadding: 0; rightPadding: 0
+          Row {
+            spacing: 8
+            ToolButton { text: "Back" }
+            ToolButton { text: "Share" }
+          }
+        }
+        """
+      Then the property "contentItem.x" of "bar" is 0
       And the property "contentItem.y" of "bar" is 0
-      And the property "implicitHeight" of "bar" is 24
