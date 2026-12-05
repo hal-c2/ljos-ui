@@ -2910,6 +2910,9 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             js: JsModule { source, functions },
             invocable,
             scripts,
+            // `compile_alone` fills it: what the comments say is read from
+            // the text before anything is compiled.
+            docs: Docs::default(),
         };
         // A template is known by where it is written, which is only known
         // once every key is: templates come after what they are written in.
