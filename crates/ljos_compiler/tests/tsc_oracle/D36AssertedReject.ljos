@@ -1,0 +1,15 @@
+// expect: reject-type 10 TS2322
+// An assertion narrows to what its arguments were as it was called, not to what an argument later in the call makes of one before it.
+import Ljos.Ui
+import "D36Asserted.ts" as M
+Item {
+    function read(v: unknown, start: number | string): string {
+        let sample: number | string = start
+        if (typeof sample === "number") {
+            M.assertSame(v, sample, sample = "s")
+            const wrong: string = v
+            return wrong
+        }
+        return ""
+    }
+}

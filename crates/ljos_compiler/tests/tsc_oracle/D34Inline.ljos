@@ -1,0 +1,10 @@
+// expect: accept
+// An object written in place for a tagged union of type parameters keeps its tag, and what its arm gives the type parameter.
+import Ljos.Ui
+import "D25Tag.ts" as M
+Item {
+    function read(): number {
+        const got: number = M.unwrap({ kind: "b", b: 1 })
+        return got
+    }
+}

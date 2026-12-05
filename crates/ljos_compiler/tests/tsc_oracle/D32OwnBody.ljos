@@ -1,0 +1,8 @@
+// expect: accept
+// The body of a generic function the component declares reads its parameters as of its type parameters.
+import Ljos.Ui
+Item {
+    function same<T>(x: T) { return x }
+    function kept<T>(x: T): T { const y: T = x; return y }
+    readonly property real size: same(1) + kept(2)
+}

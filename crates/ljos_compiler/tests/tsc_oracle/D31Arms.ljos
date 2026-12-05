@@ -1,0 +1,10 @@
+// expect: accept
+// What an arm of a union gives a type parameter is read from the arm whose members the argument has, whichever is written first.
+import Ljos.Ui
+import "D31Arms.ts" as M
+Item {
+    function read(v: M.Right): number {
+        const got: number = M.unwrap(v)
+        return got
+    }
+}

@@ -1,0 +1,7 @@
+// expect: reject-type 6 TS2322
+// A generic function given by name returns what it is given: a number, not a string.
+import Ljos.Ui
+import "D35Named.ts" as M
+Item {
+    readonly property string label: M.project(1, M.id)
+}

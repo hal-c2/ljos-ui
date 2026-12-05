@@ -390,10 +390,13 @@ impl Arena {
         self.substitute_under(ty, with, &mut Vec::new())
     }
 
+    // `dyn`: a signature's own type parameters whose bounds change are put
+    // by a closure over `with`, which a generic `with` would make a new
+    // function of at each depth.
     fn substitute_under(
         &mut self,
         ty: Ty,
-        with: &impl Fn(Ty) -> Option<Ty>,
+        with: &dyn Fn(Ty) -> Option<Ty>,
         bound: &mut Vec<Ty>,
     ) -> Ty {
         if !self.is_generic(ty) {
@@ -443,6 +446,46 @@ impl Arena {
                 } = *sig;
                 let depth = bound.len();
                 bound.extend(generics.iter().copied());
+                // What a type parameter of its own `extends` is put as
+                // its other types are (`<U extends T>` under `T` a
+                // number): one whose bound changes is a new parameter, of
+                // the new bound, in its place.
+                let mut renamed: Vec<(Ty, Ty)> = Vec::new();
+                let mut own = generics.into_vec();
+                for at in 0..own.len() {
+                    let Kind::Param {
+                        index,
+                        ref name,
+                        constraint,
+                        ..
+                    } = *self.kind(own[at])
+                    else {
+                        continue;
+                    };
+                    let name = name.clone();
+                    let put = |param: Ty| {
+                        renamed
+                            .iter()
+                            .find(|(old, _)| *old == param)
+                            .map(|(_, new)| *new)
+                            .or_else(|| with(param))
+                    };
+                    let bounded = self.substitute_under(constraint, &put, bound);
+                    if bounded != constraint {
+                        let new = self.param(&name, index, bounded);
+                        renamed.push((own[at], new));
+                        bound[depth + at] = new;
+                        own[at] = new;
+                    }
+                }
+                let put = |param: Ty| {
+                    renamed
+                        .iter()
+                        .find(|(old, _)| *old == param)
+                        .map(|(_, new)| *new)
+                        .or_else(|| with(param))
+                };
+                let with: &dyn Fn(Ty) -> Option<Ty> = if renamed.is_empty() { with } else { &put };
                 let params: Vec<Param> = params
                     .into_vec()
                     .into_iter()
@@ -459,7 +502,7 @@ impl Arena {
                 });
                 bound.truncate(depth);
                 self.function(Sig {
-                    generics,
+                    generics: own.into_boxed_slice(),
                     params: params.into_boxed_slice(),
                     rest,
                     ret,
