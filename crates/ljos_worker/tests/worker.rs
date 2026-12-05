@@ -729,12 +729,20 @@ fn the_heap_is_measured_once_the_worker_is_idle() {
     assert!(worker.thread_name().starts_with("ljos-worker-"));
     worker.send(s("one")).expect("room");
     owner.until("the answer", |got| count_replies(got) == 1);
+    // The answer can come before the worker has left the message: one
+    // reading has to show it measured and out of it.
     let give_up = Instant::now() + PATIENCE;
-    while probe.stats().heap_bytes == 0 {
-        assert!(Instant::now() < give_up, "the heap was never measured");
+    let stats = loop {
+        let stats = probe.stats();
+        if stats.heap_bytes != 0 && !stats.running {
+            break stats;
+        }
+        assert!(
+            Instant::now() < give_up,
+            "the heap was never measured with the message done: {stats:?}"
+        );
         std::thread::sleep(Duration::from_millis(1));
-    }
-    let stats = probe.stats();
+    };
     assert_eq!(stats.capacity, 256);
     assert_eq!(stats.depth, 0);
     assert!(stats.ready && stats.alive && !stats.running);
@@ -926,4 +934,231 @@ fn a_module_answer_out_of_heap_is_collected_after() {
     asleep(worker.thread_name());
     let heap = worker.stats().heap_bytes;
     assert!(heap < (limit / 2) as u64, "{heap} bytes after the fault");
+}
+
+#[test]
+fn a_reply_a_retirement_cut_off_while_it_waited_for_room_is_dropped() {
+    // `Ready` fills the UI inbox, so the answer to "a" waits for room. The
+    // retirement cuts "a" off: its answer is not given once room is made.
+    let (mut owner, ui) = Owner::new(1);
+    let worker = start(ui, script("echo.js", ECHO), WorkerConfig::default());
+    worker.send(s("a")).expect("room");
+    running(&worker);
+    let retired = worker.retire();
+    let give_up = Instant::now() + PATIENCE;
+    while !retired.is_finished() {
+        // The thread ends only once `Ended` has room: let `Ready` go only
+        // after the cut, so that the wait it ends is the cut answer's.
+        owner.pump();
+        assert!(
+            Instant::now() < give_up,
+            "the retired worker never ended; it said {:#?}",
+            owner.got
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    owner.pump();
+    assert!(owner.replies().is_empty(), "{:?}", owner.replies());
+    assert!(
+        owner
+            .got
+            .iter()
+            .any(|d| matches!(d, Delivery::Ended { .. })),
+        "{:#?}",
+        owner.got
+    );
+}
+
+#[test]
+fn a_worker_whose_ui_has_gone_ends_while_its_owner_holds_it() {
+    let (mut owner, ui) = Owner::new(64);
+    let worker = start(ui, script("echo.js", ECHO), WorkerConfig::default());
+    let probe = worker.probe();
+    owner.ready();
+    drop(owner);
+    worker.send(s("nobody hears this")).expect("room");
+    let give_up = Instant::now() + PATIENCE;
+    while probe.stats().alive {
+        assert!(
+            Instant::now() < give_up,
+            "the worker waited on with nobody to answer: {:?}",
+            probe.stats()
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_source_that_is_not_a_file_warns_and_stopping_does_not_wait_for_it() {
+    // A named pipe that nobody writes: opening it to read waits for a writer.
+    let (mut owner, ui) = Owner::new(64);
+    let pipe = scratch("fifo").join("worker.js");
+    let made = std::process::Command::new("mkfifo")
+        .arg(&pipe)
+        .status()
+        .expect("mkfifo");
+    assert!(made.success());
+    let worker = start(ui, Source::File(pipe), WorkerConfig::default());
+    owner.ready();
+    let warnings = owner.warnings();
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].contains("worker.js"), "{warnings:?}");
+    let (done, stopped) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        worker.stop();
+        let _ = done.send(());
+    });
+    assert!(
+        stopped.recv_timeout(PATIENCE).is_ok(),
+        "stopping waited for the pipe"
+    );
+}
+
+#[test]
+fn a_module_whose_top_level_never_finishes_warns_rather_than_drop_messages() {
+    let (mut owner, ui) = Owner::new(64);
+    let text = "await new Promise(function () {})
+WorkerScript.onMessage = function (m) { WorkerScript.sendMessage(m) }";
+    let _worker = start(ui, script("stuck.mjs", text), WorkerConfig::default());
+    owner.ready();
+    let warnings = owner.warnings();
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].starts_with("stuck.mjs: "), "{warnings:?}");
+}
+
+#[test]
+fn running_out_of_heap_while_a_reply_is_copied_is_a_fault() {
+    let (mut owner, ui) = Owner::new(64);
+    let text = "WorkerScript.onMessage = function (m) {
+    if (m === 'hog') WorkerScript.sendMessage({ get big() { var a = []; while (true) a.push(new Array(100000).fill(m)) } })
+    else WorkerScript.sendMessage('ok ' + m)
+}";
+    let config = WorkerConfig {
+        limits: WorkerLimits {
+            memory_limit: Some(32 * 1024 * 1024),
+            ..WorkerLimits::default()
+        },
+        ..WorkerConfig::default()
+    };
+    let worker = start(ui, script("hog.js", text), config);
+    worker.send(s("hog")).expect("room");
+    worker.send(s("after")).expect("room");
+    owner.until("the answer after", |got| count_replies(got) == 1);
+    assert_eq!(owner.replies(), vec![s("ok after")]);
+    assert!(owner.warnings().is_empty(), "{:?}", owner.warnings());
+    let faults = owner.faults();
+    assert_eq!(faults.len(), 1, "{faults:?}");
+    assert_eq!(faults[0].kind(), "JsOutOfMemory");
+}
+
+#[test]
+fn a_module_that_imports_itself_runs_once() {
+    // Named with a `.` in its path: the import names it without one.
+    let (mut owner, ui) = Owner::new(64);
+    let dir = scratch("self-import");
+    std::fs::write(
+        dir.join("main.mjs"),
+        "import './main.mjs'\nconsole.log('top')\n",
+    )
+    .expect("main.mjs");
+    let _worker = start(
+        ui,
+        Source::File(dir.join(".").join("main.mjs")),
+        WorkerConfig::default(),
+    );
+    owner.ready();
+    let runs = owner
+        .got
+        .iter()
+        .filter(|d| matches!(d, Delivery::Log { text, .. } if text == "top"))
+        .count();
+    assert_eq!(runs, 1, "{:#?}", owner.got);
+}
+
+#[test]
+fn an_on_message_that_throws_when_read_is_a_warning() {
+    let (mut owner, ui) = Owner::new(64);
+    let text = "Object.defineProperty(WorkerScript, 'onMessage', { get: function () { throw new Error('no handler here') } })";
+    let worker = start(ui, script("getter.js", text), WorkerConfig::default());
+    owner.ready();
+    worker.send(s("a")).expect("room");
+    owner.until("the warning", |got| {
+        got.iter().any(|d| matches!(d, Delivery::Warning { .. }))
+    });
+    let warnings = owner.warnings();
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].contains("no handler here"), "{warnings:?}");
+}
+
+#[test]
+fn a_value_sent_nested_deeper_than_a_copy_may_be_is_a_warning() {
+    // A script's copy refuses such a value; its owner's is refused too,
+    // rather than made on the worker's stack without a bound.
+    let (mut owner, ui) = Owner::new(64);
+    let text = "WorkerScript.onMessage = function (m) { WorkerScript.sendMessage(m === 'after' ? m : 'got') }";
+    let worker = start(ui, script("deep.js", text), WorkerConfig::default());
+    let mut deep = WorkerValue::Null;
+    for _ in 0..=ljos_worker::MAX_DEPTH {
+        deep = WorkerValue::Array(vec![deep]);
+    }
+    worker.send(deep).expect("room");
+    worker.send(s("after")).expect("room");
+    owner.until("the answer after", |got| count_replies(got) == 1);
+    assert_eq!(owner.replies(), vec![s("after")]);
+    let warnings = owner.warnings();
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].contains("nested deeper"), "{warnings:?}");
+}
+
+#[test]
+fn negative_zero_crosses_both_ways() {
+    let (mut owner, ui) = Owner::new(64);
+    let text =
+        "WorkerScript.onMessage = function (m) { WorkerScript.sendMessage([Object.is(m, -0), m]) }";
+    let worker = start(ui, script("zero.js", text), WorkerConfig::default());
+    worker.send(n(-0.0)).expect("room");
+    owner.until("the answer", |got| count_replies(got) == 1);
+    let reply = owner.replies().remove(0);
+    let WorkerValue::Array(items) = &reply else {
+        panic!("{reply:?}");
+    };
+    assert_eq!(items[0], WorkerValue::Bool(true), "{reply:?}");
+    assert!(
+        matches!(items[1], WorkerValue::Number(z) if z == 0.0 && z.is_sign_negative()),
+        "{reply:?}"
+    );
+}
+
+#[test]
+fn a_proto_key_sets_the_prototype_as_qt_does() {
+    // Qt 6.11: an own `__proto__` key of a message becomes the copy's
+    // prototype, both ways (qml6, offscreen).
+    let (mut owner, ui) = Owner::new(64);
+    let text = "WorkerScript.onMessage = function (m) { WorkerScript.sendMessage([Object.getOwnPropertyNames(m), m.x]) }";
+    let worker = start(ui, script("proto.js", text), WorkerConfig::default());
+    worker
+        .send(object(&[
+            ("__proto__", object(&[("x", n(1.0))])),
+            ("y", n(2.0)),
+        ]))
+        .expect("room");
+    owner.until("the answer", |got| count_replies(got) == 1);
+    assert_eq!(
+        owner.replies(),
+        vec![WorkerValue::Array(vec![
+            WorkerValue::Array(vec![s("y")]),
+            n(1.0)
+        ])]
+    );
+}
+
+#[test]
+fn a_lone_surrogate_is_sent_as_a_replacement_character() {
+    let (mut owner, ui) = Owner::new(64);
+    let text = "WorkerScript.onMessage = function (m) { WorkerScript.sendMessage('a\\ud800b') }";
+    let worker = start(ui, script("half.js", text), WorkerConfig::default());
+    worker.send(s("go")).expect("room");
+    owner.until("the answer", |got| count_replies(got) == 1);
+    assert_eq!(owner.replies(), vec![s("a\u{FFFD}b")]);
 }

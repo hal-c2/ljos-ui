@@ -3,8 +3,9 @@
 //! The rules are Qt 6.11's for a WorkerScript message, as qml6 showed them
 //! (features/language/worker-script.feature):
 //!
-//! - what JSON has is kept, `undefined` and `NaN` included, and an
+//! - what JSON has is kept, `undefined`, `NaN` and `-0` included, and an
 //!   object's keys keep the order JavaScript gives them (index keys first);
+//! - an own `__proto__` key becomes the copy's prototype, not a key;
 //! - a Date stays a Date and a RegExp a RegExp;
 //! - a function, a symbol and a host object become `undefined`;
 //! - anything else is a plain object of its own string-keyed properties,
@@ -16,7 +17,11 @@
 //! Where Qt crashes (a value that holds itself) or would recurse without
 //! end, the copy is refused with a [`CopyError`] instead, and so is a copy
 //! larger than a budget: a sparse array costs its script's heap nothing for
-//! its holes, but its copy holds every one of them.
+//! its holes, but its copy holds every one of them. A value an owner sends
+//! nested deeper than [`MAX_DEPTH`] is refused the same way.
+//!
+//! A string is UTF-8 here, where a script's is UTF-16: a lone surrogate,
+//! which UTF-8 cannot hold, is sent as U+FFFD, as `toWellFormed` makes it.
 
 use rquickjs::{Constructor, Ctx, Filter, Function, Object, Type, Value, qjs};
 
@@ -66,6 +71,10 @@ pub enum CopyError {
     /// asked for the copy stops there too.
     #[error("interrupted")]
     Interrupted,
+    /// A getter ran the script's heap out. Like an interrupt, the error is
+    /// left on the context: the heap is the script's, and so is the fault.
+    #[error("out of memory")]
+    OutOfMemory,
 }
 
 /// Asked first for every object a value holds: `Some` is the object's copy
@@ -122,12 +131,31 @@ impl WorkerValue {
         copier.copy(value)
     }
 
-    /// A value of this in `ctx`.
+    /// A value of this in `ctx`. One nested deeper than [`MAX_DEPTH`] is
+    /// a `RangeError` thrown in `ctx`: an owner can build one no script
+    /// could send, and it would be made on the worker's stack.
     pub fn to_js<'js>(&self, ctx: &Ctx<'js>) -> rquickjs::Result<Value<'js>> {
+        self.to_js_at(ctx, 0)
+    }
+
+    fn to_js_at<'js>(&self, ctx: &Ctx<'js>, depth: usize) -> rquickjs::Result<Value<'js>> {
+        if matches!(self, Self::Array(_) | Self::Object(_)) && depth >= MAX_DEPTH {
+            return Err(rquickjs::Exception::throw_range(
+                ctx,
+                &format!(
+                    "a value nested deeper than {MAX_DEPTH} levels cannot be given to a script"
+                ),
+            ));
+        }
         Ok(match self {
             Self::Undefined => Value::new_undefined(ctx.clone()),
             Self::Null => Value::new_null(ctx.clone()),
             Self::Bool(b) => Value::new_bool(ctx.clone(), *b),
+            // `new_number` makes an integer of every whole number, and
+            // there is no integer -0.
+            Self::Number(n) if *n == 0.0 && n.is_sign_negative() => {
+                Value::new_float(ctx.clone(), *n)
+            }
             Self::Number(n) => Value::new_number(ctx.clone(), *n),
             Self::String(s) => rquickjs::String::from_str(ctx.clone(), s)?.into_value(),
             Self::Date(ms) => {
@@ -146,14 +174,16 @@ impl WorkerValue {
             Self::Array(items) => {
                 let array = rquickjs::Array::new(ctx.clone())?;
                 for (i, item) in items.iter().enumerate() {
-                    array.set(i, item.to_js(ctx)?)?;
+                    array.set(i, item.to_js_at(ctx, depth + 1)?)?;
                 }
                 array.into_value()
             }
             Self::Object(fields) => {
                 let object = Object::new(ctx.clone())?;
                 for (key, field) in fields {
-                    object.set(key.as_str(), field.to_js(ctx)?)?;
+                    // Qt 6.11: a `__proto__` key sets the prototype of the
+                    // copy a worker is given, as an assignment does.
+                    object.set(key.as_str(), field.to_js_at(ctx, depth + 1)?)?;
                 }
                 object.into_value()
             }
@@ -191,7 +221,10 @@ impl Copier<'_, '_> {
             Type::Int => WorkerValue::Number(f64::from(value.as_int().unwrap_or(0))),
             Type::Float => WorkerValue::Number(value.as_float().unwrap_or(f64::NAN)),
             Type::String => {
-                let text = value.get::<String>().unwrap_or_default();
+                let text = match value.get::<String>() {
+                    Ok(text) => text,
+                    Err(_) => well_formed(value).map_err(|e| threw(value.ctx(), e))?,
+                };
                 self.charge(text.len())?;
                 WorkerValue::String(text)
             }
@@ -208,6 +241,8 @@ impl Copier<'_, '_> {
                     return Ok(WorkerValue::Undefined);
                 };
                 if let Some(copied) = (self.host)(object) {
+                    // Its value was charged above: the rest of it now.
+                    self.charge(cost(&copied) - VALUE)?;
                     return Ok(copied);
                 }
                 let raw = value.as_raw();
@@ -255,6 +290,7 @@ impl Copier<'_, '_> {
             let flags = object
                 .get::<_, String>("flags")
                 .map_err(|e| threw(ctx, e))?;
+            self.charge(source.len().saturating_add(flags.len()))?;
             return Ok(WorkerValue::RegExp { source, flags });
         }
         if matches!(
@@ -293,6 +329,46 @@ impl Copier<'_, '_> {
     }
 }
 
+/// What `value` costs a copy's budget, as [`Copier`] charges it.
+fn cost(value: &WorkerValue) -> usize {
+    let mut total = 0usize;
+    let mut todo = vec![value];
+    while let Some(value) = todo.pop() {
+        total = total.saturating_add(VALUE);
+        match value {
+            WorkerValue::String(text) => total = total.saturating_add(text.len()),
+            WorkerValue::RegExp { source, flags } => {
+                total = total.saturating_add(source.len() + flags.len());
+            }
+            WorkerValue::Array(items) => todo.extend(items),
+            WorkerValue::Object(fields) => {
+                for (key, field) in fields {
+                    total = total.saturating_add(FIELD - VALUE + key.len());
+                    todo.push(field);
+                }
+            }
+            WorkerValue::Undefined
+            | WorkerValue::Null
+            | WorkerValue::Bool(_)
+            | WorkerValue::Number(_)
+            | WorkerValue::Date(_) => {}
+        }
+    }
+    total
+}
+
+/// A string with a lone surrogate, which UTF-8 cannot hold, with U+FFFD in
+/// its place.
+fn well_formed(value: &Value<'_>) -> rquickjs::Result<String> {
+    let to_well_formed: Function = value
+        .ctx()
+        .globals()
+        .get::<_, Object>("String")?
+        .get::<_, Object>("prototype")?
+        .get("toWellFormed")?;
+    to_well_formed.call((rquickjs::function::This(value.clone()),))
+}
+
 /// The address of the caller's frame. Stacks grow down on every target
 /// Ljós builds for.
 #[inline(always)]
@@ -311,7 +387,8 @@ fn date_time<'js>(ctx: &Ctx<'js>, date: &Object<'js>) -> rquickjs::Result<f64> {
 }
 
 /// What a failed read threw, as text, the exception taken off the context;
-/// an interrupt is put back, for the script to stop at.
+/// an interrupt, or the heap running out, is put back, for the script to
+/// stop at.
 fn threw(ctx: &Ctx<'_>, error: rquickjs::Error) -> CopyError {
     if !matches!(error, rquickjs::Error::Exception) {
         return CopyError::Threw(error.to_string());
@@ -324,9 +401,46 @@ fn threw(ctx: &Ctx<'_>, error: rquickjs::Error) -> CopyError {
         ctx.throw(thrown);
         return CopyError::Interrupted;
     }
-    let text = match ljos_js::describe_thrown(&thrown, "") {
-        ljos_js::JsFault::JsException { message, .. } => message,
-        other => other.to_string(),
-    };
-    CopyError::Threw(text)
+    match ljos_js::describe_thrown(&thrown, "") {
+        ljos_js::JsFault::JsOutOfMemory { .. } => {
+            ctx.throw(thrown);
+            CopyError::OutOfMemory
+        }
+        ljos_js::JsFault::JsException { message, .. } => CopyError::Threw(message),
+        other => CopyError::Threw(other.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rquickjs::{Context, Runtime};
+
+    use super::*;
+
+    fn with_value(script: &str, check: impl for<'js> FnOnce(Value<'js>)) {
+        let rt = Runtime::new().expect("a runtime");
+        let ctx = Context::full(&rt).expect("a context");
+        ctx.with(|ctx| check(ctx.eval(script).expect("the value")));
+    }
+
+    #[test]
+    fn a_regexps_text_is_charged() {
+        with_value("/x/g", |value| {
+            let copied = WorkerValue::from_js_within(&value, &mut |_| None, VALUE);
+            assert_eq!(copied, Err(CopyError::TooLarge { limit: VALUE }));
+        });
+    }
+
+    #[test]
+    fn what_the_host_gives_for_an_object_is_charged() {
+        with_value("({})", |value| {
+            let limit = VALUE + 3;
+            let copied = WorkerValue::from_js_within(
+                &value,
+                &mut |_| Some(WorkerValue::String("abcdef".to_owned())),
+                limit,
+            );
+            assert_eq!(copied, Err(CopyError::TooLarge { limit }));
+        });
+    }
 }

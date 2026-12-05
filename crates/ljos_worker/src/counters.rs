@@ -27,10 +27,10 @@ pub(crate) struct Shared {
     /// Set when the worker is to end now: whatever runs is interrupted and
     /// whatever waits in its inbox is dropped.
     pub(crate) stop: AtomicBool,
-    /// Wakes a reply that waits for room in the UI inbox when `stop` is
-    /// set. `notify_one` keeps a permit, so a wait that starts after the
-    /// stop returns at once.
-    pub(crate) stopped: Notify,
+    /// Wakes a reply that waits for room in the UI inbox when `stop` or
+    /// `cut` is set. `notify_one` keeps a permit, so a wait that starts
+    /// after either returns at once; one woken for nothing waits again.
+    pub(crate) wake: Notify,
     /// Messages up to this number are interrupted: the one running when the
     /// owner moved on to another script (see `Worker::retire`). 0: none.
     pub(crate) cut: AtomicU64,
@@ -60,7 +60,7 @@ impl Shared {
             thread_name,
             capacity,
             stop: AtomicBool::new(false),
-            stopped: Notify::new(),
+            wake: Notify::new(),
             cut: AtomicU64::new(0),
             running: AtomicU64::new(0),
             ready: AtomicBool::new(false),
@@ -84,16 +84,19 @@ impl Shared {
     /// room.
     pub(crate) fn request_stop(&self) {
         self.stop.store(true, Ordering::Release);
-        self.stopped.notify_one();
+        self.wake.notify_one();
     }
 
     /// Cuts off the message running now, if any: what a retirement does.
     /// The script's own first run is not cut: the messages sent before the
-    /// owner moved on are still answered by it, as Qt answers them.
+    /// owner moved on are still answered by it, as Qt answers them. A
+    /// reply of the cut message that waits for room is woken, to be
+    /// dropped: the owner that would read it has moved on.
     pub(crate) fn cut_running(&self) {
         let running = self.running.load(Ordering::Acquire);
         if running != LOADING {
             self.cut.store(running, Ordering::Release);
+            self.wake.notify_one();
         }
     }
 
