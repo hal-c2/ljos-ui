@@ -2318,7 +2318,7 @@ pub fn is_font_file(text: &str) -> bool {
 
 /// Whether a string names a font packed as WOFF or WOFF2, which only the
 /// `woff` feature reads.
-fn is_woff_file(text: &str) -> bool {
+pub fn is_woff_file(text: &str) -> bool {
     extension_of(text).is_some_and(|extension| extension == "woff" || extension == "woff2")
 }
 
