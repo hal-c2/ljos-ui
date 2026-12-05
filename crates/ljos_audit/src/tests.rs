@@ -1467,6 +1467,50 @@ fn rows_of_a_list_past_the_window_that_cannot_scroll_are_offscreen() {
     assert_eq!(names, ["Medium", "High", "Extra High", "Max"], "\n{report}");
 }
 
+/// More stops above the window than an audit gives focus to see whether
+/// they come in (#963): the ones past that are reported as they stand, as
+/// an audit that may not act reports them, and say they were not focused.
+#[test]
+fn stops_past_the_most_an_audit_focuses_are_still_reported() {
+    let most = super::rules::layout_offscreen::MOST;
+    let count = most + 2;
+    let report = offscreen(&page(&format!(
+        r##"
+    Repeater {{
+        model: {count}
+        Rectangle {{
+            required property int index
+            x: 12; y: -52
+            width: 160; height: 40
+            activeFocusOnTab: true
+            Accessible.role: Accessible.Link
+            Accessible.name: "Link " + index
+        }}
+    }}"##
+    )));
+    let found: Vec<_> = report
+        .findings
+        .iter()
+        .filter(|f| f.code == "layout-offscreen")
+        .collect();
+    assert_eq!(found.len(), count, "\n{report}");
+    let focused = found
+        .iter()
+        .filter(|f| f.message.ends_with("even with keyboard focus"))
+        .count();
+    assert_eq!(focused, most, "\n{report}");
+    let rest: Vec<_> = found
+        .iter()
+        .filter(|f| f.message.contains("not given keyboard focus"))
+        .filter_map(|f| f.name.as_deref())
+        .collect();
+    assert_eq!(
+        rest,
+        [format!("Link {most}"), format!("Link {}", most + 1)],
+        "\n{report}"
+    );
+}
+
 #[test]
 fn rows_of_a_list_that_scrolls_them_into_the_window_are_not_offscreen() {
     let report = offscreen(&list_popup_at(300, "100"));
