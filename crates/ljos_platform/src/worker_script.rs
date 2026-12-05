@@ -293,7 +293,9 @@ fn deliver(e: &Engine, me: ObjectId, d: Delivery) {
         }
         Delivery::Warning { text, .. } => e.log(LogLevel::Warning, LOG_CATEGORY, text),
         Delivery::Log { level, text, .. } => e.log(log_level(level), LOG_CATEGORY, text),
-        Delivery::Fault { fault, .. } => e.report_fault(Some(me), fault.to_fault()),
+        Delivery::Fault { fault, .. } => {
+            e.report_fault_in(Some(me), fault.to_fault(), fault.label())
+        }
         // A worker ends of itself only when it panicked (a fault said so)
         // or could not run; a retired one is let go of by a later sweep.
         Delivery::Ended { .. } => {
