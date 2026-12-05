@@ -34,9 +34,21 @@ impl ClipboardService for UiKitClipboard {
         if mode != ClipboardMode::Clipboard {
             return None;
         }
+        // `hasStrings`, which `has_text` asks, looks at every item, but
+        // `string` reads only the first: with a picture first and text
+        // after it, Paste would be offered and paste nothing. `strings`
+        // reads every item that has text, in order, so the first of them
+        // is what a single-item copy pastes and what `hasStrings` saw.
+        // `hasStrings` counts only text that is not empty, so neither
+        // does this.
         // SAFETY: UIKit documents the pasteboard as usable from any thread;
-        // `string` is unsafe only because objc2 cannot know that.
-        unsafe { general().string() }.map(|text| text.to_string())
+        // `strings` is unsafe only because objc2 cannot know that.
+        let strings = unsafe { general().strings() }?;
+        strings
+            .to_vec()
+            .into_iter()
+            .find(|text| text.length() > 0)
+            .map(|text| text.to_string())
     }
 
     fn has_text(&self, mode: ClipboardMode) -> Option<bool> {
@@ -45,7 +57,7 @@ impl ClipboardService for UiKitClipboard {
         }
         // `hasStrings` says what kind of thing is there without handing it
         // over, so it shows no paste prompt (iOS 16 and later show one
-        // for `string`). Without strings `text` is `None`, and so is this.
+        // for `strings`). Without strings `text` is `None`, and so is this.
         // SAFETY: as `text`.
         unsafe { general().hasStrings() }.then_some(true)
     }
