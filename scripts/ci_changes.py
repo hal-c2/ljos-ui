@@ -157,8 +157,9 @@ TEST_GATE = re.compile(r"#\[cfg\((?:test|(?:all|any)\([^\]]*\btest\b[^\]]*)\)\]"
 # The crate the features runner is, and the one whose binary @desktop scenarios run.
 RUNNER = "ljos_bdd"
 DESKTOP_BIN = "ljos_cli"
-# The crate whose web build `mise run check` checks.
-WASM = "ljos_mcp_core"
+# The crates whose web build `mise run check` checks: ljos_mcp_core's protocol
+# half, and ljos_web, what `#[ljos_impl]` (ljos_macros) generates for the web.
+WASM = ("ljos_mcp_core", "ljos_web")
 # The crate the Android job builds: it is what links the vendored QuickJS, so a
 # change it can feel (itself, or a crate under it) re-runs the Android build.
 ANDROID = "ljos_js"
@@ -551,7 +552,7 @@ def plan(mode: str, paths: list[str], ws: Workspace, features: dict[str, str]) -
         "full": c.full,
         "clippy": bool(clippy_set),
         "clippy_args": "--workspace" if c.full else " ".join(f"-p {p}" for p in sorted(clippy_set)),
-        "wasm": c.full or WASM in clippy_set,
+        "wasm": c.full or any(p in clippy_set for p in WASM),
         "android": c.full or ANDROID in clippy_set or any(p in clippy_set for p in ANDROID_HOST),
         "tests": test_shards,
         "lint": lint,

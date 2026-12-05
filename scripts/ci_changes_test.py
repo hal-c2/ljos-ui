@@ -38,7 +38,8 @@ def package(name, deps=(), tests=1, doctest=True, path=None, test_features=None)
 
 
 # The engine underneath; the runner and the desktop binary on top; a confined module crate
-# that only the runner links; a leaf crate nothing links.
+# that only the runner links; a leaf crate nothing links; the macros and the web crate
+# that is built on wasm32 alone.
 META = {
     "workspace_root": ROOT,
     "packages": [
@@ -49,6 +50,8 @@ META = {
         package("ljos_cli", deps=["ljos_quick", ("ljos_bdd", "dev")]),
         package("ljos_mcp_author", deps=["ljos_quick"]),
         package("ljos_mcp_core"),
+        package("ljos_macros"),
+        package("ljos_web", deps=["ljos_macros"]),
         package("ljos_fmt", doctest=False),
     ],
 }
@@ -91,7 +94,7 @@ class Plans(unittest.TestCase):
     def test_engine_tests_its_dependents_and_every_feature(self):
         out = run("crates/ljos_engine/src/model.rs")
         self.assertFalse(out["full"])
-        self.assertEqual(tested(out), set(cc.Workspace.from_metadata(META).dirs) - {"ljos_mcp_core", "ljos_fmt"})
+        self.assertEqual(tested(out), set(cc.Workspace.from_metadata(META).dirs) - {"ljos_mcp_core", "ljos_fmt", "ljos_macros", "ljos_web"})
         self.assertEqual(feature_files(out), set(FEATURES))
         self.assertTrue(out["acceptance"])
         self.assertIn("-p ljos_engine", out["clippy_args"])
@@ -203,6 +206,11 @@ class Plans(unittest.TestCase):
 
     def test_the_web_crate_checks_the_web_build(self):
         self.assertTrue(run("crates/ljos_mcp_core/src/lib.rs")["wasm"])
+
+    def test_the_web_macros_check_the_web_build(self):
+        # What `#[ljos_impl]` generates for the web compiles only on wasm32.
+        self.assertTrue(run("crates/ljos_macros/src/web.rs")["wasm"])
+        self.assertTrue(run("crates/ljos_web/src/web/value.rs")["wasm"])
 
     def test_a_file_a_crate_reads_tests_that_crate_only(self):
         out = run("skills/embedding/SKILL.md")

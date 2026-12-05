@@ -186,22 +186,6 @@ fn type_name(t: &Type) -> String {
     }
 }
 
-/// For `-> Result<T, E>`, `Some(T)`.
-pub(crate) fn result_ok(t: &Type) -> Option<&Type> {
-    let Type::Path(p) = t else { return None };
-    let seg = p.path.segments.last()?;
-    if seg.ident != "Result" {
-        return None;
-    }
-    let syn::PathArguments::AngleBracketed(a) = &seg.arguments else {
-        return None;
-    };
-    a.args.iter().find_map(|g| match g {
-        syn::GenericArgument::Type(t) => Some(t),
-        _ => None,
-    })
-}
-
 /// The call expression for an exposed method, given argument idents.
 pub(crate) fn call(fn_ident: &Ident, s: &Shape, args: &[Ident], e: &TokenStream2) -> TokenStream2 {
     match (&s.receiver, s.cx) {

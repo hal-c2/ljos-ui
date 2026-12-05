@@ -3,7 +3,7 @@
 //! attributes: the native pass has validated them by the time this runs.
 
 use proc_macro_crate::{FoundCrate, crate_name};
-use proc_macro2::{Span, TokenStream as TokenStream2};
+use proc_macro2::{Group, Span, TokenStream as TokenStream2, TokenTree};
 use quote::{format_ident, quote};
 use syn::{
     Data, DeriveInput, Error, Fields, Ident, ImplItem, ItemImpl, LitByteStr, Result, ReturnType,
@@ -12,7 +12,7 @@ use syn::{
 
 use crate::camel;
 use crate::derive::{boxed_inner, container_attrs, field_attrs, self_to};
-use crate::ljos_impl::{BodylessFn, Kind, Shape, call, result_ok, shape, take_member};
+use crate::ljos_impl::{BodylessFn, Kind, Shape, call, shape, take_member};
 
 /// The path to `ljos_web` as the crate being compiled reaches it. Only with
 /// the feature on and through the facade: a crate of the engine's own has no
@@ -124,13 +124,25 @@ fn metadata_of(pieces: Vec<Piece>, prv: &TokenStream2) -> TokenStream2 {
     }
 }
 
-/// Whether `Self` is in the tokens: a const outside the impl cannot name it.
-fn names_self(tokens: TokenStream2) -> bool {
-    tokens.into_iter().any(|t| match t {
-        proc_macro2::TokenTree::Ident(i) => i == "Self",
-        proc_macro2::TokenTree::Group(g) => names_self(g.stream()),
-        _ => false,
-    })
+/// `t` with `Self` spelled as the type. The wrapper's impl and the
+/// metadata's const are not the type's impl, so there `Self` is the wrapper
+/// or nothing; `<Self as Backend>::Error` has to say `Counter`.
+fn unself(t: &Type, self_ty: &Type) -> Type {
+    fn swap(tokens: TokenStream2, self_ty: &TokenStream2) -> TokenStream2 {
+        tokens
+            .into_iter()
+            .map(|tree| match tree {
+                TokenTree::Ident(i) if i == "Self" => self_ty.clone(),
+                TokenTree::Group(g) => {
+                    let mut group = Group::new(g.delimiter(), swap(g.stream(), self_ty));
+                    group.set_span(g.span());
+                    TokenTree::Group(group).into()
+                }
+                other => other.into(),
+            })
+            .collect()
+    }
+    syn::parse2(swap(quote!(#t), &quote!(#self_ty))).unwrap_or_else(|_| t.clone())
 }
 
 fn last_segment(t: &Type) -> Option<String> {
@@ -666,7 +678,7 @@ pub(crate) fn ljos_impl(mut item: ItemImpl, w: &TokenStream2) -> Result<TokenStr
             .unwrap_or_else(|| camel(&fn_ident.to_string()));
         let s = shape(&sig)?;
         let idents: Vec<Ident> = (0..s.args.len()).map(|i| format_ident!("a{}", i)).collect();
-        let tys: Vec<&Type> = s.args.iter().map(|(_, t)| t).collect();
+        let tys: Vec<Type> = s.args.iter().map(|(_, t)| unself(t, &self_ty)).collect();
         if matches!(member.kind, Kind::Signal) {
             let emit = format_ident!("emit_{}", fn_ident);
             signals.push(format!(
@@ -691,12 +703,12 @@ pub(crate) fn ljos_impl(mut item: ItemImpl, w: &TokenStream2) -> Result<TokenStr
         let thunk = format_ident!("__web_thunk_{}", fn_ident);
         let shim = format_ident!("__call_{}", fn_ident);
         let invoked = call(&fn_ident, &s, &idents, w);
-        let ret_ty: Option<&Type> = match &sig.output {
+        let ret_ty: Option<Type> = match &sig.output {
             ReturnType::Default => None,
-            ReturnType::Type(_, t) => Some(&**t),
+            ReturnType::Type(_, t) => Some(unself(t, &self_ty)),
         };
         // As on the native side: an alias of `Result` is read as one.
-        let (unwrap, value_ty) = match ret_ty {
+        let (unwrap, value_ty) = match &ret_ty {
             Some(t) => (
                 Some(quote!(let r = <#t as #prv::Returns>::returned(r)?;)),
                 quote!(<#t as #prv::Returns>::Value),
@@ -705,13 +717,9 @@ pub(crate) fn ljos_impl(mut item: ItemImpl, w: &TokenStream2) -> Result<TokenStr
         };
         // What QML is given is the compiler's to say, alias or not: a const
         // of the value's kind fills the line's place for it.
-        let returns = match ret_ty {
+        let returns = match &ret_ty {
             None => Piece::Text("null".to_owned()),
             Some(Type::Tuple(unit)) if unit.elems.is_empty() => Piece::Text("null".to_owned()),
-            Some(t) if names_self(quote!(#t)) => {
-                let t = result_ok(t).unwrap_or(t);
-                Piece::Text(json(kind_of(t)))
-            }
             Some(t) => {
                 Piece::Const(quote!(<<#t as #prv::Returns>::Value as #w::LjosValue>::KIND_JSON))
             }
@@ -977,19 +985,24 @@ mod tests {
         assert!(out.contains("\\\"returns\\\":null"), "{out}");
     }
 
-    /// A const item outside the impl cannot name `Self`: a return that does
-    /// keeps the kind its spelling gives.
+    /// In the wrapper's impl and in the metadata's const `Self` is not the
+    /// type, so a return or an argument that names it names the type there.
     #[test]
-    fn a_return_naming_self_is_read_by_its_spelling() {
+    fn self_in_a_signature_is_the_type_on_the_wrapper() {
         let item: ItemImpl = syn::parse_quote! {
             impl Counter {
                 #[ljos(invokable)]
-                fn same(cx: &Cx) -> Option<Self> { None }
+                fn load(cx: &Cx, from: Option<Self>) -> Result<i32, <Self as Backend>::Error> { Ok(1) }
             }
         };
         let out = compact(&ljos_impl(item, &w()).unwrap());
-        assert!(out.contains("\\\"returns\\\":\\\"var\\\""), "{out}");
-        assert!(!out.contains("KIND_JSON"), "{out}");
+        let (outside, wrapper) = out.split_once("impl__LjosWeb_Counter").unwrap();
+        assert!(!wrapper.contains("Self"), "{wrapper}");
+        assert!(wrapper.contains("<CounterasBackend>::Error"), "{wrapper}");
+        assert!(wrapper.contains("Option<Counter>"), "{wrapper}");
+        let (line, _) = outside.split_once("implCounter").unwrap();
+        assert!(!line.contains("Self"), "{line}");
+        assert!(line.contains("KIND_JSON"), "{line}");
     }
 
     #[test]
