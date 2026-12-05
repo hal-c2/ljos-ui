@@ -34,7 +34,7 @@
 
 use std::collections::HashMap;
 
-use crate::catalog::{Catalog, Entry, Messages};
+use crate::catalog::{Catalog, Entry, Messages, Translation};
 
 const MAGIC: &[u8; 4] = b"LJL1";
 const HEADER: usize = 48;
@@ -135,6 +135,64 @@ impl<B: AsRef<[u8]>> Ljl<B> {
 
     pub const fn is_empty(&self) -> bool {
         self.len() == 0
+    }
+
+    /// Every message of the catalogue, read back into memory: what a
+    /// build that leaves out the messages a program never shows writes a
+    /// smaller `.ljl` from.
+    #[must_use]
+    pub fn catalog(&self) -> Catalog {
+        let mut catalog = Catalog::new(self.language());
+        let forms = |entry: Entry| -> Option<Translation> {
+            let texts: Option<Vec<String>> = (0..entry.forms())
+                .map(|i| self.form(entry, i).map(str::to_owned))
+                .collect();
+            let mut texts = texts?;
+            Some(if entry.numerus {
+                Translation::Numerus(texts)
+            } else {
+                Translation::Text(texts.pop().unwrap_or_default())
+            })
+        };
+        // `open` checked every record, so none of these is missing; one
+        // that were would be left out rather than read wrong.
+        for i in 0..self.tables.texts.0 {
+            let at = self.tables.texts.1 + i * TEXT_RECORD;
+            let (Some(context), Some(source), Some(comment), Some(entry)) = (
+                self.string(at + 8),
+                self.string(at + 16),
+                self.string(at + 24),
+                self.entry(at + 32),
+            ) else {
+                continue;
+            };
+            if let Some(translation) = forms(entry) {
+                catalog.insert(context, source, comment, translation);
+            }
+        }
+        for i in 0..self.tables.ids.0 {
+            let at = self.tables.ids.1 + i * ID_RECORD;
+            let (Some(id), Some(entry)) = (self.string(at + 8), self.entry(at + 16)) else {
+                continue;
+            };
+            if let Some(translation) = forms(entry) {
+                catalog.insert_id(id, translation);
+            }
+        }
+        for i in 0..self.tables.messages.0 {
+            let at = self.tables.messages.1 + i * MESSAGE_RECORD;
+            let (Some(context), Some(key), Some(entry)) = (
+                self.string(at + 8),
+                self.string(at + 16),
+                self.entry(at + 24),
+            ) else {
+                continue;
+            };
+            if let Some(text) = self.form(entry, 0) {
+                catalog.insert_message(context, key, text);
+            }
+        }
+        catalog
     }
 
     fn string(&self, at: usize) -> Option<&str> {
@@ -464,7 +522,6 @@ pub fn write(catalog: &Catalog) -> Result<Vec<u8>, LjlError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalog::Translation;
 
     fn catalog() -> Catalog {
         let mut c = Catalog::new("is_IS");
@@ -517,6 +574,15 @@ mod tests {
         assert_eq!(ljl.text("Main", "Close", ""), None);
         assert_eq!(ljl.text("Main", "Open", "noun"), None);
         assert_eq!(ljl.id("Open"), None);
+    }
+
+    #[test]
+    fn a_catalogue_read_back_writes_the_same_bytes() {
+        let bytes = write(&catalog()).unwrap();
+        let back = Ljl::open(bytes.as_slice()).unwrap().catalog();
+        assert_eq!(back.language(), "is_IS");
+        assert_eq!(back.len(), catalog().len());
+        assert_eq!(write(&back).unwrap(), bytes);
     }
 
     #[test]

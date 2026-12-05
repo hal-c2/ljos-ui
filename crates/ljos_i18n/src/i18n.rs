@@ -192,6 +192,13 @@ impl I18n {
         true
     }
 
+    /// Whether a catalogue of `language` (`de`, `pt_BR`) would serve the
+    /// UI language: it is the UI language or one it falls back to.
+    #[must_use]
+    pub fn would_serve(&self, language: &str) -> bool {
+        fallbacks(&self.ui_language).contains(&canonical(language))
+    }
+
     /// Whether some installed catalogue serves the UI language.
     #[must_use]
     pub fn has_catalog(&self) -> bool {
@@ -450,6 +457,16 @@ mod tests {
         i.install(icelandic());
         i.set_ui_language(language);
         i
+    }
+
+    #[test]
+    fn a_catalogue_serves_the_language_and_those_that_fall_back_to_it() {
+        let mut i18n = I18n::default();
+        i18n.set_ui_language("de_AT");
+        assert!(i18n.would_serve("de"));
+        assert!(i18n.would_serve("de-AT"));
+        assert!(!i18n.would_serve("de_CH"));
+        assert!(!i18n.would_serve("is"));
     }
 
     #[test]
