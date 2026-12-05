@@ -176,15 +176,18 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
             if matches!(p.cur_kind(), Kind::LCurly | Kind::Star) {
                 return true;
             }
-            if !p.cur_kind().is_identifier_name() || p.cur_token().is_on_new_line() {
+            if !p.cur_kind().is_identifier_name() {
                 return false;
             }
+            let name_on_new_line = p.cur_token().is_on_new_line();
             let after_type = p.at(Kind::Type);
             p.bump_any();
+            // QML's import has only a version or `as` after its module, so
+            // `type {` and `type *` are TC39's wherever the lines break.
             if after_type && matches!(p.cur_kind(), Kind::LCurly | Kind::Star) {
                 return true;
             }
-            p.at(Kind::From) && !p.cur_token().is_on_new_line()
+            !name_on_new_line && p.at(Kind::From) && !p.cur_token().is_on_new_line()
         })
     }
 
