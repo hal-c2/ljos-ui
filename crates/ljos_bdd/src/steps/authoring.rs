@@ -722,6 +722,20 @@ fn project_packed_shaken_keeping(w: &mut LjosWorld, pattern: String) -> StepResu
     )
 }
 
+// A shaken pack drops the files' descriptions unless told to keep them
+// (docs/research/14-tree-shaking.md §7, S7).
+#[when("the project is packed shaken keeping its descriptions")]
+fn project_packed_shaken_with_docs(w: &mut LjosWorld) -> StepResult {
+    pack_as(
+        w,
+        &Packing {
+            shaken: true,
+            docs: Some(false),
+            ..Packing::default()
+        },
+    )
+}
+
 #[when("the project is packed carrying no other files")]
 fn project_packed_bare(w: &mut LjosWorld) -> StepResult {
     pack_as(
@@ -841,6 +855,122 @@ fn reach_names_files(w: &mut LjosWorld, step: &Step) -> StepResult {
         Ok(())
     } else {
         Err(format!("the reach names the files {named:?}, not {want:?}"))
+    }
+}
+
+/// The file the pack carries by `key` (`Main`), as the program reads it.
+fn packed_file(
+    w: &mut LjosWorld,
+    key: &str,
+) -> Result<std::sync::Arc<ljos_ir::CompiledFile>, String> {
+    use ljos_engine::ComponentSource as _;
+    let source = w.author().0.packed_source()?;
+    source.load(key).ok_or_else(|| {
+        let keys: Vec<&str> = source.keys().collect();
+        format!("the pack carries no QML file {key:?}; it carries {keys:?}")
+    })
+}
+
+// An inline component a shaken pack leaves out keeps its place, with its
+// root's type alone (docs/research/14-tree-shaking.md §7, S7). One whose
+// root holds nothing looks the same either way, so a scenario gives the
+// component it means to see left out something to lose.
+#[then(
+    regex = r#"^the pack's file "([^"]+)" (carries|leaves out) the inline component "([^"]+)"$"#
+)]
+fn pack_inline_component(w: &mut LjosWorld, key: String, verb: String, name: String) -> StepResult {
+    let file = packed_file(w, &key)?;
+    let component = file
+        .components
+        .iter()
+        .find(|c| c.kind == ljos_ir::ComponentKind::Inline && c.name == name)
+        .ok_or_else(|| format!("{key} has no inline component {name:?}"))?;
+    let hollow = match component.objects.as_slice() {
+        [root] => {
+            *root
+                == ljos_ir::ObjectDef {
+                    ty: root.ty.clone(),
+                    key: root.key.clone(),
+                    span: root.span,
+                    ..ljos_ir::ObjectDef::default()
+                }
+        }
+        _ => false,
+    };
+    match (verb == "carries", hollow) {
+        (true, false) | (false, true) => Ok(()),
+        (true, true) => Err(format!("{key} carries {name} with nothing in it")),
+        (false, false) => Err(format!(
+            "{key} carries {name}, {} objects: {:?}",
+            component.objects.len(),
+            component.objects.first()
+        )),
+    }
+}
+
+/// The text of the script module `key` (`logic.lts`) in every file of the
+/// pack that imports it, each as a build carries it.
+fn packed_module(w: &mut LjosWorld, key: &str) -> Result<Vec<String>, String> {
+    use ljos_engine::ComponentSource as _;
+    let source = w.author().0.packed_source()?;
+    let texts: Vec<String> = source
+        .keys()
+        .filter_map(|file| source.load(file))
+        .flat_map(|file| {
+            file.scripts
+                .iter()
+                .filter(|script| script.key == key)
+                .map(|script| script.source.clone())
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    if texts.is_empty() {
+        return Err(format!("no file of the pack imports the module {key:?}"));
+    }
+    Ok(texts)
+}
+
+// The names a module exports as a shaken pack carries it, every one, in
+// order; a module nothing reads exports none and does not run
+// (docs/research/14-tree-shaking.md §7, S7; DIALECT §4.4).
+#[then(regex = r#"^the pack's module "([^"]+)" exports "([^"]+)"$"#)]
+fn pack_module_exports(w: &mut LjosWorld, key: String, names: String) -> StepResult {
+    let want: Vec<&str> = names.split(',').map(str::trim).collect();
+    for text in packed_module(w, &key)? {
+        let exports = ljos_compiler::prune::exports(&text)
+            .ok_or_else(|| format!("{key} is not a module as the compiler writes one: {text}"))?;
+        let named: Vec<&str> = exports.iter().map(String::as_str).collect();
+        if named != want {
+            return Err(format!("{key} exports {named:?}, not {want:?}"));
+        }
+    }
+    Ok(())
+}
+
+#[then(regex = r#"^the pack's module "([^"]+)" is not run$"#)]
+fn pack_module_skipped(w: &mut LjosWorld, key: String) -> StepResult {
+    for text in packed_module(w, &key)? {
+        if text != ljos_compiler::prune::SKIPPED_MODULE {
+            return Err(format!("{key} runs: {text}"));
+        }
+    }
+    Ok(())
+}
+
+// The `///` descriptions of every QML file the pack carries
+// (docs/DIALECT.md §4.26): nothing that runs reads them.
+#[then(regex = r"^the pack (carries|leaves out) the descriptions$")]
+fn pack_descriptions(w: &mut LjosWorld, verb: String) -> StepResult {
+    use ljos_engine::ComponentSource as _;
+    let source = w.author().0.packed_source()?;
+    let described: Vec<&str> = source
+        .keys()
+        .filter(|key| source.load(key).is_some_and(|file| !file.docs.is_empty()))
+        .collect();
+    match (verb == "carries", described.is_empty()) {
+        (true, false) | (false, true) => Ok(()),
+        (true, true) => Err("no file of the pack carries a description".to_owned()),
+        (false, false) => Err(format!("the pack carries the descriptions of {described:?}")),
     }
 }
 
