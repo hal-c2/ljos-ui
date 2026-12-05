@@ -1360,6 +1360,12 @@ impl<O: TypeOracle> Project<O> {
         self.paths.get(key).map(PathBuf::as_path)
     }
 
+    /// The path the file `key` itself was read from, a variant chosen in
+    /// its place or not: none for a file [`add`](Self::add)ed as text.
+    pub(crate) fn own_path(&self, key: &str) -> Option<&Path> {
+        self.paths.get(key).map(PathBuf::as_path)
+    }
+
     pub fn source(&self, key: &str) -> Option<&str> {
         self.sources.get(key).map(String::as_str)
     }
