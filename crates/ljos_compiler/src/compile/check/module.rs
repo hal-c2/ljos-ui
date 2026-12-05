@@ -7,6 +7,8 @@
 //! A module is read once, the first time it is reached, in the checker of
 //! the file that reaches it, so its types are of the file's own arena.
 
+use std::collections::HashSet;
+
 use ljos_front::{
     TypeOracle,
     names::Target,
@@ -51,6 +53,9 @@ pub(in crate::compile) struct Module<'a> {
     /// The declarations of a JavaScript file (`calc.d.ts`): types alone,
     /// with nothing that runs.
     declarations: bool,
+    /// The type names it declares anywhere in it, collected once: every
+    /// type name it writes that the checker has not bound is looked up.
+    types: HashSet<&'a str>,
     /// What is found in it before it is read, at `original`'s offsets: a
     /// `.ts` module's `match`, which is the syntax of an `.lts` one.
     pub(super) said: Vec<(Code, String, Span)>,
@@ -59,7 +64,7 @@ pub(in crate::compile) struct Module<'a> {
 impl Module<'_> {
     /// Whether it declares a type `name` anywhere in it.
     pub(super) fn declares_type(&self, name: &str) -> bool {
-        declares_type(&self.program, name)
+        self.types.contains(name)
     }
 }
 
@@ -251,6 +256,7 @@ pub(in crate::compile) fn modules<'a, O: TypeOracle>(
                 keys.push(key);
             }
         }
+        let types = declared_types(&parsed.program);
         modules.push(Module {
             key,
             map,
@@ -260,6 +266,7 @@ pub(in crate::compile) fn modules<'a, O: TypeOracle>(
             faults,
             broken,
             declarations,
+            types,
             said,
         });
     }
@@ -962,48 +969,47 @@ pub(super) fn bases_first<'d, 'a>(
     order
 }
 
-/// Whether `program` declares a type `name` anywhere: an interface, a type
+/// The type names `program` declares anywhere: an interface, a type
 /// alias, an enum, a class or a namespace, a type parameter of any of its
 /// declarations, or an import's local name, whether the import was read or
 /// not. A name it declares is one the checker bound out of reach or let by
 /// already, so it is never reported as unknown.
-fn declares_type(program: &Program<'_>, name: &str) -> bool {
-    struct Declares<'n> {
-        name: &'n str,
-        found: bool,
-    }
-    impl<'a> Visit<'a> for Declares<'_> {
+fn declared_types<'a>(program: &Program<'a>) -> HashSet<&'a str> {
+    struct Declared<'a>(HashSet<&'a str>);
+    impl<'a> Visit<'a> for Declared<'a> {
         fn visit_ts_interface_declaration(&mut self, it: &TSInterfaceDeclaration<'a>) {
-            self.found |= it.id.name == self.name;
+            self.0.insert(it.id.name.as_str());
             walk::walk_ts_interface_declaration(self, it);
         }
         fn visit_ts_type_alias_declaration(&mut self, it: &TSTypeAliasDeclaration<'a>) {
-            self.found |= it.id.name == self.name;
+            self.0.insert(it.id.name.as_str());
             walk::walk_ts_type_alias_declaration(self, it);
         }
         fn visit_ts_enum_declaration(&mut self, it: &TSEnumDeclaration<'a>) {
-            self.found |= it.id.name == self.name;
+            self.0.insert(it.id.name.as_str());
             walk::walk_ts_enum_declaration(self, it);
         }
         fn visit_class(&mut self, it: &Class<'a>) {
-            self.found |= it.id.as_ref().is_some_and(|id| id.name == self.name);
+            if let Some(id) = &it.id {
+                self.0.insert(id.name.as_str());
+            }
             walk::walk_class(self, it);
         }
         fn visit_ts_namespace_declaration(&mut self, it: &TSNamespaceDeclaration<'a>) {
-            self.found |= it.id.name == self.name;
+            self.0.insert(it.id.name.as_str());
             walk::walk_ts_namespace_declaration(self, it);
         }
         fn visit_ts_type_parameter(&mut self, it: &TSTypeParameter<'a>) {
-            self.found |= it.name.name == self.name;
+            self.0.insert(it.name.name.as_str());
             walk::walk_ts_type_parameter(self, it);
         }
         fn visit_import_declaration_specifier(&mut self, it: &ImportDeclarationSpecifier<'a>) {
-            self.found |= it.local().name == self.name;
+            self.0.insert(it.local().name.as_str());
         }
     }
-    let mut declares = Declares { name, found: false };
-    declares.visit_program(program);
-    declares.found
+    let mut declared = Declared(HashSet::new());
+    declared.visit_program(program);
+    declared.0
 }
 
 /// Whether `name` is a global type of the TypeScript library a module is
