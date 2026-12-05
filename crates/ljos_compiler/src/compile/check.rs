@@ -687,7 +687,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         if !is_value {
             self.report(
                 Code::UnknownType,
-                ljos_front::unknown_type(oracle, one),
+                types.unknown_type(&[one]),
                 span,
             );
         }

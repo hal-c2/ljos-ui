@@ -645,6 +645,15 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 self.javascript_value(&key)
             }
             Some(Target::Namespace(_)) => self.arena.intern(Kind::Namespace(name.into())),
+            // `import { count } from "./logic.lts"`: what the module
+            // exports as `count`.
+            Some(Target::Imported {
+                specifier,
+                name: imported,
+            }) => self
+                .script_module(&specifier)
+                .and_then(|index| self.exported(index, &imported).0)
+                .unwrap_or(Ty::ERROR),
             Some(Target::Global(ljos_front::names::Global::Core)) => self.core_global(name),
             _ => Ty::ERROR,
         }
@@ -2256,7 +2265,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             // An import of a module is declared by the module.
             None => matches!(
                 self.c.lookup(name, id.span.start).and_then(|r| r.target),
-                Some(Target::Namespace(_) | Target::Global(_)) | None
+                Some(Target::Namespace(_) | Target::Imported { .. } | Target::Global(_)) | None
             ),
         };
         if !typed {
