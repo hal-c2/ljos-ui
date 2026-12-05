@@ -10,7 +10,7 @@ Use `Text` to display plain strings, styled tags, rich HTML or Markdown, and use
 
 ## Sizing, wrapping, line limits and elide
 
-A `Text` item with no `width` set is as wide as its text (trailing spaces count towards the width), and updates its size whenever `text` changes. Once completion finishes, `contentWidth`, `contentHeight`, `lineCount` and `truncated` report how the text is laid out. Changing `color`, or changing alignment within a fixed width, does not measure the text again.
+A `Text` item with no `width` set is as wide as its text (trailing spaces count towards the width), and updates its size whenever `text` changes. Once completion finishes, `contentWidth`, `contentHeight`, `lineCount` and `truncated` report how the text is laid out. Whenever either content size changes, `contentSizeChanged` is emitted once, after both have their new values. Changing `color`, or changing alignment within a fixed width, does not measure the text again.
 
 To break long text into lines, set both a `width` and a `wrap` (`Text.NoWrap`, `Text.WordWrap`, `Text.WrapAnywhere`, `Text.Wrap`):
 - Without a `width`, nothing wraps; without a `wrap`, the text stays on one line and overflows the item.
