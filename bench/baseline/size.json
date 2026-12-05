@@ -4,6 +4,6 @@
   "target": "x86_64-unknown-linux-gnu",
   "measure": "stripped",
   "growth_percent": 2,
-  "bytes": null,
-  "rustc": null
+  "bytes": 37710008,
+  "rustc": "rustc 1.98.1 (48a229cea 2026-09-01)"
 }
