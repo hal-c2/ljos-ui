@@ -14,6 +14,10 @@
 //! `LJOS_APP_KEEP_STYLE` the styles whose files it carries besides the one
 //! the QML is compiled for (`QT_QUICK_CONTROLS_STYLE`): a shaken build
 //! writes those it carries beside the pack, which `modules.rs` embeds.
+//! A shaken build also leaves out of the files it carries the components
+//! and exports nothing uses, and their `///` descriptions:
+//! `LJOS_APP_DOCS=keep` carries those, `strip` drops them from a build
+//! that does not shake too. The inspector always carries them.
 //!
 //! The package's features `network`, `regex` and `markdown` say which of
 //! the runtime's optional dependencies the program links; a shaken build
@@ -89,6 +93,7 @@ fn main() {
         "LJOS_APP_SHAKE",
         "LJOS_APP_KEEP",
         "LJOS_APP_KEEP_STYLE",
+        "LJOS_APP_DOCS",
     ] {
         println!("cargo:rerun-if-env-changed={var}");
     }
@@ -110,10 +115,9 @@ fn main() {
     // So may a user's file. Read from the environment, not `cfg!`: the
     // build script's own `ljos` is a build-dependency, whose features the
     // program's do not turn on.
+    let inspector = std::env::var_os("CARGO_FEATURE_INSPECTOR").is_some();
     let users_change_it = std::env::var_os("CARGO_FEATURE_USER_QML_MODULE").is_some();
-    if (std::env::var_os("CARGO_FEATURE_INSPECTOR").is_some() || users_change_it)
-        && shake != Shake::None
-    {
+    if (inspector || users_change_it) && shake != Shake::None {
         println!("cargo:warning=malleable: keeps every standard module");
         shake = Shake::None;
     }
@@ -142,6 +146,15 @@ fn main() {
         .registering(CRATES)
         .loading(LOADED)
         .linking_cargo_features();
+    // The inspector is an author's tool, and an author's tools read them.
+    let docs = std::env::var("LJOS_APP_DOCS").unwrap_or_default();
+    options = match docs.as_str() {
+        _ if inspector => options.keeping_docs(),
+        "" => options,
+        "strip" => options.stripping_docs(),
+        "keep" => options.keeping_docs(),
+        text => panic!("LJOS_APP_DOCS={text}: it is strip or keep"),
+    };
     for pattern in std::env::var("LJOS_APP_KEEP").unwrap_or_default().lines() {
         let pattern = pattern.trim();
         if !pattern.is_empty() {
