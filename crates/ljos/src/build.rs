@@ -66,7 +66,8 @@
 //!     .run()?;
 //! ```
 //!
-//! Beside the pack every build also writes `reach.json`: what the files
+//! Beside the pack every build also writes its reach ([`reach_path`]:
+//! `reach.json` beside `qml.pack`): what the files
 //! reach from the program's root (`Main`, [`Options::with_root`]), by
 //! module, file, script and asset, and what a build could not follow
 //! (docs/research/14-tree-shaking.md §3). Nothing is left out of the pack
@@ -268,7 +269,7 @@ pub struct Options {
     /// The extensions of the files under the QML's directories the pack
     /// carries, lower case and without the dot.
     files: Vec<String>,
-    /// The key of the file `reach.json` reads the program from.
+    /// The key of the file the reach reads the program from.
     root: String,
 }
 
@@ -344,7 +345,7 @@ impl Options {
         self
     }
 
-    /// `reach.json` reads what the program reaches from the file keyed
+    /// The reach ([`reach_path`]) reads what the program reaches from the file keyed
     /// `root` (`Main`, as [`App::root`](crate::App::root) names it) in
     /// place of `Main`. Without such a file every file is a root and none
     /// is unreached.
@@ -556,7 +557,7 @@ impl Options {
         write_rust(&pack, &oracle, &out.with_extension("rs"))
     }
 
-    /// Writes the pack `out` and `reach.json` beside it.
+    /// Writes the pack `out` and its reach ([`reach_path`]).
     fn write_pack(
         &self,
         source: &MapSource,
@@ -569,9 +570,9 @@ impl Options {
         Ok(packed)
     }
 
-    /// Writes what `source`'s files reach from the root as `reach.json`
-    /// beside `out`. What the pass warns of is `ljos check`'s to say: a
-    /// build prints nothing of it, as nothing is left out yet.
+    /// Writes what `source`'s files reach from the root at
+    /// [`reach_path`] of `out`. What the pass warns of is `ljos check`'s to
+    /// say: a build prints nothing of it, as nothing is left out yet.
     fn write_reach(
         &self,
         source: &MapSource,
@@ -579,7 +580,7 @@ impl Options {
         oracle: &EngineOracle,
         out: &Path,
     ) -> Result<(), BuildError> {
-        let path = out.with_file_name(reach::FILE_NAME);
+        let path = reach_path(out);
         let text = self
             .reach(source, dirs, oracle)
             .to_json()
@@ -592,7 +593,7 @@ impl Options {
 
     /// What `source`'s files, compiled from `dirs` against `oracle`,
     /// reach from the root ([`with_root`](Self::with_root)): what the
-    /// module's functions write beside the pack as `reach.json`, for a
+    /// module's functions write beside the pack ([`reach_path`]), for a
     /// build that compiled it some other way.
     pub fn reach<O: ljos_front::TypeOracle>(
         &self,
@@ -607,15 +608,18 @@ impl Options {
             .filter_map(|key| Some((key.to_owned(), source.load(key)?)))
             .collect();
         // The texts let the pass read a binding's script for the names it
-        // reads of a module and the place of a computed address; a file
-        // whose text is gone is read from its compiled form alone. The
-        // first directory's file of a path is the one compiled.
+        // reads of a module and the place of a computed address. Only the
+        // text the file was compiled from: one edited since, or another
+        // directory's copy of the path, may hold other scripts at the same
+        // places, and the reach would follow what the pack does not run.
+        // A file without its text is read from its compiled form alone.
         let texts: Vec<Option<String>> = compiled
             .iter()
             .map(|(key, file)| {
                 let name = file.dialect.file_name(key);
                 dirs.iter()
-                    .find_map(|dir| std::fs::read_to_string(dir.join(&name)).ok())
+                    .filter_map(|dir| std::fs::read_to_string(dir.join(&name)).ok())
+                    .find(|text| reach::compiled_from(file, text))
             })
             .collect();
         let files: Vec<ReachFile<'_>> = compiled
@@ -629,6 +633,19 @@ impl Options {
             .collect();
         reach::analyse(&files, Some(self.root.as_str()), oracle).reach
     }
+}
+
+/// Where a build writes the reach of the pack `pack`: `reach.json` beside
+/// a `qml.pack`, else `<pack's stem>.reach.json` beside it. A pack named
+/// `reach.json` is never written over by its own reach, and two packs in
+/// one directory keep a reach each.
+pub fn reach_path(pack: &Path) -> PathBuf {
+    if pack.file_name().is_some_and(|name| name == "qml.pack") {
+        return pack.with_file_name(reach::FILE_NAME);
+    }
+    let mut name = pack.file_stem().unwrap_or_default().to_os_string();
+    name.push(".reach.json");
+    pack.with_file_name(name)
 }
 
 /// The texts of the files under `dirs` a user's file may be compiled

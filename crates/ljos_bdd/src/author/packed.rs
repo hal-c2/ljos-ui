@@ -118,7 +118,7 @@ impl Rig {
         // file: what the scenario reads is what a reader of the file gets.
         // `ljos::dev::compile` with no Engine compiles against the table.
         let reach = options.reach(&source, &[self.dir.path()], &ljos_front::QtTypeOracle);
-        let reach_file = file.with_file_name(ljos::build::reach::FILE_NAME);
+        let reach_file = ljos::build::reach_path(&file);
         let text = reach
             .to_json()
             .map_err(|e| format!("the reach cannot be written: {e}"))?;

@@ -538,8 +538,8 @@ files above) are a project, compiled into a pack the way a program's build scrip
 | `Then the pack carries the files:` + table `file` | every file the pack carries besides its QML, by its path under the project |
 | `Then the pack carries no files besides its QML` | |
 | `Then the pack carries the QML files:` + table `file` | every QML file the pack carries, by its key (`Main`, `parts/Gauge`) |
-| `Then the reach names the types "Button, Item"` / `does not name the type "Slider"` | what `reach.json` beside the pack says the files reach from `Main`: each type is in some module of it, or in none |
-| `Then the reach names the files:` + table `file` | every component file `reach.json` says is reached from `Main`, with its extension |
+| `Then the reach names the types "Button, Item"` / `does not name the type "Slider"` | what the reach beside the pack (`ljos::build::reach_path`) says the files reach from `Main`: each type is in some module of it, or in none |
+| `Then the reach names the files:` + table `file` | every component file the reach beside the pack says is reached from `Main`, with its extension |
 | `Then the pack names its files at the addresses:` + table `address`, `file` | every `qrc:` address the pack names a file by, in order, with the file's path under the project |
 | `Then the pack says these files did not compile:` + table `file`, `why` | each QML file the pack says did not compile, by its name without `.qml`, and part of why |
 

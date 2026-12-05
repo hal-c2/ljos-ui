@@ -577,7 +577,7 @@ fn pack_carries_qml(w: &mut LjosWorld, step: &Step) -> StepResult {
     }
 }
 
-// What `reach.json` beside the pack says (docs/research/14-tree-shaking.md
+// What the reach beside the pack says (docs/research/14-tree-shaking.md
 // §3). A type is named when some module of the reach has it: the steps say
 // what is in and what is out, not every type a file brings with it.
 #[then(regex = r#"^the reach names the types "([^"]+)"$"#)]

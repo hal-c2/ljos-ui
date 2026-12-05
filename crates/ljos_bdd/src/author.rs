@@ -442,8 +442,8 @@ struct Rig {
     written_bytes: BTreeMap<String, Vec<u8>>,
     /// The pack the project was last packed into, as a program reads it.
     pack: Option<ljos_engine::MapSource>,
-    /// What the files of that pack reach from `Main`, as `reach.json`
-    /// beside it says.
+    /// What the files of that pack reach from `Main`, as the reach
+    /// beside it says (`ljos::build::reach_path`).
     reach: Option<ljos::build::Reach>,
 }
 
@@ -1566,7 +1566,7 @@ impl Slot {
             })
     }
 
-    /// What [`pack`](Self::pack) wrote beside the pack as `reach.json`.
+    /// What [`pack`](Self::pack) wrote beside the pack as its reach.
     ///
     /// # Errors
     /// The project has not been packed.
