@@ -172,16 +172,12 @@ pub fn lint(features_dir: &Path, steps_source: &str) -> Report {
         // A Rule's tags are its scenarios' too, as the runner and the
         // filter read them: a Rule waiting as a whole is `@backlog` once.
         let no_tags: &[String] = &[];
-        let scenarios = feature
-            .scenarios
-            .iter()
-            .map(|s| (no_tags, s))
-            .chain(
-                feature
-                    .rules
-                    .iter()
-                    .flat_map(|r| r.scenarios.iter().map(|s| (r.tags.as_slice(), s))),
-            );
+        let scenarios = feature.scenarios.iter().map(|s| (no_tags, s)).chain(
+            feature
+                .rules
+                .iter()
+                .flat_map(|r| r.scenarios.iter().map(|s| (r.tags.as_slice(), s))),
+        );
         for (rule_tags, s) in scenarios {
             report.scenarios += 1;
             let tags: BTreeSet<&str> = file_tags

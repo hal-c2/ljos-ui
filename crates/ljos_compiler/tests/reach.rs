@@ -158,7 +158,11 @@ fn a_script_module_is_reached_for_the_exports_read_of_it() {
     };
     let scripts = &analysis.reach.scripts;
     assert_eq!(scripts.get(&key("calc.js")), Some(&set(&[])), "{scripts:?}");
-    assert_eq!(scripts.get(&key("used.js")), Some(&set(&["twice"])), "{scripts:?}");
+    assert_eq!(
+        scripts.get(&key("used.js")),
+        Some(&set(&["twice"])),
+        "{scripts:?}"
+    );
 }
 
 #[test]
@@ -168,7 +172,11 @@ fn an_asset_written_out_is_reached() {
         "import QtQuick\n\nImage {\n    source: \"icons/logo.png\"\n}\n",
     )]);
     assert_eq!(analysis.reach.assets, set(&["icons/logo.png"]));
-    assert!(analysis.reach.dynamic.is_empty(), "{:?}", analysis.reach.dynamic);
+    assert!(
+        analysis.reach.dynamic.is_empty(),
+        "{:?}",
+        analysis.reach.dynamic
+    );
     assert!(analysis.findings.is_empty(), "{:?}", analysis.findings);
 }
 
@@ -183,7 +191,10 @@ fn a_native_type_made_by_its_module_and_name_is_reached() {
     )]);
     let reach = &analysis.reach;
     assert!(
-        reach.modules.values().any(|types| types.contains("Rectangle")),
+        reach
+            .modules
+            .values()
+            .any(|types| types.contains("Rectangle")),
         "{:?}",
         reach.modules
     );
@@ -204,7 +215,10 @@ fn a_native_type_made_by_its_module_and_name_is_reached() {
     assert_eq!(warnings.len(), 1, "{:?}", analysis.findings);
     assert_eq!(warnings[0].diagnostic.severity, Severity::Warning);
     assert!(
-        warnings[0].diagnostic.message.contains("--keep \"QtQuick.*\""),
+        warnings[0]
+            .diagnostic
+            .message
+            .contains("--keep \"QtQuick.*\""),
         "{}",
         warnings[0].diagnostic.message
     );
@@ -217,6 +231,9 @@ fn what_a_build_writes_reads_back_the_same() {
         "import QtQuick\n\nImage {\n    source: \"icons/logo.png\"\n}\n",
     )]);
     let text = analysis.reach.to_json().expect("serialises");
-    assert_eq!(reach::Reach::from_json(&text).expect("reads"), analysis.reach);
+    assert_eq!(
+        reach::Reach::from_json(&text).expect("reads"),
+        analysis.reach
+    );
     assert!(text.contains("\"version\": 1"), "{text}");
 }

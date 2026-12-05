@@ -453,7 +453,10 @@ impl Checked {
         }
         // DECISION: a project without `Main` has every file as a root, as
         // a directory of tests does, and says none is unreached.
-        let root = files.iter().any(|file| file.key == "Main").then_some("Main");
+        let root = files
+            .iter()
+            .any(|file| file.key == "Main")
+            .then_some("Main");
         let analysis = reach::analyse(&files, root, &ljos_front::QtTypeOracle);
         for finding in analysis.findings {
             match finding.diagnostic.severity {
