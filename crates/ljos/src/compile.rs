@@ -297,9 +297,7 @@ pub(crate) fn compile_quiet_with_oracle<O: TypeOracle>(
             ljos_compiler::Severity::Error => Severity::Error,
             // A hint has no severity of its own here: a program that
             // reads these sees it as the least it knows.
-            ljos_compiler::Severity::Warning | ljos_compiler::Severity::Hint => {
-                Severity::Warning
-            }
+            ljos_compiler::Severity::Warning | ljos_compiler::Severity::Hint => Severity::Warning,
         },
         message: d.message.clone(),
     };

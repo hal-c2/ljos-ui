@@ -582,7 +582,9 @@ fn pack_carries_qml(w: &mut LjosWorld, step: &Step) -> StepResult {
     if carried == want {
         Ok(())
     } else {
-        Err(format!("the pack carries the QML files {carried:?}, not {want:?}"))
+        Err(format!(
+            "the pack carries the QML files {carried:?}, not {want:?}"
+        ))
     }
 }
 
@@ -601,7 +603,9 @@ fn reach_names_types(w: &mut LjosWorld, types: String) -> StepResult {
     if missing.is_empty() {
         Ok(())
     } else {
-        Err(format!("the reach does not name {missing:?}; it names {named:?}"))
+        Err(format!(
+            "the reach does not name {missing:?}; it names {named:?}"
+        ))
     }
 }
 
