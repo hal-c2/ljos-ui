@@ -4,7 +4,7 @@
 //! properties, the locale's enums, and the `Controller` an item is given
 //! behaviour with (§4.20), the `Task` that runs async work (§4.19),
 //! `Clock` and `Instant`, the time as a value (§4.3), and the `Worker`
-//! that runs a typed module on a thread of its own (§4.29), which
+//! that runs a typed module on a thread of its own (§4.28), which
 //! `ljos_platform` registers here.
 //!
 //! They are `QtQml`'s types, exported from this module too, so a file of
