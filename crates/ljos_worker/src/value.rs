@@ -1,0 +1,246 @@
+//! What crosses between a worker and its owner: an owned copy of a value.
+//!
+//! The rules are Qt 6.11's for a WorkerScript message, as qml6 showed them
+//! (features/language/worker-script.feature):
+//!
+//! - what JSON has is kept, `undefined` and `NaN` included, and an
+//!   object's keys keep the order JavaScript gives them (index keys first);
+//! - a Date stays a Date and a RegExp a RegExp;
+//! - a function, a symbol and a host object become `undefined`;
+//! - anything else is a plain object of its own string-keyed properties,
+//!   the ones that do not enumerate included and getters read: a Map, a Set
+//!   or an ArrayBuffer becomes `{}`, a typed array an object of its
+//!   indexes, a boxed number `{}`; an array keeps only its elements, a hole
+//!   as `undefined`; the prototype and symbol keys are lost.
+//!
+//! Where Qt crashes (a value that holds itself) or would recurse without
+//! end, the copy is refused with a [`CopyError`] instead.
+
+use rquickjs::{Ctx, Filter, Function, Object, Type, Value, qjs};
+
+/// How deep a value may nest. A deeper one is refused rather than copied
+/// on a stack that may not have room for it.
+pub const MAX_DEPTH: usize = 512;
+
+/// An owned copy of a script value, free of any runtime.
+#[derive(Clone, Debug, PartialEq)]
+pub enum WorkerValue {
+    Undefined,
+    Null,
+    Bool(bool),
+    Number(f64),
+    String(String),
+    /// Milliseconds since the epoch, `NaN` for an invalid date.
+    Date(f64),
+    RegExp {
+        source: String,
+        flags: String,
+    },
+    Array(Vec<WorkerValue>),
+    /// Keys in the order the script's object gave them.
+    Object(Vec<(String, WorkerValue)>),
+}
+
+/// Why a value could not be copied.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum CopyError {
+    #[error("a value that holds itself cannot be copied")]
+    Cycle,
+    #[error("a value nested deeper than {MAX_DEPTH} levels cannot be copied")]
+    TooDeep,
+    /// Reading a property threw (a getter): what it threw.
+    #[error("{0}")]
+    Threw(String),
+}
+
+/// Asked first for every object a value holds: `Some` is the object's copy
+/// (a host object becomes `undefined`; a host value such as a point, a
+/// plain object of its fields), `None` copies it by the rules above.
+pub type HostHook<'h> = dyn for<'js> FnMut(&Object<'js>) -> Option<WorkerValue> + 'h;
+
+// The class ids of boxed primitives, from the enum at the top of the
+// vendored quickjs.c (`JS_CLASS_NUMBER` ...). They are not exported; the
+// test `boxed_values_are_empty_objects` fails if they move.
+const CLASS_NUMBER: u32 = 4;
+const CLASS_STRING: u32 = 5;
+const CLASS_BOOLEAN: u32 = 6;
+const CLASS_SYMBOL: u32 = 7;
+
+impl WorkerValue {
+    /// Copies `value` by Qt's rules.
+    pub fn from_js(value: &Value<'_>) -> Result<Self, CopyError> {
+        Self::from_js_with(value, &mut |_| None)
+    }
+
+    /// Copies `value`, asking `host` first for each object.
+    pub fn from_js_with(value: &Value<'_>, host: &mut HostHook<'_>) -> Result<Self, CopyError> {
+        // Ancestors only, not every object seen: a value that holds the
+        // same object twice, side by side, is copied twice, as Qt does.
+        let mut path = Vec::new();
+        copy(value, host, &mut path)
+    }
+
+    /// A value of this in `ctx`.
+    pub fn to_js<'js>(&self, ctx: &Ctx<'js>) -> rquickjs::Result<Value<'js>> {
+        Ok(match self {
+            Self::Undefined => Value::new_undefined(ctx.clone()),
+            Self::Null => Value::new_null(ctx.clone()),
+            Self::Bool(b) => Value::new_bool(ctx.clone(), *b),
+            Self::Number(n) => Value::new_number(ctx.clone(), *n),
+            Self::String(s) => rquickjs::String::from_str(ctx.clone(), s)?.into_value(),
+            Self::Date(ms) => {
+                // SAFETY: the context is live while `ctx` is; the new value
+                // is owned and handed to `Value`, which frees it.
+                let raw = unsafe { qjs::JS_NewDate(ctx.as_raw().as_ptr(), *ms) };
+                if unsafe { qjs::JS_IsException(raw) } {
+                    return Err(rquickjs::Error::Exception);
+                }
+                unsafe { Value::from_raw(ctx.clone(), raw) }
+            }
+            Self::RegExp { source, flags } => {
+                let make: Function = ctx.globals().get("RegExp")?;
+                make.construct::<_, Value>((source.as_str(), flags.as_str()))?
+            }
+            Self::Array(items) => {
+                let array = rquickjs::Array::new(ctx.clone())?;
+                for (i, item) in items.iter().enumerate() {
+                    array.set(i, item.to_js(ctx)?)?;
+                }
+                array.into_value()
+            }
+            Self::Object(fields) => {
+                let object = Object::new(ctx.clone())?;
+                for (key, field) in fields {
+                    object.set(key.as_str(), field.to_js(ctx)?)?;
+                }
+                object.into_value()
+            }
+        })
+    }
+}
+
+fn copy<'js>(
+    value: &Value<'js>,
+    host: &mut HostHook<'_>,
+    path: &mut Vec<usize>,
+) -> Result<WorkerValue, CopyError> {
+    Ok(match value.type_of() {
+        Type::Uninitialized | Type::Undefined => WorkerValue::Undefined,
+        Type::Null => WorkerValue::Null,
+        Type::Bool => WorkerValue::Bool(value.as_bool().unwrap_or(false)),
+        Type::Int => WorkerValue::Number(f64::from(value.as_int().unwrap_or(0))),
+        Type::Float => WorkerValue::Number(value.as_float().unwrap_or(f64::NAN)),
+        Type::String => WorkerValue::String(value.get::<String>().unwrap_or_default()),
+        // Qt's script engine has no BigInt; a worker's copy keeps to what
+        // Qt's can carry.
+        Type::Symbol
+        | Type::BigInt
+        | Type::Function
+        | Type::Constructor
+        | Type::Module
+        | Type::Unknown => WorkerValue::Undefined,
+        Type::Array | Type::Object | Type::Exception | Type::Promise | Type::Proxy => {
+            let Some(object) = value.as_object() else {
+                return Ok(WorkerValue::Undefined);
+            };
+            if let Some(copied) = host(object) {
+                return Ok(copied);
+            }
+            let raw = value.as_raw();
+            // SAFETY: `raw` is borrowed from `value`, which is live.
+            let at = unsafe { qjs::JS_VALUE_GET_PTR(raw) } as usize;
+            if path.contains(&at) {
+                return Err(CopyError::Cycle);
+            }
+            if path.len() >= MAX_DEPTH {
+                return Err(CopyError::TooDeep);
+            }
+            path.push(at);
+            let copied = copy_object(object, raw, host, path);
+            path.pop();
+            copied?
+        }
+    })
+}
+
+fn copy_object<'js>(
+    object: &Object<'js>,
+    raw: qjs::JSValue,
+    host: &mut HostHook<'_>,
+    path: &mut Vec<usize>,
+) -> Result<WorkerValue, CopyError> {
+    let ctx = object.ctx();
+    // SAFETY: `raw` is `object`'s, which is live; these only read its class.
+    let (is_date, is_regexp, is_array, class) = unsafe {
+        (
+            qjs::JS_IsDate(raw),
+            qjs::JS_IsRegExp(raw),
+            qjs::JS_IsArray(raw),
+            qjs::JS_GetClassID(raw),
+        )
+    };
+    if is_date {
+        // Read through Date.prototype, not the object, which may have a
+        // `getTime` of its own.
+        let time = date_time(ctx, object).map_err(|e| threw(ctx, e))?;
+        return Ok(WorkerValue::Date(time));
+    }
+    if is_regexp {
+        let source = object
+            .get::<_, String>("source")
+            .map_err(|e| threw(ctx, e))?;
+        let flags = object
+            .get::<_, String>("flags")
+            .map_err(|e| threw(ctx, e))?;
+        return Ok(WorkerValue::RegExp { source, flags });
+    }
+    if matches!(
+        class,
+        CLASS_NUMBER | CLASS_STRING | CLASS_BOOLEAN | CLASS_SYMBOL
+    ) {
+        return Ok(WorkerValue::Object(Vec::new()));
+    }
+    if is_array {
+        let len = object.get::<_, f64>("length").map_err(|e| threw(ctx, e))?;
+        // An array's length is at most 2^32 - 1.
+        let len = len as u32;
+        let mut items = Vec::with_capacity(len.min(4096) as usize);
+        for i in 0..len {
+            let item: Value<'js> = object.get(i).map_err(|e| threw(ctx, e))?;
+            items.push(copy(&item, host, path)?);
+        }
+        return Ok(WorkerValue::Array(items));
+    }
+    let mut fields = Vec::new();
+    // Own string keys, the ones that do not enumerate among them, in the
+    // order the engine gives them.
+    for key in object.own_keys::<String>(Filter::new().string()) {
+        let key = key.map_err(|e| threw(ctx, e))?;
+        let field: Value<'js> = object.get(key.as_str()).map_err(|e| threw(ctx, e))?;
+        let field = copy(&field, host, path)?;
+        fields.push((key, field));
+    }
+    Ok(WorkerValue::Object(fields))
+}
+
+fn date_time<'js>(ctx: &Ctx<'js>, date: &Object<'js>) -> rquickjs::Result<f64> {
+    let get_time: Function = ctx
+        .globals()
+        .get::<_, Object>("Date")?
+        .get::<_, Object>("prototype")?
+        .get("getTime")?;
+    get_time.call((rquickjs::function::This(date.clone()),))
+}
+
+/// What a failed read threw, as text, the exception taken off the context.
+fn threw(ctx: &Ctx<'_>, error: rquickjs::Error) -> CopyError {
+    if !matches!(error, rquickjs::Error::Exception) {
+        return CopyError::Threw(error.to_string());
+    }
+    let thrown = ctx.catch();
+    let text = match ljos_js::describe_thrown(&thrown, "") {
+        ljos_js::JsFault::JsException { message, .. } => message,
+        other => other.to_string(),
+    };
+    CopyError::Threw(text)
+}
