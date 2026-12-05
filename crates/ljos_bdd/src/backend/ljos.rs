@@ -876,6 +876,7 @@ impl Live {
             .collect();
         wanted.insert(format!("{DRIVER}.qml"), DRIVER_SOURCE.to_owned());
         if wanted != self.compiled_from {
+            self.write_scripts(&wanted)?;
             // A scenario that reloads compiles through its reload session.
             match self.reload_compile(&wanted) {
                 Ok(true) => {}
@@ -899,6 +900,31 @@ impl Live {
                 let names: Vec<&str> = files.iter().map(|f| f.name.as_str()).collect();
                 self.compiled_ahead(&names)?;
             }
+        }
+        Ok(())
+    }
+
+    /// Puts the scenario's scripts on its disk, at the paths their
+    /// `file:///` URLs name. What the program compiles is read from
+    /// `files`; this copy is for what reads a script as a file at run
+    /// time, as a WorkerScript does, and the modules it imports beside it.
+    fn write_scripts(&self, files: &BTreeMap<String, String>) -> Result<()> {
+        let env = ljos_platform::Platform::of(&self.engine).env();
+        // Only into the scenario's own directory, never the machine's root.
+        let root = std::path::Path::new("/");
+        if env.real(root).map_err(failed)? == root {
+            return Err(failed(
+                "the scenario has no directory of its own for its scripts",
+            ));
+        }
+        for (name, source) in files.iter().filter(|(name, _)| is_script(name)) {
+            let path = env
+                .real(std::path::Path::new(&format!("/{name}")))
+                .map_err(|e| failed(format!("{name}: {e}")))?;
+            if let Some(dir) = path.parent() {
+                std::fs::create_dir_all(dir).map_err(|e| failed(format!("{name}: {e}")))?;
+            }
+            std::fs::write(&path, source).map_err(|e| failed(format!("{name}: {e}")))?;
         }
         Ok(())
     }
