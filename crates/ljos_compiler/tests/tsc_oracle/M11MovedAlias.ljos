@@ -1,0 +1,8 @@
+// expect: accept
+// A base an interface extends reads a type alias its members name wherever the alias is declared.
+import Ljos.Ui
+import "M11MovedAlias.ts" as M
+Item {
+    property M.Base base: ({ part: { n: 1 } })
+    property M.Child child: ({ part: { n: 1 }, size: 2 })
+}
