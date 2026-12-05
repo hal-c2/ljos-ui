@@ -44,6 +44,10 @@ struct NativeType {
     /// Registered as one object ([`Engine::register_singleton`]): a file
     /// reads its members, it does not make one.
     singleton: bool,
+    /// A library file that says `pragma Singleton` (a style's `IOSTheme`),
+    /// where the dump marks native singletons only. Whether another type
+    /// is a file the dump does not say, and none is taken for one.
+    file: bool,
     /// A file may make one: it is not only a holder of enums.
     creatable: bool,
     /// Inherited first; a later one of a name shadows an earlier.
@@ -88,6 +92,7 @@ impl NativeType {
             module,
             name: meta.name.to_string(),
             singleton,
+            file: false,
             creatable: meta.create.is_some(),
             properties: meta
                 .properties
@@ -245,8 +250,11 @@ impl EngineOracle {
                     // that says `pragma Singleton` (a style's `IOSTheme`) is
                     // one object too, so `Theme.member` reads that object
                     // rather than an attached or static member of a type.
-                    let singleton = ty.singleton || engine.is_singleton_type(&module.uri, &ty.name);
-                    natives.push(NativeType::from_meta(&meta, module.uri.clone(), singleton));
+                    let file = !ty.singleton && engine.is_singleton_type(&module.uri, &ty.name);
+                    let mut native =
+                        NativeType::from_meta(&meta, module.uri.clone(), ty.singleton || file);
+                    native.file = file;
+                    natives.push(native);
                 }
             }
         }
@@ -492,6 +500,13 @@ impl TypeOracle for EngineOracle {
         match ty {
             EngineType::Qt(ty) => QtTypeOracle.is_creatable(ty),
             EngineType::Native(i) => self.native(i).creatable,
+        }
+    }
+
+    fn is_file(&self, ty: EngineType) -> bool {
+        match ty {
+            EngineType::Qt(ty) => QtTypeOracle.is_file(ty),
+            EngineType::Native(i) => self.native(i).file,
         }
     }
 
