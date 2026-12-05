@@ -83,6 +83,26 @@ Feature: A program built from a directory carries only what its files reach
       Then the command exits with status 1
       And the command's output does not mention "unreached-file"
 
+    Scenario: A project whose Main imports a module that does not compile says no file is unreached
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import "width.lts" as W
+        Item { width: W.gap }
+        """
+      And the file "width.lts":
+        """ts
+        export const gap = [1].length
+        """
+      And the file "Old.qml":
+        """qml
+        import QtQuick
+        Item { }
+        """
+      When the author runs "ljos check ."
+      Then the command exits with status 1
+      And the command's output does not mention "unreached-file"
+
     Scenario: A component made from a computed address is a warning that says how to name it
       Given the file "Main.qml":
         """qml

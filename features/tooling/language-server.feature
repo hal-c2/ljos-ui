@@ -83,6 +83,25 @@ Feature: An editor reads Ljós through `ljos lsp`
       1:1: hint: nothing reaches this file from Main [unreached-file]
       """
 
+  Scenario: No file is told it is unreached while a module Main imports does not compile
+    Given the file "Main.qml":
+      """qml
+      import QtQuick
+      import "width.lts" as W
+      Item { width: W.gap }
+      """
+    And the file "width.lts":
+      """ts
+      export const gap = [1].length
+      """
+    And the file "Old.qml":
+      """qml
+      import QtQuick
+      Item { }
+      """
+    When the language server opens "Old.qml"
+    Then the language server publishes nothing for "Old.qml"
+
   Scenario: A `.ts` module's Ljós syntax is reported where it is, with its rename offered
     Given the file "size.ts":
       """ts
