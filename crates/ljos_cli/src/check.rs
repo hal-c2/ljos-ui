@@ -279,7 +279,10 @@ impl Checked {
         let mut modules: std::collections::BTreeMap<String, Vec<ljos_compiler::Diagnostic>> =
             std::collections::BTreeMap::new();
         let results = compile_project(dir)?;
-        for file in &results {
+        // Each file's text as read once here, for the reach pass after:
+        // none for a file that did not compile or is generated.
+        let mut sources: Vec<Option<String>> = vec![None; results.len()];
+        for (file, kept) in results.iter().zip(&mut sources) {
             // A module's Controller is the module's, which is checked as
             // one of the project's files.
             if ljos_compiler::is_generated(&file.key) {
@@ -335,6 +338,7 @@ impl Checked {
                             ));
                         }
                     }
+                    *kept = source.ok();
                     &compiled.diagnostics
                 }
                 Err(diagnostics) => diagnostics,
@@ -387,7 +391,7 @@ impl Checked {
                     .push(format!("{name}:{diagnostic} [{}]", diagnostic.code));
             }
         }
-        self.reach(dir, label, &results);
+        self.reach(label, &results, &sources);
         // What the compiler does not say and the run would: a name that is
         // no member of the type it is written on. Where the compiler said
         // it too, the finding, which may name what was meant, stands for
@@ -426,16 +430,19 @@ impl Checked {
 
     /// What a build that keeps only what `Main` reaches could not see, and
     /// the files nothing reaches (docs/research/14-tree-shaking.md §6.1).
-    fn reach(&mut self, dir: &Path, label: &str, results: &[ljos_compiler::FileResult]) {
-        let sources: Vec<Option<String>> = results
-            .iter()
-            .map(|file| std::fs::read_to_string(dir.join(file.name())).ok())
-            .collect();
+    /// `sources` are the files' texts as [`Checked::project`] read them,
+    /// one for each of `results`.
+    fn reach(
+        &mut self,
+        label: &str,
+        results: &[ljos_compiler::FileResult],
+        sources: &[Option<String>],
+    ) {
         let mut files = Vec::new();
         // DECISION: a project that does not compile says no file is
         // unreached: an edge from a file with errors may be missing.
         let mut failed = false;
-        for (file, source) in results.iter().zip(&sources) {
+        for (file, source) in results.iter().zip(sources) {
             match &file.result {
                 Ok(compiled) => {
                     failed |= compiled
