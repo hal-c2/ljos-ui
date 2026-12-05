@@ -266,6 +266,13 @@ echo "$*" >>"$(dirname "$0")/cargo.log"
 [ "$1" != --version ] || echo "cargo (stand-in)"
 SH
 chmod +x "$rust/cargo"
+# The checks for the web build what #[ljos_impl] makes in a fixture crate, a
+# workspace of its own whose Cargo.lock check:wasm seeds from the root's. The
+# copy gets both, and loses them once check:wasm is done: the rest of this
+# test runs on a checkout with no Cargo.toml.
+fixture="$root/crates/ljos_web/fixtures/returns"
+mkdir -p "$fixture"
+printf '# the root lock (stand-in)\nversion = 4\n' >"$root/Cargo.lock"
 # Run as another project's task hands it down (an agent started by its `mise
 # run`): the task is named by its own path, not by that one.
 with_check_wasm() {
@@ -293,6 +300,14 @@ else
   bad "check:wasm with the wasm target did not build for it" "$out
 cargo: $(cat "$rust/cargo.log")"
 fi
+if grep -qxF -- "check --manifest-path $fixture/Cargo.toml --target wasm32-unknown-unknown" "$rust/cargo.log" &&
+  cmp -s "$root/Cargo.lock" "$fixture/Cargo.lock"; then
+  ok "check:wasm builds the #[ljos_impl] fixture for the web, on a lock seeded from the root's"
+else
+  bad "check:wasm did not build the #[ljos_impl] fixture on the root's lock" "$out
+cargo: $(cat "$rust/cargo.log")
+fixture lock: $(cat "$fixture/Cargo.lock" 2>&1)"
+fi
 pinned_rustc 1.99.1
 if out="$(with_check_wasm)"; then
   bad "check:wasm passed on a Rust that is not mise.toml's" "$out"
@@ -303,6 +318,7 @@ else
   esac
 fi
 pinned_rustc "$(rust_pin version)"
+rm -r "$root/crates" "$root/Cargo.lock"
 
 # The corpus and Qt's type table are left out: CI's smoke job has neither, and
 # a full setup would otherwise make the table from this machine's Qt. The
