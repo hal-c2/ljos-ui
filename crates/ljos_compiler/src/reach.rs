@@ -1690,7 +1690,7 @@ fn component_keeps(keep: String, dialect: ljos_ir::Dialect) -> Vec<String> {
 
 /// Whether `name` is one of what `pattern` keeps, where `*` stands for
 /// any run of characters.
-fn matches(pattern: &str, name: &str) -> bool {
+pub fn matches(pattern: &str, name: &str) -> bool {
     let mut pieces = pattern.split('*');
     let first = pieces.next().unwrap_or_default();
     let Some(mut rest) = name.strip_prefix(first) else {
