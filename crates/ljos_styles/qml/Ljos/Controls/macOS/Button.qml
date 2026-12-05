@@ -30,6 +30,11 @@ T.Button {
     property string iconName: ""
     property real iconSize: MacOSTheme.iconSize
     readonly property bool filled: primary || destructive
+    // How far the glass draws its edge past the box (Aqua.glassMetrics'
+    // `buttonOutset`): only while the bezel is glass, which a borderless
+    // button's is not unless filled.
+    readonly property real glassOutset: MacOSTheme.glass && (!subtle || primary || checked)
+                                        ? MacOSTheme.metrics.buttonOutset : 0
     readonly property color fill: destructive
                                   ? (down ? Aqua.pressed(MacOSTheme.destructive, MacOSTheme.dark)
                                           : MacOSTheme.destructive)
@@ -49,7 +54,9 @@ T.Button {
                              implicitContentHeight + topPadding + bottomPadding)
 
     padding: 0
-    horizontalPadding: MacOSTheme.metrics.buttonPadding
+    // The measured padding is from the glass's edge, `glassOutset` past
+    // the box.
+    horizontalPadding: MacOSTheme.metrics.buttonPadding - glassOutset
     // The icon over the text is taller than one line: half a spacing above
     // and below. One line is centred in the plate's height.
     topPadding: (contentItem && contentItem.iconOverText !== undefined
@@ -177,6 +184,7 @@ T.Button {
                 // capsule, smaller ones as rounded rectangles
                 // (docs/research/liquid-glass.md §5; Aqua.glassMetrics).
                 capsule: MacOSTheme.metrics.capsule
+                outset: control.glassOutset
                 pressX: control.pressX
                 pressY: control.pressY
             }

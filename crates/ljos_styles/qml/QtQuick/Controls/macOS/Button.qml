@@ -25,6 +25,9 @@ T.Button {
     // macOS 26's measures while Liquid Glass is on (Aqua.glassMetrics).
     readonly property var metrics: look.glass ? Aqua.glassMetrics(Aqua.regular) : Aqua.metrics(Aqua.regular)
     readonly property bool filled: control.checked || control.highlighted
+    // How far the glass draws its edge past the box (Aqua.glassMetrics'
+    // `buttonOutset`), while the plate is glass.
+    readonly property real glassOutset: look.glass && (!flat || filled) ? metrics.buttonOutset : 0
 
     implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
                             implicitContentWidth + leftPadding + rightPadding)
@@ -32,7 +35,9 @@ T.Button {
                              implicitContentHeight + topPadding + bottomPadding)
 
     padding: 6
-    horizontalPadding: metrics.buttonPadding
+    // The measured padding is from the glass's edge, `glassOutset` past
+    // the box.
+    horizontalPadding: metrics.buttonPadding - glassOutset
     // A line of text fits in the plate's height.
     verticalPadding: Math.max(0, padding - 4)
     spacing: 6
@@ -90,8 +95,10 @@ T.Button {
             }
 
             Glass {
-                width: parent.width
-                height: parent.height
+                x: -control.glassOutset
+                y: -control.glassOutset
+                width: parent.width + 2 * control.glassOutset
+                height: parent.height + 2 * control.glassOutset
                 visible: plate.glassy
                 size: LiquidGlass.small
                 // Apple's macOS glass keeps the window's appearance.
@@ -107,9 +114,9 @@ T.Button {
                 tint: control.filled ? control.look.accent : "transparent"
                 interactive: true
                 pressed: control.down
-                pressX: control.pressX
-                pressY: control.pressY
-                radius: plate.radius
+                pressX: control.pressX + control.glassOutset
+                pressY: control.pressY + control.glassOutset
+                radius: plate.radius + control.glassOutset
             }
 
             FocusRing {

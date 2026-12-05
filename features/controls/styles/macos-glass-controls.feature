@@ -27,7 +27,8 @@ Feature: The macOS controls' Liquid Glass measures
   selected segment is filled with the accent, the segments share one
   width, and a pop-up button is a plain plate with up and down chevrons.
   Controls sit where they are put: no padding of their own moves what
-  they draw. With glass off the flat measures stay.
+  they draw, and only a glass button's edge reaches past its box, half a
+  point, as Apple's does. With glass off the flat measures stay.
 
   Rule: A glass button is as high as its control size says
 
@@ -45,16 +46,18 @@ Feature: The macOS controls' Liquid Glass measures
           Button { objectName: "button"; text: "Aa" }
         }
         """
+      # The padding is the box's: the text is half a point further from
+      # the glass's edge, which is drawn that far outside the box.
       Then the property "implicitHeight" of "button" is <height>
       And the property "horizontalPadding" of "button" is <padding>
 
       Examples:
         | size       | height | padding |
-        | mini       | 13     | 8       |
-        | small      | 20     | 10      |
-        | regular    | 24     | 12      |
-        | large      | 28     | 14      |
-        | extraLarge | 36     | 18      |
+        | mini       | 13     | 7.5     |
+        | small      | 20     | 9.5     |
+        | regular    | 24     | 11.5    |
+        | large      | 28     | 13.5    |
+        | extraLarge | 36     | 17.5    |
 
     Scenario: A glass button has no minimum width beyond its height
       Given the QML:
@@ -90,6 +93,71 @@ Feature: The macOS controls' Liquid Glass measures
       Then the property "implicitHeight" of "button" is 21
       And the property "indicator.implicitWidth" of "switch" is 38
       And the property "indicator.implicitHeight" of "switch" is 22
+
+  Rule: A glass button draws its edge half a point outside its box
+
+    # Apple's glass buttons on macOS 27 (PR #942's round 4, at 2x) are laid
+    # out in their boxes, 24 high, and each draws a dark device pixel just
+    # outside its box on every side: the toolbar's boxes are 8 apart, as
+    # its HStack spaces them, and the glass between them 7. The text keeps
+    # its measured 12 from that edge, so the box pads it half a point less.
+
+    Background:
+      Given the system setting "liquid glass" is true
+
+    Scenario Outline: A glass <control> reaches half a point past its box
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.macOS
+        <control> { objectName: "control"; text: "Back" }
+        """
+      Then the property "glassOutset" of "control" is 0.5
+      And the property "leftPadding" of "control" is 11.5
+      And the property "rightPadding" of "control" is 11.5
+      And the property "implicitHeight" of "control" is 24
+      And the property "x" of "bezelGlass" is -0.5
+      And the property "y" of "bezelGlass" is -0.5
+
+      Examples:
+        | control    |
+        | Button     |
+        | ToolButton |
+
+    Scenario: A borderless glass button has no glass, so no edge past its box
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.macOS
+        Button { objectName: "control"; text: "Back"; subtle: true }
+        """
+      Then the property "glassOutset" of "control" is 0
+      And the property "horizontalPadding" of "control" is 12
+
+    Scenario: A toolbar's icon item shares its toolbar's glass and keeps its box
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.macOS
+        ToolButton { objectName: "control"; iconName: "share" }
+        """
+      Then the property "glassOutset" of "control" is 0
+      And the property "x" of "bezelGlass" is 0
+
+    Scenario: The compat style's glass buttons reach half a point past their boxes
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.macOS
+        Row {
+          Button { objectName: "button"; text: "OK" }
+          ToolButton { objectName: "item"; text: "Back" }
+        }
+        """
+      Then the property "horizontalPadding" of "button" is 11.5
+      And the property "horizontalPadding" of "item" is 11.5
+      And the property "glassOutset" of "button" is 0.5
+      And the property "glassOutset" of "item" is 0.5
 
   Rule: The flat measures stay while glass is off
 
@@ -455,7 +523,7 @@ Feature: The macOS controls' Liquid Glass measures
 
       Examples:
         | content           | padding |
-        | text: "Back"      | 12      |
+        | text: "Back"      | 11.5    |
         | iconName: "share" | 8       |
 
   Rule: A glass toolbar loses its plate, not its room

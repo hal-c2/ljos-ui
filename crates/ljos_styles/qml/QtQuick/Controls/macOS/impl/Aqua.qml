@@ -124,6 +124,13 @@ QtObject {
     //     along the track and 16 across it (`sliderKnobCross`); the other
     //     sizes keep the regular one's proportions (DECISION).
     //   - A segmented control is as high as a button.
+    //   - A glass button draws its edge half a point outside its box
+    //     (`buttonOutset`): a dark device pixel at 2x on every side of
+    //     round 4's buttons, so the toolbar's boxes, 8 apart as its HStack
+    //     spaces them, show 7 between their glass. The padding above is
+    //     the text's distance from that edge; the box pads it `buttonOutset`
+    //     less. DECISION: half a point at every size and scale, as only the
+    //     regular size at 2x was measured; a segment draws no such edge.
     function glassMetrics(size: int): var {
         let own
         switch (size) {
@@ -153,6 +160,7 @@ QtObject {
                     sliderTrack: 6, sliderKnob: 20, sliderKnobCross: 16 }
         }
         own.buttonMinWidth = own.buttonHeight
+        own.buttonOutset = 0.5
         own.segmentHeight = own.buttonHeight
         own.capsule = size >= aqua.large
         return Object.assign(metrics(size), own)

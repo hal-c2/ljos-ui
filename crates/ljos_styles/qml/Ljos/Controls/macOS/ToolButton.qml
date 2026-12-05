@@ -27,11 +27,18 @@ T.ToolButton {
                              implicitContentHeight + topPadding + bottomPadding)
 
     padding: MacOSTheme.spacingSmall
-    // With Liquid Glass on, a toolbar item with text has a glass button's
-    // padding, 12 at the regular size (measured on macOS 27: Back, Forward
-    // and Share were 7 wider than Ljós drew them, 24 high).
-    leftPadding: MacOSTheme.glass && text.length > 0 ? MacOSTheme.metrics.buttonPadding : MacOSTheme.spacing
-    rightPadding: MacOSTheme.glass && text.length > 0 ? MacOSTheme.metrics.buttonPadding : MacOSTheme.spacing
+    // With Liquid Glass on, a toolbar item with text is a glass button: its
+    // own glass draws its edge `glassOutset` past the box, as a Button's
+    // does, and its text is a glass button's padding from that edge, 12 at
+    // the regular size (measured on macOS 27: Back, Forward and Share 24
+    // high, their boxes 8 apart and their glass 7). An icon item shares its
+    // toolbar's glass and keeps to its box.
+    readonly property bool ownGlass: highlighted
+                                     || (text.length > 0
+                                         && (display !== T.AbstractButton.IconOnly || iconName.length === 0))
+    readonly property real glassOutset: MacOSTheme.glass && ownGlass ? MacOSTheme.metrics.buttonOutset : 0
+    leftPadding: MacOSTheme.glass && text.length > 0 ? MacOSTheme.metrics.buttonPadding - glassOutset : MacOSTheme.spacing
+    rightPadding: MacOSTheme.glass && text.length > 0 ? MacOSTheme.metrics.buttonPadding - glassOutset : MacOSTheme.spacing
     spacing: MacOSTheme.spacingSmall + 2
     hoverEnabled: true
     font.pixelSize: MacOSTheme.fontSize
@@ -110,10 +117,8 @@ T.ToolButton {
                 down: control.down
                 borderless: !MacOSTheme.glass
                 filled: MacOSTheme.glass && control.highlighted
-                ownGlass: control.highlighted
-                          || (control.text.length > 0
-                              && (control.display !== T.AbstractButton.IconOnly
-                                  || control.iconName.length === 0))
+                outset: control.glassOutset
+                ownGlass: control.ownGlass
                 pressX: control.pressX
                 pressY: control.pressY
                 hovered: control.hovered

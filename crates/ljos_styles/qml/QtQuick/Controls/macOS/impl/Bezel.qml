@@ -44,6 +44,11 @@ Item {
     property real pressY: height / 2
     // The glass's own group, not its toolbar's (a text or prominent item).
     property bool ownGlass: false
+    // How far past the bezel's box the glass draws its edge (Aqua's
+    // `buttonOutset`, half a point for a glass button). Only the glass
+    // reaches out; the flat plate keeps to the box.
+    property real outset: 0
+    readonly property real drawnOutset: glassy ? outset : 0
 
     readonly property bool plate: !borderless || down || filled
     readonly property bool glassy: glass && (!borderless || filled)
@@ -85,7 +90,9 @@ Item {
     }
 
     Glass {
+        objectName: "bezelGlass"
         anchors.fill: parent
+        anchors.margins: -bezel.drawnOutset
         visible: bezel.glassy
         size: LiquidGlass.small
         // Apple's macOS glass keeps the window's appearance.
@@ -102,9 +109,11 @@ Item {
         tint: bezel.filled ? bezel.fillColor : "transparent"
         interactive: true
         pressed: bezel.down
-        pressX: bezel.pressX
-        pressY: bezel.pressY
-        radius: bezel.shapeRadius
+        pressX: bezel.pressX + bezel.drawnOutset
+        pressY: bezel.pressY + bezel.drawnOutset
+        // The outline of the box's shape, `drawnOutset` out: its corners
+        // round by that much more.
+        radius: bezel.shapeRadius + bezel.drawnOutset
         own: bezel.ownGlass
     }
 

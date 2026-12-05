@@ -427,6 +427,25 @@ How the macOS controls lay out, measured on macOS 27 against
   and the half point left is the text's advance at 1x against Apple's
   at 2x. DECISION: no change; the kit should grab the controls at 2x,
   as round 4 grabbed the edge, before a half point is fitted.
+- **A glass button draws its edge half a point outside its box.** Each
+  of round 4's glass buttons (Glass, Prominent, Back, Forward, Share)
+  has a dark device pixel just outside its box on every side: Back's box
+  is 30–84 by 260–284 and its edge pixels sit at 29.5, 84, 259.5 and 284.
+  The toolbar's boxes are 8 apart, as its `HStack(spacing: 8)` puts them,
+  and the glass between them 7; each button reads a point wider than its
+  box: Back 55, Forward 74.5, Share 60, the row 29.5–233 (203.5). Ljós
+  drew the glass in the box, 30–236 (206): Back 55.5, Forward 74.5, Share
+  60 and gaps of 8, its text padded 12 from the box. Now the glass of a
+  glass button (`Button`, a `ToolButton` with its own glass, both
+  styles) reaches `Aqua.glassMetrics().buttonOutset`, 0.5, past its box,
+  and the box pads the text 11.5, so the text stays 12 from the edge.
+  Predicted: Back 55.5, Forward 74.5, Share 60, gaps 7 and 7, the row
+  29.5–233.5 (204) from a box still at 30, 260. The half point left on
+  Back is its text, as on the segments. A segment, the switch and the
+  slider draw no such edge. DECISION: Ljós does not draw the edge dark
+  yet: the pixel is (131, 46, 46) beside the red bar's (203, 102, 102)
+  and (184, 86, 86) above it, so it is more than a shadow, and fitting
+  it needs the 2x grab too.
 - **A pop-up button** (`Picker(.menu)`) shows up and down chevrons; a
   pull-down (`Menu`) one down chevron. Held, its plate darkens to 16.5 %
   black (white in dark mode).
