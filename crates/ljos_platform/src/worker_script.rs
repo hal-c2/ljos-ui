@@ -603,9 +603,9 @@ pub fn let_workers_run(engine: &Engine, budget: Duration) -> bool {
 mod tests {
     use super::*;
 
-    fn fields(v: WorkerValue) -> Vec<(String, WorkerValue)> {
-        match v {
-            WorkerValue::Object(fields) => fields,
+    fn fields(mut v: WorkerValue) -> Vec<(String, WorkerValue)> {
+        match &mut v {
+            WorkerValue::Object(fields) => std::mem::take(fields),
             other => panic!("not an object: {other:?}"),
         }
     }

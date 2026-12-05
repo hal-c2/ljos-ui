@@ -50,6 +50,31 @@ pub enum WorkerValue {
     Object(Vec<(String, WorkerValue)>),
 }
 
+/// A value built on the host can nest deeper than any stack has room to
+/// drop it by recursion, and is dropped by the worker or the inbox that
+/// refuses it: its children are dropped from a list instead.
+impl Drop for WorkerValue {
+    fn drop(&mut self) {
+        let nests = |v: &WorkerValue| matches!(v, Self::Array(_) | Self::Object(_));
+        let mut todo: Vec<WorkerValue> = match self {
+            Self::Array(items) if items.iter().any(nests) => std::mem::take(items),
+            Self::Object(fields) if fields.iter().any(|(_, v)| nests(v)) => {
+                fields.drain(..).map(|(_, v)| v).collect()
+            }
+            // Its children, if any, hold none of their own.
+            _ => return,
+        };
+        while let Some(mut value) = todo.pop() {
+            match &mut value {
+                Self::Array(items) => todo.append(items),
+                Self::Object(fields) => todo.extend(fields.drain(..).map(|(_, v)| v)),
+                _ => {}
+            }
+            // `value` is dropped here with no children left.
+        }
+    }
+}
+
 /// Why a value could not be copied.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum CopyError {
@@ -458,15 +483,24 @@ fn cost(value: &WorkerValue) -> usize {
 }
 
 /// A string with a lone surrogate, which UTF-8 cannot hold, with U+FFFD in
-/// its place.
+/// its place. Read by the engine as UTF-16 rather than through
+/// `String.prototype.toWellFormed`, which is the script's to replace.
 fn well_formed(value: &Value<'_>) -> rquickjs::Result<String> {
-    let to_well_formed: Function = value
-        .ctx()
-        .globals()
-        .get::<_, Object>("String")?
-        .get::<_, Object>("prototype")?
-        .get("toWellFormed")?;
-    to_well_formed.call((rquickjs::function::This(value.clone()),))
+    let ctx = value.ctx().as_raw().as_ptr();
+    let mut len: qjs::size_t = 0;
+    // SAFETY: the context and the value are live while `value` is, and a
+    // string converts without running script code.
+    let units = unsafe { qjs::JS_ToCStringLenUTF16(ctx, &mut len, value.as_raw()) };
+    if units.is_null() {
+        return Err(rquickjs::Error::Exception);
+    }
+    // SAFETY: the engine gave `len` code units at `units`, held until they
+    // are freed below.
+    let text = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(units, len as usize) });
+    // SAFETY: `units` came from `JS_ToCStringLenUTF16` on this context and
+    // is freed once.
+    unsafe { qjs::JS_FreeCStringUTF16(ctx, units) };
+    Ok(text)
 }
 
 /// The address of the caller's frame. Stacks grow down on every target
