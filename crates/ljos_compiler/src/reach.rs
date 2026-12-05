@@ -97,9 +97,32 @@ impl Reach {
         Ok(text)
     }
 
-    pub fn from_json(text: &str) -> Result<Self, serde_json::Error> {
-        serde_json::from_str(text)
+    /// Reads what [`to_json`](Self::to_json) wrote. `Err` for text that is
+    /// not a reach, or one of a version this pass does not write.
+    pub fn from_json(text: &str) -> Result<Self, ReachError> {
+        let reach: Reach = serde_json::from_str(text)?;
+        match reach.version {
+            VERSION => Ok(reach),
+            // Every field has a default, so a file without the version
+            // reads as version 0, which no pass writes.
+            0 => Err(ReachError::NoVersion),
+            found => Err(ReachError::Version { found }),
+        }
     }
+}
+
+/// Why a `reach.json` cannot be read.
+#[derive(Debug, thiserror::Error)]
+pub enum ReachError {
+    /// The text is not a reach.
+    #[error(transparent)]
+    Json(#[from] serde_json::Error),
+    /// A reach that says no version: not one a build wrote.
+    #[error("{FILE_NAME} has no version, where {VERSION} is read; build it again")]
+    NoVersion,
+    /// A reach another version wrote, which may mean other things.
+    #[error("{FILE_NAME} version {found} where {VERSION} is read; build it again")]
+    Version { found: u32 },
 }
 
 /// An inline component of a file reached.

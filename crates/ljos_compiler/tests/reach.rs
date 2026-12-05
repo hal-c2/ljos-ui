@@ -237,3 +237,27 @@ fn what_a_build_writes_reads_back_the_same() {
     );
     assert!(text.contains("\"version\": 1"), "{text}");
 }
+
+#[test]
+fn a_reach_file_of_another_version_is_refused() {
+    let (analysis, _) = analyse(&[("Main.qml", "import QtQuick\n\nItem { }\n")]);
+    let text = analysis.reach.to_json().expect("serialises");
+    let newer = text.replace("\"version\": 1", "\"version\": 2");
+    assert_ne!(newer, text, "{text}");
+    match reach::Reach::from_json(&newer) {
+        Err(reach::ReachError::Version { found: 2 }) => {}
+        other => panic!("a version 2 file reads as {other:?}"),
+    }
+}
+
+#[test]
+fn a_reach_file_with_no_version_is_refused() {
+    let (analysis, _) = analyse(&[("Main.qml", "import QtQuick\n\nItem { }\n")]);
+    let text = analysis.reach.to_json().expect("serialises");
+    let bare = text.replace("\"version\": 1,", "");
+    assert!(!bare.contains("\"version\""), "{bare}");
+    match reach::Reach::from_json(&bare) {
+        Err(reach::ReachError::NoVersion) => {}
+        other => panic!("a file with no version reads as {other:?}"),
+    }
+}
