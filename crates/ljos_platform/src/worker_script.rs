@@ -18,7 +18,8 @@ use ljos_engine::{
     Color, Cx, Engine, EngineError, LjosObject, LogLevel, ObjectId, QtObject, Url, Value, ljos_impl,
 };
 use ljos_worker::{
-    Api, Delivery, Refused, Retired, Source, Worker, WorkerConfig, WorkerId, WorkerValue,
+    Api, Delivery, Refused, Retired, Source, Worker, WorkerConfig, WorkerId, WorkerProbe,
+    WorkerValue,
 };
 
 use crate::platform::{Job, Platform};
@@ -41,6 +42,14 @@ pub(crate) enum Kind {
 }
 
 impl Kind {
+    /// The owner's type, as QML names it.
+    pub(crate) fn type_name(self) -> &'static str {
+        match self {
+            Self::Script => "WorkerScript",
+            Self::Typed => "Worker",
+        }
+    }
+
     /// The method a message is sent with, for the warnings about it.
     fn send_name(self) -> &'static str {
         match self {
@@ -119,6 +128,9 @@ struct Workers {
     hooked: Cell<bool>,
     /// [`set_worker_time_limit`].
     time_limit: Cell<Option<Duration>>,
+    /// [`set_workers_profiled`]: given to the workers started from now on
+    /// as well as those running.
+    profiled: Cell<bool>,
 }
 
 /// How long a worker of an earlier source may go on answering what it was
@@ -271,9 +283,16 @@ pub(crate) fn start(
     let platform = Platform::of(e);
     let name = source.name();
     owner.source = name.clone();
+    // An inspector lists the inbox by its owner and its script, which
+    // tells apart two WorkerScripts running the same file and one
+    // WorkerScript's scripts as its source changes.
+    let owner_label = e
+        .label_of(me)
+        .unwrap_or_else(|| kind.type_name().to_owned());
     let mut config = WorkerConfig {
         api,
         on_rest: Some(on_rest(&platform)),
+        name: Some(format!("{owner_label} ({})", file_name(&name))),
         ..WorkerConfig::default()
     };
     // A worker has the application's script heap limit, the whole of it
@@ -284,7 +303,12 @@ pub(crate) fn start(
     config.limits.deadline = workers.time_limit.get();
     let wrap = move |d: Delivery| -> Job { Box::new(move |e: &Engine| deliver(e, me, d)) };
     match Worker::spawn(config, source, id, platform.handle(), wrap) {
-        Ok(worker) => owner.current = Some(worker),
+        Ok(worker) => {
+            if workers.profiled.get() {
+                worker.probe().set_profiled(true);
+            }
+            owner.current = Some(worker);
+        }
         Err(err) => {
             drop(owners);
             e.log(LogLevel::Warning, LOG_CATEGORY, format!("{name}: {err}"));
@@ -309,6 +333,12 @@ pub(crate) fn stop(e: &Engine, me: ObjectId) {
     };
     // Stopped with the owners let go of: joining a thread waits for it.
     drop(gone);
+}
+
+/// The last part of a script's path or URL, which is how a person names
+/// it in a list.
+fn file_name(source: &str) -> &str {
+    source.rsplit(['/', '\\']).next().unwrap_or(source)
 }
 
 /// The script's text when the program carries it, else the file it is,
@@ -678,6 +708,73 @@ pub fn panic_worker(engine: &Engine, object: ObjectId, message: &str) -> bool {
         .get(&object)
         .and_then(|owner| owner.current.as_ref())
         .is_some_and(|worker| worker.panic(message).is_ok())
+}
+
+/// A worker of the engine's, as an inspector lists it ([`workers`]).
+#[derive(Clone, Debug)]
+pub struct WorkerInfo {
+    /// The `WorkerScript` or `Worker` that owns it.
+    pub owner: ObjectId,
+    /// `WorkerScript` or `Worker`.
+    pub owner_type: &'static str,
+    /// The script it runs, as its owner named it resolved: a path or URL.
+    pub source: String,
+    /// Which of its owner's workers it is, counting from 1: each change of
+    /// source starts the next.
+    pub generation: u32,
+    /// Whether it is its owner's current worker. One that is not runs a
+    /// source its owner has left, answering what it was sent before.
+    pub current: bool,
+    /// Its counters and names, read without asking its thread.
+    pub probe: WorkerProbe,
+}
+
+/// Every worker of the engine's WorkerScripts and Workers, current ones and
+/// those of earlier sources still ending, by owner then generation: an
+/// inspector's list. Reading it touches no worker's thread.
+pub fn workers(engine: &Engine) -> Vec<WorkerInfo> {
+    let workers = engine.extension::<Workers>();
+    let mut owners = workers.owners.borrow_mut();
+    let mut out = Vec::new();
+    for (&owner, o) in owners.iter_mut() {
+        o.sweep();
+        let current = o.current.as_ref().map(|w| (w.probe(), true));
+        let retired = o.retired.iter().map(|r| (r.probe(), false));
+        for (probe, is_current) in retired.chain(current) {
+            out.push(WorkerInfo {
+                owner,
+                owner_type: o.kind.type_name(),
+                source: probe.label().to_owned(),
+                generation: probe.id().generation,
+                current: is_current,
+                probe,
+            });
+        }
+    }
+    // The map's order is a hash's: sorted, two reads list alike.
+    out.sort_by_key(|w| (w.owner, w.generation));
+    out
+}
+
+/// Has every worker, those running and those started from now on, time
+/// each message's script while `on` ([`ljos_worker::WorkerStats::script`]):
+/// what a recording of script time reads. Turning it on starts the counts
+/// again.
+pub fn set_workers_profiled(engine: &Engine, on: bool) {
+    let workers = engine.extension::<Workers>();
+    if workers.profiled.replace(on) == on {
+        return;
+    }
+    for owner in workers.owners.borrow().values() {
+        for probe in owner
+            .current
+            .iter()
+            .map(Worker::probe)
+            .chain(owner.retired.iter().map(Retired::probe))
+        {
+            probe.set_profiled(on);
+        }
+    }
 }
 
 /// Interrupts a worker's message that runs longer than `limit` as its
