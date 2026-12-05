@@ -120,6 +120,17 @@ pub struct Check {
     /// reaches it, as `--keep` of the bundle; what it reaches counts too.
     #[arg(long, requires = "reaches", value_name = "PATTERN")]
     keep: Vec<String>,
+    /// With `--reaches`: how the build shakes (`none`, `modules`, `types`,
+    /// as the bundle's `--shake`; `types` when not given). After the
+    /// modules it prints the style the QML was compiled for and the style
+    /// files the build carries, or `carries every style` for `none`.
+    #[arg(long, requires = "reaches", value_parser = ["none", "modules", "types"], value_name = "HOW")]
+    shake: Option<String>,
+    /// With `--reaches`: a style (`Universal`) whose files the build
+    /// carries whatever the QML was compiled for, as the bundle's
+    /// `--keep-style`.
+    #[arg(long = "keep-style", requires = "reaches", value_name = "STYLE")]
+    keep_style: Vec<String>,
 }
 
 /// How a lint that is certain counts.

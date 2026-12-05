@@ -2,12 +2,14 @@
 //! its root, as `reaches QtQuick, QtQuick.Controls`
 //! (docs/research/14-tree-shaking.md §4). `mise run bundle` builds in the
 //! opt-in crates these name and no others: a module only a file nothing
-//! reaches imports is not built in.
+//! reaches imports is not built in. Then what the build carries of the
+//! controls' styles (§6.4): `style: Basic` and the style files its QML
+//! reaches, or `carries every style` for a build that does not shake.
 
 use std::collections::BTreeSet;
 
 use anyhow::{Context as _, bail};
-use ljos::build::Options;
+use ljos::build::{Carried, EngineOracle, Options, Shake};
 use ljos_engine::ComponentSource as _;
 use ljos_ir::ImportSource;
 
@@ -23,11 +25,20 @@ pub fn run(check: &Check) -> anyhow::Result<()> {
     }
     let source = ljos::dev::compile(dir, None, ljos::dev::OnError::Fail)
         .with_context(|| format!("{} does not compile", dir.display()))?;
+    let shake = check
+        .shake
+        .as_deref()
+        .map_or(Some(Shake::Types), Shake::parse)
+        .context("--shake takes none, modules or types")?;
     let mut options = Options::new()
         .without_sources()
-        .with_root(check.root.as_str());
+        .with_root(check.root.as_str())
+        .with_shake(shake);
     for pattern in &check.keep {
         options = options.keeping(pattern.as_str());
+    }
+    for style in &check.keep_style {
+        options = options.keeping_style(style.as_str());
     }
     let reach = options.reach(&source, &[dir.as_path()], &ljos_front::QtTypeOracle);
     // The modules whose types are reached, and those the files reached
@@ -51,5 +62,17 @@ pub fn run(check: &Check) -> anyhow::Result<()> {
     }
     let modules: Vec<String> = modules.into_iter().collect();
     outln!("reaches {}", modules.join(", "));
+    // Against every module a build has, as `ljos::build` follows the
+    // style files: the style is the one this process's
+    // `QT_QUICK_CONTROLS_STYLE` chooses, as the bundle's build script
+    // reads it.
+    let engine = ljos::engine();
+    let oracle = EngineOracle::from_engine(&engine);
+    let carried = options.carried(&engine, &reach, &oracle);
+    outln!("{}", carried.style_line());
+    // A build that carries every style has said so once.
+    if carried != Carried::Every {
+        outln!("{}", carried.files_line());
+    }
     Ok(())
 }

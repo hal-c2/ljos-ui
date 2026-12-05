@@ -265,7 +265,7 @@ Feature: A program built from a directory carries only what its files reach
 
     Scenario: Only the style the program uses is carried
       Given the author's environment has "QT_QUICK_CONTROLS_STYLE" set to "Basic"
-      When the author runs "mise-tasks/bundle . --dry --report"
+      When the author runs "mise-tasks/bundle . --dry --list-styles"
       Then the command exits with status 0
       And the command's output mentions "style: Basic"
       And the command's output mentions "QtQuick/Controls/Basic/Button"
@@ -282,7 +282,7 @@ Feature: A program built from a directory carries only what its files reach
         """
       And the author's environment has no "QT_QUICK_CONTROLS_STYLE"
       And the author's environment has "QT_QUICK_CONTROLS_CONF" set to "{project}/qtquickcontrols2.conf"
-      When the author runs "mise-tasks/bundle . --dry --report"
+      When the author runs "mise-tasks/bundle . --dry --list-styles"
       Then the command exits with status 0
       And the command's output mentions "style: Material, falling back to Basic"
       And the command's output mentions "QtQuick/Controls/Material/Button"
@@ -300,7 +300,7 @@ Feature: A program built from a directory carries only what its files reach
         }
         """
       And the author's environment has "QT_QUICK_CONTROLS_STYLE" set to "Basic"
-      When the author runs "mise-tasks/bundle . --dry --report --root App"
+      When the author runs "mise-tasks/bundle . --dry --list-styles --root App"
       Then the command exits with status 0
       And the command's output mentions "style: none"
       And the command's output mentions "Ljos/Controls/Button"
