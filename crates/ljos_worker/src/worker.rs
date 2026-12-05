@@ -170,6 +170,22 @@ impl Worker {
         }
     }
 
+    /// Lets the worker finish what it was sent, and no more, for as long as
+    /// `grace`: what its owner does when its script changes and the old
+    /// script's answers are still wanted. Unlike [`Worker::retire`] the
+    /// message running now is not cut at once, which would lose an answer
+    /// to a race with the worker's thread; whatever still runs once `grace`
+    /// has passed is cut, the script's first run too, so that a script
+    /// that never returns still ends. Nothing is said of a cut.
+    pub fn retire_within(mut self, grace: std::time::Duration) -> Retired {
+        self.shared.cut_within(grace);
+        drop(self.inbox.take());
+        Retired {
+            shared: self.shared.clone(),
+            thread: self.thread.take(),
+        }
+    }
+
     /// Stops the worker now: the script is interrupted, what waits in the
     /// inbox is dropped, a reply waiting for room in the UI inbox is
     /// dropped, and the thread is joined. Nothing more is delivered but,

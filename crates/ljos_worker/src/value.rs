@@ -7,6 +7,8 @@
 //!   object's keys keep the order JavaScript gives them (index keys first);
 //! - an own `__proto__` key becomes the copy's prototype, not a key;
 //! - a Date stays a Date and a RegExp a RegExp;
+//! - an Error is a plain object of `stack`, `fileName` (a URL), `lineNumber`
+//!   and `message`, then its other own properties;
 //! - a function, a symbol and a host object become `undefined`;
 //! - anything else is a plain object of its own string-keyed properties,
 //!   the ones that do not enumerate included and getters read: a Map, a Set
@@ -79,8 +81,10 @@ pub enum CopyError {
 
 /// Asked first for every object a value holds: `Some` is the object's copy
 /// (a host object becomes `undefined`; a host value such as a point, a
-/// plain object of its fields), `None` copies it by the rules above.
-pub type HostHook<'h> = dyn for<'js> FnMut(&Object<'js>) -> Option<WorkerValue> + 'h;
+/// plain object of its fields), `None` copies it by the rules above. Made
+/// for one runtime (`'js`), so that it may hold what that runtime's host
+/// reads objects with.
+pub type HostHook<'h, 'js> = dyn FnMut(&Object<'js>) -> Option<WorkerValue> + 'h;
 
 // The class ids of boxed primitives, from the enum at the top of the
 // vendored quickjs.c (`JS_CLASS_NUMBER` ...). They are not exported; the
@@ -108,15 +112,18 @@ impl WorkerValue {
 
     /// Copies `value`, asking `host` first for each object, within the
     /// default heap limit.
-    pub fn from_js_with(value: &Value<'_>, host: &mut HostHook<'_>) -> Result<Self, CopyError> {
+    pub fn from_js_with<'js>(
+        value: &Value<'js>,
+        host: &mut HostHook<'_, 'js>,
+    ) -> Result<Self, CopyError> {
         Self::from_js_within(value, host, ljos_js::default_memory_limit())
     }
 
     /// Copies `value`, asking `host` first for each object, refusing a copy
     /// of more than `limit` bytes.
-    pub fn from_js_within(
-        value: &Value<'_>,
-        host: &mut HostHook<'_>,
+    pub fn from_js_within<'js>(
+        value: &Value<'js>,
+        host: &mut HostHook<'_, 'js>,
         limit: usize,
     ) -> Result<Self, CopyError> {
         // Ancestors only, not every object seen: a value that holds the
@@ -193,8 +200,8 @@ impl WorkerValue {
 
 /// One copy: the ancestors of what it copies now, and what is left of its
 /// budget.
-struct Copier<'c, 'h> {
-    host: &'c mut HostHook<'h>,
+struct Copier<'c, 'h, 'js> {
+    host: &'c mut HostHook<'h, 'js>,
     path: Vec<usize>,
     left: usize,
     limit: usize,
@@ -202,7 +209,7 @@ struct Copier<'c, 'h> {
     floor: Option<usize>,
 }
 
-impl Copier<'_, '_> {
+impl<'js> Copier<'_, '_, 'js> {
     /// Takes `bytes` from the budget, before they are allocated.
     fn charge(&mut self, bytes: usize) -> Result<(), CopyError> {
         self.left = self
@@ -212,7 +219,7 @@ impl Copier<'_, '_> {
         Ok(())
     }
 
-    fn copy<'js>(&mut self, value: &Value<'js>) -> Result<WorkerValue, CopyError> {
+    fn copy(&mut self, value: &Value<'js>) -> Result<WorkerValue, CopyError> {
         self.charge(VALUE)?;
         Ok(match value.type_of() {
             Type::Uninitialized | Type::Undefined => WorkerValue::Undefined,
@@ -262,21 +269,25 @@ impl Copier<'_, '_> {
         })
     }
 
-    fn copy_object<'js>(
+    fn copy_object(
         &mut self,
         object: &Object<'js>,
         raw: qjs::JSValue,
     ) -> Result<WorkerValue, CopyError> {
         let ctx = object.ctx();
         // SAFETY: `raw` is `object`'s, which is live; these only read its class.
-        let (is_date, is_regexp, is_array, class) = unsafe {
+        let (is_date, is_regexp, is_array, is_error, class) = unsafe {
             (
                 qjs::JS_IsDate(raw),
                 qjs::JS_IsRegExp(raw),
                 qjs::JS_IsArray(raw),
+                qjs::JS_IsError(raw),
                 qjs::JS_GetClassID(raw),
             )
         };
+        if is_error {
+            return self.copy_error(object);
+        }
         if is_date {
             // Read through Date.prototype, not the object, which may have a
             // `getTime` of its own.
@@ -326,6 +337,95 @@ impl Copier<'_, '_> {
             fields.push((key, field));
         }
         Ok(WorkerValue::Object(fields))
+    }
+
+    /// An Error as Qt copies one: `stack`, `fileName`, `lineNumber` and
+    /// `message`, then the other own properties it was given (a `code`).
+    /// Where the runtime has no `fileName` or `lineNumber` (a worker's),
+    /// they are read from the first frame of the stack.
+    fn copy_error(&mut self, object: &Object<'js>) -> Result<WorkerValue, CopyError> {
+        let ctx = object.ctx();
+        let read = |key: &str| -> Result<Value<'js>, CopyError> {
+            object.get::<_, Value<'js>>(key).map_err(|e| threw(ctx, e))
+        };
+        let stack = read("stack")?;
+        let stack_text = stack
+            .as_string()
+            .and_then(|s| s.to_string().ok())
+            .unwrap_or_default();
+        let frame = first_frame(&stack_text);
+        let mut fields = Vec::new();
+        for key in ERROR_FIELDS {
+            self.charge(FIELD - VALUE + key.len())?;
+            let value = read(key)?;
+            let copied = match (key, value.is_undefined(), frame) {
+                ("fileName", true, Some((file, _))) => {
+                    let url = file_url(file);
+                    self.charge(VALUE + url.len())?;
+                    WorkerValue::String(url)
+                }
+                ("lineNumber", true, Some((_, line))) => {
+                    self.charge(VALUE)?;
+                    WorkerValue::Number(f64::from(line))
+                }
+                _ => self.copy(&value)?,
+            };
+            fields.push((key.to_owned(), copied));
+        }
+        for key in object.own_keys::<String>(Filter::new().string()) {
+            let key = key.map_err(|e| threw(ctx, e))?;
+            if ERROR_FIELDS.contains(&key.as_str()) {
+                continue;
+            }
+            self.charge(FIELD - VALUE + key.len())?;
+            let field: Value<'js> = object.get(key.as_str()).map_err(|e| threw(ctx, e))?;
+            let field = self.copy(&field)?;
+            fields.push((key, field));
+        }
+        Ok(WorkerValue::Object(fields))
+    }
+}
+
+/// The fields an Error is copied as, in Qt's order, before its other own
+/// properties.
+const ERROR_FIELDS: [&str; 4] = ["stack", "fileName", "lineNumber", "message"];
+
+/// The file and line of the first frame of a QuickJS stack:
+/// `    at f (/dir/file.js:2:7)` or `    at /dir/file.js:2:7`.
+fn first_frame(stack: &str) -> Option<(&str, u32)> {
+    let line = stack
+        .lines()
+        .map(str::trim)
+        .find(|l| l.starts_with("at "))?;
+    let place = &line["at ".len()..];
+    let place = match (place.rfind('('), place.strip_suffix(')')) {
+        (Some(open), Some(inner)) => &inner[open + 1..],
+        _ => place,
+    };
+    // `file:line:column`, or `file:line`; a file's name may hold colons
+    // (`qrc:/a.js`), so it is read from the right.
+    let mut parts = place.rsplitn(3, ':');
+    let last = parts.next()?;
+    let before = parts.next()?;
+    match parts.next() {
+        Some(file) if before.parse::<u32>().is_ok() && last.parse::<u32>().is_ok() => {
+            Some((file, before.parse().ok()?))
+        }
+        _ => {
+            let line = last.parse().ok()?;
+            let file = place.strip_suffix(last)?.strip_suffix(':')?;
+            Some((file, line))
+        }
+    }
+}
+
+/// A script's name as Qt gives an Error's `fileName`: a URL, a path made a
+/// `file:` one.
+fn file_url(file: &str) -> String {
+    if file.starts_with('/') {
+        format!("file://{file}")
+    } else {
+        file.to_owned()
     }
 }
 
@@ -442,5 +542,28 @@ mod tests {
             );
             assert_eq!(copied, Err(CopyError::TooLarge { limit }));
         });
+    }
+
+    #[test]
+    fn a_stacks_first_frame_names_the_file_and_line() {
+        assert_eq!(
+            first_frame(
+                "Error: boom\n    at f (/w/throws.js:2:39)\n    at <eval> (/w/throws.js:5:1)\n"
+            ),
+            Some(("/w/throws.js", 2))
+        );
+        assert_eq!(
+            first_frame("    at /w/top.js:7:3\n"),
+            Some(("/w/top.js", 7))
+        );
+        assert_eq!(first_frame("    at qrc:/a.js:4\n"), Some(("qrc:/a.js", 4)));
+        assert_eq!(first_frame("    at native\n"), None);
+        assert_eq!(first_frame(""), None);
+    }
+
+    #[test]
+    fn a_path_is_a_file_url_and_a_url_stays_one() {
+        assert_eq!(file_url("/w/throws.js"), "file:///w/throws.js");
+        assert_eq!(file_url("qrc:/a.js"), "qrc:/a.js");
     }
 }

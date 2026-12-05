@@ -92,12 +92,21 @@ impl Source {
     }
 }
 
+/// Called on a worker's thread each time it has handled everything it was
+/// sent, and when it ends.
+pub type OnRest = Arc<dyn Fn() + Send + Sync>;
+
 /// What a worker is started with, beside its script.
 #[derive(Clone, Default)]
 pub struct WorkerConfig {
     pub limits: WorkerLimits,
     pub api: Api,
     pub transform: Option<Transform>,
+    /// Told when the worker comes to rest ([`crate::WorkerProbe::at_rest`]):
+    /// a harness that lets real time pass for a worker stops waiting there,
+    /// rather than sleep out time the worker does not need. It runs on the
+    /// worker's thread and must not wait.
+    pub on_rest: Option<OnRest>,
 }
 
 impl std::fmt::Debug for WorkerConfig {
@@ -106,6 +115,7 @@ impl std::fmt::Debug for WorkerConfig {
             .field("limits", &self.limits)
             .field("api", &self.api)
             .field("transform", &self.transform.is_some())
+            .field("on_rest", &self.on_rest.is_some())
             .finish()
     }
 }
