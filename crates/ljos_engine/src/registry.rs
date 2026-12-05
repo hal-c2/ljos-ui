@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::atom::Atom;
 use crate::meta::{MetaObject, MetaRef, PropertyAccess, PropertyFlags};
+use crate::parts::{Part, RegisteredType};
 use crate::types::TypeTag;
 
 /// A module version (`2.15`).
@@ -87,6 +88,10 @@ struct Entry {
     meta: Slot,
     /// The module version that introduced the type.
     since: Version,
+    /// The parts ([`Part`]) that registered it, first first: a build that
+    /// keeps the type keeps them. Empty for a type registered outside any
+    /// part, which every build has.
+    owners: Vec<&'static str>,
 }
 
 /// What a registered type is known by.
@@ -120,6 +125,10 @@ struct Module {
 pub struct Registry {
     modules: FxHashMap<Atom, Module>,
     order: Vec<Atom>,
+    /// The part whose registration is running: what it registers is its.
+    pub(crate) owner: Option<&'static str>,
+    /// The parts registered, in the order they were.
+    pub(crate) parts: Vec<&'static Part>,
 }
 
 impl Registry {
@@ -154,6 +163,7 @@ impl Registry {
     }
 
     fn register_slot(&mut self, uri: &str, version: Version, name: Atom, meta: Slot) {
+        let owner = self.owner;
         let uri = Atom::intern(uri);
         let module = self.modules.entry(uri.clone()).or_insert_with(|| {
             self.order.push(uri);
@@ -164,8 +174,18 @@ impl Registry {
             module.versions.sort();
         }
         match module.types.get_mut(&name) {
-            // Hot reload replaces a QML type's description in place.
-            Some(e) => e.meta = meta,
+            // Hot reload replaces a QML type's description in place. A part
+            // that registers the type again (a style's file over the
+            // controls') owns it too: which of them made the description a
+            // program sees depends on the order they ran in.
+            Some(e) => {
+                e.meta = meta;
+                if let Some(owner) = owner
+                    && !e.owners.contains(&owner)
+                {
+                    e.owners.push(owner);
+                }
+            }
             None => {
                 module.order.push(name.clone());
                 module.types.insert(
@@ -173,10 +193,36 @@ impl Registry {
                     Entry {
                         meta,
                         since: version,
+                        owners: owner.into_iter().collect(),
                     },
                 );
             }
         }
+    }
+
+    /// Every type registered, in registration order, with the parts that
+    /// own it. A type written in QML that is not described yet has no
+    /// description here, only its file.
+    pub(crate) fn registered(&self) -> Vec<RegisteredType> {
+        let mut out = Vec::new();
+        for uri in &self.order {
+            let module = &self.modules[uri];
+            for name in &module.order {
+                let entry = &module.types[name];
+                let (meta, file) = match &entry.meta {
+                    Slot::Meta(meta) => (Some(meta.clone()), None),
+                    Slot::Qml(key) => (None, Some(key.to_string())),
+                };
+                out.push(RegisteredType {
+                    module: uri.to_string(),
+                    name: name.to_string(),
+                    owners: entry.owners.clone(),
+                    meta,
+                    file,
+                });
+            }
+        }
+        out
     }
 
     pub fn has_module(&self, uri: &str) -> bool {

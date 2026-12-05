@@ -466,6 +466,80 @@ fn without_a_compiler_a_file_the_program_was_not_built_with_says_so() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+const SHAKEN: &str = r#"import QtQuick
+Item {
+    id: root
+    property var comp: null
+    function load(url) { comp = Qt.createComponent(url) }
+    function type(uri, name) { comp = Qt.createComponent(uri, name) }
+}
+"#;
+
+/// What a shaken build (docs/research/14-tree-shaking.md §6.3) left out is
+/// named, with how to keep it, where a script reaches it; what it kept is
+/// made as ever, and the disk is not read for a file it did not carry.
+#[test]
+fn a_shaken_build_says_what_it_left_out_and_how_to_keep_it() {
+    let h = engine();
+    let mut source = support::compile(&[("Main", SHAKEN), ("Tag", TAG)]);
+    source.insert_failure("Page", ljos_engine::LEFT_OUT);
+    h.engine.set_component_source(source);
+    // `Rectangle` is in the table but registered all the same, as in a
+    // program whose other crates registered it.
+    h.engine.set_shaken("QtQuick\tCanvas,Rectangle\n");
+    let root = h.engine.create_from_url("Main", None, vec![]).unwrap();
+    let left_out = ljos_engine::LEFT_OUT;
+
+    call(&h, root, "load", &["Page.qml"]);
+    let comp = object(&h, root, "comp");
+    assert_eq!(h.num(comp, "status"), 3.0);
+    assert_eq!(
+        error_string(&h, comp),
+        format!("file:///Page.qml {left_out}\n")
+    );
+
+    call(&h, root, "load", &["Tag.qml"]);
+    let comp = object(&h, root, "comp");
+    assert_eq!(h.num(comp, "status"), 1.0, "{}", error_string(&h, comp));
+
+    call(&h, root, "type", &["QtQuick", "Canvas"]);
+    let comp = object(&h, root, "comp");
+    assert_eq!(h.num(comp, "status"), 3.0);
+    assert_eq!(
+        error_string(&h, comp),
+        format!("QtQuick.Canvas {left_out}\n")
+    );
+    call(&h, root, "type", &["QtQuick", "Rectangle"]);
+    let comp = object(&h, root, "comp");
+    assert_eq!(h.num(comp, "status"), 1.0, "{}", error_string(&h, comp));
+    // Not left out, only not there: Qt's words.
+    call(&h, root, "type", &["QtQuick", "Nope"]);
+    let comp = object(&h, root, "comp");
+    assert_eq!(
+        error_string(&h, comp),
+        "<Unknown File>: Module \"QtQuick\" contains no type named \"Nope\"\n"
+    );
+
+    let dir = scratch("shaken");
+    let late = dir.join("Late.qml");
+    std::fs::write(&late, "import QtQuick\nItem { }\n").unwrap();
+    let url = ljos_engine::file_url(&late);
+    call(&h, root, "load", &[&url]);
+    let comp = object(&h, root, "comp");
+    assert_eq!(h.num(comp, "status"), 3.0);
+    assert_eq!(
+        error_string(&h, comp),
+        format!("{url}: No such file or directory\n")
+    );
+    let _ = std::fs::remove_dir_all(dir);
+
+    let warnings = h.warnings();
+    for name in ["file:///Page.qml", "QtQuick.Canvas"] {
+        let said = format!("{name} {left_out}");
+        assert!(warnings.iter().any(|w| w.ends_with(&said)), "{warnings:?}");
+    }
+}
+
 const DISCARDS: &str = r#"import QtQuick
 Item {
     id: root

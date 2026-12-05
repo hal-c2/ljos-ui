@@ -520,6 +520,15 @@ impl MapSource {
         self.files.insert(key.into(), file.into());
     }
 
+    /// Takes the file `key` away, compiled or failed, with its bytecode:
+    /// a build that leaves it out puts a failure in its place.
+    pub fn remove(&mut self, key: &str) {
+        self.files.remove(key);
+        self.bytecode.remove(key);
+        self.failures.remove(key);
+        self.failed_ljos.remove(key);
+    }
+
     /// Says the file `key` (compiled or failed) is at `url`, a file
     /// read from disk at its own `file://` URL: `Qt.resolvedUrl` and
     /// every relative address its objects use (an `Image` source, a
@@ -1336,6 +1345,11 @@ impl Engine {
             EngineError::Load(match source.failure(key) {
                 Some(why) if why.starts_with(|c: char| c.is_ascii_digit()) => {
                     format!("{}:{why}", source.url(key))
+                }
+                // A file a shaken build left out (`Page.qml was left out of
+                // this build: …`): the name is the sentence's subject.
+                Some(why) if why == crate::shaken::LEFT_OUT => {
+                    format!("{} {why}", source.url(key))
                 }
                 Some(why) => format!("{}: {why}", source.url(key)),
                 None => format!("{}: No such file", source.url(key)),
