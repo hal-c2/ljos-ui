@@ -419,13 +419,28 @@ application replaces that row. The other rows are cited from that comparison
 
 | Toolkit | Shipped size, stripped |
 |---|---|
-| Ljós, `bench/hello` bundled at `small` | <!-- BUILD: measured stripped size of bundle small --> |
+| Ljós, `bench/hello` bundled at `small` | 37.7 MB (37,710,008 B) |
 | Qt Quick | 1.07 MB app + 39.0 MB of Qt libraries |
 | Flutter | 24.8 MB |
 | Slint | 22.6 MB |
 | egui | 22.4 MB |
 | Iced | 20.5 MB |
 | gpui | 44.7 MB |
+
+Ljós's row is the measurement behind the budget: `mise run bench:size` on x86-64 Linux,
+rustc 1.98.1 (48a229cea 2026-09-01), 2026-12-05. The same run, and
+`mise run bundle bench/hello --report --profile release`, measured:
+
+| Program | Stripped | gzip -9 | `.text` | `.rodata` | Unwinding tables | Largest families |
+|---|---:|---:|---:|---:|---:|---|
+| `bench/hello`, `small` | 37,710,008 B | 16,031,318 B | 23.66 MB | 6.98 MB | 4.14 MB | engine core 7.18 MB, D-Bus/accessibility/platform/egui 4.53 MB, lottie/SVG/vector 2.43 MB |
+| `calqlatr`, `small` | 38,201,528 B | 16,213,059 B | 23.66 MB | 7.47 MB | 4.14 MB | the same as `bench/hello` |
+| `alarms`, `small` | 37,734,584 B | 16,035,190 B | 23.66 MB | 7.01 MB | 4.14 MB | the same as `bench/hello` |
+| `bench/hello`, `release` | 58,662,056 B | 22,566,140 B | 39.60 MB | 7.95 MB | 6.82 MB | engine core 11.71 MB, D-Bus/accessibility/platform/egui 8.01 MB, text and fonts 3.48 MB |
+
+The three applications have the same code to the byte: they differ only in `.rodata`, which holds
+each one's compiled QML. Nothing is shaken yet, so every application carries the whole toolkit it
+links; what shaking removes will show here as `.text` that differs between them.
 
 "The binary's size and the file pages it keeps in memory (2026-10-18)" below says what the
 `ljos` command carries and what its pages cost in memory. "Cross-compiling for a small board"
