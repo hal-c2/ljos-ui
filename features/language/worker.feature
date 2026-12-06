@@ -205,9 +205,8 @@ Feature: A Worker runs a typed module on a thread of its own
     Given the file "busy.lts":
       """ts
       export function onMessage(n: number): number {
-        const until = Date.now() + 100
         let spins = 0
-        while (Date.now() < until) { spins += 1 }
+        while (spins < 3_000_000) { spins += 1 }
         return n
       }
       """
@@ -341,7 +340,7 @@ Feature: A Worker runs a typed module on a thread of its own
       When the files are checked
       Then the check reports:
         """
-        counts.lts:2:36: error: a worker's message is copied, and `Request.counts` is a Map, which is not [worker-message]
+        counts.lts:2:44: error: a worker's message is copied, and `Request.counts` is a Map, which is not [worker-message]
         3 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
@@ -397,8 +396,8 @@ Feature: A Worker runs a typed module on a thread of its own
       When the files are checked
       Then the check reports:
         """
-        web.lts:1:1: error: a worker module runs on a thread of its own, without what `@ljos/core` gives; pass what it needs in the message [worker-scope]
-        web.lts:3:26: error: a worker module runs on a thread of its own, without `fetch`; fetch on the file's thread and pass what it gives in the message [worker-scope]
+        web.lts:1:9: error: a worker module runs on a thread of its own, without what `@ljos/core` gives; pass what it needs in the message [worker-scope]
+        web.lts:3:34: error: a worker module runs on a thread of its own, without `fetch`; fetch on the file's thread and pass what it gives in the message [worker-scope]
         3 files, 2 errors, 0 warnings
         ljos: 2 errors
         """
@@ -406,7 +405,11 @@ Feature: A Worker runs a typed module on a thread of its own
     Scenario: A worker module imports no JavaScript file
       Given the file "old.js":
         """js
-        function twice(n) { return n * 2 }
+        export function twice(n) { return n * 2 }
+        """
+      And the file "old.d.ts":
+        """ts
+        export declare function twice(n: number): number
         """
       And the file "twice.lts":
         """ts
@@ -420,8 +423,8 @@ Feature: A Worker runs a typed module on a thread of its own
       When the files are checked
       Then the check reports:
         """
-        twice.lts:1:23: error: a worker module imports only `.lts` and `.ts` modules, and "./old.js" is JavaScript: write it as a module beside this one [worker-scope]
-        3 files, 1 errors, 0 warnings
+        twice.lts:1:31: error: a worker module imports only `.lts` and `.ts` modules, and "./old.js" is JavaScript: write it as a module beside this one [worker-scope]
+        4 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
 
@@ -434,7 +437,7 @@ Feature: A Worker runs a typed module on a thread of its own
       When the files are checked
       Then the check reports:
         """
-        Main.ljos:2:18: error: there is no module at "./missing.lts" for the Worker to run [worker-module]
+        Main.ljos:2:26: error: there is no module at "./missing.lts" for the Worker to run [worker-module]
         2 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
