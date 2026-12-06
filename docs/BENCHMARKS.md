@@ -3931,7 +3931,7 @@ with one spike to 92. Each cell lists three runs, in ms of CPU over the bench wi
 Under this load the wall-clock CPU moves by up to 2× between runs of one build, so it cannot
 tell the builds apart. The CPU work is compared below by instructions counted under callgrind.
 
-- **Scroll copies, pixel for pixel.** `ljos_bdd/tests/scroll_copies.rs` scrolls a clipped
+- **Scroll copies, pixel for pixel.** `ljos_bdd/tests/it/scroll_copies.rs` scrolls a clipped
   ListView and a Flickable fourteen times, once with the copies on and once with
   `LJOS_SCROLL_COPIES=off`, and compares the windows. The scenario is
   `features/window/scroll-pixels.feature`.

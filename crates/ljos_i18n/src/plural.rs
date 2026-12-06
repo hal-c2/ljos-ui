@@ -18,7 +18,7 @@
 //! shapes of Qt's "Translation Rules for Plural Forms" table
 //! (<https://doc.qt.io/qt-6/i18n-plural-rules.html>).
 //!
-//! `tests/qt_plurals.rs` compares the result with what `lupdate`,
+//! `tests/it/qt_plurals.rs` compares the result with what `lupdate`,
 //! `lrelease` and `qml6` do, run as black boxes, for every language code
 //! either side has plural forms for.
 
@@ -120,7 +120,7 @@ impl QtRule {
 
 /// The languages whose Qt rule is not what CLDR gives, by language subtag.
 ///
-/// Read off Qt's tools by `tests/qt_plurals.rs`, which fails when a row is
+/// Read off Qt's tools by `tests/it/qt_plurals.rs`, which fails when a row is
 /// missing, wrong or no longer needed. Qt knows `ay`, `ik` and `sm` only in
 /// `lupdate`, which tells how many forms they have and not which number
 /// picks which; they take the documented rule with that many forms.

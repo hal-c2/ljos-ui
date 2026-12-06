@@ -51,7 +51,7 @@ Oxc reports almost every syntax error as *fatal*: `set_fatal_error` stores it, m
 - **Root** without `{` keeps its members (non-fatal error); a second root object is a non-fatal error. `panicked` is now only set when the root has no type name.
 - **Import names** must not continue on the next line (`parse_qml_import_name`), or a half-typed `import Foo.` would swallow the root object's type.
 - **Diagnostics** are sorted by position and de-duplicated in `parse_qml`, because re-lexing a skipped region reports a lexer error a second time.
-- **Rebase notes.** Recovery depends on `checkpoint_with_error_recovery`, `rewind`, `fatal_error`, `errors`, `lexer.errors`, `state.{cover_initialized_name,trailing_commas,not_parenthesized_arrow}` (cleaned of the failed attempt's keys), `re_lex_template_substitution_tail` and `Token::is_on_new_line`. If a rebase renames one, `src/qml/recovery.rs` is the only file to fix. Tests: `crates/ljos_syntax/tests/recovery.rs` and `fuzz.rs`.
+- **Rebase notes.** Recovery depends on `checkpoint_with_error_recovery`, `rewind`, `fatal_error`, `errors`, `lexer.errors`, `state.{cover_initialized_name,trailing_commas,not_parenthesized_arrow}` (cleaned of the failed attempt's keys), `re_lex_template_substitution_tail` and `Token::is_on_new_line`. If a rebase renames one, `src/qml/recovery.rs` is the only file to fix. Tests: `crates/ljos_syntax/tests/it/recovery.rs` and `fuzz.rs`.
 
 ### Known limitations (not fixed yet)
 
