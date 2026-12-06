@@ -9,8 +9,8 @@ use std::sync::Arc;
 
 use ljos_render::kurbo::{Rect, Size, Vec2};
 use ljos_render::{
-    BackdropOp, BackdropShadow, BackdropShape, DisplayListBuilder, FrameView, Material, NodeId, RasterConfig,
-    RenderTree, Rgba, RgbaImage, TextMode, Tier, VelloCpuReference,
+    BackdropOp, BackdropShadow, BackdropShape, DisplayListBuilder, FrameView, Material, NodeId,
+    RasterConfig, RenderTree, Rgba, RgbaImage, TextMode, Tier, VelloCpuReference,
 };
 
 const BLACK: Rgba = Rgba::from_premul(0.0, 0.0, 0.0, 1.0);
@@ -361,7 +361,11 @@ fn a_shadow_cast_down_is_lighter_beside_the_glass_and_lighter_still_above() {
     assert!((at(&even, above) - 239).abs() <= 2, "{}", at(&even, above));
     // A quarter of 27 levels beside, a sixteenth of 16 above, and below
     // as it was.
-    assert!((at(&down, beside) - 248).abs() <= 2, "{}", at(&down, beside));
+    assert!(
+        (at(&down, beside) - 248).abs() <= 2,
+        "{}",
+        at(&down, beside)
+    );
     assert!(at(&down, above) >= 253, "{}", at(&down, above));
     assert_eq!(at(&down, below), at(&even, below));
 }
