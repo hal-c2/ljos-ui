@@ -718,6 +718,16 @@ pub fn opaque(c: Rgba) -> Rgba {
     Rgba::from_premul(r, g, b, 1.0)
 }
 
+/// What [`Tier::Opaque`] draws inside the shapes, beneath the border:
+/// [`Material::opaque`] with [`Material::fill`] laid over it, as the
+/// reference's `shade` and the shader draw it. A mesh that stands in for
+/// them draws this colour so the three agree.
+pub fn opaque_colour(m: &Material) -> Rgba {
+    let o = opaque(m.opaque);
+    let [r, g, b, a] = over([o.r, o.g, o.b, 1.0], m.fill);
+    Rgba::from_premul(r, g, b, a)
+}
+
 /// The light's direction, as a unit vector on the screen.
 pub fn light_direction(degrees: f32) -> (f32, f32) {
     let r = degrees.to_radians();

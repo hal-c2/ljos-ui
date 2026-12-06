@@ -2303,8 +2303,10 @@ impl EpaintBackend {
     }
 }
 
-/// A backdrop's shapes filled with its opaque colour, with its contrast
-/// border and its shadow: what it draws where nothing is captured.
+/// A backdrop's shapes filled with its opaque colour and its fill, with its
+/// contrast border and its shadow: what it draws where nothing is captured.
+/// The colour is [`crate::backdrop::opaque_colour`], the one the reference
+/// and the shader draw for [`crate::backdrop::Tier::Opaque`].
 /// DECISION: the shapes are drawn one by one, without the bridges a smooth
 /// union adds between them; the opaque look has no flowing glass to show.
 fn opaque_backdrop_mesh(tess: &mut Tessellator, op: &BackdropOp) -> Mesh {
@@ -2327,7 +2329,7 @@ fn opaque_backdrop_mesh(tess: &mut Tessellator, op: &BackdropOp) -> Mesh {
             tess.tessellate_rect(&r, &mut mesh);
         }
     }
-    let fill = color32(crate::backdrop::opaque(m.opaque));
+    let fill = color32(crate::backdrop::opaque_colour(m));
     for shape in &op.shapes {
         let cr = corner_radius(shape.clamped_radii());
         tess.tessellate_rect(&RectShape::filled(erect(shape.rect), cr, fill), &mut mesh);
@@ -3182,6 +3184,65 @@ mod tests {
                 ours.to_bits() == theirs.to_bits() || (ours.is_nan() && theirs.is_nan()),
                 "{v}: {ours} != {theirs}"
             );
+        }
+    }
+
+    /// Where nothing is captured, glass is drawn as the opaque mesh. It
+    /// lays the material's fill over its opaque colour, as the reference
+    /// `shade` (and the shader, which it mirrors) does, light and dark.
+    #[test]
+    fn the_opaque_mesh_is_the_colour_the_reference_draws() {
+        use crate::backdrop::{
+            BackdropOp, BackdropShape, Captured, Material, Placement, Tier, glass_cpu,
+        };
+
+        let looks = [
+            // Light glass: Material's own opaque grey under a blue fill.
+            (
+                Rgba::from_straight(0.949, 0.949, 0.949, 1.0),
+                Rgba::from_straight(0.0, 0.48, 1.0, 0.24),
+            ),
+            // Dark glass under a white fill.
+            (
+                Rgba::from_straight(0.11, 0.11, 0.118, 1.0),
+                Rgba::from_straight(1.0, 1.0, 1.0, 0.12),
+            ),
+        ];
+        for (opaque, fill) in looks {
+            let op = BackdropOp::single(
+                BackdropShape::rounded(Rect::new(0.0, 0.0, 40.0, 40.0), 8.0),
+                Material {
+                    tier: Tier::Opaque,
+                    opaque,
+                    fill,
+                    ..Material::default()
+                },
+            );
+            let beneath = Captured {
+                pixels: &[],
+                width: 0,
+                height: 0,
+                x: 0,
+                y: 0,
+            };
+            let place = Placement {
+                to_device: Affine::IDENTITY,
+                captured: Rect::ZERO,
+                opacity: 1.0,
+            };
+            let reference = glass_cpu(&op, &place, &beneath, (0, 0, 40, 40));
+            let i = (20 * 40 + 20) * 4;
+            let want: [u8; 4] = reference[i..i + 4].try_into().unwrap();
+
+            let mesh = super::opaque_backdrop_mesh(&mut super::tessellator(1.0, false), &op);
+            assert!(!mesh.vertices.is_empty(), "{fill:?}: no mesh");
+            for v in &mesh.vertices {
+                let got = v.color.to_array();
+                assert!(
+                    got.iter().zip(want).all(|(g, w)| g.abs_diff(w) <= 1),
+                    "{opaque:?} under {fill:?}: mesh {got:?}, reference {want:?}"
+                );
+            }
         }
     }
 }
