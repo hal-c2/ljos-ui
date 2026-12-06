@@ -23,6 +23,7 @@ elf_sections = size_report["elf_sections"]
 check = size_report["check"]
 update = size_report["update"]
 table = size_report["table"]
+total = size_report["total"]
 main = size_report["main"]
 Failure = size_report["Failure"]
 
@@ -244,6 +245,49 @@ class Budget(unittest.TestCase):
         with redirect_stderr(err), redirect_stdout(io.StringIO()):
             self.assertEqual(main(["check", report, "--budget", budget]), 1)
         self.assertIn("3.00 % over", err.getvalue())
+
+
+class Total(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir)
+
+    def report(self, name, stripped, gzip9, **extra):
+        path = os.path.join(self.dir, name.replace("/", "_") + ".size.json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(dict({
+                "name": name, "profile": "dylib", "target": "x86_64-unknown-linux-gnu", "rustc": "rustc 1.98.1",
+                "bytes": {"stripped": stripped, "gzip9": gzip9, "unstripped": stripped * 2},
+            }, **extra), f)
+        return path
+
+    def test_a_set_weighs_each_file_and_their_sum(self):
+        paths = [self.report("bin/app", 1_000, 400), self.report("lib/libljos_dylib-0a1b.so", 90_000, 30_000),
+                 self.report("lib/libstd-2c3d.so", 2_000, 900)]
+        got = total(paths, name="app")
+        self.assertEqual(got["name"], "app")
+        self.assertEqual(got["bytes"], {"stripped": 93_000, "gzip9": 31_300, "unstripped": 186_000})
+        self.assertEqual(list(got["files"]), ["bin/app", "lib/libljos_dylib-0a1b.so", "lib/libstd-2c3d.so"])
+        self.assertEqual(got["files"]["bin/app"]["stripped"], 1_000)
+        self.assertEqual((got["profile"], got["target"]), ("dylib", "x86_64-unknown-linux-gnu"))
+
+    def test_files_of_two_builds_do_not_add_up(self):
+        paths = [self.report("bin/app", 1_000, 400), self.report("lib/x.so", 1_000, 400, profile="small")]
+        with self.assertRaises(Failure) as said:
+            total(paths)
+        self.assertIn("of one build", str(said.exception))
+
+    def test_the_command_line_writes_a_total_a_budget_checks(self):
+        paths = [self.report("bin/app", 1_000, 400), self.report("lib/libstd-2c3d.so", 2_000, 900)]
+        out = os.path.join(self.dir, "set.size.json")
+        with redirect_stdout(io.StringIO()) as said:
+            self.assertEqual(main(["total", *paths, "--json", out, "--name", "app"]), 0)
+        self.assertIn("the set", said.getvalue())
+        budget = os.path.join(self.dir, "budget.json")
+        with open(budget, "w", encoding="utf-8") as f:
+            json.dump({"profile": "dylib", "target": "x86_64-unknown-linux-gnu", "bytes": 3_000}, f)
+        ok, _ = check(out, budget)
+        self.assertTrue(ok)
 
 
 @unittest.skipUnless(os.name == "posix", "the stand-in tools are shell scripts")
