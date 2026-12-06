@@ -604,6 +604,19 @@ impl Rng {
     }
 }
 
+/// Silences the panics of the calling thread only: this file shares its test program
+/// with the crate's other tests, whose panic messages a run with `--include-ignored`
+/// must still print.
+fn quiet_panics_on_this_thread() {
+    let me = std::thread::current().id();
+    let others = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if std::thread::current().id() != me {
+            others(info);
+        }
+    }));
+}
+
 /// What a fuzz run wrote out, tried again: after a fix, to see that every
 /// input it found is answered.
 #[test]
@@ -612,7 +625,7 @@ fn replay_what_a_fuzz_run_found() {
     let Some(dir) = std::env::var_os("LJOS_FUZZ_REPLAY").map(PathBuf::from) else {
         return;
     };
-    std::panic::set_hook(Box::new(|_| {}));
+    quiet_panics_on_this_thread();
     let mut engine = TextEngine::new();
     let (mut tried, mut failed) = (0_usize, Vec::new());
     for entry in std::fs::read_dir(&dir).expect("the directory to replay") {
@@ -659,7 +672,7 @@ fn fuzz_for_a_while() {
         .unwrap_or(0x9E37_79B9_7F4A_7C15);
     let out = std::env::var_os("LJOS_FUZZ_OUT").map(PathBuf::from);
     // Panics are counted, not printed a thousand times.
-    std::panic::set_hook(Box::new(|_| {}));
+    quiet_panics_on_this_thread();
     let seeds: Vec<String> = corpus().into_iter().map(|(_, text)| text).collect();
     let mut failed = 0_usize;
     for format in FORMATS {
