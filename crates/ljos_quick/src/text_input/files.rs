@@ -237,6 +237,10 @@ fn loaded(
     // Said before the editor is borrowed: what hears it may read the editor.
     if format == Some(TextFormat::Markdown) {
         crate::text::markdown_left_out(engine);
+        // What heard it may have cleared or changed the source.
+        if !is_current(engine, doc, generation) {
+            return;
+        }
     }
     {
         let mut s = st.borrow_mut();
