@@ -346,6 +346,17 @@ class Shards(unittest.TestCase):
         self.assertLessEqual(max(loads) - min(loads), 2)
         self.assertEqual(sorted(n for s in a for n in s), sorted(weights))
 
+    def test_a_folded_test_program_weighs_its_files(self):
+        with tempfile.TemporaryDirectory() as d:
+            it = Path(d) / "crates" / "a" / "tests" / "it"
+            it.mkdir(parents=True)
+            for f in ("main.rs", "one.rs", "two.rs", "three.rs"):
+                (it / f).write_text("")
+            self.assertEqual(cc.test_weight({"src_path": str(it / "main.rs")}), 3)
+            self.assertEqual(cc.test_weight({"src_path": str(Path(d) / "crates" / "a" / "tests" / "one.rs")}), 1)
+            self.assertEqual(cc.test_weight({"src_path": str(Path(d) / "crates" / "a" / "src" / "main.rs")}), 1)
+            self.assertEqual(cc.test_weight({}), 1)
+
     def test_shard_count_is_bounded(self):
         self.assertEqual(cc.shard_count(1, 1500, 6), 1)
         self.assertEqual(cc.shard_count(15_000, 1500, 6), 6)

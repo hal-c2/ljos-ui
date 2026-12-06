@@ -188,6 +188,21 @@ FEATURE_SHARDS = 6
 SCENARIOS_PER_SHARD = 1500
 
 
+def test_weight(target: dict) -> int:
+    """How many test files a test target stands for.
+
+    A crate's integration tests are one program, `tests/it/main.rs`, with a module per
+    former `tests/*.rs` file, so the target weighs as many as the files beside its
+    main.rs: the shards stay as even as when each file was its own target."""
+    src = Path(target.get("src_path") or "")
+    if src.name != "main.rs" or src.parent.parent.name != "tests":
+        return 1
+    try:
+        return max(sum(1 for f in src.parent.glob("*.rs") if f.name != "main.rs"), 1)
+    except OSError:
+        return 1
+
+
 @dataclass
 class Workspace:
     """The packages of the workspace, from `cargo metadata --no-deps`."""
@@ -226,7 +241,7 @@ class Workspace:
                 elif d.get("path"):
                     rel = str(PurePosixPath(d["path"]).relative_to(root))
                     path_deps.setdefault(rel, set()).add(name)
-            test_targets[name] = sum(1 for t in p["targets"] if t.get("test", False))
+            test_targets[name] = sum(test_weight(t) for t in p["targets"] if t.get("test", False))
             if any("lib" in t["kind"] and t.get("doctest", False) for t in p["targets"]):
                 doctests.add(name)
             wanted = ((p.get("metadata") or {}).get("ci") or {}).get("test-features") or []
