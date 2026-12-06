@@ -2,7 +2,7 @@
 //! with the modules it imports, each named as the component source names
 //! what its file reaches.
 
-mod support;
+use crate::support;
 
 use std::sync::Arc;
 

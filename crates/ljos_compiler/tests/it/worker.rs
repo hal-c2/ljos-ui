@@ -3,7 +3,7 @@
 //! keeps the module to what runs on a thread of its own, and the compiler
 //! ships the module erased with the file.
 
-mod oracle;
+use crate::oracle;
 
 use ljos_compiler::{Code, Project, Severity, compile_file};
 use oracle::Runtime;
