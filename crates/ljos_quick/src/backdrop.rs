@@ -134,9 +134,8 @@ pub struct BackdropEffect {
     /// 0..1: how much of a change above the knee shows; 1 keeps it all.
     #[ljos(notify)]
     pub tone_slope: f64,
-    /// 0..1: how much of the light at the edge shows inside it, at the
-    /// edge: light from beyond the rim lighting a band within. It carries
-    /// the edge's luma, not its hue.
+    /// 0..1: how much of what lies at the edge shows inside it, at the
+    /// edge: light from beyond the rim lighting a band within.
     #[ljos(notify)]
     pub spill: f64,
     /// How far in the spill reaches, in logical pixels.

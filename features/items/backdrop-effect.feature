@@ -262,12 +262,12 @@ Feature: BackdropEffect
       And the pixel at 100, 100 of the window is within 1 of "#000000"
       And the pixel at 55, 100 of the window is "#ffffff"
 
-    Scenario: The spill carries the edge's light, not its hue
-      # What spills in is the edge's luma over the pixel's (Rec. 601), the
-      # same on every channel: a red edge lights a grey band, as Apple's
-      # glass does beside the colour bars (Mac round 7: dark #cccc66 read
-      # (149,145,66) with the hue spilled in against Apple's
-      # (148,150,66)). 15.5 in, 0.188 × 0.299 of a level, 14; 20.5 in, 9.
+    Scenario: The spill carries the edge's hue
+      # What spills in is the edge's colour, so a red edge lights a red
+      # band: beside the colour bars Apple's rim shows the bar outside it
+      # (Mac round 8, x 101 light: Apple (237, 228, 122); a spill of the
+      # edge's luma alone gave (150, 250, 145)). 15.5 in, 0.188 of a
+      # level, 48; 20.5 in, 30.
       Given the QML:
         """ljos
         import Ljos.Ui
@@ -281,8 +281,8 @@ Feature: BackdropEffect
         }
         """
       When 100 milliseconds pass
-      Then the pixel at 65, 100 of the window is within 2 of "#0e0e0e"
-      And the pixel at 70, 100 of the window is within 2 of "#090909"
+      Then the pixel at 65, 100 of the window is within 2 of "#300000"
+      And the pixel at 70, 100 of the window is within 2 of "#1e0000"
       And the pixel at 55, 100 of the window is "#ff0000"
 
     Scenario: The rim is a line on the edges that face the light

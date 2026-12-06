@@ -414,9 +414,9 @@ fn shade(local: vec2<f32>, dev: vec2<f32>, d_px: f32, d_aa: f32) -> vec4<f32> {
             busy = m.w;
         }
         if (spill > 0.0) {
-            // The edge nearest this pixel; its light, not its hue.
+            // The edge nearest this pixel.
             let rim_c = mixed(dev - normal * d_px, clarity).rgb;
-            c = c + vec3<f32>((luma(rim_c) - luma(c)) * spill);
+            c = c + (rim_c - c) * spill;
         }
         c = colour(c);
     }
