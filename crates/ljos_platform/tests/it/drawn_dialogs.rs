@@ -1,6 +1,6 @@
 //! The dialogs the application draws when the system shows none, held to
 //! the accessibility audit in a light and a dark colour scheme, as the
-//! style's own popups are (`ljos_controls/tests/audit.rs`). What a screen
+//! style's own popups are (`ljos_controls/tests/it/audit.rs`). What a screen
 //! reader finds in them (a dialog named by its title, the keyboard inside,
 //! Escape closing it) is in `features/platform/dialogs.feature`.
 
