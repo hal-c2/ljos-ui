@@ -29,7 +29,7 @@ pub(crate) mod rate;
 mod set;
 pub use desktop::Setting;
 pub use packed::{Errors, Given, Log, Packing};
-pub use set::{Dynamic, Mapped, Set, static_program_stands_alone};
+pub use set::{Dynamic, Mapped, Program, Set, static_program_stands_alone};
 
 use crate::backend::{
     inspector::{self, Answer, Ask, Refusal, Seen},
@@ -1135,6 +1135,9 @@ pub struct Slot {
     /// How much of the set's runtime each copy of its program mapped and
     /// was counted, once two of them ran.
     mapped: Vec<Mapped>,
+    /// A program of a set laid out from the scenario's own files, and the
+    /// modules it loads.
+    program: Option<Program>,
 }
 
 impl std::fmt::Debug for Slot {
@@ -1833,6 +1836,53 @@ impl Slot {
             }
         }
         Ok(())
+    }
+
+    /// A program of a set built with `flags`, which loads the scenario's
+    /// own files once it is told to.
+    ///
+    /// # Errors
+    /// The flags are not those of a program that loads modules.
+    pub fn build_program(&mut self, flags: &str) -> Result<(), String> {
+        self.program = Some(Program::built_with(flags)?);
+        Ok(())
+    }
+
+    /// A program of a set built with `flags` that has loaded the module
+    /// `uri`, from QML of the steps' own, and is idle.
+    ///
+    /// # Errors
+    /// The set cannot be laid out, or the program did not load the module.
+    pub fn program_that_loaded(&mut self, flags: &str, uri: &str) -> Result<(), String> {
+        let mut program = Program::built_with(flags)?;
+        program.load_one(uri)?;
+        self.program = Some(program);
+        Ok(())
+    }
+
+    /// The scenario's program.
+    ///
+    /// # Errors
+    /// The scenario has none.
+    pub fn program(&mut self) -> Result<&mut Program, String> {
+        self.program.as_mut().ok_or_else(|| {
+            "the scenario has no program; use `Given a program built with \"--dylib\"`".to_owned()
+        })
+    }
+
+    /// Lays the program's set out from the project, with `file` its root,
+    /// and runs it until it is idle or has ended.
+    ///
+    /// # Errors
+    /// `file` is not a QML file, or the set cannot be laid out, or the
+    /// program cannot start.
+    pub fn program_loads(&mut self, files: &Files, file: &str) -> Result<(), String> {
+        let root = file
+            .strip_suffix(".qml")
+            .or_else(|| file.strip_suffix(".ljos"))
+            .ok_or_else(|| format!("{file:?} is not a QML file a set's program starts from"))?;
+        let dir = self.rig(files)?.dir.path().to_path_buf();
+        self.program()?.load(&dir, root)
     }
 
     /// What the last command said.
