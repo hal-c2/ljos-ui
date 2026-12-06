@@ -1,6 +1,6 @@
 //! One directory of QML as a program of its own, built by
 //! `mise run bundle DIR`: the QML compiled into the pack this program
-//! carries, and only the parts of the toolkit its features name.
+//! carries, and only the parts of the toolkit its QML reaches.
 //!
 //! ```text
 //! packed-app [--allow-read=DIR]… [--allow-write=DIR]… [--headless] [--] [ARGUMENT]…
@@ -12,7 +12,11 @@
 //! arguments after them, or after `--`, are the application's own:
 //! `Application.arguments` holds the program and then those.
 
-mod modules;
+/// What the program registers of the toolkit, as its build wrote it from
+/// what the QML reaches (`build.rs`).
+mod modules {
+    include!(concat!(env!("OUT_DIR"), "/modules.rs"));
+}
 
 use std::process::ExitCode;
 

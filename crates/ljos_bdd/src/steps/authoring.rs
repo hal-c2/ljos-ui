@@ -605,6 +605,17 @@ fn project_packed_with_sources(w: &mut LjosWorld) -> StepResult {
     )
 }
 
+#[when("the project is packed shaken")]
+fn project_packed_shaken(w: &mut LjosWorld) -> StepResult {
+    pack_as(
+        w,
+        &Packing {
+            shaken: true,
+            ..Packing::default()
+        },
+    )
+}
+
 #[when("the project is packed carrying no other files")]
 fn project_packed_bare(w: &mut LjosWorld) -> StepResult {
     pack_as(
