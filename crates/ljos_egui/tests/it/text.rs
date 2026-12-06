@@ -17,7 +17,7 @@ use ljos_engine::{Engine, LjosType, MetaRef, ObjectId, Value};
 use ljos_quick::{Accessible, Item, TextEdit, TextInput};
 use ljos_runtime::VirtualClock;
 
-mod common;
+use crate::common;
 use common::{geom, make, set};
 
 fn text(e: &Engine, o: ObjectId, name: &str) -> String {

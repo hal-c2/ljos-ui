@@ -14,7 +14,7 @@ use ljos_egui::LjosView;
 use ljos_engine::{Engine, ObjectId, Value};
 use ljos_quick::{DropArea, Item};
 
-mod common;
+use crate::common;
 use common::{geom, make};
 
 /// What the DropAreas heard, in order.
