@@ -1,3 +1,4 @@
+// Kept out of tests/it: a harness = false program that sets TZ for the whole process.
 //! `cargo test -p ljos_bdd --test features [-- --backlog | --tags <expr> | --name <re>]`
 //!
 //! Exits non-zero when a selected scenario fails; it still runs all of them first.

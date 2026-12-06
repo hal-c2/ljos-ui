@@ -11,7 +11,7 @@
 //! ```sh
 //! cargo build -p ljos_cli
 //! LJOS_CUA_HOME=target/cua-features scripts/cua-sandbox.sh env > target/features/desktop.env
-//! LJOS_BDD_DESKTOP=target/features/desktop.env cargo test -p ljos_bdd --test x11_icon
+//! LJOS_BDD_DESKTOP=target/features/desktop.env cargo test -p ljos_bdd --test it -- x11_icon::
 //! ```
 
 use std::collections::BTreeMap;
