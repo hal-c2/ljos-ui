@@ -253,11 +253,22 @@ fn plain_key(url: &str) -> String {
     ljos_ir::files::stem(s).to_owned()
 }
 
-/// `rel` as a document at `base` means it (RFC 3986 section 5.2, without
-/// queries and fragments, which QML file URLs do not carry).
+/// `rel` as a document at `base` means it (RFC 3986 section 5.2), a query
+/// or a fragment of its own included.
 pub(crate) fn join_url(base: &str, rel: &str) -> String {
     if has_scheme(rel) {
         return rel.to_owned();
+    }
+    // A query or a fragment alone is the document's own, not its directory's
+    // (RFC 3986, 5.2.2): `?v=1` at `a/Page.qml` is `a/Page.qml?v=1`.
+    if let Some(first) = rel.bytes().next().filter(|b| matches!(b, b'?' | b'#')) {
+        let ends = if first == b'?' {
+            &['?', '#'][..]
+        } else {
+            &['#'][..]
+        };
+        let doc = base.find(ends).map_or(base, |i| &base[..i]);
+        return format!("{doc}{rel}");
     }
     // `file:///a/b.qml` is (`file://`, `/a/b.qml`); `qrc:/a/b.qml` is
     // (`qrc:`, `/a/b.qml`); a bare key has no root at all.
@@ -1927,6 +1938,25 @@ mod tests {
             ),
             ("https://host", "Leaf.qml", "https://host/Leaf.qml"),
             ("sub/Panel.qml", "Leaf.qml", "sub/Leaf.qml"),
+        ] {
+            assert_eq!(join_url(base, rel), want, "{rel} at {base}");
+        }
+    }
+
+    #[test]
+    fn a_query_or_a_fragment_alone_stays_on_the_document() {
+        for (base, rel, want) in [
+            ("file:///a/Page.qml", "?v=1", "file:///a/Page.qml?v=1"),
+            ("file:///a/Page.qml", "#top", "file:///a/Page.qml#top"),
+            ("file:///a/Page.qml", "?v=1#f", "file:///a/Page.qml?v=1#f"),
+            ("file:///a/Page.qml?old#x", "?v=1", "file:///a/Page.qml?v=1"),
+            (
+                "file:///a/Page.qml?old#x",
+                "#top",
+                "file:///a/Page.qml?old#top",
+            ),
+            ("qrc:/app/Main.qml", "#top", "qrc:/app/Main.qml#top"),
+            ("Main.qml", "?v=1", "Main.qml?v=1"),
         ] {
             assert_eq!(join_url(base, rel), want, "{rel} at {base}");
         }

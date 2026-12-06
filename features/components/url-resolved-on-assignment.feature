@@ -13,8 +13,8 @@ Feature: An address resolved where it is written
   makes a relative address written in a file whole against that file, as
   Qt 5 did, when the property it is written to holds a url, also through
   aliases and their chains. Only an address written as it is, not one an
-  expression works out, is resolved; the variable is off when it is empty,
-  `0` or `false`.
+  expression works out or a state sets, is resolved; the variable is off
+  when it is empty, `0` or `false`.
 
   Background:
     Given the file "parts/Field.qml":
@@ -59,6 +59,18 @@ Feature: An address resolved where it is written
         property int worked: worked.image.status
         property string workedText: worked.iconSource
         property bool listedHere: String(listed.urls[0]) === here
+        property url query: "?v=1"
+        property url fragment: "#top"
+        readonly property string self: Qt.resolvedUrl("Page.qml")
+        property bool queryHere: String(query) === self + "?v=1"
+        property bool fragmentHere: String(fragment) === self + "#top"
+        Field { id: stated }
+        property string statedText: stated.iconSource
+        state: "set"
+        states: State {
+          name: "set"
+          PropertyChanges { target: stated; iconSource: "images/dot.png" }
+        }
       }
       """
     And a 4 by 4 image file "pages/images/dot.png" filled with "#0000ff"
@@ -94,6 +106,29 @@ Feature: An address resolved where it is written
       Page { objectName: "page" }
       """
     Then the property "listedHere" of "page" is true
+
+  Scenario: A query or a fragment alone stays on the file that writes it
+    Given the application starts with "QML_COMPAT_RESOLVE_URLS_ON_ASSIGNMENT" set to "1"
+    And the QML:
+      """qml
+      import QtQuick
+      import "pages"
+      Page { objectName: "page" }
+      """
+    Then the property "queryHere" of "page" is true
+    And the property "fragmentHere" of "page" is true
+
+  # Qt 6.11: a state's PropertyChanges hands its address on as written, though
+  # it is written in the same file (qml6).
+  Scenario: An address a state sets stays as it is
+    Given the application starts with "QML_COMPAT_RESOLVE_URLS_ON_ASSIGNMENT" set to "1"
+    And the QML:
+      """qml
+      import QtQuick
+      import "pages"
+      Page { objectName: "page" }
+      """
+    Then the property "statedText" of "page" is "images/dot.png"
 
   Scenario: An address an expression works out stays as it is
     Given the application starts with "QML_COMPAT_RESOLVE_URLS_ON_ASSIGNMENT" set to "1"
