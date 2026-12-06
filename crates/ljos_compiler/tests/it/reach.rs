@@ -413,6 +413,79 @@ fn a_format_set_through_an_alias_is_the_texts() {
 }
 
 #[test]
+fn a_format_a_binding_object_sets_is_its_targets() {
+    let main = |binding: &str| {
+        let text = format!(
+            "import QtQuick\n\nItem {{\n    property int chosen\n    \
+             Text {{\n        id: label\n    }}\n    {binding}\n}}\n"
+        );
+        analyse(&[("Main.qml", text.as_str())]).0
+    };
+    let markdown = main("Binding { target: label; property: \"textFormat\"; value: 3 }");
+    assert_eq!(needs(&markdown), [Need::Markdown]);
+    let on = main("Text {\n        Binding on textFormat { value: 3 }\n    }");
+    assert_eq!(needs(&on), [Need::Markdown]);
+    let computed = main("Binding { target: label; property: \"textFormat\"; value: chosen }");
+    assert!(
+        computed.reach.needs.is_empty(),
+        "{:?}",
+        computed.reach.needs
+    );
+    assert_eq!(
+        keeps(&computed, DynamicKind::TextFormat),
+        [Vec::<String>::new()]
+    );
+    // What a binding sets on a property that is no format says nothing.
+    let width = main("Binding { target: label; property: \"width\"; value: 3 }");
+    assert!(width.reach.needs.is_empty(), "{:?}", width.reach.needs);
+    assert!(width.reach.dynamic.is_empty(), "{:?}", width.reach.dynamic);
+}
+
+#[test]
+fn a_format_a_state_sets_on_a_target_not_known_may_be_markdown() {
+    let main = |changes: &str| {
+        let text = format!(
+            "import QtQuick\n\nItem {{\n    property int chosen\n    \
+             Loader {{\n        id: loader\n    }}\n    \
+             states: State {{\n        name: \"on\"\n        \
+             PropertyChanges {{\n            target: loader.item\n            \
+             {changes}\n        }}\n    }}\n}}\n"
+        );
+        analyse(&[("Main.qml", text.as_str())]).0
+    };
+    assert_eq!(needs(&main("textFormat: 3")), [Need::Markdown]);
+    let computed = main("textFormat: chosen");
+    assert!(
+        computed.reach.needs.is_empty(),
+        "{:?}",
+        computed.reach.needs
+    );
+    assert_eq!(
+        keeps(&computed, DynamicKind::TextFormat),
+        [Vec::<String>::new()]
+    );
+    // The PropertyChanges's own, and what is no format, say nothing.
+    let other = main("explicit: true; width: 3");
+    assert!(other.reach.needs.is_empty(), "{:?}", other.reach.needs);
+    assert!(other.reach.dynamic.is_empty(), "{:?}", other.reach.dynamic);
+}
+
+#[test]
+fn a_computed_address_of_a_markdown_file_needs_the_reader() {
+    let (written, _) = analyse(&[(
+        "Main.qml",
+        "import QtQuick\n\nTextEdit {\n    textDocument.source: \"docs/intro.md\"\n}\n",
+    )]);
+    assert_eq!(needs(&written), [Need::Markdown]);
+    let (analysis, _) = analyse(&[(
+        "Main.qml",
+        "import QtQuick\n\nTextEdit {\n    property string page: \"intro\"\n    \
+         textDocument.source: \"docs/\" + page + \".md\"\n}\n",
+    )]);
+    assert_eq!(needs(&analysis), [Need::Markdown]);
+}
+
+#[test]
 fn a_computed_format_says_nothing_where_markdown_is_linked_anyway() {
     let (analysis, _) = analyse(&[(
         "Main.qml",
