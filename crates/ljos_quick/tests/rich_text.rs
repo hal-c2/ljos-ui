@@ -380,8 +380,13 @@ fn a_markdown_file_a_build_left_out_is_told_of_before_the_editor_takes_it_in() {
         .as_object()
         .expect("its document");
     let heard = std::rc::Rc::new(std::cell::Cell::new(0));
+    // What the listener's read came to: a native method's panic is caught
+    // and comes back as an error, so the error is what says the editor was
+    // still borrowed.
+    let read = std::rc::Rc::new(std::cell::RefCell::new(None));
     let weak = e.downgrade();
     let counted = heard.clone();
+    let got = read.clone();
     e.add_log_listener(move |entry| {
         if entry.category != "ljos.build" {
             return;
@@ -389,7 +394,8 @@ fn a_markdown_file_a_build_left_out_is_told_of_before_the_editor_takes_it_in() {
         counted.set(counted.get() + 1);
         if let Some(e) = weak.upgrade() {
             // Reads the editor's text, as a log view might.
-            let _ = e.invoke_by_name(edit, "getText", &[Value::Int(0), Value::Int(1)]);
+            let r = e.invoke_by_name(edit, "getText", &[Value::Int(0), Value::Int(1)]);
+            *got.borrow_mut() = Some(r.map(|_| ()).map_err(|err| err.to_string()));
         }
     });
     set(
@@ -402,6 +408,11 @@ fn a_markdown_file_a_build_left_out_is_told_of_before_the_editor_takes_it_in() {
     let error = get(&e, doc, "errorString").to_js_string();
     assert_eq!(num(&e, doc, "status"), 2.0, "loaded: {}", error.as_str());
     assert_eq!(heard.get(), 1);
+    assert_eq!(
+        read.borrow().clone(),
+        Some(Ok(())),
+        "the listener read the editor"
+    );
     // Its characters are the file's, read as plain text (`text` is the
     // document written back as Markdown).
     let length = Value::Int(num(&e, edit, "length") as i32);
