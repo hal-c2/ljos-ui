@@ -20,12 +20,22 @@ pub static CORE: Part = Part::new("platform::CORE", super::register_core);
 pub static SENSORS: Part = Part::new("platform::SENSORS", super::sensors::register);
 /// `QtNetwork`'s `NetworkInformation`.
 pub static NETWORK: Part = Part::new("platform::NETWORK", super::network::register);
+/// `QtQml`'s `WorkerScript`, and `QtQml.WorkerScript`'s.
+pub static WORKER_SCRIPT: Part =
+    Part::new("platform::WORKER_SCRIPT", super::worker_script::register);
 /// What a script has whatever its file imports: `Qt.platform`,
 /// `Qt.openUrlExternally`, `XMLHttpRequest` and `fetch`.
 pub static GLOBALS: Part = Part::new("platform::GLOBALS", super::register_globals).always();
 
 /// Every part, in the order [`crate::register`] registers them.
-pub static ALL: &[&Part] = &[&DIALOGS, &CORE, &SENSORS, &NETWORK, &GLOBALS];
+pub static ALL: &[&Part] = &[
+    &DIALOGS,
+    &CORE,
+    &SENSORS,
+    &NETWORK,
+    &WORKER_SCRIPT,
+    &GLOBALS,
+];
 
 #[cfg(test)]
 mod tests {
