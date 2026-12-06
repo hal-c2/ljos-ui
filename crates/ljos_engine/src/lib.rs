@@ -171,7 +171,8 @@ pub use list::LjosList;
 pub use listmodel::{CarriedCell, CarriedRows, ListElement, ListModel};
 pub use ljos_js::{JsClock, Timing as JsTiming};
 pub use loader::{
-    ComponentSource, MapSource, OnDisk, ResourceBytes, encoded_url, file_url, url_path,
+    ComponentSource, MapSource, OnDisk, PACK_VERSION, ResourceBytes, encoded_url, file_url,
+    url_path,
 };
 pub use log::{LogEntry, LogLevel, LogListenerId, log_to_stderr};
 pub use lookups::Lookups;

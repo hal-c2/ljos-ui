@@ -22,11 +22,20 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::loader::MapSource;
+use crate::loader::{MapSource, PACK_VERSION};
 
 /// The version of the compiled form a program reads: a pack of another
 /// is refused before it is read.
 pub const IR: u32 = ljos_ir::IR_VERSION;
+
+/// The layout of the pack a program reads ([`PACK_VERSION`]): an update
+/// of another is one it cannot read at all.
+pub const PACK: u32 = PACK_VERSION;
+
+/// The release of Ljós this is: an update made by another may name the
+/// toolkit's modules, style files and dependencies otherwise, with no
+/// change to the compiled form, so a refusal says when the two differ.
+pub const RELEASE: &str = env!("CARGO_PKG_VERSION");
 
 /// Where an update's pack carries what it reaches: an address no QML
 /// file loads, as the pack's files are found by their paths.
@@ -56,6 +65,12 @@ pub struct Installed {
     pub format: u32,
     /// The version of the compiled form the program reads ([`IR`]).
     pub ir: u32,
+    /// The layout of the pack the program reads ([`PACK`]).
+    pub pack: u32,
+    /// The release of Ljós the program was built with ([`RELEASE`]).
+    /// Empty in a kept set written before it was recorded.
+    #[serde(default)]
+    pub ljos: String,
     /// How the build shook: `none`, `modules` or `types`.
     pub shake: String,
     /// Whether its pack carries the sources a user's file is compiled
@@ -94,6 +109,8 @@ impl Default for Installed {
         Self {
             format: FORMAT,
             ir: IR,
+            pack: PACK,
+            ljos: RELEASE.to_owned(),
             shake: "none".to_owned(),
             sources: false,
             root: "Main".to_owned(),
@@ -118,6 +135,12 @@ pub struct Wants {
     pub format: u32,
     /// The version of the compiled form its files are in.
     pub ir: u32,
+    /// The layout of its pack ([`PACK`]).
+    pub pack: u32,
+    /// The release of Ljós that made it ([`RELEASE`]). Empty in wants
+    /// written before it was recorded.
+    #[serde(default)]
+    pub ljos: String,
     /// Whether it carries the sources a user's file is compiled against.
     pub sources: bool,
     /// By module, the types of the toolkit its QML names.
@@ -134,6 +157,8 @@ impl Default for Wants {
         Self {
             format: FORMAT,
             ir: IR,
+            pack: PACK,
+            ljos: RELEASE.to_owned(),
             sources: false,
             types: BTreeMap::new(),
             style_files: BTreeSet::new(),
@@ -225,6 +250,9 @@ impl Installed {
         if wants.ir != self.ir {
             missing.ir = Some((wants.ir, self.ir));
         }
+        if wants.pack != self.pack {
+            missing.pack = Some((wants.pack, self.pack));
+        }
         if self.sources && !wants.sources {
             missing.sources = true;
         }
@@ -250,6 +278,11 @@ impl Installed {
         if missing.is_empty() {
             Ok(())
         } else {
+            // Not a refusal of its own: a release says nothing of what a
+            // program has. It says why the rest may be missing.
+            if !wants.ljos.is_empty() && !self.ljos.is_empty() && wants.ljos != self.ljos {
+                missing.releases = Some((wants.ljos.clone(), self.ljos.clone()));
+            }
             Err(missing)
         }
     }
@@ -283,6 +316,12 @@ impl Wants {
 pub struct Missing {
     /// The update's compiled form and the program's, when they differ.
     pub ir: Option<(u32, u32)>,
+    /// The update's pack layout and the program's, when they differ.
+    pub pack: Option<(u32, u32)>,
+    /// The releases of Ljós that made the update and built the program,
+    /// when they differ. Never missing on its own: it is said beside what
+    /// is, as a likely reason for it.
+    pub releases: Option<(String, String)>,
     /// The program compiles its users' files against the sources its pack
     /// carries, and the update carries none.
     pub sources: bool,
@@ -302,6 +341,7 @@ pub struct Missing {
 impl Missing {
     pub fn is_empty(&self) -> bool {
         self.ir.is_none()
+            && self.pack.is_none()
             && !self.sources
             && self.modules.is_empty()
             && self.types.is_empty()
@@ -327,11 +367,26 @@ impl Missing {
 
 impl fmt::Display for Missing {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let built_with = |f: &mut fmt::Formatter<'_>| match &self.releases {
+            Some((update, program)) => write!(
+                f,
+                " (the update was made by Ljós {update}, the program built with Ljós {program})"
+            ),
+            None => Ok(()),
+        };
         if let Some((update, program)) = self.ir {
-            return write!(
+            write!(
                 f,
                 "the update is compiled for version {update} of Ljós's compiled QML, and this program reads version {program}: build the update with the Ljós the program was built with"
-            );
+            )?;
+            return built_with(f);
+        }
+        if let Some((update, program)) = self.pack {
+            write!(
+                f,
+                "the update is a pack of layout {update}, and this program reads layout {program}: build the update with the Ljós the program was built with"
+            )?;
+            return built_with(f);
         }
         let mut what: Vec<String> = Vec::new();
         for (module, names) in &self.modules {
@@ -375,7 +430,7 @@ impl fmt::Display for Missing {
                 "the update carries no sources, which this program compiles its users' files against: make it for this program",
             )?;
         }
-        Ok(())
+        built_with(f)
     }
 }
 
@@ -530,6 +585,58 @@ mod tests {
         };
         let text = shaken().takes(&wants).unwrap_err().to_string();
         assert!(text.contains(&format!("version {}", IR + 1)), "{text}");
+    }
+
+    #[test]
+    fn another_pack_layout_is_refused() {
+        let wants = Wants {
+            pack: PACK + 1,
+            ..Wants::default()
+        };
+        let missing = shaken().takes(&wants).unwrap_err();
+        assert_eq!(missing.pack, Some((PACK + 1, PACK)));
+        let text = missing.to_string();
+        assert!(text.contains(&format!("layout {}", PACK + 1)), "{text}");
+        // And the program refuses its bytes before it reads its wants.
+        let mut pack = MapSource::new().to_pack().unwrap();
+        pack[8..12].copy_from_slice(&(PACK_VERSION + 1).to_le_bytes());
+        let refused = check(&Installed::default(), &pack).unwrap_err();
+        assert!(matches!(refused, Refused::Unreadable(_)), "{refused}");
+        assert!(refused.to_string().contains("rebuild"), "{refused}");
+    }
+
+    #[test]
+    fn another_release_is_named_beside_what_is_missing_and_alone_refuses_nothing() {
+        let older = Installed {
+            ljos: "0.1.0".to_owned(),
+            ..shaken()
+        };
+        let newer = Wants {
+            ljos: "0.2.0".to_owned(),
+            ..wanting(&[("QtQuick.Shapes", &["Shape"])])
+        };
+        let text = older.takes(&newer).unwrap_err().to_string();
+        assert!(
+            text.contains("(the update was made by Ljós 0.2.0, the program built with Ljós 0.1.0)"),
+            "{text}"
+        );
+        let fits = Wants {
+            ljos: "0.2.0".to_owned(),
+            ..wanting(&[("QtQuick", &["Item"])])
+        };
+        assert_eq!(older.takes(&fits), Ok(()));
+        // A kept set from before the release was recorded reads as none.
+        let mut json: serde_json::Value = serde_json::from_str(&older.to_json()).unwrap();
+        json.as_object_mut().unwrap().remove("ljos");
+        let unsaid = Installed::from_json(&json.to_string()).unwrap();
+        assert_eq!(unsaid.ljos, "");
+        assert!(
+            !unsaid
+                .takes(&newer)
+                .unwrap_err()
+                .to_string()
+                .contains("made by")
+        );
     }
 
     #[test]

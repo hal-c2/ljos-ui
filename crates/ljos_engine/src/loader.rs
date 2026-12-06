@@ -400,6 +400,18 @@ fn trailer_of(rest: &[u8]) -> Result<Option<&[u8]>, EngineError> {
     Ok(Some(body))
 }
 
+/// What a pack begins with, before the layout's version: a program that
+/// reads packs of another layout, or bytes that are no pack, says so
+/// and does not read on into what it would misplace.
+const PACK_MARK: &[u8; 8] = b"LJOSPACK";
+
+/// The version of the layout [`MapSource::to_pack`] writes, after
+/// [`PACK_MARK`] as a little-endian `u32`. An update another release
+/// of `ljos` wrote (ARCHITECTURE.md §12.2) is the pack most likely to be
+/// of another layout, so it is refused with this number rather than
+/// read with the wrong one. Bump it with any change to what follows.
+pub const PACK_VERSION: u32 = 1;
+
 /// What [`MapSource::files_of_pack`] reads: the source, the files the
 /// pack carries (still in it), and what follows them.
 type PackParts<'a> = (MapSource, Vec<(String, &'a [u8])>, &'a [u8]);
@@ -610,7 +622,8 @@ impl MapSource {
 
     /// The compiled files as one pack, for a build step to write and a
     /// shipped program to embed and read back with
-    /// [`from_pack`](Self::from_pack): a count, then per file its key
+    /// [`from_pack`](Self::from_pack): the mark `LJOSPACK` and the
+    /// layout's version ([`PACK_VERSION`]), then a count, then per file its key
     /// and its IR; then the files that did not compile, each key with
     /// why and the extension of the file it was read from; then the
     /// files carried besides the QML, each path with its bytes; then their
@@ -635,6 +648,8 @@ impl MapSource {
         };
         let keys: Vec<&String> = self.files.keys().collect();
         let mut out = Vec::new();
+        out.extend_from_slice(PACK_MARK);
+        out.extend_from_slice(&PACK_VERSION.to_le_bytes());
         out.extend_from_slice(&len(keys.len())?);
         for key in keys {
             let bytes = self.files[key]
@@ -680,9 +695,11 @@ impl MapSource {
     }
 
     /// The files a [`to_pack`](Self::to_pack) pack holds. A pack that
-    /// is cut short, or an entry whose IR is of another version than
-    /// this engine reads, is an error: a shipped program embeds the
-    /// pack its own build wrote, so either means a broken build.
+    /// is cut short, one of another layout ([`PACK_VERSION`]), or an
+    /// entry whose IR is of another version than this engine reads, is
+    /// an error: a shipped program embeds the pack its own build wrote,
+    /// so any of them means a broken build, or an update written by
+    /// another release of `ljos`.
     pub fn from_pack(pack: &[u8]) -> Result<Self, EngineError> {
         let (mut source, carried, rest) = Self::files_of_pack(pack)?;
         for (path, bytes) in carried {
@@ -729,6 +746,20 @@ impl MapSource {
                 .map_err(|_| EngineError::Load(format!("a pack {what} is not UTF-8")))
         }
         let mut rest = pack;
+        let Some(after) = rest.strip_prefix(PACK_MARK.as_slice()) else {
+            return Err(EngineError::Load(
+                "not a pack this version of Ljós wrote (it does not begin `LJOSPACK`); rebuild it"
+                    .to_owned(),
+            ));
+        };
+        rest = after;
+        let version = len(&mut rest)?;
+        if version != PACK_VERSION as usize {
+            return Err(EngineError::Load(format!(
+                "a pack of layout {version}, and this version of Ljós reads layout {PACK_VERSION}; \
+                 rebuild it with this version"
+            )));
+        }
         let mut source = Self::new();
         for _ in 0..len(&mut rest)? {
             let key = text(&mut rest, "key")?;
@@ -1847,6 +1878,26 @@ mod tests {
                 "cut by {cut}"
             );
         }
+    }
+
+    #[test]
+    fn a_pack_of_another_layout_is_refused_and_says_to_rebuild() {
+        let pack = MapSource::new().to_pack().unwrap();
+        assert_eq!(&pack[..PACK_MARK.len()], PACK_MARK.as_slice());
+        let mut newer = pack.clone();
+        newer[PACK_MARK.len()..PACK_MARK.len() + 4]
+            .copy_from_slice(&(PACK_VERSION + 1).to_le_bytes());
+        let why = MapSource::from_pack(&newer).unwrap_err().to_string();
+        assert!(
+            why.contains(&format!("layout {}", PACK_VERSION + 1)),
+            "{why}"
+        );
+        assert!(why.contains("rebuild"), "{why}");
+        // A pack from before the mark begins with its count of files.
+        let unmarked = &pack[PACK_MARK.len() + 4..];
+        let why = MapSource::from_pack(unmarked).unwrap_err().to_string();
+        assert!(why.contains("LJOSPACK"), "{why}");
+        assert!(MapSource::from_pack(&pack[..PACK_MARK.len() + 2]).is_err());
     }
 
     #[test]
