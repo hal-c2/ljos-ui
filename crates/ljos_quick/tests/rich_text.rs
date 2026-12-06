@@ -356,6 +356,50 @@ Item {
     }
 }
 
+/// A Markdown file a build left the reader out of is told of before the
+/// editor takes it in: what hears the warning may touch the editor (here
+/// its document, which the editor watches).
+#[cfg(not(feature = "markdown"))]
+#[test]
+fn a_markdown_file_a_build_left_out_is_told_of_before_the_editor_takes_it_in() {
+    if ljos_text::rich::MARKDOWN {
+        eprintln!("ljos_text reads Markdown in this run: nothing left out to check");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("ljos-markdown-left-out-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("notes.md");
+    std::fs::write(&file, "**bold**").unwrap();
+    let e = engine();
+    let edit = load(
+        &e,
+        &format!(
+            "import QtQuick\nTextEdit {{ textDocument.source: \"file://{}\" }}\n",
+            file.display()
+        ),
+    );
+    let doc = get(&e, edit, "textDocument")
+        .as_object()
+        .expect("its document");
+    let heard = std::rc::Rc::new(std::cell::Cell::new(0));
+    let weak = e.downgrade();
+    let counted = heard.clone();
+    e.add_log_listener(move |entry| {
+        if entry.category != "ljos.build" {
+            return;
+        }
+        counted.set(counted.get() + 1);
+        if let Some(e) = weak.upgrade() {
+            set(&e, doc, "modified", Value::Bool(true));
+        }
+    });
+    ljos_platform::Platform::of(&e).finish(&e);
+    assert_eq!(heard.get(), 1);
+    assert_eq!(get(&e, edit, "text").to_js_string().as_str(), "**bold**");
+    std::fs::remove_file(&file).unwrap();
+    std::fs::remove_dir(&dir).unwrap();
+}
+
 #[test]
 fn a_style_paints_a_background_behind_its_part_of_the_line() {
     let e = engine();
