@@ -22,7 +22,8 @@ use ljos_syntax::{
 };
 
 use super::ty::{Kind, Sig, Ty, Web};
-use super::{Checker, Own, param};
+use super::web;
+use super::{Checker, Obj, Own, param};
 use crate::{Code, script::module as erase};
 
 /// The type's name, as `Ljos.Core` has it.
@@ -38,6 +39,24 @@ const DEPTH: u32 = 16;
 
 /// A type as the module writes it: where, and its text.
 pub(super) type Written<'a> = (Span, &'a str);
+
+/// Where a module writes `onMessage`'s message type and return type, and
+/// where it names `onMessage`.
+type OnMessageAt<'a> = (Option<Written<'a>>, Option<Written<'a>>, Option<Span>);
+
+/// What the file's Worker is typed by: the module named on it, as
+/// written, what it is sent, and what it posts back.
+#[derive(Clone, Copy)]
+pub(super) struct Contract<'a> {
+    path: &'a str,
+    incoming: Ty,
+    outgoing: Ty,
+}
+
+/// What `on_message_at` says for a type not written: as TypeScript names
+/// it, what `onMessage` is given or what calling it gives.
+const GIVEN: &str = "Parameters<typeof onMessage>[0]";
+const GIVES: &str = "ReturnType<typeof onMessage>";
 
 fn relative(path: &str) -> bool {
     path.starts_with("./") || path.starts_with("../")
@@ -257,38 +276,17 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         if self.modules[module].broken {
             return;
         }
-        let on_message = self.exported(module, "onMessage").0;
-        let Some(Kind::Function(sig)) = on_message.map(|ty| self.arena.kind(ty).clone()) else {
-            self.report(
-                Code::WorkerModule,
-                format!("\"{path}\" exports no `onMessage(message)` for a Worker to call"),
-                span,
-            );
+        let Some((incoming, outgoing)) = self.contract(module, path, span) else {
             return;
         };
-        // DECISION: an `onMessage` that takes nothing is sent anything:
-        // what it is sent is not read.
-        let incoming = sig.params.first().map_or(Ty::UNKNOWN, |p| p.ty);
-        let returned = match self.arena.kind(sig.ret) {
-            Kind::Promise(value) => *value,
-            _ => sig.ret,
-        };
-        // What is returned is posted unless it is nothing.
-        let returned = self.arena.filter(returned, |arena, ty| {
-            !matches!(arena.kind(ty), Kind::Void | Kind::Undefined)
-        });
-        let (param_at, return_at) = self.on_message_at(module);
-        self.copied(module, incoming, param_at);
-        self.copied(module, returned, return_at);
-        let mut outgoing = vec![returned];
-        for reached in self.reached_from(module) {
-            let posted = self.posted.get(&reached).cloned().unwrap_or_default();
-            for (ty, at) in posted {
-                self.copied(reached, ty, Some(at));
-                outgoing.push(ty);
-            }
-        }
-        let outgoing = self.arena.union(outgoing);
+        self.workers_typed.insert(
+            index,
+            Contract {
+                path,
+                incoming,
+                outgoing,
+            },
+        );
         let post = self.arena.function(Sig {
             generics: Box::new([]),
             params: vec![param("message", incoming)].into_boxed_slice(),
@@ -308,6 +306,173 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 },
             );
         }
+    }
+
+    /// What the module at `index`, which the file names `path` at `span`,
+    /// is sent and what it posts back: from what its `onMessage` takes
+    /// and returns, and what it and the modules it imports post. None
+    /// when it exports no `onMessage`, said at `span`.
+    fn contract(&mut self, module: usize, path: &str, span: Span) -> Option<(Ty, Ty)> {
+        let on_message = self.exported(module, "onMessage").0;
+        let Some(Kind::Function(sig)) = on_message.map(|ty| self.arena.kind(ty).clone()) else {
+            self.report(
+                Code::WorkerModule,
+                format!("\"{path}\" exports no `onMessage(message)` for a Worker to call"),
+                span,
+            );
+            return None;
+        };
+        // DECISION: an `onMessage` that takes nothing is sent anything:
+        // what it is sent is not read.
+        let incoming = sig.params.first().map_or(Ty::UNKNOWN, |p| p.ty);
+        let (param_at, return_at, named) = self.on_message_at(module);
+        // The worker calls `onMessage` with the message alone: a
+        // parameter after it that the function needs is never given.
+        if let Some(extra) = sig.params.iter().skip(1).find(|p| !p.optional)
+            && let Some(at) = named
+        {
+            let message = format!(
+                "a Worker calls `onMessage` with the message alone, and `{}` is a parameter it needs after it: make it optional, or send it in the message",
+                extra.name
+            );
+            self.module_found
+                .push((module, Code::WorkerMessage, message, at));
+        }
+        // A function with no return type written gives the checker's
+        // error type (`signature_of`), which would let anything be heard.
+        // An `.lts` module's export says so already (`lts-export-type`).
+        if sig.ret == Ty::ERROR
+            && !erase::is_lts(&self.modules[module].key)
+            && let Some((at, GIVES)) = return_at
+        {
+            self.module_found.push((
+                module,
+                Code::WorkerMessage,
+                "a Worker's `message` is typed by what `onMessage` returns: write its return type, `onMessage(message: In): Out`".to_string(),
+                at,
+            ));
+        }
+        // A Promise is settled before it is posted, as one in a union is.
+        let returned = web::awaited(&mut self.arena, sig.ret);
+        // What is returned is posted unless it is nothing.
+        let returned = self.arena.filter(returned, |arena, ty| {
+            !matches!(arena.kind(ty), Kind::Void | Kind::Undefined)
+        });
+        self.copied(module, incoming, param_at);
+        self.copied(module, returned, return_at);
+        let mut outgoing = vec![returned];
+        for reached in self.reached_from(module) {
+            let posted = self.posted.get(&reached).cloned().unwrap_or_default();
+            for (ty, at) in posted {
+                self.copied(reached, ty, Some(at));
+                outgoing.push(ty);
+            }
+        }
+        Some((incoming, self.arena.union(outgoing)))
+    }
+
+    /// The Worker an object of type `object` is, typed from its module.
+    fn typed_worker(&self, object: Ty) -> Option<&Contract<'a>> {
+        let Kind::Object(o) = *self.arena.kind(object) else {
+            return None;
+        };
+        let Obj::Instance(index) = self.objs[o as usize] else {
+            return None;
+        };
+        self.workers_typed.get(&index)
+    }
+
+    /// Whether `object.name(…)` sends to a Worker typed from its module.
+    pub(super) fn worker_sends(&self, object: Ty, name: &str) -> bool {
+        name == "postMessage" && self.typed_worker(object).is_some()
+    }
+
+    /// Reports what the file sends a Worker, `given` for `arguments`,
+    /// that is not copied: the module's type may take more than a copy
+    /// gives (`unknown`), and the file's value is what is copied.
+    pub(super) fn worker_sent(&mut self, given: &[Ty], arguments: &[Argument<'a>]) {
+        for (ty, argument) in given.iter().zip(arguments) {
+            let Some((name, what)) = self.uncopied(*ty, String::new(), 0) else {
+                continue;
+            };
+            let span = argument.span();
+            let written = self.text(span);
+            self.report(
+                Code::WorkerMessage,
+                format!(
+                    "a worker's message is copied, and `{written}{name}` is {what}, which is not"
+                ),
+                span,
+            );
+        }
+    }
+
+    /// A script's `worker.module = path` on a Worker typed from its
+    /// module: the Worker keeps that type, so the module changed to is one
+    /// the file ships, written in place, and takes and gives what the
+    /// first one does. True when what is given is said here.
+    pub(super) fn worker_module_write(
+        &mut self,
+        object: Ty,
+        name: &str,
+        value: &Expression<'a>,
+    ) -> bool {
+        if name != "module" {
+            return false;
+        }
+        let Some(&Contract {
+            path: was,
+            incoming,
+            outgoing,
+        }) = self.typed_worker(object)
+        else {
+            return false;
+        };
+        let Expression::StringLiteral(literal) = value.without_parentheses() else {
+            self.report(
+                Code::WorkerModule,
+                format!(
+                    "a Worker typed from \"{was}\" changes `module` to a relative path written in place, so the checker can read it: `module = \"{EXAMPLE}\"`"
+                ),
+                value.span(),
+            );
+            return true;
+        };
+        let path = literal.value.as_str();
+        let span = literal.span;
+        let key = self.c.project.front().import_dir(self.c.key, path);
+        let module = (relative(path) && erase::is_module(path))
+            .then(|| self.module_at(&key))
+            .flatten();
+        let Some(module) = module else {
+            self.report(
+                Code::WorkerModule,
+                format!(
+                    "\"{path}\" is not a module the file ships: a Worker changes `module` to one another Worker of the file names, `Worker {{ module: \"{path}\" }}`"
+                ),
+                span,
+            );
+            return true;
+        };
+        if self.modules[module].broken {
+            return true;
+        }
+        let saved = self.module.take();
+        let contract = self.contract(module, path, span);
+        self.module = saved;
+        if let Some((now_in, now_out)) = contract
+            && (now_in != incoming || now_out != outgoing)
+        {
+            let message = format!(
+                "a Worker keeps the types of \"{was}\", which takes {} and posts {}, and \"{path}\" takes {} and posts {}",
+                self.word(incoming),
+                self.word(outgoing),
+                self.word(now_in),
+                self.word(now_out),
+            );
+            self.report(Code::WorkerModule, message, span);
+        }
+        true
     }
 
     /// The module at `index` and those it imports, each once: what posts
@@ -336,9 +501,8 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// calling it gives, or what it is given. However the module exports
     /// it: a function, a `const` bound to one, a name exported by
     /// `export { }`, or one exported from another module.
-    fn on_message_at(&self, index: usize) -> (Option<Written<'a>>, Option<Written<'a>>) {
-        const GIVEN: &str = "Parameters<typeof onMessage>[0]";
-        const GIVES: &str = "ReturnType<typeof onMessage>";
+    /// The third is where the module names `onMessage`.
+    fn on_message_at(&self, index: usize) -> OnMessageAt<'a> {
         let module = &self.modules[index];
         let source: &'a str = module.source;
         let text = |span: Span| &source[span.start as usize..span.end as usize];
@@ -351,7 +515,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 Some(a) => (a.type_annotation.span(), text(a.type_annotation.span())),
                 None => (handler.name, GIVES),
             };
-            (Some(param), Some(ret))
+            (Some(param), Some(ret), Some(handler.name))
         };
         let body = &module.program.body;
         // The local name `export { }` gives as `onMessage`, and where.
@@ -380,19 +544,19 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         .find(|s| s.exported.name().as_str() == "onMessage")
                     {
                         let span = specifier.exported.span();
-                        return (Some((span, GIVEN)), Some((span, GIVES)));
+                        return (Some((span, GIVEN)), Some((span, GIVES)), Some(span));
                     }
                 }
                 _ => {}
             }
         }
         let Some((local, span)) = exported else {
-            return (None, None);
+            return (None, None, None);
         };
         body.iter()
             .filter_map(|statement| statement.as_declaration())
             .find_map(|declaration| handler(declaration, local))
-            .map_or((Some((span, GIVEN)), Some((span, GIVES))), at)
+            .map_or((Some((span, GIVEN)), Some((span, GIVES)), Some(span)), at)
     }
 
     /// Reports, in the module at `index`, what of a message of type `ty`,
@@ -522,15 +686,16 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 );
                 Some(Ty::ERROR)
             }
+            // What is posted is heard by the Worker's `message`, so the
+            // checker reads each post where it is called by its name; a
+            // post through another name would be heard untyped.
             "postMessage" => {
-                let post = self.arena.function(Sig {
-                    generics: Box::new([]),
-                    params: vec![param("message", Ty::UNKNOWN)].into_boxed_slice(),
-                    rest: None,
-                    ret: Ty::VOID,
-                    guard: None,
-                });
-                Some(post)
+                self.report(
+                    Code::WorkerMessage,
+                    "a worker module calls `postMessage(value)` by its name, so the Worker's `message` is typed by what it posts".to_string(),
+                    span,
+                );
+                Some(Ty::ERROR)
             }
             _ => None,
         }
