@@ -429,9 +429,7 @@ Feature: The macOS controls' Liquid Glass measures
       # but macOS 27 draws each segment 59.5 wide at 2x and the strip 178.5
       # at x 71–249.5 in a 260 frame at 30 (round 5, every edge on a device
       # pixel): each segment's width is rounded up to the device pixels, and
-      # the strip's start to the nearest one. Ljós rounds to the screen's
-      # pixels, never to coarser ones than a 2x screen's, so a 1x render
-      # lines up with Apple's 2x pictures.
+      # the strip's start to the nearest one, on a 2x screen.
       Given the QML:
         """qml
         import QtQuick
@@ -439,6 +437,7 @@ Feature: The macOS controls' Liquid Glass measures
         TabBar {
           objectName: "bar"
           width: 260
+          pixelRatio: 2
           currentIndex: 1
           TabButton { objectName: "first"; text: "One"; implicitWidth: 40 }
           TabButton { objectName: "second"; text: "Two"; implicitWidth: 44 }
@@ -452,6 +451,27 @@ Feature: The macOS controls' Liquid Glass measures
       And the property "background.x" of "bar" is 41
       And the property "background.width" of "bar" is 178.5
       And the property "contentItem.x" of "bar" is 41
+
+    Scenario: On a 1x screen a segment is rounded up to a whole point
+      # Half points would fall between a 1x screen's pixels.
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.macOS
+        TabBar {
+          objectName: "bar"
+          width: 260
+          pixelRatio: 1
+          currentIndex: 1
+          TabButton { objectName: "first"; text: "One"; implicitWidth: 40 }
+          TabButton { objectName: "second"; text: "Two"; implicitWidth: 44 }
+          TabButton { objectName: "third"; text: "Three"; implicitWidth: 59.08 }
+        }
+        """
+      Then the property "width" of "third" is 60
+      And the property "implicitWidth" of "bar" is 180
+      And the property "background.x" of "bar" is 40
+      And the property "background.width" of "bar" is 180
 
     Scenario: A segment pads its text as a glass button does
       Given the QML:

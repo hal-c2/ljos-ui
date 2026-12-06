@@ -30,6 +30,9 @@ Item {
     Slider { x: 30; y: 140; width: 220; value: 0.4 }
     TabBar {
         x: 30; y: 190; width: 260
+        // This 1x picture is judged against Apple's 2x one, where each
+        // segment lands on whole device pixels.
+        pixelRatio: 2
         currentIndex: 1
         TabButton { text: "One" }
         TabButton { text: "Two" }

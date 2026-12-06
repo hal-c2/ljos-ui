@@ -22,11 +22,11 @@ import QtQuick.Controls.macOS.impl
 T.TabBar {
     id: control
 
-    // The device pixels a segment snaps to: the screen's, and never coarser
-    // than a 2x screen's. DECISION: Apple's look is measured only at 2x, so
-    // a 1x render keeps the half points that line it up with Apple's 2x
-    // pictures, as the reference kit compares them.
-    readonly property real pixelRatio: Math.max(2, Screen.devicePixelRatio || 1)
+    // The device pixels a segment snaps to: the screen's. An off-screen
+    // picture that stands for another screen (the reference kit's 1x render
+    // of Apple's 2x pictures) sets it; on a 1x screen half points would
+    // land between pixels, so it is never forced up.
+    property real pixelRatio: Screen.devicePixelRatio || 1
     // The widest segment's own width, rounded up to whole device pixels;
     // the TabButtons take it while glass is on. Read from their implicit
     // widths, never their widths, so the two do not follow each other

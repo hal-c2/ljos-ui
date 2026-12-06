@@ -431,9 +431,10 @@ How the macOS controls lay out, measured on macOS 27 against
   per segment round 5 reported is the rounding. Now `TabBar` rounds the
   segment's width up to `pixelRatio`'s device pixels and the leading
   side to the nearest one, the trailing side taking the rest.
-  `pixelRatio` is the screen's, never below 2. DECISION: Apple's look is
-  measured only at 2x; a 1x screen keeps half points, so the kit's 1x
-  render and the Mac's scale-2 render line up with Apple's 2x pictures.
+  `pixelRatio` is the screen's: a 1x screen rounds to whole points, since
+  half points would fall between its pixels. The kit's `ControlsScene`
+  sets it to 2, because its 1x picture is judged against Apple's 2x one;
+  the Mac's scale-2 render takes 2 from its screen.
   Predicted: segments 59.5, the strip 71–249.5 (178.5), the selected
   segment 130.5–190, at 1x and at scale 2.
 - **A glass button draws its edge half a point outside its box.** Each
