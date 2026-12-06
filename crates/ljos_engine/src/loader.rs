@@ -1889,7 +1889,10 @@ mod tests {
                 read.resource_addresses().collect::<Vec<_>>(),
                 [("qrc:/qt/qml/App/pics/dot.png", "pics/dot.png")]
             );
-            assert_eq!(read.left_out_files().collect::<Vec<_>>(), ["pics/unused.png"]);
+            assert_eq!(
+                read.left_out_files().collect::<Vec<_>>(),
+                ["pics/unused.png"]
+            );
             assert_eq!(read.trailer(), Some(&b"sources"[..]));
         }
         // An embedded pack's files are read where the program has them.

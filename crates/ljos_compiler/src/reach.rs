@@ -2450,7 +2450,8 @@ fn evaluate_at(expression: &Expression<'_>, depth: usize) -> Vec<Parts> {
 
 /// `new URL(x, import.meta.url)`: `x` from the file it is written in.
 fn is_meta_url(new: &NewExpression<'_>) -> bool {
-    let is_url = matches!(&new.callee, Expression::Identifier(callee) if callee.name.as_str() == "URL");
+    let is_url =
+        matches!(&new.callee, Expression::Identifier(callee) if callee.name.as_str() == "URL");
     let base = new.arguments.get(1).and_then(|base| match base {
         Argument::SpreadElement(_) => None,
         base => Some(base.to_expression()),
@@ -3030,14 +3031,20 @@ mod tests {
         assert_eq!(named("sun.png").as_deref(), Some("sun.png"));
         assert_eq!(named("icons/sun").as_deref(), Some("icons/sun"));
         assert_eq!(named("./icons/sun.png").as_deref(), Some("icons/sun.png"));
-        assert_eq!(named("../../icons/sun.png").as_deref(), Some("icons/sun.png"));
+        assert_eq!(
+            named("../../icons/sun.png").as_deref(),
+            Some("icons/sun.png")
+        );
         assert_eq!(named("icons/./sun.png").as_deref(), Some("icons/sun.png"));
         assert_eq!(named("sun.png?size=2").as_deref(), Some("sun.png"));
         assert_eq!(
             named("qrc:///qt/qml/Shapes/dot.png").as_deref(),
             Some("qrc:/qt/qml/Shapes/dot.png")
         );
-        assert_eq!(named(":/icons/sun.png").as_deref(), Some("qrc:/icons/sun.png"));
+        assert_eq!(
+            named(":/icons/sun.png").as_deref(),
+            Some("qrc:/icons/sun.png")
+        );
         // Words, numbers, colours, directories and other files are not.
         for text in [
             "",
@@ -3063,7 +3070,10 @@ mod tests {
             quoted(r#"match (x) { "a.png" => 'b\'s.png', _ => `c.png` }"#),
             ["a.png", "b's.png", "c.png"]
         );
-        assert_eq!(quoted(r#"no quotes, and one "left open"#), Vec::<String>::new());
+        assert_eq!(
+            quoted(r#"no quotes, and one "left open"#),
+            Vec::<String>::new()
+        );
         // An apostrophe in a comment, or a string left open on its line,
         // does not swallow what follows.
         let script = ".pragma library\n// don't\n/* it's */ var a = \"img/a.png\";\nvar b = 'x\nvar c = \"img/c.png\"";
@@ -3081,8 +3091,14 @@ mod tests {
                 .map(|parts| joined(parts).text().to_owned())
                 .collect::<Vec<_>>()
         };
-        assert_eq!(value(r#"new URL("pics/a.png", import.meta.url)"#), ["pics/a.png"]);
-        assert_eq!(value(r#"new URL("pics/a.png", import.meta.url).href"#), ["pics/a.png"]);
+        assert_eq!(
+            value(r#"new URL("pics/a.png", import.meta.url)"#),
+            ["pics/a.png"]
+        );
+        assert_eq!(
+            value(r#"new URL("pics/a.png", import.meta.url).href"#),
+            ["pics/a.png"]
+        );
         assert_eq!(value(r#"new URL("pics/a.png", base)"#), ["*"]);
     }
 
