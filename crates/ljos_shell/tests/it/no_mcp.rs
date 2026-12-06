@@ -3,7 +3,7 @@
 //! `mcp` feature; this asks cargo what a build without the feature links,
 //! as `no_parser.rs` does for the compiler.
 
-mod common;
+use crate::common;
 
 use common::linked;
 

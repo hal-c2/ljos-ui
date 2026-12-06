@@ -4,7 +4,7 @@
 //! does. (A host with an eframe application of its own gets eframe's
 //! adapter in eframe's windows, the published one.)
 
-mod common;
+use crate::common;
 
 use common::linked;
 
