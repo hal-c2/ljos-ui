@@ -3395,10 +3395,10 @@ read it:
     types them, so no line moves. TypeScript's findings are reported at
     the input's spans, through the span map; one in a declaration is
     reported at its module unless the module has findings of its own.
-    `crates/ljos_cli/tests/tsc_accepts.rs` holds M7's exit to this: the
+    `crates/ljos_cli/tests/it/tsc_accepts.rs` holds M7's exit to this: the
     files of every scenario under `features/` with the new syntax in
     them that `ljos check` accepts pass `--tsc` with nothing said, and
-    `tests/docs_site.rs` holds docs/site's examples to the same, where a
+    `tests/it/docs_site.rs` holds docs/site's examples to the same, where a
     TypeScript is installed.
 - **The MCP tools.** `qml_check` and `qml_lint` take `.ts` and `.lts`
   modules as well as QML files, and a directory gives its `.qml` and
@@ -3461,7 +3461,7 @@ desugar, valid TypeScript with the same meaning.**
 - features in `features/` (the scenario first, red, then the code);
 - a page on `docs/site/` in the new dialect, whose `qml` blocks that
   import `Ljos.Ui` pass `ljos check`; S1 adds the test that holds every
-  page to that (`cargo test -p ljos_cli --test site_docs`, run with the
+  page to that (`cargo test -p ljos_cli --test it -- docs_site::`, run with the
   workspace's tests);
 - `ljos migrate` coverage where there is something of Qt's to rewrite:
   every `Qt` member and Qt-named enum (S1) and `XMLHttpRequest`'s shape
@@ -4917,7 +4917,7 @@ files, so that one merging does not put the others in conflict:
   merges; a lane puts its corpus counts in its PR body.
 - **`crates/qt_types/src/ljos.txt` is generated.** On a conflict, take
   either side and regenerate it with
-  `LJOS_OWN_TYPES=write cargo test -p ljos_cli --test own_types`; never
+  `LJOS_OWN_TYPES=write cargo test -p ljos_cli --test it -- own_types::`; never
   merge it by hand.
 - **A PR is done when it can merge**: `gh pr view N --json
   mergeable,mergeStateStatus` says `MERGEABLE` and `CLEAN`, not when it is
