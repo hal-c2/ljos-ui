@@ -231,7 +231,7 @@ Feature: A program built from a directory carries only what its files reach
         import QtQuick
         Item {
           property string page: "Page"
-          Component.onCompleted: Qt.createComponent(page + ".qml")
+          Component.onCompleted: { Qt.createComponent(page + ".qml"); Qt.quit() }
         }
         """
       And the file "Page.qml":
