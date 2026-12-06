@@ -752,6 +752,80 @@ mod tests {
         assert_eq!(&image.data[(15 * 40 + 20) * 4..][..4], [255, 0, 0, 255]);
     }
 
+    /// The Liquid Glass kit's scenes (tools/liquid-glass-reference) compile
+    /// and render the way its run.sh renders them on the Mac: a copy of
+    /// scenes/ with the appearance and the tint written in, through
+    /// `--example liquid-glass-reference`. The kit is compiled nowhere else
+    /// on Linux, so a scene that stops compiling (#942 round 5: `along` in
+    /// Glass.ljos) is found here and not by the Mac's next round.
+    #[test]
+    fn the_liquid_glass_kits_scenes_compile() {
+        let kit = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/liquid-glass-reference");
+        let table: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(kit.join("scenes.json")).unwrap())
+                .unwrap();
+        let scenes: Vec<(String, String)> = table
+            .as_object()
+            .unwrap()
+            .iter()
+            .filter(|(name, _)| !name.starts_with('_'))
+            .map(|(name, scene)| (name.clone(), scene["entry"].as_str().unwrap().to_owned()))
+            .collect();
+        assert!(scenes.len() >= 9, "scenes.json lists {scenes:?}");
+        // run.sh's two edits per pass; each must still find its line.
+        for (dark, tint) in [(false, "0"), (true, "0.5")] {
+            let dir = tempfile::tempdir().unwrap();
+            for file in std::fs::read_dir(kit.join("scenes")).unwrap() {
+                let file = file.unwrap().path();
+                let mut text = std::fs::read_to_string(&file).unwrap();
+                if file.file_name().unwrap() == "Glass.ljos" {
+                    let line = "readonly property real tintAmount: tinted ? 1 : 0";
+                    assert!(
+                        text.contains(line),
+                        "Glass.ljos's tintAmount line moved; fix run.sh"
+                    );
+                    text =
+                        text.replace(line, &format!("readonly property real tintAmount: {tint}"));
+                    if dark {
+                        let line = "readonly property bool dark: false";
+                        assert!(
+                            text.contains(line),
+                            "Glass.ljos's dark line moved; fix run.sh"
+                        );
+                        text = text.replace(line, "readonly property bool dark: true");
+                    }
+                }
+                if dark {
+                    text = text.replace("MacOSTheme.dark = false", "MacOSTheme.dark = true");
+                }
+                std::fs::write(dir.path().join(file.file_name().unwrap()), text).unwrap();
+            }
+            for (name, entry) in &scenes {
+                let r = Render {
+                    dir: dir.path().to_owned(),
+                    entry: entry.clone(),
+                    size: Some((100, 75)),
+                    settle: 0,
+                    out: dir.path().join(format!("{name}.png")),
+                    example: Some("liquid-glass-reference".to_owned()),
+                    now: None,
+                    system_fonts: false,
+                    network: false,
+                    theme: None,
+                    compat: Compat::Keep,
+                    language: None,
+                };
+                let mut notes = Notes::default();
+                let result = r.render_under(&mut notes, HostPrefs::default());
+                assert!(
+                    result.is_ok() && notes.entry_compiles && notes.compile_errors.is_empty(),
+                    "{name} (dark {dark}, tint {tint}): {result:?}, {:#}",
+                    notes.json()
+                );
+            }
+        }
+    }
+
     #[test]
     fn sizes_are_width_by_height() {
         assert_eq!(parse_size("800x600"), Ok((800, 600)));

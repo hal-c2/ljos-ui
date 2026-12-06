@@ -34,8 +34,12 @@ BackdropEffect {
     function along(knots: readonly number[]): number {
         const u = Math.max(0, Math.min(1, glass.tintAmount)) * 4
         const i = Math.min(3, Math.floor(u))
-        const ys = [0, knots[0], knots[1], knots[2], 1]
-        return ys[i] + (ys[i + 1] - ys[i]) * (u - i)
+        // An index into an array may be past its end, so `.ljos` types it
+        // number | undefined; the ends of the walk are 0 and 1.
+        const ys: number[] = [0, knots[0] ?? 0.25, knots[1] ?? 0.5, knots[2] ?? 0.75, 1]
+        const from = ys[i] ?? 0
+        const to = ys[i + 1] ?? 1
+        return from + (to - from) * (u - i)
     }
     function at(clear: number, tinted: number, knots: readonly number[]): number {
         return clear + (tinted - clear) * glass.along(knots)
