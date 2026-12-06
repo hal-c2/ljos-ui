@@ -462,11 +462,13 @@ Feature: The macOS controls' Liquid Glass measures
       And the property "contentItem.width" of "bar" is 180
 
     Scenario: A segment is rounded up to a whole device pixel, and the strip starts on one
-      # SwiftUI lays the scene's "Three" out 59.08 wide, its strip 177.23,
-      # but macOS 27 draws each segment 59.5 wide at 2x and the strip 178.5
-      # at x 71–249.5 in a 260 frame at 30 (round 5, every edge on a device
-      # pixel): each segment's width is rounded up to the device pixels, and
-      # the strip's start to the nearest one, on a 2x screen.
+      # SwiftUI lays the scene's "Three" out 59.08 wide, its strip 177.23.
+      # macOS 27 draws each segment 59.5 wide at 2x (round 5), but the
+      # strip 177.5 at x 71.5–249 in a 260 frame at 30 (round 6, every edge
+      # on a device pixel): each segment's width is rounded up to the
+      # device pixels, and the strip is the segments as laid out, its width
+      # rounded up and its start to the nearest device pixel, on a 2x
+      # screen. The segments start where the rounded ones are centred.
       Given the QML:
         """qml
         import QtQuick
@@ -485,8 +487,8 @@ Feature: The macOS controls' Liquid Glass measures
       And the property "width" of "second" is 59.5
       And the property "width" of "third" is 59.5
       And the property "implicitWidth" of "bar" is 178.5
-      And the property "background.x" of "bar" is 41
-      And the property "background.width" of "bar" is 178.5
+      And the property "background.x" of "bar" is 41.5
+      And the property "background.width" of "bar" is 177.5
       And the property "contentItem.x" of "bar" is 41
 
     Scenario: On a 1x screen a segment is rounded up to a whole point
@@ -507,8 +509,9 @@ Feature: The macOS controls' Liquid Glass measures
         """
       Then the property "width" of "third" is 60
       And the property "implicitWidth" of "bar" is 180
-      And the property "background.x" of "bar" is 40
-      And the property "background.width" of "bar" is 180
+      And the property "background.x" of "bar" is 41
+      And the property "background.width" of "bar" is 178
+      And the property "contentItem.x" of "bar" is 40
 
     Scenario: A segment pads its text as a glass button does
       Given the QML:

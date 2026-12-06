@@ -515,6 +515,20 @@ How the macOS controls lay out, measured on macOS 27 against
   the Mac's scale-2 render takes 2 from its screen.
   Predicted: segments 59.5, the strip 71–249.5 (178.5), the selected
   segment 130.5–190, at 1x and at scale 2.
+  Round 6 read the strip at the scale-2 render's centre row, Apple
+  71.5–249 (177.5) against Ljós's 71–249.5, the selected segment's
+  fill the same on both (101–159.5). Apple's strip is not the rounded
+  segments: it is the logical 177.23 rounded up to 177.5 at 2x, started
+  on the device pixel nearest the logical start (71.38 → 71.5). Each end
+  has a faint device pixel past it (a quarter covered, 71–71.5 and
+  249–249.5), so the drawn edge sits a little past those pixels; Ljós
+  draws them crisp. Now `TabBar`'s background takes `stripWidth` and
+  `stripSide` from the segments as laid out, and the segments keep their
+  rounded widths and place, so the selected one does not move: its
+  plate is inset a point, more than the half point the strip falls
+  short at either end (a whole point at 1x). Predicted: the strip
+  71.5–249 at scale 2 and in the kit's 1x render (`pixelRatio` 2), the
+  selected fill still 101–159.5.
 - **A glass button draws its edge half a point outside its box.** Each
   of round 4's glass buttons (Glass, Prominent, Back, Forward, Share)
   has a dark device pixel just outside its box on every side: Back's box

@@ -13,8 +13,13 @@
 // (`segmentWidth`), and the strip keeps to its segments' width, in the
 // middle of a bar that is wider: its insets and padding take up the rest.
 // macOS draws each segment on whole device pixels: SwiftUI lays the
-// scene's "Three" out 59.08 wide, but at 2x each segment is drawn 59.5 and
-// the strip 178.5, starting on a device pixel (PR #942, round 5).
+// scene's "Three" out 59.08 wide, but at 2x each segment is drawn 59.5
+// (PR #942, round 5). The strip behind them is not the rounded segments'
+// 178.5: it is the segments as laid out, 177.23, rounded up to 177.5 and
+// started on the device pixel nearest where they start, 71.5–249 in a
+// 260 frame at 30 (round 6), while the selected segment stays where the
+// rounded segments put it. A segment's plate is inset a point, more than
+// the strip falls short of the rounded segments at either end.
 import QtQuick
 import QtQuick.Templates as T
 import QtQuick.Controls.macOS.impl
@@ -32,16 +37,25 @@ T.TabBar {
     // widths, never their widths, so the two do not follow each other
     // round. The thousandth keeps a width already on a pixel from rounding
     // up a whole one through a float's last digit.
-    readonly property real segmentWidth: {
+    readonly property real widestSegment: {
         let widest = 0
         for (let i = 0; i < count; i++) {
             const tab = itemAt(i)
             if (tab)
                 widest = Math.max(widest, tab.implicitWidth)
         }
-        return Math.ceil(widest * pixelRatio - 0.001) / pixelRatio
+        return widest
     }
+    readonly property real segmentWidth: Math.ceil(widestSegment * pixelRatio - 0.001) / pixelRatio
     readonly property real segmentsWidth: count * segmentWidth + Math.max(0, count - 1) * spacing
+    // The segments as laid out before rounding, and the strip behind them:
+    // that width rounded up to device pixels, from the device pixel
+    // nearest where those segments would start in the middle of the bar.
+    readonly property real laidOutWidth: count * widestSegment + Math.max(0, count - 1) * spacing
+    readonly property real stripWidth: Math.ceil(laidOutWidth * pixelRatio - 0.001) / pixelRatio
+    readonly property real stripSide: MacOSTheme.glass
+                                      ? Math.max(0, Math.round((width - laidOutWidth) / 2 * pixelRatio) / pixelRatio)
+                                      : 0
     // What a bar wider than its segments leaves before them, to the
     // nearest device pixel, so the strip starts on one; the rest is after
     // them (`endSide`).
@@ -62,8 +76,8 @@ T.TabBar {
     padding: 0
     leftPadding: side
     rightPadding: endSide
-    leftInset: side
-    rightInset: endSide
+    leftInset: stripSide
+    rightInset: MacOSTheme.glass ? Math.max(0, width - stripSide - stripWidth) : 0
 
     contentItem: Component {
         ListView {
