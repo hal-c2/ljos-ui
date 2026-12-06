@@ -516,6 +516,25 @@ impl Field<'_> {
     }
 }
 
+/// How much of the outline's light (the rim line and its spike) a point
+/// keeps where the field slopes by `slope`: none at [`NECK_DARK`] and
+/// below, all from [`NECK_LIT`], a line between. A shape's own outline
+/// slopes by 1 and keeps it all; where a smooth union pinches two shapes
+/// into a neck the slope falls towards 0, and Apple's neck shows its
+/// body's colour right up to the seam (Mac round 6 #4).
+pub fn neck_light(slope: f64) -> f32 {
+    ((slope - NECK_DARK) / (NECK_LIT - NECK_DARK)).clamp(0.0, 1.0) as f32
+}
+
+/// The slope at and below which a neck's outline keeps none of its light.
+/// Fitted with [`NECK_LIT`] to Mac round 6's container (two 100 by 44
+/// capsules at a spacing of 20, Tinted): over its body, Apple's outline a
+/// pixel in is lifted 0.1 of Ljós's where the field slopes by 0.15, 0.76
+/// where it slopes by 0.49 and all of it from 0.75.
+pub const NECK_DARK: f64 = 0.1;
+/// The slope from which a neck's outline keeps all its light.
+pub const NECK_LIT: f64 = 0.6;
+
 /// The least slope [`Field::edge_distance`] divides by. DECISION: 0.05,
 /// the slope of the pixel two capsules 10 apart meet in at a smoothness
 /// of 20 (the kit's container scene); flatter is only the saddle deep
@@ -1329,6 +1348,13 @@ fn shade(
     } else {
         0.0
     };
+    // Where two shapes blend into a neck the outline's light fades.
+    let neck = if (rim_on || spike > 0.0) && field.blends() {
+        neck_light(field.gradient(local).hypot())
+    } else {
+        1.0
+    };
+    let spike = spike * neck;
     // How much of the edge spills in here: its share at the edge, fading
     // to none `spill_px` in.
     let spill = if s.full && s.spill_px > 0.0 {
@@ -1409,7 +1435,7 @@ fn shade(
         // DECISION: the line adds light rather than screening it: Apple's
         // reads +57 over light glass and +59 over dark, one lift on two
         // bases, where a screen would lift the dark one twice as much.
-        let lift = m.rim.clamp(0.0, 1.0) * rim_profile(depth) * lit;
+        let lift = m.rim.clamp(0.0, 1.0) * rim_profile(depth) * lit * neck;
         for v in &mut p[..3] {
             *v = (*v + lift).min(1.0);
         }
@@ -1843,6 +1869,59 @@ mod tests {
         op.smooth = 0.0;
         assert!(!op.field().blends());
         assert_eq!(op.field().edge_distance(p, 0.25), 0.25);
+    }
+
+    #[test]
+    fn a_necks_outline_keeps_less_of_its_light_the_flatter_the_field() {
+        assert_eq!(neck_light(1.0), 1.0);
+        assert_eq!(neck_light(NECK_LIT), 1.0);
+        assert_eq!(neck_light(NECK_DARK), 0.0);
+        assert_eq!(neck_light(0.05), 0.0);
+        // A pixel in from the container's seam: Apple's is lifted about a
+        // tenth as much, and half way up the neck about three quarters.
+        assert!((neck_light(0.15) - 0.1).abs() < 1e-6);
+        assert!((neck_light(0.49) - 0.78).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_necks_spike_fades_and_a_lone_shapes_does_not() {
+        // Grey glass over white, its spike half the white beside it, the
+        // container's capsules at a spacing of 20.
+        let grey = Rgba::from_premul(0.5, 0.5, 0.5, 1.0);
+        let m = Material {
+            fill: grey,
+            rim_spike: 0.5,
+            rim_spike_width: 2.0,
+            ..Material::default()
+        };
+        let a = BackdropShape::rounded(Rect::new(0.0, 0.0, 100.0, 44.0), 22.0);
+        let b = BackdropShape::rounded(Rect::new(110.0, 0.0, 210.0, 44.0), 22.0);
+        let mut op = BackdropOp::single(a, m);
+        op.shapes.push(b);
+        op.smooth = 20.0;
+        let pixels = vec![0xffu8; 220 * 44 * 4];
+        let beneath = Captured {
+            pixels: &pixels,
+            width: 220,
+            height: 44,
+            x: 0,
+            y: 0,
+        };
+        let place = Placement {
+            to_device: Affine::IDENTITY,
+            captured: Rect::new(0.0, 0.0, 220.0, 44.0),
+            opacity: 1.0,
+        };
+        let out = glass_cpu(&op, &place, &beneath, (0, 0, 220, 44));
+        let red = |x: usize, y: usize| out[(y * 220 + x) * 4];
+        // The left end slopes by 1: all of the spike.
+        assert!(red(0, 22) > 250, "{}", red(0, 22));
+        // 1.5 from the seam on the centre row, sloping by 0.15: a tenth.
+        assert!(
+            (i32::from(red(103, 22)) - 141).abs() <= 4,
+            "{}",
+            red(103, 22)
+        );
     }
 
     #[test]

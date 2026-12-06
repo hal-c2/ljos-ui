@@ -639,6 +639,37 @@ Feature: BackdropEffect
       And the pixel at 83, 100 of the window is within 4 of "#ffffff"
       And the pixel at 82, 94 of the window is "#000000"
 
+    Scenario: Where two effects meet, their outline's light fades
+      # Apple's neck shows its body's colour right up to the seam (Mac
+      # round 6 #4). The outline's light, the rim line and its spike,
+      # fades with the field's slope: none at 0.1 and below, all from 0.6.
+      # Over white, the spike adds half the white beside it to grey glass:
+      # at the left end the field slopes by 1 and the pixel is white; 1.5
+      # from the gap's middle on the centre row it slopes by 0.15, keeps
+      # 0.1 of the spike and reads 0.502 + 0.05, 141 levels, not 255.
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          width: 200; height: 200; fill: "#ffffff"
+          BackdropGroup {
+            anchors.fill: parent
+            spacing: 20
+            BackdropEffect {
+              x: 20; y: 80; width: 60; height: 40; radius: 20
+              fill: "#808080"; rimSpike: 0.5; rimSpikeWidth: 2
+            }
+            BackdropEffect {
+              x: 90; y: 80; width: 60; height: 40; radius: 20
+              fill: "#808080"; rimSpike: 0.5; rimSpikeWidth: 2
+            }
+          }
+        }
+        """
+      When 100 milliseconds pass
+      Then the pixel at 20, 100 of the window is within 6 of "#ffffff"
+      And the pixel at 83, 100 of the window is within 10 of "#8d8d8d"
+
     Scenario: Effects further apart than its spacing stay apart
       Given the QML:
         """ljos

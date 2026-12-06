@@ -931,6 +931,17 @@ and notify API, per platform).
    0, 4, 8 and 10 the value gave, so the 2–3 pt of fullness just off the
    centre is the same soft ramp (`glass_mix`
    `a_merged_neck_is_solid_glass_up_to_where_the_outlines_meet`).
+   Mac round 6 #4 found the neck's outline brighter either side of the
+   seam: on the centre row at x 198, 200 and 201 Tinted light read 218,
+   216 and 213 against Ljós's 232, 246 and 232, dark 85, 145 and 80
+   against 98, 161 and 98. Apple shows its body's colour up to the seam,
+   the rim line and the spike lighting none of it. Over the body, Apple's
+   outline a pixel in is lifted 0.1 of Ljós's where the field slopes by
+   0.15, 0.76 at 0.49 and all of it from 0.75; the outline's light now
+   fades with the slope, none at 0.1 and below, all from 0.6
+   (`neck_light`, `NECK_DARK`, `NECK_LIT`). Predicted at 1x: light 218,
+   230 and 218, dark 84, 143 and 84 (x 200 is the seam's partly covered
+   pixel, the white stripe beneath).
    Still open: the neck's profile while two shapes part.
 10. The Reduce Transparency solid colour, per size and appearance.
 11. The Increase Contrast border width and colour.

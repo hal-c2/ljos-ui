@@ -176,6 +176,20 @@ fn field_edge_distance(p: vec2<f32>, d: f32) -> f32 {
     return d / max(length(field_gradient(p)), MIN_SLOPE);
 }
 
+// `backdrop::NECK_DARK` and `NECK_LIT`.
+const NECK_DARK: f32 = 0.1;
+const NECK_LIT: f32 = 0.6;
+
+// `backdrop::neck_light`: how much of the outline's light a point keeps,
+// fading where a smooth union pinches two shapes into a neck.
+fn neck_light(p: vec2<f32>) -> f32 {
+    if (glass.params0.x <= 0.0 || u32(glass.params0.z) < 2u) {
+        return 1.0;
+    }
+    let slope = length(field_gradient(p));
+    return clamp((slope - NECK_DARK) / (NECK_LIT - NECK_DARK), 0.0, 1.0);
+}
+
 // ---------------------------------------------------------------------------
 // Colour.
 
@@ -331,6 +345,12 @@ fn shade(local: vec2<f32>, dev: vec2<f32>, d_px: f32, d_aa: f32) -> vec4<f32> {
     if (full && glass.params6.x > 0.0) {
         spike = glass.params6.x * spike_cover(-d_aa, glass.params6.y);
     }
+    // Where two shapes blend into a neck the outline's light fades.
+    var neck = 1.0;
+    if (rim_on || spike > 0.0) {
+        neck = neck_light(local);
+    }
+    spike = spike * neck;
     var normal = vec2<f32>(0.0);
     if (full && (e > 0.0 || rim_on || spill > 0.0 || spike > 0.0)) {
         let n = field_normal(local);
@@ -389,7 +409,7 @@ fn shade(local: vec2<f32>, dev: vec2<f32>, d_px: f32, d_aa: f32) -> vec4<f32> {
         let away = max(-facing, 0.0);
         let lit = toward * toward + glass.params4.y * away * away;
         // The line adds light, as `shade` says why.
-        let lift = rim * rim_profile(depth) * lit;
+        let lift = rim * rim_profile(depth) * lit * neck;
         p = vec4<f32>(min(p.rgb + vec3<f32>(lift), vec3<f32>(1.0)), p.a);
     }
     if (spike > 0.0 && !opaque_tier) {
