@@ -180,6 +180,10 @@ fn system_setting(setting: &str, value: &str) -> Result<SystemSetting, String> {
         ("contrast", "normal") => Ok(SystemSetting::HighContrast(false)),
         ("reduced motion", _) => flag().map(SystemSetting::ReducedMotion),
         ("screen reader", _) => flag().map(SystemSetting::ScreenReader),
+        ("accent color", "none") => Ok(SystemSetting::Accent(None)),
+        ("accent color", _) => ljos_a11y::Accent::parse(word)
+            .map(|accent| SystemSetting::Accent(Some(accent)))
+            .ok_or_else(|| format!("{value} is not \"#rrggbb\", \"#light/#dark\" or \"none\"")),
         ("font scale", _) => value
             .parse()
             .map(SystemSetting::FontScale)
@@ -328,11 +332,21 @@ fn desktop_setting_changes(
 }
 
 /// A value as the portal sends it: `true`, `uint32 1`, `1.25` (a double),
-/// `48` (an int32), `"reduce"`.
+/// `48` (an int32), `"reduce"`, `(0.6, 0.2, 0.8)` (a colour, `(ddd)`).
 fn setting_value(value: &str) -> Result<ljos_a11y::SettingValue, String> {
     use ljos_a11y::SettingValue as V;
     let bad = || format!("{value} is not a setting's value");
     let value = value.trim();
+    if let Some(inner) = value.strip_prefix('(').and_then(|v| v.strip_suffix(')')) {
+        let channels: Vec<f64> = inner
+            .split(',')
+            .map(|c| c.trim().parse().map_err(|_| bad()))
+            .collect::<Result<_, _>>()?;
+        let [r, g, b] = channels[..] else {
+            return Err(bad());
+        };
+        return Ok(V::Rgb(r, g, b));
+    }
     Ok(match value {
         "true" => V::Bool(true),
         "false" => V::Bool(false),

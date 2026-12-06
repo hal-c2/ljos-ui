@@ -4,7 +4,7 @@
 //! GNOME's and KDE's settings a portal passes on. Plain values: the shell
 //! reads the bus, and a test says what the bus would.
 
-use crate::prefs::{ColorScheme, Contrast, HostPrefs};
+use crate::prefs::{Accent, ColorScheme, Contrast, HostPrefs, SystemColor};
 
 /// A setting's value, of the D-Bus types the keys have.
 #[derive(Clone, Debug, PartialEq)]
@@ -14,6 +14,9 @@ pub enum SettingValue {
     Int(i64),
     Double(f64),
     Text(String),
+    /// A colour as the portal sends one, `(ddd)`: red, green and blue
+    /// from 0 to 1.
+    Rgb(f64, f64, f64),
 }
 
 impl SettingValue {
@@ -59,6 +62,9 @@ pub struct DesktopSettings {
     /// `org.kde.kdeglobals.KDE AnimationDurationFactor` of 0: no
     /// animations.
     kde_no_animations: Option<bool>,
+    /// `org.freedesktop.appearance accent-color`: `Some(None)` once the
+    /// desktop said it has none, a colour out of range.
+    appearance_accent: Option<Option<SystemColor>>,
 }
 
 impl DesktopSettings {
@@ -93,6 +99,15 @@ impl DesktopSettings {
         };
         let one = || value.number().map(|n| n == 1.0);
         let (slot, read) = match (namespace, key) {
+            ("org.freedesktop.appearance", "accent-color") => {
+                let SettingValue::Rgb(r, g, b) = *value else {
+                    return false;
+                };
+                // The portal: "Out of range RGB values should be treated
+                // as an unset accent color."
+                self.appearance_accent = Some(SystemColor::from_unit(r, g, b));
+                return true;
+            }
             ("org.freedesktop.appearance", "color-scheme") => {
                 let scheme = match value.number() {
                     Some(1.0) => ColorScheme::Dark,
@@ -166,6 +181,10 @@ impl DesktopSettings {
             }),
             font_scale: self.gnome_text_scale,
             color_scheme: self.appearance_scheme,
+            // One colour, which the desktop shows in either scheme.
+            accent: self
+                .appearance_accent
+                .map(|accent| accent.map(Accent::same)),
             ..HostPrefs::default()
         }
     }
@@ -268,5 +287,30 @@ mod tests {
         assert_eq!(p.contrast, Some(Contrast::High));
         assert_eq!(p.font_scale, Some(1.25));
         assert_eq!(p.color_scheme, None);
+    }
+
+    #[test]
+    fn the_accent_colour_is_a_colour_in_range() {
+        let mut d = DesktopSettings::default();
+        assert!(d.set(
+            "org.freedesktop.appearance",
+            "accent-color",
+            &SettingValue::Rgb(0.6, 0.2, 0.8)
+        ));
+        assert_eq!(
+            d.prefs().accent,
+            Some(Some(Accent::same(SystemColor::rgb(0x99, 0x33, 0xcc))))
+        );
+        assert!(d.set(
+            "org.freedesktop.appearance",
+            "accent-color",
+            &SettingValue::Rgb(-1.0, -1.0, -1.0)
+        ));
+        assert_eq!(d.prefs().accent, Some(None));
+        assert!(!d.set(
+            "org.freedesktop.appearance",
+            "accent-color",
+            &SettingValue::Double(0.5)
+        ));
     }
 }

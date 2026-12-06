@@ -64,6 +64,85 @@ impl Contrast {
     }
 }
 
+/// A colour the system names, in sRGB with 8 bits a channel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct SystemColor {
+    pub r: u8,
+    pub g: u8,
+    pub b: u8,
+}
+
+impl SystemColor {
+    pub const fn rgb(r: u8, g: u8, b: u8) -> SystemColor {
+        SystemColor { r, g, b }
+    }
+
+    /// From channels from 0 to 1, as AppKit and the settings portal give
+    /// them. A channel outside that range, or not a number, is no colour:
+    /// the portal's way to say that the user picked none.
+    pub fn from_unit(r: f64, g: f64, b: f64) -> Option<SystemColor> {
+        let channel = |c: f64| (0.0..=1.0).contains(&c).then(|| (c * 255.0).round() as u8);
+        Some(SystemColor {
+            r: channel(r)?,
+            g: channel(g)?,
+            b: channel(b)?,
+        })
+    }
+
+    /// `#rrggbb`, as a scenario writes it.
+    pub fn parse(hex: &str) -> Option<SystemColor> {
+        let hex = hex.trim().strip_prefix('#')?;
+        if hex.len() != 6 || !hex.is_ascii() {
+            return None;
+        }
+        let byte = |at: usize| u8::from_str_radix(&hex[at..at + 2], 16).ok();
+        Some(SystemColor {
+            r: byte(0)?,
+            g: byte(2)?,
+            b: byte(4)?,
+        })
+    }
+}
+
+/// The accent colour the user picked for controls, as the system draws it
+/// in a light and in a dark colour scheme: macOS's controlAccentColor is
+/// a little lighter in Dark Mode. A system that gives one colour gives it
+/// for both.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Accent {
+    pub light: SystemColor,
+    pub dark: SystemColor,
+}
+
+impl Accent {
+    /// The same colour in either scheme.
+    pub const fn same(color: SystemColor) -> Accent {
+        Accent {
+            light: color,
+            dark: color,
+        }
+    }
+
+    /// The colour for a scheme; `Unknown` is shown light.
+    pub fn in_scheme(self, scheme: ColorScheme) -> SystemColor {
+        match scheme {
+            ColorScheme::Dark => self.dark,
+            ColorScheme::Light | ColorScheme::Unknown => self.light,
+        }
+    }
+
+    /// `#rrggbb` for both schemes, or `#light/#dark`.
+    pub fn parse(text: &str) -> Option<Accent> {
+        match text.split_once('/') {
+            Some((light, dark)) => Some(Accent {
+                light: SystemColor::parse(light)?,
+                dark: SystemColor::parse(dark)?,
+            }),
+            None => SystemColor::parse(text).map(Accent::same),
+        }
+    }
+}
+
 /// The settings of the system an application adapts to.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SystemPrefs {
@@ -77,6 +156,9 @@ pub struct SystemPrefs {
     pub font_scale: f64,
     /// An assistive technology reads the application.
     pub screen_reader_active: bool,
+    /// The accent colour the user picked, or `None` while the system names
+    /// none and a style keeps its own.
+    pub accent: Option<Accent>,
 }
 
 impl Default for SystemPrefs {
@@ -88,6 +170,7 @@ impl Default for SystemPrefs {
             reduced_motion: false,
             font_scale: 1.0,
             screen_reader_active: false,
+            accent: None,
         }
     }
 }
@@ -117,6 +200,8 @@ pub struct HostPrefs {
     pub reduced_motion: Option<bool>,
     pub font_scale: Option<f64>,
     pub screen_reader_active: Option<bool>,
+    /// `Some(None)`: the system says the user picked no accent.
+    pub accent: Option<Option<Accent>>,
 }
 
 impl HostPrefs {
@@ -130,6 +215,7 @@ impl HostPrefs {
             screen_reader_active: self
                 .screen_reader_active
                 .unwrap_or(prefs.screen_reader_active),
+            accent: self.accent.unwrap_or(prefs.accent),
         }
     }
 }
@@ -146,6 +232,37 @@ mod tests {
         assert!(!p.reduced_motion);
         assert_eq!(p.font_scale, 1.0);
         assert!(!p.screen_reader_active);
+        assert_eq!(p.accent, None);
+    }
+
+    #[test]
+    fn system_colours_are_read_from_channels_and_hex() {
+        assert_eq!(
+            SystemColor::from_unit(0.6, 0.2, 0.8),
+            Some(SystemColor::rgb(0x99, 0x33, 0xcc))
+        );
+        assert_eq!(SystemColor::from_unit(-1.0, -1.0, -1.0), None);
+        assert_eq!(SystemColor::from_unit(0.5, f64::NAN, 0.5), None);
+        assert_eq!(
+            SystemColor::parse("#AF52de"),
+            Some(SystemColor::rgb(0xaf, 0x52, 0xde))
+        );
+        assert_eq!(SystemColor::parse("af52de"), None);
+        assert_eq!(SystemColor::parse("#af52d"), None);
+        let accent = Accent::parse("#007aff/#0a84ff").expect("two colours");
+        assert_eq!(
+            accent.in_scheme(ColorScheme::Light),
+            SystemColor::rgb(0, 0x7a, 0xff)
+        );
+        assert_eq!(
+            accent.in_scheme(ColorScheme::Dark),
+            SystemColor::rgb(0x0a, 0x84, 0xff)
+        );
+        assert_eq!(
+            Accent::parse("#ff9500"),
+            Some(Accent::same(SystemColor::rgb(0xff, 0x95, 0)))
+        );
+        assert_eq!(Accent::parse("#ff9500/blue"), None);
     }
 
     #[test]
