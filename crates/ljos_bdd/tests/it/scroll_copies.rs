@@ -180,6 +180,7 @@ fn moved_pixels_are_the_pixels_drawn_again() {
         eprintln!("SKIPPED: {why}");
         return;
     }
+    let _desktop = crate::one_desktop_at_a_time();
     let on = run("on");
     let off = run("off");
     let moves = on.moved.iter().filter(|m| **m).count();

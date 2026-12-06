@@ -96,6 +96,7 @@ fn the_window_manager_is_given_the_applications_icon() {
         eprintln!("skipped: {why}");
         return;
     }
+    let _desktop = crate::one_desktop_at_a_time();
     let file = std::env::var_os("LJOS_BDD_DESKTOP").expect("checked above");
     let env: BTreeMap<String, String> = std::fs::read_to_string(file)
         .unwrap()
