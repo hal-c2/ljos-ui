@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use ljos::build::{BuildError, Need, Options, Shake};
+use ljos::build::{BuildError, Need, Options, Reach, Shake};
 
 fn write(root: &Path, name: &str, text: &str) {
     let path = root.join(name);
@@ -144,4 +144,33 @@ fn a_shaken_build_without_a_dependency_its_qml_needs_stops_and_names_it() {
         out.path(),
     )
     .unwrap();
+}
+
+#[test]
+fn a_type_kept_by_any_name_it_is_registered_under_keeps_what_it_needs() {
+    let kept = |pattern: &str| {
+        Options::new()
+            .without_sources()
+            .with_shake(Shake::Types)
+            .keeping(pattern)
+            .needs(&Reach::default())
+    };
+    for pattern in [
+        "QtQuick.RegularExpressionValidator",
+        "Ljos.Ui.RegularExpressionValidator",
+        "*.RegularExpressionValidator",
+    ] {
+        assert!(kept(pattern).contains(&Need::Regex), "{pattern}");
+    }
+    assert!(kept("Ljos.Ui.TextInput").is_empty());
+    // A build that keeps whole modules keeps it with Ljos.Ui.
+    let mut reach = Reach::default();
+    reach
+        .modules
+        .insert("Ljos.Ui".to_owned(), Default::default());
+    let whole = Options::new()
+        .without_sources()
+        .with_shake(Shake::Modules)
+        .needs(&reach);
+    assert!(whole.contains(&Need::Regex), "{whole:?}");
 }

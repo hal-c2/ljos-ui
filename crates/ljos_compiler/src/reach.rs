@@ -55,12 +55,15 @@ const NESTING: usize = 256;
 /// `text_format::MARKDOWN_TEXT`, which this crate does not link.
 const MARKDOWN_TEXT: f64 = 3.0;
 
-/// The runtime's types that need a dependency of their own, with the
-/// module that has them. The pass takes them by name: the module a file
-/// imports one by does not change what it links. A build that keeps a
-/// type by `--keep` reads the module to know it keeps the need too.
-pub const TYPE_NEEDS: &[(&str, &str, Need)] =
-    &[("QtQuick", "RegularExpressionValidator", Need::Regex)];
+/// The runtime's types that need a dependency of their own, once for each
+/// module that registers one. The pass takes them by name: the module a
+/// file imports one by does not change what it links. A build that keeps
+/// a type by `--keep` reads the module to know it keeps the need too, so
+/// `Ljos.Ui.RegularExpressionValidator` keeps it as `QtQuick.…` does.
+pub const TYPE_NEEDS: &[(&str, &str, Need)] = &[
+    ("QtQuick", "RegularExpressionValidator", Need::Regex),
+    ("Ljos.Ui", "RegularExpressionValidator", Need::Regex),
+];
 
 /// What a script calls to send a request over the network.
 const NETWORK_GLOBALS: &[&str] = &["XMLHttpRequest", "fetch"];
@@ -794,7 +797,7 @@ impl<'r, O: TypeOracle> Project<'r, O> {
                 && *number == MARKDOWN_TEXT
                 && path.is_some_and(<[String]>::is_empty)
                 && let Set::Object(object) = set
-                && self.is_text_format(object, &assignment.name)
+                && self.is_text_format(here.compiled(), object, &assignment.name)
             {
                 w.need(Need::Markdown);
             }
@@ -810,7 +813,7 @@ impl<'r, O: TypeOracle> Project<'r, O> {
             }
             if let Set::Object(object) = set
                 && path.is_some_and(<[String]>::is_empty)
-                && self.is_text_format(object, &binding.name)
+                && self.is_text_format(here.compiled(), object, &binding.name)
             {
                 watched.formats.insert(
                     binding.expr.index(),
@@ -865,14 +868,49 @@ impl<'r, O: TypeOracle> Project<'r, O> {
 
     /// Whether `name` is the property of the runtime's that says how the
     /// object's text is read: `textFormat`, or one whose type is a text
-    /// format (Ljós's `format`). One the object declares is the author's.
-    fn is_text_format(&self, object: &ObjectDef, name: &str) -> bool {
-        if object
-            .properties
-            .iter()
-            .any(|declared| declared.name == name)
-        {
+    /// format (Ljós's `format`). One the object of `file` declares is the
+    /// author's, unless it aliases one that is; a component's is found on
+    /// its root, then on what that is built on.
+    fn is_text_format(&self, file: &CompiledFile, object: &ObjectDef, name: &str) -> bool {
+        self.text_format_of(file, object, name, 0)
+    }
+
+    fn text_format_of(
+        &self,
+        file: &CompiledFile,
+        object: &ObjectDef,
+        name: &str,
+        depth: usize,
+    ) -> bool {
+        if depth >= DEPTH {
             return false;
+        }
+        if let Some(declared) = object.properties.iter().find(|p| p.name == name) {
+            // `property alias format: t.textFormat` is the Text's.
+            let Some(alias) = &declared.alias else {
+                return false;
+            };
+            let [aliased] = alias.path.as_slice() else {
+                return false;
+            };
+            let target = alias.object.and_then(|at| {
+                file.components
+                    .get(at.component.index())?
+                    .objects
+                    .get(at.object.index())
+            });
+            return target
+                .is_some_and(|target| self.text_format_of(file, target, aliased, depth + 1));
+        }
+        if let TypeRef::Component {
+            file: other,
+            inline,
+        } = &object.ty
+        {
+            return self.files.get(other.as_str()).is_some_and(|other| {
+                component_root(other.compiled, inline.as_deref())
+                    .is_some_and(|root| self.text_format_of(other.compiled, root, name, depth + 1))
+            });
         }
         let Some(ty) = self.native_of(&object.ty, 0) else {
             return false;
@@ -928,6 +966,10 @@ impl<'r, O: TypeOracle> Project<'r, O> {
 
     /// A url written out: a component file, or a file to keep as it is.
     fn url_value(&self, here: &Here<'r>, text: &str, w: &mut Walk) {
+        // One computed (`"https" + "://…"`) has no string that says so.
+        if is_network_address(text) {
+            w.need(Need::Network);
+        }
         // A document the runtime reads by its name (`textDocument.source`)
         // is Markdown by its extension, wherever it is.
         if is_markdown_file(text) {
@@ -1463,7 +1505,12 @@ impl<'r, O: TypeOracle> Project<'r, O> {
                     }
                     continue;
                 }
-                Value::Pattern(pattern) => pattern,
+                Value::Pattern(pattern) => {
+                    if is_network_address(&pattern) {
+                        w.need(Need::Network);
+                    }
+                    pattern
+                }
             };
             // A `qrc:` or `file:` address is from the project's root
             // wherever it is read.
@@ -1976,26 +2023,39 @@ fn written_format(expression: &Expression<'_>) -> Option<bool> {
                 }
                 _ => false,
             };
-            named.then(|| {
-                let key = member.property.name.as_str();
-                key == "MarkdownText" || key == "Markdown"
-            })
+            // `Settings.format` is a property read: computed.
+            let key = member.property.name.as_str();
+            (named && is_type_name(key)).then(|| key == "MarkdownText" || key == "Markdown")
         }
-        Expression::ConditionalExpression(conditional) => {
-            Some(written_format(&conditional.consequent)? | written_format(&conditional.alternate)?)
-        }
+        Expression::ConditionalExpression(conditional) => either(
+            written_format(&conditional.consequent),
+            written_format(&conditional.alternate),
+        ),
         Expression::LogicalExpression(logical)
             if matches!(
                 logical.operator,
                 LogicalOperator::Or | LogicalOperator::Coalesce
             ) =>
         {
-            Some(written_format(&logical.left)? | written_format(&logical.right)?)
+            either(
+                written_format(&logical.left),
+                written_format(&logical.right),
+            )
         }
         Expression::ParenthesizedExpression(inner) => written_format(&inner.expression),
         Expression::TSAsExpression(inner) => written_format(&inner.expression),
         Expression::TSSatisfiesExpression(inner) => written_format(&inner.expression),
         Expression::TSNonNullExpression(inner) => written_format(&inner.expression),
+        _ => None,
+    }
+}
+
+/// Of two formats one may be: Markdown where either may be, whatever the
+/// other; plain only where both are written out as plain.
+fn either(a: Option<bool>, b: Option<bool>) -> Option<bool> {
+    match (a, b) {
+        (Some(true), _) | (_, Some(true)) => Some(true),
+        (Some(false), Some(false)) => Some(false),
         _ => None,
     }
 }
@@ -2806,6 +2866,31 @@ mod tests {
         assert_eq!(format("rich ? format : Text.PlainText"), None);
         assert_eq!(format("format"), None);
         assert_eq!(format("root.format"), None);
+    }
+
+    #[test]
+    fn a_format_read_from_a_types_property_is_computed() {
+        let format = |text| scan(text, &HashMap::new()).unwrap().format;
+        assert_eq!(format("Settings.format"), None);
+        assert_eq!(format("Theme.Text.textFormat"), None);
+        assert_eq!(
+            format("Settings.textFormat ? 3 : Text.PlainText"),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn markdown_on_either_side_is_markdown_whatever_the_other_is() {
+        let format = |text| scan(text, &HashMap::new()).unwrap().format;
+        assert_eq!(format("rich ? 3 : selectedFormat"), Some(true));
+        assert_eq!(
+            format("rich ? selectedFormat : Text.MarkdownText"),
+            Some(true)
+        );
+        assert_eq!(format("selected || Text.MarkdownText"), Some(true));
+        assert_eq!(format("selected ?? 3"), Some(true));
+        assert_eq!(format("rich ? Text.PlainText : selected"), None);
+        assert_eq!(format("selected || Text.PlainText"), None);
     }
 
     #[test]
