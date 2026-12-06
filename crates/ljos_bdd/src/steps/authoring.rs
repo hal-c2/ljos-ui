@@ -790,7 +790,9 @@ fn pack_descriptions(w: &mut LjosWorld, verb: String) -> StepResult {
     match (verb == "carries", described.is_empty()) {
         (true, false) | (false, true) => Ok(()),
         (true, true) => Err("no file of the pack carries a description".to_owned()),
-        (false, false) => Err(format!("the pack carries the descriptions of {described:?}")),
+        (false, false) => Err(format!(
+            "the pack carries the descriptions of {described:?}"
+        )),
     }
 }
 

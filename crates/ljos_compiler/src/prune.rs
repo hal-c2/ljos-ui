@@ -93,9 +93,11 @@ pub fn hollow_components(file: &mut CompiledFile, names: &BTreeSet<String>) -> V
         file.js.source = source;
     }
     let left_out: HashSet<&str> = hollowed.iter().map(String::as_str).collect();
-    file.docs
-        .entries
-        .retain(|doc| doc.component.as_deref().is_none_or(|c| !left_out.contains(c)));
+    file.docs.entries.retain(|doc| {
+        doc.component
+            .as_deref()
+            .is_none_or(|c| !left_out.contains(c))
+    });
     file.note_facts();
     hollowed
 }
@@ -338,7 +340,9 @@ fn without_declarations(source: &str, names: &HashSet<&str>) -> Option<String> {
     let mut cuts: Vec<Span> = Vec::new();
     for statement in &body.statements {
         let name = match statement {
-            Statement::FunctionDeclaration(function) => function.id.as_ref().map(|id| id.name.as_str()),
+            Statement::FunctionDeclaration(function) => {
+                function.id.as_ref().map(|id| id.name.as_str())
+            }
             Statement::VariableDeclaration(declaration) => match &declaration.declarations[..] {
                 [declarator]
                     if matches!(
@@ -349,7 +353,10 @@ fn without_declarations(source: &str, names: &HashSet<&str>) -> Option<String> {
                         )
                     ) =>
                 {
-                    declarator.id.get_identifier_name().map(|name| name.as_str())
+                    declarator
+                        .id
+                        .get_identifier_name()
+                        .map(|name| name.as_str())
                 }
                 _ => None,
             },
@@ -370,7 +377,10 @@ fn without_declarations(source: &str, names: &HashSet<&str>) -> Option<String> {
     for span in cuts {
         let (from, to) = (span.start as usize, span.end as usize);
         out.push_str(&source[at..from]);
-        out.extend(std::iter::repeat_n('\n', source[from..to].matches('\n').count()));
+        out.extend(std::iter::repeat_n(
+            '\n',
+            source[from..to].matches('\n').count(),
+        ));
         at = to;
     }
     out.push_str(&source[at..]);
@@ -428,7 +438,11 @@ mod tests {
         assert_eq!(pruned, Some(Pruned::Exports(set(&["cube", "square"]))));
         assert!(script.source.contains("get count()"), "{}", script.source);
         assert!(!script.source.contains("get square()"), "{}", script.source);
-        assert!(!script.source.contains("function square"), "{}", script.source);
+        assert!(
+            !script.source.contains("function square"),
+            "{}",
+            script.source
+        );
         assert!(!script.source.contains("const cube"), "{}", script.source);
         // The lines stay where they were.
         assert_eq!(
@@ -457,7 +471,11 @@ mod tests {
         let mut script = module(source);
         let pruned = prune_module(&mut script, &set(&["area"]));
         assert_eq!(pruned, Some(Pruned::Exports(set(&["square"]))));
-        assert!(script.source.contains("function square"), "{}", script.source);
+        assert!(
+            script.source.contains("function square"),
+            "{}",
+            script.source
+        );
         assert!(!script.source.contains("get square()"), "{}", script.source);
     }
 
