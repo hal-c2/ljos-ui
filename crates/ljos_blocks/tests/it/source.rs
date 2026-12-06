@@ -123,7 +123,7 @@ fn a_project_lists_its_qml_and_rust_blocks_and_what_is_wrong() {
     write(
         root,
         "ljostypes.json",
-        include_str!("fixtures/ljostypes.json"),
+        include_str!("../fixtures/ljostypes.json"),
     );
     // Build output is not the project's.
     write(
