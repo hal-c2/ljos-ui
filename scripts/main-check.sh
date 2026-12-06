@@ -6,6 +6,10 @@
 # none here (runner slots), so the verdict is read from the jobs themselves. A skipped job
 # passes; a failed or cancelled one fails the check.
 #
+# The job runs in one concurrency group that never cancels (`main-check-report`), so reports
+# read `verified` and the issue, and write them, one at a time: a run rerun after a newer one
+# passed reads the newer `verified` here and files nothing.
+#
 # Usage: main-check.sh   (NEEDS, the job's `needs` as JSON; GH_TOKEN, GITHUB_REPOSITORY,
 #   GITHUB_SHA, GITHUB_SERVER_URL, RUN_ID, RUN_ATTEMPT)
 set -euo pipefail
@@ -19,7 +23,20 @@ unfinished=$(jq -r 'to_entries[] | select(.value.result != "success" and .value.
                     | "\(.key): \(.value.result)"' <<<"${NEEDS:?}")
 
 open_issue=$(gh issue list --repo "$repo" --label main-check --state open --limit 1 --json number --jq '.[0].number // empty')
-verified=$(gh api "repos/$repo/git/ref/heads/verified" --jq .object.sha 2>/dev/null || true)
+# A missing `verified` is a 404, and its error body comes out on stdout: only the sha of an
+# answer that succeeded is a sha. Any other failure stops the report, which must not take an
+# unread ref for none and create it over a newer one.
+lookup_err=$(mktemp)
+trap 'rm -f "$lookup_err"' EXIT
+if verified=$(gh api "repos/$repo/git/ref/heads/verified" --jq .object.sha 2>"$lookup_err"); then
+  :
+elif grep -q "HTTP 404" "$lookup_err"; then
+  verified=""
+else
+  cat "$lookup_err" >&2
+  echo "::error title=Main check::could not read the verified branch; nothing reported"
+  exit 1
+fi
 
 if [ -z "$unfinished" ]; then
   if [ -z "$verified" ]; then
@@ -55,17 +72,22 @@ if [ -n "$verified" ] && [ "$verified" != "$sha" ] \
   exit 1
 fi
 # The jobs by the names the run shows, a shard each, with links; `needs` names only the job.
+# An API failure here or below leaves the issue less detailed, never unfiled.
 failed=$(gh api --paginate "repos/$repo/actions/runs/$RUN_ID/attempts/${RUN_ATTEMPT:-1}/jobs" \
   --jq '.jobs[] | select(.name != "main-check")
         | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out")
-        | "- [\(.name)](\(.html_url)): \(.conclusion)"')
+        | "- [\(.name)](\(.html_url)): \(.conclusion)"') || failed=""
 if [ -z "$failed" ]; then
   failed=$(while IFS= read -r job; do echo "- $job"; done <<<"$unfinished")
 fi
 if [ -n "$verified" ]; then
   range="Commits since \`verified\` ([compare]($server/$repo/compare/$verified...$sha)):"$'\n'
-  range+=$(gh api "repos/$repo/compare/$verified...$sha" \
-    --jq '.commits[] | "- \(.sha[0:10]) \(.commit.message | split("\n")[0])"')
+  if commits=$(gh api "repos/$repo/compare/$verified...$sha" \
+    --jq '.commits[] | "- \(.sha[0:10]) \(.commit.message | split("\n")[0])"'); then
+    range+=$commits
+  else
+    range+="Commit details unavailable (the compare API failed); the compare link lists them."
+  fi
 else
   range="There is no \`verified\` commit yet, so any commit up to $short may have broken it."
 fi

@@ -22,8 +22,10 @@ REPORT = HERE / "main-check.sh"
 REPO = "owner/repo"
 
 # The stand-in gh. STATE is a JSON file: `refs` (name -> sha), `runs` (gh run list's
-# answer), `issues` (gh issue list's), `compare` ("a...b" -> the compare API's answer) and
-# `jobs` (the jobs API's). Every call is appended to CALLS, one JSON list per line.
+# answer), `issues` (gh issue list's), `compare` ("a...b" -> the compare API's answer),
+# `jobs` (the jobs API's), and `ref_error` (an HTTP status every ref read fails with). A
+# failure answers as gh does: the error body on stdout, `gh: ... (HTTP n)` on stderr. Every
+# call is appended to CALLS, one JSON list per line.
 GH = textwrap.dedent('''\
     #!/usr/bin/env python3
     import json, os, subprocess, sys
@@ -32,6 +34,11 @@ GH = textwrap.dedent('''\
         f.write(json.dumps(args) + "\\n")
     state = json.load(open(os.environ["STATE"]))
     repo = "repos/" + os.environ["GITHUB_REPOSITORY"] + "/"
+
+    def fail(status, message):
+        print(json.dumps({"message": message, "documentation_url": "https://docs.github.com/rest", "status": str(status)}))
+        print(f"gh: {message} (HTTP {status})", file=sys.stderr)
+        sys.exit(1)
 
     def value(name):
         return args[args.index(name) + 1] if name in args else None
@@ -56,16 +63,16 @@ GH = textwrap.dedent('''\
         if "-X" in args or path == "git/refs":
             sys.exit(0)
         if path.startswith("git/ref/heads/"):
+            if "ref_error" in state:
+                fail(state["ref_error"], "Server Error")
             sha = state.get("refs", {}).get(path[len("git/ref/heads/"):])
             if sha is None:
-                print("gh: Not Found (HTTP 404)", file=sys.stderr)
-                sys.exit(1)
+                fail(404, "Not Found")
             answer({"object": {"sha": sha}})
         if path.startswith("compare/"):
             found = state.get("compare", {}).get(path[len("compare/"):])
             if found is None:
-                print("gh: Server Error (HTTP 502)", file=sys.stderr)
-                sys.exit(1)
+                fail(502, "Server Error")
             answer(found)
         if path.startswith("actions/runs/"):
             answer({"jobs": state.get("jobs", [])})
@@ -179,6 +186,34 @@ class Report(Stand):
         self.given()
         self.assertEqual(self.report(PASSED).returncode, 0)
         self.assertEqual(self.made(), [["api", f"repos/{REPO}/git/refs", "-f", "ref=refs/heads/verified", "-f", f"sha={SHA}"]])
+
+    def test_a_missing_verified_is_none_though_gh_prints_its_404(self):
+        # The 404's body on stdout is not a sha: the first failure says there is no `verified`.
+        self.given()
+        self.assertEqual(self.report(FAILED).returncode, 1)
+        body = self.made()[-1][self.made()[-1].index("--body") + 1]
+        self.assertIn("There is no `verified` commit yet", body)
+        self.assertNotIn("Not Found", body)
+
+    def test_a_verified_that_cannot_be_read_stops_the_report(self):
+        self.given(ref_error=502, issues=[{"number": 9}])
+        for needs in (PASSED, FAILED):
+            out = self.report(needs)
+            self.assertEqual(out.returncode, 1)
+            self.assertIn("::error title=Main check::could not read the verified branch", out.stdout)
+            self.assertIn("HTTP 502", out.stderr)
+        self.assertEqual(self.made(), [])
+
+    def test_a_failure_whose_commit_list_fails_still_files_the_issue(self):
+        # No compare answers: the behind check cannot say behind, and the commit list is missing.
+        self.given(refs={"verified": OLD}, jobs=[{"name": "e2e", "html_url": "https://job/1", "conclusion": "failure"}])
+        self.assertEqual(self.report(FAILED).returncode, 1)
+        create = self.made()[-1]
+        self.assertEqual(create[:2], ["issue", "create"])
+        body = create[create.index("--body") + 1]
+        self.assertIn("- [e2e](https://job/1): failure", body)
+        self.assertIn(f"compare/{OLD}...{SHA}", body)
+        self.assertIn("Commit details unavailable", body)
 
     def test_a_pass_moves_verified_forward_and_closes_the_issue(self):
         self.given(refs={"verified": OLD}, compare={f"{OLD}...{SHA}": {"status": "ahead"}}, issues=[{"number": 9}])
