@@ -2,8 +2,8 @@
 //! copy into its own manifest: nothing. Cargo applies `[patch]` only in
 //! the workspace being built, so a patch here would never reach it.
 
-const ROOT_MANIFEST: &str = include_str!("../../../Cargo.toml");
-const ROOT_LOCK: &str = include_str!("../../../Cargo.lock");
+const ROOT_MANIFEST: &str = include_str!("../../../../Cargo.toml");
+const ROOT_LOCK: &str = include_str!("../../../../Cargo.lock");
 
 #[test]
 fn the_workspace_patches_no_dependency() {

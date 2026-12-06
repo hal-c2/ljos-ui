@@ -6,9 +6,9 @@
 //! and says nothing of whether the Java compiles.
 
 /// Included, so a change of either file runs this test (scripts/ci_changes.py).
-const HOST: &str = include_str!("../../ljos_host/src/android.rs");
+const HOST: &str = include_str!("../../../ljos_host/src/android.rs");
 const ACTIVITY: &str =
-    include_str!("../../../android/app/src/main/java/dev/ljos/LjosActivity.java");
+    include_str!("../../../../android/app/src/main/java/dev/ljos/LjosActivity.java");
 
 /// What the activity has from `android.app.Activity`, as Android documents it.
 const INHERITED: [(&str, &str); 2] = [("finish", "()V"), ("moveTaskToBack", "(Z)Z")];

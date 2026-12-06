@@ -2,7 +2,7 @@
 //! host reports the platform's settings, and what the application set
 //! itself stays over them.
 
-mod common;
+use crate::common;
 
 use ljos::system::{
     Contrast, DesktopSettings, HostPrefs, SettingValue, report_system_prefs, system_prefs,
