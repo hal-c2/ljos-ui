@@ -1044,6 +1044,27 @@ Item {
 }
 "#;
 
+/// What the pictures under `root` are doing, for a failed assertion to
+/// say: each one's source and status, and the decodes the store has not
+/// delivered.
+fn pictures_state(e: &Engine, root: ObjectId) -> String {
+    let pictures: Vec<String> = subtree(e, root)
+        .into_iter()
+        .filter(|&o| e.meta_of(o).is_some_and(|m| &*m.name == "IconImage"))
+        .map(|o| {
+            format!(
+                "{} (status {})",
+                e.read_by_name(o, "source").to_js_string(),
+                e.read_by_name(o, "status").to_number()
+            )
+        })
+        .collect();
+    format!(
+        "pictures {pictures:?}, {} decodes not delivered",
+        ljos_quick::ImageStore::of(e).pending()
+    )
+}
+
 /// The picture a button's label shows, by its source: none when it has no
 /// picture or one with no source.
 fn icon_source(e: &Engine, button: ObjectId) -> Option<String> {
@@ -1063,6 +1084,9 @@ fn a_named_icon_is_the_themes_picture_over_its_source() {
         log.borrow_mut().push((name.to_owned(), side));
         (name == "gearshape").then(|| RED_PNG.to_vec())
     });
+    // The theme's picture is at hand, as Qt's is: shown at once, with no
+    // decode to wait for, however slow the machine.
+    ljos_quick::ImageStore::of(&e).set_held(true);
     let root = load(&e, NAMED_ICONS);
     let mut s = scene(&e, root);
     settle(&mut s, &e, Time::ZERO);
@@ -1076,7 +1100,12 @@ fn a_named_icon_is_the_themes_picture_over_its_source() {
         .read_by_name(themed, "contentItem")
         .as_object()
         .expect("a label");
-    assert_eq!(e.read_by_name(label, "implicitWidth").to_number(), 6.0);
+    assert_eq!(
+        e.read_by_name(label, "implicitWidth").to_number(),
+        6.0,
+        "{}",
+        pictures_state(&e, themed)
+    );
     // A name the theme does not have shows nothing, and is asked once.
     let unknown = find(&e, root, "unknown");
     assert_eq!(icon_source(&e, unknown), None);
@@ -1128,6 +1157,9 @@ fn a_named_icon_with_no_size_is_shown_at_the_themes_own_size() {
     ljos_controls::set_icon_theme(&e, |name, side| {
         (name == "gearshape").then(|| red_square(side))
     });
+    // The theme's picture is at hand, as Qt's is: shown at once, with no
+    // decode to wait for, however slow the machine.
+    ljos_quick::ImageStore::of(&e).set_held(true);
     let root = load(
         &e,
         r#"
@@ -1147,7 +1179,7 @@ Item {
         e.read_by_name(label, "implicitWidth").to_number(),
         e.read_by_name(label, "implicitHeight").to_number(),
     );
-    assert_eq!(size, (16.0, 16.0));
+    assert_eq!(size, (16.0, 16.0), "{}", pictures_state(&e, label));
 }
 
 #[test]
