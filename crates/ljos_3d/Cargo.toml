@@ -57,7 +57,8 @@ naga = { workspace = true, features = ["wgsl-out"] }
 workspace = true
 
 # What draws needs the renderer: without `gpu` these are not built, so
-# `--no-default-features` tests the scene alone.
+# `--no-default-features` tests the scene alone. tests/it gates its modules
+# the same way, each on the features it needs.
 [[example]]
 name = "gltf_load"
 required-features = ["gltf"]
@@ -71,27 +72,11 @@ name = "many_models"
 required-features = ["gpu"]
 
 [[test]]
-name = "programs_and_post"
-required-features = ["gpu", "snippets"]
-
-[[test]]
-name = "exported_assets"
-required-features = ["gpu", "gltf"]
-
-[[test]]
 name = "batched_draws"
 required-features = ["gpu"]
 
 [[test]]
 name = "draw_lists"
-required-features = ["gpu"]
-
-[[test]]
-name = "copies_and_skins"
-required-features = ["gpu"]
-
-[[test]]
-name = "custom_geometry"
 required-features = ["gpu"]
 
 [[test]]
@@ -111,33 +96,5 @@ name = "instance_rows"
 required-features = ["gpu"]
 
 [[test]]
-name = "lights_and_materials"
-required-features = ["gpu"]
-
-[[test]]
 name = "model_slots"
-required-features = ["gpu"]
-
-[[test]]
-name = "offscreen"
-required-features = ["gpu"]
-
-[[test]]
-name = "shadows"
-required-features = ["gpu"]
-
-[[test]]
-name = "shared_gpu"
-required-features = ["gpu"]
-
-[[test]]
-name = "textures_and_probes"
-required-features = ["gpu"]
-
-[[test]]
-name = "decoded_once"
-required-features = ["gpu"]
-
-[[test]]
-name = "bottom_up"
 required-features = ["gpu"]

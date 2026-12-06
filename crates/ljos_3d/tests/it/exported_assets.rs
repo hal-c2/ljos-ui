@@ -38,7 +38,7 @@ fn load(name: &str) -> Option<Asset> {
     Some(asset)
 }
 
-mod device;
+use crate::device;
 use device::offscreen;
 
 fn save(name: &str, picture: &Rgba) {
