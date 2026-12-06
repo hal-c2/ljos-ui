@@ -485,7 +485,13 @@ How the macOS controls lay out, measured on macOS 27 against
 - **A labelled toggle** puts the text first and the switch after it,
   8 apart (text 30.5–70.5, switch 79–133). Mirrored, the two swap. The
   iOS style's labelled switch sits at the row's end after its text too,
-  as a Settings row draws it.
+  as a Settings row draws it. The Toggle's width is rounded up to whole
+  device pixels: "Toggle" is laid out 40.75 wide, yet the switch starts
+  at 30 + 41 + 8 = 79 on a crisp edge. Round 6 read Ljós's track as
+  79–133 against 79–132.5; the pixels say both are 54 wide and Ljós's
+  sat at 78.75–132.75, half-covered device pixels at either end. The
+  macOS style's Switch now rounds its implicit width as Apple does
+  (`pixelRatio`, the screen's unless a picture stands for another).
 - **Switch sizes**, mini to large: 36 × 16, 44 × 20, 54 × 24 and 64 × 28.
   DECISION: extra large keeps large's, unmeasured.
 - **Nothing pads a switch, a slider or a toolbar under glass**: each draws

@@ -332,6 +332,30 @@ Feature: The macOS controls' Liquid Glass measures
       And the property "leftPadding" of "switch" is 0
       And the property "implicitHeight" of "switch" is 24
 
+    Scenario Outline: A labelled switch is rounded up to whole device pixels at <ratio>x
+      # macOS 27 lays "Toggle" out 40.75 wide but draws its switch from
+      # 30 + 41 + 8 = 79 (PR #942, round 6): the Toggle's width is rounded
+      # up to the screen's device pixels, so the switch at its end starts
+      # on one. A label 40.3 wide and the 62 of the switch and its spacing
+      # stand for that here.
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.macOS
+        Switch {
+          objectName: "switch"; text: "Toggle"
+          pixelRatio: <ratio>
+          contentItem: Item { implicitWidth: 102.3; implicitHeight: 16 }
+        }
+        """
+      Then the property "implicitWidth" of "switch" is <width>
+      And the property "indicator.x" of "switch" is <x>
+
+      Examples:
+        | ratio | width | x    |
+        | 2     | 102.5 | 48.5 |
+        | 1     | 103   | 49   |
+
     Scenario: Mirrored, the switch comes first and the label after it
       Given the QML:
         """qml

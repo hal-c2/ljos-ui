@@ -19,8 +19,18 @@ import QtQuick.Controls.macOS.impl
 T.Switch {
     id: control
 
-    implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
-                            implicitContentWidth + leftPadding + rightPadding)
+    // The device pixels the control's width is rounded up to with Liquid
+    // Glass on: the screen's. An off-screen picture that stands for another
+    // screen (the reference kit's 1x render of Apple's 2x pictures) sets it.
+    property real pixelRatio: Screen.devicePixelRatio || 1
+    // A Mac's labelled Toggle takes its text's width rounded up to whole
+    // device pixels, so the switch after it starts on one: "Toggle" is laid
+    // out 40.75 wide, yet macOS 27 draws its switch from 30 + 41 + 8 = 79
+    // (PR #942, round 6). The thousandth keeps a width already on a pixel
+    // from rounding up a whole one through a float's last digit.
+    readonly property real fitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
+                                              implicitContentWidth + leftPadding + rightPadding)
+    implicitWidth: MacOSTheme.glass ? Math.ceil(fitWidth * pixelRatio - 0.001) / pixelRatio : fitWidth
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              implicitContentHeight + topPadding + bottomPadding,
                              implicitIndicatorHeight + topPadding + bottomPadding)

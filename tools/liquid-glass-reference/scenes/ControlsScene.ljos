@@ -26,7 +26,12 @@ Item {
     Button { x: 130; y: 30; text: "Prominent"; primary: true }
     // Apple's scene has a pop-up Picker(.menu) with the same items.
     ComboBox { x: 260; y: 30; model: ["Menu", "One", "Two"] }
-    Switch { x: 30; y: 90; text: "Toggle"; checked: true }
+    Switch {
+        x: 30; y: 90; text: "Toggle"; checked: true
+        // As the TabBar below: Apple's picture is 2x, so the switch's width
+        // is rounded to its device pixels.
+        pixelRatio: 2
+    }
     Slider { x: 30; y: 140; width: 220; value: 0.4 }
     TabBar {
         x: 30; y: 190; width: 260
