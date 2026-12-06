@@ -131,16 +131,18 @@ Feature: Liquid Glass in the macOS and iOS styles
         import Ljos.Controls.macOS
         Item {
           objectName: "probe"
-          property bool border: MacOSTheme.glassContrast || MacOSTheme.glassBorders
+          property bool contrast: MacOSTheme.glassContrast
+          property bool borders: MacOSTheme.glassBorders
         }
         """
-      Then the property "border" of "probe" is true
+      Then the property "contrast" of "probe" is <contrast>
+      And the property "borders" of "probe" is <borders>
 
       Examples:
-        | setting                      | given  |
-        | contrast                     | "high" |
-        | show borders                 | true   |
-        | differentiate without color  | true   |
+        | setting                      | given  | contrast | borders |
+        | contrast                     | "high" | true     | false   |
+        | show borders                 | true   | false    | true    |
+        | differentiate without color  | true   | false    | true    |
 
   Rule: Controls are glass, content is not
 
