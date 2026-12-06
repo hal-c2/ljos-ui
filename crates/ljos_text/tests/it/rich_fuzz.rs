@@ -12,7 +12,7 @@
 //!
 //!   ```sh
 //!   LJOS_FUZZ_SECONDS=180 LJOS_FUZZ_OUT=/some/scratch/dir \
-//!       cargo test -p ljos_text --release --test rich_fuzz -- --ignored --nocapture
+//!       cargo test -p ljos_text --release --test it -- rich_fuzz:: --ignored --nocapture
 //!   ```
 //!
 //!   What it breaks is written to `LJOS_FUZZ_OUT`; move it into the corpus.
