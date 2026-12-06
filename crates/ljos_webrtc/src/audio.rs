@@ -163,6 +163,108 @@ impl Reblocker {
     }
 }
 
+/// What a microphone hands over, as it comes: blocks of any rate and
+/// channel count, from the capture's thread. Clones are the same queue.
+///
+/// At most [`HEARD_MOST`] waits: a sender that has stopped reading (its
+/// worker is busy, or gone) drops the oldest rather than build up a delay.
+#[derive(Clone, Default)]
+pub struct Heard(std::sync::Arc<std::sync::Mutex<HeardQueue>>);
+
+/// How much a microphone's sound may wait for its sender.
+pub const HEARD_MOST: std::time::Duration = std::time::Duration::from_millis(500);
+
+#[derive(Default)]
+struct HeardQueue {
+    blocks: std::collections::VecDeque<(u32, usize, Vec<f32>)>,
+    /// Nanoseconds waiting: whole numbers, so that blocks add up exactly.
+    held: u128,
+}
+
+impl std::fmt::Debug for Heard {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Heard").finish_non_exhaustive()
+    }
+}
+
+fn nanos(rate: u32, channels: usize, samples: usize) -> u128 {
+    (samples / channels.max(1)) as u128 * 1_000_000_000 / u128::from(rate.max(1))
+}
+
+impl Heard {
+    fn queue(&self) -> std::sync::MutexGuard<'_, HeardQueue> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Keeps a block of `channels` interleaved at `rate`.
+    pub fn hear(&self, rate: u32, channels: usize, samples: &[f32]) {
+        if samples.is_empty() {
+            return;
+        }
+        let mut q = self.queue();
+        q.held += nanos(rate, channels, samples.len());
+        q.blocks.push_back((rate, channels, samples.to_vec()));
+        while q.held > HEARD_MOST.as_nanos() {
+            let Some((r, c, old)) = q.blocks.pop_front() else {
+                break;
+            };
+            q.held -= nanos(r, c, old.len());
+        }
+    }
+
+    fn take(&self) -> Vec<(u32, usize, Vec<f32>)> {
+        let mut q = self.queue();
+        q.held = 0;
+        q.blocks.drain(..).collect()
+    }
+}
+
+/// A microphone as a track's source: what it has heard since the last
+/// read, at 48 kHz in one channel, whatever it captures in.
+#[derive(Debug)]
+pub struct MicrophoneSource {
+    heard: Heard,
+    /// The microphone's format and the reblocker for it: a new one when
+    /// the format changes (another device).
+    reblocker: Option<((u32, usize), Reblocker)>,
+}
+
+impl MicrophoneSource {
+    pub fn new(heard: Heard) -> Self {
+        MicrophoneSource {
+            heard,
+            reblocker: None,
+        }
+    }
+}
+
+impl AudioSource for MicrophoneSource {
+    fn rate(&self) -> u32 {
+        RATE
+    }
+
+    fn channels(&self) -> usize {
+        1
+    }
+
+    /// All it has, however much is asked: a live source.
+    fn read(&mut self, _frames: usize, out: &mut Vec<f32>) {
+        for (rate, channels, block) in self.heard.take() {
+            let format = (rate, channels);
+            let r = match &mut self.reblocker {
+                Some((f, r)) if *f == format => r,
+                slot => &mut slot.insert((format, Reblocker::new(rate, channels))).1,
+            };
+            r.push(&block);
+            while let Some(frame) = r.pop() {
+                out.extend(frame);
+            }
+        }
+    }
+}
+
 /// The root mean square of `samples`: a track's level, 0 for none.
 pub fn rms(samples: &[f32]) -> f64 {
     if samples.is_empty() {
@@ -276,6 +378,38 @@ mod tests {
         let snr = snr_db(&want[FRAME..], &got[FRAME..]);
         eprintln!("1 kHz from 44.1 kHz: SNR {snr:.1} dB");
         assert!(snr > 50.0, "{snr} dB");
+    }
+
+    #[test]
+    fn a_microphone_is_read_at_48_khz_in_one_channel_whatever_it_hears_in() {
+        let heard = Heard::default();
+        let mut mic = MicrophoneSource::new(heard.clone());
+        let mut tone = Tone::new(1000.0).at(44_100, 2);
+        let mut out = Vec::new();
+        for _ in 0..10 {
+            let mut block = Vec::new();
+            tone.read(441, &mut block);
+            heard.hear(44_100, 2, &block);
+        }
+        mic.read(FRAME, &mut out);
+        // 100 ms less the frames the interpolation waits for.
+        assert_eq!(out.len(), 4 * FRAME);
+        assert!((rms(&out[FRAME..]) - 0.5 / 2f64.sqrt()).abs() < 0.01);
+        out.clear();
+        mic.read(FRAME, &mut out);
+        assert!(out.is_empty());
+    }
+
+    #[test]
+    fn a_microphone_nobody_reads_keeps_half_a_second() {
+        let heard = Heard::default();
+        let mut mic = MicrophoneSource::new(heard.clone());
+        for _ in 0..200 {
+            heard.hear(RATE, 1, &[0.25; 480]);
+        }
+        let mut out = Vec::new();
+        mic.read(FRAME, &mut out);
+        assert_eq!(out.len(), 25 * FRAME);
     }
 
     #[test]
