@@ -422,6 +422,35 @@ Feature: The macOS controls' Liquid Glass measures
       And the property "contentItem.x" of "bar" is 40
       And the property "contentItem.width" of "bar" is 180
 
+    Scenario: A segment is rounded up to a whole device pixel, and the strip starts on one
+      # SwiftUI lays the scene's "Three" out 59.08 wide, its strip 177.23,
+      # but macOS 27 draws each segment 59.5 wide at 2x and the strip 178.5
+      # at x 71–249.5 in a 260 frame at 30 (round 5, every edge on a device
+      # pixel): each segment's width is rounded up to the device pixels, and
+      # the strip's start to the nearest one. Ljós rounds to the screen's
+      # pixels, never to coarser ones than a 2x screen's, so a 1x render
+      # lines up with Apple's 2x pictures.
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.macOS
+        TabBar {
+          objectName: "bar"
+          width: 260
+          currentIndex: 1
+          TabButton { objectName: "first"; text: "One"; implicitWidth: 40 }
+          TabButton { objectName: "second"; text: "Two"; implicitWidth: 44 }
+          TabButton { objectName: "third"; text: "Three"; implicitWidth: 59.08 }
+        }
+        """
+      Then the property "width" of "first" is 59.5
+      And the property "width" of "second" is 59.5
+      And the property "width" of "third" is 59.5
+      And the property "implicitWidth" of "bar" is 178.5
+      And the property "background.x" of "bar" is 41
+      And the property "background.width" of "bar" is 178.5
+      And the property "contentItem.x" of "bar" is 41
+
     Scenario: A segment pads its text as a glass button does
       Given the QML:
         """qml

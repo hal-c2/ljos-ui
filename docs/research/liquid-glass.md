@@ -420,13 +420,22 @@ How the macOS controls lay out, measured on macOS 27 against
   segment's (each pads its text 12, as a glass button does), and the
   control hugs them, centred in a wider frame: three segments are 178.5
   wide at x 71–249.5 in a 260 frame at 30, the selected one 59.5 at
-  130.5–190 (round 4, at 2x; every edge on a device pixel). Ljós's kit
-  render at 1x reads 58 and 176 when only whole pixels count, but its
-  partly covered edge pixels put the segment at about 59 (130.5–189.5)
-  and the strip at about 177 (71.5–248.5): "Three" is 34 of ink on both,
-  and the half point left is the text's advance at 1x against Apple's
-  at 2x. DECISION: no change; the kit should grab the controls at 2x,
-  as round 4 grabbed the edge, before a half point is fitted.
+  130.5–190 (rounds 4 and 5, at 2x; every edge on a device pixel).
+  SwiftUI lays the same "Three" out 59.08 wide and the strip 177.23 at
+  71.38–248.62 (round 5's logical geometry), so macOS rounds each
+  segment's width up to whole device pixels (59.08 × 2 = 118.16, drawn
+  119) and starts the strip on the nearest one (70.75 → 71). Ljós's kit
+  render at 1x before this drew exactly the logical strip: partly covered
+  edge pixels put it at 71.38–248.62 and the selected segment at
+  130.47–189.53, so its text advance already matched and the 0.42 point
+  per segment round 5 reported is the rounding. Now `TabBar` rounds the
+  segment's width up to `pixelRatio`'s device pixels and the leading
+  side to the nearest one, the trailing side taking the rest.
+  `pixelRatio` is the screen's, never below 2. DECISION: Apple's look is
+  measured only at 2x; a 1x screen keeps half points, so the kit's 1x
+  render and the Mac's scale-2 render line up with Apple's 2x pictures.
+  Predicted: segments 59.5, the strip 71–249.5 (178.5), the selected
+  segment 130.5–190, at 1x and at scale 2.
 - **A glass button draws its edge half a point outside its box.** Each
   of round 4's glass buttons (Glass, Prominent, Back, Forward, Share)
   has a dark device pixel just outside its box on every side: Back's box
@@ -441,7 +450,7 @@ How the macOS controls lay out, measured on macOS 27 against
   and the box pads the text 11.5, so the text stays 12 from the edge.
   Predicted: Back 55.5, Forward 74.5, Share 60, gaps 7 and 7, the row
   29.5–233.5 (204) from a box still at 30, 260. The half point left on
-  Back is its text, as on the segments. A segment, the switch and the
+  Back is its text. A segment, the switch and the
   slider draw no such edge. DECISION: Ljós does not draw the edge dark
   yet: the pixel is (131, 46, 46) beside the red bar's (203, 102, 102)
   and (184, 86, 86) above it, so it is more than a shadow, and fitting
