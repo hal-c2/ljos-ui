@@ -2130,7 +2130,10 @@ mod tests {
         assert_eq!(field.normal_rounded(p, 0.0), n);
         // Rounded by 40, from the corner's centre (40, 40).
         let r = field.normal_rounded(p, 40.0);
-        assert!((r.x + 0.834).abs() < 0.002 && (r.y + 0.551).abs() < 0.002, "{r:?}");
+        assert!(
+            (r.x + 0.834).abs() < 0.002 && (r.y + 0.551).abs() < 0.002,
+            "{r:?}"
+        );
         // Mid-way down the side the corner does not reach.
         let m = field.normal_rounded(Point::new(10.5, 50.5), 40.0);
         assert!((m.x + 1.0).abs() < 1e-9 && m.y.abs() < 1e-9, "{m:?}");
