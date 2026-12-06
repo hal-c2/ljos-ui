@@ -511,13 +511,14 @@ impl Serve {
                     Entry::Panic(message) => panic!("{message}"),
                     Entry::Message(value) => {
                         seq += 1;
+                        // One load a message while nobody records. Read
+                        // before the message is said to run: an observer
+                        // that sees it running and then starts or stops
+                        // the recording knows it began in the one before.
+                        let recording = self.shared.recording();
                         self.shared.running.store(seq, Ordering::Release);
                         self.arm();
-                        // One load a message while nobody records.
-                        let timed = self
-                            .shared
-                            .recording()
-                            .map(|recording| (recording, Instant::now()));
+                        let timed = recording.map(|recording| (recording, Instant::now()));
                         ctx.with(|ctx| self.handle(&ctx, &value));
                         if let Some((recording, began)) = timed {
                             let waited = self.clock.waited.get();
