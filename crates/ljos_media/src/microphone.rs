@@ -350,7 +350,9 @@ pub enum MicrophoneTapError {
 ///
 /// # Errors
 /// `input` is not an `AudioInput`, or the system has not granted the
-/// microphone permission ([`Permission::Microphone`]).
+/// microphone permission ([`Permission::Microphone`]). Its status is only
+/// read here, never asked for: a program requests `MicrophonePermission`
+/// and taps once it is granted.
 pub fn tap_microphone(
     engine: &Engine,
     input: ObjectId,
