@@ -481,9 +481,11 @@ Feature: A program built from a directory carries only what its files reach
     carried when a file the program reaches names it: a path written out
     in a property, `Qt.resolvedUrl` or `new URL(…, import.meta.url)`, or
     one in a string a binding or a script holds, wherever it is read. A
-    path computed while the program runs names nothing the build can
-    see: `--keep` keeps the files it may name, and a program that asks
-    for one the build left out is told so.
+    path computed while the program runs keeps the files the parts of it
+    written out bound (`"img/" + name + ".png"` keeps `img/*.png`). One
+    with nothing written out names nothing the build can see: the build
+    says where it is, `--keep` keeps the files it may name, and a
+    program that asks for a picture the build left out is told so.
 
     Background:
       Given a 4 by 4 image file "img/used.png" filled with "#ff0000"
@@ -542,13 +544,28 @@ Feature: A program built from a directory carries only what its files reach
         | file         |
         | img/used.png |
 
-    Scenario: A picture whose path is computed is carried only when kept
+    Scenario: A picture whose path is computed is carried by the pattern its written parts make
       Given the file "Main.qml":
         """qml
         import QtQuick
         Item {
           property string name: "unused"
           Image { source: "img/" + name + ".png" }
+        }
+        """
+      When the project is packed shaken
+      Then the pack carries the files:
+        | file           |
+        | img/unused.png |
+        | img/used.png   |
+
+    Scenario: A picture whose path is all computed is carried only when kept
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          property string name: ["img", "unused"].join("/") + ".png"
+          Image { source: name }
         }
         """
       When the project is packed shaken
@@ -559,8 +576,8 @@ Feature: A program built from a directory carries only what its files reach
         """qml
         import QtQuick
         Item {
-          property string name: "unused"
-          Image { source: "img/" + name + ".png" }
+          property string name: ["img", "unused"].join("/") + ".png"
+          Image { source: name }
         }
         """
       When the project is packed shaken keeping "img/*.png"
@@ -574,9 +591,9 @@ Feature: A program built from a directory carries only what its files reach
         """qml
         import QtQuick
         Item {
-          property string name: "unused"
+          property string name: ["img", "unused"].join("/") + ".png"
           Image {
-            source: "img/" + name + ".png"
+            source: name
             onStatusChanged: if (status !== Image.Loading) Qt.quit()
           }
         }
@@ -608,6 +625,20 @@ Feature: A program built from a directory carries only what its files reach
       Then the command exits with status 0
       And the command's output mentions "leaves out img/unused.png"
       And the command's output does not mention "img/used.png"
+
+    Scenario: The build's report says where a path it cannot see is computed
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          property string name: ["img", "unused"].join("/") + ".png"
+          Image { source: name }
+        }
+        """
+      And the author's environment has no "MISE_ORIGINAL_CWD"
+      When the author runs "mise-tasks/bundle . --dry"
+      Then the command exits with status 0
+      And the command's output mentions "computed: Main.qml:4:27 may name a file the build leaves out (--keep keeps it)"
 
   Rule: A program its users may change keeps everything
 

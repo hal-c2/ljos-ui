@@ -14,7 +14,10 @@
 //! starts with the name's stem and a dot or an `@`. A file kept that
 //! names others (a model's buffers and textures, the pictures of a
 //! Lottie animation or of a `BorderImage`'s `.sci`) keeps them too.
-//! What a value computed while the program runs names is kept only by a
+//! A path computed while the program runs keeps what the parts of it
+//! written out bound (`"img/" + name + ".png"` keeps `img/*.png`, the
+//! pattern the reach records for it); one with nothing written out
+//! (`modelData.icon`) names nothing, and what it names is kept only by a
 //! keep pattern.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -116,6 +119,17 @@ pub(super) fn left_out(
     for named in &reach.named {
         add_named(&mut names, named);
     }
+    // DECISION: a computed path whose written parts say where it reads
+    // keeps what they bound, as the author wrote the directory and the
+    // suffix (docs/research/14-tree-shaking.md §4); one that is all
+    // computed (`*`) would keep every file, and is kept only by `--keep`.
+    let computed: Vec<&str> = reach
+        .dynamic
+        .iter()
+        .filter(|dynamic| dynamic.kind == reach::DynamicKind::Asset)
+        .flat_map(|dynamic| dynamic.keep.iter().map(String::as_str))
+        .filter(|&pattern| pattern != "*")
+        .collect();
     let mut kept: BTreeSet<&str> = carried
         .iter()
         .filter(|&(_, &may)| !may)
@@ -127,10 +141,20 @@ pub(super) fn left_out(
             if kept.contains(key.as_str()) {
                 continue;
             }
-            let mut paths = std::iter::once(key.as_str())
-                .chain(addresses_of.get(key.as_str()).into_iter().flatten().copied());
+            let mut paths = std::iter::once(key.as_str()).chain(
+                addresses_of
+                    .get(key.as_str())
+                    .into_iter()
+                    .flatten()
+                    .copied(),
+            );
             if paths.any(|path| {
-                names.name(path) || keep.iter().any(|pattern| reach::matches(pattern, path))
+                names.name(path)
+                    || keep
+                        .iter()
+                        .map(String::as_str)
+                        .chain(computed.iter().copied())
+                        .any(|pattern| reach::matches(pattern, path))
             }) {
                 kept.insert(key.as_str());
             }
@@ -236,18 +260,14 @@ mod tests {
     }
 
     fn reaching(assets: &[&str], named: &[&str]) -> Reach {
-        let mut reach = Reach::default();
-        reach.assets = assets.iter().map(|&a| a.to_owned()).collect();
-        reach.named = named.iter().map(|&n| n.to_owned()).collect();
-        reach
+        Reach {
+            assets: assets.iter().map(|&a| a.to_owned()).collect(),
+            named: named.iter().map(|&n| n.to_owned()).collect(),
+            ..Reach::default()
+        }
     }
 
-    fn out(
-        keys: &[&str],
-        reach: &Reach,
-        keep: &[&str],
-        files: &[(&str, &str)],
-    ) -> Vec<String> {
+    fn out(keys: &[&str], reach: &Reach, keep: &[&str], files: &[(&str, &str)]) -> Vec<String> {
         let keep: Vec<String> = keep.iter().map(|&k| k.to_owned()).collect();
         let read = |key: &str| {
             files
@@ -286,7 +306,11 @@ mod tests {
     #[test]
     fn a_compiled_shader_s_name_keeps_its_source() {
         let reach = reaching(&["shaders/wave.frag.qsb"], &[]);
-        let keys = ["shaders/wave.frag", "shaders/wave.ljsh", "shaders/other.frag"];
+        let keys = [
+            "shaders/wave.frag",
+            "shaders/wave.ljsh",
+            "shaders/other.frag",
+        ];
         assert_eq!(out(&keys, &reach, &[], &[]), ["shaders/other.frag"]);
     }
 
@@ -310,7 +334,31 @@ mod tests {
     fn a_keep_pattern_keeps_what_nothing_names() {
         let reach = reaching(&[], &[]);
         let keys = ["img/a.png", "img/b.jpg", "fonts/a.ttf"];
-        assert_eq!(out(&keys, &reach, &["img/*.png"], &[]), ["fonts/a.ttf", "img/b.jpg"]);
+        assert_eq!(
+            out(&keys, &reach, &["img/*.png"], &[]),
+            ["fonts/a.ttf", "img/b.jpg"]
+        );
+    }
+
+    #[test]
+    fn a_computed_path_keeps_what_its_written_parts_bound() {
+        let computed = |keep: &str| reach::Dynamic {
+            file: "Main.qml".to_owned(),
+            line: 2,
+            column: 9,
+            kind: reach::DynamicKind::Asset,
+            keep: vec![keep.to_owned()],
+        };
+        let mut reach = reaching(&[], &[]);
+        reach.dynamic = vec![computed("img/*.png")];
+        let keys = ["img/a.png", "img/b.jpg", "fonts/a.ttf"];
+        assert_eq!(out(&keys, &reach, &[], &[]), ["fonts/a.ttf", "img/b.jpg"]);
+        // All computed, it names nothing the build can see.
+        reach.dynamic = vec![computed("*")];
+        assert_eq!(
+            out(&keys, &reach, &[], &[]),
+            ["fonts/a.ttf", "img/a.png", "img/b.jpg"]
+        );
     }
 
     #[test]
@@ -386,6 +434,9 @@ mod tests {
         let reach = reaching(&[], &[]);
         let keys = ["data/a.json", "img/b.png"];
         let files = [("data/a.json", r#"{"icon":"img/b.png"}"#)];
-        assert_eq!(out(&keys, &reach, &[], &files), ["data/a.json", "img/b.png"]);
+        assert_eq!(
+            out(&keys, &reach, &[], &files),
+            ["data/a.json", "img/b.png"]
+        );
     }
 }

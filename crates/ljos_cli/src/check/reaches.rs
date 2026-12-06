@@ -8,14 +8,18 @@
 //! does not shake needs every one. Then what the build carries of the
 //! controls' styles (§6.4): `style: Basic` and the style files its QML
 //! reaches, or `carries every style` for a build that does not shake.
-//! Last what it leaves out of the files beside its QML (§7, S6): `leaves
+//! Then what it leaves out of the files beside its QML (§7, S6): `leaves
 //! out img/old.png, fonts/title.ttf`, `leaves out no files`, or `carries
-//! every file` for a build that does not shake.
+//! every file` for a build that does not shake. Last, when it leaves any
+//! out, each path computed with nothing of it written out, which names
+//! nothing the build can see: `computed: Main.qml:4:27 may name a file
+//! the build leaves out (--keep keeps it)`.
 
 use std::collections::BTreeSet;
 
 use anyhow::{Context as _, bail};
-use ljos::build::{Carried, EngineOracle, Options, Shake};
+use ljos::build::reach::DynamicKind;
+use ljos::build::{Carried, CarriedFiles, EngineOracle, Options, Shake};
 use ljos_engine::ComponentSource as _;
 use ljos_ir::ImportSource;
 
@@ -97,5 +101,20 @@ pub fn run(check: &Check) -> anyhow::Result<()> {
         .carried_files(&[dir.as_path()], &reach)
         .with_context(|| format!("cannot read the files under {}", dir.display()))?;
     outln!("{}", files.line());
+    // One whose written parts bound it keeps what they bound; one with
+    // nothing written out is kept only by `--keep`, so the author is
+    // told where it is.
+    if matches!(&files, CarriedFiles::Reached { left_out, .. } if !left_out.is_empty()) {
+        for dynamic in &reach.dynamic {
+            if dynamic.kind == DynamicKind::Asset && dynamic.keep.iter().all(|keep| keep == "*") {
+                outln!(
+                    "computed: {}:{}:{} may name a file the build leaves out (--keep keeps it)",
+                    dynamic.file,
+                    dynamic.line,
+                    dynamic.column
+                );
+            }
+        }
+    }
     Ok(())
 }
