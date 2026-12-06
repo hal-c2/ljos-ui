@@ -72,13 +72,16 @@ if [ -n "$verified" ] && [ "$verified" != "$sha" ] \
   exit 1
 fi
 # The jobs by the names the run shows, a shard each, with links; `needs` names only the job.
-# An API failure here or below leaves the issue less detailed, never unfiled.
-failed=$(gh api --paginate "repos/$repo/actions/runs/$RUN_ID/attempts/${RUN_ATTEMPT:-1}/jobs" \
+# An API failure here or below leaves the issue less detailed, never unfiled: an unfiled
+# failure would leave this commit unreported, and main-check-base.sh would check it again.
+needed=$(while IFS= read -r job; do echo "- $job"; done <<<"$unfinished")
+if ! failed=$(gh api --paginate "repos/$repo/actions/runs/$RUN_ID/attempts/${RUN_ATTEMPT:-1}/jobs" \
   --jq '.jobs[] | select(.name != "main-check")
         | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out")
-        | "- [\(.name)](\(.html_url)): \(.conclusion)"') || failed=""
-if [ -z "$failed" ]; then
-  failed=$(while IFS= read -r job; do echo "- $job"; done <<<"$unfinished")
+        | "- [\(.name)](\(.html_url)): \(.conclusion)"'); then
+  failed="$needed"$'\n'"Failed jobs unavailable (the jobs API failed); the [run]($run_url) lists them."
+elif [ -z "$failed" ]; then
+  failed="$needed"
 fi
 if [ -n "$verified" ]; then
   range="Commits since \`verified\` ([compare]($server/$repo/compare/$verified...$sha)):"$'\n'
