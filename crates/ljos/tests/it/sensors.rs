@@ -3,7 +3,7 @@
 //! from whatever thread reads the device, and a source faster than the
 //! frames costs the UI one reading a frame.
 
-mod common;
+use crate::common;
 
 use std::cell::RefCell;
 use std::rc::Rc;
