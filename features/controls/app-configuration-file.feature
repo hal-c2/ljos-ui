@@ -21,14 +21,22 @@ Feature: An application's own controls configuration file
   file's setting, and a file QT_QUICK_CONTROLS_CONF names in place of the
   program's own.
 
+  # The button is in a file of its own that imports only QtQuick.Controls:
+  # Main.qml imports QtQuick.Controls.Material for the attached settings,
+  # which would give it Material's Button whatever style is chosen.
   Background:
-    Given the file "Main.qml":
+    Given the file "Probe.qml":
+      """qml
+      import QtQuick.Controls
+      Button { text: "Go" }
+      """
+    And the file "Main.qml":
       """qml
       import QtQuick
       import QtQuick.Controls
       import QtQuick.Controls.Material
       ApplicationWindow {
-        Button { id: button; text: "Go" }
+        Probe { id: button }
         Component.onCompleted: {
           console.warn("theme " + Material.theme + " accent " + Material.accent)
           console.warn("button " + button.implicitHeight)
