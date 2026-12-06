@@ -23,6 +23,7 @@ use tokio::sync::oneshot;
 
 use super::args::{self, Act, INSTRUCTIONS, Kind, Resource, SERVER_NAME};
 use super::holders::Holders;
+use super::redact::SharedMasks;
 use super::reload::{ReloadFeed, ReloadState};
 use super::watch::ChangeFeed;
 
@@ -99,6 +100,8 @@ pub struct InspectorSurface {
     /// What the UI thread is doing, once the inspector has seen the
     /// engine: a request it does not answer in time is answered with it.
     marker: Arc<OnceLock<TurnMarker>>,
+    /// The secret book's masks, for the mailboxes told here.
+    masks: Arc<SharedMasks>,
 }
 
 impl fmt::Debug for InspectorSurface {
@@ -158,6 +161,7 @@ impl InspectorSurface {
         feed: Arc<ReloadFeed>,
         changes: Arc<ChangeFeed>,
         marker: Arc<OnceLock<TurnMarker>>,
+        masks: Arc<SharedMasks>,
     ) -> Self {
         let release = handle.clone();
         let holders = Holders::new(move |holder| release_holder(&release, holder));
@@ -170,6 +174,7 @@ impl InspectorSurface {
             changes,
             holders,
             marker,
+            masks,
         }
     }
 
@@ -309,13 +314,17 @@ impl InspectorSurface {
         }
         if let Kind::Processes(a) = &kind
             && !a.wants_the_ui_thread()
+            && !super::observe::names_an_owner()
         {
             // Read here, so a UI thread that is stuck still shows its
-            // inbox filling up.
+            // inbox filling up. A worker's inbox, named after its owner,
+            // waits for the UI thread to look at what the fields hold,
+            // and is told without it when it does not answer.
             return Ok(super::observe::with_mailboxes(
                 ToolReply::from(json!({})),
                 a,
                 per_copy,
+                &self.masks.get(),
             ));
         }
         if let Kind::Watch(a) = &kind {
@@ -378,13 +387,23 @@ impl InspectorSurface {
         let answer = self.ask(kind, per_copy, ctx).await;
         if let Some(a) = processes {
             return match answer {
-                Ok(reply) => Ok(super::observe::with_mailboxes(reply, &a, per_copy)),
+                Ok(reply) => Ok(super::observe::with_mailboxes(
+                    reply,
+                    &a,
+                    per_copy,
+                    &self.masks.get(),
+                )),
                 // A UI thread that does not answer is what the
                 // mailboxes are looked at for: they are still told.
                 Err(e) if matches!(e.code, ErrorCode::Timeout | ErrorCode::Busy) => {
                     let reply = ToolReply::from(json!({ "ui_thread": e.message.clone() }))
                         .with_text(e.message);
-                    Ok(super::observe::with_mailboxes(reply, &a, per_copy))
+                    Ok(super::observe::with_mailboxes(
+                        reply,
+                        &a,
+                        per_copy,
+                        &self.masks.get(),
+                    ))
                 }
                 Err(e) => Err(e),
             };

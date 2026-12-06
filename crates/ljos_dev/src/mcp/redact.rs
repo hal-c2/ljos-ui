@@ -8,6 +8,7 @@
 //! told later is masked with all of them, not only the ones there now.
 
 use std::collections::{HashSet, VecDeque};
+use std::sync::{Arc, PoisonError, RwLock};
 
 use ljos_mcp_core::SurfaceError;
 use serde_json::Value;
@@ -102,6 +103,29 @@ pub(crate) fn mask_error(e: &mut SurfaceError, secrets: &[String]) {
     mask_text(&mut e.message, secrets);
     if let Some(details) = e.details.as_mut() {
         mask_json(details, secrets);
+    }
+}
+
+/// The masks of the inspector's book ([`SecretBook::secrets`]) as the
+/// server's thread reads them. It tells the mailboxes without the UI
+/// thread, and a worker's inbox is named after its owner, which may be
+/// bound to what a hidden field holds: it is masked with what the book
+/// knows, as the UI thread masks its own rows.
+#[derive(Debug, Default)]
+pub(crate) struct SharedMasks(RwLock<Arc<[String]>>);
+
+impl SharedMasks {
+    /// Makes what `book` knows now the masks.
+    pub(crate) fn publish(&self, book: &SecretBook) {
+        *self.0.write().unwrap_or_else(PoisonError::into_inner) = book.secrets().into();
+    }
+
+    /// The masks, longest first.
+    pub(crate) fn get(&self) -> Arc<[String]> {
+        self.0
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 }
 

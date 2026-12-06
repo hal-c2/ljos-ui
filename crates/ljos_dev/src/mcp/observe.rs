@@ -11,6 +11,7 @@
 //! are read from [`ljos_runtime::observe`] on the server's thread, so a
 //! UI thread that is stuck still shows its inbox filling up.
 
+use std::borrow::Cow;
 use std::fmt::Write as _;
 use std::time::Instant;
 
@@ -23,7 +24,7 @@ use serde_json::{Value, json};
 
 use super::args::{Act, Kind, Resource};
 use super::process::{NAME_KEPT, Process, current_tid};
-use super::redact::SecretBook;
+use super::redact::{self, SecretBook};
 use super::room::Room;
 use super::surface::DevReq;
 use crate::top::{FrameStats, owner_name};
@@ -149,12 +150,30 @@ fn micros(d: std::time::Duration) -> u64 {
     u64::try_from(d.as_micros()).unwrap_or(u64::MAX)
 }
 
+/// Whether a mailbox is named by the application: a worker's inbox is
+/// named after its owner, and an owner's name may be bound to what a
+/// hidden field holds. Such a mailbox is told once the UI thread has
+/// looked at the fields, so that the mask knows what they hold.
+pub(crate) fn names_an_owner() -> bool {
+    observe::mailboxes(0).iter().any(|m| m.thread.is_some())
+}
+
 /// The mailboxes `args` asks for, each with its line, read on the
-/// server's thread.
-fn mailbox_rows(args: &ProcessesArgs) -> Vec<(Value, String)> {
+/// server's thread and masked with `masks`, the secret book's
+/// ([`SharedMasks`](redact::SharedMasks)). A mailbox is asked for by the name it is told by:
+/// one that names a secret finds nothing.
+fn mailbox_rows(args: &ProcessesArgs, masks: &[String]) -> Vec<(Value, String)> {
     let peek = args.peek.unwrap_or(0).min(MAX_PEEK);
     let all: Vec<MailboxSample> = observe::mailboxes(peek)
         .into_iter()
+        .map(|mut m| {
+            // A name made at run time may be an owner's; one the code
+            // spelled out holds nothing a field does.
+            if let Cow::Owned(name) = &mut m.name {
+                redact::mask_text(name, masks);
+            }
+            m
+        })
         .filter(|m| args.mailbox.as_deref().is_none_or(|n| n == m.name))
         .collect();
     all.iter()
@@ -181,7 +200,10 @@ fn mailbox_rows(args: &ProcessesArgs) -> Vec<(Value, String)> {
             if let Some(thread) = &m.thread {
                 row["thread"] = json!(thread);
             }
-            (row, mailbox_line(m))
+            let mut line = mailbox_line(m);
+            redact::mask_json(&mut row, masks);
+            redact::mask_text(&mut line, masks);
+            (row, line)
         })
         .collect()
 }
@@ -218,16 +240,18 @@ fn mailbox_line(m: &MailboxSample) -> String {
 }
 
 /// Adds the mailboxes `args` asks for to `reply`, the answer of the UI
-/// thread (or, when it gave none, an empty one).
+/// thread (or, when it gave none, an empty one), masked with `masks` as
+/// the UI thread masked its rows.
 pub(crate) fn with_mailboxes(
     mut reply: ToolReply,
     args: &ProcessesArgs,
     per_copy: usize,
+    masks: &[String],
 ) -> ToolReply {
     if !args.wants_mailboxes() {
         return reply;
     }
-    let rows = mailbox_rows(args);
+    let rows = mailbox_rows(args, masks);
     if reply.structured.get("processes").is_none() {
         reply.structured["processes"] = json!([]);
     }
@@ -1197,6 +1221,7 @@ mod tests {
             ToolReply::from(json!({ "processes": rows })).with_text("the processes"),
             &args,
             per_copy,
+            &[],
         );
         let (answer, text) = (&reply.structured, reply.text.as_deref().unwrap());
         assert!(answer.to_string().len() <= per_copy);
