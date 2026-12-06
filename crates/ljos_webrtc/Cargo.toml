@@ -1,0 +1,29 @@
+[package]
+name = "ljos_webrtc"
+description = "The Ljos.WebRtc module: W3C peer connections and their data channels, on webrtc-rs's sans-IO rtc, as an opt-in crate"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The engine directly, as ljos_platform is written: the derive and
+# `ljos_impl` name their paths through `::ljos_engine`.
+ljos_engine = { path = "../ljos_engine" }
+# The Engine's clock and timer ids.
+ljos_runtime = { path = "../ljos_runtime" }
+# The inbox a socket's thread posts its datagrams through.
+ljos_platform = { path = "../ljos_platform" }
+rtc.workspace = true
+bytes.workspace = true
+
+[dev-dependencies]
+# The UDP test compiles its QML against the types an engine registers,
+# this crate's among them (`ljos::dev::EngineOracle`).
+ljos = { path = "../ljos", default-features = false, features = ["dev-qml"] }
+ljos_compiler = { path = "../ljos_compiler" }
+
+[lints]
+workspace = true

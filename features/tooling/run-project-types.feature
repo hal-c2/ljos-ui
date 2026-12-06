@@ -195,6 +195,64 @@ Feature: Running a project whose types are described by its ljostypes.json
       When the author starts "ljos run Main.qml --headless --mcp=inspect"
       Then the application's errors mention "ljos: ljostypes.json: App.Media.Player attaches PlayerInfo, which does not stand in"
 
+  Rule: A library file the file calls a singleton is one object, as Qt's is
+    A library's QML file that says `pragma Singleton` is written in the
+    file as `"singletonFile": true`. A file that declares one as an object
+    is refused with Qt's words, as a build that reads the file refuses it.
+
+    Scenario: A file that declares it as an object does not run
+      Given the file "types/kit.json":
+        """json
+        {"format": 2, "modules": [{"uri": "App.Kit", "versions": ["1.0"], "types": [
+          {"name": "Palette", "since": "1.0", "base": "QtObject", "baseModule": "QtQml",
+           "singletonFile": true, "creatable": true, "defaultProperty": null, "attached": null,
+           "properties": [{"name": "accent", "type": "string", "kind": "value", "readonly": false,
+             "final": true, "required": false, "constant": false, "group": false,
+             "notify": "accentChanged"}],
+           "signals": [], "methods": []}]}]}
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        import App.Kit
+
+        Item {
+            Palette { }
+            Component.onCompleted: Qt.quit()
+        }
+        """
+      When the author runs "ljos run Main.qml --headless --types types/kit.json"
+      Then the command exits with status 1
+      And the command's output mentions "Composite Singleton Type Palette is not creatable."
+
+    Scenario: Its members are read from the one object
+      Given the file "types/kit.json":
+        """json
+        {"format": 2, "modules": [{"uri": "App.Kit", "versions": ["1.0"], "types": [
+          {"name": "Palette", "since": "1.0", "base": "QtObject", "baseModule": "QtQml",
+           "singletonFile": true, "creatable": true, "defaultProperty": null, "attached": null,
+           "properties": [{"name": "accent", "type": "string", "kind": "value", "readonly": false,
+             "final": true, "required": false, "constant": false, "group": false,
+             "notify": "accentChanged"}],
+           "signals": [], "methods": []}]}]}
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        import App.Kit
+
+        Item {
+            Component.onCompleted: {
+                Palette.accent = "teal"
+                console.log("accent is " + Palette.accent)
+                Qt.quit()
+            }
+        }
+        """
+      When the author runs "ljos run Main.qml --headless --types types/kit.json"
+      Then the command exits with status 0
+      And the command's output mentions "accent is teal"
+
   Rule: What the file does not describe is a mistake, as in a build
 
     Scenario: A handler of a signal the type does not have stops the run

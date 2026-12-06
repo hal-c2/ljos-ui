@@ -211,6 +211,11 @@ impl Render {
         if host != HostPrefs::default() {
             ljos_quick::report_system_prefs(&engine, host);
         }
+        // The picture is taken on a virtual clock, which real sockets would
+        // not keep: connections go over the network inside the program,
+        // which does, and the picture is the same on every run.
+        #[cfg(feature = "webrtc")]
+        ljos_webrtc::set_network(&engine, ljos_webrtc::Network::Memory);
         if self.network {
             ljos_platform::Platform::of(&engine)
                 .set_fetcher(std::sync::Arc::new(ljos_platform::HttpFetcher::new()));
@@ -418,6 +423,8 @@ pub(crate) fn register_modules(engine: &Engine) {
     ljos_positioning::register(engine);
     #[cfg(feature = "webengine")]
     ljos_webengine::register(engine);
+    #[cfg(feature = "webrtc")]
+    ljos_webrtc::register(engine);
 }
 
 /// Registers what a run with no window and no device has: every module,

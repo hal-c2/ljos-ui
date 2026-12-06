@@ -144,6 +144,11 @@ struct Live {
     /// The window's picture after each frame, when a scenario keeps them,
     /// or why that frame's picture could not be drawn.
     kept: Option<Vec<KeptPicture>>,
+    /// How often time that passed stopped because something was due (a
+    /// timer, a frame, a reload): each is a wake a host would have had.
+    wakes: u64,
+    /// `wakes` when a step last counted them.
+    wakes_counted: Option<u64>,
 }
 
 #[derive(Default)]
@@ -489,6 +494,8 @@ impl LjosBackend {
         ljos_media::register(&engine);
         ljos_media::use_null_audio(&engine);
         ljos_webengine::register(&engine);
+        ljos_webrtc::register(&engine);
+        ljos_webrtc::set_network(&engine, ljos_webrtc::Network::Memory);
         ljos_localstorage::register(&engine);
         fixtures::register(&engine);
         let clock = Arc::new(VirtualClock::new());
@@ -538,6 +545,8 @@ impl LjosBackend {
             rest: None,
             rest_due: None,
             kept: None,
+            wakes: 0,
+            wakes_counted: None,
         };
         // A decode takes as long as it takes; scenarios see its result when
         // time is advanced and not before, whatever the machine's speed.
@@ -719,6 +728,7 @@ pub(super) fn oracle() -> ljos::dev::EngineOracle {
                 ljos_positioning::register(&snapshot);
                 ljos_media::register(&snapshot);
                 ljos_webengine::register(&snapshot);
+                ljos_webrtc::register(&snapshot);
                 ljos_localstorage::register(&snapshot);
                 fixtures::register(&snapshot);
                 ljos::dev::EngineOracle::from_engine(&snapshot)
@@ -1161,6 +1171,9 @@ impl Live {
                 return Ok(());
             }
             stops += 1;
+            if advance.stopped_for_something_due() {
+                self.wakes += 1;
+            }
             self.reload_if_due()?;
             self.drive(|d| d.finish_promised())?;
             self.settle()?;
@@ -2229,6 +2242,20 @@ impl Probes for LjosBackend {
         let url = source.url(key_of(file));
         let ran = live.engine.aot_file(&url).unwrap_or(false);
         Ok((ran, live.engine.aot_stats().runs))
+    }
+
+    fn count_timer_wakes(&mut self) -> Result<()> {
+        let live = self.live()?;
+        live.wakes_counted = Some(live.wakes);
+        Ok(())
+    }
+
+    fn timer_wakes_since_counted(&mut self) -> Result<u64> {
+        let live = self.live()?;
+        let from = live
+            .wakes_counted
+            .ok_or_else(|| failed("the application's wakes were not counted"))?;
+        Ok(live.wakes - from)
     }
 
     fn scheduled(&mut self) -> Result<Vec<String>> {

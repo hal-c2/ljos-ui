@@ -43,6 +43,9 @@ struct Place<'a> {
     /// For an optional member of an object, its type without the
     /// `undefined` its absence reads as.
     exact: Option<Ty>,
+    /// It is a native property that `undefined` resets: it is given
+    /// `undefined` as well as its type, and reads as its type after.
+    resets: bool,
 }
 
 /// The name a record of the checker's gives an object literal's
@@ -2906,6 +2909,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                             ty,
                             key: None,
                             exact: None,
+                            resets: false,
                         })
                     }
                     // JavaScript evaluates the value before the target's
@@ -2948,16 +2952,27 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     }
                 };
                 if !place.name.is_empty() {
+                    let takes = if place.resets {
+                        self.arena.or(place.ty, Ty::UNDEFINED)
+                    } else {
+                        place.ty
+                    };
                     self.check_assign(
                         &place.name,
-                        place.ty,
+                        takes,
                         &place.word,
                         given,
                         assignment.right.span(),
                     );
                 }
                 if let Some((key, local)) = place.key {
-                    let now = self.narrowed(place.ty, given);
+                    // A reset is not held: the property reads as its type
+                    // again (a size as its implicit size), not undefined.
+                    let now = if place.resets && self.arena.has_undefined(given) {
+                        place.ty
+                    } else {
+                        self.narrowed(place.ty, given)
+                    };
                     let fact = Fact {
                         key,
                         local,
@@ -3530,6 +3545,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 word: self.word(local.ty),
                 key: Some((name, Some(local.id))),
                 exact: None,
+                resets: false,
             });
         }
         if self.module.is_some() {
@@ -3553,6 +3569,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             word: self.qml_word(&own),
             key: Some((name, None)),
             exact: None,
+            resets: own.resets,
         })
     }
 
@@ -3572,6 +3589,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 word: self.qml_word(&own),
                 key,
                 exact: None,
+                resets: own.resets,
             });
         }
         let ty = self.member(object, name);
@@ -3588,6 +3606,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             word: self.word(ty),
             key,
             exact,
+            resets: false,
         })
     }
 

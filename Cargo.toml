@@ -172,6 +172,10 @@ quick-xml = "0.42"
 # so an application needs no system library and gets the same SQLite
 # everywhere.
 rusqlite = { version = "=0.40.2", default-features = false, features = ["bundled"] }
+# Ljos.WebRtc (ljos_webrtc): webrtc-rs's sans-IO WebRTC. It reads no
+# clock and opens no socket, so the Engine's timers and ljos_webrtc's own
+# network drive it. Its default crypto is ring.
+rtc = "=0.21.2"
 
 # Development tools
 # File events from the kernel (inotify, FSEvents, ReadDirectoryChangesW): nothing polls.
