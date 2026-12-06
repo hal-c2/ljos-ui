@@ -33,6 +33,7 @@ mod log_handler;
 mod manifest;
 mod media_decoder;
 mod media_stream;
+mod microphone;
 mod model_index;
 mod named_types;
 mod native_import;
