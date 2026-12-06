@@ -221,7 +221,9 @@ Feature: The macOS controls' Liquid Glass measures
       Then the property "plated" of "menu" is false
       And the property "implicitWidth" of "menu" is 120
       And the property "indicator.pullDown" of "menu" is false
+      And the property "indicator.glass" of "menu" is false
       And the property "indicator.implicitWidth" of "menu" is 16
+      And the property "name" of "popUpChevrons" is "chevrons-up-down"
 
   Rule: The switch is a wider capsule with a capsule knob
 
@@ -485,15 +487,25 @@ Feature: The macOS controls' Liquid Glass measures
         import Ljos.Controls.macOS
         ComboBox { objectName: "menu"; model: ["Menu", "One", "Two"] }
         """
+      # Round 5 at 2x: Apple's text ink starts 13 in from the plate, a
+      # point before Ljós's did with 13 of padding, and its chevrons are
+      # 7 by 10.5 with a 1.5 stroke, as dark as the text, where Ljós's
+      # were 5.5 by 8 and grey. The plate keeps its width: the point the
+      # text moves to the start goes to the end.
       Then the property "plated" of "menu" is true
       And the property "implicitHeight" of "menu" is 24
       And the property "implicitWidth" of "menu" is at most 100
-      And the property "leftPadding" of "menu" is 13
-      And the property "rightPadding" of "menu" is 33
+      And the property "leftPadding" of "menu" is 12
+      And the property "rightPadding" of "menu" is 34
       And the property "indicator.pullDown" of "menu" is false
       And the property "indicator.filled" of "menu" is false
-      And the property "indicator.implicitWidth" of "menu" is 12
+      And the property "indicator.glass" of "menu" is true
+      And the property "indicator.implicitWidth" of "menu" is 16
+      And the property "indicator.implicitHeight" of "menu" is 16
       And the property "visible" of "popUpPlate" is true
+      And the property "name" of "popUpChevrons" is "chevrons-up-down-glass"
+      And the property "size" of "popUpChevrons" is 16
+      And the property "stroke" of "popUpChevrons" is 1.5
 
     Scenario: A held pop-up button darkens its plate to 16.5 %
       # Apple's pop-up button held down: the label's colour at 16.5 %
@@ -530,10 +542,12 @@ Feature: The macOS controls' Liquid Glass measures
         """
       Then the property "plated" of "menu" is true
       And the property "implicitHeight" of "menu" is 24
-      And the property "leftPadding" of "menu" is 13
-      And the property "rightPadding" of "menu" is 33
+      And the property "leftPadding" of "menu" is 12
+      And the property "rightPadding" of "menu" is 34
       And the property "indicator.pullDown" of "menu" is false
-      And the property "indicator.implicitWidth" of "menu" is 12
+      And the property "indicator.glass" of "menu" is true
+      And the property "indicator.implicitWidth" of "menu" is 16
+      And the property "name" of "popUpChevrons" is "chevrons-up-down-glass"
 
   Rule: A toolbar item with text has a glass button's padding
 

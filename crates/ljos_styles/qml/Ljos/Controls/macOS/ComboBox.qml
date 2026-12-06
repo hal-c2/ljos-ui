@@ -35,19 +35,23 @@ T.ComboBox {
     // mirroring swaps.
     // Liquid Glass (macOS 26): a pop-up button that is not editable is a
     // plain plate (impl/PopUpPlate.qml), measured on macOS 27: 24 high, the
-    // text 13 in from the start, a 12-point indicator whose middle is 13 in
-    // from the end. The indicator is the pop-up button's up and down
+    // text 12 in from the start (round 5: its ink at 273 on a plate at
+    // 260, Ljós's at 274 with 13), and chevrons 7 by 10.5 whose middle is
+    // 13 in from the end (impl/PopUpArrows.qml's `glass`, in a 16-point
+    // box, as dark as the text). The indicator is the pop-up button's up and down
     // chevrons (HIG "Pop-up buttons": it picks one of a list), not the
     // pull-down menu's single one the measured SwiftUI Menu draws. DECISION: drawn with or without
     // `outline`, as macOS 26's menu-style Picker has it; `outline` frames
     // only the flat look.
     readonly property bool plated: MacOSTheme.glass && !editable
-    readonly property real startSpace: (plated ? 13 : MacOSTheme.spacing)
+    readonly property real startSpace: (plated ? 12 : MacOSTheme.spacing)
                                        + (iconName.length > 0 ? MacOSTheme.iconSize + MacOSTheme.spacingSmall : 0)
-    // DECISION: with the plate, 33 from the text to the end: the chevron's
-    // box and the 13 to its middle, and 14 between it and the text, which
-    // makes Apple's "Menu" 81.5 wide with its 35-point word.
-    readonly property real endSpace: plated ? 33 : MacOSTheme.spacing + 16 + MacOSTheme.spacingSmall
+    // DECISION: with the plate, 34 from the text to the end: the chevrons'
+    // 16-point box, its middle 13 from the end, and 13 between it and the
+    // text. The point the text moved to the start is given to the end, so
+    // the plate keeps its width (Apple's "Menu" is 81.5 wide with its
+    // 35.5-point word; Ljós's word is narrower).
+    readonly property real endSpace: plated ? 34 : MacOSTheme.spacing + 16 + MacOSTheme.spacingSmall
     padding: 0
     leftPadding: mirrored ? endSpace : startSpace
     rightPadding: mirrored ? startSpace : endSpace
@@ -119,10 +123,11 @@ T.ComboBox {
             readonly property real inset: control.plated ? 13 - width / 2 : 3
             x: control.mirrored ? inset : control.width - width - inset
             y: (control.height - height) / 2
-            implicitWidth: control.plated ? 12 : 16
-            implicitHeight: control.plated ? 12 : 16
+            implicitWidth: 16
+            implicitHeight: 16
             look: MacOSTheme
             pullDown: control.editable
+            glass: control.plated
             down: control.down
             // A pop-up button without `outline` is borderless: its chevrons
             // show without the square, as they do on the glass plate.

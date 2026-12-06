@@ -155,14 +155,14 @@ reduced, it pulses.
 | `Aqua` (singleton) | above | measures, roles, helpers |
 | `FocusRing` | `shapeRadius`, `ringColor`, `ringWidth`, `shown`, `spread` | the focus ring, placed outside its parent; make it a child of the shape |
 | `Bezel` | `look`, `radius`, `down`, `filled`, `fillColor`, `borderless`, `hovered`, `focusShown` | a push button's plate with shadow, hairline, top light and focus ring; size it from the parent |
-| `Glyph` | `name`, `size`, `color` | small marks on a 16 grid: `check`, `dash`, `chevron-up`, `chevron-down`, `chevrons-up-down`, `chevron-left`, `chevron-right`, `disclosure`, `disclosure-open` |
+| `Glyph` | `name`, `size`, `color`, `stroke` (read-only) | small marks on a 16 grid: `check`, `dash`, `chevron-up`, `chevron-down`, `chevrons-up-down`, `chevrons-up-down-glass` (a glass pop-up button's, 1.5 stroke), `chevron-left`, `chevron-right`, `disclosure`, `disclosure-open` |
 | `CheckMark` | `look`, `checkState`, `down`, `focusShown`, `dimmed`, `radius` | a checkbox square, 14 |
 | `RadioMark` | `look`, `checked`, `down`, `focusShown`, `dimmed` | a radio circle, 14 |
 | `SwitchMark` | `look`, `checked`, `down`, `focusShown`, `dimmed`, `mirrored`, `position` | a switch capsule with its knob, 38×22 |
 | `SliderTrack` | `look`, `horizontal`, `mirrored`, `thickness`, `fillFrom`, `fillTo`, `tickCount`, `tickLength`, `knobSize`, `dimmed` | a slider's groove, accent fill (none with tick marks), ticks below |
 | `SliderKnob` | `look`, `down`, `focusShown`, `ticked`, `horizontal`, `size`, `cross`, `dimmed` | a round knob (a capsule `size` along and `cross` across with Liquid Glass), or an upright capsule pointing at the ticks |
 | `StepperArrows` | `look`, `upPressed`, `downPressed`, `upEnabled`, `downEnabled`, `dimmed`, `radius` | a stepper's two halves, 13×22 |
-| `PopUpArrows` | `look`, `pullDown`, `down`, `filled`, `radius` | the accent square with ⌃⌄ (pop-up) or ⌄ (pull-down / combo box), 16×16 |
+| `PopUpArrows` | `look`, `pullDown`, `down`, `filled`, `glass`, `radius` | the accent square with ⌃⌄ (pop-up) or ⌄ (pull-down / combo box), 16×16; `glass`: a glass pop-up button's 7 × 10.5 chevrons, as dark as the text |
 | `PopUpPlate` | `look`, `down`, `hovered`, `focusShown` | a pop-up button's plain plate and focus ring while Liquid Glass is on; size it from the parent |
 | `FieldBezel` | `look`, `radius`, `focusShown`, `dimmed` | a text field's ground, edge and focus ring, 120×22 |
 | `ProgressTrack` | `look`, `position`, `indeterminate`, `mirrored`, `thickness`, `running`, `dimmed` | a progress bar's track and fill |

@@ -457,7 +457,20 @@ How the macOS controls lay out, measured on macOS 27 against
   it needs the 2x grab too.
 - **A pop-up button** (`Picker(.menu)`) shows up and down chevrons; a
   pull-down (`Menu`) one down chevron. Held, its plate darkens to 16.5 %
-  black (white in dark mode).
+  black (white in dark mode). Round 5 at 2x, Apple | Ljós: the plate
+  260–341.5 | 260–340.3 at the middle row, 24 high on both; "Menu"'s ink
+  273–304.5 | 274–306.5; the chevrons' ink 324–331.5 by 37–47.5 |
+  324.4–330.1 by 37.5–46, so 7 × 10.5 | 5.5 × 8. Each of Apple's
+  chevrons is 7 wide and 4.5 high with a 1.5 stroke, the two 1.5 apart,
+  and as dark as the text: (14, 14, 29) on both over the blue bar, where
+  Ljós's were (47, 47, 94), `secondaryLabel`. Now a glass pop-up button
+  (`PopUpArrows`'s `glass`) draws `Glyph`'s `chevrons-up-down-glass`, a
+  1.5 stroke on its 16 grid, at 16 and in `controlText`, its middle still
+  13 from the end; the text is 12 from the start, not 13, and the end 34,
+  not 33, so the plate keeps its width. Predicted: the text's ink at 273,
+  the chevrons 7 × 10.5 at 323.8–330.8 by 36.8–47.3, as dark as the text;
+  the plate unchanged, 260–340.3 (80.3; Apple's 81.5 is its wider word).
+  The flat style's chevrons are unchanged.
 - **A prominent button's fill is opaque**: Apple's light one reads
   (1, 116, 242) over both an orange and a yellow bar. Ljós's
   `prominentAlpha` is 1 (§5): the accent alone, `#007aff` a few levels

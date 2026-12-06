@@ -23,8 +23,9 @@ T.ComboBox {
     readonly property real arrowsInset: 3
     // Liquid Glass (macOS 26): a pop-up button that is not editable is a
     // plain plate (impl/PopUpPlate.qml), measured on macOS 27: 24 high, the
-    // text 13 in from the start, a 12-point indicator whose middle is 13 in
-    // from the end. The indicator is the pop-up button's up and down
+    // text 12 in from the start, chevrons 7 by 10.5 whose middle is 13 in
+    // from the end (impl/PopUpArrows.qml's `glass`, in a 16-point box, as
+    // dark as the text). The indicator is the pop-up button's up and down
     // chevrons (HIG "Pop-up buttons": it picks one of a list), not the
     // pull-down menu's single one the measured SwiftUI Menu draws. It is drawn whether or not the
     // combo box is flat, as macOS 26's menu-style Picker has it.
@@ -39,12 +40,13 @@ T.ComboBox {
     spacing: 4
     verticalPadding: 2
     // The text keeps clear of the indicator, whichever side it is on, and
-    // sits 8 in from a plate's edge or 6 from a field's.
-    readonly property real textInset: control.plated ? 13 : control.editable ? 6 : 8
-    // DECISION: with the plate, 33 from the text to the end: the chevron's
-    // box and the 13 to its middle, and 14 between it and the text, which
-    // makes Apple's "Menu" 81.5 wide with its 35-point word.
-    readonly property real arrowsSpace: control.plated ? 33 - textInset
+    // sits 8 in from a plate's edge (12 from a glass one's) or 6 from a field's.
+    readonly property real textInset: control.plated ? 12 : control.editable ? 6 : 8
+    // DECISION: with the plate, 34 from the text to the end: the chevrons'
+    // 16-point box, its middle 13 from the end, and 13 between it and the
+    // text. The point the text moved to the start is given to the end, so
+    // the plate keeps its width.
+    readonly property real arrowsSpace: control.plated ? 34 - textInset
                                         : !indicator || !indicator.visible ? 0
                                         : indicator.width + arrowsInset + spacing
     leftPadding: textInset + (control.mirrored ? arrowsSpace : 0)
@@ -103,10 +105,11 @@ T.ComboBox {
             readonly property real inset: control.plated ? 13 - width / 2 : control.arrowsInset
             x: control.mirrored ? inset : control.width - width - inset
             y: (control.height - height) / 2
-            implicitWidth: control.plated ? 12 : 16
-            implicitHeight: control.plated ? 12 : 16
+            implicitWidth: 16
+            implicitHeight: 16
             look: control.look
             pullDown: control.editable
+            glass: control.plated
             filled: !control.plated
             down: control.down
             visible: control.plated || !control.flat || control.down || control.editable
