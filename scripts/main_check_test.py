@@ -212,14 +212,28 @@ class Report(Stand):
         self.assertIn("There is no `verified` commit yet", body)
         self.assertNotIn("Not Found", body)
 
-    def test_a_verified_that_cannot_be_read_stops_the_report(self):
+    def test_a_pass_whose_verified_cannot_be_read_reports_nothing(self):
+        # Taken for none, the unread ref would be created over a newer one. Unreported, the
+        # next main check looks at this commit again.
         self.given(ref_error=502, issues=[{"number": 9}])
-        for needs in (PASSED, FAILED):
-            out = self.report(needs)
-            self.assertEqual(out.returncode, 1)
-            self.assertIn("::error title=Main check::could not read the verified branch", out.stdout)
-            self.assertIn("HTTP 502", out.stderr)
+        out = self.report(PASSED)
+        self.assertEqual(out.returncode, 1)
+        self.assertIn("::error title=Main check::could not read the verified branch", out.stdout)
+        self.assertIn("HTTP 502", out.stderr)
         self.assertEqual(self.made(), [])
+
+    def test_a_failure_whose_verified_cannot_be_read_still_files_the_issue(self):
+        # Unfiled, a broken main would go unreported; the issue says the range is missing.
+        self.given(ref_error=502, jobs=[{"name": "test", "html_url": "https://job/1", "conclusion": "failure"}])
+        out = self.report(FAILED)
+        self.assertEqual(out.returncode, 1)
+        self.assertIn("HTTP 502", out.stderr)
+        create = self.made()[-1]
+        self.assertEqual(create[:2], ["issue", "create"])
+        body = create[create.index("--body") + 1]
+        self.assertIn("- [test](https://job/1): failure", body)
+        self.assertIn("Commit range unavailable", body)
+        self.assertNotIn("compare/", body)
 
     def test_a_failure_whose_commit_list_fails_still_files_the_issue(self):
         # No compare answers: the behind check cannot say behind, and the commit list is missing.
