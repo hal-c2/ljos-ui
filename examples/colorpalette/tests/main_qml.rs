@@ -2,7 +2,7 @@
 //! `corpus/qtdoc/examples/demos/colorpaletteclient` compiled the
 //! way the gallery compiles it (`Project::load` over the example
 //! directory, the harness shape of
-//! `crates/ljos_controls/tests/navigation.rs`), then created
+//! `crates/ljos_controls/tests/it/navigation.rs`), then created
 //! against an Engine this crate's types are registered on. No
 //! network is touched: nothing fetches until a server is picked,
 //! and this test never picks one.
