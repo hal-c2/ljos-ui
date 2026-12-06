@@ -121,8 +121,9 @@ READERS = {
 }
 
 # Tests that read the QML files of the whole tree, wherever they are: the formatter's and
-# the editor's round trips and the compiler's keys (ljos_fmt, ljos_edit and ljos_compiler's
-# tests/corpus.rs and tests/keys.rs). A .qml file anywhere tests them too.
+# the editor's round trips and the compiler's keys (ljos_fmt's and ljos_edit's
+# tests/corpus.rs, ljos_compiler's tests/it/corpus.rs and tests/it/keys.rs). A .qml file
+# anywhere tests them too.
 QML_READERS = ("ljos_compiler", "ljos_edit", "ljos_fmt")
 
 # The feature files a path outside crates/ selects, besides its own directory's.

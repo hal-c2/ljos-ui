@@ -39,7 +39,7 @@ fn example_dir() -> PathBuf {
 
 /// The corpus is a submodule the check job does not check out; without
 /// it a test says on the terminal that it was skipped and why, and
-/// passes (the convention of `crates/ljos_compiler/tests/corpus.rs`).
+/// passes (the convention of `crates/ljos_compiler/tests/it/corpus.rs`).
 fn corpus_present(test: &str) -> bool {
     let dir = example_dir();
     if dir.is_dir() {
