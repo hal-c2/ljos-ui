@@ -52,6 +52,7 @@ mod paged_model;
 mod painted_item;
 mod prelude_last;
 mod quit;
+mod reach_report;
 mod record_identity;
 mod records;
 mod refused_root;
