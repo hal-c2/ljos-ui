@@ -1178,8 +1178,30 @@ pub(crate) fn sync(e: &Engine, pc: ObjectId) {
             },
             Kind::Audio => start_audio(e, pc, idx, id, track, local.tone, now),
         };
-        let Some(how) = how else {
-            continue;
+        let how = match how {
+            Ok(Some(how)) => how,
+            // A camera that is no longer one: there is nothing to send.
+            Ok(None) => continue,
+            Err(err) => {
+                // Tried once, as a receiver's thread is: the track is sent
+                // no more, and the next sync does not try again.
+                driver::media_of(e, pc, |a| {
+                    let Some(tx) = a.media.txs.get_mut(idx) else {
+                        return;
+                    };
+                    tx.send_failed = true;
+                    if !std::mem::replace(&mut tx.warned, true) {
+                        let what = match kind {
+                            Kind::Video => "video",
+                            Kind::Audio => "audio",
+                        };
+                        eprintln!(
+                            "Ljos.WebRtc: no thread to encode {what} on: {err}; the track is sent no more"
+                        );
+                    }
+                });
+                continue;
+            }
         };
         let extra = driver::media_of(e, pc, |a| {
             let tx = a.media.txs.get_mut(idx)?;
@@ -1227,16 +1249,14 @@ fn start_video(
     id: u64,
     camera: ObjectId,
     now: Instant,
-) -> Option<How> {
+) -> std::io::Result<Option<How>> {
     let worker = Worker::spawn("ljos-webrtc-h264", move || {
         VideoEncode::new(now, VIDEO_KBPS)
-    })
-    .inspect_err(|err| eprintln!("Ljos.WebRtc: no thread to encode video on: {err}"))
-    .ok()?;
+    })?;
     let slot = Arc::new(Mutex::new(Slot::default()));
     let post = Platform::of(e).poster();
     let shared = Arc::clone(&slot);
-    let tap = tap_camera(e, camera, move |frame| {
+    let Ok(tap) = tap_camera(e, camera, move |frame| {
         let first = {
             let mut s = lock(&shared);
             s.frame = Some(frame.clone());
@@ -1245,14 +1265,15 @@ fn start_video(
         if first {
             post.send(move |e| frame_ready(e, pc, idx, id));
         }
-    })
-    .ok()?;
-    Some(How::Video {
+    }) else {
+        return Ok(None);
+    };
+    Ok(Some(How::Video {
         camera,
         _tap: tap,
         slot,
         worker,
-    })
+    }))
 }
 
 fn start_audio(
@@ -1263,39 +1284,41 @@ fn start_audio(
     track: Option<ObjectId>,
     tone: f64,
     now: Instant,
-) -> Option<How> {
+) -> std::io::Result<Option<How>> {
     let given = track.and_then(|t| e.extension::<Sources>().of.borrow_mut().remove(&t));
     let source = given.unwrap_or_else(|| Box::new(Tone::new(tone)));
     let worker = Worker::spawn("ljos-webrtc-opus", move || {
         AudioEncode::new(now, source)
             .inspect_err(|err| eprintln!("Ljos.WebRtc: no Opus encoder: {err}"))
             .ok()
-    })
-    .inspect_err(|err| eprintln!("Ljos.WebRtc: no thread to encode audio on: {err}"))
-    .ok()?;
+    })?;
     let at = e.now();
     let timer = e.call_at(at.saturating_add(AUDIO_TICK), move |e| {
         audio_tick(e, pc, idx, id);
     });
-    Some(How::Audio {
+    Ok(Some(How::Audio {
         worker,
         timer: Some(timer),
         last: at,
-    })
+    }))
 }
 
-fn start_pattern(e: &Engine, pc: ObjectId, idx: usize, id: u64, now: Instant) -> Option<How> {
+fn start_pattern(
+    e: &Engine,
+    pc: ObjectId,
+    idx: usize,
+    id: u64,
+    now: Instant,
+) -> std::io::Result<Option<How>> {
     let worker = Worker::spawn("ljos-webrtc-h264", move || {
         VideoEncode::new(now, VIDEO_KBPS)
-    })
-    .inspect_err(|err| eprintln!("Ljos.WebRtc: no thread to encode video on: {err}"))
-    .ok()?;
+    })?;
     let timer = e.call_at(e.now(), move |e| pattern_tick(e, pc, idx, id));
-    Some(How::Pattern {
+    Ok(Some(How::Pattern {
         worker,
         timer: Some(timer),
         made: 0,
-    })
+    }))
 }
 
 /// Colour bars at three quarters, as a test card has them, and a stripe
