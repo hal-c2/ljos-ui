@@ -31,9 +31,9 @@ Item {
 }
 "#;
 
-const MJPEG: &[u8] = include_bytes!("../../../features/multimedia/media/clip.mjpeg");
-const H264: &[u8] = include_bytes!("../../../features/multimedia/media/clip.h264");
-const MP4: &[u8] = include_bytes!("../../../features/multimedia/media/clip.mp4");
+const MJPEG: &[u8] = include_bytes!("../../../../features/multimedia/media/clip.mjpeg");
+const H264: &[u8] = include_bytes!("../../../../features/multimedia/media/clip.h264");
+const MP4: &[u8] = include_bytes!("../../../../features/multimedia/media/clip.mp4");
 
 struct App {
     engine: Engine,

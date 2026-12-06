@@ -1,7 +1,7 @@
 //! What the system says of its network reaches QML through
 //! `NetworkInformation` and Rust through `ljos::system`.
 
-mod common;
+use crate::common;
 
 use std::cell::RefCell;
 use std::rc::Rc;

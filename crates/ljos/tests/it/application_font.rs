@@ -1,6 +1,6 @@
 //! A plain text item made before the application font changes follows it.
 
-mod common;
+use crate::common;
 
 fn compile(main: &str) -> ljos::MapSource {
     common::compile_main(&ljos::engine(), main)

@@ -2,7 +2,7 @@
 //! gives QML a list of records and reads a script's nested object back,
 //! with no JS source made in between.
 
-mod common;
+use crate::common;
 
 use std::collections::HashMap;
 
