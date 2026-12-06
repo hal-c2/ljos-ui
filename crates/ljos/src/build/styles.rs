@@ -446,11 +446,11 @@ mod tests {
         let full = ljos_controls::style_kit::embedded_pack();
         let files = BTreeSet::from(["QtQuick/Controls/Basic/Button".to_owned()]);
         let pack = filter(full, &files);
-        let keys: Vec<&str> = ljos_controls::style_kit::pack_entries(&pack)
+        let kept: Vec<&str> = ljos_controls::style_kit::pack_entries(&pack)
             .into_iter()
             .map(|(key, _)| key)
             .collect();
-        assert_eq!(keys, ["QtQuick/Controls/Basic/Button"]);
+        assert_eq!(kept, ["QtQuick/Controls/Basic/Button"]);
         assert!(pack.len() < full.len());
         assert!(keys_have(&keys()[..], "QtQuick/Controls/Fusion/Button"));
     }
