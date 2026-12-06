@@ -420,6 +420,47 @@ Feature: A Worker runs a typed module on a thread of its own
         ljos: 1 errors
         """
 
+    Scenario: A component built on Worker is given its module in its own file
+      Given the file "sort.lts":
+        """ts
+        export function onMessage(items: readonly number[]): string {
+          return [...items].sort((a, b) => a - b).join(",")
+        }
+        """
+      And the file "Sorter.ljos":
+        """ljos
+        Worker { module: "./sort.lts" }
+        """
+      And the file "Main.ljos":
+        """ljos
+        Sorter { module: "./sort.lts" }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Main.ljos:1:26: error: `Sorter` is built on Worker, and its module is read and shipped only where the object is written `Worker`: bind `module` in `Sorter`'s own file, or write `Worker { module: "./sort.lts" }` here [worker-module]
+        3 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
+    Scenario: An onMessage that declares no parameter is sent anything that can be copied
+      Given the file "tick.lts":
+        """ts
+        export function onMessage(): number { return 1 }
+        """
+      And the file "Main.ljos":
+        """ljos
+        Item {
+          Worker { id: worker; module: "./tick.lts" }
+          function send() { worker.postMessage({ any: "thing" }) }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        3 files, 0 errors, 0 warnings
+        """
+
     Scenario: A worker module has no QML objects and no `Qt` global
       Given the file "reach.lts":
         """ts
