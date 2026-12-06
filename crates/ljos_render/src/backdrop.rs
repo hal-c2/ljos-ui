@@ -795,6 +795,8 @@ pub fn opaque(c: Rgba) -> Rgba {
 /// [`Material::opaque`] with [`Material::fill`] laid over it, as the
 /// reference's `shade` and the shader draw it. A mesh that stands in for
 /// them draws this colour so the three agree.
+// Only B0's opaque mesh draws it; a build without B0 has no caller.
+#[cfg(feature = "b0")]
 pub fn opaque_colour(m: &Material) -> Rgba {
     let o = opaque(m.opaque);
     let [r, g, b, a] = over([o.r, o.g, o.b, 1.0], m.fill);
