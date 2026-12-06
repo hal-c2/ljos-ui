@@ -135,7 +135,9 @@ reach_out="$("$ljos" "${reach_args[@]}" "$dir")" || die "$(task_name): cannot te
   read -r style || style=""
   read -r carries || carries=""
 } <<<"$reach_out"
-reaches="${reaches#reaches }"
+# A root that reaches nothing prints a bare `reaches`.
+reaches="${reaches#reaches}"
+reaches="${reaches# }"
 echo "reaches $reaches"
 [ -z "$style" ] || echo "$style"
 if [ "$list_styles" = true ] && [ -n "$carries" ]; then echo "$carries"; fi
