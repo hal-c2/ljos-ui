@@ -294,6 +294,8 @@ setter tries to write `depth` and logs the error it gets.
 | `When the file "X.qml" is changed to:` + doc string | a file of the running application (a `.qml`, `.js`, `.mjs` or `.ts`) is saved with that text, or made if there was none; it is applied once the files have been quiet for 120 milliseconds; on `@desktop` the application runs under `ljos run --watch`, and the step waits until it has reloaded and presented its picture (`@ljos-only`: hot reload is a Ljós extension) |
 | `When the file "X.qml" is removed` | the file is deleted while the application runs (`@ljos-only`) |
 | `When a native handler of "o" panics with "message"` | a method of a native type panics while it runs for that object, as a bug in the type would (`@ljos-only`: faults and their boundaries are Ljós's own) |
+| `When the worker of "o" panics with "message"` | the thread of a WorkerScript's worker panics once it takes this from its inbox, as a bug in native code the script calls would (`@ljos-only`) |
+| `Given the worker time limit is N milliseconds` | a WorkerScript's message that runs longer is interrupted as the worker's `JsInterrupted` fault; give it before the QML (`@ljos-only`: Qt's workers have no time limit) |
 | `When a reload happens` | the quiet time ends now: what was saved is applied, or refused with a reload error (`@ljos-only`) |
 | `When the tests are run` | run every `tst_*.qml` file given with `Given the file` with the test runner (`ljos test`; `qmltestrunner` on Qt); nothing is loaded as an application |
 | `When the tests are run with the import path "dir"` | the same, with a directory of test-only modules given to the runner (`-import`) |
@@ -391,6 +393,7 @@ setter tries to write `depth` and logs the error it gets.
 | `Then the application has no fault` | no fault got past every boundary, or the one that did was cleared (`@ljos-only`) |
 | `Then the file "X" ran compiled code` (or `ran no compiled code`) | the file as the application has it now runs the code compiled ahead of time from it, and some has run; or none was compiled from it as it is now, as for a file edited while the application runs (`@ljos-only`) |
 | `Then the application fault is a "kind" matching "regex"` | the fault no boundary contained, which the host shows: its kind (`"JsException"`, `"JsInterrupted"`, `"JsOutOfMemory"`, `"Panic"`, `"Startup"`) and its message (`@ljos-only`) |
+| `Then the application runs no worker` / `Then the application runs N worker(s)` | how many WorkerScript workers' threads run, those of an earlier source still ending among them (`@ljos-only`: Qt's worker of a script that never returns cannot be stopped) |
 | `Then the test report is:` + doc string | everything the test runner printed, without its banner lines, the directory of the files, the runner's own name in front of a test, and the time after `skipped` |
 | `Then the test report has the lines:` + doc string | those lines are in the report, one after the other |
 | `Then the test run exits with status N` | the runner's exit status: the number of failed tests |
@@ -523,7 +526,7 @@ inspector above (`When the agent calls the tool …`, `When the agent reads the 
 | `Then the command exits with status N` | |
 | `Then the command's output mentions "text"` / `does not mention "text"` | in what it wrote to its output or as errors |
 
-### A packed application (`tooling/packed-log.feature`, `tooling/pack-files.feature`, `tooling/bundle.feature`; all `@ljos-only`)
+### A packed application (`tooling/packed-log.feature`, `tooling/pack-files.feature`, `tooling/bundle.feature`, `tooling/tree-shaking.feature`; all `@ljos-only`)
 
 The scenario's files (the QML, and the pictures, fonts and other files given with the steps of
 files above) are a project, compiled into a pack the way a program's build script does
@@ -535,10 +538,14 @@ files above) are a project, compiled into a pack the way a program's build scrip
 | `When the packed application runs with the arguments "--store /mail"` | the same, given those words, split at spaces, as the application's own command line after the program |
 | `When the project is packed` | the pack built, not run; a QML file that does not compile fails the build |
 | `When the project is packed with the files that do not compile` | the same, with a file that does not compile kept in the pack with why |
+| `When the project is packed for a program its users may change` | the same, the pack carrying the sources its files were compiled from |
 | `When the project is packed carrying only "png, ttf" files` / `carrying no other files` | the same, carrying the files of those kinds alone, or none besides the QML; the files a module's build keeps (`RESOURCES`) are carried either way |
 | `Then the packed application's errors mention "text"` / `do not mention "text"` | what the program wrote as errors (its log) |
 | `Then the pack carries the files:` + table `file` | every file the pack carries besides its QML, by its path under the project |
 | `Then the pack carries no files besides its QML` | |
+| `Then the pack carries the QML files:` + table `file` | every QML file the pack carries, by its key (`Main`, `parts/Gauge`) |
+| `Then the reach names the types "Button, Item"` / `does not name the type "Slider"` | what the reach beside the pack (`ljos::build::reach_path`) says the files reach from `Main`: each type is in some module of it, or in none |
+| `Then the reach names the files:` + table `file` | every component file the reach beside the pack says is reached from `Main`, with its extension |
 | `Then the pack names its files at the addresses:` + table `address`, `file` | every `qrc:` address the pack names a file by, in order, with the file's path under the project |
 | `Then the pack says these files did not compile:` + table `file`, `why` | each QML file the pack says did not compile, by its name without `.qml`, and part of why |
 
@@ -707,6 +714,10 @@ type takes Back), so Ljós runs them anywhere; they take no phone.
 `When the project is packed shaken` · `When the project is packed shaken keeping "pattern"` ·
 `Then the shaken pack carries the style "s"` · `Then the shaken pack carries no style besides "s"`
 (`tooling/tree-shaking.feature`, docs/research/14-tree-shaking.md).
+`Given a program built with "--dylib"` · `Given a program built with "--dylib" that has loaded "uri"` ·
+`When the program loads "file"` · `Then the program's loaded modules are "uri"` ·
+`Then the program's loaded modules are empty` · `Then no file under "dir" is mapped by the program`
+(`tooling/runtime-modules.feature`, docs/research/15-runtime-modules.md).
 
 ## Adding a backend operation
 

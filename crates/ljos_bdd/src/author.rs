@@ -442,6 +442,9 @@ struct Rig {
     written_bytes: BTreeMap<String, Vec<u8>>,
     /// The pack the project was last packed into, as a program reads it.
     pack: Option<ljos_engine::MapSource>,
+    /// What the files of that pack reach from `Main`, as the reach
+    /// beside it says (`ljos::build::reach_path`).
+    reach: Option<ljos::build::Reach>,
 }
 
 /// A real parent, a shell, with `ljos` as its child: killing the shell
@@ -515,6 +518,7 @@ impl Rig {
             packed: None,
             written_bytes: BTreeMap::new(),
             pack: None,
+            reach: None,
         })
     }
 
@@ -1557,6 +1561,19 @@ impl Slot {
         self.rig
             .as_ref()
             .and_then(|rig| rig.pack.as_ref())
+            .ok_or_else(|| {
+                "the project has not been packed; use `When the project is packed`".to_owned()
+            })
+    }
+
+    /// What [`pack`](Self::pack) wrote beside the pack as its reach.
+    ///
+    /// # Errors
+    /// The project has not been packed.
+    pub fn packed_reach(&self) -> Result<&ljos::build::Reach, String> {
+        self.rig
+            .as_ref()
+            .and_then(|rig| rig.reach.as_ref())
             .ok_or_else(|| {
                 "the project has not been packed; use `When the project is packed`".to_owned()
             })
