@@ -108,7 +108,8 @@ Feature: A directory of QML built into a small program of its own
       Then the command exits with status 0
       And the command's output mentions "--profile dylib"
       And the command's output mentions "--features dylib"
-      And the command's output mentions "/app: bin/app, lib/libljos_dylib-<hash>.so and lib/libstd-<hash>.so"
+      And the command's output mentions "RUSTFLAGS='-C prefer-dynamic'"
+      And the command's output mentions "/app: bin/app, lib/libljos_dylib<hash>.so and lib/libstd<hash>.so"
 
     Scenario: A part asked for is built into the shared runtime
       When the author runs "mise-tasks/bundle . --dry --dylib --target aarch64-unknown-linux-gnu --with media"
