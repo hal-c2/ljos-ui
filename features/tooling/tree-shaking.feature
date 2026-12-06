@@ -131,7 +131,7 @@ Feature: A program built from a directory carries only what its files reach
       When the files are checked
       Then the check reports:
         """
-        Main.qml:4:27: warning: this Image's source is computed; a shaken build cannot see which files it names. Write the path out or keep the files it may load (`--keep "*.png"`) [dynamic-reach]
+        Main.qml:4:27: warning: this Image's source is computed; a shaken build cannot see which files it names. Write the path out or keep the files it may load (`--keep "*.png"`); if it may be an `http:` or `https:` address, build `--with network` [dynamic-reach]
         1 files, 0 errors, 1 warnings
         """
 
@@ -146,7 +146,7 @@ Feature: A program built from a directory carries only what its files reach
       When the files are checked
       Then the check reports:
         """
-        Main.ljos:3:27: warning: this Image's source is computed; a shaken build cannot see which files it names. Write the path out or keep the files it may load (`--keep "*.png"`) [dynamic-reach]
+        Main.ljos:3:27: warning: this Image's source is computed; a shaken build cannot see which files it names. Write the path out or keep the files it may load (`--keep "*.png"`); if it may be an `http:` or `https:` address, build `--with network` [dynamic-reach]
         1 files, 0 errors, 1 warnings
         """
 

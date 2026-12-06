@@ -740,7 +740,15 @@ impl<'r, O: TypeOracle> Project<'r, O> {
             Set::Object(object)
         };
         let placed = placed && !changes;
-        self.members(here, set, Some(&[][..]), placed, &object.members, watched, w);
+        self.members(
+            here,
+            set,
+            Some(&[][..]),
+            placed,
+            &object.members,
+            watched,
+            w,
+        );
         for group in &object.grouped {
             // `rect.source: …` of a PropertyChanges: the group is the
             // object with that id, as the PropertyChanges sees it.
@@ -859,7 +867,11 @@ impl<'r, O: TypeOracle> Project<'r, O> {
     /// object's text is read: `textFormat`, or one whose type is a text
     /// format (Ljós's `format`). One the object declares is the author's.
     fn is_text_format(&self, object: &ObjectDef, name: &str) -> bool {
-        if object.properties.iter().any(|declared| declared.name == name) {
+        if object
+            .properties
+            .iter()
+            .any(|declared| declared.name == name)
+        {
             return false;
         }
         let Some(ty) = self.native_of(&object.ty, 0) else {
@@ -1506,7 +1518,8 @@ impl<'r, O: TypeOracle> Project<'r, O> {
         } else if url.native && !only_anything {
             format!(
                 "this {owner}'s {property} is computed; a shaken build cannot see which files it \
-                 names. Write the path out or keep the files it may load (`{flags}`)"
+                 names. Write the path out or keep the files it may load (`{flags}`); if it may \
+                 be an `http:` or `https:` address, build `--with network`"
             )
         } else {
             return;
@@ -1968,9 +1981,9 @@ fn written_format(expression: &Expression<'_>) -> Option<bool> {
                 key == "MarkdownText" || key == "Markdown"
             })
         }
-        Expression::ConditionalExpression(conditional) => Some(
-            written_format(&conditional.consequent)? | written_format(&conditional.alternate)?,
-        ),
+        Expression::ConditionalExpression(conditional) => {
+            Some(written_format(&conditional.consequent)? | written_format(&conditional.alternate)?)
+        }
         Expression::LogicalExpression(logical)
             if matches!(
                 logical.operator,
@@ -2785,7 +2798,10 @@ mod tests {
         assert_eq!(format("Text.TextFormat.MarkdownText"), Some(true));
         assert_eq!(format("3"), Some(true));
         assert_eq!(format("Text.PlainText"), Some(false));
-        assert_eq!(format("rich ? Text.MarkdownText : Text.PlainText"), Some(true));
+        assert_eq!(
+            format("rich ? Text.MarkdownText : Text.PlainText"),
+            Some(true)
+        );
         assert_eq!(format("rich ? Text.RichText : Text.PlainText"), Some(false));
         assert_eq!(format("rich ? format : Text.PlainText"), None);
         assert_eq!(format("format"), None);
