@@ -1124,8 +1124,13 @@ Feature: A program built from a directory carries only what its files reach
     reaches a type, a style file or a dependency it was built without is
     refused with an error naming what is missing, and the program runs
     the pack it was built with. `ljos update` and `mise run bundle
-    --update-for` say up front whether a program takes an update. A
-    program its users may change takes an update reaching any type.
+    --update-for` say up front whether a program takes an update, from
+    the program itself or its `kept.json`; `ljos check --kept` writes one
+    for a directory as its build would (`--with` for the dependencies it
+    is built with besides, `--sources` for a program its users may
+    change). A program its users may change takes an update reaching any
+    type. An update made by another release of Ljós, whose pack or
+    compiled form the program does not read, is refused saying so.
 
     Background:
       Given the file "Main.qml":
@@ -1216,8 +1221,60 @@ Feature: A program built from a directory carries only what its files reach
       And the command's output mentions "does not fit"
       And the command's output mentions "QtQuick.Shapes.Shape"
 
-    Scenario: A program its users may change takes an update reaching any type
+    Scenario: A program built without shaking takes an update reaching any type
       When the author runs "ljos check . --reaches --shake none --keep * --kept app.kept.json"
       And the author runs "ljos update shapes --for app.kept.json"
       Then the command exits with status 0
       And the command's output mentions "fits app.kept.json (which keeps everything)"
+
+    Scenario: A program its users may change takes an update reaching any type, carrying the sources
+      When the author runs "ljos check . --reaches --shake types --sources --kept app.kept.json"
+      And the author runs "ljos update shapes --for app.kept.json --out shapes.pack"
+      Then the command exits with status 0
+      And the command's output mentions "fits app.kept.json (which keeps everything)"
+      And the command's output mentions "wrote shapes.pack"
+
+    Scenario: An update that needs a dependency the program was built without is refused, naming it
+      Given the file "notes/Main.qml":
+        """qml
+        import QtQuick
+        Text { text: "**bold**"; textFormat: Text.MarkdownText }
+        """
+      When the author runs "ljos check . --reaches --shake types --kept app.kept.json"
+      And the author runs "ljos update notes --for app.kept.json"
+      Then the command exits with status 2
+      And the command's output mentions "the dependency markdown"
+      And the command's output mentions "--with markdown,monospace"
+
+    Scenario: A program built with a dependency its QML does not reach takes an update that needs it
+      Given the file "notes/Main.qml":
+        """qml
+        import QtQuick
+        Text { text: "**bold**"; textFormat: Text.MarkdownText }
+        """
+      When the author runs "ljos check . --reaches --shake types --with markdown,monospace --kept app.kept.json"
+      And the author runs "ljos update notes --for app.kept.json"
+      Then the command exits with status 0
+      And the command's output mentions "fits app.kept.json (shaken as types)"
+
+    # The one scenario of this file that links a program, as the bundle
+    # ships it (its small profile: LTO, stripped), so it is the slowest:
+    # that the kept set survives the linker, which `ljos update --for`
+    # reads out of the program, is what no dry run or unit test shows.
+    Scenario: An update is checked against the shaken program itself
+      Given the file "second/Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          Text { text: "second" }
+        }
+        """
+      When the author runs "mise-tasks/bundle . --out app"
+      And the author runs "ljos update second --for app --out second.pack"
+      Then the command exits with status 0
+      And the command's output mentions "fits app (shaken as types)"
+      And the command's output mentions "wrote second.pack"
+      When the author runs "ljos update shapes --for app"
+      Then the command exits with status 2
+      And the command's output mentions "does not fit app"
+      And the command's output mentions "QtQuick.Shapes.Shape"
