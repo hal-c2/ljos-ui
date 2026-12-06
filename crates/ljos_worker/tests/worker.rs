@@ -1584,3 +1584,68 @@ fn a_recorded_worker_counts_the_time_its_script_takes() {
     probe.set_profiled(true);
     assert_eq!(probe.stats().script_runs, 0);
 }
+
+/// Waits until `probe` says `what`, failing with its counters if it never does.
+fn until_probe(
+    probe: &ljos_worker::WorkerProbe,
+    what: &str,
+    ok: impl Fn(&ljos_worker::WorkerProbe) -> bool,
+) {
+    let give_up = Instant::now() + PATIENCE;
+    while !ok(probe) {
+        assert!(
+            Instant::now() < give_up,
+            "never {what}: {:?}",
+            probe.stats()
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+#[test]
+fn a_message_open_when_the_recording_changes_is_not_counted() {
+    // As the engine's own recording: a run open when it starts or stops
+    // ends unseen, so a window holds only what ran inside it.
+    let (mut owner, ui) = Owner::new(64);
+    let text = "WorkerScript.onMessage = function (m) {
+    var end = Date.now() + m; while (Date.now() < end) {}
+    WorkerScript.sendMessage(m)
+}";
+    let worker = start(ui, script("busy.js", text), WorkerConfig::default());
+    owner.ready();
+    let probe = worker.probe();
+    probe.set_profiled(true);
+    worker.send(n(1.0)).expect("room");
+    owner.until("the first answer", |got| count_replies(got) == 1);
+    until_probe(&probe, "at rest", ljos_worker::WorkerProbe::at_rest);
+    assert_eq!(probe.stats().script_runs, 1);
+
+    // Stopped while a message runs: what was counted stays, the open
+    // message is not added after the stop.
+    worker.send(n(300.0)).expect("room");
+    until_probe(&probe, "running", |p| p.stats().running);
+    probe.set_profiled(false);
+    owner.until("the second answer", |got| count_replies(got) == 2);
+    until_probe(&probe, "at rest", ljos_worker::WorkerProbe::at_rest);
+    assert_eq!(
+        probe.stats().script_runs,
+        1,
+        "a message open at the stop was counted after it"
+    );
+
+    // Restarted while a message runs: the new window does not take a
+    // message that began before it.
+    probe.set_profiled(true);
+    worker.send(n(300.0)).expect("room");
+    until_probe(&probe, "running", |p| p.stats().running);
+    probe.set_profiled(false);
+    probe.set_profiled(true);
+    owner.until("the third answer", |got| count_replies(got) == 3);
+    until_probe(&probe, "at rest", ljos_worker::WorkerProbe::at_rest);
+    let s = probe.stats();
+    assert_eq!(
+        (s.script_runs, s.script),
+        (0, Duration::ZERO),
+        "a message begun before the recording restarted was counted in it"
+    );
+}

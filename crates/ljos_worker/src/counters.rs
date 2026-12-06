@@ -14,8 +14,8 @@
 //! records ([`WorkerProbe::set_profiled`]).
 
 use std::borrow::Cow;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use ljos_runtime::observe::{self, MailboxKind, MailboxProbe, MailboxSample};
@@ -74,13 +74,24 @@ pub(crate) struct Shared {
     /// it first did. At rest while it is at least `sent`.
     pub(crate) rested: AtomicU64,
 
-    /// Whether the time the script spends on each message is counted: set
-    /// while a client records the engine's bindings and handlers, so that
-    /// a worker's handler is measured by the same recording.
-    pub(crate) profiled: AtomicBool,
-    pub(crate) script_ns: AtomicU64,
-    pub(crate) script_runs: AtomicU64,
-    pub(crate) longest_script_ns: AtomicU64,
+    /// Which recording of the script's time this is: odd while one runs.
+    /// A client records while it records the engine's bindings and
+    /// handlers, so that a worker's handler is measured by the same
+    /// recording. Each start and each stop moves it on, so a message
+    /// knows whether the recording it began in is still the one running
+    /// when it ends.
+    pub(crate) recording: AtomicU64,
+    /// What the recording counted. Locked only while one runs: once a
+    /// message, and by a start, a stop or a reader.
+    pub(crate) script: Mutex<ScriptTimes>,
+}
+
+/// The script's time over one recording ([`Shared::recording`]).
+#[derive(Clone, Copy, Default)]
+pub(crate) struct ScriptTimes {
+    pub(crate) took: Duration,
+    pub(crate) runs: u64,
+    pub(crate) longest: Duration,
 }
 
 /// [`Shared::rested`] before the worker first ran out of messages.
@@ -118,10 +129,8 @@ impl Shared {
             faults: AtomicU64::new(0),
             heap_bytes: AtomicU64::new(0),
             rested: AtomicU64::new(NEVER),
-            profiled: AtomicBool::new(false),
-            script_ns: AtomicU64::new(0),
-            script_runs: AtomicU64::new(0),
-            longest_script_ns: AtomicU64::new(0),
+            recording: AtomicU64::new(0),
+            script: Mutex::new(ScriptTimes::default()),
         }
     }
 
@@ -216,26 +225,47 @@ impl Shared {
         }
     }
 
-    /// Counts one message's time in the script, while recorded.
-    pub(crate) fn record_script(&self, took: Duration) {
-        let ns = u64::try_from(took.as_nanos()).unwrap_or(u64::MAX);
-        self.script_ns.fetch_add(ns, Ordering::Relaxed);
-        self.script_runs.fetch_add(1, Ordering::Relaxed);
-        self.longest_script_ns.fetch_max(ns, Ordering::Relaxed);
+    /// The recording a message beginning now is counted in, if one runs.
+    /// One load while none does.
+    pub(crate) fn recording(&self) -> Option<u64> {
+        let recording = self.recording.load(Ordering::Acquire);
+        (recording % 2 == 1).then_some(recording)
+    }
+
+    /// Counts the time of a message begun in `recording`, if that
+    /// recording still runs. One open when a recording starts or stops
+    /// ends unseen, as a run does in the engine's own recording: a
+    /// recording holds only what ran inside it.
+    pub(crate) fn record_script(&self, recording: u64, took: Duration) {
+        // A counter's lock is never held across a panic that matters.
+        let mut times = self.script.lock().unwrap_or_else(PoisonError::into_inner);
+        // Read under the lock a start or a stop moves it under.
+        if self.recording.load(Ordering::Relaxed) != recording {
+            return;
+        }
+        times.took = times.took.saturating_add(took);
+        times.runs += 1;
+        times.longest = times.longest.max(took);
     }
 
     /// Starts or stops counting the script's time. Starting starts afresh,
-    /// as the engine's own recording does.
+    /// as the engine's own recording does; asking for what already holds
+    /// changes nothing.
     pub(crate) fn set_profiled(&self, on: bool) {
-        let was = self.profiled.swap(on, Ordering::AcqRel);
-        if on && !was {
-            self.script_ns.store(0, Ordering::Relaxed);
-            self.script_runs.store(0, Ordering::Relaxed);
-            self.longest_script_ns.store(0, Ordering::Relaxed);
+        let mut times = self.script.lock().unwrap_or_else(PoisonError::into_inner);
+        let recording = self.recording.load(Ordering::Relaxed);
+        if (recording % 2 == 1) == on {
+            return;
         }
+        if on {
+            *times = ScriptTimes::default();
+        }
+        self.recording
+            .store(recording.wrapping_add(1), Ordering::Release);
     }
 
     pub(crate) fn stats(&self) -> WorkerStats {
+        let times = *self.script.lock().unwrap_or_else(PoisonError::into_inner);
         WorkerStats {
             capacity: self.capacity,
             depth: self.depth.load(Ordering::Relaxed),
@@ -251,10 +281,10 @@ impl Shared {
             ready: self.ready.load(Ordering::Acquire),
             alive: self.alive.load(Ordering::Acquire),
             retired: self.retired.load(Ordering::Acquire),
-            profiled: self.profiled.load(Ordering::Acquire),
-            script: Duration::from_nanos(self.script_ns.load(Ordering::Relaxed)),
-            script_runs: self.script_runs.load(Ordering::Relaxed),
-            longest_script: Duration::from_nanos(self.longest_script_ns.load(Ordering::Relaxed)),
+            profiled: self.recording().is_some(),
+            script: times.took,
+            script_runs: times.runs,
+            longest_script: times.longest,
         }
     }
 }
@@ -318,7 +348,9 @@ pub struct WorkerStats {
     /// Counted while observed.
     pub faults: u64,
     /// What the heap held, measured when the worker last ran out of
-    /// messages while observed. 0: not measured yet.
+    /// messages while observed. Like the other counts an observer reads,
+    /// it is kept when the observer goes: one attached later reads the
+    /// last measure until the worker rests again. 0: never measured.
     pub heap_bytes: u64,
     /// Whether it is handling a message now.
     pub running: bool,
@@ -332,7 +364,8 @@ pub struct WorkerStats {
     pub profiled: bool,
     /// The time its script spent on messages while counted: from the call
     /// of its handler to the end of the promise jobs it made, less what
-    /// it waited for room in the UI inbox.
+    /// it waited for room in the UI inbox. A message open when the
+    /// counting starts or stops is not counted.
     pub script: Duration,
     /// The messages that time was counted for.
     pub script_runs: u64,
