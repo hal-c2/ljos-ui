@@ -152,6 +152,7 @@ pub(super) fn modules_only<'a, O: TypeOracle>(
 
 /// What the checker finds in `modules`: each finding as it is made, at the
 /// offsets of the text it read, before [`checked_modules`] says one a place.
+#[cfg(test)]
 pub(super) fn module_findings<'a, O: TypeOracle>(
     compiler: &mut Compiler<'_, 'a, '_, O>,
     modules: &[Module<'a>],

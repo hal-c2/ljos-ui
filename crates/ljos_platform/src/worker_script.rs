@@ -777,7 +777,13 @@ mod tests {
     #[test]
     fn a_worker_script_with_no_source_has_no_worker() {
         let engine = Engine::new();
-        start(&engine, ObjectId::default(), Url::default());
+        start(
+            &engine,
+            ObjectId::default(),
+            Kind::Script,
+            Url::default(),
+            None,
+        );
         assert!(!has_workers(&engine));
     }
 
