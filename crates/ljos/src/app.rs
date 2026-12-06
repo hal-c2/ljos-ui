@@ -1204,7 +1204,7 @@ pub fn register_pack_files(engine: &Engine, source: &MapSource) {
     // A picture a computed path names that a build that shakes left out
     // says so, and how to keep it, where it would say it is not there.
     for path in source.left_out_files() {
-        images.register_left_out(&source.resource_url(path), path);
+        images.register_left_out(source.resource_url(path), path);
     }
 }
 
