@@ -1,6 +1,7 @@
 # Sources:
 #   docs/ARCHITECTURE.md principle 5 (the parser is the app's choice)
 #   docs/BENCHMARKS.md, "Cross-compiling for a small board"
+#   docs/research/15-runtime-modules.md (the set --dylib lays out, step D1)
 #   https://doc.qt.io/qt-6/qml-qtquick-application.html (arguments)
 
 @ljos-only @headless
@@ -12,7 +13,9 @@ Feature: A directory of QML built into a small program of its own
   to a device, or into a guest, and run. The program takes the options a
   shipped application needs, which directories its scripts may read and
   write, and passes the rest of its command line to the application.
-  `--dry` says what would be built and builds nothing.
+  `--dylib` lays it out instead as a program beside the shared runtime
+  every program of a set loads. `--dry` says what would be built and
+  builds nothing.
 
   Background:
     Given the file "Main.qml":
@@ -95,3 +98,29 @@ Feature: A directory of QML built into a small program of its own
       Then the command exits with status 1
       And the command's output mentions "Missing.ljos"
       And the command's output mentions "Missing.qml"
+
+  # Built on this machine or not, a set is laid out for a Linux target:
+  # each scenario names one, so that it says the same on any machine.
+  Rule: --dylib lays out a program and the shared runtime it loads
+
+    Scenario: A set is the program, the runtime and Rust's standard library, built without LTO
+      When the author runs "mise-tasks/bundle . --dry --dylib --target aarch64-unknown-linux-gnu --out app"
+      Then the command exits with status 0
+      And the command's output mentions "--profile dylib"
+      And the command's output mentions "--features dylib"
+      And the command's output mentions "/app: bin/app, lib/libljos_dylib-<hash>.so and lib/libstd-<hash>.so"
+
+    Scenario: A part asked for is built into the shared runtime
+      When the author runs "mise-tasks/bundle . --dry --dylib --target aarch64-unknown-linux-gnu --with media"
+      Then the command exits with status 0
+      And the command's output mentions "--features media,dylib"
+
+    Scenario: A profile named is the one a set is built with
+      When the author runs "mise-tasks/bundle . --dry --dylib --target aarch64-unknown-linux-gnu --profile release"
+      Then the command exits with status 0
+      And the command's output mentions "--profile release"
+
+    Scenario: A set for macOS or Windows is refused, and says which step lays it out
+      When the author runs "mise-tasks/bundle . --dry --dylib --target aarch64-apple-darwin"
+      Then the command exits with status 1
+      And the command's output mentions "step D9 of docs/research/15-runtime-modules.md"
