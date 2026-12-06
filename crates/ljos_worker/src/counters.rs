@@ -84,6 +84,19 @@ pub(crate) struct Shared {
     /// What the recording counted. Locked only while one runs: once a
     /// message, and by a start, a stop or a reader.
     pub(crate) script: Mutex<ScriptTimes>,
+    /// Stops each message where it is said to run, until the test lets it
+    /// go: what a message reads before that point and what after is then
+    /// told apart by the test, not by how fast threads happen to run.
+    #[cfg(test)]
+    pub(crate) hold: Mutex<Option<Hold>>,
+}
+
+/// [`Shared::hold`]: says the number of each message held, and waits for
+/// one `go` per message.
+#[cfg(test)]
+pub(crate) struct Hold {
+    pub(crate) at: std::sync::mpsc::Sender<u64>,
+    pub(crate) go: std::sync::mpsc::Receiver<()>,
 }
 
 /// The script's time over one recording ([`Shared::recording`]).
@@ -131,6 +144,20 @@ impl Shared {
             rested: AtomicU64::new(NEVER),
             recording: AtomicU64::new(0),
             script: Mutex::new(ScriptTimes::default()),
+            #[cfg(test)]
+            hold: Mutex::new(None),
+        }
+    }
+
+    /// Waits where message `seq` is said to run while a test holds it.
+    #[cfg(test)]
+    pub(crate) fn held(&self, seq: u64) {
+        let hold = self.hold.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(hold) = hold.as_ref()
+            && hold.at.send(seq).is_ok()
+        {
+            // A test that let go of `go` holds nothing more.
+            let _ = hold.go.recv();
         }
     }
 

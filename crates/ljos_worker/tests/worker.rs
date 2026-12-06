@@ -1716,7 +1716,10 @@ fn a_message_open_when_the_recording_changes_is_not_counted() {
     );
 
     // Restarted while a message runs: the new window does not take a
-    // message that began before it.
+    // message that began before it. This sees only the outcome: the
+    // recording is read long before this thread sees the message running.
+    // That it is read before the message is said to run is held in place
+    // by `thread::tests::a_message_reads_the_recording_before_it_is_said_to_run`.
     probe.set_profiled(true);
     worker.send(n(300.0)).expect("room");
     until_probe(&probe, "running", |p| p.stats().running);

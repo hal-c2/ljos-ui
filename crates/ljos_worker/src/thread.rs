@@ -517,6 +517,8 @@ impl Serve {
                         // the recording knows it began in the one before.
                         let recording = self.shared.recording();
                         self.shared.running.store(seq, Ordering::Release);
+                        #[cfg(test)]
+                        self.shared.held(seq);
                         self.arm();
                         let timed = recording.map(|recording| (recording, Instant::now()));
                         ctx.with(|ctx| self.handle(&ctx, &value));
@@ -1059,6 +1061,88 @@ fn column_of(stack: &str, file: &str, line: u32) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Holds each message where it is said to run (`Shared::held`), lets
+    /// the test start and stop the recording there, and says how many runs
+    /// the recording counted once the next message is held: by then the
+    /// one before has ended and been counted, or not.
+    #[test]
+    fn a_message_reads_the_recording_before_it_is_said_to_run() {
+        use std::sync::mpsc;
+
+        use ljos_runtime::UiInbox;
+
+        use crate::counters::Hold;
+        use crate::{Source, Worker, WorkerConfig, WorkerId, WorkerValue};
+
+        const PATIENCE: Duration = Duration::from_secs(10);
+        let (_ui, handle) = UiInbox::channel(64);
+        let source = Source::Text {
+            name: "echo.js".to_owned(),
+            text: "WorkerScript.onMessage = function (m) { WorkerScript.sendMessage(m) }"
+                .to_owned(),
+        };
+        let id = WorkerId {
+            owner: 1,
+            generation: 1,
+        };
+        let worker = Worker::spawn(WorkerConfig::default(), source, id, handle, |d| d)
+            .expect("a worker's thread");
+        let probe = worker.probe();
+        let (at_tx, at) = mpsc::channel();
+        let (go, go_rx) = mpsc::channel();
+        *probe.0.hold.lock().unwrap() = Some(Hold {
+            at: at_tx,
+            go: go_rx,
+        });
+        let held = |seq: u64| {
+            assert_eq!(
+                at.recv_timeout(PATIENCE),
+                Ok(seq),
+                "message {seq} was not held where it is said to run: {:?}",
+                probe.stats()
+            );
+        };
+        let runs = || probe.stats().script_runs;
+
+        // Started while message 1 is said to run: it began before the
+        // recording, so the recording does not count it.
+        worker.send(WorkerValue::Number(1.0)).expect("room");
+        held(1);
+        probe.set_profiled(true);
+        go.send(()).unwrap();
+        worker.send(WorkerValue::Number(2.0)).expect("room");
+        held(2);
+        assert_eq!(
+            runs(),
+            0,
+            "a message said to run before the recording started was counted in it"
+        );
+
+        // Restarted while message 2 is said to run: the new recording does
+        // not count it either.
+        probe.set_profiled(false);
+        probe.set_profiled(true);
+        go.send(()).unwrap();
+        worker.send(WorkerValue::Number(3.0)).expect("room");
+        held(3);
+        assert_eq!(
+            runs(),
+            0,
+            "a message said to run before the recording restarted was counted in it"
+        );
+
+        // Message 3 began inside the recording, which counts it.
+        go.send(()).unwrap();
+        worker.send(WorkerValue::Number(4.0)).expect("room");
+        held(4);
+        assert_eq!(
+            runs(),
+            1,
+            "a message begun inside the recording was not counted"
+        );
+        go.send(()).unwrap();
+    }
 
     #[test]
     fn a_syntax_errors_column_is_read_from_its_stack() {
