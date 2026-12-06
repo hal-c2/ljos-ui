@@ -291,6 +291,16 @@ pub enum Code {
     DynamicReach,
     /// A hint: a component file nothing reaches from the program's root.
     UnreachedFile,
+    // Doc comments (docs/DIALECT.md §4.26).
+    /// A warning: a `///` comment a blank line keeps from the declaration
+    /// after it, so it describes nothing.
+    DocDetached,
+    /// A warning: a JSDoc tag in a doc comment other than `@param`,
+    /// `@deprecated` and `@example`.
+    DocTag,
+    /// A warning: a `/** … */` comment before a declaration of a `.ljos`
+    /// file, which describes with `///` lines.
+    DocStyle,
 }
 
 impl Code {
@@ -356,6 +366,9 @@ impl Code {
             Code::LjosImportNames => "ljos-import-names",
             Code::DynamicReach => "dynamic-reach",
             Code::UnreachedFile => "unreached-file",
+            Code::DocDetached => "doc-detached",
+            Code::DocTag => "doc-tag",
+            Code::DocStyle => "doc-style",
         }
     }
 }
