@@ -362,6 +362,7 @@ the toolkit it asks for. `--report` says what that program weighs and where:
 mise run bundle bench/hello --report             # the small profile, for this machine
 mise run bundle path/to/app --report --profile release
 mise run bundle path/to/app --report --dylib     # a set: the program, the shared runtime, libstd
+mise run bundle path/to/app --dylib --with lottie # and lib/ljos/libljos_lottie.so, loaded on import
 mise run bench:size                              # the minimal app and two corpus apps, as a table
 mise run bench:size --check                      # the minimal app against its budget
 mise run bench:size --update                     # write a new budget (say why in the commit)
@@ -391,7 +392,10 @@ from one cargo's linker stripped. Compare reports made the same way. `--report` 
 **A set.** `--dylib` builds the program against the shared runtime (`ljos_dylib`, the `dylib`
 profile: `release` without LTO, which cannot cross a shared library) and lays out
 `<out>/bin/<name>` beside `<out>/lib/libljos_dylib-<hash>.so` and `<out>/lib/libstd-<hash>.so`, the
-files the program needs, each stripped (docs/research/15-runtime-modules.md, step D1). With
+files the program needs, each stripped (docs/research/15-runtime-modules.md, step D1). A module
+that is a library of its own (`--with lottie`) goes into `<out>/lib/ljos/` (`libljos_lottie.so`),
+and `<out>/lib/ljos/modules.json` names the modules the runtime may load, with the set's id; every
+set has one, empty when it has no modules (step D2). With
 `--report` each file gets a report in `<out>.size/`, and `<out>.size.json` holds their total. A set
 is weighed whole: its program alone is small because the runtime is shared, and what the set costs
 is the sum, spread over the programs that load it. Linux only so far.
