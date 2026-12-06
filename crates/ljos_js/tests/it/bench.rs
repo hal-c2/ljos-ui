@@ -1,7 +1,7 @@
 //! Numbers for docs/research and the M0 report. Run with
-//! `cargo test -p ljos_js --release --test bench -- --ignored --nocapture`.
+//! `cargo test -p ljos_js --release --test it -- bench:: --ignored --nocapture`.
 
-mod common;
+use crate::common;
 
 use std::{
     hint::black_box,
