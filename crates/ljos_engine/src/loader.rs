@@ -1341,12 +1341,19 @@ impl Engine {
                 m.declared,
                 Some(crate::meta::Declared::File | crate::meta::Declared::Inline)
             ) && let Some(file) = loader.files.values().find(|file| {
-                file.metas
-                    .borrow()
-                    .values()
-                    .any(|declared| MetaRef::ptr_eq(declared, &m))
-            }) && file.ir.scripts.iter().any(|s| s.path == path)
-            {
+                // Only the file `m` roots a component in: an instance that
+                // declares nothing is kept in its user's file under the same
+                // type, and that file need not ship `path`.
+                file.ir.scripts.iter().any(|s| s.path == path)
+                    && file.metas.borrow().iter().any(|(&(comp, obj), declared)| {
+                        obj == 0
+                            && matches!(
+                                file.ir.component(CompIdx(comp)).kind,
+                                ComponentKind::File | ComponentKind::Inline
+                            )
+                            && MetaRef::ptr_eq(declared, &m)
+                    })
+            }) {
                 return Some(file.clone());
             }
             meta = m.base.clone();
