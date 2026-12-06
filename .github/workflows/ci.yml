@@ -63,8 +63,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      actions: read # whether a main check already ran on this commit
       contents: read
+      issues: read # whether a main check already reported this commit failing
     outputs:
       full: ${{ steps.plan.outputs.full }}
       clippy: ${{ steps.plan.outputs.clippy }}

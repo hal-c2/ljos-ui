@@ -23,7 +23,8 @@ REPO = "owner/repo"
 
 # The stand-in gh. STATE is a JSON file: `refs` (name -> sha), `runs` (gh run list's
 # answer), `issues` (gh issue list's), `compare` ("a...b" -> the compare API's answer),
-# `jobs` (the jobs API's), and `ref_error` (an HTTP status every ref read fails with). A
+# `jobs` (the jobs API's), and `ref_error`, `issues_error` and `jobs_error` (an HTTP status
+# every ref read, issue list or jobs read fails with). A
 # failure answers as gh does: the error body on stdout, `gh: ... (HTTP n)` on stderr. Every
 # call is appended to CALLS, one JSON list per line.
 GH = textwrap.dedent('''\
@@ -57,6 +58,8 @@ GH = textwrap.dedent('''\
     if args[:2] == ["run", "list"]:
         answer(state.get("runs", []))
     if args[:2] == ["issue", "list"]:
+        if "issues_error" in state:
+            fail(state["issues_error"], "Server Error")
         answer(state.get("issues", []))
     if args[0] == "api":
         path = next(a for a in args[1:] if a.startswith(repo))[len(repo):]
@@ -75,6 +78,8 @@ GH = textwrap.dedent('''\
                 fail(502, "Server Error")
             answer(found)
         if path.startswith("actions/runs/"):
+            if "jobs_error" in state:
+                fail(state["jobs_error"], "Server Error")
             answer({"jobs": state.get("jobs", [])})
     sys.exit(0)
 ''')
@@ -150,13 +155,25 @@ class Base(Stand):
         self.given(refs={"verified": self.shas[2]})
         self.assertEqual(self.base(), {"mode": "skip"})
 
-    def test_nothing_runs_when_a_main_check_already_ran_on_head(self):
-        # It failed (or it would be verified): its issue is open, and the next commit gets a look.
-        self.given(refs={"verified": self.shas[0]}, runs=[{"databaseId": 7}])
+    def test_nothing_runs_when_a_main_check_already_reported_head(self):
+        # It failed (or it would be verified): the open issue names it, in a comment here, and the
+        # next commit gets a look.
+        head = self.shas[2]
+        self.given(refs={"verified": self.shas[0]},
+                   issues=[{"body": f"The main check fails at {self.shas[1]}", "comments": [{"body": f"The main check fails at {head}"}]}])
         self.assertEqual(self.base(), {"mode": "skip"})
-        run_list = next(json.loads(c) for c in self.calls.read_text().splitlines() if '"run"' in c)
-        self.assertIn(self.shas[2], run_list)
-        self.assertEqual(run_list[run_list.index("--event") + 1], "schedule")
+
+    def test_a_main_check_that_never_reported_head_runs_again(self):
+        # A run that was cancelled or whose report failed left no mention of HEAD: it is retried.
+        self.given(refs={"verified": self.shas[0]},
+                   issues=[{"body": f"The main check fails at {self.shas[1]}", "comments": []}])
+        self.assertEqual(self.base(), {"mode": "check", "base": self.shas[0]})
+
+    def test_an_issue_list_that_fails_checks_head(self):
+        self.given(refs={"verified": self.shas[0]}, issues_error=502)
+        out = self.run_base()
+        self.assertEqual(out.stdout, f"mode=check\nbase={self.shas[0]}\n")
+        self.assertIn("::warning::", out.stderr)
 
     def test_a_verified_main_does_not_hold_runs_everything(self):
         self.given(refs={"verified": "f" * 40})
@@ -214,6 +231,18 @@ class Report(Stand):
         self.assertIn("- [e2e](https://job/1): failure", body)
         self.assertIn(f"compare/{OLD}...{SHA}", body)
         self.assertIn("Commit details unavailable", body)
+
+    def test_a_failure_whose_jobs_lookup_fails_still_files_the_issue(self):
+        # Unfiled, the failure would never be reported: the issue names the jobs `needs` knows
+        # and links the run for the rest.
+        self.given(refs={"verified": OLD}, compare={f"{OLD}...{SHA}": {"status": "ahead", "commits": []}}, jobs_error=502)
+        self.assertEqual(self.report(FAILED).returncode, 1)
+        create = self.made()[-1]
+        self.assertEqual(create[:2], ["issue", "create"])
+        body = create[create.index("--body") + 1]
+        self.assertIn("- test: failure", body)
+        self.assertIn("Failed jobs unavailable", body)
+        self.assertIn("[run](https://github.example/owner/repo/actions/runs/42)", body)
 
     def test_a_pass_moves_verified_forward_and_closes_the_issue(self):
         self.given(refs={"verified": OLD}, compare={f"{OLD}...{SHA}": {"status": "ahead"}}, issues=[{"number": 9}])
