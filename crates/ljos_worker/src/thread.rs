@@ -516,9 +516,9 @@ impl Serve {
                         // that sees it running and then starts or stops
                         // the recording knows it began in the one before.
                         let recording = self.shared.recording();
-                        self.shared.running.store(seq, Ordering::Release);
                         #[cfg(test)]
                         self.shared.held(seq);
+                        self.shared.running.store(seq, Ordering::Release);
                         self.arm();
                         let timed = recording.map(|recording| (recording, Instant::now()));
                         ctx.with(|ctx| self.handle(&ctx, &value));
@@ -1062,8 +1062,9 @@ fn column_of(stack: &str, file: &str, line: u32) -> Option<u32> {
 mod tests {
     use super::*;
 
-    /// Holds each message where it is said to run (`Shared::held`), lets
-    /// the test start and stop the recording there, and says how many runs
+    /// Holds each message between reading the recording and being said to
+    /// run (`Shared::held`), lets the test start and stop the recording
+    /// there, and says how many runs
     /// the recording counted once the next message is held: by then the
     /// one before has ended and been counted, or not.
     #[test]
@@ -1095,18 +1096,26 @@ mod tests {
             at: at_tx,
             go: go_rx,
         });
+        // Held between reading the recording and being said to run: a
+        // read moved past the hold sees what the test does there, and a
+        // hold moved past the store is seen running.
         let held = |seq: u64| {
             assert_eq!(
                 at.recv_timeout(PATIENCE),
                 Ok(seq),
-                "message {seq} was not held where it is said to run: {:?}",
+                "message {seq} was not held before it is said to run: {:?}",
                 probe.stats()
+            );
+            assert!(
+                !probe.stats().running,
+                "message {seq} was held after it was said to run"
             );
         };
         let runs = || probe.stats().script_runs;
 
-        // Started while message 1 is said to run: it began before the
-        // recording, so the recording does not count it.
+        // Started once message 1 has read the recording, as it is about to
+        // be said to run: it began before the recording, so the recording
+        // does not count it.
         worker.send(WorkerValue::Number(1.0)).expect("room");
         held(1);
         probe.set_profiled(true);
@@ -1119,8 +1128,8 @@ mod tests {
             "a message said to run before the recording started was counted in it"
         );
 
-        // Restarted while message 2 is said to run: the new recording does
-        // not count it either.
+        // Restarted once message 2 has read the recording: the new
+        // recording does not count it either.
         probe.set_profiled(false);
         probe.set_profiled(true);
         go.send(()).unwrap();

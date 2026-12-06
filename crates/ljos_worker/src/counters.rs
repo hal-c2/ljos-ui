@@ -84,9 +84,10 @@ pub(crate) struct Shared {
     /// What the recording counted. Locked only while one runs: once a
     /// message, and by a start, a stop or a reader.
     pub(crate) script: Mutex<ScriptTimes>,
-    /// Stops each message where it is said to run, until the test lets it
-    /// go: what a message reads before that point and what after is then
-    /// told apart by the test, not by how fast threads happen to run.
+    /// Stops each message after it read the recording and before it is
+    /// said to run, until the test lets it go: what a message reads before
+    /// that point and what after is then told apart by the test, not by
+    /// how fast threads happen to run.
     #[cfg(test)]
     pub(crate) hold: Mutex<Option<Hold>>,
 }
@@ -149,7 +150,7 @@ impl Shared {
         }
     }
 
-    /// Waits where message `seq` is said to run while a test holds it.
+    /// Waits before message `seq` is said to run while a test holds it.
     #[cfg(test)]
     pub(crate) fn held(&self, seq: u64) {
         let hold = self.hold.lock().unwrap_or_else(PoisonError::into_inner);
