@@ -6,7 +6,7 @@
 #USAGE flag "--target <triple>" help="Build for another machine (aarch64-unknown-linux-gnu, say): needs Rust's standard library for it, a linker (zig on PATH will do) and, on Linux, a sysroot with fontconfig's development files (PKG_CONFIG_SYSROOT_DIR)"
 #USAGE flag "--3d" help="With QtQuick3D's views (wgpu)"
 #USAGE flag "--inspector" help="With the MCP inspector `ljos observe` attaches to (LJOS_MCP=inspect turns it on); links the compiler"
-#USAGE flag "--with <parts>" help="What else to build in, comma-separated: the facade's optional parts (collation, woff, monospace) and the opt-in modules (folderlistmodel, localstorage, xml, jsonmodel, lottie, timeline, positioning); see examples/packed-app/Cargo.toml"
+#USAGE flag "--with <parts>" help="What else to build in, comma-separated: the facade's optional parts (collation, woff, monospace, media, pdf, user-qml) and the opt-in modules (folderlistmodel, localstorage, xml, jsonmodel, lottie, timeline, positioning); see examples/packed-app/Cargo.toml"
 #USAGE flag "--profile <name>" help="Cargo's profile (default: small, for size; release builds quicker and larger)"
 #USAGE flag "--out <file>" help="Where the program goes (default: bundle/<directory's name> under this checkout's corner of the target directory)"
 #USAGE flag "--report" help="Say what the program weighs: its stripped size, its size under gzip -9, its sections and its symbols by crate and by family of crates (scripts/size_report.py), also written as <out>.size.json; needs python3, and nm and strip (binutils, or LLVM's)"

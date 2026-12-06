@@ -16,15 +16,26 @@ path = "src/main.rs"
 default = []
 # QtQuick3D (View3D, Model, RuntimeLoader and their kin) and glTF files,
 # drawn on the painter's device through wgpu.
-quick3d = ["ljos/quick3d", "dep:ljos_quick3d"]
+quick3d = ["ljos/quick3d", "dep:ljos_quick3d", "ljos_dylib?/quick3d"]
 # The read-only MCP inspector `ljos observe` attaches to (LJOS_MCP and its
 # kin turn it on as the program starts). Links the compiler and an HTTP
 # server, so it is for a program that is being looked at.
-inspector = ["ljos/mcp"]
+inspector = ["ljos/mcp", "ljos_dylib?/mcp"]
 # The facade's optional parts an application may want back.
-collation = ["ljos/collation"]
-woff = ["ljos/woff"]
-monospace = ["ljos/monospace"]
+collation = ["ljos/collation", "ljos_dylib?/collation"]
+woff = ["ljos/woff", "ljos_dylib?/woff"]
+monospace = ["ljos/monospace", "ljos_dylib?/monospace"]
+# QtMultimedia, with sound through the system's output device.
+media = ["ljos/media", "ljos/media-audio", "ljos_dylib?/media", "ljos_dylib?/media-audio"]
+# PDF documents in an Image, and QtQuick.Pdf.
+pdf = ["ljos/pdf", "ljos_dylib?/pdf"]
+# The QML compiler a program its users change carries (`App::user_qml`).
+user-qml = ["ljos/user-qml", "ljos_dylib?/user-qml"]
+# The toolkit from the shared runtime, `lib/libljos_dylib-<hash>.so`, that
+# every program of a set maps once (mise run bundle --dylib, note 15). Each
+# part above turns on its name in the runtime too, so the runtime a program
+# loads has every part the program was built to call.
+dylib = ["dep:ljos_dylib"]
 # The opt-in modules, each its own crate, registered when asked for
 # (mise run bundle --with <name>).
 folderlistmodel = ["dep:ljos_folderlistmodel"]
@@ -40,6 +51,10 @@ positioning = ["dep:ljos_positioning"]
 # small program leaves out unless its QML needs it.
 ljos = { path = "../../crates/ljos", default-features = false, features = ["shell"] }
 ljos_quick3d = { path = "../../crates/ljos_quick3d", optional = true }
+# Only with `dylib`: `ljos` linked from the shared runtime. The build
+# script's `ljos` stays static: it runs on the build machine and is not
+# shipped.
+ljos_dylib = { path = "../../crates/ljos_dylib", optional = true, default-features = false, features = ["shell"] }
 # Qt.labs.folderlistmodel: a list model of the files in a folder.
 ljos_folderlistmodel = { path = "../../crates/ljos_folderlistmodel", optional = true }
 # QtQuick.LocalStorage: SQLite databases.
