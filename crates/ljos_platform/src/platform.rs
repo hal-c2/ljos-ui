@@ -62,7 +62,9 @@ type Waker = Arc<dyn Fn() + Send + Sync>;
 /// What answering threads share with the engine's side.
 #[derive(Default)]
 struct Signal {
-    /// Answers sent so far; [`Platform::finish`] sleeps on changes.
+    /// Bumped at least once for each answer sent, and for each [`Nudge`];
+    /// [`Platform::finish`] and [`Platform::deliver_until`] sleep until it
+    /// changes and never read it as a number.
     sent: Mutex<u64>,
     arrived: Condvar,
     waker: Mutex<Option<Waker>>,
@@ -336,6 +338,8 @@ impl Default for Platform {
         // Counted as well as woken: a sender with a handle of its own (a
         // worker's answers) sends past `Post`, and what waits on the count
         // ([`Platform::finish`], [`Platform::deliver_until`]) still hears it.
+        // A `Post` into an empty inbox is counted twice, here and by
+        // itself: harmless, as the count is only watched for a change.
         let (inbox, tx) = UiInbox::channel_with_wake(
             INBOX,
             Arc::new(move || {
