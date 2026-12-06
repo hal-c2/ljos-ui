@@ -216,6 +216,8 @@ pub struct Run {
     /// configuration file do, and is taken out, as Qt takes it out.
     #[arg(last = true, value_name = "ARGS")]
     args: Vec<String>,
+    #[command(flatten)]
+    fake_media: crate::fake_media::FakeMedia,
 }
 
 /// The program as it was started, which a command line begins with.
@@ -813,6 +815,7 @@ impl Run {
         });
         let theme = self.theme.clone();
         let compat = self.compat;
+        let fake_media = self.fake_media;
         // An example's types are its backends'; a file beside it says nothing.
         let types = match (&self.example, &self.types) {
             (Some(_), _) => None,
@@ -826,6 +829,7 @@ impl Run {
                 starter.follow(setup)?;
                 // Every module qml6 would have; databases where Qt keeps them.
                 crate::render::register_modules(setup.engine());
+                fake_media.install(setup.engine());
                 crate::render::register_example(setup.engine(), example.as_deref());
                 stand_in(setup.engine(), types.as_ref())?;
                 tools.start(setup)?;
@@ -912,6 +916,7 @@ impl Run {
                 starter.follow(setup)?;
                 // Every module qml6 would have; databases where Qt keeps them.
                 crate::render::register_modules(setup.engine());
+                fake_media.install(setup.engine());
                 crate::render::register_example(setup.engine(), example.as_deref());
                 stand_in(setup.engine(), types.as_ref())?;
                 tools.start(setup)?;

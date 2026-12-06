@@ -16,6 +16,7 @@ mod bench;
 mod check;
 mod demand;
 mod design;
+mod fake_media;
 mod fmt;
 mod generated;
 #[cfg(feature = "dhat-heap")]
