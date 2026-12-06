@@ -565,6 +565,12 @@ jobs:
   main-check:
     needs: [changes, docs, tasks-smoke, clippy, android-bindings, test, features-build, lint, features, acceptance, phone, qt-types]
     if: ${{ !cancelled() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.base == '')) && github.ref == 'refs/heads/main' && needs.changes.outputs.skip != 'true' }}
+    # Reports one at a time, none cancelled: each reads `verified` and the open issue after the
+    # last one wrote them, so a rerun of an older run never files what a newer pass fixed. Only
+    # this job waits; the builds before it keep their own groups.
+    concurrency:
+      group: main-check-report
+      cancel-in-progress: false
     permissions:
       actions: read # the failed jobs
       contents: write # moving `verified`
