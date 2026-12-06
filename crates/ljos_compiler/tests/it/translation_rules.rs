@@ -2,7 +2,7 @@
 //! (docs/DIALECT.md §4.13): Qt's `qsTr` family is `qt-tr`, and a
 //! translated text joined to another value is `i18n-concat`.
 
-mod oracle;
+use crate::oracle;
 
 use ljos_compiler::{Code, Project, Severity, compile_file};
 use oracle::Runtime;

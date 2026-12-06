@@ -3,7 +3,7 @@
 //! already know, and what it says when they are written where they do not
 //! belong.
 
-mod oracle;
+use crate::oracle;
 
 use ljos_compiler::{Code, Compiled, Diagnostic, Project, Severity, compile_file};
 use ljos_ir::{Arg, ImportSource};

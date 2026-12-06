@@ -3,7 +3,7 @@
 //! reaches it only by declaring it (`Tap.tapped(eventPoint, button)`), and
 //! a check of such a handler once never ended (#394).
 
-mod oracle;
+use crate::oracle;
 
 use std::{sync::mpsc, thread, time::Duration};
 
