@@ -6,14 +6,16 @@
 # The inspector is a Ljós extension: Qt has nothing to compare it with.
 
 @ljos-only @headless
-Feature: A worker's name in the script recording is told without a secret
-  `app_frames` with `script` names each worker that ran script in the
-  recording after its owner. An owner's name may be bound to what a field
-  that hides its text holds, so the answer is masked as a log is: what the
-  field holds is told as `<redacted>`, in the structured answer and the
-  text alike, even when the agent has not looked at the scene before.
+Feature: A worker's name is told without a secret
+  The inspector names a worker after its owner: in the script recording
+  `app_frames` keeps, in the worker and thread rows of `app_processes` and
+  in the name of the worker's inbox among the mailboxes. An owner's name
+  may be bound to what a field that hides its text holds, so each answer
+  is masked as a log is: what the field holds is told as `<redacted>`, in
+  the structured answer and the text alike, even when the agent has not
+  looked at the scene before.
 
-  Scenario: A worker named after a password is listed with the password masked
+  Background:
     Given the file "rest.js":
       """js
       WorkerScript.onMessage = function (message) { WorkerScript.sendMessage(message) }
@@ -38,7 +40,9 @@ Feature: A worker's name in the script recording is told without a secret
       """
     And the inspector is connected
     When 300 milliseconds pass
-    And the agent calls the tool "app_frames" with:
+
+  Scenario: A worker named after a password is listed with the password masked
+    When the agent calls the tool "app_frames" with:
       """json
       {"script": true, "record": true}
       """
@@ -50,3 +54,26 @@ Feature: A worker's name in the script recording is told without a secret
     Then the answer's "/workers" has 1 entries
     And the answer does not contain "hunter2"
     And the answer's text contains "w <redacted>"
+
+  Scenario: The processes name a worker named after a password with the password masked
+    When the agent calls the tool "app_processes" with:
+      """json
+      {}
+      """
+    Then the answer does not contain "hunter2"
+    And the answer's text contains "w <redacted>"
+    And the answer's text contains "mailbox WorkerScript \"w <redacted>\" (rest.js)"
+
+  Scenario: A worker's inbox named after a password is masked when only the mailboxes are asked for
+    When the agent calls the tool "app_processes" with:
+      """json
+      {"kind": "mailbox"}
+      """
+    Then the answer does not contain "hunter2"
+    And the answer's text contains "mailbox WorkerScript \"w <redacted>\" (rest.js)"
+    When the agent calls the tool "app_processes" with:
+      """json
+      {"kind": "mailbox", "mailbox": "WorkerScript \"w <redacted>\" (rest.js)"}
+      """
+    Then the answer's "/mailboxes" has 1 entries
+    And the answer does not contain "hunter2"
