@@ -4858,6 +4858,7 @@ name = "ljos_example_packed_app"
 version = "0.0.0"
 dependencies = [
  "ljos",
+ "ljos_dylib",
  "ljos_folderlistmodel",
  "ljos_jsonmodel",
  "ljos_localstorage",
