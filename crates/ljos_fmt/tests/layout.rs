@@ -296,3 +296,23 @@ fn a_file_of_components_keeps_them_at_the_top() {
         "Item {\n    export component Badge: Rectangle {}\n}\n"
     );
 }
+
+#[test]
+fn a_description_stays_with_what_it_describes() {
+    // docs/DIALECT.md §4.26: the run keeps its declaration, and the blank
+    // line that keeps a run from one stays.
+    assert_eq!(
+        fmt(
+            "/// A dial.\nItem {\n  /// How full.\n  ///\n  /// Clamped.\n  property real level: 0\n\n\n  /// Kept apart.\n\n  signal released()\n}\n"
+        ),
+        "/// A dial.\nItem {\n    /// How full.\n    ///\n    /// Clamped.\n    property real level: 0\n\n    /// Kept apart.\n\n    signal released()\n}\n"
+    );
+}
+
+#[test]
+fn a_description_that_moved_is_not_the_same_document() {
+    let source = "Item {\n    /// How full.\n    property real level: 0\n}\n";
+    let moved = "Item {\n    /// How full.\n\n    property real level: 0\n}\n";
+    let said = same_tree(source, moved).expect_err("the description moved");
+    assert!(said.contains("`///`"), "{said}");
+}
