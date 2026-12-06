@@ -243,7 +243,7 @@ fn descriptions(sa: &str, a: &Parsed<'_>, sb: &str, b: &Parsed<'_>) -> Same {
             .comments
             .iter()
             .map(|c| {
-                let lines = c.texts(source).iter().map(|l| l.trim().to_string());
+                let lines = c.texts(source).into_iter().map(|l| l.trim().to_string());
                 (c.target.clone(), lines.collect())
             })
             .collect();
