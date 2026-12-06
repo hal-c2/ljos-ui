@@ -84,3 +84,52 @@ fn an_imported_modules_step_up_is_named_as_the_source_refuses_it() {
         "{names:?}"
     );
 }
+
+#[test]
+fn a_module_imported_twice_or_back_to_the_entry_is_shipped_once() {
+    let h = engine();
+    let mut project = Project::new(QtTypeOracle);
+    project.add("Main", "import QtQuick\nItem {}\n");
+    let mut file = compile_file(&project, "Main").expect("Main compiles").file;
+    // Left and right both import base, and base imports the entry: each
+    // is shipped once, the nearest first.
+    file.scripts.push(script(
+        "work/work.lts",
+        "work/work",
+        &[("left.lts", "work/left"), ("right.lts", "work/right")],
+    ));
+    file.scripts
+        .push(script("", "work/left", &[("base.lts", "work/base")]));
+    file.scripts
+        .push(script("", "work/right", &[("./base.lts", "work/base")]));
+    file.scripts
+        .push(script("", "work/base", &[("work.lts", "work/work")]));
+    let mut files = MapSource::new().with_base_url("file:///app");
+    files.insert("Main", file);
+    h.engine.set_component_source(files);
+    let root = h
+        .engine
+        .create_from_url("Main", None, Vec::new())
+        .expect("Main creates");
+
+    let shipped = h
+        .engine
+        .shipped_module(root, "work/work.lts")
+        .expect("the module was shipped");
+    let keys: Vec<&str> = shipped.iter().map(|(_, s)| s.key.as_str()).collect();
+    assert_eq!(
+        keys,
+        ["work/work", "work/left", "work/right", "work/base"],
+        "{shipped:?}"
+    );
+    let names: Vec<&str> = shipped.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "file:///app/work/work.lts",
+            "file:///app/work/left.lts",
+            "file:///app/work/right.lts",
+            "file:///app/work/base.lts",
+        ]
+    );
+}
