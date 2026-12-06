@@ -1350,6 +1350,12 @@ impl Inspector {
             return;
         }
         if let Kind::Frames(args) = &kind {
+            let script = matches!(args.mode(), Ok(timeline::Mode::Script));
+            if script && capture.is_none() {
+                // A worker's name may be bound to what a field holds.
+                let now = capture::secrets(engine, scene, self.cfg.redact_all);
+                self.learn(engine, &now);
+            }
             let answer = args.mode().and_then(|mode| match mode {
                 timeline::Mode::Frames => {
                     let keeps = self.wakes.recording();
@@ -1381,6 +1387,18 @@ impl Inspector {
                     export::export(engine, &self.cfg.exports, name, &self.timeline, &self.wakes)
                 }
             });
+            let answer = match answer {
+                Ok(mut r) if script => {
+                    let book = self.logs.borrow();
+                    let book = book.book();
+                    book.mask_json(&mut r.structured);
+                    if let Some(text) = r.text.as_mut() {
+                        book.mask_text(text);
+                    }
+                    Ok(r)
+                }
+                answer => answer,
+            };
             let _ = reply.send(answer);
             return;
         }
