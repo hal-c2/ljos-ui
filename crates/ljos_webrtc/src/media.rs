@@ -33,7 +33,7 @@ use std::time::{Duration, Instant};
 
 use ljos_engine::{Atom, Engine, LjosList, ObjectId, Prop, Value};
 use ljos_media::{CameraTap, VideoFrame, VideoFrameInput, tap_camera};
-use ljos_platform::Platform;
+use ljos_platform::{Platform, Reply};
 use ljos_runtime::{Time, TimerId};
 use rtc::media_stream::MediaStreamTrack;
 use rtc::peer_connection::RTCPeerConnection;
@@ -195,6 +195,11 @@ struct Tx {
     stats: Stats,
     /// An error was printed: one is enough.
     warned: bool,
+    /// Its encoder's thread ended (it panicked, or none could be
+    /// started): nothing is sent again rather than a thread a picture.
+    send_failed: bool,
+    /// The same for its decoder: what arrives is counted and dropped.
+    recv_failed: bool,
 }
 
 #[derive(Default, Clone, Copy)]
@@ -259,6 +264,39 @@ struct Receiving {
     id: u64,
     busy: bool,
     worker: Worker<Option<Decode>>,
+}
+
+/// A worker's answer to the Engine thread, which comes even when the
+/// job never ends: a job that panics, or that is dropped with its
+/// thread, answers `None`. A worker that answered nothing would leave
+/// its track busy for good.
+struct Answer<T: Send + 'static> {
+    to: Option<(Reply, Then<T>)>,
+}
+
+/// What the Engine thread does with an [`Answer`].
+type Then<T> = Box<dyn FnOnce(&Engine, Option<T>) + Send>;
+
+impl<T: Send + 'static> Answer<T> {
+    fn new(reply: Reply, then: impl FnOnce(&Engine, Option<T>) + Send + 'static) -> Self {
+        Answer {
+            to: Some((reply, Box::new(then))),
+        }
+    }
+
+    fn send(mut self, value: T) {
+        if let Some((reply, then)) = self.to.take() {
+            reply.send(move |e| then(e, Some(value)));
+        }
+    }
+}
+
+impl<T: Send + 'static> Drop for Answer<T> {
+    fn drop(&mut self) {
+        if let Some((reply, then)) = self.to.take() {
+            reply.send(move |e| then(e, None));
+        }
+    }
 }
 
 enum Decode {
@@ -511,6 +549,8 @@ fn make(e: &Engine, pc: ObjectId, kind: Kind, local: Option<ObjectId>) -> Option
         taps: Vec::new(),
         stats: Stats::default(),
         warned: false,
+        send_failed: false,
+        recv_failed: false,
     })
 }
 
@@ -1045,6 +1085,7 @@ pub(crate) fn sync(e: &Engine, pc: ObjectId) {
                 a.media.connected
                     && !a.closed
                     && !tx.stopped
+                    && !tx.send_failed
                     && current.has_send()
                     && l.live
                     && (tx.kind == Kind::Audio || l.camera.is_some() || l.pattern)
@@ -1306,10 +1347,13 @@ fn pattern_tick(e: &Engine, pc: ObjectId, idx: usize, id: u64) {
         }
         let n = *made;
         *made += 1;
-        let reply = Platform::of(e).expect_for("WebRTC video encode", Some(pc));
+        let answer = Answer::new(
+            Platform::of(e).expect_for("WebRTC video encode", Some(pc)),
+            move |e, r| encoded(e, pc, idx, id, r),
+        );
+        // A thread that has ended answers `None`, which stops the sender.
         s.busy = worker.run(move |enc| {
-            let r = enc.encode(&bars(n), now).map_err(|err| err.to_string());
-            reply.send(move |e| encoded(e, pc, idx, id, r));
+            answer.send(enc.encode(&bars(n), now).map_err(|err| err.to_string()));
         });
     });
 }
@@ -1353,10 +1397,12 @@ fn frame_ready(e: &Engine, pc: ObjectId, idx: usize, id: u64) {
         let Some(frame) = frame else {
             return;
         };
-        let reply = Platform::of(e).expect_for("WebRTC video encode", Some(pc));
+        let answer = Answer::new(
+            Platform::of(e).expect_for("WebRTC video encode", Some(pc)),
+            move |e, r| encoded(e, pc, idx, id, r),
+        );
         s.busy = worker.run(move |enc| {
-            let r = enc.encode(&frame, now).map_err(|err| err.to_string());
-            reply.send(move |e| encoded(e, pc, idx, id, r));
+            answer.send(enc.encode(&frame, now).map_err(|err| err.to_string()));
         });
     });
 }
@@ -1382,20 +1428,39 @@ fn audio_tick(e: &Engine, pc: ObjectId, idx: usize, id: u64) {
         }
         let elapsed = now_t.saturating_since(*last);
         *last = now_t;
-        let reply = Platform::of(e).expect_for("WebRTC audio encode", Some(pc));
+        let answer = Answer::new(
+            Platform::of(e).expect_for("WebRTC audio encode", Some(pc)),
+            move |e, r| encoded(e, pc, idx, id, r),
+        );
         s.busy = worker.run(move |enc| {
-            let r = match enc {
+            answer.send(match enc {
                 Some(enc) => enc.tick(elapsed, now).map_err(|err| err.to_string()),
                 None => Ok(Encoded::default()),
-            };
-            reply.send(move |e| encoded(e, pc, idx, id, r));
+            });
         });
     });
 }
 
 /// A worker encoded something: stamp it with what negotiation settled,
-/// give it to `rtc`, and count it.
-fn encoded(e: &Engine, pc: ObjectId, idx: usize, id: u64, r: Result<Encoded, String>) {
+/// give it to `rtc`, and count it. `None` when its thread has ended: the
+/// sender stops, its timer with it, and is not started again.
+fn encoded(e: &Engine, pc: ObjectId, idx: usize, id: u64, r: Option<Result<Encoded, String>>) {
+    let Some(r) = r else {
+        let gone = driver::media_of(e, pc, |a| {
+            let tx = a.media.txs.get_mut(idx)?;
+            tx.send.as_ref().filter(|s| s.id == id)?;
+            tx.send_failed = true;
+            if !std::mem::replace(&mut tx.warned, true) {
+                eprintln!("Ljos.WebRtc: the encoder's thread ended; the track is sent no more");
+            }
+            tx.send.take()
+        })
+        .flatten();
+        if let Some(t) = gone.and_then(|s| s.how.timer()) {
+            e.cancel_call(t);
+        }
+        return;
+    };
     let done = driver::media_of(e, pc, |a| {
         let tx = a.media.txs.get_mut(idx)?;
         let s = tx.send.as_mut().filter(|s| s.id == id)?;
@@ -1483,6 +1548,9 @@ pub(crate) fn inbound(
         }
         tx.stats.packets_received += 1;
         tx.stats.bytes_received += packet.payload.len() as u64;
+        if tx.recv_failed {
+            return;
+        }
         if tx.inbound.len() >= INBOUND_MOST {
             tx.inbound.pop_front();
         }
@@ -1521,9 +1589,17 @@ pub(crate) fn dispatch(e: &Engine, pc: ObjectId, media: &mut Media) {
                 d.inspect_err(|err| eprintln!("Ljos.WebRtc: no decoder: {err}"))
                     .ok()
             });
-            let Ok(worker) = worker else {
-                tx.inbound.clear();
-                continue;
+            let worker = match worker {
+                Ok(worker) => worker,
+                Err(err) => {
+                    // Tried once: what arrives from now on is dropped.
+                    tx.recv_failed = true;
+                    tx.inbound.clear();
+                    if !std::mem::replace(&mut tx.warned, true) {
+                        eprintln!("Ljos.WebRtc: no thread to decode on: {err}");
+                    }
+                    continue;
+                }
             };
             for tap in tx.taps.drain(..) {
                 worker.run(move |d| tap.attach(d));
@@ -1541,7 +1617,10 @@ pub(crate) fn dispatch(e: &Engine, pc: ObjectId, media: &mut Media) {
         let batch: Vec<rtc::rtp::Packet> = tx.inbound.drain(..).collect();
         let out = tx.out.clone();
         let id = r.id;
-        let reply = Platform::of(e).expect_for("WebRTC decode", Some(pc));
+        let answer = Answer::new(
+            Platform::of(e).expect_for("WebRTC decode", Some(pc)),
+            move |e, got| decoded(e, pc, idx, id, got),
+        );
         r.busy = r.worker.run(move |d| {
             let mut got = Decoded::default();
             match d {
@@ -1578,12 +1657,27 @@ pub(crate) fn dispatch(e: &Engine, pc: ObjectId, media: &mut Media) {
                 }
                 None => {}
             }
-            reply.send(move |e| decoded(e, pc, idx, id, got));
+            answer.send(got);
         });
     }
 }
 
-fn decoded(e: &Engine, pc: ObjectId, idx: usize, id: u64, got: Decoded) {
+/// A worker decoded a batch: show and count it. `None` when its thread
+/// has ended: what arrives from then on is counted and dropped.
+fn decoded(e: &Engine, pc: ObjectId, idx: usize, id: u64, got: Option<Decoded>) {
+    let Some(got) = got else {
+        driver::media_of(e, pc, |a| {
+            let tx = a.media.txs.get_mut(idx)?;
+            tx.recv.take_if(|r| r.id == id)?;
+            tx.recv_failed = true;
+            tx.inbound.clear();
+            if !std::mem::replace(&mut tx.warned, true) {
+                eprintln!("Ljos.WebRtc: the decoder's thread ended; what arrives is dropped");
+            }
+            Some(())
+        });
+        return;
+    };
     let done = driver::media_of(e, pc, |a| {
         let tx = a.media.txs.get_mut(idx)?;
         let r = tx.recv.as_mut().filter(|r| r.id == id)?;
@@ -1682,6 +1776,38 @@ pub(crate) fn closed(e: &Engine, pc: ObjectId) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Runs the engine's inbox until `got` has `n` answers, or 5 s pass.
+    fn answers(e: &Engine, got: &Mutex<Vec<Option<u32>>>, n: usize) -> Vec<Option<u32>> {
+        let end = Instant::now() + Duration::from_secs(5);
+        while lock(got).len() < n && Instant::now() < end {
+            Platform::of(e).deliver(e);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        lock(got).clone()
+    }
+
+    #[test]
+    fn a_worker_answers_with_what_its_job_sent_and_with_none_when_the_job_panics() {
+        let e = ljos::engine();
+        let got = Arc::new(Mutex::new(Vec::new()));
+        let answer = |e: &Engine| {
+            let got = Arc::clone(&got);
+            Answer::new(Platform::of(e).expect_for("a test", None), move |_, v| {
+                lock(&got).push(v);
+            })
+        };
+        let worker = Worker::spawn("ljos-webrtc-test", || ()).expect("a thread");
+        let sent = answer(&e);
+        assert!(worker.run(move |()| sent.send(7)));
+        assert_eq!(answers(&e, &got, 1), [Some(7)]);
+        let lost = answer(&e);
+        worker.run(move |()| {
+            let _lost = lost;
+            panic!("a codec broke");
+        });
+        assert_eq!(answers(&e, &got, 2), [Some(7), None]);
+    }
 
     #[test]
     fn a_uuid_is_version_4() {
