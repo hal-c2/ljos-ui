@@ -7,7 +7,7 @@
 #USAGE flag "--3d" help="With QtQuick3D's views (wgpu)"
 #USAGE flag "--inspector" help="With the MCP inspector `ljos observe` attaches to (LJOS_MCP=inspect turns it on); links the compiler"
 #USAGE flag "--with <parts>" help="What else to build in, comma-separated: the facade's optional parts (collation, woff, monospace, media, pdf, user-qml) and the opt-in modules (folderlistmodel, localstorage, xml, jsonmodel, lottie, timeline, positioning); see examples/packed-app/Cargo.toml"
-#USAGE flag "--dylib" help="Link the toolkit from the shared runtime and lay out a set: <out>/bin/<out's name>, and the runtime and Rust's standard library it needs in <out>/lib under cargo's names (lib/libljos_dylib-<hash>.so, lib/libstd-<hash>.so), each stripped; the program finds them through its own directory. Linux only (macOS and Windows are step D9 of docs/research/15-runtime-modules.md); needs readelf or objdump, and strip"
+#USAGE flag "--dylib" help="Link the toolkit from the shared runtime and lay out a set: <out>/bin/<out's name>, and the runtime and Rust's standard library it needs in <out>/lib under the names it was linked against (lib/libljos_dylib<hash>.so, lib/libstd<hash>.so, where <hash> is the -<hex> cargo or rustc put in a name, if any), each stripped; the program finds them through its own directory. Linux only (macOS and Windows are step D9 of docs/research/15-runtime-modules.md); needs readelf or objdump, and strip"
 #USAGE flag "--profile <name>" help="Cargo's profile (default: small, for size; release builds quicker and larger; with --dylib, dylib, which is release without LTO)"
 #USAGE flag "--out <file>" help="Where the program goes (default: bundle/<directory's name> under this checkout's corner of the target directory; with --dylib, the set's directory, default bundle/sets/<directory's name>)"
 #USAGE flag "--report" help="Say what the program weighs: its stripped size, its size under gzip -9, its sections and its symbols by crate and by family of crates (scripts/size_report.py), also written as <out>.size.json; with --dylib, each file of the set into <out>.size/<file>.size.json and their total into <out>.size.json; needs python3, and nm and strip (binutils, or LLVM's)"
@@ -84,6 +84,32 @@ if [ ${#features[@]} -gt 0 ]; then
   args+=(--features "$(IFS=,; printf '%s' "${features[*]}")")
 fi
 [ -z "$triple" ] || args+=(--target "$triple")
+# Rustc links a dylib's dependencies, std among them, into it unless told
+# to prefer dynamic ones; the program, which needs std as well, would then
+# meet it twice (inside the runtime, and as the toolchain's libstd) and
+# rustc refuses to link it. -C prefer-dynamic links std and the runtime as
+# the shared libraries the set carries. It goes to the target's crates
+# only: with --target named, even this machine's, RUSTFLAGS stay off build
+# scripts and proc-macros, which are built as for every other build. Like
+# any RUSTFLAGS, it sets aside rustflags from cargo's settings.
+flags_env=""
+if [ "$dylib" = true ]; then
+  if [ -z "$triple" ]; then
+    host="$(cd "$ljos_root" && rustc -vV | sed -n 's/^host: //p')"
+    [ -n "$host" ] || die "$(task_name): rustc could not say which machine this is"
+    args+=(--target "$host")
+  fi
+  if [ -n "${CARGO_ENCODED_RUSTFLAGS+x}" ]; then
+    CARGO_ENCODED_RUSTFLAGS="${CARGO_ENCODED_RUSTFLAGS:+$CARGO_ENCODED_RUSTFLAGS$'\x1f'}-C"$'\x1f'"prefer-dynamic"
+    export CARGO_ENCODED_RUSTFLAGS
+    flags_env="CARGO_ENCODED_RUSTFLAGS=$(printf '%q' "$CARGO_ENCODED_RUSTFLAGS") "
+  else
+    RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-C prefer-dynamic"
+    export RUSTFLAGS
+    # Quoted for reading, as the dry run shows it.
+    flags_env="RUSTFLAGS='$RUSTFLAGS' "
+  fi
+fi
 
 # The report reads the symbols the profile would strip: the program is built
 # with them, and stripped by the report into what ships, as the profile would
@@ -98,11 +124,12 @@ if [ "$report" = true ]; then
 fi
 
 if [ "$dry" = true ]; then
-  printf '%sLJOS_APP_DIR=%s LJOS_APP_ROOT=%s LJOS_APP_TITLE=%q cargo %s --message-format=json-render-diagnostics\n' "${keep_symbols:+$keep_symbols=false }" "$dir" "$root" "$title" "${args[*]}"
+  printf '%s%sLJOS_APP_DIR=%s LJOS_APP_ROOT=%s LJOS_APP_TITLE=%q cargo %s --message-format=json-render-diagnostics\n' "$flags_env" "${keep_symbols:+$keep_symbols=false }" "$dir" "$root" "$title" "${args[*]}"
   if [ "$dylib" = true ]; then
-    # The libraries' names are cargo's hashes, known once the program is
-    # linked: the dry run names what it would look for.
-    echo "into $out: bin/$program, lib/libljos_dylib-<hash>.so and lib/libstd-<hash>.so, the ones bin/$program needs, each stripped"
+    # The libraries' names, with whatever hash cargo or rustc gave them,
+    # are known once the program is linked: the dry run names what it
+    # would look for.
+    echo "into $out: bin/$program, lib/libljos_dylib<hash>.so and lib/libstd<hash>.so, the ones bin/$program needs, each stripped"
   else
     echo "into $out"
   fi
@@ -189,7 +216,7 @@ programs="$(cd "$ljos_root" && LJOS_APP_DIR="$dir" LJOS_APP_ROOT="$root" LJOS_AP
 built="$(pinned_program packed-app "$programs")"
 [ -n "$built" ] || die "$(task_name): cargo built no program"
 mkdir -p "$(dirname "$out")"
-host="$(cd "$ljos_root" && rustc -vV | sed -n 's/^host: //p')"
+[ -n "${host:-}" ] || host="$(cd "$ljos_root" && rustc -vV | sed -n 's/^host: //p')"
 # A report names the machine it was built for, so that a budget of one
 # machine's program is never held to another's.
 report_args=(--profile "$profile")
@@ -250,27 +277,30 @@ stripper() {
 
 # The runtime and the standard library are the ones the program was linked
 # against, read from its NEEDED entries: the build directory keeps every
-# earlier build's libljos_dylib-<hash>.so beside this one's, and the
-# toolchain could hold more than one libstd, so a glob could pick a file
-# the program never loads.
+# earlier build's runtime beside this one's, and the toolchain could hold
+# more than one libstd, so a glob could pick a file the program never
+# loads.
 runtime="" std=""
 while IFS= read -r lib; do
   case "$lib" in
-    libljos_dylib-*.so) runtime="$lib" ;;
+    # Cargo leaves the hash out of a path package's dylib, unless
+    # __CARGO_DEFAULT_LIB_METADATA asks for it (which a build sharing its
+    # target directory with others may).
+    libljos_dylib.so | libljos_dylib-*.so) runtime="$lib" ;;
     libstd-*.so) std="$lib" ;;
   esac
 done <<EOF_NEEDED
 $(needed_of "$built")
 EOF_NEEDED
 [ -n "$runtime" ] ||
-  die "$(task_name): $built needs no libljos_dylib-<hash>.so, so it was linked statically (is packed-app's dylib feature on?)"
+  die "$(task_name): $built needs no libljos_dylib.so, so it was linked statically (is packed-app's dylib feature on?)"
 [ -n "$std" ] ||
-  die "$(task_name): $built needs no libstd-<hash>.so, which a program on a Rust dylib always does"
-# Cargo leaves the hashed library in the build directory's deps/; the copy
-# it uplifts beside the program has the unhashed name and is only the last
-# build's.
+  die "$(task_name): $built needs no libstd<hash>.so, which a program on a Rust dylib always does"
+# The library the program was linked against is in the build directory's
+# deps/, under the target named (this machine's, when none was asked for);
+# a copy cargo uplifts may be another build's.
 build="$(cd "$ljos_root" && build_dir)" || die "$(task_name): no build directory"
-runtime_file="$build/${triple:+$triple/}$profile/deps/$runtime"
+runtime_file="$build/${triple:-$host}/$profile/deps/$runtime"
 [ -f "$runtime_file" ] || die "$(task_name): $built needs $runtime, and cargo left none at $runtime_file"
 std_file="$(cd "$ljos_root" && rustc --print sysroot)/lib/rustlib/${triple:-$host}/lib/$std"
 [ -f "$std_file" ] || die "$(task_name): $built needs $std, and the toolchain has none at $std_file"
