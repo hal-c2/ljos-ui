@@ -36,6 +36,7 @@ mod focus;
 mod group;
 mod header_view;
 mod icon_label;
+mod icon_theme;
 mod inherit;
 mod label;
 pub mod ljos;
@@ -93,6 +94,7 @@ pub use group::{ButtonGroup, ButtonGroupAttached};
 pub use header_view::{
     HeaderViewBase, HeaderViewDelegate, HorizontalHeaderView, TableViewDelegate, VerticalHeaderView,
 };
+pub use icon_theme::{DrawIcon, set_icon_theme};
 pub use inherit::{application_font, set_application_font};
 pub use label::Label;
 pub use ljos_quick::Palette;

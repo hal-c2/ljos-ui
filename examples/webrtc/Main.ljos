@@ -1,0 +1,62 @@
+// Two WebRTC connections in one window, and a data channel between them:
+// what the webrtc samples' datachannel/basic page does in a browser.
+//
+//   ljos run examples/webrtc/Main.ljos        (a build with `--features webrtc`)
+//
+// Alice opens a channel and calls Bob; once it is open each says hello and
+// shows what the other said. The datagrams go over UDP on this machine.
+import Ljos.Core
+import Ljos.Ui
+import Ljos.Layout
+import Ljos.WebRtc
+
+Rectangle {
+    id: root
+    width: 520
+    height: 260
+    fill: "#f6f7f9"
+
+    Peer { id: alice; objectName: "alice"; other: bob }
+    Peer { id: bob; objectName: "bob"; other: alice }
+
+    Component.onCompleted: alice.call("chat")
+
+    Connections {
+        target: alice.channel
+        function onOpened() { alice.channel?.send("hello, Bob") }
+    }
+    Connections {
+        target: bob.channel
+        function onOpened() { bob.channel?.send("hi, Alice") }
+    }
+
+    Column {
+        anchors.fill: parent
+        anchors.margins: 24
+        spacing: 12
+        Text {
+            text: WebRtc.available ? "Ljos.WebRtc" : "no WebRTC"
+            font.pixelSize: 20
+            font.bold: true
+            color: "#1d2733"
+        }
+        Text {
+            objectName: "state"
+            text: `connection: ${alice.connectionState}, channel: ${alice.channelState}`
+            font.pixelSize: 15
+            color: "#45505c"
+        }
+        Text {
+            objectName: "bobGot"
+            text: `Bob got: ${bob.received}`
+            font.pixelSize: 18
+            color: "#1d2733"
+        }
+        Text {
+            objectName: "aliceGot"
+            text: `Alice got: ${alice.received}`
+            font.pixelSize: 18
+            color: "#1d2733"
+        }
+    }
+}

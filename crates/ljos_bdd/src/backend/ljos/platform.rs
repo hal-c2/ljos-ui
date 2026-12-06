@@ -244,6 +244,20 @@ impl Platform for LjosBackend {
         live.settle()
     }
 
+    fn copy_picture_elsewhere(&mut self, width: u32, height: u32) -> Result<()> {
+        let live = self.live()?;
+        let rgba = vec![0; width as usize * height as usize * 4];
+        ljos_platform::Platform::of(&live.engine)
+            .clipboard()
+            .set_image(ljos_platform::ClipboardImage {
+                width: width as usize,
+                height: height as usize,
+                rgba,
+            })
+            .map_err(failed)?;
+        live.settle()
+    }
+
     fn permissions_ask(&mut self) -> Result<()> {
         if self.live.is_some() {
             return Err(failed(

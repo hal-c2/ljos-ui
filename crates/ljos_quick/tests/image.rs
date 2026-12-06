@@ -318,6 +318,28 @@ Item {
 }
 
 #[test]
+fn a_picture_registered_under_a_scheme_of_its_own_is_read_on_the_spot() {
+    let e = engine();
+    let store = ImageStore::of(&e);
+    // A decode put aside would never arrive.
+    store.set_held(true);
+    store.register_resource("app-icons:gear?18", png(6, 4, BLUE));
+    let root = load(
+        &e,
+        r#"
+import QtQuick
+Item {
+    Image { objectName: "picture"; source: "app-icons:gear?18" }
+}
+"#,
+    );
+    let picture = find(&e, root, "picture");
+    // In memory already, as a local file is at hand: nothing to wait for.
+    assert_eq!(status(&e, picture), image_status::READY);
+    assert_eq!(implicit(&e, picture), (6.0, 4.0));
+}
+
+#[test]
 fn a_data_url_carries_the_picture_and_arrives_later() {
     let e = engine();
     let store = ImageStore::of(&e);

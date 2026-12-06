@@ -283,6 +283,10 @@ struct Own {
     /// Whether it is a property, which `onIcon:` sets, rather than a
     /// signal or a method, which `onIcon:` never names (Qt handles `icon`).
     property: bool,
+    /// Whether `undefined` resets it: a native property its table marks
+    /// `reset` (a size, an anchor) is given `undefined` as well as its
+    /// type. What is read from it is still its type.
+    resets: bool,
 }
 
 pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
@@ -705,6 +709,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 ty,
                 written: None,
                 property: false,
+                resets: false,
             });
         }
         let kind = self.c.tree.objects[index].kind.clone()?;
@@ -750,6 +755,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                                 ty: Ty::ERROR,
                                 written: None,
                                 property: true,
+                                resets: false,
                             });
                         }
                         let ty = self.written(&declaration.type_name, declaration.is_list, &types);
@@ -759,6 +765,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                             ty,
                             written: Some(written),
                             property: true,
+                            resets: false,
                         });
                     }
                     if let Some(params) = shape.signals.get(name) {
@@ -768,6 +775,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                             ty,
                             written: None,
                             property: false,
+                            resets: false,
                         });
                     }
                     if let Some(function) = shape.functions.get(name) {
@@ -780,6 +788,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                             ty,
                             written: None,
                             property: false,
+                            resets: false,
                         });
                     }
                     if let Some(property) = name.strip_suffix("Changed")
@@ -790,6 +799,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                             ty,
                             written: None,
                             property: false,
+                            resets: false,
                         });
                     }
                     let parts: Vec<&str> = shape.root.iter().map(String::as_str).collect();
@@ -997,6 +1007,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 ty,
                 written,
                 property: true,
+                resets: property.has_reset,
             });
         }
         if let Some(names) = oracle.signal(ty, name) {
@@ -1015,6 +1026,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 ty,
                 written: None,
                 property: false,
+                resets: false,
             });
         }
         if oracle.has_method(ty, name) {
@@ -1047,6 +1059,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 ty,
                 written: None,
                 property: false,
+                resets: false,
             });
         }
         // Beside Qt's table, what the runtime adds to one of Qt's types
@@ -1198,6 +1211,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                                 ty,
                                 written: Some(written),
                                 property: true,
+                                resets: false,
                             },
                         );
                     }
@@ -1239,6 +1253,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                             ty,
                             written: None,
                             property: false,
+                            resets: false,
                         },
                     );
                 }
@@ -1257,6 +1272,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                             ty,
                             written: None,
                             property: false,
+                            resets: false,
                         },
                     );
                 }
@@ -1327,6 +1343,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 ty,
                 written: Some("string".into()),
                 property: true,
+                resets: false,
             },
         );
     }
@@ -1395,6 +1412,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                                 ty: walked,
                                 written: None,
                                 property: false,
+                                resets: false,
                             },
                         );
                     }
@@ -1449,7 +1467,8 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                         Some(own) if own.ty != Ty::ERROR => Some((own.ty, self.qml_word(own))),
                         _ => None,
                     };
-                    self.value(name, target, value);
+                    // A property a file declares has no reset.
+                    self.value(name, target, false, value);
                 }
                 // Walked first, by `functions`.
                 LjosMember::Function(_) => {}
@@ -1498,10 +1517,11 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         if path == ["args"] && self.task_args(owner, value) {
             return;
         }
+        let resets = target.as_ref().is_some_and(|own| own.resets);
         let target = target
             .filter(|own| own.ty != Ty::ERROR)
             .map(|own| (own.ty, self.qml_word(&own)));
-        self.value(last, target, value);
+        self.value(last, target, resets, value);
     }
 
     /// The property a binding's path names.
@@ -1586,18 +1606,35 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
 
     /// A value given to a property, `target` its type and word where the
     /// checker knows it.
-    fn value(&mut self, name: &str, target: Option<(Ty, String)>, value: &LjosBindingValue<'a>) {
+    /// A binding's value, held to the type of the property it sets. One that
+    /// `resets` takes `undefined` too; what it is read as stays its type,
+    /// which is what the value is typed from.
+    fn value(
+        &mut self,
+        name: &str,
+        target: Option<(Ty, String)>,
+        resets: bool,
+        value: &LjosBindingValue<'a>,
+    ) {
+        let takes = |checker: &mut Self, ty: Ty| {
+            if resets {
+                checker.arena.or(ty, Ty::UNDEFINED)
+            } else {
+                ty
+            }
+        };
         match value {
             LjosBindingValue::Expression(expression) => {
                 let want = target.as_ref().map(|(ty, _)| *ty);
                 let given = self.expr(expression, want);
                 if let Some((ty, word)) = &target {
-                    self.check_assign(name, *ty, word, given, expression.span());
+                    let ty = takes(self, *ty);
+                    self.check_assign(name, ty, word, given, expression.span());
                 }
             }
             LjosBindingValue::Statement(statement) => {
                 // A block is a function that gives the property its value.
-                let target = target.map(|(ty, word)| (ty, (name.to_string(), word)));
+                let target = target.map(|(ty, word)| (takes(self, ty), (name.to_string(), word)));
                 self.body(|checker| {
                     checker.fns.push(FnCtx {
                         ret: target.as_ref().map(|(ty, _)| *ty),

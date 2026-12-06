@@ -49,6 +49,8 @@ ljos_test = { path = "../ljos_test" }
 ljos_drive = { path = "../ljos_drive" }
 # Ljós's style is held to the roles it derives in Rust.
 ljos_design = { path = "../ljos_design" }
+# An icon theme's pictures are made at the size they are asked for.
+png.workspace = true
 
 [features]
 # The viewers of `QtQuick.Pdf`, on the documents of `ljos_quick`.

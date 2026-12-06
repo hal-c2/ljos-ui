@@ -27,6 +27,7 @@ ljos_platform = { path = "../ljos_platform" }
 # `media-audio`'s.
 ljos_media = { path = "../ljos_media", optional = true, default-features = false, features = ["decode"] }
 ljos_webengine = { path = "../ljos_webengine", optional = true }
+ljos_webrtc = { path = "../ljos_webrtc", optional = true }
 # Only with `shell`: the desktop loop an application runs in. Without it
 # the facade is the runtime alone (headless hosts, tests, other shells).
 ljos_shell = { path = "../ljos_shell", optional = true, default-features = false }
@@ -146,6 +147,10 @@ media-camera = ["media", "ljos_media/v4l2", "ljos_shell?/media-camera"]
 # executable (docs/ARCHITECTURE.md §7.9). Without it the module is not
 # installed, as in a Qt without QtWebEngine.
 webengine = ["dep:ljos_webengine", "ljos_webengine/cef", "ljos_shell?/webengine"]
+# Ljos.WebRtc: peer connections and data channels (docs/ARCHITECTURE.md
+# §7.10). Off by default: it links a TLS-grade crypto library (ring) and
+# opens UDP sockets, which an application without WebRTC has no use for.
+webrtc = ["dep:ljos_webrtc", "ljos_shell?/webrtc"]
 # Development only: `ljos::dev::compile_dir` and `App::qml_dir` compile a
 # directory of QML at start-up. Never in a shipped application: one its
 # users change has `user-qml`.

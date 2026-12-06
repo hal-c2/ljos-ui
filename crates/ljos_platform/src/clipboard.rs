@@ -43,6 +43,15 @@ pub enum ClipboardError {
     Other(String),
 }
 
+/// Whether a clipboard holds text, from what reading its text gave: `""`
+/// is a clipboard that is there and holds none, `None` a read that had
+/// nothing to say (refused, or no clipboard), which lets a caller fall
+/// back to text of its own. The default [`ClipboardService::has_text`],
+/// and Android's, whose `clipboardText` keeps the two apart.
+pub(crate) fn has_text_from_read(text: Option<&str>) -> Option<bool> {
+    text.map(|text| !text.is_empty())
+}
+
 /// The system's clipboard, or a stand-in. Reads are synchronous: the
 /// system answers a clipboard read at once, and a paste cannot wait for a
 /// frame anyway.
@@ -78,7 +87,7 @@ pub trait ClipboardService {
     /// there for nothing to say; a system that can tell without handing
     /// the text over says so instead.
     fn has_text(&self, mode: ClipboardMode) -> Option<bool> {
-        self.text(mode).map(|text| !text.is_empty())
+        has_text_from_read(self.text(mode).as_deref())
     }
 
     /// HTML that was copied, if the clipboard holds some.
@@ -149,6 +158,12 @@ impl ClipboardService for MemoryClipboard {
             ClipboardMode::Clipboard => self.clipboard.borrow().text.clone(),
             ClipboardMode::Selection => self.selection.borrow().clone(),
         }
+    }
+
+    // Always there: without text it holds none, which is an answer, so a
+    // paste after a picture was copied gets nothing.
+    fn has_text(&self, mode: ClipboardMode) -> Option<bool> {
+        Some(self.text(mode).is_some_and(|text| !text.is_empty()))
     }
 
     fn set_text(&self, mode: ClipboardMode, text: &str) -> Result<(), ClipboardError> {
@@ -267,13 +282,62 @@ mod tests {
 
     #[test]
     fn whether_there_is_text_follows_the_text_unless_the_service_says_otherwise() {
+        // A service that keeps the default.
+        struct Said(Option<&'static str>);
+        impl ClipboardService for Said {
+            fn text(&self, _: ClipboardMode) -> Option<String> {
+                self.0.map(str::to_owned)
+            }
+            fn set_text(&self, _: ClipboardMode, _: &str) -> Result<(), ClipboardError> {
+                Ok(())
+            }
+            fn html(&self) -> Option<String> {
+                None
+            }
+            fn set_html(&self, _: &str, _: &str) -> Result<(), ClipboardError> {
+                Ok(())
+            }
+            fn image(&self) -> Option<ClipboardImage> {
+                None
+            }
+            fn set_image(&self, _: ClipboardImage) -> Result<(), ClipboardError> {
+                Ok(())
+            }
+            fn clear(&self, _: ClipboardMode) -> Result<(), ClipboardError> {
+                Ok(())
+            }
+        }
+        let mode = ClipboardMode::Clipboard;
+        assert_eq!(Said(None).has_text(mode), None);
+        assert_eq!(Said(Some("copied")).has_text(mode), Some(true));
+        assert_eq!(Said(Some("")).has_text(mode), Some(false));
+    }
+
+    #[test]
+    fn a_read_of_no_text_is_no_text_and_a_refused_read_says_nothing() {
+        // Android's `clipboardText` answers "" for a copied picture and null
+        // for a clipboard it was refused; only the refusal may fall back.
+        assert_eq!(has_text_from_read(Some("")), Some(false));
+        assert_eq!(has_text_from_read(Some("copied")), Some(true));
+        assert_eq!(has_text_from_read(None), None);
+    }
+
+    #[test]
+    fn the_application_s_own_clipboard_always_says_whether_it_holds_text() {
         let c = MemoryClipboard::default();
-        assert_eq!(c.has_text(ClipboardMode::Clipboard), None);
+        assert_eq!(c.has_text(ClipboardMode::Clipboard), Some(false));
         c.set_text(ClipboardMode::Clipboard, "copied").unwrap();
         assert_eq!(c.has_text(ClipboardMode::Clipboard), Some(true));
-        c.set_text(ClipboardMode::Clipboard, "").unwrap();
+        c.set_image(ClipboardImage {
+            width: 1,
+            height: 1,
+            rgba: vec![0; 4],
+        })
+        .unwrap();
         assert_eq!(c.has_text(ClipboardMode::Clipboard), Some(false));
-        assert_eq!(c.has_text(ClipboardMode::Selection), None);
+        assert_eq!(c.has_text(ClipboardMode::Selection), Some(false));
+        c.set_text(ClipboardMode::Selection, "picked").unwrap();
+        assert_eq!(c.has_text(ClipboardMode::Selection), Some(true));
     }
 
     #[test]
