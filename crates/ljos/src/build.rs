@@ -757,7 +757,8 @@ impl Options {
         })?;
         write_file(path, &text)?;
         let closure = self.closure(engine, &reach, oracle);
-        let packs = if shake != Shake::None && closure.registration.parts.contains(&shake::CONTROLS) {
+        let packs = if shake != Shake::None && closure.registration.parts.contains(&shake::CONTROLS)
+        {
             // The style is the one the compile chose: the build runs
             // again when what chose it changes.
             for var in STYLE_VARS {
@@ -771,7 +772,10 @@ impl Options {
                 |name| std::env::var(name).ok(),
                 |path| std::fs::read_to_string(path).ok(),
             );
-            let carried = styles::styles_of(style.as_ref(), &self.styles);
+            let carried = styles::with_carried(
+                styles::styles_of(style.as_ref(), &self.styles),
+                &closure.files,
+            );
             Some(styles::write_packs(out, style, carried, &closure.files)?)
         } else {
             None
@@ -841,7 +845,10 @@ impl Options {
             |name| std::env::var(name).ok(),
             |path| std::fs::read_to_string(path).ok(),
         );
-        let styles = styles::styles_of(style.as_ref(), &self.styles);
+        let styles = styles::with_carried(
+            styles::styles_of(style.as_ref(), &self.styles),
+            &closure.files,
+        );
         let keys: std::collections::BTreeSet<String> = styles::keys().into_iter().collect();
         let files = closure
             .files

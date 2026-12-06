@@ -290,6 +290,22 @@ Feature: A program built from a directory carries only what its files reach
       And the command's output does not mention "QtQuick/Controls/Universal"
       And the command's output does not mention "Ljos/Controls"
 
+    Scenario: A style the program imports by name is its style, whatever the environment says
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Universal
+        ApplicationWindow {
+          Button { text: "Click" }
+        }
+        """
+      And the author's environment has "QT_QUICK_CONTROLS_STYLE" set to "Fusion"
+      When the author runs "mise-tasks/bundle . --dry --list-styles"
+      Then the command exits with status 0
+      And the command's output mentions "style: Universal, falling back to Basic"
+      And the command's output mentions "QtQuick/Controls/Universal/Button"
+      And the command's output does not mention "QtQuick/Controls/Fusion"
+
     Scenario: A program in Ljós's dialect carries none of QtQuick.Controls' styles
       Given the file "App.ljos":
         """ljos

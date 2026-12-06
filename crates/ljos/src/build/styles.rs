@@ -125,12 +125,33 @@ pub fn style_of(
         return None;
     }
     // As the compile chose: the platform's own style when the program
-    // links it.
+    // links it. "The program" here is the build script's own `ljos`: a
+    // program that turns on a platform style turns it on in its
+    // `[build-dependencies]` `ljos` too, or the build carries Fusion or
+    // Basic where an unshaken build would draw the platform's.
     ljos_compiler::add_linked_styles(ljos_styles::style_names());
     let chosen = ljos_compiler::controls_style(var, read);
     let name = chosen
         .as_ref()
         .map_or_else(|| BASIC.to_owned(), |style| style.name.clone());
+    // A program that imports a style by name (`QtQuick.Controls.Universal`)
+    // and not the one the variables choose draws in the one it imports,
+    // whatever they say.
+    let styles_reached = || {
+        reach
+            .modules
+            .keys()
+            .filter_map(|module| module.strip_prefix("QtQuick.Controls."))
+            .filter(|rest| !rest.contains('.') && *rest != "impl")
+    };
+    if !styles_reached().any(|reached| reached == name)
+        && let Some(imported) = styles_reached().next()
+    {
+        return Some(Style {
+            name: imported.to_owned(),
+            fallback: (imported != BASIC).then(|| BASIC.to_owned()),
+        });
+    }
     let fallback = chosen
         .and_then(|style| style.fallback)
         .or_else(|| (name != BASIC).then(|| BASIC.to_owned()));
@@ -152,12 +173,32 @@ pub fn styles_of(style: Option<&Style>, kept: &[String]) -> Vec<String> {
     styles
 }
 
+/// `styles`, then each style a carried file of `files` is under
+/// (`QtQuick/Controls/<Style>/…`), each once: a program that imports a
+/// style by name draws in it whatever the variables say, so a run started
+/// with that style finds it carried.
+pub fn with_carried(mut styles: Vec<String>, files: &BTreeSet<String>) -> Vec<String> {
+    for file in files {
+        let Some((name, _)) = file
+            .strip_prefix("QtQuick/Controls/")
+            .and_then(|rest| rest.split_once('/'))
+        else {
+            continue;
+        };
+        if name != "impl" && !styles.iter().any(|s| s.eq_ignore_ascii_case(name)) {
+            styles.push(name.to_owned());
+        }
+    }
+    styles
+}
+
 /// The keys of every style file this build's controls and styles have,
 /// `ljos_controls`' then `ljos_styles`': what a keep pattern
 /// (`QtQuick/Controls/Universal/*`) may name besides types and the
 /// program's files.
 pub fn keys() -> Vec<String> {
-    let controls = ljos_controls::style_kit::pack_entries(ljos_controls::style_kit::embedded_pack());
+    let controls =
+        ljos_controls::style_kit::pack_entries(ljos_controls::style_kit::embedded_pack());
     let styles = ljos_controls::style_kit::pack_entries(ljos_styles::pack());
     controls
         .into_iter()
@@ -171,9 +212,7 @@ pub fn keys() -> Vec<String> {
 pub fn filter(pack: &[u8], files: &BTreeSet<String>) -> Vec<u8> {
     let entries = ljos_controls::style_kit::pack_entries(pack);
     ljos_controls::style_kit::write_pack(
-        entries
-            .into_iter()
-            .filter(|(key, _)| files.contains(*key)),
+        entries.into_iter().filter(|(key, _)| files.contains(*key)),
     )
 }
 
@@ -189,6 +228,20 @@ pub(crate) struct Packs {
     pub styles_pack: PathBuf,
 }
 
+/// Where the style pack `name` ([`STYLE_PACK`], [`STYLES_PACK`]) of the
+/// QML pack `pack` is written: beside it, as `style.pack` beside
+/// `qml.pack` and `app.style.pack` beside `app.pack`, so that two packs
+/// built into one directory keep their own, as their `modules.rs` do.
+pub fn pack_path(pack: &Path, name: &str) -> PathBuf {
+    if pack.file_name().is_some_and(|file| file == "qml.pack") {
+        return pack.with_file_name(name);
+    }
+    let mut file = pack.file_stem().unwrap_or_default().to_os_string();
+    file.push(".");
+    file.push(name);
+    pack.with_file_name(file)
+}
+
 /// Writes the two packs of the style files of `files` beside `out`.
 pub(crate) fn write_packs(
     out: &Path,
@@ -197,7 +250,7 @@ pub(crate) fn write_packs(
     files: &BTreeSet<String>,
 ) -> Result<Packs, BuildError> {
     let write = |name: &str, pack: Vec<u8>| -> Result<PathBuf, BuildError> {
-        let path = out.with_file_name(name);
+        let path = pack_path(out, name);
         std::fs::write(&path, pack).map_err(|source| BuildError::Write {
             path: path.clone(),
             source,
@@ -243,7 +296,15 @@ mod tests {
 
     #[test]
     fn the_style_is_the_one_the_compile_chose_with_its_fallback() {
-        let reach = reaching(&["QtQuick", "QtQuick.Controls.Basic"]);
+        // A plain `import QtQuick.Controls` reaches the controls of the
+        // style the compile chose (`QtQuick.Controls.Material.Button`):
+        // each case's style is among these.
+        let reach = reaching(&[
+            "QtQuick",
+            "QtQuick.Controls.Basic",
+            "QtQuick.Controls.Material",
+            "QtQuick.Controls.Kit",
+        ]);
         let basic = style_of(
             &reach,
             vars(&[("QT_QUICK_CONTROLS_STYLE", "Basic")]),
@@ -317,6 +378,53 @@ mod tests {
         assert_eq!(carried.files_line(), "carries no style files");
         assert_eq!(reached(None, &[]).style_line(), "style: none");
         assert_eq!(Carried::Every.style_line(), "carries every style");
+    }
+
+    #[test]
+    fn a_style_imported_by_name_is_the_style_whatever_the_variables_say() {
+        let style = vars(&[("QT_QUICK_CONTROLS_STYLE", "Fusion")]);
+        let universal =
+            style_of(&reaching(&["QtQuick.Controls.Universal"]), &style, |_| None).unwrap();
+        assert_eq!(universal.name, "Universal");
+        assert_eq!(universal.fallback.as_deref(), Some("Basic"));
+        let basic = style_of(&reaching(&["QtQuick.Controls.Basic"]), &style, |_| None).unwrap();
+        assert_eq!(basic.name, "Basic");
+        assert_eq!(basic.fallback, None);
+        // The chosen style reached with another, imported for its
+        // attached properties, stays the chosen one.
+        let both = reaching(&["QtQuick.Controls.Fusion", "QtQuick.Controls.Material"]);
+        assert_eq!(style_of(&both, &style, |_| None).unwrap().name, "Fusion");
+    }
+
+    #[test]
+    fn the_styles_recorded_take_in_each_style_a_carried_file_is_under() {
+        let files: BTreeSet<String> = [
+            "QtQuick/Controls/Universal/Button",
+            "QtQuick/Controls/Universal/impl/Panel",
+            "QtQuick/Controls/impl/Helper",
+            "QtQuick/Controls/basic/Label",
+            "Ljos/Controls/Button",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+        assert_eq!(
+            with_carried(vec!["Fusion".to_owned(), "Basic".to_owned()], &files),
+            ["Fusion", "Basic", "Universal"]
+        );
+    }
+
+    #[test]
+    fn a_style_pack_is_named_for_the_pack_it_is_beside() {
+        let dir = Path::new("/out");
+        assert_eq!(
+            pack_path(&dir.join("qml.pack"), STYLE_PACK),
+            dir.join("style.pack")
+        );
+        assert_eq!(
+            pack_path(&dir.join("app.pack"), STYLES_PACK),
+            dir.join("app.styles.pack")
+        );
     }
 
     #[test]
