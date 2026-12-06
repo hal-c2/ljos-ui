@@ -336,8 +336,8 @@ Feature: Liquid Glass in the macOS and iOS styles
     Scenario Outline: Each number of the look follows its own curve from Clear to Tinted
       # Fitted to Apple's five stops of the slider on macOS 27 (§10.14):
       # each number's share of the way at t 0.25, 0.5 and 0.75, straight
-      # between. Light glass has all of Tinted's saturation by a quarter
-      # of the way; dark glass keeps Clear's small fill until three
+      # between. Light glass gains Tinted's saturation slowly, most of it
+      # in the last quarter; dark glass keeps Clear's small fill until three
       # quarters and has Tinted's large slope by half. The contrast fill
       # and the clarity share one curve. The small fill and saturation
       # are a 64 x 24 pill's, the slope a 200 x 150 panel's, the blur
@@ -371,9 +371,9 @@ Feature: Liquid Glass in the macOS and iOS styles
       Examples:
         | dark  | tint | fill   | saturation | contrast | slope  | knee   | blur   | clarity | spill |
         | false | 0    | 0      | 1.452      | 0.388    | 0.534  | 0.539  | 7.2    | 0.625   | 0.66  |
-        | false | 0.25 | 0.1058 | 1.7788     | 0.291    | 0.5067 | 0.5546 | 8.64   | 0.4688  | 0.6   |
-        | false | 0.5  | 0.202  | 1.871      | 0.194    | 0.4832 | 0.5681 | 10.08  | 0.3125  | 0.6   |
-        | false | 0.75 | 0.3463 | 1.871      | 0.0737   | 0.4621 | 0.5802 | 11.52  | 0.1188  | 0.6   |
+        | false | 0.25 | 0.1058 | 1.4855     | 0.291    | 0.5067 | 0.5546 | 8.64   | 0.4688  | 0.6   |
+        | false | 0.5  | 0.202  | 1.519      | 0.194    | 0.4832 | 0.5681 | 10.08  | 0.3125  | 0.6   |
+        | false | 0.75 | 0.3463 | 1.6196     | 0.0737   | 0.4621 | 0.5802 | 11.52  | 0.1188  | 0.6   |
         | false | 1    | 0.481  | 1.871      | 0        | 0.41   | 0.61   | 12.96  | 0       | 0.6   |
         | true  | 0    | 0.142  | 1.405      | 0.182    | 0.34   | 0.581  | 7.2    | 0.625   | 0.375 |
         | true  | 0.25 | 0.1548 | 1.41       | 0.1365   | 0.2361 | 0.581  | 7.776  | 0.4688  | 0.375 |

@@ -361,11 +361,11 @@ How these values change:
 
   | | saturation | fill | large slope, large knee | clarity, contrast fill | spill | blur |
   |---|---|---|---|---|---|---|
-  | light | 0.78, 1, 1 | 0.22, 0.42, 0.72 | 0.22, 0.41, 0.58 | 0.25, 0.5, 0.81 | 1, 1, 1 | a line |
+  | light | 0.08, 0.16, 0.4 | 0.22, 0.42, 0.72 | 0.22, 0.41, 0.58 | 0.25, 0.5, 0.81 | 1, 1, 1 | a line |
   | dark | a line | 0.03, 0.06, 0.62 | 0.55, 1, 1 | 0.25, 0.44, 0.68 | 0, 0, 0 | 0.10, 0.42, 0.80 |
 
-  Light glass has all of Tinted's saturation by a quarter of the way;
-  dark glass keeps Clear's fill and spill to three quarters and has
+  Light glass gains Tinted's saturation slowly, most of it in the last
+  quarter (refitted after Mac round 6, below); dark glass keeps Clear's fill and spill to three quarters and has
   Tinted's large slope by half. A straight line missed dark glass's
   middle stops by up to 40 levels (the fit's cost 3113 against 221;
   light 51 against 30). Predicted at 0.25 / 0.5 / 0.75, light: the
@@ -387,6 +387,16 @@ How these values change:
   large panel 186.5, 194.3, 201.6, 212.6, 223.2; the ramp's middle 1 to
   3 levels lower at 0.25 to 0.75 (Ljós 188, 197, 206 to 187, 194, 205,
   Apple 187, 195, 205).
+  Mac round 6 read light glass between the ends oversaturated: the
+  colors scene's inside ΔE 6.12 / 5.96 / 3.43 at 0.25 / 0.5 / 0.75. Over
+  the #66cc66 and #66cccc bars (beyond the spill and the lens) Ljós kept
+  1.106 / 1.004 / 0.791 of the bars' chroma against Apple's 0.927 /
+  0.828 / 0.697; the ends matched. Saturation fitted per stop to
+  Apple's chroma kept is 1.486 / 1.518 / 1.619, so the light knots are
+  0.08, 0.16, 0.4 (were 0.78, 1, 1). Saturation keeps the luma, so the
+  greys, the fill and both ends stay. Predicted at 0.5: the green bar
+  (163, 249, 163) against Apple's (166, 249, 165), the cyan (159, 242,
+  242) against (159, 243, 244).
 - **Dark glass's shadow** is 1.55 times as dark and 1.1 times as blurred
   as light glass's over the same content (`darkShadow`,
   `darkShadowBlur`). DECISION: it follows the glass's appearance, not

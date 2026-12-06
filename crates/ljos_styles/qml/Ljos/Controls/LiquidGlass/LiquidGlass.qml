@@ -218,8 +218,8 @@ QtObject {
     // the middle stops, which matched, keep their means within a level.
     // Between the ends each number follows its own curve (`along`), the
     // knots at t 0.25, 0.5 and 0.75, fitted to Apple's five stops of the
-    // slider (§10.14): light glass is all Tinted's saturation and spill
-    // by a quarter of the way, its large slope and its clarity (and so
+    // slider (§10.14): light glass is all Tinted's spill by a quarter of
+    // the way, its large slope and its clarity (and so
     // the contrast fill) a little slower than a line; dark glass keeps
     // Clear's fill and spill to three quarters, then turns, while its
     // large slope is Tinted's by half. A straight line missed dark
@@ -229,6 +229,13 @@ QtObject {
     // little slower than a line and its clarity a little faster, refitted
     // to the small, medium and large means and the ramp's middle with the
     // sharp picture's 1x edges (cost 77 to 10).
+    // Mac round 6 read light glass between the ends oversaturated (the
+    // colors scene's inside ΔE 6.12 / 5.96 / 3.43 at 0.25 / 0.5 / 0.75):
+    // the green and cyan bars kept 1.106 / 1.004 / 0.791 of their chroma
+    // against Apple's 0.927 / 0.828 / 0.697. Saturation, fitted per stop
+    // to Apple's chroma kept on those two bars (beyond the spill and the
+    // lens), is 1.486 / 1.518 / 1.619: knots 0.08, 0.16, 0.4 (were 0.78,
+    // 1, 1). Saturation keeps the luma, so the greys and the ends stay.
     // DECISION: three knots per curve, straight between; `fill` drives
     // the small and the large fill, `clarity` the clarity and the
     // contrast fill, `spill` the spill and its width.
@@ -238,7 +245,7 @@ QtObject {
         saturation: [1.452, 1.871], fillSmall: [0, 0.481], fillLarge: [0.089, 0.572],
         contrast: [0.388, 0],
         curves: {
-            saturation: [0.78, 1, 1], fill: [0.22, 0.42, 0.72], slope: [0.22, 0.41, 0.58],
+            saturation: [0.08, 0.16, 0.4], fill: [0.22, 0.42, 0.72], slope: [0.22, 0.41, 0.58],
             clarity: [0.25, 0.5, 0.81], spill: [1, 1, 1], blur: [0.25, 0.5, 0.75]
         }
     })
