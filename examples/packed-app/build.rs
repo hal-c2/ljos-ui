@@ -9,7 +9,10 @@
 //! `LJOS_APP_SHAKE` says how much it keeps: `types` (what `mise run
 //! bundle` asks for), `modules`, or `none`, every module, which a build
 //! that sets nothing gets. `LJOS_APP_KEEP` names, one a line, the files
-//! and types a shaken build keeps whatever reaches them.
+//! and types a shaken build keeps whatever reaches them, and
+//! `LJOS_APP_KEEP_STYLE` the styles whose files it carries besides the one
+//! the QML is compiled for (`QT_QUICK_CONTROLS_STYLE`): a shaken build
+//! writes those it carries beside the pack, which `modules.rs` embeds.
 
 use std::path::PathBuf;
 
@@ -68,6 +71,7 @@ fn main() {
         "LJOS_APP_TITLE",
         "LJOS_APP_SHAKE",
         "LJOS_APP_KEEP",
+        "LJOS_APP_KEEP_STYLE",
     ] {
         println!("cargo:rerun-if-env-changed={var}");
     }
@@ -113,6 +117,15 @@ fn main() {
         let pattern = pattern.trim();
         if !pattern.is_empty() {
             options = options.keeping(pattern);
+        }
+    }
+    for style in std::env::var("LJOS_APP_KEEP_STYLE")
+        .unwrap_or_default()
+        .lines()
+    {
+        let style = style.trim();
+        if !style.is_empty() {
+            options = options.keeping_style(style);
         }
     }
     if let Err(e) = options.compile_dirs(&[&dir], |_| {}, &out.join("qml.pack")) {

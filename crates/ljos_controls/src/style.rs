@@ -27,7 +27,7 @@ static PACK: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/style.bin"));
 
 /// Where the style's files say they are, in messages and to
 /// [`is_style_url`].
-const URL_PREFIX: &str = "ljos-controls:/";
+pub(crate) const URL_PREFIX: &str = "ljos-controls:/";
 
 /// Where the files of `ljos_styles`' pack say they are: a crate of its
 /// own, so a message names which crate a style file came from.
@@ -215,6 +215,41 @@ impl ComponentSource for StyleLibrary {
     fn refuse_step_up(&self, _base: &str, _rel: &str) -> Option<String> {
         None
     }
+}
+
+/// This crate's whole pack, every style's files: what a shaken build
+/// takes the files its QML reaches from (`ljos::build`). Only a build
+/// script and a program that is not shaken name it, so a shaken program's
+/// binary does not carry it.
+pub fn embedded_pack() -> &'static [u8] {
+    PACK
+}
+
+/// The files of a pack as `(key, IR)` pairs, in the pack's order.
+pub fn pack_entries(pack: &[u8]) -> Vec<(&str, &[u8])> {
+    entries(pack)
+}
+
+/// A pack of `files` as `build.rs` writes one (a count, then per file its
+/// key and its IR, each behind a little-endian `u32` length), which
+/// [`StyleLibrary::from_pack`] reads: what a shaken build writes of the
+/// files its QML reaches.
+pub fn write_pack<'a>(files: impl IntoIterator<Item = (&'a str, &'a [u8])>) -> Vec<u8> {
+    let len = |n: usize| {
+        u32::try_from(n)
+            .expect("a style file under 4 GiB")
+            .to_le_bytes()
+    };
+    let files: Vec<_> = files.into_iter().collect();
+    let mut out = Vec::new();
+    out.extend_from_slice(&len(files.len()));
+    for (key, bytes) in files {
+        out.extend_from_slice(&len(key.len()));
+        out.extend_from_slice(key.as_bytes());
+        out.extend_from_slice(&len(bytes.len()));
+        out.extend_from_slice(bytes);
+    }
+    out
 }
 
 /// The `(key, IR)` pairs of a pack; stops at the first entry that does not
