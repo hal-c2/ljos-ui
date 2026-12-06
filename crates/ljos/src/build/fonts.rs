@@ -361,7 +361,11 @@ fn components(outline: &[u8]) -> Result<Vec<usize>, Whole> {
         let flags = u16_at(outline, at).ok_or(Whole::Damaged)?;
         out.push(usize::from(u16_at(outline, at + 2).ok_or(Whole::Damaged)?));
         at += 4;
-        at += if flags & ARG_1_AND_2_ARE_WORDS != 0 { 4 } else { 2 };
+        at += if flags & ARG_1_AND_2_ARE_WORDS != 0 {
+            4
+        } else {
+            2
+        };
         at += if flags & WE_HAVE_A_SCALE != 0 {
             2
         } else if flags & WE_HAVE_AN_X_AND_Y_SCALE != 0 {
@@ -397,7 +401,11 @@ fn character_map(map: &BTreeMap<u32, u16>) -> Vec<u8> {
     out.extend_from_slice(&0u16.to_be_bytes());
     out.extend_from_slice(&u32::try_from(length).unwrap_or(u32::MAX).to_be_bytes());
     out.extend_from_slice(&0u32.to_be_bytes());
-    out.extend_from_slice(&u32::try_from(groups.len()).unwrap_or(u32::MAX).to_be_bytes());
+    out.extend_from_slice(
+        &u32::try_from(groups.len())
+            .unwrap_or(u32::MAX)
+            .to_be_bytes(),
+    );
     for (start, end, glyph) in groups {
         out.extend_from_slice(&start.to_be_bytes());
         out.extend_from_slice(&end.to_be_bytes());
@@ -435,7 +443,11 @@ fn checksum(data: &[u8]) -> u32 {
 fn write(version: [u8; 4], mut tables: Vec<([u8; 4], Vec<u8>)>) -> Vec<u8> {
     tables.sort_by(|a, b| a.0.cmp(&b.0));
     let count = u16::try_from(tables.len()).unwrap_or(u16::MAX);
-    let power = if count == 0 { 0 } else { 15 - count.leading_zeros() as u16 };
+    let power = if count == 0 {
+        0
+    } else {
+        15 - count.leading_zeros() as u16
+    };
     let search = (1u16 << power) * 16;
     let mut out = Vec::new();
     out.extend_from_slice(&version);
@@ -758,7 +770,12 @@ mod tests {
         let font = FontRef::new(&cut.bytes).expect("the cut font reads");
         assert_eq!(font.charmap().map('D'), Some(GlyphId::new(4)));
         assert_eq!(drawn(&font, 1), 0);
-        assert!(tables(&cut.bytes).unwrap().iter().all(|(tag, _)| tag != b"DSIG"));
+        assert!(
+            tables(&cut.bytes)
+                .unwrap()
+                .iter()
+                .all(|(tag, _)| tag != b"DSIG")
+        );
     }
 
     #[test]
@@ -781,13 +798,22 @@ mod tests {
     #[test]
     fn a_font_whose_glyphs_are_reached_other_than_by_character_is_kept_whole() {
         let gsub = font(&[(b"GSUB", &[0, 1, 0, 0])]);
-        assert!(matches!(cut(&gsub, &chars("A")), Err(Whole::Reaches("GSUB"))));
+        assert!(matches!(
+            cut(&gsub, &chars("A")),
+            Err(Whole::Reaches("GSUB"))
+        ));
         assert_eq!(Whole::Reaches("GSUB").why(), "it substitutes glyphs");
         let colour = include_bytes!("../../../../features/text/fonts/LjosColrTest-Regular.ttf");
-        assert_eq!(cut(colour, &chars("A")).unwrap_err().why(), "it has colour glyphs");
+        assert_eq!(
+            cut(colour, &chars("A")).unwrap_err().why(),
+            "it has colour glyphs"
+        );
         let woff = include_bytes!("../../../../features/text/fonts/LjosSymbolsTest-Regular.woff");
         assert!(matches!(cut(woff, &chars("A")), Err(Whole::Packed)));
-        assert!(matches!(cut(b"not a font", &chars("A")), Err(Whole::Damaged)));
+        assert!(matches!(
+            cut(b"not a font", &chars("A")),
+            Err(Whole::Damaged)
+        ));
     }
 
     #[test]

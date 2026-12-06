@@ -811,7 +811,8 @@ impl<'r, O: TypeOracle> Project<'r, O> {
                 // A script's text is the compiler's making of it, whose
                 // places are not the file's: it is told of as a whole.
                 if read.glyphs {
-                    w.glyphs.push(glyph(script.key.clone(), SourceSpan::default()));
+                    w.glyphs
+                        .push(glyph(script.key.clone(), SourceSpan::default()));
                 }
                 // DECISION: a script's strings name the files beside the
                 // QML it loads; a component file a script names is not
@@ -1576,7 +1577,8 @@ impl<'r, O: TypeOracle> Project<'r, O> {
             w.text(text);
         }
         for &at in &scanned.glyphs {
-            w.glyphs.push(glyph(here.name.clone(), place(here, binding, at)));
+            w.glyphs
+                .push(glyph(here.name.clone(), place(here, binding, at)));
         }
         for (alias, member) in &scanned.reads {
             if let Some(script) = namespaces.get(alias.as_str()) {
@@ -2267,7 +2269,9 @@ fn mentions_collation(text: &str) -> bool {
 fn mentions_translation(text: &str) -> bool {
     TRANSLATING.iter().any(|name| text.contains(name))
         || TRANSLATING_RUNTIME.iter().any(|name| text.contains(name))
-        || MESSAGE_MACROS.iter().any(|name| text.contains(&format!("{name}`")))
+        || MESSAGE_MACROS
+            .iter()
+            .any(|name| text.contains(&format!("{name}`")))
 }
 
 /// Whether text the pass cannot parse may make a character from its
@@ -3205,14 +3209,18 @@ impl Scanner<'_> {
             1
         };
         let written = call.arguments.len() >= keys
-            && call.arguments.iter().take(keys).all(|argument| match argument {
-                Argument::SpreadElement(_) => false,
-                argument => match argument.to_expression() {
-                    Expression::StringLiteral(_) => true,
-                    Expression::TemplateLiteral(template) => template.expressions.is_empty(),
-                    _ => false,
-                },
-            });
+            && call
+                .arguments
+                .iter()
+                .take(keys)
+                .all(|argument| match argument {
+                    Argument::SpreadElement(_) => false,
+                    argument => match argument.to_expression() {
+                        Expression::StringLiteral(_) => true,
+                        Expression::TemplateLiteral(template) => template.expressions.is_empty(),
+                        _ => false,
+                    },
+                });
         // DECISION: `t(m)` of a message `msg` made elsewhere is read as a
         // computed key, as the message may be in a script.
         if !written {

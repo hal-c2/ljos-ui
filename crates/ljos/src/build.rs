@@ -1656,7 +1656,11 @@ fn merge(into: &mut Reach, from: Reach) {
     }
     into.translating.extend(from.translating);
     // Each character once, in code point order, as the pass writes them.
-    let characters: BTreeSet<char> = into.characters.chars().chain(from.characters.chars()).collect();
+    let characters: BTreeSet<char> = into
+        .characters
+        .chars()
+        .chain(from.characters.chars())
+        .collect();
     into.characters = characters.into_iter().collect();
     into.stood_in.extend(from.stood_in);
     for (file, names) in from.unresolved {

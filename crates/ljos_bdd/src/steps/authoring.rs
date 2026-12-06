@@ -637,7 +637,9 @@ fn pack_lists_left_out(w: &mut LjosWorld, step: &Step) -> StepResult {
     if left_out == want {
         Ok(())
     } else {
-        Err(format!("the pack lists as left out {left_out:?}, not {want:?}"))
+        Err(format!(
+            "the pack lists as left out {left_out:?}, not {want:?}"
+        ))
     }
 }
 

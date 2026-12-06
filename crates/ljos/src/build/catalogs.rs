@@ -150,9 +150,10 @@ fn ships(language: &str, locales: &BTreeSet<String>) -> bool {
     let norm = |name: &str| name.to_ascii_lowercase().replace('-', "_");
     let base = |name: &str| name.split('_').next().unwrap_or(name).to_owned();
     let language = norm(language);
-    locales.iter().map(|locale| norm(locale)).any(|locale| {
-        locale == language || base(&locale) == language || base(&language) == locale
-    })
+    locales
+        .iter()
+        .map(|locale| norm(locale))
+        .any(|locale| locale == language || base(&locale) == language || base(&language) == locale)
 }
 
 /// The catalogues under `dirs` by language, each language's files in name
@@ -192,7 +193,10 @@ fn read(dirs: &[&Path]) -> Result<BTreeMap<String, Vec<Catalog>>, BuildError> {
         // A catalogue that names no language serves none, as `ljos run`
         // installs it; it is carried under its file's name.
         let language = match catalog.language() {
-            "" => name.rsplit_once('.').map_or(name.as_str(), |(stem, _)| stem).to_owned(),
+            "" => name
+                .rsplit_once('.')
+                .map_or(name.as_str(), |(stem, _)| stem)
+                .to_owned(),
             language => language.to_owned(),
         };
         out.entry(language).or_default().push(catalog);
@@ -275,7 +279,12 @@ fn copy(into: &mut Catalog, from: &Catalog, keep: &dyn Fn(Key<'_>) -> bool) {
             context: key.context,
             source: key.source,
         }) {
-            into.insert(key.context, key.source, key.comment, translation(from, entry));
+            into.insert(
+                key.context,
+                key.source,
+                key.comment,
+                translation(from, entry),
+            );
         }
     }
     for (id, entry) in from.ids() {
@@ -332,9 +341,21 @@ mod tests {
 
     fn reach() -> Reach {
         let mut reach = Reach::default();
-        reach.strings.entry("Main".into()).or_default().insert("Open".into());
-        reach.strings.entry("Main".into()).or_default().insert("app-quit".into());
-        reach.strings.entry(String::new()).or_default().insert("Hello {name}".into());
+        reach
+            .strings
+            .entry("Main".into())
+            .or_default()
+            .insert("Open".into());
+        reach
+            .strings
+            .entry("Main".into())
+            .or_default()
+            .insert("app-quit".into());
+        reach
+            .strings
+            .entry(String::new())
+            .or_default()
+            .insert("Hello {name}".into());
         reach
     }
 
@@ -367,7 +388,12 @@ mod tests {
     fn a_numerus_message_keeps_every_form() {
         let mut from = Catalog::new("is");
         let forms = vec!["%n skrá".to_owned(), "%n skrár".to_owned()];
-        from.insert("Main", "%n file(s)", "", Translation::Numerus(forms.clone()));
+        from.insert(
+            "Main",
+            "%n file(s)",
+            "",
+            Translation::Numerus(forms.clone()),
+        );
         let mut into = Catalog::new("is");
         copy(&mut into, &from, &|_| true);
         let entry = into.text("Main", "%n file(s)", "").expect("copied");
@@ -390,6 +416,9 @@ mod tests {
             carried: BTreeMap::new(),
             left_out: BTreeSet::from(["fr".to_owned()]),
         };
-        assert_eq!(report.line(), "carries no catalogues, leaves out catalogues fr");
+        assert_eq!(
+            report.line(),
+            "carries no catalogues, leaves out catalogues fr"
+        );
     }
 }
