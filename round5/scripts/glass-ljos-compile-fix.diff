@@ -1,0 +1,13 @@
+diff --git a/tools/liquid-glass-reference/scenes/Glass.ljos b/tools/liquid-glass-reference/scenes/Glass.ljos
+index 9ea592f40..4e29a5839 100644
+--- a/tools/liquid-glass-reference/scenes/Glass.ljos
++++ b/tools/liquid-glass-reference/scenes/Glass.ljos
+@@ -35,7 +35,7 @@ BackdropEffect {
+         const u = Math.max(0, Math.min(1, glass.tintAmount)) * 4
+         const i = Math.min(3, Math.floor(u))
+         const ys = [0, knots[0], knots[1], knots[2], 1]
+-        return ys[i] + (ys[i + 1] - ys[i]) * (u - i)
++        return (ys[i] ?? 0) + ((ys[i + 1] ?? 0) - (ys[i] ?? 0)) * (u - i)
+     }
+     function at(clear: number, tinted: number, knots: readonly number[]): number {
+         return clear + (tinted - clear) * glass.along(knots)
