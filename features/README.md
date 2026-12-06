@@ -564,7 +564,9 @@ module libraries it may load and `modules.json`, which names them. The set the f
 laid out once for the run from `examples/packed-app/qml`, or named by `LJOS_DYLIB_SET` for a runner
 that has no Rust to build it with. A program the scenario builds (`Given a program built with`) is
 laid out from the scenario's own files, with every module library the bundle makes (`--with
-lottie`). Linux only, as the layout is.
+lottie`). A runner with no Rust copies it from `LJOS_DYLIB_PROGRAMS` instead, where a run that
+builds them and sets `LJOS_DYLIB_PROGRAMS_OUT` kept each program, named by its flags and files (CI's
+`features-build` runs the file so for the shards). Linux only, as the layout is.
 
 | Step | Meaning |
 |---|---|
