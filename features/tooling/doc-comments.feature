@@ -118,7 +118,7 @@ Feature: A `///` comment is its declaration's description
       When the files are checked
       Then the check reports:
         """
-        Dial.ljos:2:3: warning: a `///` comment describes the declaration right after it; a blank line keeps this one from `level` [doc-detached]
+        Dial.ljos:2:11: warning: a `///` comment describes the declaration right after it; a blank line keeps this one from `level` [doc-detached]
         1 files, 0 errors, 1 warnings
         """
 
@@ -133,7 +133,7 @@ Feature: A `///` comment is its declaration's description
       When the files are checked
       Then the check reports:
         """
-        Dial.ljos:2:3: warning: a `.ljos` file describes a declaration with `///` lines [doc-style]
+        Dial.ljos:2:11: warning: a `.ljos` file describes a declaration with `///` lines [doc-style]
         1 files, 0 errors, 1 warnings
         """
 
@@ -149,7 +149,7 @@ Feature: A `///` comment is its declaration's description
       When the files are checked
       Then the check reports:
         """
-        Dial.ljos:3:7: warning: `@since` is not a tag Ljós reads; it reads `@param`, `@deprecated` and `@example` [doc-tag]
+        Dial.ljos:3:15: warning: `@since` is not a tag Ljós reads; it reads `@param`, `@deprecated` and `@example` [doc-tag]
         1 files, 0 errors, 1 warnings
         """
 
@@ -164,7 +164,7 @@ Feature: A `///` comment is its declaration's description
       When the files are checked
       Then the check reports:
         """
-        Dial.ljos:1:1: error: `/// <reference …>` is TypeScript's directive, which a `.ljos` file does not have; import what it names [ts-forbidden]
+        Dial.ljos:1:9: error: `/// <reference …>` is TypeScript's directive, which a `.ljos` file does not have; import what it names [ts-forbidden]
         1 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
