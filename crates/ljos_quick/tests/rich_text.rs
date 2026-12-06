@@ -372,7 +372,10 @@ fn a_markdown_file_a_build_left_out_is_told_of_before_the_editor_takes_it_in() {
     let e = engine();
     // AutoText: the file's suffix says Markdown (a TextEdit is PlainText
     // unless told).
-    let edit = load(&e, "import QtQuick\nTextEdit { textFormat: TextEdit.AutoText }\n");
+    let edit = load(
+        &e,
+        "import QtQuick\nTextEdit { textFormat: TextEdit.AutoText }\n",
+    );
     let doc = get(&e, edit, "textDocument")
         .as_object()
         .expect("its document");
@@ -389,12 +392,23 @@ fn a_markdown_file_a_build_left_out_is_told_of_before_the_editor_takes_it_in() {
             let _ = e.invoke_by_name(edit, "getText", &[Value::Int(0), Value::Int(1)]);
         }
     });
-    set(&e, doc, "source", Value::from(format!("file://{}", file.display()).as_str()));
+    set(
+        &e,
+        doc,
+        "source",
+        Value::from(format!("file://{}", file.display()).as_str()),
+    );
     ljos_platform::Platform::of(&e).finish(&e);
     let error = get(&e, doc, "errorString").to_js_string();
     assert_eq!(num(&e, doc, "status"), 2.0, "loaded: {}", error.as_str());
     assert_eq!(heard.get(), 1);
-    assert_eq!(get(&e, edit, "text").to_js_string().as_str(), "**bold**");
+    // Its characters are the file's, read as plain text (`text` is the
+    // document written back as Markdown).
+    let length = Value::Int(num(&e, edit, "length") as i32);
+    let shown = e
+        .invoke_by_name(edit, "getText", &[Value::Int(0), length])
+        .expect("getText");
+    assert_eq!(shown.to_js_string().as_str(), "**bold**");
     std::fs::remove_file(&file).unwrap();
     std::fs::remove_dir(&dir).unwrap();
 }
