@@ -1112,9 +1112,6 @@ pub trait Environment: Backend {
     }
 }
 
-/// The system's services: the clipboard, dialogs, drags from other
-/// applications, permissions, sensors, a position, opening URLs, and what
-/// the window system draws behind a window.
 /// What a program's tap on a microphone heard.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct HeardSound {
@@ -1128,6 +1125,9 @@ pub struct HeardSound {
     pub cycles: u64,
 }
 
+/// The system's services: the clipboard, dialogs, drags from other
+/// applications, permissions, sensors, a position, opening URLs, and what
+/// the window system draws behind a window.
 pub trait Platform: Backend {
     /// What the window system is asked to draw behind the window at
     /// `object`; `None` for nothing.
