@@ -54,11 +54,14 @@ QtObject {
     // One size's measures. Each control reads the ones it needs. A
     // slider's knob is `sliderKnob` along the track and `sliderKnobCross`
     // across it; a button with `capsule` is rounded to half its height.
+    // `buttonMinWidth` is the narrowest a button is, `buttonLabelMinWidth`
+    // the narrowest one with a label is (glassMetrics); a flat button's
+    // minimum is wider than any short label.
     function metrics(size: int): var {
         switch (size) {
         case aqua.mini:
             return {
-                buttonHeight: 15, buttonRadius: 4, buttonPadding: 6, buttonMinWidth: 40,
+                buttonHeight: 15, buttonRadius: 4, buttonPadding: 6, buttonMinWidth: 40, buttonLabelMinWidth: 0,
                 fieldHeight: 16, fieldRadius: 4,
                 checkBox: 10, checkRadius: 2, radio: 10,
                 switchWidth: 26, switchHeight: 15,
@@ -69,7 +72,7 @@ QtObject {
             }
         case aqua.small:
             return {
-                buttonHeight: 17, buttonRadius: 5, buttonPadding: 8, buttonMinWidth: 48,
+                buttonHeight: 17, buttonRadius: 5, buttonPadding: 8, buttonMinWidth: 48, buttonLabelMinWidth: 0,
                 fieldHeight: 19, fieldRadius: 5,
                 checkBox: 12, checkRadius: 3, radio: 12,
                 switchWidth: 32, switchHeight: 18,
@@ -83,7 +86,7 @@ QtObject {
         case aqua.large:
         case aqua.extraLarge:
             return {
-                buttonHeight: 28, buttonRadius: 7, buttonPadding: 14, buttonMinWidth: 80,
+                buttonHeight: 28, buttonRadius: 7, buttonPadding: 14, buttonMinWidth: 80, buttonLabelMinWidth: 0,
                 fieldHeight: 28, fieldRadius: 7,
                 checkBox: 16, checkRadius: 4, radio: 16,
                 switchWidth: 38, switchHeight: 22,
@@ -94,7 +97,7 @@ QtObject {
             }
         default:
             return {
-                buttonHeight: 21, buttonRadius: 6, buttonPadding: 12, buttonMinWidth: 64,
+                buttonHeight: 21, buttonRadius: 6, buttonPadding: 12, buttonMinWidth: 64, buttonLabelMinWidth: 0,
                 fieldHeight: 22, fieldRadius: 6,
                 checkBox: 14, checkRadius: 3.5, radio: 14,
                 switchWidth: 38, switchHeight: 22,
@@ -115,12 +118,19 @@ QtObject {
     //   - A button is 13, 20, 24, 28 and 36 high (mini to extra large),
     //     with 8, 10, 12, 14 and 18 of padding beside its text; large and
     //     extra large are capsules (the radius is half the height).
-    //   - DECISION: a glass button has no minimum width beyond its height:
-    //     "Aa" measured 27, 34, 40, 44 and 52 wide, its text and padding.
-    //     DECISION (round 6): Ljós sets "Aa" 1.3 narrower at regular
-    //     (38.7), yet "Glass", "Prominent", "Back", "Forward" and "Share"
-    //     come within half a point of Apple's, so the padding stays; the
-    //     gap is how the two set those two letters, not the button's.
+    //   - "Aa" measured 27.5, 34, 40, 44 and 52 wide. Ljós set it 26.3,
+    //     32.5, 38.7, 42.7 and 50.7 (Mac round 7), yet "Glass",
+    //     "Prominent", "Back", "Forward" and "Share" come within half a
+    //     point of Apple's (round 6), so the padding stays. The gap is a
+    //     short label's: Apple's "Aa" ink is half a point wider than
+    //     Ljós's and sits as far from its plate (13 and 13.5 at regular),
+    //     its box 1.5 wider than its ink where Ljós's is 0.7. DECISION
+    //     (round 7): a button with a label is at least "Aa"'s width at its
+    //     size (`buttonLabelMinWidth`); one without a label has no minimum
+    //     beyond its height (`buttonMinWidth`). Rounding the text's
+    //     advance up to a point would close a third of the gap and move
+    //     Prominent a point past Apple's; more padding would move every
+    //     word as far as "Aa".
     //   - The switch is 36 by 16, 44 by 20, 54 by 24 and 64 by 28, mini to
     //     large (the Mac's measures of SwiftUI's Toggle at each size).
     //     DECISION: extra large keeps large's, as no picture has a larger.
@@ -139,27 +149,27 @@ QtObject {
         let own
         switch (size) {
         case aqua.mini:
-            own = { buttonHeight: 13, buttonRadius: 3.5, buttonPadding: 8,
+            own = { buttonHeight: 13, buttonRadius: 3.5, buttonPadding: 8, buttonLabelMinWidth: 27.5,
                     switchWidth: 36, switchHeight: 16,
                     sliderTrack: 4, sliderKnob: 12, sliderKnobCross: 10 }
             break
         case aqua.small:
-            own = { buttonHeight: 20, buttonRadius: 5, buttonPadding: 10,
+            own = { buttonHeight: 20, buttonRadius: 5, buttonPadding: 10, buttonLabelMinWidth: 34,
                     switchWidth: 44, switchHeight: 20,
                     sliderTrack: 5, sliderKnob: 15, sliderKnobCross: 12 }
             break
         case aqua.large:
-            own = { buttonHeight: 28, buttonRadius: 14, buttonPadding: 14,
+            own = { buttonHeight: 28, buttonRadius: 14, buttonPadding: 14, buttonLabelMinWidth: 44,
                     switchWidth: 64, switchHeight: 28,
                     sliderTrack: 7, sliderKnob: 24, sliderKnobCross: 19 }
             break
         case aqua.extraLarge:
-            own = { buttonHeight: 36, buttonRadius: 18, buttonPadding: 18,
+            own = { buttonHeight: 36, buttonRadius: 18, buttonPadding: 18, buttonLabelMinWidth: 52,
                     switchWidth: 64, switchHeight: 28,
                     sliderTrack: 7, sliderKnob: 24, sliderKnobCross: 19 }
             break
         default:
-            own = { buttonHeight: 24, buttonRadius: 6, buttonPadding: 12,
+            own = { buttonHeight: 24, buttonRadius: 6, buttonPadding: 12, buttonLabelMinWidth: 40,
                     switchWidth: 54, switchHeight: 24,
                     sliderTrack: 6, sliderKnob: 20, sliderKnobCross: 16 }
         }

@@ -20,27 +20,30 @@ Item {
         MacOSTheme.dark = false
     }
 
+    // Ljos.Layout's Row places its children in cells and sets their `y`, so
+    // each is centred in its cell (docs/site/ui/layouts.md) on the 36-high
+    // row, as Apple's HStack centres them (mini at y 91.5 to 104.5).
     Row {
-        x: 20; y: 80
+        x: 20; y: 80; height: 36
         spacing: 12
         Button {
-            controlSize: MacOSTheme.mini; y: (36 - height) / 2; text: "Aa"
+            controlSize: MacOSTheme.mini; Layout.alignment: Align.VCenter; text: "Aa"
             Component.onCompleted: console.log("SIZE button.glass controlSize=mini " + width + " " + height)
         }
         Button {
-            controlSize: MacOSTheme.small; y: (36 - height) / 2; text: "Aa"
+            controlSize: MacOSTheme.small; Layout.alignment: Align.VCenter; text: "Aa"
             Component.onCompleted: console.log("SIZE button.glass controlSize=small " + width + " " + height)
         }
         Button {
-            controlSize: MacOSTheme.regular; y: (36 - height) / 2; text: "Aa"
+            controlSize: MacOSTheme.regular; Layout.alignment: Align.VCenter; text: "Aa"
             Component.onCompleted: console.log("SIZE button.glass controlSize=regular " + width + " " + height)
         }
         Button {
-            controlSize: MacOSTheme.large; y: (36 - height) / 2; text: "Aa"
+            controlSize: MacOSTheme.large; Layout.alignment: Align.VCenter; text: "Aa"
             Component.onCompleted: console.log("SIZE button.glass controlSize=large " + width + " " + height)
         }
         Button {
-            controlSize: MacOSTheme.extraLarge; y: (36 - height) / 2; text: "Aa"
+            controlSize: MacOSTheme.extraLarge; Layout.alignment: Align.VCenter; text: "Aa"
             Component.onCompleted: console.log("SIZE button.glass controlSize=extraLarge " + width + " " + height)
         }
     }

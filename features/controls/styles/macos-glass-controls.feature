@@ -21,8 +21,8 @@
 @ljos-only
 Feature: The macOS controls' Liquid Glass measures
   While Liquid Glass is on, macOS 26 draws its controls larger than the
-  flat Aqua ones: a button is 24 high at the regular size and has no
-  minimum width beyond its height, the switch is a wider capsule with a
+  flat Aqua ones: a button is 24 high at the regular size, as wide as a
+  short label at its size and otherwise no wider than its text, the switch is a wider capsule with a
   capsule knob, the slider's knob is a capsule along a thicker track, the
   selected segment is filled with the accent, the segments share one
   width, and a pop-up button is a plain plate with up and down chevrons.
@@ -96,7 +96,7 @@ Feature: The macOS controls' Liquid Glass measures
       # Half its 28, and the glass's edge half a point past the box.
       Then the property "radius" of "bezelGlass" is 14.5
 
-    Scenario: A glass button has no minimum width beyond its height
+    Scenario: A glass button without a label has no minimum width beyond its height
       Given the QML:
         """qml
         import QtQuick
@@ -104,6 +104,44 @@ Feature: The macOS controls' Liquid Glass measures
         Button { objectName: "button" }
         """
       Then the property "implicitWidth" of "button" is 24
+
+    Scenario Outline: A <size> glass button with a short label is <width> wide
+      # Apple's "Aa" is 27.5, 34, 40, 44 and 52 wide, mini to extra large
+      # (Mac round 7); Ljós set it 1.2 to 1.5 narrower, its "Aa" 26.3,
+      # 32.5, 38.7, 42.7 and 50.7. Longer words come within half a point
+      # of Apple's plates (Glass -0.5, Prominent +0.5, Back, Forward +0.5,
+      # Share 0 at 2x), so a label narrower than "Aa" is widened to it and
+      # the rest keep their width.
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.macOS
+        Row {
+          Button { objectName: "button"; text: "Aa"; controlSize: MacOSTheme.<size> }
+          Button { objectName: "letter"; text: "A"; controlSize: MacOSTheme.<size> }
+        }
+        """
+      Then the property "implicitWidth" of "button" is <width>
+      And the property "implicitWidth" of "letter" is <width>
+      And the property "background.implicitWidth" of "button" is <height>
+
+      Examples:
+        | size       | height | width |
+        | mini       | 13     | 27.5  |
+        | small      | 20     | 34    |
+        | regular    | 24     | 40    |
+        | large      | 28     | 44    |
+        | extraLarge | 36     | 52    |
+
+    Scenario: The compat style's glass button with a short label is 40 wide
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.macOS
+        Button { objectName: "button"; text: "A" }
+        """
+      Then the property "implicitWidth" of "button" is 40
+      And the property "background.implicitWidth" of "button" is 24
 
     Scenario: The compat style's glass button is 24 high
       Given the QML:

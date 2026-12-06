@@ -614,6 +614,27 @@ How the macOS controls lay out, measured on macOS 27 against
   yet: the pixel is (131, 46, 46) beside the red bar's (203, 102, 102)
   and (184, 86, 86) above it, so it is more than a shadow, and fitting
   it needs the 2x grab too.
+- **A short label is widened to "Aa".** The heights scene's "Aa" is
+  27.5, 34, 40, 44 and 52 wide on Apple's buttons (mini to extra
+  large, Mac round 7) and was 26.3, 32.5, 38.7, 42.7 and 50.7 on
+  Ljós's, 1.2 to 1.5 narrow, while round 6's words came within half a
+  point (Glass −0.5, Prominent +0.5, Back +0.5, Forward +0.5, Share 0
+  at 2x). Measured in round 7's pictures, Apple's "Aa" ink is half a
+  point wider than Ljós's (14.5 against 14 at regular) and as far from
+  the plate (13 and 13.5), so its text box is 1.5 wider than its ink
+  where Ljós's is 0.7; Glass's and Prominent's boxes are 2.5 and 3 wider
+  than their ink against Ljós's 2 and 2, where Ljós's Prominent ink is
+  1.5 wider than Apple's. Rounding the text's advance up to a point
+  would close a third of "Aa"'s gap and put Prominent a point past
+  Apple's; padding would move every word as far. DECISION: a glass
+  button with a label is at least "Aa"'s width at its size
+  (`Aqua.glassMetrics().buttonLabelMinWidth`, both styles' `Button`),
+  and one without keeps its height as its minimum, so an icon alone is
+  not widened. Predicted round 8: "Aa" 27.5, 34, 40, 44 and 52, and the
+  controls scene's plates unchanged. The heights scene now centres the
+  five with `Layout.alignment: Align.VCenter`, as `Ljos.Layout`'s `Row`
+  sets its children's `y`: mini at y 91.5 to 104.5, extra large 80 to
+  116.
 - **A pop-up button** (`Picker(.menu)`) shows up and down chevrons; a
   pull-down (`Menu`) one down chevron. Held, its plate darkens to 16.5 %
   black (white in dark mode). Round 5 at 2x, Apple | Ljós: the plate

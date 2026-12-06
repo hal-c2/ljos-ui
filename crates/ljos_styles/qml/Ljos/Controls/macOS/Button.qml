@@ -58,8 +58,12 @@ T.Button {
     icon.width: iconSize
     icon.height: iconSize
 
+    // A short label is widened to "Aa"'s width at its size
+    // (Aqua.glassMetrics' `buttonLabelMinWidth`, Mac round 7); the plate's
+    // own minimum stays its height, so an icon alone is not widened.
     implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
-                            implicitContentWidth + leftPadding + rightPadding)
+                            implicitContentWidth + leftPadding + rightPadding,
+                            text.length > 0 ? metrics.buttonLabelMinWidth : 0)
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              implicitContentHeight + topPadding + bottomPadding)
 

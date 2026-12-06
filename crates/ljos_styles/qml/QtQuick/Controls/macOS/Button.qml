@@ -29,8 +29,12 @@ T.Button {
     // `buttonOutset`), while the plate is glass.
     readonly property real glassOutset: look.glass && (!flat || filled) ? metrics.buttonOutset : 0
 
+    // A short label is widened to "Aa"'s width at the size
+    // (Aqua.glassMetrics' `buttonLabelMinWidth`); the plate's own minimum
+    // stays its height.
     implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
-                            implicitContentWidth + leftPadding + rightPadding)
+                            implicitContentWidth + leftPadding + rightPadding,
+                            text.length > 0 ? metrics.buttonLabelMinWidth : 0)
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              implicitContentHeight + topPadding + bottomPadding)
 
