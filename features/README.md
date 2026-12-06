@@ -540,9 +540,14 @@ files above) are a project, compiled into a pack the way a program's build scrip
 | `When the project is packed shaken` | the same, leaving out the files nothing reaches from `Main`, as a shaken build does; each is kept as a failure that says it was left out, and a packed application that runs after it runs that pack. It carries only the pictures, fonts and other files its QML and scripts name; of the files it carries it leaves out the inline components nothing makes, the exports nothing reads and the `///` descriptions |
 | `When the project is packed shaken keeping "img/*.png"` | the same, also keeping what the pattern names (`--keep`): files, pictures and types |
 | `When the project is packed shaken keeping its descriptions` | packed shaken, carrying the files' `///` descriptions |
+| `When the project is packed shaken for the locale "is"` | packed shaken, carrying the catalogues in `i18n` of that locale alone (`--locale`); a catalogue that names no language is carried whatever the locale |
+| `When the project is packed shaken cutting the font "fonts/*.ttf"` | packed shaken, cutting the fonts the pattern names to the glyphs of the characters its QML, scripts and catalogues write out (`--subset-font`) |
 | `Then the packed application's errors mention "text"` / `do not mention "text"` | what the program wrote as errors (its log) |
 | `Then the pack carries the files:` + table `file` | every file the pack carries besides its QML, by its path under the project |
 | `Then the pack carries no files besides its QML` | |
+| `Then the pack lists as left out the files:` + table `file` | every file the pack lists as left out, which the program says was left out when asked for it; no other |
+| `Then the pack's catalogue "is" carries the messages:` + table `message` | the source texts of the messages the pack's `i18n/is.ljl` carries, each by its context when it has one (`Main: Open`), every one in order |
+| `Then the pack's font "fonts/icons.ttf" draws 1 of its 3 glyphs` | of a font the pack carries, how many glyphs draw something; a cut font keeps the others' places, empty, so glyph numbers stay |
 | `Then the pack carries the QML files:` + table `file` | every QML file the pack carries, by its key (`Main`, `parts/Gauge`) |
 | `Then the pack's file "Main" carries the inline component "Card"` / `leaves out the inline component "Old"` | the inline component of the QML file the pack carries by that key, with what is written in it, or with its root's type alone, as a shaken pack leaves one out; a component left out is given something in it to lose |
 | `Then the pack's module "logic.lts" exports "cube, square"` | every name the module exports, in order, in each file of the pack that imports it |
