@@ -77,8 +77,8 @@ if [ -n "$verified" ] && [ "$verified" != "$sha" ] \
   exit 1
 fi
 # The jobs by the names the run shows, a shard each, with links; `needs` names only the job.
-# An API failure here or below leaves the issue less detailed, never unfiled: an unfiled
-# failure would leave this commit unreported, and main-check-base.sh would check it again.
+# An API failure here or below leaves the issue less detailed, never unfiled: unfiled, the
+# break goes unreported until a later main check runs and fails again.
 needed=$(while IFS= read -r job; do echo "- $job"; done <<<"$unfinished")
 if ! failed=$(gh api --paginate "repos/$repo/actions/runs/$RUN_ID/attempts/${RUN_ATTEMPT:-1}/jobs" \
   --jq '.jobs[] | select(.name != "main-check")
