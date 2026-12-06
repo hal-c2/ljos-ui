@@ -211,6 +211,32 @@ Feature: BackdropEffect
         | 2       | 10     | #000000 |
         | 4       | 30     | #ffffff |
 
+    Scenario: A lens band wider than the corner bends along a rounded outline
+      # The bend follows the outline rounded by at least the band's width,
+      # so it turns smoothly through a corner where the outline's own
+      # normal turns at once on the diagonal: Apple's `.clear` glass, its
+      # band wider than its corners, draws closed nested loops over
+      # stripes (Mac round 7). A square corner, an edge of 40 and lensing
+      # -20 falling off as a line. 10.5 in from the left side, mid-way
+      # down, the bend is 20 × (1 - 10.5/40) = 14.75 straight in: x 75.25,
+      # white. 20.5 down from the top it is the same 14.75, but along the
+      # normal of a 40-wide corner, (-0.834, -0.551): x 72.8, black.
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          width: 200; height: 200; fill: "#000000"
+          Rectangle { x: 74; width: 126; height: 200; fill: "#ffffff" }
+          BackdropEffect {
+            x: 50; y: 50; width: 100; height: 100
+            lensing: -20; edge: 40; lensFalloff: 1
+          }
+        }
+        """
+      When 100 milliseconds pass
+      Then the pixel at 60, 100 of the window is within 10 of "#ffffff"
+      And the pixel at 60, 70 of the window is within 10 of "#000000"
+
     Scenario: Light from beyond the edge spills into a band inside it
       # The light at the nearest edge is mixed in by spill × k², k going
       # from 1 at the edge to 0 spillWidth in: white ends at 60, past the

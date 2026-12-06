@@ -379,7 +379,27 @@ How these values change:
   shorter side bending by −1.357 of it (`clearEdgeFor`,
   `clearLensingFor`). The thin dark line at its outline is the stripes
   compressed there, not a line of its own. Its darks read 32 at the
-  outline as in the middle, so no light spills in (`spill` 0).
+  outline as in the middle, so no light spills in (`spill` 0). Mac
+  round 7 put the fold where Apple's is (band RMS over x 230–262 92 →
+  42) but Apple draws two nested loops in it where Ljós drew one. The
+  rows through the middle match; the miss is near the corners. The
+  band (34.8) is wider than the corner (24), and the outline's own
+  normal turns from across to down at once on the diagonal, so Ljós's
+  loops were cut off there, while Apple's close round the corner: 13
+  points below the top Apple's picture is still bent 33 points in from
+  the side, where the top's normal bends nothing across. The lens now
+  bends along the normal of the outline rounded by at least the band's
+  width (`Field::normal_rounded`, `field_normal_rounded`), the depth
+  still the outline's own. A 2-D simulation of the stripes at 2x
+  against Apple's 140×100 (both sides, light and dark) gives 0.22 of
+  the level range against 0.28–0.29 for the outline's normal; the
+  profile refitted with it (edge 30–40, lensing −1.2 to −1.55, fall-off
+  4.4–6.4, corner 30–40) gains no more than 0.01, so L, E and k stay
+  (DECISION). Rounding by the band's width (34.8), not a fitted radius
+  (36 is best by 0.008), keeps it one rule for every size; glass whose
+  corners are already as wide as its band (the capsules) is unchanged.
+  Round 8 should read the band RMS over x 230–262 about 33 (from 42),
+  the loops closed round the corners.
   DECISION: the band scales with the shorter side; only the 140×100
   glass was measured. The regular material keeps its fall-off of 2: a
   one-dimensional simulation of Apple's regular capsules fits the

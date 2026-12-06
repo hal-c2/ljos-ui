@@ -464,9 +464,16 @@ pub struct Field<'a> {
 impl Field<'_> {
     /// Signed distance in the item's coordinates, negative inside.
     pub fn distance(&self, p: Point) -> f64 {
+        self.distance_rounded(p, 0.0)
+    }
+
+    /// [`Self::distance`] with every corner rounded by at least
+    /// `min_radius` (item units, still at most half the shorter side).
+    pub fn distance_rounded(&self, p: Point, min_radius: f32) -> f64 {
         let mut d = f64::INFINITY;
         for s in self.shapes {
-            let sd = rounded_box_distance(p, s.rect, s.clamped_radii());
+            let radii = s.radii.map(|r| r.max(min_radius));
+            let sd = rounded_box_distance(p, s.rect, radii);
             d = if d.is_finite() {
                 smooth_min(d, sd, self.smooth)
             } else {
@@ -490,7 +497,23 @@ impl Field<'_> {
     /// The outward normal at `p`, from the field's slope; zero where it is
     /// flat.
     pub fn normal(&self, p: Point) -> Vec2 {
-        let n = self.gradient(p);
+        self.normal_rounded(p, 0.0)
+    }
+
+    /// The outward normal of the field with its corners rounded by at
+    /// least `min_radius` ([`Self::distance_rounded`]): the direction the
+    /// lens bends along. Rounded by the lens band's width, the bend turns
+    /// smoothly through a corner where the outline's own normal turns at
+    /// once on the diagonal, so a band wider than the corner draws the
+    /// closed, nested loops Apple's `.clear` glass draws over stripes
+    /// (Mac round 7).
+    pub fn normal_rounded(&self, p: Point, min_radius: f32) -> Vec2 {
+        const H: f64 = 0.5;
+        let d = |q| self.distance_rounded(q, min_radius);
+        let n = Vec2::new(
+            d(p + Vec2::new(H, 0.0)) - d(p - Vec2::new(H, 0.0)),
+            d(p + Vec2::new(0.0, H)) - d(p - Vec2::new(0.0, H)),
+        );
         let len = n.hypot();
         if len > 1e-9 { n / len } else { Vec2::ZERO }
     }
@@ -1392,14 +1415,26 @@ fn shade(
             } else {
                 0.0
             };
+            // The bend's direction: the normal of the outline rounded by
+            // at least the band's width (`Field::normal_rounded`); none
+            // where the tier draws no lens.
+            let along = if s.full && bend != 0.0 {
+                let min_radius = (s.edge_px / s.scale) as f32;
+                let n = s.linear * field.normal_rounded(local, min_radius).to_point();
+                let n = n.to_vec2();
+                let len = n.hypot();
+                if len > 1e-9 { n / len } else { Vec2::ZERO }
+            } else {
+                normal
+            };
             let (mut c, contrast) = if bend != 0.0 && m.dispersion > 0.0 {
                 let spread = f64::from(m.dispersion.clamp(0.0, 1.0)) * DISPERSION;
-                let (r, _) = b.mixed(dev + normal * (bend * (1.0 + spread)), clarity);
-                let (g, contrast) = b.mixed(dev + normal * bend, clarity);
-                let (bl, _) = b.mixed(dev + normal * (bend * (1.0 - spread)), clarity);
+                let (r, _) = b.mixed(dev + along * (bend * (1.0 + spread)), clarity);
+                let (g, contrast) = b.mixed(dev + along * bend, clarity);
+                let (bl, _) = b.mixed(dev + along * (bend * (1.0 - spread)), clarity);
                 ([r[0], g[1], bl[2]], contrast)
             } else {
-                b.mixed(dev + normal * bend, clarity)
+                b.mixed(dev + along * bend, clarity)
             };
             busy = contrast;
             if spill > 0.0 {
@@ -2079,6 +2114,26 @@ mod tests {
         let folded = row_through(lens(4.0), &pixels);
         assert!(folded[15] > 240, "{folded:?}");
         assert!(folded[0] < 15 && folded[10] < 15, "{folded:?}");
+    }
+
+    #[test]
+    fn the_lens_bends_along_the_outline_rounded_by_its_band() {
+        let op = BackdropOp::single(
+            BackdropShape::rounded(Rect::new(0.0, 0.0, 100.0, 100.0), 0.0),
+            Material::default(),
+        );
+        let field = op.field();
+        let p = Point::new(10.5, 20.5);
+        // Nearer the left side: the outline's own normal is straight out.
+        let n = field.normal(p);
+        assert!((n.x + 1.0).abs() < 1e-9 && n.y.abs() < 1e-9, "{n:?}");
+        assert_eq!(field.normal_rounded(p, 0.0), n);
+        // Rounded by 40, from the corner's centre (40, 40).
+        let r = field.normal_rounded(p, 40.0);
+        assert!((r.x + 0.834).abs() < 0.002 && (r.y + 0.551).abs() < 0.002, "{r:?}");
+        // Mid-way down the side the corner does not reach.
+        let m = field.normal_rounded(Point::new(10.5, 50.5), 40.0);
+        assert!((m.x + 1.0).abs() < 1e-9 && m.y.abs() < 1e-9, "{m:?}");
     }
 
     #[test]

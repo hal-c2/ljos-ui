@@ -139,11 +139,18 @@ fn smooth_min(a: f32, b: f32, k: f32) -> f32 {
 }
 
 fn field_distance(p: vec2<f32>) -> f32 {
+    return field_distance_rounded(p, 0.0);
+}
+
+// `Field::distance_rounded`: every corner rounded by at least `min_radius`
+// (item units).
+fn field_distance_rounded(p: vec2<f32>, min_radius: f32) -> f32 {
     let count = u32(glass.params0.z);
     let k = glass.params0.x;
     var d = 1e30;
     for (var i = 0u; i < count; i++) {
-        let sd = rounded_box_distance(p, glass.shapes[2u * i], glass.shapes[2u * i + 1u]);
+        let radii = max(glass.shapes[2u * i + 1u], vec4<f32>(min_radius));
+        let sd = rounded_box_distance(p, glass.shapes[2u * i], radii);
         d = select(smooth_min(d, sd, k), sd, i == 0u);
     }
     return d;
@@ -160,6 +167,19 @@ fn field_gradient(p: vec2<f32>) -> vec2<f32> {
 
 fn field_normal(p: vec2<f32>) -> vec2<f32> {
     let n = field_gradient(p);
+    let len = length(n);
+    return select(vec2<f32>(0.0), n / len, len > 1e-9);
+}
+
+// `Field::normal_rounded`: the direction the lens bends along.
+fn field_normal_rounded(p: vec2<f32>, min_radius: f32) -> vec2<f32> {
+    let h = 0.5;
+    let n = vec2<f32>(
+        field_distance_rounded(p + vec2<f32>(h, 0.0), min_radius)
+            - field_distance_rounded(p - vec2<f32>(h, 0.0), min_radius),
+        field_distance_rounded(p + vec2<f32>(0.0, h), min_radius)
+            - field_distance_rounded(p - vec2<f32>(0.0, h), min_radius),
+    );
     let len = length(n);
     return select(vec2<f32>(0.0), n / len, len > 1e-9);
 }
@@ -372,15 +392,24 @@ fn shade(local: vec2<f32>, dev: vec2<f32>, d_px: f32, d_aa: f32) -> vec4<f32> {
         if (e > 0.0) {
             bend = lens_px * pow(e, glass.params6.w);
         }
+        // Along the outline rounded by at least the band's width.
+        var along = normal;
+        if (full && bend != 0.0) {
+            let n = field_normal_rounded(local, edge_px / max(glass.params0.y, 1e-6));
+            let m = glass.to_device_linear;
+            let on_screen = vec2<f32>(m.x * n.x + m.y * n.y, m.z * n.x + m.w * n.y);
+            let len = length(on_screen);
+            along = select(vec2<f32>(0.0), on_screen / len, len > 1e-9);
+        }
         if (bend != 0.0 && dispersion > 0.0) {
             let spread = clamp(dispersion, 0.0, 1.0) * DISPERSION;
-            let r = mixed(dev + normal * (bend * (1.0 + spread)), clarity);
-            let g = mixed(dev + normal * bend, clarity);
-            let b = mixed(dev + normal * (bend * (1.0 - spread)), clarity);
+            let r = mixed(dev + along * (bend * (1.0 + spread)), clarity);
+            let g = mixed(dev + along * bend, clarity);
+            let b = mixed(dev + along * (bend * (1.0 - spread)), clarity);
             c = vec3<f32>(r.r, g.g, b.b);
             busy = g.w;
         } else {
-            let m = mixed(dev + normal * bend, clarity);
+            let m = mixed(dev + along * bend, clarity);
             c = m.rgb;
             busy = m.w;
         }
