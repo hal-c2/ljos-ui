@@ -6,6 +6,7 @@ import QtQuick
 import QtQuick.Controls.impl
 import QtQuick.Templates as T
 import QtQuick.Controls.iOS.impl
+import Ljos.Controls.LiquidGlass
 
 T.ToolButton {
     id: control
@@ -95,14 +96,43 @@ T.ToolButton {
                 width: parent.width
                 height: parent.height
                 radius: IOSTheme.radius
+                visible: !IOSTheme.glass
                 color: control.checked || control.highlighted ? IOSTheme.tintedFill : "transparent"
                 Behavior on color {
                     ColorAnimation { duration: IOSTheme.quick; easing.type: Easing.OutCubic }
                 }
             }
+            // DECISION: with Liquid Glass on, a toolbar item is always on
+            // glass (docs/research/liquid-glass.md §6): icon items share
+            // their toolbar's, an item with text or a highlighted one has
+            // its own. Checked, it takes a wash of the tint; highlighted,
+            // it is filled with it, as a Done button is.
+            Glass {
+                width: parent.width
+                height: parent.height
+                visible: IOSTheme.glass
+                size: LiquidGlass.small
+                schemeDark: IOSTheme.dark
+                highContrast: IOSTheme.highContrast
+                borders: IOSStyle.glassBorders
+                reducedMotion: IOSTheme.reducedMotion
+                glassLook: IOSTheme.glassLook
+                prominent: control.highlighted
+                tint: control.highlighted ? IOSTheme.tint
+                    : control.checked ? IOSTheme.tintedFill
+                    : "transparent"
+                interactive: true
+                pressed: control.down
+                pressX: control.pressX - parent.x
+                pressY: control.pressY - parent.y
+                own: control.highlighted
+                     || (control.text.length > 0
+                         && (control.display !== T.AbstractButton.IconOnly
+                             || control.iconName.length === 0))
+            }
             FocusRing {
                 objectName: "focusRing"
-                cornerRadius: IOSTheme.radius
+                cornerRadius: IOSTheme.glass ? height / 2 : IOSTheme.radius
                 tint: IOSTheme.tint
                 shown: control.visualFocus
             }

@@ -6,6 +6,10 @@
 // knob. With tick marks, short lines stand below a horizontal track (to
 // the right of a vertical one), evenly spaced from end to end, and the
 // fill is left out, as AppKit's ticked sliders have none.
+//
+// With Liquid Glass on (macOS 26) the groove is a plain fill of the
+// label's colour at 10 % with no edge (Aqua.glassGroove), as measured on
+// macOS 27; Aqua.glassMetrics makes it thicker.
 import QtQuick
 import QtQuick.Controls.macOS.impl
 
@@ -26,6 +30,7 @@ Item {
     // The knob's size, so the ticks line up with its middle at each end.
     property real knobSize: 20
     property bool dimmed: false
+    property bool glass: look ? look.glass === true : false
 
     opacity: dimmed ? 0.5 : 1
 
@@ -36,8 +41,9 @@ Item {
         width: track.horizontal ? track.width : track.thickness
         height: track.horizontal ? track.thickness : track.height
         radius: track.thickness / 2
-        color: track.look ? track.look.well : "transparent"
-        border.width: 0.5
+        color: !track.look ? "transparent"
+             : track.glass ? Aqua.glassGroove(track.look.dark === true) : track.look.well
+        border.width: track.glass ? 0 : 0.5
         border.color: track.look ? track.look.fieldStroke : "transparent"
 
         Rectangle {

@@ -32,6 +32,8 @@ T.Slider {
                                      : control.visualPosition * (control.availableHeight - height))
             pressed: control.pressed
             visualFocus: control.visualFocus
+            glass: IOSTheme.glass
+            glassLook: IOSTheme.glassLook
         }
     }
 

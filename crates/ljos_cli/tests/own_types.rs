@@ -1148,7 +1148,9 @@ fn what_qt_says_of_a_type_ljos_has() {
         }
         // Which of the names Ljós has an import of the module gives.
         for name in &every_name {
-            let in_qt = oracle.module_type(uri, name).is_some();
+            // A type only Ljós has is read from its own table beside
+            // Qt's (`QtQuick.Effects.BackdropEffect`): not Qt's.
+            let in_qt = oracle.module_type(uri, name).is_some_and(|ty| !ty.0.is_own);
             let in_ljos = types.visible(uri, name).is_some();
             if in_qt && !in_ljos {
                 differences.push((
@@ -1160,9 +1162,9 @@ fn what_qt_says_of_a_type_ljos_has() {
             }
         }
         for (name, registered) in registered {
-            let Some(ty) = oracle.module_type(uri, name) else {
-                // A type of Ljós's own in a module of Qt's: there only
-                // without Qt's table.
+            let Some(ty) = oracle.module_type(uri, name).filter(|ty| !ty.0.is_own) else {
+                // A type of Ljós's own in a module of Qt's: Qt's table has
+                // nothing of it.
                 differences.push((
                     format!("{uri}: {name}"),
                     "no type of Qt's module".to_owned(),
@@ -1739,6 +1741,14 @@ const NOT_YET: &[(&str, &str)] = &[
     (
         "QtQuick3D: RuntimeLoader",
         "Qt's is in QtQuick3D.AssetUtils, which stands in here; Ljós builds it in QtQuick3D",
+    ),
+    (
+        "QtQuick.Effects: BackdropEffect",
+        "Ljós's own, the item that blurs and tints what is behind it (Liquid Glass, Acrylic); Qt's QtQuick.Effects has no such type",
+    ),
+    (
+        "QtQuick.Effects: BackdropGroup",
+        "Ljós's own, which lets the BackdropEffects in it share one capture; Qt's QtQuick.Effects has no such type",
     ),
 ];
 

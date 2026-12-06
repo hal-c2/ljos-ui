@@ -60,6 +60,7 @@ T.ToolTip {
 
     background: Component {
         PopupBackground {
+            acrylic: true
             theme: host.fluentTokens
             radius: host.fluentTokens.controlCornerRadius
             depth: 8

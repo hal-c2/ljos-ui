@@ -13,6 +13,7 @@
 #   https://developer.apple.com/design/human-interface-guidelines/dark-mode
 #   https://developer.apple.com/design/human-interface-guidelines/focus-and-selection
 #   https://developer.apple.com/design/human-interface-guidelines/motion
+#   https://developer.apple.com/documentation/appkit/nscolor/controlaccentcolor
 # Qt ships the macOS style only on macOS, so no Qt on the platforms the
 # ledger runs on can be the oracle: the scenarios hold Ljós to Qt's
 # documented behaviour (the supported set, the Fusion fallback, the ways
@@ -238,7 +239,7 @@ Feature: The macOS style
         | light  | #ececec |
         | dark   | #323232 |
 
-    Scenario: The accent is the system blue until the app sets one
+    Scenario: The accent is the system blue while the system names none
       Given the QML:
         """qml
         import QtQuick
@@ -246,6 +247,36 @@ Feature: The macOS style
         Item { objectName: "root"; property color accent: MacOSTheme.accent }
         """
       Then the property "accent" of "root" is "#007aff"
+
+    Scenario Outline: The accent follows the one the user picks
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.macOS
+        Item { objectName: "root"; property color accent: MacOSTheme.accent }
+        """
+      When the system setting "accent color" changes to "#af52de"
+      And the system setting "accent color" changes to <then>
+      Then the property "accent" of "root" is "<read>"
+
+      Examples:
+        | then      | read    |
+        | "#ff9500" | #ff9500 |
+        | "none"    | #007aff |
+
+    Scenario: An accent the app sets stays when the user picks another
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.macOS
+        Item {
+          objectName: "root"
+          property color accent: MacOSTheme.accent
+          Component.onCompleted: MacOSTheme.accent = "#ff2d55"
+        }
+        """
+      When the system setting "accent color" changes to "#af52de"
+      Then the property "accent" of "root" is "#ff2d55"
 
   Rule: Reduced motion moves nothing
 

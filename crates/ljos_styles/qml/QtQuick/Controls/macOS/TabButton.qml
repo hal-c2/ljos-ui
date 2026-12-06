@@ -11,7 +11,8 @@ T.TabButton {
     id: control
 
     readonly property var look: Aqua.roles(control.palette)
-    readonly property var metrics: Aqua.metrics(Aqua.regular)
+    // macOS 26's measures while Liquid Glass is on (Aqua.glassMetrics).
+    readonly property var metrics: look.glass ? Aqua.glassMetrics(Aqua.regular) : Aqua.metrics(Aqua.regular)
 
     implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
                             implicitContentWidth + leftPadding + rightPadding)
@@ -32,7 +33,11 @@ T.TabButton {
             display: control.display
             text: control.text
             font: control.font
-            color: control.enabled ? control.look.label : control.look.disabledControlText
+            // The accent-filled selection of Liquid Glass (impl/Segment.qml)
+            // takes the text on the accent.
+            color: !control.enabled ? control.look.disabledControlText
+                 : control.look.glass && control.checked && !control.down ? control.look.accentText
+                 : control.look.label
         }
     }
 
@@ -47,7 +52,7 @@ T.TabButton {
             Rectangle {
                 width: parent.width
                 height: parent.height
-                color: control.look.well
+                color: control.look.glass ? Aqua.glassWell(control.look.dark) : control.look.well
             }
 
             Segment {

@@ -36,6 +36,7 @@ use super::{
     A11yNode, Backend, BackendError, Files, Input, LogEntry, LogLevel, Platform, PointerStep,
     Probes, QmlFile, Reload, Result, Tooling,
 };
+use crate::wake_cause::{self, BusWatch, Mark};
 
 /// Names the file with the sandbox's sockets; set when one runs.
 pub const ENV: &str = "LJOS_BDD_DESKTOP";
@@ -116,6 +117,10 @@ pub struct DesktopBackend {
     /// Each of the application's threads by id, with its name and the
     /// times it had been woken when counting began.
     wakes_from: Option<BTreeMap<u32, (String, u64)>>,
+    /// What the sandbox's session bus says, watched from before the
+    /// application connected, and where it was when counting began.
+    bus: Option<BusWatch>,
+    bus_from: Option<Mark>,
     /// How many times the window was put out of sight: each time goes to a
     /// workspace of its own, since coming back shows the one before.
     out_of_sight: u32,
@@ -270,6 +275,8 @@ impl DesktopBackend {
         self.seen = Seen::default();
         self.passes_from = None;
         self.wakes_from = None;
+        self.bus = None;
+        self.bus_from = None;
         self.work_from.clear();
         self.observer = None;
         self.running = None;
@@ -311,6 +318,13 @@ impl DesktopBackend {
             .stderr(std::fs::File::create(
                 crate::runner::target_dir().join("features/desktop.log"),
             )?);
+        // Watched before the application connects, so that each rule it
+        // asks the bus for is seen. A bus that cannot be watched leaves a
+        // failed check without the bus's side of why.
+        self.bus = sandbox
+            .env
+            .get("DBUS_SESSION_BUS_ADDRESS")
+            .and_then(|address| BusWatch::start(address).ok());
         // Killed on every way out, until the backend holds it.
         let mut app = Reaped::spawn(&mut command)?;
         let pid = app.id();
@@ -1045,8 +1059,35 @@ impl Probes for DesktopBackend {
 
     fn count_wakes(&mut self) -> Result<()> {
         let pid = self.running()?.app.id();
+        self.bus_from = self.bus.as_ref().map(BusWatch::mark);
         self.wakes_from = Some(thread_wakes(pid)?);
         Ok(())
+    }
+
+    fn bus_asked(&mut self) -> Result<Vec<wake_cause::Asked>> {
+        let pid = self.running()?.app.id();
+        self.bus
+            .as_ref()
+            .ok_or_else(|| BackendError::Failed("the session bus is not watched".into()))?
+            .asked_by(pid)
+            .map_err(BackendError::Failed)
+    }
+
+    fn wakes_explained(&mut self, skip: &dyn Fn(&str) -> bool) -> Result<String> {
+        let pid = self.running()?.app.id();
+        let from = self
+            .wakes_from
+            .as_ref()
+            .ok_or_else(|| BackendError::Failed("the wakes were not being counted".into()))?;
+        let now = thread_wakes(pid)?;
+        let mut said = wake_cause::threads_woke(pid, from, &now, |tid, name| {
+            tid == pid || name == "ljos-mcp" || skip(name)
+        });
+        said.push(match (&self.bus, self.bus_from) {
+            (Some(bus), Some(since)) => wake_cause::said_sent(&bus.sent_to(pid, since)),
+            _ => "the session bus was not watched".to_owned(),
+        });
+        Ok(said.join("; "))
     }
 
     fn wakes_counted(&mut self) -> Result<Vec<(String, u64)>> {

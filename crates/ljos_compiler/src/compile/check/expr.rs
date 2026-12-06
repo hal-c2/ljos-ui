@@ -966,21 +966,32 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         };
         let accessibility = self.arena.intern(Kind::Record(notifying(vec![
             field("contrastPreference", contrast, true),
+            field("differentiateWithoutColor", Ty::BOOLEAN, true),
             field("fontScale", Ty::NUMBER, true),
             field("motionPreference", motion, true),
+            field("reducedTransparency", Ty::BOOLEAN, true),
             field("screenReaderActive", Ty::BOOLEAN, true),
+            field("showBorders", Ty::BOOLEAN, true),
         ])));
         let number = |name: &str| field(name, Ty::NUMBER, true);
         let boolean = |name: &str| field(name, Ty::BOOLEAN, true);
         self.arena.intern(Kind::Record(notifying(vec![
+            // Ours: the user's accent, invalid while the system names none.
+            field("accentColor", Ty::COLOR, true),
             field("accessibility", accessibility, true),
             field("colorScheme", scheme, false),
             field("contextMenuTrigger", trigger, false),
             number("cursorFlashTime"),
             number("fontSmoothingGamma"),
+            // DECISION: a number, 0 Clear and 1 Tinted, as `Materials.glassLook`
+            // is: Ljos.Ui gets no enum for the nearer end of a slider.
+            number("glassLook"),
+            // Ours: the slider itself, from 0 (Clear) to 1 (Tinted).
+            number("glassTint"),
             number("keyboardAutoRepeatRate"),
             number("keyboardAutoRepeatRateF"),
             number("keyboardInputInterval"),
+            boolean("liquidGlass"),
             boolean("menuSelectionWraps"),
             number("mouseDoubleClickDistance"),
             number("mouseDoubleClickInterval"),

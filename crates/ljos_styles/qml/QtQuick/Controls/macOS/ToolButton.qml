@@ -11,14 +11,20 @@ T.ToolButton {
     id: control
 
     readonly property var look: Aqua.roles(control.palette)
-    readonly property var metrics: Aqua.metrics(Aqua.regular)
+    // macOS 26's measures while Liquid Glass is on (Aqua.glassMetrics).
+    readonly property var metrics: look.glass ? Aqua.glassMetrics(Aqua.regular) : Aqua.metrics(Aqua.regular)
 
     implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
                             implicitContentWidth + leftPadding + rightPadding)
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              implicitContentHeight + topPadding + bottomPadding)
 
-    horizontalPadding: 6
+    // With Liquid Glass on, an item with text has its own glass, whose edge
+    // is drawn `glassOutset` past the box, and a glass button's padding
+    // from that edge, 12 at the regular size (measured on macOS 27).
+    readonly property bool ownGlass: display !== IconLabel.IconOnly && text.length > 0
+    readonly property real glassOutset: look.glass && ownGlass ? metrics.buttonOutset : 0
+    horizontalPadding: look.glass && text.length > 0 ? metrics.buttonPadding - glassOutset : 6
     verticalPadding: 4
     spacing: 6
 
@@ -52,14 +58,22 @@ T.ToolButton {
                 radius: 5
                 color: control.look.quaternaryLabel
                 visible: (control.hovered || control.checked) && !control.down && control.enabled
+                         && !control.look.glass
             }
 
+            // DECISION: with Liquid Glass on, a toolbar item is always on
+            // glass (docs/research/liquid-glass.md §6): icon items share
+            // their toolbar's, an item with text has its own.
             Bezel {
                 width: parent.width
                 height: parent.height
                 look: control.look
                 radius: 5
-                borderless: true
+                borderless: !control.look.glass
+                ownGlass: control.ownGlass
+                outset: control.glassOutset
+                pressX: control.pressX
+                pressY: control.pressY
                 down: control.down
                 hovered: control.hovered
                 focusShown: control.visualFocus

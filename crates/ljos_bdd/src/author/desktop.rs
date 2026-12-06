@@ -14,6 +14,9 @@ use std::{
 
 use ljos_child::Reaped;
 use zbus::blocking::{Connection, connection};
+use zbus::fdo::RequestNameFlags;
+
+use crate::wake_cause::BusWatch;
 use zbus::zvariant::{OwnedValue, Value};
 
 const PORTAL: &str = "org.freedesktop.portal.Desktop";
@@ -88,8 +91,10 @@ impl Portal {
 pub struct Desktop {
     /// The bus, ended with the desktop.
     _daemon: Reaped,
-    /// Holds the portal's name on the bus.
-    _portal: Connection,
+    /// Holds the portal's name on the bus, and says its changes.
+    portal: Connection,
+    /// What the bus says, from before the application connected.
+    pub watch: BusWatch,
     pub address: String,
 }
 
@@ -116,6 +121,9 @@ impl Desktop {
         .map_err(|e| format!("cannot start dbus-daemon for the desktop's settings: {e}"))?;
         let address = first_line(&mut daemon, ADDRESS)
             .map_err(|why| format!("dbus-daemon did not say its address: {why}"))?;
+        // Watched before anything else connects, so that each rule the
+        // application asks the bus for is seen.
+        let watch = BusWatch::start(&address)?;
         let portal = connection::Builder::address(address.as_str())
             .and_then(|b| b.name(PORTAL))
             .and_then(|b| b.serve_at(PATH, Portal(settings.clone())))
@@ -123,11 +131,83 @@ impl Desktop {
         match portal {
             Ok(portal) => Ok(Desktop {
                 _daemon: daemon,
-                _portal: portal,
+                portal,
+                watch,
                 address,
             }),
             Err(e) => Err(format!("cannot serve the settings portal: {e}")),
         }
+    }
+
+    /// The portal says `key` of `namespace` changed to `setting`, as a
+    /// portal does: to whoever on the bus listens for it, and to those
+    /// who read it from now on.
+    ///
+    /// # Errors
+    /// The setting is not one a portal sends, or the bus is gone.
+    pub fn say(&self, namespace: &str, key: &str, setting: Setting) -> Result<(), String> {
+        let value = setting
+            .value()
+            .ok_or_else(|| format!("{setting:?} is not a value a portal sends"))?;
+        let portal = self
+            .portal
+            .object_server()
+            .interface::<_, Portal>(PATH)
+            .map_err(|e| format!("the portal is not served: {e}"))?;
+        portal
+            .get_mut()
+            .0
+            .insert((namespace.to_owned(), key.to_owned()), setting);
+        self.portal
+            .emit_signal(
+                None::<&str>,
+                PATH,
+                "org.freedesktop.portal.Settings",
+                "SettingChanged",
+                &(namespace, key, Value::from(value)),
+            )
+            .map_err(|e| format!("the portal cannot say {namespace} {key} changed: {e}"))
+    }
+
+    /// Another program connects to the bus, sends `interface.member` to
+    /// whoever listens, and leaves.
+    ///
+    /// # Errors
+    /// The bus is gone, or the names are not names.
+    pub fn another_says(&self, interface: &str, member: &str) -> Result<(), String> {
+        let other = self.connect()?;
+        other
+            .emit_signal(None::<&str>, "/org/example/Other", interface, member, &())
+            .map_err(|e| format!("another program cannot send {interface}.{member}: {e}"))?;
+        other
+            .close()
+            .map_err(|e| format!("another program cannot leave the bus: {e}"))
+    }
+
+    /// A well-known name changes hands between two other programs, and
+    /// both leave: the bus says each owner it has to all who listen.
+    ///
+    /// # Errors
+    /// The bus is gone, or will not move the name.
+    pub fn name_changes_hands(&self) -> Result<(), String> {
+        const NAME: &str = "org.example.Passed";
+        let failed = |e: zbus::Error| format!("{NAME} does not change hands: {e}");
+        let first = self.connect()?;
+        first
+            .request_name_with_flags(NAME, RequestNameFlags::AllowReplacement.into())
+            .map_err(failed)?;
+        let second = self.connect()?;
+        second
+            .request_name_with_flags(NAME, RequestNameFlags::ReplaceExisting.into())
+            .map_err(failed)?;
+        second.close().map_err(failed)?;
+        first.close().map_err(failed)
+    }
+
+    fn connect(&self) -> Result<Connection, String> {
+        connection::Builder::address(self.address.as_str())
+            .and_then(connection::Builder::build)
+            .map_err(|e| format!("cannot reach the desktop's bus: {e}"))
     }
 }
 

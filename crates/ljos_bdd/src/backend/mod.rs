@@ -206,6 +206,19 @@ pub enum SystemSetting {
     FontScale(f64),
     /// Whether an assistive technology reads the application.
     ScreenReader(bool),
+    /// Solid backgrounds in place of translucent ones.
+    ReducedTransparency(bool),
+    DifferentiateWithoutColor(bool),
+    /// Shapes around controls (iOS's Show Borders).
+    ShowBorders(bool),
+    /// Whether the platform itself draws Liquid Glass.
+    LiquidGlass(bool),
+    /// Clear or Tinted: the slider at its end.
+    GlassLook(ljos_a11y::GlassLook),
+    /// Where the Liquid Glass slider stands, from 0 (Clear) to 1 (Tinted).
+    GlassTint(f64),
+    /// The accent colour the user picked, or none.
+    Accent(Option<ljos_a11y::Accent>),
     /// How far, in pixels, a pointer goes before a press is a drag: what a
     /// platform such as Android says its touch slop is.
     DragDistance(i32),
@@ -2013,6 +2026,24 @@ pub trait Probes: Backend {
             backend: self.name(),
             what: "counting the wakes of the application's threads",
         })
+    }
+
+    /// Each call the application made on the session bus since it
+    /// started, and when it was answered. Only a bus the scenario watches
+    /// can say.
+    fn bus_asked(&mut self) -> Result<Vec<crate::wake_cause::Asked>> {
+        Err(BackendError::Unsupported {
+            backend: self.name(),
+            what: "watching the session bus",
+        })
+    }
+
+    /// Why the threads that [`Probes::wakes_counted`] names woke, other
+    /// than those `skip` names, as far as can be told from outside the
+    /// application. Asked only when a check failed.
+    fn wakes_explained(&mut self, skip: &dyn Fn(&str) -> bool) -> Result<String> {
+        let _ = skip;
+        Ok(String::new())
     }
 
     /// The compositor puts the application's window where nobody can see

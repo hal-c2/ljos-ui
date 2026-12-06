@@ -18,6 +18,7 @@ use std::{
 use anyhow::Context as _;
 use clap::Args;
 use ljos::dev::{EngineOracle, EngineType};
+use ljos_a11y::HostPrefs;
 use ljos_compiler::{Severity, compile_roots_compat};
 use ljos_engine::{Engine, LogLevel, MapSource};
 use ljos_front::TypeOracle;
@@ -176,6 +177,13 @@ impl Render {
     }
 
     fn render(&self, notes: &mut Notes) -> anyhow::Result<()> {
+        self.render_under(notes, HostPrefs::from_environment())
+    }
+
+    /// Renders with `host` as what the system says: the environment's
+    /// glass settings for a run, a test's own for a test, so a test is the
+    /// same picture whatever the machine's environment.
+    fn render_under(&self, notes: &mut Notes, host: HostPrefs) -> anyhow::Result<()> {
         let dir = self
             .dir
             .canonicalize()
@@ -195,6 +203,14 @@ impl Render {
             ljos::render::Fonts::Bundled
         });
         register_offscreen(&engine);
+        // The glass settings the shell takes from LJOS_LIQUID_GLASS,
+        // LJOS_GLASS_LOOK and LJOS_GLASS_TINT, so a render shows a tint
+        // the machine's system does not have (tools/liquid-glass-reference
+        // sweeps them). Before the project is made, so nothing binds to the
+        // defaults first.
+        if host != HostPrefs::default() {
+            ljos_quick::report_system_prefs(&engine, host);
+        }
         // The picture is taken on a virtual clock, which real sockets would
         // not keep: connections go over the network inside the program,
         // which does, and the picture is the same on every run.
@@ -633,7 +649,7 @@ mod tests {
             language: None,
         };
         let mut notes = Notes::default();
-        let result = r.render(&mut notes);
+        let result = r.render_under(&mut notes, HostPrefs::default());
         (result, notes, out)
     }
 
@@ -692,9 +708,122 @@ mod tests {
             compat: Compat::Keep,
             language: None,
         };
-        r.render(&mut Notes::default()).unwrap();
+        r.render_under(&mut Notes::default(), HostPrefs::default())
+            .unwrap();
         let image = ljos_render::RgbaImage::from_png(&std::fs::read(out).unwrap()).unwrap();
         assert_eq!(&image.data[(15 * 40 + 20) * 4..][..4], [0, 0, 255, 255]);
+    }
+
+    #[test]
+    fn the_glass_settings_of_the_environment_reach_the_project() {
+        // As LJOS_LIQUID_GLASS=1 LJOS_GLASS_TINT=0.25 say them (the reader
+        // is HostPrefs::from_environment, the shell's).
+        let said = HostPrefs::from_lookup(|name| match name {
+            "LJOS_LIQUID_GLASS" => Some("1".to_owned()),
+            "LJOS_GLASS_TINT" => Some("0.25".to_owned()),
+            _ => None,
+        });
+        let dir = project(&[(
+            "Main.qml",
+            "import QtQuick\nRectangle { width: 40; height: 30\n  color: Qt.styleHints.liquidGlass && Qt.styleHints.glassTint === 0.25 ? \"blue\" : \"red\"\n}\n",
+        )]);
+        let out = dir.path().join("out.png");
+        let r = Render {
+            dir: dir.path().to_owned(),
+            entry: "Main.qml".to_owned(),
+            size: Some((40, 30)),
+            settle: 0,
+            out: out.clone(),
+            example: None,
+            now: None,
+            system_fonts: false,
+            network: false,
+            theme: None,
+            compat: Compat::Keep,
+            language: None,
+        };
+        r.render_under(&mut Notes::default(), said).unwrap();
+        let image = ljos_render::RgbaImage::from_png(&std::fs::read(&out).unwrap()).unwrap();
+        assert_eq!(&image.data[(15 * 40 + 20) * 4..][..4], [0, 0, 255, 255]);
+        // Saying nothing leaves the project's own defaults.
+        r.render_under(&mut Notes::default(), HostPrefs::default())
+            .unwrap();
+        let image = ljos_render::RgbaImage::from_png(&std::fs::read(&out).unwrap()).unwrap();
+        assert_eq!(&image.data[(15 * 40 + 20) * 4..][..4], [255, 0, 0, 255]);
+    }
+
+    /// The Liquid Glass kit's scenes (tools/liquid-glass-reference) compile
+    /// and render the way its run.sh renders them on the Mac: a copy of
+    /// scenes/ with the appearance and the tint written in, through
+    /// `--example liquid-glass-reference`. The kit is compiled nowhere else
+    /// on Linux, so a scene that stops compiling (#942 round 5: `along` in
+    /// Glass.ljos) is found here and not by the Mac's next round.
+    #[test]
+    fn the_liquid_glass_kits_scenes_compile() {
+        let kit = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/liquid-glass-reference");
+        let table: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(kit.join("scenes.json")).unwrap())
+                .unwrap();
+        let scenes: Vec<(String, String)> = table
+            .as_object()
+            .unwrap()
+            .iter()
+            .filter(|(name, _)| !name.starts_with('_'))
+            .map(|(name, scene)| (name.clone(), scene["entry"].as_str().unwrap().to_owned()))
+            .collect();
+        assert!(scenes.len() >= 9, "scenes.json lists {scenes:?}");
+        // run.sh's two edits per pass; each must still find its line.
+        for (dark, tint) in [(false, "0"), (true, "0.5")] {
+            let dir = tempfile::tempdir().unwrap();
+            for file in std::fs::read_dir(kit.join("scenes")).unwrap() {
+                let file = file.unwrap().path();
+                let mut text = std::fs::read_to_string(&file).unwrap();
+                if file.file_name().unwrap() == "Glass.ljos" {
+                    let line = "readonly property real tintAmount: tinted ? 1 : 0";
+                    assert!(
+                        text.contains(line),
+                        "Glass.ljos's tintAmount line moved; fix run.sh"
+                    );
+                    text =
+                        text.replace(line, &format!("readonly property real tintAmount: {tint}"));
+                    if dark {
+                        let line = "readonly property bool dark: false";
+                        assert!(
+                            text.contains(line),
+                            "Glass.ljos's dark line moved; fix run.sh"
+                        );
+                        text = text.replace(line, "readonly property bool dark: true");
+                    }
+                }
+                if dark {
+                    text = text.replace("MacOSTheme.dark = false", "MacOSTheme.dark = true");
+                }
+                std::fs::write(dir.path().join(file.file_name().unwrap()), text).unwrap();
+            }
+            for (name, entry) in &scenes {
+                let r = Render {
+                    dir: dir.path().to_owned(),
+                    entry: entry.clone(),
+                    size: Some((100, 75)),
+                    settle: 0,
+                    out: dir.path().join(format!("{name}.png")),
+                    example: Some("liquid-glass-reference".to_owned()),
+                    now: None,
+                    system_fonts: false,
+                    network: false,
+                    theme: None,
+                    compat: Compat::Keep,
+                    language: None,
+                };
+                let mut notes = Notes::default();
+                let result = r.render_under(&mut notes, HostPrefs::default());
+                assert!(
+                    result.is_ok() && notes.entry_compiles && notes.compile_errors.is_empty(),
+                    "{name} (dark {dark}, tint {tint}): {result:?}, {:#}",
+                    notes.json()
+                );
+            }
+        }
     }
 
     #[test]

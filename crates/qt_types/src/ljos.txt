@@ -722,6 +722,7 @@ module Ljos.Design
 	Corners Ljos/Design/Corners.qml
 	EnterTransition Ljos/Design/EnterTransition.qml
 	ExitTransition Ljos/Design/ExitTransition.qml
+	Materials Ljos/Design/Materials.qml
 	Motion Ljos/Design/Motion.qml
 	MoveBehavior Ljos/Design/MoveBehavior.qml
 	PressBehavior Ljos/Design/PressBehavior.qml
@@ -823,6 +824,20 @@ module Ljos.Design
 		signal originChanged
 		signal durationChanged
 		signal reducedChanged
+	type Ljos/Design/Materials.qml Materials
+		prototype QtQml.QtObject named
+		is singleton
+		enum GlassLook Clear=0 Tinted=1
+		prop reducedTransparency QtQml.bool named readonly
+		prop borders QtQml.bool named readonly
+		prop liquidGlass QtQml.bool named readonly
+		prop glassTint QtQml.real named readonly
+		prop glassLook QtQml.int named readonly
+		signal reducedTransparencyChanged
+		signal bordersChanged
+		signal liquidGlassChanged
+		signal glassTintChanged
+		signal glassLookChanged
 	type Ljos/Design/Motion.qml Motion
 		prototype QtQml.QtObject named
 		is singleton
@@ -1234,6 +1249,8 @@ module Ljos.Ui
 	AspectRatioMode Ljos.Ui.AspectRatioMode
 	Axis Ljos.Ui.Axis
 	BGMode Ljos.Ui.BGMode
+	BackdropEffect QtQuick.Effects.BackdropEffect
+	BackdropGroup QtQuick.Effects.BackdropGroup
 	Behavior QtQuick.Behavior
 	BrushStyle Ljos.Ui.BrushStyle
 	Canvas QtQuick.Canvas
@@ -7912,8 +7929,97 @@ module QtQuick.Dialogs
 		signal globsChanged
 
 module QtQuick.Effects
+	BackdropEffect QtQuick.Effects.BackdropEffect
+	BackdropGroup QtQuick.Effects.BackdropGroup
 	MultiEffect QtQuick.Effects.MultiEffect
 	RectangularShadow QtQuick.Effects.RectangularShadow
+	type QtQuick.Effects.BackdropEffect BackdropEffect
+		prototype QtQuick.Item named
+		enum Quality Auto=0 Full=1 BlurOnly=2 Opaque=3
+		prop radius QtQml.real named
+		prop topLeftRadius QtQml.real named
+		prop topRightRadius QtQml.real named
+		prop bottomLeftRadius QtQml.real named
+		prop bottomRightRadius QtQml.real named
+		prop blur QtQml.real named
+		prop saturation QtQml.real named
+		prop brightness QtQml.real named
+		prop tint QtQuick.color named
+		prop fill QtQuick.color named
+		prop lensing QtQml.real named
+		prop edge QtQml.real named
+		prop dispersion QtQml.real named
+		prop rim QtQml.real named
+		prop rimWidth QtQml.real named
+		prop lightAngle QtQml.real named
+		prop rimOpposite QtQml.real named
+		prop toneKnee QtQml.real named
+		prop toneSlope QtQml.real named
+		prop spill QtQml.real named
+		prop spillWidth QtQml.real named
+		prop toneWidth QtQml.real named
+		prop clarity QtQml.real named
+		prop contrastFill QtQuick.color named
+		prop rimSpike QtQml.real named
+		prop rimSpikeWidth QtQml.real named
+		prop highlight QtQml.real named
+		prop highlightAt QtQml.point named
+		prop noise QtQml.real named
+		prop borderWidth QtQml.real named
+		prop borderColor QtQuick.color named
+		prop shadowColor QtQuick.color named
+		prop shadowBlur QtQml.real named
+		prop shadowOffsetX QtQml.real named
+		prop shadowOffsetY QtQml.real named
+		prop shadowSides QtQml.real named
+		prop fallbackColor QtQuick.color named
+		prop quality Quality
+		prop contentLuminance QtQml.real named readonly
+		prop contentIsDark QtQml.bool named readonly
+		signal radiusChanged
+		signal topLeftRadiusChanged
+		signal topRightRadiusChanged
+		signal bottomLeftRadiusChanged
+		signal bottomRightRadiusChanged
+		signal blurChanged
+		signal saturationChanged
+		signal brightnessChanged
+		signal tintChanged
+		signal fillChanged
+		signal lensingChanged
+		signal edgeChanged
+		signal dispersionChanged
+		signal rimChanged
+		signal rimWidthChanged
+		signal lightAngleChanged
+		signal rimOppositeChanged
+		signal toneKneeChanged
+		signal toneSlopeChanged
+		signal spillChanged
+		signal spillWidthChanged
+		signal toneWidthChanged
+		signal clarityChanged
+		signal contrastFillChanged
+		signal rimSpikeChanged
+		signal rimSpikeWidthChanged
+		signal highlightChanged
+		signal highlightAtChanged
+		signal noiseChanged
+		signal borderWidthChanged
+		signal borderColorChanged
+		signal shadowColorChanged
+		signal shadowBlurChanged
+		signal shadowOffsetXChanged
+		signal shadowOffsetYChanged
+		signal shadowSidesChanged
+		signal fallbackColorChanged
+		signal qualityChanged
+		signal contentLuminanceChanged
+		signal contentIsDarkChanged
+	type QtQuick.Effects.BackdropGroup BackdropGroup
+		prototype QtQuick.Item named
+		prop spacing QtQml.real named
+		signal spacingChanged
 	type QtQuick.Effects.MultiEffect MultiEffect
 		prototype QtQuick.Item named
 		prop source QtQml.QtObject named pointer
@@ -9586,8 +9692,8 @@ module QtQuick.Templates
 		prop snapMode SnapMode
 		prop interactive QtQml.bool named
 		prop policy Policy
-		prop horizontal QtQml.bool named readonly
-		prop vertical QtQml.bool named readonly
+		prop horizontal QtQml.bool named readonly final
+		prop vertical QtQml.bool named readonly final
 		prop minimumSize QtQml.real named
 		prop visualSize QtQml.real named readonly
 		prop visualPosition QtQml.real named readonly
@@ -9614,8 +9720,8 @@ module QtQuick.Templates
 		prop position QtQml.real named
 		prop active QtQml.bool named
 		prop orientation Qt::Orientation
-		prop horizontal QtQml.bool named readonly
-		prop vertical QtQml.bool named readonly
+		prop horizontal QtQml.bool named readonly final
+		prop vertical QtQml.bool named readonly final
 		prop minimumSize QtQml.real named
 		prop visualSize QtQml.real named readonly
 		prop visualPosition QtQml.real named readonly

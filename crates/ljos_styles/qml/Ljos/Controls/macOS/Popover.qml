@@ -12,6 +12,7 @@ import QtQuick
 import QtQuick.Templates as T
 import QtQuick.Controls.macOS.impl
 import Ljos.Controls.macOS.impl
+import Ljos.Controls.LiquidGlass
 // Both modules have a PopupEnter, so the placing's is named.
 import Ljos.Controls.impl as Base
 
@@ -41,6 +42,7 @@ Base.PopoverBase {
         MenuSurface {
             look: MacOSTheme
             menu: false
+            glassSize: LiquidGlass.medium
             radius: Aqua.popoverRadius
         }
     }

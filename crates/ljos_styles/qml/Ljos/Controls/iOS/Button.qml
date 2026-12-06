@@ -9,6 +9,7 @@ import QtQuick
 import QtQuick.Controls.impl
 import QtQuick.Templates as T
 import QtQuick.Controls.iOS.impl
+import Ljos.Controls.LiquidGlass
 
 T.Button {
     id: control
@@ -25,10 +26,11 @@ T.Button {
     // destructive button that is not primary is tinted red, not filled.
     readonly property bool filled: primary
     readonly property color accent: destructive ? IOSTheme.destructive : IOSTheme.tint
+    // The tinted look: a light wash of the accent.
+    readonly property color wash: destructive ? IOSTheme.destructiveTintedFill : IOSTheme.tintedFill
     // The plate's colour; transparent for a plain button.
     readonly property color fill: {
-        const base = filled ? accent
-                            : destructive ? IOSTheme.destructiveTintedFill : IOSTheme.tintedFill
+        const base = filled ? accent : wash
         if (subtle && !filled)
             return checked ? base : "transparent"
         return down ? IOSTheme.pressed(base) : base
@@ -168,15 +170,40 @@ T.Button {
 
     background: Component {
         Item {
+            id: face
             implicitWidth: IOSTheme.controlHeight
             implicitHeight: IOSTheme.controlHeight
+            // Liquid Glass (iOS 26; docs/research/liquid-glass.md §5): a
+            // button with a plate is a capsule of glass, tinted, or filled
+            // with the accent when it is the filled one; a plain one stays
+            // plain. It brightens where it is pressed.
+            readonly property bool glassy: IOSTheme.glass && (control.filled || !control.subtle)
 
+            Glass {
+                width: parent.width
+                height: parent.height
+                visible: face.glassy
+                size: LiquidGlass.small
+                schemeDark: IOSTheme.dark
+                highContrast: IOSTheme.highContrast
+                borders: IOSStyle.glassBorders
+                reducedMotion: IOSTheme.reducedMotion
+                glassLook: IOSTheme.glassLook
+                prominent: control.filled
+                // The filled button is the accent; the default, tinted
+                // one is a wash of it over the glass, never its plate.
+                tint: control.filled ? control.accent : control.wash
+                interactive: true
+                pressed: control.down
+                pressX: control.pressX - face.x
+                pressY: control.pressY - face.y
+            }
             Rectangle {
                 id: plate
                 width: parent.width
                 height: parent.height
-                radius: IOSTheme.radius
-                color: control.fill
+                radius: face.glassy ? height / 2 : IOSTheme.radius
+                color: face.glassy ? "transparent" : control.fill
                 Behavior on color {
                     ColorAnimation { duration: IOSTheme.quick; easing.type: Easing.OutCubic }
                 }
@@ -199,7 +226,7 @@ T.Button {
             // Outside the plate, in the tint, where a key brought the focus.
             FocusRing {
                 objectName: "focusRing"
-                cornerRadius: IOSTheme.radius
+                cornerRadius: face.glassy ? height / 2 : IOSTheme.radius
                 tint: control.accent
                 shown: control.visualFocus
             }

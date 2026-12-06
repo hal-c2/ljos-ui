@@ -85,7 +85,15 @@ fn author_desktop_setting(
     key: String,
     value: String,
 ) -> StepResult {
-    let value = match value.as_str() {
+    let value = setting(&value)?;
+    let (author, files) = w.author();
+    author.desktop_setting(files, &namespace, &key, value)
+}
+
+/// A desktop setting's value as a scenario writes it: `true`, `false`,
+/// `uint32 N` or `"text"`.
+fn setting(value: &str) -> Result<crate::author::Setting, String> {
+    Ok(match value {
         "true" => crate::author::Setting::Bool(true),
         "false" => crate::author::Setting::Bool(false),
         v => match v.strip_prefix("uint32 ") {
@@ -99,9 +107,65 @@ fn author_desktop_setting(
                     .to_owned(),
             ),
         },
-    };
-    let (author, files) = w.author();
-    author.desktop_setting(files, &namespace, &key, value)
+    })
+}
+
+#[when(regex = r#"^the author's desktop says "([^"]+)" "([^"]+)" changed to (.+)$"#)]
+fn author_desktop_says(
+    w: &mut LjosWorld,
+    namespace: String,
+    key: String,
+    value: String,
+) -> StepResult {
+    let value = setting(&value)?;
+    w.author().0.desktop_says(&namespace, &key, value)
+}
+
+#[when(
+    regex = r#"^another program on the author's desktop's bus sends the signal "([^"]+)" "([^"]+)"$"#
+)]
+fn author_desktop_bus_signal(w: &mut LjosWorld, interface: String, member: String) -> StepResult {
+    w.author().0.desktop_bus_signal(&interface, &member)
+}
+
+#[when("a name on the author's desktop's bus changes hands")]
+fn author_desktop_name_changes_hands(w: &mut LjosWorld) -> StepResult {
+    w.author().0.desktop_name_changes_hands()
+}
+
+#[then("the bus sent the application nothing since the wakes were counted")]
+fn author_bus_sent_nothing(w: &mut LjosWorld) -> StepResult {
+    let sent = w.author().0.bus_sent();
+    match &sent {
+        Ok(each) if each.is_empty() => Ok(()),
+        _ => Err(crate::wake_cause::said_sent(&sent)),
+    }
+}
+
+#[then(
+    regex = r#"^the bus sent the application only "([^"]+)" for "([^"]+)" "([^"]+)" since the wakes were counted$"#
+)]
+fn author_bus_sent_only(
+    w: &mut LjosWorld,
+    name: String,
+    namespace: String,
+    key: String,
+) -> StepResult {
+    let sent = w.author().0.bus_sent();
+    match &sent {
+        Ok(each)
+            if each.len() == 1
+                && each[0].name() == name
+                && each[0].args.first() == Some(&namespace)
+                && each[0].args.get(1) == Some(&key) =>
+        {
+            Ok(())
+        }
+        _ => Err(format!(
+            "not only {name} for {namespace} {key}: {}",
+            crate::wake_cause::said_sent(&sent)
+        )),
+    }
 }
 
 #[given(regex = r#"^the author has run "([^"]+)"$"#)]

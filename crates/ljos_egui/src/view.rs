@@ -223,6 +223,8 @@ pub struct LjosView {
     draws_shaders: bool,
     /// See [`LjosView::set_draws_scenes3d`].
     draws_scenes3d: bool,
+    /// See [`LjosView::set_draws_backdrop_materials`].
+    draws_backdrop_materials: bool,
     /// See [`LjosView::set_encodes`].
     encodes: bool,
     emitted: a11y::Emitted,
@@ -339,6 +341,7 @@ impl LjosView {
             solid_rects: false,
             draws_shaders: false,
             draws_scenes3d: false,
+            draws_backdrop_materials: false,
             encodes: true,
             emitted: a11y::Emitted::new(),
             emitted_runs: a11y::TextRuns::new(),
@@ -619,6 +622,16 @@ impl LjosView {
     /// where the renderer has the `offscreen3d` feature.
     pub fn set_draws_scenes3d(&mut self, on: bool) {
         self.draws_scenes3d = on;
+    }
+
+    /// Whether a `BackdropEffect`'s material is handed to egui as a paint
+    /// callback holding a `ljos_render::b0::BackdropPaint`
+    /// (`EguiSink::backdrops`), for a host whose painter can copy what it
+    /// has drawn so far and run the backdrop shaders (ARCHITECTURE.md
+    /// §7.1.1). Off by default: the material is then drawn in its opaque
+    /// fallback colour. Not the window's backdrop (`fold_backdrop`).
+    pub fn set_draws_backdrop_materials(&mut self, on: bool) {
+        self.draws_backdrop_materials = on;
     }
 
     /// Whether a pass hands the scene to egui to draw. Off for a host that
@@ -1067,6 +1080,7 @@ impl LjosView {
             sink.solid_rects = self.solid_rects;
             sink.shaders = self.draws_shaders;
             sink.scenes3d = self.draws_scenes3d;
+            sink.backdrops = self.draws_backdrop_materials;
             again = self.backend.encode(&view, &mut sink).again;
             sink.paint(&painter);
             self.backdrop = sink.backdrop;

@@ -49,6 +49,7 @@ T.Popup {
 
     background: Component {
         PopupBackground {
+            acrylic: true
             theme: host.fluentTokens
             depth: 16
         }

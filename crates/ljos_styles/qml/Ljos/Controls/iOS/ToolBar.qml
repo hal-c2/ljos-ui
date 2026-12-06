@@ -4,6 +4,7 @@
 // the side it meets the page: under a header, over a footer.
 import QtQuick
 import QtQuick.Templates as T
+import Ljos.Controls.LiquidGlass
 
 T.ToolBar {
     id: control
@@ -18,10 +19,17 @@ T.ToolBar {
     rightPadding: IOSTheme.spacing
     spacing: IOSTheme.spacingSmall
 
+    // Liquid Glass (iOS 26; docs/research/liquid-glass.md §6): the items
+    // float in glass that one group joins, and the bar draws no plate or
+    // edge of its own. Off, the group is a plain item.
+    contentItem: Component {
+        GlassGroup {}
+    }
+
     background: Component {
         Rectangle {
             implicitHeight: IOSTheme.minimumTarget
-            color: IOSTheme.secondarySystemBackground
+            color: IOSTheme.glass ? "transparent" : IOSTheme.secondarySystemBackground
 
             Rectangle {
                 objectName: "edge"
@@ -29,6 +37,7 @@ T.ToolBar {
                 height: 0.5
                 y: control.position === T.ToolBar.Footer ? 0 : parent.height - height
                 color: IOSTheme.separator
+                visible: !IOSTheme.glass
             }
         }
     }

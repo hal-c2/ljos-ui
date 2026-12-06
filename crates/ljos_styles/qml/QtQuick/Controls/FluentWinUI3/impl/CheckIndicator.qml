@@ -14,7 +14,7 @@ Rectangle {
     id: box
 
     property T.AbstractButton control
-    property var theme: Tokens.of(control.palette)
+    property var theme: Tokens.of(control ? control.palette : null)
     // A check box's state; anything else that checks says only whether.
     property int checkState: control.checked ? Qt.Checked : Qt.Unchecked
     readonly property bool on: checkState !== Qt.Unchecked

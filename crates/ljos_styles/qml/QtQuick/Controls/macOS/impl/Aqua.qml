@@ -19,10 +19,13 @@
 // passes its MacOSTheme singleton, which has the same names.
 //
 // Measures are in points, which Ljós draws as logical pixels. The HIG
-// names four control sizes (mini, small, regular, large); `metrics(size)`
-// gives each its measures. The controls use the regular one.
+// names four control sizes (mini, small, regular, large), and macOS 26
+// adds extra large; `metrics(size)` gives each its measures, and
+// `glassMetrics(size)` the ones Liquid Glass changes. The controls use the
+// regular one.
 pragma Singleton
 import QtQuick
+import Ljos.Controls.LiquidGlass
 
 QtObject {
     id: aqua
@@ -32,6 +35,8 @@ QtObject {
     readonly property int small: 1
     readonly property int regular: 2
     readonly property int large: 3
+    // SwiftUI's ControlSize.extraLarge (macOS 26).
+    readonly property int extraLarge: 4
 
     // The system font's sizes: 13 for a control's text, 11 small, 9 mini
     // (HIG "Typography", macOS built-in text styles: body 13, callout 12,
@@ -46,7 +51,9 @@ QtObject {
     readonly property real focusRingWidth: 3
     readonly property real focusRingAlpha: 0.5
 
-    // One size's measures. Each control reads the ones it needs.
+    // One size's measures. Each control reads the ones it needs. A
+    // slider's knob is `sliderKnob` along the track and `sliderKnobCross`
+    // across it; a button with `capsule` is rounded to half its height.
     function metrics(size: int): var {
         switch (size) {
         case aqua.mini:
@@ -55,10 +62,10 @@ QtObject {
                 fieldHeight: 16, fieldRadius: 4,
                 checkBox: 10, checkRadius: 2, radio: 10,
                 switchWidth: 26, switchHeight: 15,
-                sliderTrack: 3, sliderKnob: 12, tickLength: 3,
+                sliderTrack: 3, sliderKnob: 12, sliderKnobCross: 12, tickLength: 3,
                 stepperWidth: 9, stepperHeight: 15,
                 progressTrack: 4, spinner: 10,
-                segmentHeight: 15, fontSize: aqua.fontSizeMini, iconSize: 12
+                capsule: false, segmentHeight: 15, fontSize: aqua.fontSizeMini, iconSize: 12
             }
         case aqua.small:
             return {
@@ -66,21 +73,24 @@ QtObject {
                 fieldHeight: 19, fieldRadius: 5,
                 checkBox: 12, checkRadius: 3, radio: 12,
                 switchWidth: 32, switchHeight: 18,
-                sliderTrack: 4, sliderKnob: 15, tickLength: 4,
+                sliderTrack: 4, sliderKnob: 15, sliderKnobCross: 15, tickLength: 4,
                 stepperWidth: 11, stepperHeight: 19,
                 progressTrack: 4, spinner: 16,
-                segmentHeight: 18, fontSize: aqua.fontSizeSmall, iconSize: 14
+                capsule: false, segmentHeight: 18, fontSize: aqua.fontSizeSmall, iconSize: 14
             }
+        // DECISION: extra large is large's flat measures; Apple names no flat
+        // (pre-glass) extra-large control, and glassMetrics gives its own.
         case aqua.large:
+        case aqua.extraLarge:
             return {
                 buttonHeight: 28, buttonRadius: 7, buttonPadding: 14, buttonMinWidth: 80,
                 fieldHeight: 28, fieldRadius: 7,
                 checkBox: 16, checkRadius: 4, radio: 16,
                 switchWidth: 38, switchHeight: 22,
-                sliderTrack: 5, sliderKnob: 24, tickLength: 6,
+                sliderTrack: 5, sliderKnob: 24, sliderKnobCross: 24, tickLength: 6,
                 stepperWidth: 15, stepperHeight: 26,
                 progressTrack: 6, spinner: 32,
-                segmentHeight: 28, fontSize: aqua.fontSize, iconSize: 20
+                capsule: false, segmentHeight: 28, fontSize: aqua.fontSize, iconSize: 20
             }
         default:
             return {
@@ -88,12 +98,88 @@ QtObject {
                 fieldHeight: 22, fieldRadius: 6,
                 checkBox: 14, checkRadius: 3.5, radio: 14,
                 switchWidth: 38, switchHeight: 22,
-                sliderTrack: 4, sliderKnob: 20, tickLength: 5,
+                sliderTrack: 4, sliderKnob: 20, sliderKnobCross: 20, tickLength: 5,
                 stepperWidth: 13, stepperHeight: 22,
                 progressTrack: 6, spinner: 32,
-                segmentHeight: 22, fontSize: aqua.fontSize, iconSize: 16
+                capsule: false, segmentHeight: 22, fontSize: aqua.fontSize, iconSize: 16
             }
         }
+    }
+
+    // One size's measures while Liquid Glass is on (macOS 26): `metrics`
+    // with what the glass controls change. Measured on macOS 27 from
+    // SwiftUI's `.buttonStyle(.glass)` at each `.controlSize` and from its
+    // Toggle, Slider and segmented Picker (PR #942's pictures, branch
+    // shots/pr-942-mac, at 2x, halved to points). Each height is the
+    // plate's, its edge included.
+    //   - A button is 13, 20, 24, 28 and 36 high (mini to extra large),
+    //     with 8, 10, 12, 14 and 18 of padding beside its text; large and
+    //     extra large are capsules (the radius is half the height).
+    //   - DECISION: a glass button has no minimum width beyond its height:
+    //     "Aa" measured 27, 34, 40, 44 and 52 wide, its text and padding.
+    //   - The switch is 36 by 16, 44 by 20, 54 by 24 and 64 by 28, mini to
+    //     large (the Mac's measures of SwiftUI's Toggle at each size).
+    //     DECISION: extra large keeps large's, as no picture has a larger.
+    //   - The regular slider's track is 6 thick and its knob a capsule 20
+    //     along the track and 16 across it (`sliderKnobCross`); the other
+    //     sizes keep the regular one's proportions (DECISION).
+    //   - A segmented control is as high as a button.
+    //   - A glass button draws its edge half a point outside its box
+    //     (`buttonOutset`): a dark device pixel at 2x on every side of
+    //     round 4's buttons, so the toolbar's boxes, 8 apart as its HStack
+    //     spaces them, show 7 between their glass. The padding above is
+    //     the text's distance from that edge; the box pads it `buttonOutset`
+    //     less. DECISION: half a point at every size and scale, as only the
+    //     regular size at 2x was measured; a segment draws no such edge.
+    function glassMetrics(size: int): var {
+        let own
+        switch (size) {
+        case aqua.mini:
+            own = { buttonHeight: 13, buttonRadius: 3.5, buttonPadding: 8,
+                    switchWidth: 36, switchHeight: 16,
+                    sliderTrack: 4, sliderKnob: 12, sliderKnobCross: 10 }
+            break
+        case aqua.small:
+            own = { buttonHeight: 20, buttonRadius: 5, buttonPadding: 10,
+                    switchWidth: 44, switchHeight: 20,
+                    sliderTrack: 5, sliderKnob: 15, sliderKnobCross: 12 }
+            break
+        case aqua.large:
+            own = { buttonHeight: 28, buttonRadius: 14, buttonPadding: 14,
+                    switchWidth: 64, switchHeight: 28,
+                    sliderTrack: 7, sliderKnob: 24, sliderKnobCross: 19 }
+            break
+        case aqua.extraLarge:
+            own = { buttonHeight: 36, buttonRadius: 18, buttonPadding: 18,
+                    switchWidth: 64, switchHeight: 28,
+                    sliderTrack: 7, sliderKnob: 24, sliderKnobCross: 19 }
+            break
+        default:
+            own = { buttonHeight: 24, buttonRadius: 6, buttonPadding: 12,
+                    switchWidth: 54, switchHeight: 24,
+                    sliderTrack: 6, sliderKnob: 20, sliderKnobCross: 16 }
+        }
+        own.buttonMinWidth = own.buttonHeight
+        own.buttonOutset = 0.5
+        own.segmentHeight = own.buttonHeight
+        own.capsule = size >= aqua.large
+        return Object.assign(metrics(size), own)
+    }
+
+    // Liquid Glass's opaque fills (macOS 26), measured on macOS 27 as
+    // glassMetrics is: the knob of a switch or slider is white, a little
+    // see-through in dark; a slider's groove is the label's colour at 10 %;
+    // a segmented control's track and a pop-up button's plate at 8 % in
+    // light and 7 % in dark. None of them is glass: Apple's pictures show
+    // nothing blurred under them.
+    function glassKnob(dark: bool): color {
+        return dark ? Qt.rgba(1, 1, 1, 0.85) : Qt.rgba(1, 1, 1, 1)
+    }
+    function glassGroove(dark: bool): color {
+        return dark ? Qt.rgba(1, 1, 1, 0.1) : Qt.rgba(0, 0, 0, 0.1)
+    }
+    function glassWell(dark: bool): color {
+        return dark ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(0, 0, 0, 0.08)
     }
 
     // Whether the system asks for reduced motion: then a part moves to
@@ -239,7 +325,16 @@ QtObject {
             destructive: dark ? systemRedDark : systemRed,
             success: dark ? systemGreenDark : systemGreen,
             warning: dark ? systemOrangeDark : systemOrange,
-            shadow: Qt.rgba(0, 0, 0, dark ? 0.5 : 0.2)
+            shadow: Qt.rgba(0, 0, 0, dark ? 0.5 : 0.2),
+            // Liquid Glass (macOS 26, docs/research/liquid-glass.md): drawn
+            // while the system has it and the user has not asked for less
+            // transparency; off, every part draws its flat look above.
+            // DECISION: the system's settings, not the palette's, since a
+            // palette has no contrast or glass of its own.
+            glass: LiquidGlass.on,
+            glassLook: LiquidGlass.glassLook,
+            glassContrast: LiquidGlass.highContrast,
+            glassBorders: LiquidGlass.borders
         }
     }
 }

@@ -16,13 +16,18 @@ import QtQuick
 import QtQuick.Controls.impl
 import QtQuick.Controls.macOS.impl
 import QtQuick.Templates as T
+import Ljos.Controls.LiquidGlass
 
 T.Button {
     id: control
 
     readonly property var look: Aqua.roles(control.palette)
-    readonly property var metrics: Aqua.metrics(Aqua.regular)
+    // macOS 26's measures while Liquid Glass is on (Aqua.glassMetrics).
+    readonly property var metrics: look.glass ? Aqua.glassMetrics(Aqua.regular) : Aqua.metrics(Aqua.regular)
     readonly property bool filled: control.checked || control.highlighted
+    // How far the glass draws its edge past the box (Aqua.glassMetrics'
+    // `buttonOutset`), while the plate is glass.
+    readonly property real glassOutset: look.glass && (!flat || filled) ? metrics.buttonOutset : 0
 
     implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
                             implicitContentWidth + leftPadding + rightPadding)
@@ -30,7 +35,9 @@ T.Button {
                              implicitContentHeight + topPadding + bottomPadding)
 
     padding: 6
-    horizontalPadding: metrics.buttonPadding
+    // The measured padding is from the glass's edge, `glassOutset` past
+    // the box.
+    horizontalPadding: metrics.buttonPadding - glassOutset
     // A line of text fits in the plate's height.
     verticalPadding: Math.max(0, padding - 4)
     spacing: 6
@@ -58,15 +65,21 @@ T.Button {
             // A flat button has a plate only while held down, checked or
             // highlighted; its focus ring shows without one, on the window.
             readonly property bool shown: !control.flat || control.down || control.filled
+            // Liquid Glass (macOS 26; docs/research/liquid-glass.md §5): the
+            // plate is glass instead, a flat button's stays bare.
+            readonly property bool glassy: control.look.glass && (!control.flat || control.filled)
+            // The focus ring by name, so what reads it does not depend on
+            // where it sits among the plate's layers.
+            readonly property Item ring: focusRing
             implicitWidth: control.metrics.buttonMinWidth
             implicitHeight: control.metrics.buttonHeight
             radius: control.metrics.buttonRadius
             visible: shown || control.visualFocus
-            color: !shown ? "transparent"
+            color: !shown || glassy ? "transparent"
                  : control.filled ? (control.down ? control.look.accentPressed : control.look.accent)
                  : control.flat ? control.look.quaternaryLabel
                  : control.down ? control.look.controlPressed : control.look.control
-            border.width: shown && !control.filled && !control.flat ? 0.5 : 0
+            border.width: shown && !glassy && !control.filled && !control.flat ? 0.5 : 0
             border.color: control.look.bezelStroke
             opacity: control.enabled ? 1 : 0.5
 
@@ -78,10 +91,36 @@ T.Button {
                 height: parent.height
                 radius: parent.radius
                 color: control.look.bezelShadow
-                visible: plate.shown && !control.flat
+                visible: plate.shown && !control.flat && !plate.glassy
+            }
+
+            Glass {
+                x: -control.glassOutset
+                y: -control.glassOutset
+                width: parent.width + 2 * control.glassOutset
+                height: parent.height + 2 * control.glassOutset
+                visible: plate.glassy
+                size: LiquidGlass.small
+                // Apple's macOS glass keeps the window's appearance.
+                adaptsToContent: false
+                schemeDark: control.look.dark
+                highContrast: control.look.glassContrast
+                borders: control.look.glassBorders
+                reducedMotion: Aqua.reducedMotion
+                glassLook: control.look.glassLook
+                prominent: control.filled
+                // Only a filled button is the accent; Glass lays any
+                // other tint over the material.
+                tint: control.filled ? control.look.accent : "transparent"
+                interactive: true
+                pressed: control.down
+                pressX: control.pressX + control.glassOutset
+                pressY: control.pressY + control.glassOutset
+                radius: plate.radius + control.glassOutset
             }
 
             FocusRing {
+                id: focusRing
                 shapeRadius: plate.radius
                 ringColor: control.look.keyboardFocusIndicator
                 shown: control.visualFocus

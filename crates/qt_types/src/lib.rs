@@ -39,12 +39,16 @@
 //! 3. It is what a build with Qt's table has always done, so nothing that
 //!    was read one way there is read another way now.
 //!
-//! So the two never describe one module at once, and a build without Qt's
+//! So the two never describe one type at once, and a build without Qt's
 //! table is held to the other by tests that compare the two where both
 //! exist (`crates/ljos_cli/tests/own_types.rs`), not by mixing them.
-//! One thing of a passed-over module is kept: the names of the members
-//! Ljós adds to a type Qt's table has (`font.scaleWithSystem`, the actions
-//! of `Accessible.`), which [`Type::adds`] answers for. A name that is no
+//! Two things of a passed-over module are kept. One is the names of the
+//! members Ljós adds to a type Qt's table has (`font.scaleWithSystem`, the
+//! actions of `Accessible.`), which [`Type::adds`] answers for. The other
+//! is a type Qt's module has no name for at all (`BackdropEffect` in
+//! `QtQuick.Effects`): there is no description of Qt's for it to differ
+//! from, so it is read from Ljós's own, as a type of an own module is, and
+//! what it names is what Qt's table says that is. A name that is no
 //! member of Qt's type is wrong only if the runtime lacks it too. A QML
 //! file Qt's table names in such a module that Ljós's own does not list
 //! (a part of a style Ljós has no file for, or one added since `ljos.txt`
@@ -976,9 +980,21 @@ fn read(qt: &'static str, own: &'static str) -> Table {
     // what the runtime adds to Qt's types.
     let mut passed_over = false;
     let mut over = PassedOver::default();
+    // The classes of a passed-over module that Qt's module has no name for
+    // (`BackdropEffect` in `QtQuick.Effects`), and whether the type being
+    // read is one: such a type is read as it is, beside Qt's.
+    let mut kept = HashSet::new();
+    let mut keeping = false;
+    let mut qt_exported = false;
 
     let lines = |text: &'static str, is_own| text.lines().map(move |line| (line, is_own));
     for (line, is_own) in lines(qt, false).chain(lines(own, true)) {
+        if is_own && !qt_exported {
+            // Whether Qt's module has a name is asked of its exports and
+            // imports, so those are in before the own table is read.
+            qt_exported = true;
+            export(&mut table, std::mem::take(&mut exports), &[]);
+        }
         let depth = line.len() - line.trim_start_matches('\t').len();
         let mut words = line.split_ascii_whitespace();
         let mut word = || words.next().unwrap_or("");
@@ -1002,6 +1018,12 @@ fn read(qt: &'static str, own: &'static str) -> Table {
             (1, "import") if passed_over => {}
             (1, "type") if passed_over => {
                 let (class, name) = (word(), word());
+                keeping = kept.contains(class);
+                if keeping {
+                    table.classes.insert(class, table.types.len());
+                    table.types.push(new_type(class, name, true, module));
+                    continue;
+                }
                 over.classes.insert(class, over.types.len());
                 over.types.push(OverType {
                     ty: new_type(class, name, true, module),
@@ -1009,8 +1031,16 @@ fn read(qt: &'static str, own: &'static str) -> Table {
                     prototype: None,
                 });
             }
-            (1, name) if passed_over => over.exports.push((module, name, word())),
-            (_, member) if passed_over => {
+            (1, name) if passed_over => {
+                let class = word();
+                if table.type_named(module, name, &mut Vec::new()).is_none() {
+                    kept.insert(class);
+                    exports.push((module, name, class));
+                } else {
+                    over.exports.push((module, name, class));
+                }
+            }
+            (_, member) if passed_over && !keeping => {
                 let Some(at) = over.types.len().checked_sub(1) else {
                     continue;
                 };
@@ -1086,28 +1116,7 @@ fn read(qt: &'static str, own: &'static str) -> Table {
         }
     }
 
-    for (module, name, class) in exports {
-        // An own module may export a type of another own module that Qt's
-        // table describes (`Ljos.Ui`'s `Item` is `QtQuick.Item`). That
-        // module was passed over, so its class is not there: the export is
-        // what the name means in a file that imports that module, as a
-        // `named` type is, which beside Qt's table is Qt's `QQuickItem`.
-        let index = table.classes.get(class).copied().or_else(|| {
-            let (of, _) = class.rsplit_once('.')?;
-            let own = table.modules.get(module).is_some_and(|m| m.is_own);
-            (own && over.modules.contains(&of))
-                .then(|| table.type_meant(class))
-                .flatten()
-        });
-        if let Some(index) = index {
-            table
-                .modules
-                .get_mut(module)
-                .expect("a module")
-                .exports
-                .insert(name, index);
-        }
-    }
+    export(&mut table, exports, &over.modules);
     for (index, at) in named {
         let meant = table.type_meant(table.types[index].properties[at].type_name);
         // A name nothing has stays as it is written: a value of no known
@@ -1235,6 +1244,37 @@ fn read(qt: &'static str, own: &'static str) -> Table {
     }
     table.shrink();
     table
+}
+
+/// Puts each `(module, name, class)` in its module's exports.
+/// `passed_over` are the own table's modules Qt's describes.
+fn export(
+    table: &mut Table,
+    exports: Vec<(&'static str, &'static str, &'static str)>,
+    passed_over: &[&'static str],
+) {
+    for (module, name, class) in exports {
+        // An own module may export a type of another own module that Qt's
+        // table describes (`Ljos.Ui`'s `Item` is `QtQuick.Item`). That
+        // module was passed over, so its class is not there: the export is
+        // what the name means in a file that imports that module, as a
+        // `named` type is, which beside Qt's table is Qt's `QQuickItem`.
+        let index = table.classes.get(class).copied().or_else(|| {
+            let (of, _) = class.rsplit_once('.')?;
+            let own = table.modules.get(module).is_some_and(|m| m.is_own);
+            (own && passed_over.contains(&of))
+                .then(|| table.type_meant(class))
+                .flatten()
+        });
+        if let Some(index) = index {
+            table
+                .modules
+                .get_mut(module)
+                .expect("a module")
+                .exports
+                .insert(name, index);
+        }
+    }
 }
 
 /// The class of what the property `name` of the type at `index` holds, as

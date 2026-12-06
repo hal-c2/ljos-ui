@@ -245,15 +245,52 @@ impl Painter {
         }
     }
 
-    /// Notes the 3D views the whole frame `shapes` shows, before it is cut
-    /// to where it changed: the pictures of the others are let go of.
+    /// Whether the painter draws a backdrop material's paint callback
+    /// (`LjosView::set_draws_backdrop_materials`): it copies what it has
+    /// drawn so far, blurs it and runs the glass pass (ARCHITECTURE.md
+    /// §7.1.1). Where it does not, a backdrop is its opaque colour. The
+    /// processor's window draws them with R (`glass_cpu`) and needs no
+    /// callback.
+    pub(crate) fn draws_backdrop_materials(&self) -> bool {
+        match self {
+            // DECISION: on. `crate::backdrop_wgpu` draws the frame up to
+            // each backdrop into a canvas before egui-wgpu's window pass,
+            // on every target this painter serves (desktop and iOS).
+            Painter::Wgpu(_) => true,
+            Painter::Cpu(_) => false,
+            // DECISION: on wherever GL runs the passes (GL 3.3, GLES 3.0),
+            // software GL included: llvmpipe pays for the copy and the
+            // blur only when what lies beneath changes.
+            #[cfg(gl_painter)]
+            Painter::Gl(painter) => painter.draws_backdrop_materials(),
+        }
+    }
+
+    /// Notes the 3D views and backdrops the whole frame `shapes` shows,
+    /// before it is cut to where it changed: the pictures of the others
+    /// are let go of.
     pub(crate) fn views_shown(&mut self, shapes: &[egui::epaint::ClippedShape]) {
         match self {
-            #[cfg(all(gl_painter, feature = "quick3d"))]
-            Painter::Gl(painter) => painter.views_shown(shapes),
+            #[cfg(gl_painter)]
+            Painter::Gl(painter) => {
+                painter.backdrops_shown(shapes);
+                #[cfg(feature = "quick3d")]
+                painter.views_shown(shapes);
+            }
             // egui-wgpu's frames are drawn whole (`scene3d::paint_views`).
             _ => {
                 let _ = shapes;
+            }
+        }
+    }
+
+    /// Gives back the backdrop materials' pictures under memory pressure.
+    pub(crate) fn trim_backdrops(&self, level: ljos_runtime::MemoryPressure) {
+        match self {
+            #[cfg(gl_painter)]
+            Painter::Gl(painter) => painter.trim_backdrops(level),
+            _ => {
+                let _ = level;
             }
         }
     }
@@ -292,6 +329,7 @@ impl Painter {
                 let mut shapes =
                     crate::gl::fill_rects(shapes, pixels_per_point, painter.software());
                 crate::gl_shader::programs(painter.programs(), &mut shapes);
+                crate::gl_backdrop::backdrops(painter.backdrops(), &mut shapes);
                 shapes
             }
         }
@@ -387,13 +425,25 @@ impl Painter {
                 crate::layer_color_space::tag(window, color_space);
                 let started = std::time::Instant::now();
                 WGPU_DROPPED.set(false);
+                // A frame with backdrop materials is drawn up to its last
+                // one beforehand, and its time counts as drawing; one
+                // without is handed over untouched.
+                let clear = clear.to_normalized_gamma_f32();
+                let split = crate::backdrop_wgpu::draw_beneath(
+                    painter,
+                    window,
+                    pixels_per_point,
+                    clear,
+                    primitives,
+                );
+                let primitives = split.as_deref().unwrap_or(primitives);
                 // egui-wgpu draws and presents in one call, and times only
                 // the waits inside it: for the surface's next texture, the
                 // submit and the present.
                 let waited = painter.paint_and_update_textures(
                     ViewportId::ROOT,
                     pixels_per_point,
-                    clear.to_normalized_gamma_f32(),
+                    clear,
                     primitives,
                     pending,
                     Vec::new(),

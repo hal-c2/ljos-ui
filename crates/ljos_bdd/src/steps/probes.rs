@@ -97,11 +97,68 @@ fn wakes_are_counted(w: &mut LjosWorld) -> StepResult {
 
 #[then("no thread but the window's woke since they were counted")]
 fn no_other_thread_woke(w: &mut LjosWorld) -> StepResult {
+    others_woke(w, |_| false)
+}
+
+/// An answer that comes after the application looks at rest wakes the
+/// threads that hear the bus, so a desktop answers as it starts.
+#[then(
+    regex = r"^the session bus answered each call the application made within (\d+) milliseconds$"
+)]
+fn bus_answered_within(w: &mut LjosWorld, within: u64) -> StepResult {
+    let within = Duration::from_millis(within);
+    w.each(|b| {
+        let asked = b.probes()?.bus_asked()?;
+        let late: Vec<String> = asked
+            .iter()
+            .filter(|a| a.answered_after.unwrap_or(a.ago) > within)
+            .map(ToString::to_string)
+            .collect();
+        if late.is_empty() {
+            Ok(())
+        } else {
+            Err(BackendError::Failed(format!(
+                "the session bus answered late: {}",
+                late.join("; ")
+            )))
+        }
+    })
+}
+
+/// The threads a session bus wakes when it sends the application
+/// something: zbus's executor, which reads each connection's socket; the
+/// reactor of async-io, which runs on whichever thread waits on it (the
+/// `async-io` thread when none does); and the settings' thread, which
+/// waits on it for the portal's changes.
+const HEAR_THE_BUS: [&str; 3] = ["zbus::Connectio", "async-io", "ljos-settings"];
+
+#[then(
+    "no thread but the window's and those that hear the session bus woke since they were counted"
+)]
+fn no_thread_but_the_bus_woke(w: &mut LjosWorld) -> StepResult {
+    others_woke(w, |name| HEAR_THE_BUS.contains(&name))
+}
+
+/// No thread woke other than the window's and those `allowed` names; on a
+/// failure, why they woke as far as it can be told from outside.
+fn others_woke(w: &mut LjosWorld, allowed: impl Fn(&str) -> bool + Copy) -> StepResult {
     if w.author().0.started() {
         let woke = w.author().0.wakes_counted()?;
-        return threads_woke(&woke).map_err(|e| e.to_string());
+        let woke: Vec<_> = woke.into_iter().filter(|(t, _)| !allowed(t)).collect();
+        return threads_woke(&woke)
+            .map_err(|e| format!("{e}; {}", w.author().0.wakes_explained(allowed)));
     }
-    w.each(|b| threads_woke(&b.probes()?.wakes_counted()?))
+    w.each(|b| {
+        let probes = b.probes()?;
+        let woke = probes.wakes_counted()?;
+        let woke: Vec<_> = woke.into_iter().filter(|(t, _)| !allowed(t)).collect();
+        threads_woke(&woke).map_err(|e| {
+            let why = probes
+                .wakes_explained(&allowed)
+                .unwrap_or_else(|why| format!("why is not known: {why}"));
+            BackendError::Failed(format!("{e}; {why}"))
+        })
+    })
 }
 
 fn threads_woke(woke: &[(String, u64)]) -> Result<(), BackendError> {

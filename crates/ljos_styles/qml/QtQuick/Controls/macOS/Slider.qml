@@ -15,7 +15,8 @@ T.Slider {
     id: control
 
     readonly property var look: Aqua.roles(control.palette)
-    readonly property var metrics: Aqua.metrics(Aqua.regular)
+    // macOS 26's measures while Liquid Glass is on (Aqua.glassMetrics).
+    readonly property var metrics: look.glass ? Aqua.glassMetrics(Aqua.regular) : Aqua.metrics(Aqua.regular)
     // DECISION: ticks at every step when the slider snaps, at most 11 (a
     // finer slider would draw a comb); none otherwise.
     readonly property int tickCount: control.stepSize > 0 && control.snapMode !== T.Slider.NoSnap
@@ -42,6 +43,7 @@ T.Slider {
                                      : control.visualPosition * (control.availableHeight - height))
             look: control.look
             size: control.metrics.sliderKnob
+            cross: control.metrics.sliderKnobCross
             horizontal: control.horizontal
             ticked: control.ticked
             down: control.pressed

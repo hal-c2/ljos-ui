@@ -524,3 +524,80 @@ fn rotated_clip_is_exact_in_r() {
     );
     assert_golden("rotated_clip", &img);
 }
+
+const GREEN: Rgba = Rgba::from_premul(0.0, 1.0, 0.0, 1.0);
+
+/// A red picture wider than a pixmap can hold, under a glass as wide whose
+/// opaque fill is green.
+fn wider_than_a_pixmap() -> Scene {
+    use ljos_render::{BackdropOp, BackdropShape, Material, Tier};
+    // Wider than u16::MAX device pixels, the most a pixmap holds.
+    let (w, h) = (70_000.0, 64.0);
+    let mut s = Scene::new(w, h);
+    let under = s.node(None, 0.0, 0.0, w, h);
+    s.fill(under, RED);
+    let glass = s.node(None, 0.0, 0.0, w, h);
+    let material = Material {
+        blur: 8.0,
+        tier: Tier::Full,
+        opaque: GREEN,
+        ..Material::default()
+    };
+    assert!(material.samples(), "a glass that reads what is beneath");
+    let rect = Rect::new(0.0, 0.0, w, h);
+    let op = Arc::new(BackdropOp::single(
+        BackdropShape::rounded(rect, 0.0),
+        material,
+    ));
+    s.paint(glass, |b| {
+        b.backdrop(rect, op);
+    });
+    s
+}
+
+fn assert_opaque_fill(pixels: &[u8], width: usize, what: &str) {
+    let (pixels, rest) = pixels.as_chunks::<4>();
+    assert!(rest.is_empty(), "{what}: whole pixels");
+    for (i, px) in pixels.iter().enumerate() {
+        assert_eq!(
+            px,
+            &[0, 255, 0, 255],
+            "{what}: pixel ({}, {}) is the opaque fill, not the red beneath or nothing",
+            i % width,
+            i / width
+        );
+    }
+}
+
+/// A whole frame draws a glass over the whole picture, whatever the
+/// target's size: its paint box, wider than a pixmap, is narrowed to the
+/// target, and as it cannot read what lies beneath it, it draws its
+/// opaque fill. It used to make a pixmap of the whole width and panic.
+#[test]
+fn a_backdrop_past_a_pixmaps_size_draws_its_opaque_fill_in_a_whole_frame() {
+    let mut s = wider_than_a_pixmap();
+    let snap = s.tree.compose(s.vp, 1);
+    let img = VelloCpuReference::new(WHITE_BG)
+        .render_sized(&FrameView::new(&snap, 1.0), 64, 64)
+        .unwrap();
+    assert_eq!((img.width, img.height), (64, 64));
+    assert_opaque_fill(&img.data, 64, "render_sized");
+}
+
+/// Drawing one area of it does the same: the glass is not left out, which
+/// would show the content bare.
+#[test]
+fn a_backdrop_past_a_pixmaps_size_draws_its_opaque_fill_in_an_area() {
+    let mut s = wider_than_a_pixmap();
+    let snap = s.tree.compose(s.vp, 1);
+    let mut r = VelloCpuReference::new(WHITE_BG);
+    let tile = ljos_render::PixelRect {
+        x: 35_000,
+        y: 16,
+        width: 32,
+        height: 32,
+    };
+    let pixels = r.render_area(&FrameView::new(&snap, 1.0), tile).unwrap();
+    assert_eq!(pixels.len(), 32 * 32 * 4);
+    assert_opaque_fill(pixels, 32, "render_area");
+}

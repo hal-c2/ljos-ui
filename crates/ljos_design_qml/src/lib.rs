@@ -1,10 +1,10 @@
 //! The QML module `Ljos.Design` built in: `import Ljos.Design` gives an
-//! application the palette (`Colors`), motion (`Motion`), the spacing,
-//! corner and type scales (`Spacing`, `Corners`, `Typography`), and
-//! transitions and behaviours that use them, with no files of its own. The
-//! files are the ones `ljos design export` writes, so an application that
-//! runs on Qt as well exports them and imports the same module from a
-//! directory.
+//! application the palette (`Colors`), motion (`Motion`), the materials'
+//! settings (`Materials`), the spacing, corner and type scales (`Spacing`,
+//! `Corners`, `Typography`), and transitions and behaviours that use them,
+//! with no files of its own. The files are the ones `ljos design export`
+//! writes, so an application that runs on Qt as well exports them and
+//! imports the same module from a directory.
 //!
 //! The build script compiles `qml/` to IR; nothing parses QML at run time
 //! (ARCHITECTURE.md principle 5).
@@ -162,6 +162,7 @@ mod tests {
                 "Ljos/Design/Corners",
                 "Ljos/Design/EnterTransition",
                 "Ljos/Design/ExitTransition",
+                "Ljos/Design/Materials",
                 "Ljos/Design/Motion",
                 "Ljos/Design/MoveBehavior",
                 "Ljos/Design/PressBehavior",
