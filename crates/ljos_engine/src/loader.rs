@@ -1306,14 +1306,7 @@ impl Engine {
         obj: ObjectId,
         path: &str,
     ) -> Option<Vec<(String, ljos_ir::Script)>> {
-        let key = self.document_key(obj)?;
-        let file = self
-            .inner
-            .loader
-            .borrow()
-            .files
-            .get(key.as_str())
-            .cloned()?;
+        let file = self.shipping_file(obj, path)?;
         let all = &file.ir.scripts;
         let entry = all.iter().find(|s| s.path == path)?;
         let mut out = vec![(self.join_from(&file.url, path), entry.clone())];
@@ -1333,6 +1326,33 @@ impl Engine {
             }
         }
         Some(out)
+    }
+
+    /// The loaded file that writes the module `path` of the Worker `obj`,
+    /// which ships it: the file of a component `obj` is the root of,
+    /// nearest first, since the root of one is declared where it is used
+    /// ([`Engine::resolve_url`]) and its `module` is written in the
+    /// component's own file. Else the file that declares `obj`.
+    fn shipping_file(&self, obj: ObjectId, path: &str) -> Option<Rc<LoadedFile>> {
+        let loader = self.inner.loader.borrow();
+        let mut meta = self.meta_of(obj);
+        while let Some(m) = meta {
+            if matches!(
+                m.declared,
+                Some(crate::meta::Declared::File | crate::meta::Declared::Inline)
+            ) && let Some(file) = loader.files.values().find(|file| {
+                file.metas
+                    .borrow()
+                    .values()
+                    .any(|declared| MetaRef::ptr_eq(declared, &m))
+            }) && file.ir.scripts.iter().any(|s| s.path == path)
+            {
+                return Some(file.clone());
+            }
+            meta = m.base.clone();
+        }
+        let key = self.document_key(obj)?;
+        loader.files.get(key.as_str()).cloned()
     }
 
     /// Whether the file `key` is loaded: an object of it was made since the
