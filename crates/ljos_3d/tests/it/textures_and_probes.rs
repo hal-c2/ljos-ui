@@ -17,7 +17,7 @@ use ljos_3d::{
 
 const SIDE: u32 = 200;
 
-mod device;
+use crate::device;
 use device::offscreen;
 
 #[derive(Debug)]

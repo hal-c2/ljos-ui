@@ -1,3 +1,4 @@
+// Kept out of tests/it: the frame counts it reads are the whole process's.
 //! What a frame uploads when only the camera moves: the frame's own
 //! uniforms, not the models'. Opaque models are drawn nearest first, so a
 //! camera going round them changes the order they are drawn in every

@@ -4,7 +4,8 @@
 //! targets the way [`ljos_3d::SurfaceView`] does, off the [`Gpu`]'s one
 //! renderer, and leaves presenting to a surface to the hosts that have one.
 
-mod spike_scene;
+use crate::device;
+use crate::spike_scene;
 
 use ljos_3d::offscreen::{Offscreen, read_back};
 use ljos_3d::{Gpu, Target};
@@ -32,6 +33,7 @@ fn draw(gpu: &Gpu, target: &mut Target, scene: &ljos_3d::Scene) -> ljos_3d::offs
 
 #[test]
 fn two_views_on_one_gpu_draw_what_a_device_of_their_own_draws() {
+    let _turn = device::turn();
     let Some(gpu) = gpu() else { return };
     let other = gpu.clone();
     let scene = lit_cube(grey());

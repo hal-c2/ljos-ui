@@ -22,7 +22,7 @@ use ljos_3d::{
     TextureImage, TexturePixels, Transform,
 };
 
-mod device;
+use crate::device;
 use device::offscreen;
 
 const SIDE: u32 = 64;

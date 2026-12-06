@@ -1,6 +1,6 @@
 //! A lit cube drawn on a device of its own and read back.
 
-mod spike_scene;
+use crate::spike_scene;
 
 use ljos_3d::Target;
 use ljos_3d::offscreen::Offscreen;
@@ -8,7 +8,7 @@ use spike_scene::{CLEAR, HEIGHT, WIDTH, grey, lit_cube};
 
 /// No adapter (a machine with no GPU driver and no software Vulkan or GL)
 /// is said, not failed: the scene is not what is wrong there.
-mod device;
+use crate::device;
 use device::offscreen;
 
 #[test]

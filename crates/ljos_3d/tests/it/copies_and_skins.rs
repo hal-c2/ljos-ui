@@ -19,7 +19,7 @@ use ljos_3d::{
 const SIDE: u32 = 200;
 const CLEAR: [u8; 3] = [30, 30, 30];
 
-mod device;
+use crate::device;
 use device::offscreen;
 
 fn save(name: &str, picture: &Rgba) {

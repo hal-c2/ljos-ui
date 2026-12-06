@@ -14,7 +14,7 @@ use ljos_3d::{
 const SIDE: u32 = 100;
 const RED: [u8; 4] = [255, 0, 0, 255];
 
-mod device;
+use crate::device;
 use device::offscreen;
 
 /// A square of side `size` about the origin, facing +Z, as a fan.

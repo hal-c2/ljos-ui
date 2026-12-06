@@ -52,11 +52,11 @@ fn translates_stages(name: &str, source: &str, vertices: &[&str], fragments: &[&
     }
 }
 
-const TONE: &str = include_str!("../src/shaders/tone.wgsl");
+const TONE: &str = include_str!("../../src/shaders/tone.wgsl");
 
 #[test]
 fn the_post_processing_passes_run_on_webgl2() {
-    let source = include_str!("../src/shaders/post.wgsl");
+    let source = include_str!("../../src/shaders/post.wgsl");
     translates_stages(
         "post",
         &format!("{TONE}{source}"),
@@ -85,7 +85,7 @@ fn the_post_processing_passes_run_on_webgl2() {
 
 #[test]
 fn the_lit_shader_runs_on_webgl2() {
-    let source = include_str!("../src/shaders/lit.wgsl");
+    let source = include_str!("../../src/shaders/lit.wgsl");
     // vs_extra draws meshes with a second UV set or joints.
     translates_stages(
         "lit",
@@ -104,12 +104,12 @@ fn the_lit_shader_runs_on_webgl2() {
 
 #[test]
 fn the_blit_shader_runs_on_webgl2() {
-    translates("blit", include_str!("../src/shaders/blit.wgsl"));
+    translates("blit", include_str!("../../src/shaders/blit.wgsl"));
 }
 
 #[test]
 fn the_sky_box_runs_on_webgl2() {
-    let source = include_str!("../src/shaders/sky.wgsl");
+    let source = include_str!("../../src/shaders/sky.wgsl");
     translates("sky", &format!("{TONE}{source}"));
 }
 
@@ -117,7 +117,7 @@ fn the_sky_box_runs_on_webgl2() {
 fn the_light_probes_passes_run_on_webgl2() {
     translates_entries(
         "ibl",
-        include_str!("../src/shaders/ibl.wgsl"),
+        include_str!("../../src/shaders/ibl.wgsl"),
         &[
             "fs_equirect",
             "fs_downsample",
@@ -131,7 +131,7 @@ fn the_light_probes_passes_run_on_webgl2() {
 fn the_shadow_pass_runs_on_webgl2() {
     translates_stages(
         "shadow",
-        include_str!("../src/shaders/shadow.wgsl"),
+        include_str!("../../src/shaders/shadow.wgsl"),
         &["vs_main", "vs_extra"],
         &["fs_main"],
     );
@@ -139,7 +139,7 @@ fn the_shadow_pass_runs_on_webgl2() {
 
 #[test]
 fn the_screen_texture_copy_runs_on_webgl2() {
-    let source = include_str!("../src/shaders/screen.wgsl");
+    let source = include_str!("../../src/shaders/screen.wgsl");
     translates_stages(
         "screen",
         &format!("{TONE}{source}"),
