@@ -31,6 +31,10 @@ Feature: Workers in the inspector
           WorkerScript.sendMessage(kept.length)
       }
       """
+    And the file "rest.js":
+      """js
+      WorkerScript.onMessage = function (message) { WorkerScript.sendMessage(message) }
+      """
     And the QML:
       """qml
       import QtQml
@@ -50,6 +54,7 @@ Feature: Workers in the inspector
           }
           function send(message, times) { for (let i = 0; i < times; i++) keeper.sendMessage(message) }
           function hold(times) { burst = times; keeper.sendMessage("hold") }
+          function swap(source) { keeper.source = source }
       }
       """
     And the inspector is connected
@@ -143,3 +148,49 @@ Feature: Workers in the inspector
     And the answer's "/workers/0/longest_script_us" is at least 499000
     And the answer's "/workers/0/late" is true
     And the answer's text contains "WorkerScript#keeper"
+
+  # Off a recording the answer lists nothing: a worker keeps the counts of
+  # the recording that ended, but they are not the answer's.
+  Scenario: Off a recording no worker's script time is listed
+    When 300 milliseconds pass
+    And the agent calls the tool "app_frames" with:
+      """json
+      {"script": true, "record": true}
+      """
+    And the method "send" of "root" is called with "wait", 1
+    And the agent calls the tool "app_frames" until the answer's "/workers/0/script_runs" is 1 within 3000 milliseconds, with:
+      """json
+      {"script": true}
+      """
+    And the agent calls the tool "app_frames" with:
+      """json
+      {"script": true, "record": false}
+      """
+    Then the answer's "/recording" is false
+    And the answer's "/workers" has 0 entries
+
+  # What a worker of an earlier source ran in the recording stays in it
+  # after its thread ends, until the recording does.
+  Scenario: A worker that ends keeps its script time in the recording
+    When 300 milliseconds pass
+    And the agent calls the tool "app_frames" with:
+      """json
+      {"script": true, "record": true}
+      """
+    And the method "send" of "root" is called with "wait", 1
+    And the agent calls the tool "app_frames" until the answer's "/workers/0/script_runs" is 1 within 3000 milliseconds, with:
+      """json
+      {"script": true}
+      """
+    And the method "swap" of "root" is called with "rest.js"
+    And the agent calls the tool "app_processes" until the answer's "/processes/0/generation" is 2 within 3000 milliseconds, with:
+      """json
+      {"kind": "worker"}
+      """
+    And the agent calls the tool "app_frames" with:
+      """json
+      {"script": true}
+      """
+    Then the answer's "/workers" has 1 entries
+    And the answer's "/workers/0/source" matches "keep\.js$"
+    And the answer's "/workers/0/script_runs" is 1

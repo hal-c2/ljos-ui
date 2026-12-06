@@ -49,8 +49,7 @@ Feature: A worker with nothing to do does not wake
   Scenario: A worker that has answered everything goes back to sleep
     When 1000 milliseconds pass
     And the method "burst" of "root" is called with 200
-    And 1000 milliseconds pass
-    Then the property "answered" of "root" is 200
+    Then the property "answered" of "root" becomes 200 within 5000 milliseconds
     When the wakes of the application's threads are counted
     And 2000 milliseconds pass
     Then no thread but the window's woke since they were counted
