@@ -2023,9 +2023,18 @@ fn written_format(expression: &Expression<'_>) -> Option<bool> {
                 }
                 _ => false,
             };
-            // `Settings.format` is a property read: computed.
-            let key = member.property.name.as_str();
-            (named && is_type_name(key)).then(|| key == "MarkdownText" || key == "Markdown")
+            if !named {
+                return None;
+            }
+            // Only the format keys are known: `Settings.format` is a
+            // property read, and `Settings.Md` may be a program's own enum
+            // with Markdown's value. Either is computed.
+            match member.property.name.as_str() {
+                "MarkdownText" | "Markdown" => Some(true),
+                "PlainText" | "StyledText" | "AutoText" | "RichText" | "Plain" | "Styled"
+                | "Auto" | "Rich" => Some(false),
+                _ => None,
+            }
         }
         Expression::ConditionalExpression(conditional) => markdown_either(
             written_format(&conditional.consequent),
@@ -2877,6 +2886,16 @@ mod tests {
             format("Settings.textFormat ? 3 : Text.PlainText"),
             Some(true)
         );
+    }
+
+    #[test]
+    fn a_key_of_a_programs_own_enum_is_computed() {
+        let format = |text| scan(text, &HashMap::new()).unwrap().format;
+        // `enum Fmt { Plain, Rich, Md = 3 }` in a singleton: Markdown's value.
+        assert_eq!(format("Settings.Md"), None);
+        assert_eq!(format("Text.PlainText"), Some(false));
+        assert_eq!(format("Text.TextFormat.RichText"), Some(false));
+        assert_eq!(format("TextEdit.MarkdownText"), Some(true));
     }
 
     #[test]
