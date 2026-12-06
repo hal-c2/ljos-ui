@@ -68,7 +68,11 @@ pub fn run(check: &Check) -> anyhow::Result<()> {
     }
     let modules: Vec<String> = modules.into_iter().collect();
     outln!("reaches {}", modules.join(", "));
-    let needs: Vec<&str> = options.needs(&reach).into_iter().map(|need| need.feature()).collect();
+    let needs: Vec<&str> = options
+        .needs(&reach)
+        .into_iter()
+        .map(|need| need.feature())
+        .collect();
     if needs.is_empty() {
         outln!("needs nothing");
     } else {

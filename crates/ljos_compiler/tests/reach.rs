@@ -236,7 +236,11 @@ fn a_program_that_reaches_no_dependency_needs_none() {
          Text { text: \"Hello\"; textFormat: Text.RichText }\n    \
          TextInput { validator: IntValidator { bottom: 0 } }\n}\n",
     )]);
-    assert!(analysis.reach.needs.is_empty(), "{:?}", analysis.reach.needs);
+    assert!(
+        analysis.reach.needs.is_empty(),
+        "{:?}",
+        analysis.reach.needs
+    );
 }
 
 #[test]
@@ -247,7 +251,11 @@ fn a_picture_from_the_network_needs_the_client() {
     )]);
     assert_eq!(needs(&analysis), [Need::Network]);
     // An address on the network is no file of the project's.
-    assert!(analysis.reach.assets.is_empty(), "{:?}", analysis.reach.assets);
+    assert!(
+        analysis.reach.assets.is_empty(),
+        "{:?}",
+        analysis.reach.assets
+    );
 }
 
 #[test]
@@ -305,7 +313,11 @@ fn a_format_chosen_between_written_ones_is_seen() {
          textFormat: rich ? Text.MarkdownText : Text.PlainText\n}\n",
     )]);
     assert_eq!(needs(&analysis), [Need::Markdown]);
-    assert!(analysis.reach.dynamic.is_empty(), "{:?}", analysis.reach.dynamic);
+    assert!(
+        analysis.reach.dynamic.is_empty(),
+        "{:?}",
+        analysis.reach.dynamic
+    );
     assert!(analysis.findings.is_empty(), "{:?}", analysis.findings);
 }
 
@@ -316,7 +328,11 @@ fn a_computed_format_is_a_warning_that_names_markdown() {
         "import QtQuick\n\nItem {\n    property int format: Text.PlainText\n    \
          Text { text: \"Hello\"; textFormat: format }\n}\n",
     )]);
-    assert!(analysis.reach.needs.is_empty(), "{:?}", analysis.reach.needs);
+    assert!(
+        analysis.reach.needs.is_empty(),
+        "{:?}",
+        analysis.reach.needs
+    );
     let formats: Vec<_> = analysis
         .reach
         .dynamic
@@ -346,7 +362,11 @@ fn a_computed_format_says_nothing_where_markdown_is_linked_anyway() {
          Text { textFormat: format }\n    Text { textFormat: Text.MarkdownText }\n}\n",
     )]);
     assert_eq!(needs(&analysis), [Need::Markdown]);
-    assert!(analysis.reach.dynamic.is_empty(), "{:?}", analysis.reach.dynamic);
+    assert!(
+        analysis.reach.dynamic.is_empty(),
+        "{:?}",
+        analysis.reach.dynamic
+    );
     assert!(analysis.findings.is_empty(), "{:?}", analysis.findings);
 }
 
