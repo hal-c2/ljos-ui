@@ -173,7 +173,11 @@ pub(crate) fn inputs(
     let f = engine
         .untrack(|| engine.read(obj, TextEdit::TEXT_FORMAT.index))
         .to_number() as i32;
-    (format_of(f, text), parse_options(engine, obj))
+    let format = format_of(f, text);
+    if format == Some(TextFormat::Markdown) {
+        crate::text::markdown_left_out(engine);
+    }
+    (format, parse_options(engine, obj))
 }
 
 /// Whether `text`, as a program wrote it, is other than what the editor

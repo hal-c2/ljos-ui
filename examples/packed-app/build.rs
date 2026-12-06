@@ -13,6 +13,10 @@
 //! `LJOS_APP_KEEP_STYLE` the styles whose files it carries besides the one
 //! the QML is compiled for (`QT_QUICK_CONTROLS_STYLE`): a shaken build
 //! writes those it carries beside the pack, which `modules.rs` embeds.
+//!
+//! The package's features `network`, `regex` and `markdown` say which of
+//! the runtime's optional dependencies the program links; a shaken build
+//! whose QML needs another fails here, naming it (§7 S5).
 
 use std::path::PathBuf;
 
@@ -98,7 +102,8 @@ fn main() {
         .without_sources()
         .with_root(root.as_str())
         .with_shake(shake)
-        .registering(CRATES);
+        .registering(CRATES)
+        .linking_cargo_features();
     for pattern in std::env::var("LJOS_APP_KEEP").unwrap_or_default().lines() {
         let pattern = pattern.trim();
         if !pattern.is_empty() {

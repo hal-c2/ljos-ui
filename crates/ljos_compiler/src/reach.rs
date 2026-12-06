@@ -50,6 +50,21 @@ const DEPTH: usize = 16;
 /// out of stack.
 const NESTING: usize = 256;
 
+/// The number of Markdown among the text formats, Qt's and Ljós's alike
+/// (`Text.MarkdownText`, `TextFormat.Markdown`): the runtime's
+/// `text_format::MARKDOWN_TEXT`, which this crate does not link.
+const MARKDOWN_TEXT: f64 = 3.0;
+
+/// The runtime's types that need a dependency of their own, with the
+/// module that has them. The pass takes them by name: the module a file
+/// imports one by does not change what it links. A build that keeps a
+/// type by `--keep` reads the module to know it keeps the need too.
+pub const TYPE_NEEDS: &[(&str, &str, Need)] =
+    &[("QtQuick", "RegularExpressionValidator", Need::Regex)];
+
+/// What a script calls to send a request over the network.
+const NETWORK_GLOBALS: &[&str] = &["XMLHttpRequest", "fetch"];
+
 /// What a project reaches from its root. Every collection is sorted, so
 /// two builds of one project write the same file.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -71,6 +86,11 @@ pub struct Reach {
     pub scripts: BTreeMap<String, BTreeSet<String>>,
     /// The files a url names that are not components: pictures, fonts.
     pub assets: BTreeSet<String>,
+    /// The dependencies of the runtime what is reached needs, of those a
+    /// shaken build links only when needed. A reach written before they
+    /// were recorded reads as needing none, as `reach.json` of a build
+    /// that shakes nothing is not read for them.
+    pub needs: BTreeSet<Need>,
     /// The translatable texts reached, by their context: the id where a
     /// text has one, else the source text.
     pub strings: BTreeMap<String, BTreeSet<String>>,
@@ -165,6 +185,55 @@ pub enum DynamicKind {
     Type,
     /// A url that names no component: a picture, a font.
     Asset,
+    /// A text format computed while the program runs, which may be
+    /// Markdown: there is no file to keep, only the Markdown reader to
+    /// link (`--with markdown`).
+    TextFormat,
+}
+
+/// A dependency of the runtime that a shaken build links only when what
+/// it reaches needs it (docs/research/14-tree-shaking.md §5, S5). Each is
+/// a feature of `ljos` of the name [`Need::feature`] gives, which a build
+/// that shakes nothing, or links the compiler, always turns on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Need {
+    /// The Markdown reader: `textFormat: Text.MarkdownText`, a `.md`
+    /// document.
+    Markdown,
+    /// The network client: an `http:` or `https:` address, a request a
+    /// script sends (`XMLHttpRequest`, `fetch`).
+    Network,
+    /// The regular expressions a `RegularExpressionValidator` matches
+    /// with. A script's `RegExp` is the script engine's own, and needs
+    /// nothing.
+    Regex,
+}
+
+impl Need {
+    /// Every one, in the order they are printed.
+    pub const ALL: [Need; 3] = [Need::Markdown, Need::Network, Need::Regex];
+
+    /// The feature that links it, as `--with` and `ljos`'s Cargo features
+    /// name it.
+    pub fn feature(self) -> &'static str {
+        match self {
+            Need::Markdown => "markdown",
+            Need::Network => "network",
+            Need::Regex => "regex",
+        }
+    }
+
+    /// The one a feature links, if it is one of them.
+    pub fn from_feature(name: &str) -> Option<Need> {
+        Self::ALL.into_iter().find(|need| need.feature() == name)
+    }
+}
+
+impl std::fmt::Display for Need {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.feature())
+    }
 }
 
 /// One file of the project as the pass reads it.
@@ -324,9 +393,19 @@ struct Walk {
     queue: VecDeque<Unit>,
     files: BTreeSet<String>,
     reads: BTreeMap<String, BTreeSet<String>>,
+    /// The scripts whose text has been read for what it needs: one may be
+    /// imported by many files.
+    scripts: HashSet<String>,
+    /// Each text format computed, with what to tell the author of it: kept
+    /// only when nothing else the walk reaches needs Markdown already.
+    formats: Vec<(Dynamic, Finding)>,
 }
 
 impl Walk {
+    fn need(&mut self, need: Need) {
+        self.reach.needs.insert(need);
+    }
+
     fn enqueue(&mut self, key: &str, inline: Option<&str>) {
         let unit = (key.to_owned(), inline.map(str::to_owned));
         if self.units.insert(unit.clone()) {
@@ -418,6 +497,22 @@ enum Set<'r> {
     Unknown(&'r ObjectDef),
 }
 
+/// The bindings of a unit the pass reads for more than the names in
+/// them, by the index of their program.
+#[derive(Default)]
+struct Watched {
+    urls: HashMap<usize, UrlProperty>,
+    formats: HashMap<usize, FormatProperty>,
+}
+
+/// A property of the runtime's that says how an object's text is read:
+/// `textFormat`, Ljós's `format`.
+struct FormatProperty {
+    /// The type of the object, as it is named: `Text`.
+    owner: String,
+    property: String,
+}
+
 impl<'r, O: TypeOracle> Project<'r, O> {
     fn new(files: &'r [ReachFile<'r>], root: Option<&str>, oracle: &'r O) -> Self {
         Self {
@@ -461,6 +556,21 @@ impl<'r, O: TypeOracle> Project<'r, O> {
                 names = BTreeSet::from(["*".to_owned()]);
             }
             w.reach.scripts.insert(script, names);
+        }
+        let types = w.reach.types();
+        let needed: Vec<Need> = TYPE_NEEDS
+            .iter()
+            .filter(|(_, name, _)| types.contains(name))
+            .map(|&(_, _, need)| need)
+            .collect();
+        w.reach.needs.extend(needed);
+        // A format that may be Markdown says nothing where Markdown is
+        // linked anyway: the build has what it needs whichever it is.
+        if !w.reach.needs.contains(&Need::Markdown) {
+            for (dynamic, finding) in std::mem::take(&mut w.formats) {
+                w.reach.dynamic.push(dynamic);
+                w.findings.push(finding);
+            }
         }
         w.reach.dynamic.sort();
         w.reach.dynamic.dedup();
@@ -526,6 +636,9 @@ impl<'r, O: TypeOracle> Project<'r, O> {
             for import in &script.imports {
                 w.read(&import.key, "*");
             }
+            if w.scripts.insert(script.key.clone()) && script_network(&script.source) {
+                w.need(Need::Network);
+            }
         }
         for text in &compiled.translations {
             w.reach
@@ -571,7 +684,7 @@ impl<'r, O: TypeOracle> Project<'r, O> {
             }
             return;
         }
-        let mut urls: HashMap<usize, UrlProperty> = HashMap::new();
+        let mut watched = Watched::default();
         for &index in &components {
             let at = CompIdx(index as u32);
             let component = &compiled.components[index];
@@ -581,12 +694,18 @@ impl<'r, O: TypeOracle> Project<'r, O> {
             let placed = !matches!(component.kind, ComponentKind::Template { .. })
                 && self.root.as_deref() != Some(file.key);
             for (index, object) in component.objects.iter().enumerate() {
-                self.object(&here, at, object, placed && index == 0, &mut urls, w);
+                self.object(&here, at, object, placed && index == 0, &mut watched, w);
             }
         }
         for (index, binding) in compiled.exprs.iter().enumerate() {
             if owner(compiled, binding.scope.component) == inline {
-                self.binding(&here, binding, urls.get(&index), w);
+                self.binding(
+                    &here,
+                    binding,
+                    watched.urls.get(&index),
+                    watched.formats.get(&index),
+                    w,
+                );
             }
         }
     }
@@ -600,7 +719,7 @@ impl<'r, O: TypeOracle> Project<'r, O> {
         at: CompIdx,
         object: &'r ObjectDef,
         placed: bool,
-        urls: &mut HashMap<usize, UrlProperty>,
+        watched: &mut Watched,
         w: &mut Walk,
     ) {
         self.type_edge(here, &object.ty, w);
@@ -610,7 +729,7 @@ impl<'r, O: TypeOracle> Project<'r, O> {
         for attached in &object.attached {
             self.type_edge(here, &attached.ty, w);
             let set = Set::Object(object);
-            self.members(here, set, None, false, &attached.members, urls, w);
+            self.members(here, set, None, false, &attached.members, watched, w);
         }
         // What a PropertyChanges sets is its target's: `source` there is
         // the target's, a Loader's maybe.
@@ -621,7 +740,15 @@ impl<'r, O: TypeOracle> Project<'r, O> {
             Set::Object(object)
         };
         let placed = placed && !changes;
-        self.members(here, set, Some(&[][..]), placed, &object.members, urls, w);
+        self.members(
+            here,
+            set,
+            Some(&[][..]),
+            placed,
+            &object.members,
+            watched,
+            w,
+        );
         for group in &object.grouped {
             // `rect.source: …` of a PropertyChanges: the group is the
             // object with that id, as the PropertyChanges sees it.
@@ -634,7 +761,7 @@ impl<'r, O: TypeOracle> Project<'r, O> {
                 Some((found, rest)) => (Set::Object(found), rest, false),
                 None => (set, group.path.as_slice(), placed),
             };
-            self.members(here, set, Some(path), placed, &group.members, urls, w);
+            self.members(here, set, Some(path), placed, &group.members, watched, w);
         }
     }
 
@@ -649,7 +776,7 @@ impl<'r, O: TypeOracle> Project<'r, O> {
         path: Option<&[String]>,
         placed: bool,
         members: &Members,
-        urls: &mut HashMap<usize, UrlProperty>,
+        watched: &mut Watched,
         w: &mut Walk,
     ) {
         let url_member = |name: &str| {
@@ -661,6 +788,16 @@ impl<'r, O: TypeOracle> Project<'r, O> {
             let url = url_member(&assignment.name);
             let is_url = url.as_ref().is_some_and(|url| !url.quiet);
             self.literal(here, &assignment.value, is_url, w);
+            // `textFormat: 3` is Markdown as `Text.MarkdownText` is, where
+            // the property is the runtime's.
+            if let Literal::Number(number) = &assignment.value
+                && *number == MARKDOWN_TEXT
+                && path.is_some_and(<[String]>::is_empty)
+                && let Set::Object(object) = set
+                && self.is_text_format(object, &assignment.name)
+            {
+                w.need(Need::Markdown);
+            }
             if let Some(url) = url.filter(|url| url.placed) {
                 let mut keeps = Vec::new();
                 placed_keeps(&assignment.value, &mut keeps);
@@ -669,7 +806,19 @@ impl<'r, O: TypeOracle> Project<'r, O> {
         }
         for binding in &members.bindings {
             if let Some(url) = url_member(&binding.name) {
-                urls.insert(binding.expr.index(), url);
+                watched.urls.insert(binding.expr.index(), url);
+            }
+            if let Set::Object(object) = set
+                && path.is_some_and(<[String]>::is_empty)
+                && self.is_text_format(object, &binding.name)
+            {
+                watched.formats.insert(
+                    binding.expr.index(),
+                    FormatProperty {
+                        owner: type_name(&object.ty).to_owned(),
+                        property: binding.name.clone(),
+                    },
+                );
             }
         }
     }
@@ -714,11 +863,48 @@ impl<'r, O: TypeOracle> Project<'r, O> {
         }
     }
 
+    /// Whether `name` is the property of the runtime's that says how the
+    /// object's text is read: `textFormat`, or one whose type is a text
+    /// format (Ljós's `format`). One the object declares is the author's.
+    fn is_text_format(&self, object: &ObjectDef, name: &str) -> bool {
+        if object
+            .properties
+            .iter()
+            .any(|declared| declared.name == name)
+        {
+            return false;
+        }
+        let Some(ty) = self.native_of(&object.ty, 0) else {
+            return false;
+        };
+        if self.oracle.property(ty, name).is_none() {
+            return false;
+        }
+        name == "textFormat"
+            || self
+                .oracle
+                .property_type(ty, name)
+                .is_some_and(|written| written.ends_with("TextFormat"))
+    }
+
     fn literal(&self, here: &Here<'r>, value: &Literal, is_url: bool, w: &mut Walk) {
+        if let Literal::String(text) = value
+            && is_network_address(text)
+        {
+            // DECISION: any string written out that is an address on the
+            // network links the client, whatever reads it: one opened in
+            // the system's browser (`Qt.openUrlExternally`) links it too.
+            w.need(Need::Network);
+        }
         match value {
             Literal::String(text) if is_url => self.url_value(here, text, w),
             Literal::String(text) => self.named_file(here, text, w),
-            Literal::Enum(value) => self.type_edge(here, &value.ty, w),
+            Literal::Enum(value) => {
+                if is_markdown(value) {
+                    w.need(Need::Markdown);
+                }
+                self.type_edge(here, &value.ty, w);
+            }
             Literal::Translatable(text) => {
                 w.reach
                     .strings
@@ -742,6 +928,11 @@ impl<'r, O: TypeOracle> Project<'r, O> {
 
     /// A url written out: a component file, or a file to keep as it is.
     fn url_value(&self, here: &Here<'r>, text: &str, w: &mut Walk) {
+        // A document the runtime reads by its name (`textDocument.source`)
+        // is Markdown by its extension, wherever it is.
+        if is_markdown_file(text) {
+            w.need(Need::Markdown);
+        }
         let Some(path) = locate(here.dir, text).filter(|path| !path.is_empty()) else {
             return;
         };
@@ -1051,7 +1242,14 @@ impl<'r, O: TypeOracle> Project<'r, O> {
     /// One script of the file: the types and singletons its names are,
     /// what it reads of the scripts the file imports, and what it names
     /// by a string.
-    fn binding(&self, here: &Here<'r>, binding: &Binding, url: Option<&UrlProperty>, w: &mut Walk) {
+    fn binding(
+        &self,
+        here: &Here<'r>,
+        binding: &Binding,
+        url: Option<&UrlProperty>,
+        format: Option<&FormatProperty>,
+        w: &mut Walk,
+    ) {
         let compiled = here.compiled();
         // Each name a script module is imported under (`Calc`, or the
         // `$import0` a named import is read through), to the module's key.
@@ -1080,11 +1278,20 @@ impl<'r, O: TypeOracle> Project<'r, O> {
             for script in namespaces.values() {
                 w.read(script, "*");
             }
+            if text.is_some_and(mentions_network) {
+                w.need(Need::Network);
+            }
             if let Some(url) = url {
                 self.url_binding(here, binding, url, &[vec![None]], w);
             }
+            if let Some(format) = format {
+                self.format_binding(here, binding, format, w);
+            }
             return;
         };
+        if scanned.network {
+            w.need(Need::Network);
+        }
         for (alias, member) in &scanned.reads {
             if let Some(script) = namespaces.get(alias.as_str()) {
                 w.read(script, member.as_deref().unwrap_or("*"));
@@ -1099,6 +1306,13 @@ impl<'r, O: TypeOracle> Project<'r, O> {
         if let Some(url) = url {
             let value = scanned.value.unwrap_or_else(|| vec![vec![None]]);
             self.url_binding(here, binding, url, &value, w);
+        }
+        if let Some(format) = format {
+            match scanned.format {
+                Some(true) => w.need(Need::Markdown),
+                Some(false) => {}
+                None => self.format_binding(here, binding, format, w),
+            }
         }
     }
 
@@ -1147,7 +1361,15 @@ impl<'r, O: TypeOracle> Project<'r, O> {
             Resolved::Attached { ty, .. } | Resolved::Singleton(ty) | Resolved::Type(ty) => {
                 self.type_edge(here, ty, w);
             }
-            Resolved::Enum(value) => self.type_edge(here, &value.ty, w),
+            Resolved::Enum(value) => {
+                if is_markdown(value) {
+                    w.need(Need::Markdown);
+                }
+                self.type_edge(here, &value.ty, w);
+            }
+            Resolved::Global { .. } | Resolved::Unknown if NETWORK_GLOBALS.contains(&name) => {
+                w.need(Need::Network);
+            }
             Resolved::ContextProp {
                 fallback: Some(fallback),
                 ..
@@ -1171,6 +1393,47 @@ impl<'r, O: TypeOracle> Project<'r, O> {
             }
             _ => {}
         }
+    }
+
+    /// A text format computed while the program runs: it may be Markdown,
+    /// which a shaken build cannot see.
+    fn format_binding(
+        &self,
+        here: &Here<'r>,
+        binding: &Binding,
+        format: &FormatProperty,
+        w: &mut Walk,
+    ) {
+        let FormatProperty { owner, property } = format;
+        // The way out is written as the file's own dialect writes it.
+        let written = match here.compiled().dialect {
+            ljos_ir::Dialect::Ljos => {
+                format!("{property}: rich ? TextFormat.Markdown : TextFormat.Plain")
+            }
+            ljos_ir::Dialect::Qml => {
+                format!("{property}: rich ? Text.MarkdownText : Text.PlainText")
+            }
+        };
+        let dynamic = Dynamic {
+            file: here.name.clone(),
+            line: binding.span.line,
+            column: binding.span.column,
+            kind: DynamicKind::TextFormat,
+            keep: Vec::new(),
+        };
+        let finding = Finding {
+            file: here.name.clone(),
+            diagnostic: Diagnostic::warning(
+                Code::DynamicReach,
+                format!(
+                    "this {owner}'s {property} is computed; a shaken build cannot see whether it \
+                     is Markdown. Write the formats out (`{written}`) or build Markdown in \
+                     (`--with markdown`)"
+                ),
+                binding.span,
+            ),
+        };
+        w.formats.push((dynamic, finding));
     }
 
     /// A value computed for a property that holds a url.
@@ -1255,7 +1518,8 @@ impl<'r, O: TypeOracle> Project<'r, O> {
         } else if url.native && !only_anything {
             format!(
                 "this {owner}'s {property} is computed; a shaken build cannot see which files it \
-                 names. Write the path out or keep the files it may load (`{flags}`)"
+                 names. Write the path out or keep the files it may load (`{flags}`); if it may \
+                 be an `http:` or `https:` address, build `--with network`"
             )
         } else {
             return;
@@ -1652,6 +1916,95 @@ fn keep_flags(keeps: &[String]) -> String {
         .join(" ")
 }
 
+/// `Text.MarkdownText`, Ljós's `TextFormat.Markdown`.
+fn is_markdown(value: &ljos_ir::EnumRef) -> bool {
+    value.key == "MarkdownText" || (value.key == "Markdown" && type_name(&value.ty) == "TextFormat")
+}
+
+/// A document named by a url that the runtime reads as Markdown.
+fn is_markdown_file(path: &str) -> bool {
+    let path = path.split(['?', '#']).next().unwrap_or(path);
+    let lower = path.to_ascii_lowercase();
+    lower.ends_with(".md") || lower.ends_with(".markdown")
+}
+
+/// An address on the network: what only the network client fetches.
+fn is_network_address(text: &str) -> bool {
+    let text = text.trim_start();
+    ["http:", "https:"].iter().any(|scheme| {
+        text.get(..scheme.len())
+            .is_some_and(|head| head.eq_ignore_ascii_case(scheme))
+    })
+}
+
+/// Whether text the pass cannot parse may send a request: it names what
+/// sends one, or an address on the network. DECISION: it says so of more
+/// than it should (`prefetch`, an address in a comment) rather than less.
+fn mentions_network(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    NETWORK_GLOBALS.iter().any(|name| text.contains(name))
+        || lower.contains("http:")
+        || lower.contains("https:")
+}
+
+/// Whether a script module sends a request or names an address on the
+/// network. Its text is read as an expression, which is what the compiler
+/// makes of it; one that does not parse is taken from its words.
+fn script_network(source: &str) -> bool {
+    match scan(source, &HashMap::new()) {
+        Some(scanned) => scanned.network,
+        None => mentions_network(source),
+    }
+}
+
+/// Whether a text format written out may be Markdown, or none where some
+/// of it is computed: `Text.MarkdownText`, `3`, a choice between written
+/// ones. DECISION: a name of a type's (`Text.PlainText`) is a format
+/// written out; a property or a call is computed.
+fn written_format(expression: &Expression<'_>) -> Option<bool> {
+    match expression {
+        Expression::NumericLiteral(number) => Some(number.value == MARKDOWN_TEXT),
+        Expression::StaticMemberExpression(member) => {
+            let named = match &member.object {
+                Expression::Identifier(object) => is_type_name(object.name.as_str()),
+                // `Text.TextFormat.MarkdownText`: a key with its enum.
+                Expression::StaticMemberExpression(inner) => {
+                    matches!(
+                        &inner.object,
+                        Expression::Identifier(object) if is_type_name(object.name.as_str())
+                    )
+                }
+                _ => false,
+            };
+            named.then(|| {
+                let key = member.property.name.as_str();
+                key == "MarkdownText" || key == "Markdown"
+            })
+        }
+        Expression::ConditionalExpression(conditional) => {
+            Some(written_format(&conditional.consequent)? | written_format(&conditional.alternate)?)
+        }
+        Expression::LogicalExpression(logical)
+            if matches!(
+                logical.operator,
+                LogicalOperator::Or | LogicalOperator::Coalesce
+            ) =>
+        {
+            Some(written_format(&logical.left)? | written_format(&logical.right)?)
+        }
+        Expression::ParenthesizedExpression(inner) => written_format(&inner.expression),
+        Expression::TSAsExpression(inner) => written_format(&inner.expression),
+        Expression::TSSatisfiesExpression(inner) => written_format(&inner.expression),
+        Expression::TSNonNullExpression(inner) => written_format(&inner.expression),
+        _ => None,
+    }
+}
+
+/// A type is named with a capital; an id or a property is not.
+fn is_type_name(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_ascii_uppercase())
+}
+
 /// A path the project does not hold: one with a scheme (`qrc:`, `http:`,
 /// `image:`) or from the root of the machine.
 fn is_outside(path: &str) -> bool {
@@ -1984,6 +2337,11 @@ struct Scanned {
     reads: Vec<(String, Option<String>)>,
     /// The values the text may have, when it is an expression.
     value: Option<Vec<Parts>>,
+    /// Whether it may send a request over the network.
+    network: bool,
+    /// As a text format, whether it may be Markdown; none where it is
+    /// computed (see [`written_format`]).
+    format: Option<bool>,
 }
 
 /// Reads a binding's text as the compiler wraps it: an expression, else
@@ -2009,10 +2367,11 @@ fn scan(text: &str, namespaces: &HashMap<&str, &str>) -> Option<Scanned> {
             calls: Vec::new(),
             strings: Vec::new(),
             reads: Vec::new(),
+            network: false,
         };
         scanner.visit_program(&parsed.program);
-        let value = if expression {
-            returned(&parsed.program).map(evaluate)
+        let result = if expression {
+            returned(&parsed.program)
         } else {
             None
         };
@@ -2020,7 +2379,9 @@ fn scan(text: &str, namespaces: &HashMap<&str, &str>) -> Option<Scanned> {
             calls: scanner.calls,
             strings: scanner.strings,
             reads: scanner.reads,
-            value,
+            value: result.map(evaluate),
+            network: scanner.network,
+            format: result.and_then(written_format),
         });
     }
     None
@@ -2045,6 +2406,8 @@ struct Scanner<'n> {
     calls: Vec<Call>,
     strings: Vec<String>,
     reads: Vec<(String, Option<String>)>,
+    /// It names what sends a request, or an address on the network.
+    network: bool,
 }
 
 impl Scanner<'_> {
@@ -2160,10 +2523,16 @@ impl<'a> Visit<'a> for Scanner<'_> {
     }
 
     fn visit_string_literal(&mut self, it: &StringLiteral<'a>) {
+        self.network |= is_network_address(it.value.as_str());
         self.strings.push(it.value.to_string());
     }
 
     fn visit_template_literal(&mut self, it: &TemplateLiteral<'a>) {
+        // `https://${host}/feed`: the scheme is written before the first
+        // hole, if anywhere.
+        if let Some(head) = it.quasis.first().and_then(|q| q.value.cooked.as_ref()) {
+            self.network |= is_network_address(head.as_str());
+        }
         if it.expressions.is_empty()
             && let Some(text) = it.quasis.first().and_then(|q| q.value.cooked.as_ref())
         {
@@ -2184,6 +2553,11 @@ impl<'a> Visit<'a> for Scanner<'_> {
     }
 
     fn visit_identifier_reference(&mut self, it: &IdentifierReference<'a>) {
+        // DECISION: a local the script names `fetch` is taken as the
+        // global: the client is linked for a name, never left out for one.
+        if NETWORK_GLOBALS.contains(&it.name.as_str()) {
+            self.network = true;
+        }
         if self.namespaces.contains_key(it.name.as_str()) {
             self.reads.push((it.name.to_string(), None));
         }
@@ -2394,5 +2768,51 @@ mod tests {
         assert!(pattern.starts_with('*'), "{pattern}");
         assert!(pattern.ends_with('a'), "{pattern}");
         assert!(pattern.len() <= NESTING + 2, "{}", pattern.len());
+    }
+
+    #[test]
+    fn an_address_on_the_network_has_its_scheme_in_any_case() {
+        assert!(is_network_address("https://example.org/a.png"));
+        assert!(is_network_address("  HTTP://example.org"));
+        assert!(!is_network_address("file:///a.png"));
+        assert!(!is_network_address("icons/http.png"));
+        assert!(!is_network_address("ht"));
+    }
+
+    #[test]
+    fn a_binding_that_sends_a_request_needs_the_network() {
+        let scanned = |text| scan(text, &HashMap::new()).unwrap();
+        assert!(scanned(r#"cond ? "https://example.org/a.png" : "a.png""#).network);
+        assert!(scanned("`http://${host}/feed.json`").network);
+        assert!(scanned("{ const xhr = new XMLHttpRequest(); xhr.send() }").network);
+        assert!(scanned("fetch(address)").network);
+        assert!(!scanned(r#"cond ? "a.png" : "b.png""#).network);
+        assert!(!scanned("`${base}/feed.json`").network);
+    }
+
+    #[test]
+    fn a_format_written_out_says_whether_it_is_markdown() {
+        let format = |text| scan(text, &HashMap::new()).unwrap().format;
+        assert_eq!(format("Text.MarkdownText"), Some(true));
+        assert_eq!(format("TextFormat.Markdown"), Some(true));
+        assert_eq!(format("Text.TextFormat.MarkdownText"), Some(true));
+        assert_eq!(format("3"), Some(true));
+        assert_eq!(format("Text.PlainText"), Some(false));
+        assert_eq!(
+            format("rich ? Text.MarkdownText : Text.PlainText"),
+            Some(true)
+        );
+        assert_eq!(format("rich ? Text.RichText : Text.PlainText"), Some(false));
+        assert_eq!(format("rich ? format : Text.PlainText"), None);
+        assert_eq!(format("format"), None);
+        assert_eq!(format("root.format"), None);
+    }
+
+    #[test]
+    fn a_document_named_md_is_read_as_markdown() {
+        assert!(is_markdown_file("docs/README.md"));
+        assert!(is_markdown_file("notes.Markdown?v=2"));
+        assert!(!is_markdown_file("a.mdx"));
+        assert!(!is_markdown_file("page.html#a.md"));
     }
 }

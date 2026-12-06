@@ -25,6 +25,13 @@ inspector = ["ljos/mcp"]
 collation = ["ljos/collation"]
 woff = ["ljos/woff"]
 monospace = ["ljos/monospace"]
+# The runtime's optional dependencies, turned on when the QML reaches them
+# (the `needs` line of `ljos check --reaches`, which mise run bundle reads)
+# or asked for (--with <name>). The build script fails a shaken build whose
+# QML needs one that is off, naming it.
+network = ["ljos/network"]
+regex = ["ljos/regex"]
+markdown = ["ljos/markdown"]
 # The opt-in modules, each its own crate, registered when the QML reaches
 # them (mise run bundle reads the reach) or asked for (--with <name>).
 folderlistmodel = ["dep:ljos_folderlistmodel"]

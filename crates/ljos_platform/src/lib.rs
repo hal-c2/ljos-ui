@@ -28,7 +28,8 @@
 //! here polls. A host with a desktop turns on the `native` feature and
 //! installs [`native::SystemClipboard`], [`native::SystemDialogs`] and
 //! [`native::SystemOpener`]; a
-//! host with a network turns on `http` and installs `HttpFetcher`.
+//! host with a network turns on `http` and installs `HttpFetcher`; one
+//! built without it ([`NetworkLeftOut`]) says how to build it in.
 
 #[cfg(target_os = "android")]
 pub mod android;
@@ -84,8 +85,8 @@ pub use drop::{
 };
 pub use fakes::FakeDialogs;
 pub use fetch::{
-    Cancel, FetchError, Fetcher, Incoming, Method, NoNetwork, Request, Response, is_remote,
-    reason_phrase,
+    Cancel, FetchError, Fetcher, Incoming, Method, NetworkLeftOut, NoNetwork, Request, Response,
+    is_remote, reason_phrase,
 };
 pub use file_access::{FileAccess, FileGrants, FileScope};
 #[cfg(feature = "http")]

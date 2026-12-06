@@ -79,7 +79,8 @@ ljos_engine = { path = "../ljos_engine" }
 ljos = { path = "../ljos", default-features = false, features = ["dev-qml", "build"] }
 # `.ts` catalogues of scenarios, read as a development build reads them.
 ljos_i18n = { path = "../ljos_i18n" }
-ljos_quick = { path = "../ljos_quick", features = ["pdf"] }
+# Scenarios check patterns and Markdown (`dev-qml` turns them on too).
+ljos_quick = { path = "../ljos_quick", features = ["pdf", "regex", "markdown"] }
 # Opt-in modules scenarios may import (QtQml.XmlListModel,
 # Qt.labs.folderlistmodel, Qt.labs.lottieqt, QtPositioning, QtMultimedia).
 ljos_xml = { path = "../ljos_xml" }
