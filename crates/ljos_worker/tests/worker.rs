@@ -805,6 +805,88 @@ fn a_shipped_module_missing_an_import_warns_and_answers_nothing() {
 }
 
 #[test]
+fn a_module_two_shipped_modules_import_is_made_once() {
+    // Left and right both import base: base is made once and both are
+    // given that one, as an ECMAScript module is.
+    let (mut owner, ui) = Owner::new(64);
+    let base = lowered(
+        "base.lts",
+        "globalThis.made = (globalThis.made ?? 0) + 1;\nconst shared = {}",
+        &["shared"],
+        &[],
+    );
+    let left = lowered(
+        "left.lts",
+        "const { shared } = __ljos_imports[0]",
+        &["shared"],
+        &["base.lts"],
+    );
+    let right = lowered(
+        "right.lts",
+        "const { shared } = __ljos_imports[0]",
+        &["shared"],
+        &["base.lts"],
+    );
+    let entry = lowered(
+        "entry.lts",
+        "const [left, right] = __ljos_imports;\nfunction onMessage() {\n  return `${globalThis.made} ${left.shared === right.shared}`\n}",
+        &["onMessage"],
+        &["left.lts", "right.lts"],
+    );
+    let source = Source::Lowered {
+        entry: "entry.lts".to_owned(),
+        scripts: vec![entry, left, right, base],
+    };
+    let config = WorkerConfig {
+        api: Api::Module,
+        ..WorkerConfig::default()
+    };
+    let worker = start(ui, source, config);
+    worker.send(n(1.0)).expect("room");
+    owner.until("an answer", |got| count_replies(got) == 1);
+    assert_eq!(owner.replies(), vec![s("1 true")]);
+    assert_eq!(owner.warnings(), Vec::<String>::new());
+}
+
+#[test]
+fn shipped_modules_whose_imports_go_round_are_warned_of() {
+    // The compiler refuses such imports; a list made by hand still ends.
+    let (mut owner, ui) = Owner::new(64);
+    let first = lowered(
+        "first.lts",
+        "const { second } = __ljos_imports[0];\nfunction onMessage(n) { return n }",
+        &["onMessage"],
+        &["second.lts"],
+    );
+    let second = lowered(
+        "second.lts",
+        "function second() { return 2 }",
+        &["second"],
+        &["first.lts"],
+    );
+    let source = Source::Lowered {
+        entry: "first.lts".to_owned(),
+        scripts: vec![first, second],
+    };
+    let config = WorkerConfig {
+        api: Api::Module,
+        ..WorkerConfig::default()
+    };
+    let worker = start(ui, source, config);
+    owner.until("the warning", |got| {
+        got.iter().any(|d| matches!(d, Delivery::Warning { .. }))
+    });
+    assert_eq!(
+        owner.warnings(),
+        vec![
+            "file:///app/first.lts: its imports go round: first.lts -> second.lts -> first.lts"
+                .to_owned()
+        ]
+    );
+    drop(worker);
+}
+
+#[test]
 fn a_shipped_module_that_names_a_qt_maker_still_answers() {
     // The compiler opens a module that writes `resolvedUrl` anywhere, a
     // string included, with the line that asks for the file's `Qt`. A
