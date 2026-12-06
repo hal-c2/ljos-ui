@@ -1,5 +1,5 @@
 ---
-source: crates/ljos_compiler/tests/golden.rs
+source: crates/ljos_compiler/tests/it/golden.rs
 expression: "compile(&[(\"Main\",\nr##\"\nimport QtQuick\nimport Styles as S\n\nListView {\n    id: view\n    model: 3\n    delegate: Rectangle {\n        required property int index\n        color: S.Theme.accent\n        width: view.width\n        height: modelData + index\n        Text { text: name }\n    }\n    Timer { onTriggered: mystery.go() }\n}\n\"##,)])"
 ---
 file Main

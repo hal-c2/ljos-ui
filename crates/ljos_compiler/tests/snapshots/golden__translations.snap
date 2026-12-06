@@ -1,5 +1,5 @@
 ---
-source: crates/ljos_compiler/tests/golden.rs
+source: crates/ljos_compiler/tests/it/golden.rs
 expression: "compile(&[(\"Main\",\nr##\"\nimport QtQuick\n\nItem {\n    property int count: 2\n    Text { text: qsTr(\"Hello\") }\n    Text { text: qsTr(\"Open\", \"menu entry\") }\n    Text { text: qsTr(\"%n file(s)\", \"\", count) }\n    Text { text: qsTr(\"%n item(s)\", \"\", 3) }\n    Text { text: qsTranslate(\"Dialog\", \"Cancel\") }\n    Text { text: qsTrId(\"app-title\") }\n    Text { text: QT_TR_NOOP(\"Later\") }\n    Text { text: \"Total: \" + qsTr(\"Sum\") }\n}\n\"##,)])"
 ---
 file Main
