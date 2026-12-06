@@ -65,6 +65,7 @@ mod send_input;
 mod sensors;
 mod setter_unread;
 mod setter_writes_others;
+mod shaken_build;
 mod singletons;
 mod system_prefs;
 mod task;
