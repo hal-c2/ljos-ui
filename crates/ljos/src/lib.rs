@@ -367,6 +367,8 @@ pub fn engine() -> Engine {
     ljos_media::register(&engine);
     #[cfg(feature = "webengine")]
     ljos_webengine::register(&engine);
+    #[cfg(feature = "webrtc")]
+    ljos_webrtc::register(&engine);
     engine
 }
 

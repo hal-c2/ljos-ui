@@ -13,7 +13,6 @@ T.ScrollIndicator {
     id: control
 
     readonly property var look: Aqua.roles(control.palette)
-    readonly property bool vertical: control.orientation === Qt.Vertical
 
     implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
                             implicitContentWidth + leftPadding + rightPadding)

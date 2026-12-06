@@ -4,9 +4,10 @@
 //
 // A push button is a small rounded rectangle; a flat button, the
 // toolbar item's shape, has no plate of its own until it is held down,
-// checked or highlighted. Icons are named with `icon.name`; Ljós has
-// no icon theme and no SF Symbols, so a name shows nothing and
-// `icon.source` is shown instead when given (as in every style).
+// checked or highlighted. Icons are named with `icon.name`: in a window
+// on macOS that is an SF Symbol, as on Qt's cocoa platform; elsewhere a
+// name shows nothing and `icon.source` is shown instead when given (as
+// in every style).
 import QtQuick
 import QtQuick.Controls.impl
 import QtQuick.Templates as T

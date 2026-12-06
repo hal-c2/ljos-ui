@@ -260,3 +260,18 @@ Feature: The design module as files an application imports
       When the property "x" of "s" is set to 100
       And 2 seconds pass
       Then the property "near" of "root" is true
+
+  Rule: A singleton of the module is one object, not a type to make objects of
+
+    # Qt 6.12: "Composite Singleton Type Colors is not creatable.", and
+    # nothing loads.
+    Scenario: A file that declares Colors as an object does not load
+      Given the file "Wrong.qml":
+        """qml
+        import QtQuick
+        import Ljos.Design
+        Item {
+          Colors { }
+        }
+        """
+      Then loading "Wrong.qml" is rejected

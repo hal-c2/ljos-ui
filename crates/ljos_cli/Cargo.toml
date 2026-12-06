@@ -64,6 +64,7 @@ ljos_quick = { path = "../ljos_quick", features = ["pdf"] }
 ljos_shader = { path = "../ljos_shader", features = ["compile"] }
 ljos_media = { path = "../ljos_media" }
 ljos_webengine = { path = "../ljos_webengine", optional = true }
+ljos_webrtc = { path = "../ljos_webrtc", optional = true }
 # `ljos render --network`: the fetcher a desktop application has.
 ljos_platform = { path = "../ljos_platform", features = ["http"] }
 ljos_render = { path = "../ljos_render", default-features = false }
@@ -108,6 +109,9 @@ windows-sys = { workspace = true, features = [
 # QtWebEngine on CEF in `ljos run`; needs CEF's runtime beside the binary
 # (docs/ARCHITECTURE.md §7.9). Off by default.
 webengine = ["dep:ljos_webengine", "ljos_webengine/cef"]
+# Ljos.WebRtc in `ljos run` and `ljos render` (docs/ARCHITECTURE.md §7.10).
+# Off by default.
+webrtc = ["dep:ljos_webrtc"]
 # Every heap allocation of Rust code recorded with its call stack, for a
 # memory profile by subsystem; see docs/BENCHMARKS.md. Slow: never shipped.
 dhat-heap = ["dep:dhat"]
@@ -120,6 +124,9 @@ qt_types = { path = "../qt_types" }
 # Ljós's syntax is desugared in.
 gherkin.workspace = true
 ljos_syntax = { path = "../ljos_syntax" }
+# `tests/own_types.rs` describes `Ljos.WebRtc` with the rest, so QML that
+# uses it is checked whether or not this build has the `webrtc` feature.
+ljos_webrtc = { path = "../ljos_webrtc" }
 
 [lints]
 workspace = true
