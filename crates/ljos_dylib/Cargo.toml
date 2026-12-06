@@ -17,6 +17,11 @@ crate-type = ["dylib"]
 [dependencies]
 ljos = { path = "../ljos", default-features = false }
 
+# The set id (build.rs): one digest of the compiler, the profile, the
+# features and the sources, which every module of the set must carry.
+[build-dependencies]
+blake3.workspace = true
+
 # The facade's features, by the same names. A program that turns one on
 # in `ljos` turns it on here too, so the runtime it loads was built with
 # the same parts as the program that names them.
