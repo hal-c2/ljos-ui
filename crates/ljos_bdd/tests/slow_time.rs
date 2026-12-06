@@ -1,3 +1,4 @@
+// Kept out of tests/it: the watchdog that ends the run is one per process.
 //! A step that lets time pass on a scene whose every frame is slow fails
 //! as itself before the scenario's deadline, saying how far it got.
 //!

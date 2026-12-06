@@ -603,9 +603,11 @@ fn child_of(test: &str) {
 #[cfg(unix)]
 #[test]
 fn sigterm_removes_the_token_file_and_the_socket() {
-    child_of("sigterm_removes_the_token_file_and_the_socket");
-    let (code, token, socket) =
-        end_a_server_with("sigterm_removes_the_token_file_and_the_socket", "-TERM");
+    child_of("http::sigterm_removes_the_token_file_and_the_socket");
+    let (code, token, socket) = end_a_server_with(
+        "http::sigterm_removes_the_token_file_and_the_socket",
+        "-TERM",
+    );
     assert_eq!(code, Some(143));
     assert!(!token, "the token file was left");
     assert!(!socket, "the socket was left");
@@ -614,9 +616,9 @@ fn sigterm_removes_the_token_file_and_the_socket() {
 #[cfg(unix)]
 #[test]
 fn sigint_removes_the_token_file_and_the_socket() {
-    child_of("sigint_removes_the_token_file_and_the_socket");
+    child_of("http::sigint_removes_the_token_file_and_the_socket");
     let (code, token, socket) =
-        end_a_server_with("sigint_removes_the_token_file_and_the_socket", "-INT");
+        end_a_server_with("http::sigint_removes_the_token_file_and_the_socket", "-INT");
     assert_eq!(code, Some(130));
     assert!(!token, "the token file was left");
     assert!(!socket, "the socket was left");

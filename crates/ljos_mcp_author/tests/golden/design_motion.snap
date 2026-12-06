@@ -1,5 +1,5 @@
 ---
-source: crates/ljos_mcp_author/tests/golden_tools.rs
+source: crates/ljos_mcp_author/tests/it/golden_tools.rs
 expression: value
 ---
 {

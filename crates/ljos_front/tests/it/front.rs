@@ -1,7 +1,7 @@
 //! What a project's files mean: which type a name is, what an object of it
 //! has, and what a free name in a script is bound to.
 
-mod oracle;
+use crate::oracle;
 
 use ljos_front::{
     Code, Error, Span, TypeOracle,
@@ -982,7 +982,7 @@ fn a_directory_imported_by_its_file_url_is_the_key_of_where_it_is() {
     );
     // The root of the disk is the place of a URL under no other, though
     // said first.
-    let mut rooted = crate::project(&[]);
+    let mut rooted = self::project(&[]);
     rooted.add_place("/", "");
     rooted.add_place("/app/", "app-key");
     assert_eq!(rooted.import_dir("Main", "file:///app/x"), "app-key/x");

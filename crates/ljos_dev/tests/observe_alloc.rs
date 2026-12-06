@@ -1,3 +1,4 @@
+// Kept out of tests/it: its #[global_allocator] would be every module's allocator.
 //! A host calls `Inspector::observe` after every frame, so while a reload
 //! error stands it must cost a comparison, not a copy of the error and its
 //! text each time. A binary of its own: the allocator counts this thread.

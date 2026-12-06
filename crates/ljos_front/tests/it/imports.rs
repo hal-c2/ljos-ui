@@ -2,7 +2,7 @@
 //! said when they lead nowhere or to two things (docs/DIALECT.md §4.24,
 //! §4.25).
 
-mod oracle;
+use crate::oracle;
 
 use ljos_front::{
     Code, Error,

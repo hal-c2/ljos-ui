@@ -12,7 +12,7 @@ use ljos_i18n::{
     ts::{Extracted, TsFile, TsLocation, TsState},
 };
 
-const FIXTURE: &str = include_str!("fixtures/app_is.ts");
+const FIXTURE: &str = include_str!("../fixtures/app_is.ts");
 
 fn fixture() -> TsFile {
     TsFile::read(FIXTURE).unwrap()

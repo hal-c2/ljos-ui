@@ -11,7 +11,7 @@
 //! ```sh
 //! cargo build -p ljos_cli
 //! LJOS_CUA_HOME=target/cua-features scripts/cua-sandbox.sh env > target/features/desktop.env
-//! LJOS_BDD_DESKTOP=target/features/desktop.env cargo test -p ljos_bdd --test x11_icon
+//! LJOS_BDD_DESKTOP=target/features/desktop.env cargo test -p ljos_bdd --test it -- x11_icon::
 //! ```
 
 use std::collections::BTreeMap;
@@ -96,6 +96,7 @@ fn the_window_manager_is_given_the_applications_icon() {
         eprintln!("skipped: {why}");
         return;
     }
+    let _desktop = crate::one_desktop_at_a_time();
     let file = std::env::var_os("LJOS_BDD_DESKTOP").expect("checked above");
     let env: BTreeMap<String, String> = std::fs::read_to_string(file)
         .unwrap()
