@@ -281,13 +281,16 @@ pub enum Code {
     LjosImportNames,
     // `Worker` and the module it runs (docs/DIALECT.md §4.28).
     /// A message a worker sends or answers with that cannot be copied
-    /// to another thread: a function, a Promise, a QML object.
+    /// to another thread: a function, a Promise, a QML object, a `Map`
+    /// or bytes, which come out empty.
     WorkerMessage,
     /// A `Worker`'s `module` the checker cannot read: not a relative
-    /// path written in place, no module there, or one with no
-    /// `onMessage`.
+    /// path written in place on an object written `Worker`, no module
+    /// there, or one with no `onMessage`.
     WorkerModule,
-    /// `Qt` in a worker module, which runs on a thread with no QML.
+    /// What only the file's thread has, in a worker module: `Qt`,
+    /// `fetch` and the page's classes, `@ljos/core`'s values, and a
+    /// JavaScript file imported.
     WorkerScope,
 }
 
