@@ -2,7 +2,7 @@
 //! be given. PR CI builds without Qt's table, where such a property is
 //! `var`, so only the oracle's names hold this on every change.
 
-mod oracle;
+use crate::oracle;
 
 use ljos_compiler::{Project, Severity, compile_file};
 use oracle::Runtime;

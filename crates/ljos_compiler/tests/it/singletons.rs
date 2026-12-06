@@ -1,7 +1,7 @@
 //! Singletons of the project: how a file that reads one is compiled, and
 //! which of the singleton's functions a tier-1 program may call in place.
 
-mod oracle;
+use crate::oracle;
 
 use ljos_compiler::{Project, compile_file, tier1::Outcome, tier1::analyze};
 use ljos_ir::{Arg, BindingKind, CompiledFile, Op, Tier1};

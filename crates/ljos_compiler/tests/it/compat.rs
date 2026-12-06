@@ -3,7 +3,7 @@
 //! files it uses, a file that uses a kept one keeps Qt's names on its type,
 //! and turning the pass off gives back the files as written.
 
-mod oracle;
+use crate::oracle;
 
 use ljos_compiler::{Project, Roots};
 use oracle::Runtime;

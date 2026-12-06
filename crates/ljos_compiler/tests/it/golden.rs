@@ -1,6 +1,6 @@
 //! What a file compiles to, as a reviewed snapshot: the IR, then the module.
 
-mod oracle;
+use crate::oracle;
 
 use ljos_compiler::{Project, compile_file, dump};
 use oracle::Runtime;
@@ -29,11 +29,26 @@ fn compile(files: &[(&str, &str)]) -> String {
     }
 }
 
+/// Keeps every snapshot where it was when this file was a test program of
+/// its own: `tests/snapshots/golden__<test>.snap`. As the `golden` module of
+/// tests/it, insta would name it after the module path (`it__golden__<test>`)
+/// and look in tests/it/snapshots, so each test binds these settings and
+/// names its snapshot.
+fn snapshots() -> insta::Settings {
+    let mut settings = insta::Settings::clone_current();
+    settings.set_snapshot_path("../snapshots");
+    settings.set_prepend_module_to_snapshot(false);
+    settings
+}
+
 #[test]
 fn literals() {
-    insta::assert_snapshot!(compile(&[(
-        "Main",
-        r##"
+    let _snapshots = snapshots().bind_to_scope();
+    insta::assert_snapshot!(
+        "golden__literals",
+        compile(&[(
+            "Main",
+            r##"
 import QtQuick
 
 Rectangle {
@@ -53,14 +68,18 @@ Rectangle {
     property var shorthand: ({ width })
 }
 "##,
-    )]));
+        )])
+    );
 }
 
 #[test]
 fn ids_parent_scope_and_root() {
-    insta::assert_snapshot!(compile(&[(
-        "Main",
-        r##"
+    let _snapshots = snapshots().bind_to_scope();
+    insta::assert_snapshot!(
+        "golden__ids_parent_scope_and_root",
+        compile(&[(
+            "Main",
+            r##"
 import QtQuick
 
 Item {
@@ -78,14 +97,18 @@ Item {
     }
 }
 "##,
-    )]));
+        )])
+    );
 }
 
 #[test]
 fn attached() {
-    insta::assert_snapshot!(compile(&[(
-        "Main",
-        r##"
+    let _snapshots = snapshots().bind_to_scope();
+    insta::assert_snapshot!(
+        "golden__attached",
+        compile(&[(
+            "Main",
+            r##"
 import QtQuick
 
 ListView {
@@ -101,14 +124,18 @@ ListView {
     }
 }
 "##,
-    )]));
+        )])
+    );
 }
 
 #[test]
 fn attached_in_expressions() {
-    insta::assert_snapshot!(compile(&[(
-        "Main",
-        r##"
+    let _snapshots = snapshots().bind_to_scope();
+    insta::assert_snapshot!(
+        "golden__attached_in_expressions",
+        compile(&[(
+            "Main",
+            r##"
 import QtQuick
 import QtQuick as Q
 
@@ -123,14 +150,18 @@ Item {
     function set(v) { Keys.enabled = v; parent.Keys.enabled = v; other.children[0].Keys.priority++ }
 }
 "##,
-    )]));
+        )])
+    );
 }
 
 #[test]
 fn attached_in_optional_chains() {
-    insta::assert_snapshot!(compile(&[(
-        "Main",
-        r##"
+    let _snapshots = snapshots().bind_to_scope();
+    insta::assert_snapshot!(
+        "golden__attached_in_optional_chains",
+        compile(&[(
+            "Main",
+            r##"
 import QtQuick
 import QtQuick as Q
 
@@ -157,14 +188,18 @@ Item {
     property var waitsBeforeCallee: async () => (await other).childAt?.(1, 1).Keys
 }
 "##,
-    )]));
+        )])
+    );
 }
 
 #[test]
 fn attached_in_a_yielding_chain() {
-    insta::assert_snapshot!(compile(&[(
-        "Main",
-        r##"
+    let _snapshots = snapshots().bind_to_scope();
+    insta::assert_snapshot!(
+        "golden__attached_in_a_yielding_chain",
+        compile(&[(
+            "Main",
+            r##"
 import QtQuick
 
 Item {
@@ -173,14 +208,18 @@ Item {
     property var inCallee: function* () { return parent[yield "childAt"]?.(1, 1).Keys }
 }
 "##,
-    )]));
+        )])
+    );
 }
 
 #[test]
 fn assignments_to_names_from_outside() {
-    insta::assert_snapshot!(compile(&[(
-        "Main",
-        r##"
+    let _snapshots = snapshots().bind_to_scope();
+    insta::assert_snapshot!(
+        "golden__assignments_to_names_from_outside",
+        compile(&[(
+            "Main",
+            r##"
 import QtQuick
 
 ListView {
@@ -194,14 +233,18 @@ ListView {
     }
 }
 "##,
-    )]));
+        )])
+    );
 }
 
 #[test]
 fn grouped() {
-    insta::assert_snapshot!(compile(&[(
-        "Main",
-        r##"
+    let _snapshots = snapshots().bind_to_scope();
+    insta::assert_snapshot!(
+        "golden__grouped",
+        compile(&[(
+            "Main",
+            r##"
 import QtQuick
 
 Item {
@@ -220,14 +263,18 @@ Item {
     }
 }
 "##,
-    )]));
+        )])
+    );
 }
 
 #[test]
 fn handlers_with_params() {
-    insta::assert_snapshot!(compile(&[(
-        "Main",
-        r##"
+    let _snapshots = snapshots().bind_to_scope();
+    insta::assert_snapshot!(
+        "golden__handlers_with_params",
+        compile(&[(
+            "Main",
+            r##"
 import QtQuick
 
 Item {
@@ -252,14 +299,18 @@ Item {
     }
 }
 "##,
-    )]));
+        )])
+    );
 }
 
 #[test]
 fn inline_components() {
-    insta::assert_snapshot!(compile(&[(
-        "Main",
-        r##"
+    let _snapshots = snapshots().bind_to_scope();
+    insta::assert_snapshot!(
+        "golden__inline_components",
+        compile(&[(
+            "Main",
+            r##"
 import QtQuick
 
 Item {
@@ -276,14 +327,18 @@ Item {
     Badge { label: "two"; big: true }
 }
 "##,
-    )]));
+        )])
+    );
 }
 
 #[test]
 fn property_alias() {
-    insta::assert_snapshot!(compile(&[(
-        "Main",
-        r##"
+    let _snapshots = snapshots().bind_to_scope();
+    insta::assert_snapshot!(
+        "golden__property_alias",
+        compile(&[(
+            "Main",
+            r##"
 import QtQuick
 
 Item {
@@ -297,15 +352,19 @@ Item {
     Item { id: holder }
 }
 "##,
-    )]));
+        )])
+    );
 }
 
 #[test]
 fn enums() {
-    insta::assert_snapshot!(compile(&[
-        (
-            "Main",
-            r##"
+    let _snapshots = snapshots().bind_to_scope();
+    insta::assert_snapshot!(
+        "golden__enums",
+        compile(&[
+            (
+                "Main",
+                r##"
 import QtQuick
 
 Item {
@@ -321,24 +380,28 @@ Item {
     }
 }
 "##,
-        ),
-        (
-            "Panel",
-            r##"
+            ),
+            (
+                "Panel",
+                r##"
 import QtQuick
 Item {
     enum Layout { Narrow, Wide }
 }
 "##,
-        ),
-    ]));
+            ),
+        ])
+    );
 }
 
 #[test]
 fn translations() {
-    insta::assert_snapshot!(compile(&[(
-        "Main",
-        r##"
+    let _snapshots = snapshots().bind_to_scope();
+    insta::assert_snapshot!(
+        "golden__translations",
+        compile(&[(
+            "Main",
+            r##"
 import QtQuick
 
 Item {
@@ -353,14 +416,18 @@ Item {
     Text { text: "Total: " + qsTr("Sum") }
 }
 "##,
-    )]));
+        )])
+    );
 }
 
 #[test]
 fn js_functions() {
-    insta::assert_snapshot!(compile(&[(
-        "Main",
-        r##"
+    let _snapshots = snapshots().bind_to_scope();
+    insta::assert_snapshot!(
+        "golden__js_functions",
+        compile(&[(
+            "Main",
+            r##"
 import QtQuick
 
 Item {
@@ -376,7 +443,8 @@ Item {
     }
 }
 "##,
-    )]));
+        )])
+    );
 }
 
 // A name nothing in sight has is read through `__ljos_named`, which throws
@@ -384,9 +452,12 @@ Item {
 // throwing, and what `new` makes one of keeps its parentheses.
 #[test]
 fn names_nothing_declares() {
-    insta::assert_snapshot!(compile(&[(
-        "Main",
-        r##"
+    let _snapshots = snapshots().bind_to_scope();
+    insta::assert_snapshot!(
+        "golden__names_nothing_declares",
+        compile(&[(
+            "Main",
+            r##"
 import QtQuick
 
 Item {
@@ -401,14 +472,18 @@ Item {
     }
 }
 "##,
-    )]));
+        )])
+    );
 }
 
 #[test]
 fn delegates_and_singletons() {
-    insta::assert_snapshot!(compile(&[(
-        "Main",
-        r##"
+    let _snapshots = snapshots().bind_to_scope();
+    insta::assert_snapshot!(
+        "golden__delegates_and_singletons",
+        compile(&[(
+            "Main",
+            r##"
 import QtQuick
 import Styles as S
 
@@ -425,7 +500,8 @@ ListView {
     Timer { onTriggered: mystery.go() }
 }
 "##,
-    )]));
+        )])
+    );
 }
 
 /// A write to a member of a value type goes back to where the value was
@@ -433,9 +509,12 @@ ListView {
 /// variable the script can assign to.
 #[test]
 fn writes_to_members_of_values() {
-    insta::assert_snapshot!(compile(&[(
-        "Main",
-        r##"
+    let _snapshots = snapshots().bind_to_scope();
+    insta::assert_snapshot!(
+        "golden__writes_to_members_of_values",
+        compile(&[(
+            "Main",
+            r##"
 import QtQuick
 
 Item {
@@ -460,14 +539,18 @@ Item {
     }
 }
 "##
-    )]));
+        )])
+    );
 }
 
 #[test]
 fn a_file_with_errors_compiles_in_part() {
-    insta::assert_snapshot!(compile(&[(
-        "Main",
-        r##"
+    let _snapshots = snapshots().bind_to_scope();
+    insta::assert_snapshot!(
+        "golden__a_file_with_errors_compiles_in_part",
+        compile(&[(
+            "Main",
+            r##"
 import QtQuick
 
 Item {
@@ -477,17 +560,21 @@ Item {
     Unheard { }
 }
 "##,
-    )]));
+        )])
+    );
 }
 
 /// A key declared in another file has its number there, also when the file
 /// that names it is built on the one that declares it.
 #[test]
 fn enums_of_other_files_have_numbers() {
-    insta::assert_snapshot!(compile(&[
-        (
-            "Main",
-            r##"
+    let _snapshots = snapshots().bind_to_scope();
+    insta::assert_snapshot!(
+        "golden__enums_of_other_files_have_numbers",
+        compile(&[
+            (
+                "Main",
+                r##"
 import QtQuick
 
 Item {
@@ -497,22 +584,26 @@ Item {
     property int d: Child.Small
 }
 "##,
-        ),
-        (
-            "Base",
-            "import QtQuick\nItem { enum Base { Small = 3, Medium, Large = 10 } }\n",
-        ),
-        ("Child", "import QtQuick\nBase { enum Mine { Small } }\n"),
-    ]));
+            ),
+            (
+                "Base",
+                "import QtQuick\nItem { enum Base { Small = 3, Medium, Large = 10 } }\n",
+            ),
+            ("Child", "import QtQuick\nBase { enum Mine { Small } }\n"),
+        ])
+    );
 }
 
 /// A string written for a property that holds an enum is the key it names;
 /// what a script gives is for the runtime to check.
 #[test]
 fn plain_values_for_enum_properties() {
-    insta::assert_snapshot!(compile(&[(
-        "Main",
-        r##"
+    let _snapshots = snapshots().bind_to_scope();
+    insta::assert_snapshot!(
+        "golden__plain_values_for_enum_properties",
+        compile(&[(
+            "Main",
+            r##"
 import QtQuick
 
 Item {
@@ -526,7 +617,8 @@ Item {
     Item { transformOrigin: `Center` }
 }
 "##,
-    )]));
+        )])
+    );
 }
 
 /// Qt 6.11.2 does not load a file with any of these: "Invalid property

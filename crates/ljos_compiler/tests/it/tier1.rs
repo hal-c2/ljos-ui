@@ -3,7 +3,7 @@
 //! program means what its JS function means is tested where both run, in
 //! `ljos_engine`.
 
-mod oracle;
+use crate::oracle;
 
 use ljos_compiler::{
     Project, compile_file,
