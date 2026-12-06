@@ -25,6 +25,13 @@ fn script_heap_limited(w: &mut LjosWorld, mib: usize) -> StepResult {
     w.each(|b| b.application()?.script_heap_limit(mib * 1024 * 1024))
 }
 
+// Before the QML: a worker's message that runs past the limit is
+// interrupted as the worker's fault.
+#[given(regex = r"^the worker time limit is (\d+) milliseconds$")]
+fn worker_time_limit(w: &mut LjosWorld, ms: u64) -> StepResult {
+    w.each(|b| b.application()?.worker_time_limit(ms))
+}
+
 // Before the QML: the files under a directory are one plugin, held to the
 // default part of the script heap or to a quota of its own.
 #[given(regex = r#"^the files under "([^"]+)" are a plugin$"#)]
@@ -234,6 +241,28 @@ fn given_document_titled(w: &mut LjosWorld, title: String) -> StepResult {
 #[when(regex = r#"^a native handler of "([^"]+)" panics with "([^"]*)"$"#)]
 fn native_handler_panics(w: &mut LjosWorld, object: String, message: String) -> StepResult {
     w.each(|b| b.application()?.panic_in(&object, &message))
+}
+
+// Workers and their faults are Ljós's own: Qt's worker of a script that
+// never returns spins on, and Qt has no fault to give a worker.
+
+#[when(regex = r#"^the worker of "([^"]+)" panics with "([^"]*)"$"#)]
+fn worker_panics(w: &mut LjosWorld, object: String, message: String) -> StepResult {
+    w.each(|b| b.application()?.panic_worker(&object, &message))
+}
+
+#[then(regex = r"^the application runs (no|\d+) workers?$")]
+fn application_runs_workers(w: &mut LjosWorld, count: String) -> StepResult {
+    let want: usize = match count.as_str() {
+        "no" => 0,
+        n => n.parse().map_err(|e| format!("bad count {n:?}: {e}"))?,
+    };
+    w.each(|b| match b.application()?.running_workers()? {
+        got if got == want => Ok(()),
+        got => Err(BackendError::Failed(format!(
+            "the application runs {got} workers, not {want}"
+        ))),
+    })
 }
 
 #[then("the application has no fault")]
