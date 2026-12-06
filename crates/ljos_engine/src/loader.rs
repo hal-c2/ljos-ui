@@ -1326,7 +1326,9 @@ impl Engine {
                     continue;
                 }
                 if let Some(found) = all.iter().find(|s| s.key == import.key) {
-                    out.push((join_url(&url, &import.path), found.clone()));
+                    // Named as the entry is: a step up the source refuses
+                    // stays refused in what a fault and a stack say.
+                    out.push((self.join_from(&url, &import.path), found.clone()));
                 }
             }
         }
