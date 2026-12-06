@@ -671,7 +671,7 @@ mod without_markdown {
     /// shows when given some anyway (docs/research/14-tree-shaking.md S5).
     #[test]
     fn markdown_a_build_left_out_is_read_as_plain_text() {
-        assert!(!MARKDOWN);
+        const { assert!(!MARKDOWN) };
         let source = "# Title\n\nsome **bold** and [a link](https://example.com)\n\n- [ ] a task";
         let options = ParseOptions {
             paragraph_spacing: 8.0,
