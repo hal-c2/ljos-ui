@@ -24,10 +24,12 @@ const SET_VAR: &str = "LJOS_DYLIB_SET";
 /// What the set is built from when none is named: the QML of the example
 /// the bundle builds every program from.
 const APP: &str = "examples/packed-app/qml";
-/// The runtime's file, as cargo names a dylib: `libljos_dylib-<hash>.so`.
-const RUNTIME: &str = "libljos_dylib-";
+/// The runtime's file, as cargo names a path package's dylib: without a
+/// hash, unless `__CARGO_DEFAULT_LIB_METADATA` asked for one
+/// (`libljos_dylib-<hex>.so`), as a build sharing its target directory may.
+const RUNTIME: &str = "libljos_dylib";
 /// Rust's standard library, as the toolchain names it.
-const STD: &str = "libstd-";
+const STD: &str = "libstd";
 /// Where the program looks for both, from its own directory.
 const BESIDE: &str = "$ORIGIN/../lib";
 
@@ -78,7 +80,8 @@ impl Set {
 
     /// Whether the set holds the files `wanted` names and no others: each
     /// a path below the set, with `<set>` for the set's own name and
-    /// `<hash>` for the hash cargo or the toolchain put in a library's name.
+    /// `<hash>` for the hash cargo or the toolchain put in a library's name
+    /// (a `-` and hex digits), when the name has one.
     ///
     /// # Errors
     /// A name has no file, or one file more than one, or a file no name.
@@ -131,10 +134,10 @@ impl Set {
                 dynamic.rpath
             ));
         }
-        for prefix in [RUNTIME, STD] {
-            let Some(needed) = dynamic.needed.iter().find(|n| n.starts_with(prefix)) else {
+        for library in [RUNTIME, STD] {
+            let Some(needed) = dynamic.needed.iter().find(|n| is_library(n, library)) else {
                 return Err(format!(
-                    "the program does not need {prefix}<hash>.so; it needs {:?}",
+                    "the program does not need {library}<hash>.so; it needs {:?}",
                     dynamic.needed
                 ));
             };
@@ -193,8 +196,8 @@ impl Set {
         let lib = fs::canonicalize(self.dir.join("lib"))
             .map_err(|e| format!("cannot find the set's lib/: {e}"))?;
         let mut mapped = Vec::new();
-        for (copy, child, _) in &running {
-            mapped.push(Mapped::runtime_of(*copy, child.id(), &lib)?);
+        for &(copy, ref child, _) in &running {
+            mapped.push(Mapped::runtime_of(copy, child.id(), &lib)?);
         }
         for (copy, child, _) in &mut running {
             child
@@ -233,7 +236,7 @@ impl Mapped {
                 current = file
                     .file_name()
                     .and_then(|name| name.to_str())
-                    .is_some_and(|name| name.starts_with(RUNTIME));
+                    .is_some_and(|name| is_library(name, RUNTIME));
                 if current && file.parent() != Some(lib) {
                     outside.push(path);
                     current = false;
@@ -360,7 +363,7 @@ impl Dynamic {
         self.needed
             .iter()
             .map(String::as_str)
-            .filter(|n| n.starts_with("libljos") || n.starts_with(STD))
+            .filter(|n| n.starts_with("libljos") || is_library(n, STD))
             .collect()
     }
 }
@@ -441,12 +444,25 @@ fn files_below(dir: &Path, prefix: &str, into: &mut Vec<String>) -> Result<(), S
     Ok(())
 }
 
-/// A file's name with `<hash>` standing for the hex digits rustc or cargo
-/// put there.
+/// A file's name with `<hash>` standing for the `-` and hex digits rustc or
+/// cargo put there, if they put any.
 fn pattern_of(name: &str) -> Result<regex::Regex, String> {
     let parts: Vec<String> = name.split("<hash>").map(regex::escape).collect();
-    regex::Regex::new(&format!("^{}$", parts.join("[0-9a-f]+")))
+    regex::Regex::new(&format!("^{}$", parts.join("(?:-[0-9a-f]+)?")))
         .map_err(|e| format!("{name:?} is not a name to look for: {e}"))
+}
+
+/// Whether `name` is the shared library `library`, with or without the hash
+/// cargo or rustc may put in its name: `libstd.so` or `libstd-<hex>.so`.
+fn is_library(name: &str, library: &str) -> bool {
+    name.strip_prefix(library)
+        .and_then(|rest| rest.strip_suffix(".so"))
+        .is_some_and(|hash| {
+            hash.is_empty()
+                || hash.strip_prefix('-').is_some_and(|hex| {
+                    !hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit())
+                })
+        })
 }
 
 /// Waits until the copy has used no CPU time for [`QUIET`]: started, its
@@ -498,7 +514,7 @@ fn cpu_ticks(pid: u32) -> Result<u64, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Dynamic, pattern_of};
+    use super::{Dynamic, RUNTIME, STD, is_library, pattern_of};
 
     #[test]
     fn readelf_and_objdump_say_the_same_section_the_same() {
@@ -547,11 +563,22 @@ Dynamic Section:
     }
 
     #[test]
-    fn a_hash_stands_for_hex_digits_and_nothing_else_is_loose() {
-        let runtime = pattern_of("lib/libljos_dylib-<hash>.so").unwrap();
+    fn a_hash_stands_for_hex_digits_if_any_and_nothing_else_is_loose() {
+        let runtime = pattern_of("lib/libljos_dylib<hash>.so").unwrap();
         assert!(runtime.is_match("lib/libljos_dylib-0a1b2c3d4e5f6789.so"));
+        assert!(runtime.is_match("lib/libljos_dylib.so"));
         assert!(!runtime.is_match("lib/libljos_dylib-.so"));
         assert!(!runtime.is_match("lib/libljos_dylibX0a1b.so"));
         assert!(!runtime.is_match("lib/libljos_dylib-0a1b.so.old"));
+    }
+
+    #[test]
+    fn a_library_is_told_by_its_name_with_or_without_a_hash() {
+        assert!(is_library("libljos_dylib.so", RUNTIME));
+        assert!(is_library("libljos_dylib-0a1b.so", RUNTIME));
+        assert!(is_library("libstd-64f5f36fb0927694.so", STD));
+        assert!(!is_library("libstd_detect-f99f.so", STD));
+        assert!(!is_library("libljos_dylib-.so", RUNTIME));
+        assert!(!is_library("libljos_dylib.so.1", RUNTIME));
     }
 }

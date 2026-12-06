@@ -23,7 +23,7 @@ Feature: A program shares one runtime and loads a module when a file imports it
     # or named by LJOS_DYLIB_SET for a runner with no Rust to build it.
     Scenario: A dylib bundle is an executable, the runtime and Rust's standard library
       Given a set laid out by the bundle with "--dylib"
-      Then the set holds "bin/<set>", "lib/libljos_dylib-<hash>.so" and "lib/libstd-<hash>.so", and nothing else
+      Then the set holds "bin/<set>", "lib/libljos_dylib<hash>.so" and "lib/libstd<hash>.so", and nothing else
       And the set's program finds the runtime through its own directory, not the system's
 
     Scenario: Two programs of one set share the runtime's pages
