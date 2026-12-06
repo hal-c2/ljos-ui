@@ -14,7 +14,8 @@
 @ljos-only
 Feature: WebRTC audio and video between two connections
   A camera's pictures and a tone go from one connection to the other: the
-  pictures as H.264, the tone as Opus. The receiving track shows its
+  pictures as H.264, the tone as Opus. A received track is muted until
+  its first picture or sound is decoded. The receiving track shows its
   pictures in a `VideoOutput` and says how loud its sound is in its
   receiver's `audioLevel`. Encoding and decoding happen away from the
   application's thread, which only hands packets on.
@@ -32,13 +33,14 @@ Feature: WebRTC audio and video between two connections
           property int offer: -1
           property int answer: -1
           property RtpReceiver heard: null
+          property RtpReceiver seen: null
           function call(tracks) {
             for (const t of tracks) addTrack(t, ["call"])
             offer = createOffer({})
           }
           onIceCandidate: (candidate) => other.addIceCandidate(candidate)
           onTrack: (receiver, track) => {
-            if (track.kind === "video") track.videoOutput = shown
+            if (track.kind === "video") { track.videoOutput = shown; seen = receiver }
             else heard = receiver
           }
           onResolved: (request, value) => {
@@ -69,6 +71,8 @@ Feature: WebRTC audio and video between two connections
           readonly property string size: shown.videoSink.videoSize.width + "x" + shown.videoSink.videoSize.height
           readonly property real level: bob.heard?.audioLevel ?? -1
           readonly property int heardPackets: bob.heard?.packetsReceived ?? -1
+          readonly property bool seenMuted: bob.seen?.track?.muted ?? true
+          readonly property bool heardMuted: bob.heard?.track?.muted ?? true
         }
         """
 
@@ -82,6 +86,7 @@ Feature: WebRTC audio and video between two connections
       Then the property "size" of "root" is "64x48"
       And the property "frames" of "root" is at least 1
       And the pixel at 32, 24 of the window is within 8 of "#2080e0"
+      And the property "seenMuted" of "root" is false
 
     # A full-scale 1 kHz sine at half amplitude has an RMS of 0.354; Opus
     # keeps a tone's level to well within 0.05.
@@ -90,6 +95,7 @@ Feature: WebRTC audio and video between two connections
       And 3 seconds pass
       Then the property "heardPackets" of "root" is at least 40
       And the property "level" of "root" is within 0.05 of 0.354
+      And the property "heardMuted" of "root" is false
 
     Scenario: Connections with media that are closed leave nothing scheduled
       When the method "start" of "root" is called
