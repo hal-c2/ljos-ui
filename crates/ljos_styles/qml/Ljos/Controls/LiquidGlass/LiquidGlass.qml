@@ -316,13 +316,17 @@ QtObject {
         }
     }
     // SwiftUI's `.clear` variant, one material in both appearances: no
-    // fill, no curve, the backdrop as it is over Clear (Apple's stripes
-    // read 34 and 253) and frosted over Tinted (154), lifted by this.
+    // fill, the backdrop as it is over Clear (Apple's stripes read 34 and
+    // 253) and frosted over Tinted (154), lifted by `brightness` and,
+    // over Clear, scaled by `toneSlope` past the lift: Apple's stripe
+    // edges at 2x, 64 and 191 beneath, read 93 and 214, which is
+    // 32 + 0.953 of them (Mac round 9), where a lift alone gives 96 and
+    // 223 and clips the 1x edge to white.
     // Its lens (clearEdgeFor): a band of 0.348 of the shorter side, a
     // bend of 1.357 of it fading to the fifth-and-a-bit power. Its darks
     // read 32 at the outline as in the middle, so no light spills in.
     readonly property var clearVariant: ({
-        brightness: [0.125, 0.104], blur: 4.5,
+        brightness: [0.125, 0.104], toneSlope: [0.953, 1], blur: 4.5,
         edge: 0.348, lensing: -1.357, lensFalloff: 5.4, spill: 0
     })
     // The rim line (§10.4): a point wide, lit from above and as brightly

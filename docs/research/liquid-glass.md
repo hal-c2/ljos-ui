@@ -354,10 +354,18 @@ How these values change:
   scales with Clear's clarity, so it fades with the sharp picture on
   larger glass, where Apple's shows none (DECISION).
 - **Clear** (`Glass.clear`, SwiftUI's `.clear`) is one material in both
-  appearances: no fill, no curve, saturation 1, brightness 0.125, the
-  backdrop as it is under the Clear look (Apple's reads 34 and 253 over
-  the stripes) and frosted at 4.5 under Tinted (154), brightness 0.104
-  there (`LiquidGlass.clearVariant`). It casts no shadow: Apple's reads
+  appearances: no fill, saturation 1, brightness 0.125, the backdrop as
+  it is under the Clear look (Apple's reads 34 and 253 over the stripes)
+  and frosted at 4.5 under Tinted (154), brightness 0.104 there
+  (`LiquidGlass.clearVariant`). Under Clear what it lifts is also scaled
+  by 0.953: Apple's stripe edges at 2x, 64 and 191 beneath (the sharp
+  picture's quarter), read 93 and 214, two equations that give an edge
+  weight of 0.251 and 32 + 0.953 c, where the lift alone gives 96 and
+  223 and clips the 1x edge to 255 against Apple's 235 (Mac round 9).
+  The style bends the tone at the lift with slope 0.953, going to 1 at
+  Tinted, where the frost leaves no edge to measure it by: the middle
+  of the 140×100 `.clear`, RMS luminance against Apple at 1x, 10.0 →
+  5.0, its ΔE inside 6.73 → 6.24 light and 6.70 → 6.21 dark. It casts no shadow: Apple's reads
   nothing beside it in either appearance. DECISION: its clarity replaces
   the third of the blur it had. Its lens folds the picture at the rim
   (Mac round 6 #2, ΔE 13.1 before): Apple's 140×100 shows what lies 42
@@ -390,7 +398,14 @@ How these values change:
   (36 is best by 0.008), keeps it one rule for every size; glass whose
   corners are already as wide as its band (the capsules) is unchanged.
   Round 8 should read the band RMS over x 230–262 about 33 (from 42),
-  the loops closed round the corners.
+  the loops closed round the corners. Round 9 read 42.0 (1x, rows 55 to
+  105) and 41.9 on the right: the predicted gain did not show. Swept
+  about the fit, the band 0.345–0.38, the bend −1.30 to −1.50 and the
+  fall-off 4.5–6.5 all read 43 to 125, so the profile is at its best for
+  its form; the stripe crossings through the middle row are within a
+  point of Apple's (x 240.1, 247.4, 252.1 against 239.5, 246.4, 251.9),
+  the fold a point narrower on both sides. Still open: a profile of
+  another form.
   DECISION: the band scales with the shorter side; only the 140×100
   glass was measured. The regular material keeps its fall-off of 2: a
   one-dimensional simulation of Apple's regular capsules fits the

@@ -15,7 +15,7 @@
 // every number of the material lies between the two ends
 // (LiquidGlass.materialFor). The `clear` property is a different thing,
 // SwiftUI's `Glass.clear` variant for glass over media: one material in
-// both appearances, with no fill and no curve (LiquidGlass.clearVariant).
+// both appearances, with no fill (LiquidGlass.clearVariant).
 import QtQuick
 import QtQuick.Effects
 import Ljos.Controls.LiquidGlass
@@ -135,9 +135,12 @@ Item {
     readonly property real brightnessAmount: clear ? LiquidGlass.lerp(LiquidGlass.clearVariant.brightness[0],
                                                                        LiquidGlass.clearVariant.brightness[1], glassTint)
                                                    : look.brightness
-    readonly property real toneKneeAmount: clear ? 1 : look.toneKnee
-    readonly property real toneWidthAmount: clear ? 0.2 : look.toneWidth
-    readonly property real toneSlopeAmount: clear ? 1 : look.toneSlope
+    // `.clear` bends at its lift, so what it lifts is scaled from there.
+    readonly property real toneKneeAmount: clear ? brightnessAmount : look.toneKnee
+    readonly property real toneWidthAmount: clear ? 0.01 : look.toneWidth
+    readonly property real toneSlopeAmount: clear ? LiquidGlass.lerp(LiquidGlass.clearVariant.toneSlope[0],
+                                                                     LiquidGlass.clearVariant.toneSlope[1], glassTint)
+                                                  : look.toneSlope
     // Reduce Motion halves the lensing and drops the colour fringes.
     // `.clear` folds the picture at its rim (LiquidGlass.clearEdgeFor).
     readonly property real edgeAmount: clear ? LiquidGlass.clearEdgeFor(width, height)

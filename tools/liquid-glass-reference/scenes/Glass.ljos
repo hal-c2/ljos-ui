@@ -79,12 +79,13 @@ BackdropEffect {
     saturation: variant ? 1 : darkMaterial ? at(1.405, 1.425, saturationCurve) : at(1.452, 1.871, saturationCurve)
     brightness: variant ? at(0.125, 0.104, straight) : darkMaterial ? 0.131 : 0.35
     // LiquidGlass's toneKneeLarge: large Tinted light glass moves its knee up.
-    toneKnee: variant ? 1 : darkMaterial ? 0.581 : bySize(0.539, at(0.539, 0.61, slopeCurve))
-    toneWidth: variant ? 0.2 : darkMaterial ? 0.05 : 0.286
+    // LiquidGlass.clearVariant's slope: `.clear` scales what it lifts.
+    toneKnee: variant ? at(0.125, 0.104, straight) : darkMaterial ? 0.581 : bySize(0.539, at(0.539, 0.61, slopeCurve))
+    toneWidth: variant ? 0.01 : darkMaterial ? 0.05 : 0.286
     // LiquidGlass's toneSlopeLarge: large glass bends its highlights further.
     readonly property real lookSlope: darkMaterial ? bySize(0.429, at(0.34, 0.151, slopeCurve))
                                                    : bySize(0.534, at(0.534, 0.41, slopeCurve))
-    toneSlope: variant ? 1 : lookSlope
+    toneSlope: variant ? at(0.953, 1, straight) : lookSlope
     contrastFill: darkMaterial ? rgba(28 / 255, 28 / 255, 30 / 255, contrastAlpha)
                                : rgba(1, 1, 1, contrastAlpha)
     // A tint is laid over the material's fill at 0.95 of its alpha

@@ -484,8 +484,9 @@ Feature: Liquid Glass in the macOS and iOS styles
 
     Scenario Outline: Clear glass is one material in both appearances
       # Apple's .clear reads the same over the same stripes in light and
-      # dark. Over #808080: 0.502 + 0.125 brightness, no fill, 160 levels
-      # either way.
+      # dark. Over #808080: lifted by 0.125 and scaled by 0.953 past it
+      # (its stripe edges at 2x read 32 + 0.953 of what is beneath, Mac
+      # round 9), 0.125 + 0.953 × 0.502, no fill, 154 levels either way.
       Given the QML:
         """qml
         import QtQuick
@@ -500,7 +501,7 @@ Feature: Liquid Glass in the macOS and iOS styles
         }
         """
       When 100 milliseconds pass
-      Then the pixel at 100, 100 of the window is within 3 of "#a0a0a0"
+      Then the pixel at 100, 100 of the window is within 2 of "#9a9a9a"
 
       Examples:
         | dark  |
