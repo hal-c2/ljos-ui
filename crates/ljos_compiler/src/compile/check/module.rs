@@ -633,10 +633,36 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         self.read[index] = Read::Done(exports);
     }
 
+    /// Reports a worker module's import of a JavaScript file. One is
+    /// shipped as a script of the file's thread, which the worker's does
+    /// not call as it is called there, and the checker does not read it
+    /// for what that thread lacks.
+    fn worker_javascript(&mut self, path: &str, span: Span) {
+        if relative(path) && erase::is_javascript(path) {
+            self.report(
+                Code::WorkerScope,
+                format!("a worker module imports only `.lts` and `.ts` modules, and \"{path}\" is JavaScript: write it as a module beside this one"),
+                span,
+            );
+        }
+    }
+
     fn module_body(&mut self, module: &'c Module<'a>) -> Exports<'a> {
         let directory = project::directory(&module.key);
         let body = &module.program.body;
         for statement in body {
+            // A value re-exported from JavaScript is imported all the
+            // same: the erased module ships the file with it.
+            if let Statement::ExportFromDeclaration(export) = statement
+                && module.worker
+                && export.export_kind != ImportOrExportKind::Type
+                && export
+                    .specifiers
+                    .iter()
+                    .any(|s| s.export_kind != ImportOrExportKind::Type)
+            {
+                self.worker_javascript(export.source.value.as_str(), export.source.span);
+            }
             if let Statement::ImportDeclaration(import) = statement {
                 let path = import.source.value.as_str();
                 // What `@ljos/core` gives is the file's thread's: the
@@ -648,16 +674,8 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                         import.span,
                     );
                 }
-                // A JavaScript file is shipped as a script of the file's
-                // thread, which the worker's does not call as it is
-                // called there, and the checker does not read it for
-                // what that thread lacks.
-                if module.worker && relative(path) && erase::is_javascript(path) {
-                    self.report(
-                        Code::WorkerScope,
-                        format!("a worker module imports only `.lts` and `.ts` modules, and \"{path}\" is JavaScript: write it as a module beside this one"),
-                        import.source.span,
-                    );
+                if module.worker {
+                    self.worker_javascript(path, import.source.span);
                 }
                 let reached = reached(directory, path);
                 if let Some(script) = self.bare_javascript(directory, path, reached.as_deref()) {

@@ -375,6 +375,8 @@ pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
     fresh: Vec<(u32, Ty)>,
     /// The file's Tasks whose `run` is typed, by object.
     tasks_typed: HashMap<usize, task::TaskSig>,
+    /// The file's Workers typed from their modules, by object.
+    workers_typed: HashMap<usize, worker::Contract<'a>>,
     /// What each worker module posts with its global `postMessage`, by
     /// module: the type, and where it is written, with its text.
     posted: HashMap<usize, Vec<(Ty, worker::Written<'a>)>>,
@@ -419,6 +421,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             nested: 0,
             fresh: Vec::new(),
             tasks_typed: HashMap::new(),
+            workers_typed: HashMap::new(),
             posted: HashMap::new(),
             summed: Vec::new(),
             listed: 0,

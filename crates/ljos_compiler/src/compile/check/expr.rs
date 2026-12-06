@@ -1727,7 +1727,13 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         if let Some((object, name)) = receiver {
             self.task_call(object, name, call);
         }
+        let sends = receiver.is_some_and(|(object, name)| self.worker_sends(object, name));
         match self.arena.kind(callee).clone() {
+            Kind::Function(_) if sends => {
+                let (ty, given) = self.apply_with(callee, &call.arguments, call.span);
+                self.worker_sent(&given, &call.arguments);
+                ty
+            }
             Kind::Function(_) => self.apply(callee, &call.arguments, call.span),
             Kind::Method(receiver, Method::Array("map")) => self.map(receiver, call),
             Kind::Method(receiver, Method::Array("reduce")) => self.reduce(receiver, call),
@@ -2882,6 +2888,11 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         let name = m.property.name.as_str();
                         if self.forbid_member(name, m.property.span)
                             || self.write_member(object, name, m.property.span)
+                        {
+                            return self.expr(&assignment.right, None);
+                        }
+                        if assignment.operator == AssignmentOperator::Assign
+                            && self.worker_module_write(object, name, &assignment.right)
                         {
                             return self.expr(&assignment.right, None);
                         }
