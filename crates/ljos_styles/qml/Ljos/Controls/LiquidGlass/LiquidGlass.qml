@@ -219,6 +219,11 @@ QtObject {
     // Clear's fill and spill to three quarters, then turns, while its
     // large slope is Tinted's by half. A straight line missed dark
     // glass's middle stops by up to 40 levels (cost 3113 against 221).
+    // Mac round 5 read light small and medium glass 3 to 6 levels bright
+    // in the middle (204 / 210 at 0.5): light's fill now comes on a
+    // little slower than a line and its clarity a little faster, refitted
+    // to the small, medium and large means and the ramp's middle with the
+    // sharp picture's 1x edges (cost 77 to 10).
     // DECISION: three knots per curve, straight between; `fill` drives
     // the small and the large fill, `clarity` the clarity and the
     // contrast fill, `spill` the spill and its width.
@@ -228,8 +233,8 @@ QtObject {
         saturation: [1.452, 1.871], fillSmall: [0, 0.481], fillLarge: [0.089, 0.572],
         contrast: [0.388, 0],
         curves: {
-            saturation: [0.78, 1, 1], fill: [0.25, 0.5, 0.75], slope: [0.22, 0.41, 0.58],
-            clarity: [0.19, 0.38, 0.76], spill: [1, 1, 1], blur: [0.25, 0.5, 0.75]
+            saturation: [0.78, 1, 1], fill: [0.22, 0.42, 0.72], slope: [0.22, 0.41, 0.58],
+            clarity: [0.25, 0.5, 0.81], spill: [1, 1, 1], blur: [0.25, 0.5, 0.75]
         }
     })
     readonly property var darkLook: ({

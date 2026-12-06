@@ -359,7 +359,7 @@ How these values change:
 
   | | saturation | fill | large slope, large knee | clarity, contrast fill | spill | blur |
   |---|---|---|---|---|---|---|
-  | light | 0.78, 1, 1 | a line | 0.22, 0.41, 0.58 | 0.19, 0.38, 0.76 | 1, 1, 1 | a line |
+  | light | 0.78, 1, 1 | 0.22, 0.42, 0.72 | 0.22, 0.41, 0.58 | 0.25, 0.5, 0.81 | 1, 1, 1 | a line |
   | dark | a line | 0.03, 0.06, 0.62 | 0.55, 1, 1 | 0.25, 0.44, 0.68 | 0, 0, 0 | 0.10, 0.42, 0.80 |
 
   Light glass has all of Tinted's saturation by a quarter of the way;
@@ -373,6 +373,18 @@ How these values change:
   81. DECISION: three knots per number, straight between them; the
   brightness and the curve's knee stay one per appearance; `.clear`
   stays a line between its own ends, as it was not measured between.
+  Mac round 5 (`tints.md`) read light small and medium glass 3 to 6
+  levels bright in the middle, Apple / Ljós small 198 / 201, 202 / 206,
+  204 / 210, 208 / 211, 215 / 216 (medium 200 / 201, 204 / 205,
+  206 / 210, 210 / 211, 217 / 216), while the large panel matched. Light
+  fill and clarity were refitted on the small and medium means (twice
+  the weight), the ramp's middle and the large panel, with the sharp
+  picture's 1x edges (§10.15): fill 0.22, 0.42, 0.72 (a line before),
+  clarity 0.25, 0.5, 0.81 (cost 77 to 10). Predicted at 0, 0.25, 0.5,
+  0.75 and 1: small and medium 200.3, 203.0, 204.9, 209.0, 216.0; the
+  large panel 186.5, 194.3, 201.6, 212.6, 223.2; the ramp's middle 1 to
+  3 levels lower at 0.25 to 0.75 (Ljós 188, 197, 206 to 187, 194, 205,
+  Apple 187, 195, 205).
 - **Dark glass's shadow** is 1.55 times as dark and 1.1 times as blurred
   as light glass's over the same content (`darkShadow`,
   `darkShadowBlur`). DECISION: it follows the glass's appearance, not
