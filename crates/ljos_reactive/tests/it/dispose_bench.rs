@@ -2,7 +2,7 @@
 //! child-scope removal and observer-list removal are both O(1).
 //!
 //! Run with
-//! `cargo test --release -p ljos_reactive --test dispose_bench -- --ignored --nocapture`.
+//! `cargo test --release -p ljos_reactive --test it -- dispose_bench:: --ignored --nocapture`.
 
 use std::hint::black_box;
 use std::time::Instant;
