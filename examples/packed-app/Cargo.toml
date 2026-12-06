@@ -31,7 +31,7 @@ media = ["ljos/media", "ljos/media-audio", "ljos_dylib?/media", "ljos_dylib?/med
 pdf = ["ljos/pdf", "ljos_dylib?/pdf"]
 # The QML compiler a program its users change carries (`App::user_qml`).
 user-qml = ["ljos/user-qml", "ljos_dylib?/user-qml"]
-# The toolkit from the shared runtime, `lib/libljos_dylib-<hash>.so`, that
+# The toolkit from the shared runtime, `lib/libljos_dylib<hash>.so`, that
 # every program of a set maps once (mise run bundle --dylib, note 15). Each
 # part above turns on its name in the runtime too, so the runtime a program
 # loads has every part the program was built to call.

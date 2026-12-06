@@ -390,7 +390,7 @@ from one cargo's linker stripped. Compare reports made the same way. `--report` 
 
 **A set.** `--dylib` builds the program against the shared runtime (`ljos_dylib`, the `dylib`
 profile: `release` without LTO, which cannot cross a shared library) and lays out
-`<out>/bin/<name>` beside `<out>/lib/libljos_dylib-<hash>.so` and `<out>/lib/libstd-<hash>.so`, the
+`<out>/bin/<name>` beside `<out>/lib/libljos_dylib<hash>.so` and `<out>/lib/libstd<hash>.so`, the
 files the program needs, each stripped (docs/research/15-runtime-modules.md, step D1). With
 `--report` each file gets a report in `<out>.size/`, and `<out>.size.json` holds their total. A set
 is weighed whole: its program alone is small because the runtime is shared, and what the set costs
