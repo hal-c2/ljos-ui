@@ -91,8 +91,9 @@ const DISCONNECTED: &str = "The microphone was disconnected";
 #[derive(Default)]
 struct Installed(RefCell<Option<Rc<dyn MicrophoneService>>>);
 
-/// Installs the system's microphones for `engine`. Inputs made before
-/// keep the device they chose.
+/// Installs the system's microphones for `engine`, before anything that
+/// uses them is loaded: an input made before keeps the device it chose,
+/// but the new service opens it, by its id.
 pub fn set_microphones(engine: &Engine, service: Rc<dyn MicrophoneService>) {
     *engine.extension::<Installed>().0.borrow_mut() = Some(service);
 }
@@ -225,11 +226,17 @@ impl MicrophoneSamples {
     /// Hands `samples` (interleaved by `channels`, at `sample_rate`
     /// frames a second) to the input's taps, here on the calling thread.
     pub fn deliver(&self, samples: &[f32], channels: u16, sample_rate: u32) {
-        if !self.is_live() || channels == 0 {
+        if channels == 0 {
+            return;
+        }
+        // Asked under the lock: cpal's last callback for a stopped capture
+        // can still run beside the next capture's first, and one let in
+        // after the next began would start its count over.
+        let mut taps = lock(&self.shared.taps);
+        if !self.is_live() {
             return;
         }
         let gain = f32::from_bits(self.shared.gain.load(Ordering::Relaxed));
-        let mut taps = lock(&self.shared.taps);
         if taps.capture != self.capture {
             taps.capture = self.capture;
             taps.position = 0;
@@ -437,8 +444,9 @@ pub struct AudioInput {
     pub object: QtObject,
     #[ljos(notify, object = "AudioDevice")]
     pub device: Option<ObjectId>,
-    /// Linear, from 0 to 1; what is written outside is brought inside.
-    #[ljos(notify)]
+    /// Linear, from 0 to 1; what is written outside is brought inside,
+    /// a binding's results too, and the binding stays.
+    #[ljos(notify, write = Self::volume_written)]
     pub volume: f64,
     #[ljos(notify)]
     pub muted: bool,
@@ -493,18 +501,19 @@ impl AudioInput {
     #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
-        if cx.get(AudioInput::DEVICE)?.is_none() {
+        // A binding that gives no device yet is kept: what it gives later
+        // is captured from.
+        if cx.get(AudioInput::DEVICE)?.is_none() && !e.is_bound(me, AudioInput::DEVICE.index) {
             cx.set(AudioInput::DEVICE, audio_inputs(e).1)?;
         }
-        clamp_volume(e, me);
         set_gain(e, me);
-        e.watch(me, AudioInput::VOLUME.index, move |e, _| {
-            clamp_volume(e, me);
-            set_gain(e, me);
-        })?;
+        e.watch(me, AudioInput::VOLUME.index, move |e, _| set_gain(e, me))?;
         e.watch(me, AudioInput::MUTED.index, move |e, _| set_gain(e, me))?;
         e.watch(me, AudioInput::DEVICE.index, move |e, _| {
-            if halt(e, me) || tapped(e, me) {
+            // The last tap's halt may still be on its way: a device given
+            // in between is not opened for nobody.
+            halt(e, me);
+            if tapped(e, me) {
                 begin(e, me);
             }
         })?;
@@ -516,19 +525,15 @@ impl AudioInput {
     }
 }
 
-impl Drop for AudioInput {
-    fn drop(&mut self) {
-        self.run.shared.current.store(0, Ordering::Release);
+impl AudioInput {
+    fn volume_written(&self, v: f64) -> Option<f64> {
+        Some(if v.is_nan() { 0.0 } else { v.clamp(0.0, 1.0) })
     }
 }
 
-fn clamp_volume(e: &Engine, me: ObjectId) {
-    let Ok(v) = e.untrack(|| e.get(me, AudioInput::VOLUME)) else {
-        return;
-    };
-    let clamped = if v.is_nan() { 0.0 } else { v.clamp(0.0, 1.0) };
-    if clamped != v {
-        let _ = e.set(me, AudioInput::VOLUME, clamped);
+impl Drop for AudioInput {
+    fn drop(&mut self) {
+        set_current(&self.run.shared, 0);
     }
 }
 
@@ -540,6 +545,14 @@ fn set_gain(e: &Engine, me: ObjectId) {
     let _ = e.with::<AudioInput, _>(me, |a| {
         a.run.shared.gain.store(gain.to_bits(), Ordering::Relaxed);
     });
+}
+
+/// Says which capture the input wants samples from (0 for none), under
+/// the taps' lock: a block `deliver` is handing over finishes first, and
+/// none of a capture this stops gets in after.
+fn set_current(shared: &Shared, capture: u64) {
+    let _taps = lock(&shared.taps);
+    shared.current.store(capture, Ordering::Release);
 }
 
 fn tapped(e: &Engine, me: ObjectId) -> bool {
@@ -577,7 +590,7 @@ fn begin(e: &Engine, me: ObjectId) -> bool {
         return false;
     };
     let capture = NEXT.fetch_add(1, Ordering::Relaxed);
-    shared.current.store(capture, Ordering::Release);
+    set_current(&shared, capture);
     let samples = MicrophoneSamples {
         shared: Arc::clone(&shared),
         capture,
@@ -590,7 +603,7 @@ fn begin(e: &Engine, me: ObjectId) -> bool {
             true
         }
         Err(why) => {
-            shared.current.store(0, Ordering::Release);
+            set_current(&shared, 0);
             warn(e, &format!("{}: {why}", info.description));
             false
         }
@@ -601,7 +614,7 @@ fn begin(e: &Engine, me: ObjectId) -> bool {
 fn halt(e: &Engine, me: ObjectId) -> bool {
     let capture = e
         .with_mut::<AudioInput, _>(me, |a| {
-            a.run.shared.current.store(0, Ordering::Release);
+            set_current(&a.run.shared, 0);
             a.run.capture.take()
         })
         .ok()
@@ -915,10 +928,23 @@ mod cpal_input {
             std::thread::Builder::new()
                 .name("ljos-microphone".to_owned())
                 .spawn(move || {
+                    // The last tap may have let go while this thread was
+                    // starting or the device opening: a capture stopped
+                    // by then is never played.
+                    let stopped_now = || {
+                        !samples.is_live()
+                            || matches!(stopped.try_recv(), Err(mpsc::TryRecvError::Disconnected))
+                    };
+                    if stopped_now() {
+                        return;
+                    }
                     let stream = match build(&id, samples.clone()) {
                         Ok(stream) => stream,
                         Err(why) => return samples.fail(why),
                     };
+                    if stopped_now() {
+                        return;
+                    }
                     if let Err(why) = stream.play() {
                         return samples.fail(why.to_string());
                     }
@@ -943,26 +969,72 @@ mod cpal_input {
         }
     }
 
-    fn build(id: &cpal::DeviceId, samples: MicrophoneSamples) -> Result<cpal::Stream, String> {
-        let device = cpal::default_host()
-            .device_by_id(id)
-            .ok_or_else(|| super::NO_MICROPHONE.to_owned())?;
-        let default = device.default_input_config().map_err(|e| e.to_string())?;
-        let format = default.sample_format();
-        let channels = default.channels();
-        let supported = device
-            .supported_input_configs()
+    /// The device listed under `id`. ALSA's own lookup adds `,DEV=0` to a
+    /// card's id before comparing, which the id it listed may not have, so
+    /// the listed id is looked for first.
+    fn device(id: &cpal::DeviceId) -> Option<cpal::Device> {
+        let host = cpal::default_host();
+        host.input_devices()
             .ok()
-            .and_then(|mut all| {
-                all.find(|c| {
-                    c.sample_format() == format
-                        && c.channels() == channels
-                        && (c.min_sample_rate()..=c.max_sample_rate()).contains(&PREFERRED_RATE)
-                })
+            .and_then(|mut all| all.find(|d| d.id().ok().as_ref() == Some(id)))
+            .or_else(|| host.device_by_id(id))
+    }
+
+    /// The sample formats converted to `f32` here.
+    fn converted(format: SampleFormat) -> bool {
+        matches!(
+            format,
+            SampleFormat::F32
+                | SampleFormat::I16
+                | SampleFormat::U16
+                | SampleFormat::I32
+                | SampleFormat::I8
+                | SampleFormat::U8
+        )
+    }
+
+    fn build(id: &cpal::DeviceId, samples: MicrophoneSamples) -> Result<cpal::Stream, String> {
+        let device = device(id).ok_or_else(|| super::NO_MICROPHONE.to_owned())?;
+        let default = device.default_input_config().map_err(|e| e.to_string())?;
+        let all: Vec<_> = device
+            .supported_input_configs()
+            .map(Iterator::collect)
+            .unwrap_or_default();
+        let at_preferred = |c: &&cpal::SupportedStreamConfigRange| {
+            (c.min_sample_rate()..=c.max_sample_rate()).contains(&PREFERRED_RATE)
+        };
+        // The device's own format and channels at 48 kHz; else any format
+        // converted here, at 48 kHz when it has it. A default in a format
+        // not converted (24-bit, say) does not leave a device that also
+        // gives one without sound.
+        let chosen = all
+            .iter()
+            .filter(at_preferred)
+            .find(|c| {
+                c.sample_format() == default.sample_format() && c.channels() == default.channels()
             })
             .map(|c| c.with_sample_rate(PREFERRED_RATE))
-            .unwrap_or(default);
-        let config = supported.config();
+            .filter(|c| converted(c.sample_format()))
+            .or_else(|| converted(default.sample_format()).then_some(default))
+            .or_else(|| {
+                all.iter()
+                    .filter(|c| converted(c.sample_format()))
+                    .find(at_preferred)
+                    .map(|c| c.with_sample_rate(PREFERRED_RATE))
+            })
+            .or_else(|| {
+                all.iter()
+                    .find(|c| converted(c.sample_format()))
+                    .map(|c| c.with_max_sample_rate())
+            })
+            .ok_or_else(|| {
+                format!(
+                    "no sample format it can give is read (it gives {})",
+                    default.sample_format()
+                )
+            })?;
+        let format = chosen.sample_format();
+        let config = chosen.config();
         match format {
             SampleFormat::F32 => stream::<f32>(&device, config, samples),
             SampleFormat::I16 => stream::<i16>(&device, config, samples),
