@@ -16,7 +16,10 @@ const PATIENCE: Duration = Duration::from_secs(10);
 #[test]
 fn nothing_only_an_observer_reads_moves_while_nobody_observes() {
     assert!(!observe::is_enabled(), "something in this binary observes");
-    let (inbox, ui) = UiInbox::channel(512);
+    // Room for one delivery: the hog's fault takes it and the busy
+    // message's answer waits for it, so the worker holds still until the
+    // burst below is sent, however the threads are scheduled.
+    let (inbox, ui) = UiInbox::channel(1);
     let clock = SystemClock::new();
     let text = "WorkerScript.onMessage = function (m) {
     if (m === 'hog') { var a = []; while (true) a.push(new Array(100000).fill(m)) }
@@ -40,7 +43,8 @@ fn nothing_only_an_observer_reads_moves_while_nobody_observes() {
     };
     let worker = Worker::spawn(config, source, id, ui, |d| d).expect("a worker's thread");
 
-    // A fault, a busy spell that fills the inbox, and the refusals past it.
+    // A fault, a worker held at the full UI inbox, and the refusals past
+    // its own.
     let word = |w: &str| WorkerValue::String(w.to_owned());
     worker.send(word("hog")).expect("room");
     worker.send(word("busy")).expect("room");
