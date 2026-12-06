@@ -25,8 +25,12 @@ if [ -z "$unfinished" ]; then
   if [ -z "$verified" ]; then
     gh api "repos/$repo/git/refs" -f ref=refs/heads/verified -f sha="$sha" >/dev/null
   elif [ "$verified" != "$sha" ]; then
-    # Never backwards: only a commit that holds `verified` replaces it.
-    status=$(gh api "repos/$repo/compare/$verified...$sha" --jq .status)
+    # Never backwards: only a commit that holds `verified` replaces it. A compare that fails
+    # (the API, not the commit) leaves `verified` and the issue as they are; the next check moves them.
+    if ! status=$(gh api "repos/$repo/compare/$verified...$sha" --jq .status); then
+      echo "::warning::could not compare $short with verified ($verified); left verified where it is"
+      exit 0
+    fi
     if [ "$status" != ahead ]; then
       echo "::warning::$short is not ahead of verified ($verified, $status); left verified where it is"
       exit 0

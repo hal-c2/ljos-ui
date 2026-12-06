@@ -62,7 +62,11 @@ GH = textwrap.dedent('''\
                 sys.exit(1)
             answer({"object": {"sha": sha}})
         if path.startswith("compare/"):
-            answer(state["compare"][path[len("compare/"):]])
+            found = state.get("compare", {}).get(path[len("compare/"):])
+            if found is None:
+                print("gh: Server Error (HTTP 502)", file=sys.stderr)
+                sys.exit(1)
+            answer(found)
         if path.startswith("actions/runs/"):
             answer({"jobs": state.get("jobs", [])})
     sys.exit(0)
@@ -174,6 +178,14 @@ class Report(Stand):
         out = self.report(PASSED)
         self.assertEqual(out.returncode, 0)
         self.assertIn("::warning::", out.stdout)
+        self.assertEqual(self.made(), [])
+
+    def test_a_pass_whose_compare_fails_moves_nothing(self):
+        # The API, not the commit: verified stays, the issue stays open, the check does not fail.
+        self.given(refs={"verified": OLD}, issues=[{"number": 9}])
+        out = self.report(PASSED)
+        self.assertEqual(out.returncode, 0)
+        self.assertIn("::warning::could not compare", out.stdout)
         self.assertEqual(self.made(), [])
 
     def test_a_pass_on_verified_closes_the_issue_only(self):
