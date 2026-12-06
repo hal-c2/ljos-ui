@@ -455,6 +455,47 @@ fn command_mentions_not(w: &mut LjosWorld, text: String) -> StepResult {
     w.author().0.ran()?.mentions(&unquoted(&text), false)
 }
 
+// A set laid out by `mise run bundle --dylib`
+// (features/tooling/runtime-modules.feature): a program, the shared
+// runtime and Rust's standard library, and what two of its programs share.
+
+#[given(regex = r#"^a set laid out by the bundle with "--dylib"$"#)]
+fn set_laid_out(w: &mut LjosWorld) -> StepResult {
+    w.author().0.take_set()
+}
+
+#[then(regex = r#"^the set holds ((?:"[^"]+"(?:, | and )?)+), and nothing else$"#)]
+fn set_holds(w: &mut LjosWorld, list: String) -> StepResult {
+    let names: Vec<String> = list
+        .split('"')
+        .skip(1)
+        .step_by(2)
+        .map(str::to_owned)
+        .collect();
+    w.author().0.set_holds_only(&names)
+}
+
+#[then("the set's program finds the runtime through its own directory, not the system's")]
+fn set_finds_runtime(w: &mut LjosWorld) -> StepResult {
+    w.author().0.set_finds_runtime()
+}
+
+#[when("two copies of the set's program run headless until both are idle")]
+fn set_runs_twice(w: &mut LjosWorld) -> StepResult {
+    w.author().0.run_set_twice()
+}
+
+#[then("each copy maps the set's runtime and is counted only part of its pages")]
+fn runtime_shared(w: &mut LjosWorld) -> StepResult {
+    w.author().0.runtime_shared()
+}
+
+#[rustfmt::skip]
+#[then("a program built on the facade without --dylib needs no library of Ljós's or of Rust's to start")]
+fn static_stands_alone(_w: &mut LjosWorld) -> StepResult {
+    crate::author::static_program_stands_alone()
+}
+
 // A packed application (features/tooling/packed-log.feature): the project
 // compiled into a pack and run by a program on the `ljos` facade.
 

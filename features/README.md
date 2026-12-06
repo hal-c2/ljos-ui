@@ -563,6 +563,22 @@ files above) are a project, compiled into a pack the way a program's build scrip
 | `Then the pack names its files at the addresses:` + table `address`, `file` | every `qrc:` address the pack names a file by, in order, with the file's path under the project |
 | `Then the pack says these files did not compile:` + table `file`, `why` | each QML file the pack says did not compile, by its name without `.qml`, and part of why |
 
+### A set of programs that share the runtime (`tooling/runtime-modules.feature`; all `@ljos-only`)
+
+A set is what `mise run bundle --dylib` lays out: a program in `bin/`, and in `lib/` the shared
+runtime (`libljos_dylib<hash>.so`) and Rust's standard library it loads. It is laid out once for
+the run from `examples/packed-app/qml`, or named by `LJOS_DYLIB_SET` for a runner that has no Rust to
+build it with. Linux only, as the layout is.
+
+| Step | Meaning |
+|---|---|
+| `Given a set laid out by the bundle with "--dylib"` | the set the steps below read and run |
+| `Then the set holds "bin/<set>", "lib/libljos_dylib<hash>.so" and "lib/libstd<hash>.so", and nothing else` | every file below the set, each named once: `<set>` is the set directory's name and `<hash>` the `-` and hex digits cargo or rustc put in a library's name, where they put any (cargo leaves them out of a path package's dylib unless `__CARGO_DEFAULT_LIB_METADATA` is set) |
+| `Then the set's program finds the runtime through its own directory, not the system's` | its dynamic section (`readelf -d`, else `objdump -p`) needs the runtime and the standard library by the names `lib/` has, has the rpath `$ORIGIN/../lib`, and no runpath, which `LD_LIBRARY_PATH` would come before |
+| `When two copies of the set's program run headless until both are idle` | both started with `--headless`, no display, no session bus and no `LD_LIBRARY_PATH`, and waited for until neither has used CPU time for 400 ms; then each one's mapping of the runtime is read from `/proc/<pid>/smaps` and both are stopped |
+| `Then each copy maps the set's runtime and is counted only part of its pages` | each maps the runtime from the set's `lib/`, and its `Pss` there is less than its `Rss`: the pages are shared, not read twice |
+| `Then a program built on the facade without --dylib needs no library of Ljós's or of Rust's to start` | `packed_log` (`LJOS_PACKED_LOG_BIN`), linked as the bundle links a static program, needs no `libljos*` and no `libstd-*` |
+
 ### A user's directory (`hot-reload/user-qml.feature`; all `@ljos-only`)
 
 A shipped application built ahead that lets its users change it (`App::user_qml`, the `ljos`

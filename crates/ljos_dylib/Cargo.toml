@@ -1,0 +1,48 @@
+[package]
+name = "ljos_dylib"
+description = "Ljós UI's runtime as one shared library that the programs of a set link (docs/research/15-runtime-modules.md)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# A Rust dylib, not a cdylib: the programs beside it are Rust and link
+# against its Rust interface, generics and all, so `ljos` and everything
+# under it is compiled once into this file instead of into each program.
+[lib]
+crate-type = ["dylib"]
+
+[dependencies]
+ljos = { path = "../ljos", default-features = false }
+
+# The facade's features, by the same names. A program that turns one on
+# in `ljos` turns it on here too, so the runtime it loads was built with
+# the same parts as the program that names them.
+[features]
+default = ["shell"]
+shell = ["ljos/shell"]
+collation = ["ljos/collation"]
+woff = ["ljos/woff"]
+monospace = ["ljos/monospace"]
+media = ["ljos/media"]
+media-audio = ["ljos/media-audio"]
+media-camera = ["ljos/media-camera"]
+webengine = ["ljos/webengine"]
+webrtc = ["ljos/webrtc"]
+pdf = ["ljos/pdf"]
+quick3d = ["ljos/quick3d"]
+gltf = ["ljos/gltf"]
+user-qml = ["ljos/user-qml"]
+dev = ["ljos/dev"]
+mcp = ["ljos/mcp"]
+styles-material = ["ljos/styles-material"]
+styles-macos = ["ljos/styles-macos"]
+styles-ios = ["ljos/styles-ios"]
+styles-windows = ["ljos/styles-windows"]
+styles-fluentwinui3 = ["ljos/styles-fluentwinui3"]
+styles = ["ljos/styles"]
+
+[lints]
+workspace = true

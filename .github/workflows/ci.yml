@@ -231,6 +231,10 @@ jobs:
             --bin features-lint --example packed_log
           cp target/debug/ljos target/debug/ljos-fuzz target/debug/features-lint \
             target/debug/examples/packed_log "$RUNNER_TEMP/bin/"
+          # The set runtime-modules.feature reads and runs: a program, the shared runtime and
+          # Rust's standard library, built as one ships. A debug runtime builds no faster and
+          # weighs 2.5 times as much in the artifact every shard downloads.
+          mise-tasks/bundle examples/packed-app/qml --dylib --out "$RUNNER_TEMP/bin/set/packed-app"
           ls -la "$RUNNER_TEMP/bin"
       - uses: actions/upload-artifact@v4
         with:
@@ -281,8 +285,9 @@ jobs:
         with:
           rust: "false"
       # A scenario that runs past its deadline (features/README.md) ends the shard and is named.
+      # The artifact drops file modes: the programs, the set's among them, are made runnable again.
       - run: |
-          chmod +x "$RUNNER_TEMP"/bin/*
+          chmod +x "$RUNNER_TEMP"/bin/* "$LJOS_DYLIB_SET"/bin/*
           read -ra files <<< "$FILES"
           bash mise-tasks/features/run --backend ljos "${files[@]}"
         env:
@@ -291,6 +296,7 @@ jobs:
           LJOS_BIN: ${{ runner.temp }}/bin/ljos
           LJOS_FUZZ_BIN: ${{ runner.temp }}/bin/ljos-fuzz
           LJOS_PACKED_LOG_BIN: ${{ runner.temp }}/bin/packed_log
+          LJOS_DYLIB_SET: ${{ runner.temp }}/bin/set/packed-app
 
   # External acceptance suites (acceptance/README.md): the in-repo example proves the
   # mechanism; both tasks read a fixture in this repository and need no Qt.
