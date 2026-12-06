@@ -1682,7 +1682,10 @@ mod tests {
         let picked = Color::from_rgba8(0xaf, 0x52, 0xde, 255);
         for roles in [&ROLES, &FUSION_ROLES] {
             for dark in [false, true] {
-                assert_eq!(style_colour(roles, ACCENT, dark, true, Some(picked)), picked);
+                assert_eq!(
+                    style_colour(roles, ACCENT, dark, true, Some(picked)),
+                    picked
+                );
                 assert_eq!(
                     style_colour(roles, ACCENT, dark, false, Some(picked)),
                     roles[ACCENT].colour(dark, false)
