@@ -157,7 +157,7 @@ while IFS= read -r line; do
     "computed: "*) computed+=("$line") ;;
     "keeps every component and export" | "drops "*) code="$line" ;;
     "carries catalogues "* | "carries no catalogues"*) catalogues="$line" ;;
-    "subsets "* | "keeps "*) fonts="$line" ;;
+    "subsets "* | "keeps "*" whole"*) fonts="$line" ;;
     "carries "*) carries="$line" ;;
   esac
 done <<<"$reach_out"
