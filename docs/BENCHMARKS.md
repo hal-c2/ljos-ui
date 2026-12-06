@@ -1360,7 +1360,7 @@ As before, PSS and peak follow the page cache.
   is done from the pixels already kept, as soon as the picture comes and whenever the item's size
   or fill mode changes, so nothing is fetched or decoded again. In rssnews a row's width follows
   its picture's size, so the row has no size when the picture comes.
-  `features/items/image-kept-size.feature` and four tests in `ljos_quick/tests/image.rs` count the
+  `features/items/image-kept-size.feature` and four tests in `ljos_quick/tests/it/image.rs` count the
   bytes kept.
 - **Pixels once drawn.** A picture that can be made again from fewer bytes than its pixels lets
   them go once it is a texture. A file is read again; registered, `data:` and fetched bytes are kept
@@ -1429,7 +1429,7 @@ for 5 s, while the pool threads decoded at 5–9 cores; RSS peaked at 404 MB.
   For a still picture over 512 × 512 with no `sourceSize`, Ljós reads only the header; the
   Image is Ready with its size at once, as in Qt. The pixels are decoded on the pool and painted
   when they come. A broken body turns the Image to Error when its decode comes back.
-  `features/items/image-decoded-aside.feature`, and a test in `ljos_quick/tests/image.rs`.
+  `features/items/image-decoded-aside.feature`, and a test in `ljos_quick/tests/it/image.rs`.
 - **Decoded at the drawn size.** The decode asks for the size the item is drawn at, the limit
   "Pictures kept at the size they are drawn" uses, so the whole picture is not kept, not even for
   a moment. photosurface draws each picture inside a frame scaled down to about 200 px, so the drawn
@@ -1585,7 +1585,7 @@ run with a log. photosurface asks for no large picture before its first frame an
   large local pictures that wait for that, and waits for their decodes, at most 150 ms for the
   first frame and 50 ms for a later one. It sleeps on the store's condition variable, which each
   result wakes. `features/items/image-decoded-aside.feature` ("The first frame waits a moment
-  for a large picture") and a test in `ljos_quick/tests/image.rs`.
+  for a large picture") and a test in `ljos_quick/tests/it/image.rs`.
 - **Asked for once laid out.** A first try asked for the pixels when the source was set, before
   the item had its size or the scene had told the store its view. That decoded the whole picture
   for a moment, and the peak while starting rose to 120 MiB (JPEG) and 143 MiB (PNG). Asked for
@@ -3940,7 +3940,7 @@ with one spike to 92. Each cell lists three runs, in ms of CPU over the bench wi
 Under this load the wall-clock CPU moves by up to 2× between runs of one build, so it cannot
 tell the builds apart. The CPU work is compared below by instructions counted under callgrind.
 
-- **Scroll copies, pixel for pixel.** `ljos_bdd/tests/scroll_copies.rs` scrolls a clipped
+- **Scroll copies, pixel for pixel.** `ljos_bdd/tests/it/scroll_copies.rs` scrolls a clipped
   ListView and a Flickable fourteen times, once with the copies on and once with
   `LJOS_SCROLL_COPIES=off`, and compares the windows. The scenario is
   `features/window/scroll-pixels.feature`.
@@ -7820,7 +7820,7 @@ records these reads:
 | 400 | 330,004 | 5,644 |
 
 The test is `showing_a_column_reads_its_rows_once_not_once_per_row` in
-`ljos_quick/tests/scene.rs`.
+`ljos_quick/tests/it/scene.rs`.
 
 | Panel toggle, 8 clicks in 8 s, GPU sandbox | Ljós before | Ljós after | qml6 |
 |---|---:|---:|---:|
@@ -7881,7 +7881,7 @@ out at once:
 
 In frame_profile, the transcript's passes over 80 animated frames fell from 147 to 81. The
 pin is `a_view_a_moving_width_reaches_lays_its_rows_out_once_a_frame` in
-`ljos_quick/tests/views.rs`, which records one pass per frame and none for the tabs. Before
+`ljos_quick/tests/it/views.rs`, which records one pass per frame and none for the tabs. Before
 the fix, one frame took 28 passes.
 
 | Panel toggle, 8 clicks in 8 s, GPU sandbox | Ljós before | Ljós after | qml6 |

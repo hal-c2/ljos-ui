@@ -71,7 +71,7 @@ rust_report() {
 
 mise_rust=true
 if [ "$check" = true ]; then
-  for tool in rust github:nextest-rs/nextest aqua:tree-sitter/tree-sitter; do
+  for tool in rust github:nextest-rs/nextest aqua:tree-sitter/tree-sitter jq; do
     if at="$(mise where "$tool" 2>/dev/null)" && [ -d "$at" ]; then
       did "found mise's $tool ($at)"
     else
@@ -82,7 +82,7 @@ if [ "$check" = true ]; then
 else
   echo "setup: mise install (the tools mise.toml pins)" >&2
   mise install --yes
-  did "mise's tools (mise.toml): Rust $(rust_pin version), cargo-nextest, tree-sitter"
+  did "mise's tools (mise.toml): Rust $(rust_pin version), cargo-nextest, tree-sitter, jq"
 fi
 # Without mise's Rust, asking rustc its version may go through mise's shim,
 # which installs it: --check says it is missing and asks nothing more.
