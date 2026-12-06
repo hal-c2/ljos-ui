@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Says how much the scheduled main check tests (ci.yml), as `mode=` and, for `check`, `base=`,
-# for $GITHUB_OUTPUT. `verified` is the last main commit a main check passed:
+# for $GITHUB_OUTPUT: stdout is teed there, and the runner refuses a line that is not
+# key=value, so stdout holds those lines only and every diagnostic goes to stderr. `verified` is the last main commit a main check passed:
 #   skip    HEAD is `verified`, or a main check already ran on it (if it failed, its issue
 #           is open; the next commit to main gets the next look)
 #   check   what changed since `verified`: ci_changes.py --mode pr --base <base>
@@ -25,7 +26,7 @@ if [ "$base" = "$head" ] || [ "$checked" != 0 ]; then
 fi
 # A `verified` main does not hold (a ref moved by hand) leaves no range to look at.
 if ! git merge-base --is-ancestor "$base" "$head" 2>/dev/null; then
-  echo "::warning::verified ($base) is not behind $head; checking everything"
+  echo "::warning::verified ($base) is not behind $head; checking everything" >&2
   echo "mode=all"
   exit 0
 fi

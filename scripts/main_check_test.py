@@ -119,10 +119,17 @@ class Base(Stand):
                 "commit", "-q", "--allow-empty", "-m", f"c{n}")
         self.shas = git(self.repo, "rev-list", "--reverse", "HEAD").split()
 
+    def run_base(self):
+        return subprocess.run([str(BASE)], cwd=self.repo, env=self.env, check=True,
+                              capture_output=True, text=True)
+
     def base(self):
-        out = subprocess.run([str(BASE)], cwd=self.repo, env=self.env, check=True,
-                             capture_output=True, text=True).stdout
-        return dict(line.split("=", 1) for line in out.splitlines() if "=" in line and not line.startswith("::"))
+        out = self.run_base().stdout
+        # ci.yml tees stdout into $GITHUB_OUTPUT, which takes key=value lines and fails the
+        # step on any other: every answer is held to it.
+        for line in out.splitlines():
+            self.assertRegex(line, r"^[a-z]+=[^\n]*$", f"not a key=value line for $GITHUB_OUTPUT: {line!r}")
+        return dict(line.split("=", 1) for line in out.splitlines())
 
     def test_without_verified_everything_runs(self):
         self.given()
@@ -147,6 +154,14 @@ class Base(Stand):
     def test_a_verified_main_does_not_hold_runs_everything(self):
         self.given(refs={"verified": "f" * 40})
         self.assertEqual(self.base(), {"mode": "all"})
+
+    def test_a_verified_main_does_not_hold_warns_on_stderr_only(self):
+        # The path that recovers must not fail its step: the warning is a workflow command the
+        # runner reads from stderr too, and stdout is exactly the one output line.
+        self.given(refs={"verified": "f" * 40})
+        out = self.run_base()
+        self.assertEqual(out.stdout, "mode=all\n")
+        self.assertIn("::warning::verified (" + "f" * 40 + ") is not behind", out.stderr)
 
 
 SHA = "a" * 40
