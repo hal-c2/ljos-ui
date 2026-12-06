@@ -14,7 +14,7 @@ use ljos_3d::{
 const SIDE: u32 = 200;
 const CLEAR: Color = Color::rgb(0.0, 0.0, 0.0);
 
-mod device;
+use crate::device;
 use device::offscreen;
 
 /// A black scene seen from z 600 by an orthographic camera.

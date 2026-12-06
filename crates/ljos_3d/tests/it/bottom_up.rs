@@ -5,8 +5,8 @@
 //! reads FRAGCOORD, SCREEN_TEXTURE and DEPTH_TEXTURE with rows counted
 //! from the top.
 
-#[allow(dead_code)]
-mod spike_scene;
+use crate::device;
+use crate::spike_scene;
 
 use ljos_3d::math::Vec3;
 use ljos_3d::offscreen::read_back;
@@ -119,6 +119,7 @@ fn gpu() -> Option<Gpu> {
 
 #[test]
 fn a_picture_drawn_bottom_up_shows_the_right_way_up() {
+    let _turn = device::turn();
     let Some(gpu) = gpu() else { return };
     let scene = scene(Environment {
         background: grey(),
@@ -156,6 +157,7 @@ fn a_picture_drawn_bottom_up_shows_the_right_way_up() {
 
 #[test]
 fn a_picture_post_processing_reads_stays_top_down() {
+    let _turn = device::turn();
     let Some(gpu) = gpu() else { return };
     if !gpu.renderer().draws_probes() {
         // Without the half floats nothing is post-processed, and the
@@ -189,6 +191,7 @@ fn custom(fragment: &str) -> Material {
 #[cfg(feature = "snippets")]
 #[test]
 fn a_picture_a_program_reads_fragcoord_in_stays_top_down() {
+    let _turn = device::turn();
     let Some(gpu) = gpu() else { return };
     // Red where FRAGCOORD, growing upwards, is in the top half of the
     // view, blue below: the ball is up there, so red, unless the rows were
@@ -212,6 +215,7 @@ fn a_picture_a_program_reads_fragcoord_in_stays_top_down() {
 #[cfg(feature = "snippets")]
 #[test]
 fn a_picture_a_program_reads_the_screen_of_stays_top_down() {
+    let _turn = device::turn();
     let Some(gpu) = gpu() else { return };
     let scene = with_ball(
         Environment {

@@ -45,12 +45,7 @@ impl DerefMut for Device {
 /// The calling test's turn on a device of its own; `None`, said, when there
 /// is no adapter.
 pub fn offscreen() -> Option<Device> {
-    // A test that failed holding its turn has dropped its device all the
-    // same; the next one may go.
-    let turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
-    let thread = std::thread::current();
-    let test = thread.name().unwrap_or("a test");
-    let _ = writeln!(std::io::stderr(), "ljos_3d: {test} takes the device");
+    let turn = turn();
     match Offscreen::new() {
         Ok(offscreen) => Some(Device {
             offscreen,
@@ -61,4 +56,17 @@ pub fn offscreen() -> Option<Device> {
             None
         }
     }
+}
+
+/// The calling test's turn, for a test that brings up its devices itself (a
+/// [`ljos_3d::Gpu`] of its own, or more than one): it holds the turn until
+/// they are all dropped, so binds it before the first.
+pub fn turn() -> MutexGuard<'static, ()> {
+    // A test that failed holding its turn has dropped its device all the
+    // same; the next one may go.
+    let turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+    let thread = std::thread::current();
+    let test = thread.name().unwrap_or("a test");
+    let _ = writeln!(std::io::stderr(), "ljos_3d: {test} takes the device");
+    turn
 }
