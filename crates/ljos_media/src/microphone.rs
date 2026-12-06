@@ -445,6 +445,10 @@ pub(crate) fn audio_inputs(e: &Engine) -> (Vec<Value>, Option<ObjectId>) {
 pub struct AudioInput {
     #[ljos(base)]
     pub object: QtObject,
+    /// An input device opens the microphone with its id: one listed by
+    /// `MediaDevices`, or one made elsewhere naming a microphone the
+    /// service lists. One that names none captures nothing, and a tap
+    /// says why in the log, naming the id.
     #[ljos(notify, object = "AudioDevice")]
     pub device: Option<ObjectId>,
     /// Linear, from 0 to 1; what is written outside is brought inside,
@@ -568,17 +572,28 @@ fn capturing(e: &Engine, me: ObjectId) -> bool {
         .unwrap_or(false)
 }
 
-fn chosen(e: &Engine, me: ObjectId) -> Option<MicrophoneInfo> {
-    let device = e.untrack(|| e.get(me, AudioInput::DEVICE)).ok().flatten()?;
+/// The microphone the input's device names: the one this engine handed
+/// the device out for, else (a device made elsewhere) the one the
+/// service lists by its id now. Why there is none otherwise.
+fn chosen(e: &Engine, me: ObjectId) -> Result<MicrophoneInfo, String> {
     let id = e
-        .with::<AudioDevice, _>(device, |d| (d.mode == mode::INPUT).then(|| d.id.clone()))
+        .untrack(|| e.get(me, AudioInput::DEVICE))
         .ok()
-        .flatten()?;
-    e.extension::<Known>()
-        .0
-        .borrow()
-        .get(id.as_str())
-        .map(|(_, info)| info.clone())
+        .flatten()
+        .and_then(|device| {
+            e.with::<AudioDevice, _>(device, |d| (d.mode == mode::INPUT).then(|| d.id.clone()))
+                .ok()
+                .flatten()
+        })
+        .ok_or_else(|| NO_MICROPHONE.to_owned())?;
+    if let Some((_, info)) = e.extension::<Known>().0.borrow().get(id.as_str()) {
+        return Ok(info.clone());
+    }
+    microphones(e)
+        .microphones()
+        .into_iter()
+        .find(|m| m.id == id.as_str())
+        .ok_or_else(|| format!("no microphone has the id \"{}\"", id.as_str()))
 }
 
 fn warn(e: &Engine, why: &str) {
@@ -591,9 +606,12 @@ fn warn(e: &Engine, why: &str) {
 
 /// Starts capturing; whether it did. One that cannot says why in the log.
 fn begin(e: &Engine, me: ObjectId) -> bool {
-    let Some(info) = chosen(e, me) else {
-        warn(e, NO_MICROPHONE);
-        return false;
+    let info = match chosen(e, me) {
+        Ok(info) => info,
+        Err(why) => {
+            warn(e, &why);
+            return false;
+        }
     };
     let Ok(shared) = e.with::<AudioInput, _>(me, |a| Arc::clone(&a.run.shared)) else {
         return false;
@@ -1118,5 +1136,78 @@ mod cpal_input {
                 ]
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Rig {
+        engine: Engine,
+        microphones: FakeMicrophones,
+        input: ObjectId,
+        warned: Rc<RefCell<Vec<String>>>,
+    }
+
+    impl Rig {
+        fn new() -> Self {
+            let engine = Engine::new();
+            ljos_quick::register(&engine);
+            crate::register(&engine);
+            let microphones = FakeMicrophones::default();
+            microphones.add("Desk microphone", 440.0, 0.5);
+            microphones.add("Headset", 220.0, 0.8);
+            set_microphones(&engine, Rc::new(microphones.clone()));
+            let warned = Rc::new(RefCell::new(Vec::new()));
+            let log = Rc::clone(&warned);
+            engine.set_log_handler(move |entry| log.borrow_mut().push(entry.message.clone()));
+            let input = engine
+                .create_native_incomplete(AudioInput::default(), None)
+                .unwrap();
+            engine.complete(input).unwrap();
+            Self {
+                engine,
+                microphones,
+                input,
+                warned,
+            }
+        }
+
+        /// An input device made here rather than handed out by
+        /// `MediaDevices`, as a program may make one.
+        fn choose(&self, id: &str) {
+            let device = AudioDevice {
+                id: Atom::from(id),
+                description: Atom::from(id),
+                mode: mode::INPUT,
+                ..AudioDevice::default()
+            };
+            let device = self.engine.create_native_incomplete(device, None).unwrap();
+            self.engine.complete(device).unwrap();
+            self.engine
+                .set(self.input, AudioInput::DEVICE, Some(device))
+                .unwrap();
+        }
+    }
+
+    #[test]
+    fn a_device_made_elsewhere_opens_the_microphone_its_id_names() {
+        let rig = Rig::new();
+        rig.choose("Headset");
+        let _tap = tap_microphone(&rig.engine, rig.input, |_| {}).unwrap();
+        assert_eq!(rig.microphones.capturing(), ["Headset"]);
+    }
+
+    #[test]
+    fn a_device_naming_no_microphone_says_which_id_it_named() {
+        let rig = Rig::new();
+        rig.choose("Gone");
+        let _tap = tap_microphone(&rig.engine, rig.input, |_| {}).unwrap();
+        assert!(rig.microphones.capturing().is_empty());
+        assert_eq!(
+            *rig.warned.borrow(),
+            ["AudioInput: no microphone has the id \"Gone\""]
+        );
     }
 }
