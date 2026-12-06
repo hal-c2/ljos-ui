@@ -1,0 +1,91 @@
+// A video call between two WebRTC connections in one window: what the
+// webrtc samples' peerconnection/pc1 page does in a browser.
+//
+//   ljos run examples/webrtc/Video.ljos       (a build with `--features webrtc`)
+//
+// Alice sends a picture and a tone; Bob shows the picture that arrives and
+// how loud the tone is. The picture is the camera's when there is one,
+// else colour bars. It goes as H.264 and the tone as Opus, each encoded
+// and decoded on a thread of its own.
+import Ljos.Core
+import Ljos.Ui
+import Ljos.Layout
+import Ljos.WebRtc
+import QtMultimedia
+
+Rectangle {
+    id: root
+    width: 720
+    height: 330
+    fill: "#f6f7f9"
+
+    MediaDevices { id: devices }
+    readonly property bool hasCamera: Array.isArray(devices.videoInputs) && devices.videoInputs.length > 0
+
+    Camera { id: lens; active: root.hasCamera }
+    MediaTrack { id: picture; kind: "video"; pattern: "bars" }
+    MediaTrack { id: voice; tone: 440 }
+
+    Peer { id: alice; objectName: "alice"; other: bob }
+    Peer {
+        id: bob
+        objectName: "bob"
+        other: alice
+        property RtpReceiver heard
+        property RtpReceiver seen
+        function show(receiver: RtpReceiver, track: MediaTrack): void {
+            track.videoOutput = received
+            seen = receiver
+        }
+        onTrack: (receiver, track) => match (track.kind) {
+            when "video": show(receiver, track);
+            default: heard = receiver;
+        }
+    }
+
+    // A track sends its camera's pictures once it has a camera, and bars
+    // until then.
+    Component.onCompleted: {
+        if (root.hasCamera) picture.camera = lens
+        alice.call("chat", [picture, voice])
+    }
+
+    Text {
+        x: 24; y: 16
+        text: WebRtc.available ? "Ljos.WebRtc: a video call" : "no WebRTC"
+        font.pixelSize: 20
+        font.bold: true
+        color: "#1d2733"
+    }
+
+    Row {
+        x: 24; y: 56
+        spacing: 24
+        Column {
+            spacing: 8
+            Text { text: "Alice sends"; font.pixelSize: 15; color: "#45505c" }
+            Rectangle {
+                width: 320; height: 240; fill: "#1d2733"
+                Text {
+                    anchors.centerIn: parent
+                    text: root.hasCamera ? "the camera" : "colour bars"
+                    color: "#f6f7f9"
+                    font.pixelSize: 15
+                }
+            }
+        }
+        Column {
+            spacing: 8
+            Text {
+                objectName: "bobGot"
+                text: `Bob receives: ${bob.seen?.framesDecoded ?? 0} pictures, sound at ${(bob.heard?.audioLevel ?? 0).toFixed(2)}`
+                font.pixelSize: 15
+                color: "#45505c"
+            }
+            Rectangle {
+                width: 320; height: 240; fill: "#1d2733"
+                VideoOutput { id: received; anchors.fill: parent }
+            }
+        }
+    }
+}
