@@ -4288,7 +4288,10 @@ has run), `terminate()`, and `error`. `error` is empty while the worker
 can run, and says why when it cannot: the module was not shipped with
 the file, or the worker was terminated. A message sent before `ready` is
 answered once it is set. Changing `module` retires the worker and starts
-another. The worker stops when its object goes, as a `WorkerScript` does.
+another; the retired one answers what it was sent before, for a grace.
+`terminate()` stops it at once: what it runs is cut off, and nothing it
+was sent or was answering is delivered, then or after. What is sent
+after is dropped, until a change of `module` starts another. The worker stops when its object goes, as a `WorkerScript` does.
 
 **The module.** It exports `onMessage(message: In): Out | void`, and
 `Out` may be a `Promise`. A value the function returns is posted back,
@@ -4313,9 +4316,14 @@ and types the object from it:
   the module does not give is `ts-no-any`.
 - Both are copied to the other thread, by the rules `WorkerScript`'s
   messages follow (`language/worker-script.feature`). A function, a
-  Promise, a QML object or an object of the page's in either direction
-  is `worker-message`, said at the type the module writes
-  (`Request.then`), or at what it posts.
+  Promise, a QML object, a module, an object of the page's, and a `Map`,
+  an `ArrayBuffer` or a `Uint8Array` (which come out `{}`, `{}` and an
+  object of indexes) in either direction is `worker-message`, said at
+  the type the module writes (`Request.then`), or at what it posts.
+  However the module exports `onMessage` (a function, a `const` bound
+  to an arrow, `export { onMessage }`, or `export { onMessage } from`),
+  a type it does not write is said at its name, as
+  `Parameters<typeof onMessage>[0]` or `ReturnType<typeof onMessage>`.
 
 **The path is written in place.** `module` is a relative path
 (`./sort.lts`, `../work/sort.ts`) written as a string on the object. The
@@ -4335,8 +4343,15 @@ makes a script only for an import.
 
 **What runs on the worker is held to it.** A module a Worker names is a
 worker module, and so is every module it imports, however deep. In a
-worker module `Qt` is `worker-scope`, and the global `postMessage` is
-known. Elsewhere `postMessage` is an unknown name, as it is in any other
+worker module `Qt` is `worker-scope`, and so are `fetch` and the page's
+classes beside it (`Response`, `Request`, `Headers`, `AbortController`,
+`AbortSignal`, `DOMException`), and an import of a value from
+`@ljos/core`: they are the file's thread's. So is an import of a
+JavaScript file (`.js`, `.mjs`): it ships as a script of the file's
+thread, and the checker does not read it for what the worker lacks; it
+is written as a module beside the one that imports it. The language's own classes
+(`Map`, `ArrayBuffer`, `Uint8Array`, `DisposableStack`) are there. The
+global `postMessage` is known. Elsewhere `postMessage` is an unknown name, as it is in any other
 module.
 
 DECISION: the worker is found by the name the file writes, `Worker`,
@@ -4345,23 +4360,30 @@ object is typed only where it is `Ljos.Core`'s `Worker`. A type of
 another module named `Worker` has its module read and shipped, which
 costs a file and changes nothing it does.
 
-DECISION: in a `.qml` file the module is shipped and held to
-`worker-scope`, but the `Worker` is not typed: a `.qml` file's scripts
-are not typed by the checker.
+DECISION: in a `.qml` file, or one that says `pragma Scripts:
+JavaScript`, the Worker is checked as in the dialect: `worker-module`
+for what its `module` names, and `worker-message` and `worker-scope` in
+the module, whose code runs on a thread with no parser all the same. The
+file's own scripts are not typed, so what it sends and hears is not
+checked against the module.
 
-DECISION: a `Worker` whose `module` is not written on it, a component
-built on `Worker` and given its module where it is used, is typed as its
-table has it: it takes and gives `var`.
+DECISION: a component built on `Worker` binds its module in its own
+file, which reads, ships and types it. Where the component is used it
+is typed as its table has it: it takes and gives `var`. A `module`
+bound where it is used is `worker-module`, since that file neither reads
+nor ships it.
 
 DECISION: an `onMessage` that declares no parameter is sent `unknown`.
 What it is sent is not read, so anything goes.
 
-DECISION: `worker-scope` is about `Qt`. A module has no QML scope to
+DECISION: `worker-scope` is about what only the file's thread has:
+`Qt`, the page's network and `@ljos/core`. A module has no QML scope to
 reach: an id or a property of a file is not a name in any module, and
 `unknown-member` says so already.
 
-DECISION: an `onMessage` whose result is inferred is said at its name,
-as `ReturnType<typeof onMessage>`, when that result cannot be copied.
+DECISION: an `onMessage` whose result or parameter is not written is
+said at its name, as `ReturnType<typeof onMessage>` or
+`Parameters<typeof onMessage>[0]`, when it cannot be copied.
 
 Not built yet:
 
@@ -4398,9 +4420,9 @@ print. Those the checker builds are marked ✓.
 | ✓ `i18n-concat` (warning) | A translated text is not joined to another value with `+`: the two are one message (§4.13). |
 | ✓ `unknown-route` | A `Link`'s `to` or a `navigate` call's location, written as a string, is matched by a `Route` of the project (ARCHITECTURE.md §10.4). |
 | ✓ `route-params` | A path with parameters (`/users/:id`) is given exactly the parameters it names. |
-| ✓ `worker-module` | A `Worker`'s `module` is a relative path to a `.lts` or `.ts` module, written in place, that exists and exports `onMessage` (§4.28). |
-| ✓ `worker-message` | What goes to a worker and comes back is copied: no function, Promise, QML object or object of the page's in `onMessage`'s parameter, its result, or what the module posts (§4.28). |
-| ✓ `worker-scope` | A worker module, and every module it imports, runs without `Qt` or QML objects; the message says to pass what it needs (§4.28). |
+| ✓ `worker-module` | A `Worker`'s `module` is a relative path to a `.lts` or `.ts` module, written in place on an object written `Worker`, that exists and exports `onMessage` (§4.28). |
+| ✓ `worker-message` | What goes to a worker and comes back is copied: no function, Promise, QML object, module, object of the page's, `Map`, `ArrayBuffer` or `Uint8Array` in `onMessage`'s parameter, its result, or what the module posts (§4.28). |
+| ✓ `worker-scope` | A worker module, and every module it imports, runs without `Qt`, QML objects, `fetch` and the page's classes, what `@ljos/core` gives, or a JavaScript file it imports; the message says to pass what it needs (§4.28). |
 | ✓ `ts-lts-syntax` | No `match`, `is` or `\|>` in a `.ts` module; the fix renames it to `.lts` and rewrites the imports that name it (§4.21). |
 | ✓ `module-clash` | No `name.ts` and `name.lts` in the same directory: one module name, one file (§4.21). |
 | `qml-ljos-syntax` (error) | No `import Ljos.Ui`, `match`, `is` or `\|>` in a `.qml` file; the fix renames it to `.ljos` and rewrites what names it by its file name (§4.23). |
