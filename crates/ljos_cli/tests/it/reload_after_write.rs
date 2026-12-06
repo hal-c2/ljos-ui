@@ -9,7 +9,7 @@
 //! ignored by default for its length; run it with
 //!
 //! ```text
-//! cargo test -p ljos_cli --test reload_after_write -- --ignored --nocapture
+//! cargo test -p ljos_cli --test it -- reload_after_write:: --ignored --nocapture
 //! ```
 //!
 //! `LJOS_RELOAD_EDITS` sets the number of edits (200 by default).
