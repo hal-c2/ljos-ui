@@ -24,18 +24,23 @@ unfinished=$(jq -r 'to_entries[] | select(.value.result != "success" and .value.
 
 open_issue=$(gh issue list --repo "$repo" --label main-check --state open --limit 1 --json number --jq '.[0].number // empty')
 # A missing `verified` is a 404, and its error body comes out on stdout: only the sha of an
-# answer that succeeded is a sha. Any other failure stops the report, which must not take an
-# unread ref for none and create it over a newer one.
+# answer that succeeded is a sha. Any other failure must not be taken for none: a pass stops
+# there rather than create `verified` over a newer one (unreported, the next main check looks
+# again), and a failure is still filed, without the range `verified` would give.
 lookup_err=$(mktemp)
 trap 'rm -f "$lookup_err"' EXIT
+unread=""
 if verified=$(gh api "repos/$repo/git/ref/heads/verified" --jq .object.sha 2>"$lookup_err"); then
   :
 elif grep -q "HTTP 404" "$lookup_err"; then
   verified=""
 else
   cat "$lookup_err" >&2
-  echo "::error title=Main check::could not read the verified branch; nothing reported"
-  exit 1
+  verified="" unread=1
+  if [ -z "$unfinished" ]; then
+    echo "::error title=Main check::could not read the verified branch; nothing reported"
+    exit 1
+  fi
 fi
 
 if [ -z "$unfinished" ]; then
@@ -83,7 +88,9 @@ if ! failed=$(gh api --paginate "repos/$repo/actions/runs/$RUN_ID/attempts/${RUN
 elif [ -z "$failed" ]; then
   failed="$needed"
 fi
-if [ -n "$verified" ]; then
+if [ -n "$unread" ]; then
+  range="Commit range unavailable (the \`verified\` branch could not be read); any commit up to $short may have broken it."
+elif [ -n "$verified" ]; then
   range="Commits since \`verified\` ([compare]($server/$repo/compare/$verified...$sha)):"$'\n'
   if commits=$(gh api "repos/$repo/compare/$verified...$sha" \
     --jq '.commits[] | "- \(.sha[0:10]) \(.commit.message | split("\n")[0])"'); then
