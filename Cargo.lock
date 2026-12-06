@@ -5099,6 +5099,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ljos_lottie_module"
+version = "0.0.0"
+dependencies = [
+ "ljos_dylib",
+ "ljos_lottie",
+]
+
+[[package]]
 name = "ljos_macros"
 version = "0.0.0"
 dependencies = [

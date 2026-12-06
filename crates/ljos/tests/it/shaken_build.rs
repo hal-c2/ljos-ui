@@ -5,7 +5,8 @@
 
 use std::path::Path;
 
-use ljos::build::{BuildError, Options, Shake};
+use ljos::build::{BuildError, Crate, Options, Shake};
+use ljos::prelude::*;
 
 fn write(root: &Path, name: &str, text: &str) {
     let path = root.join(name);
@@ -105,4 +106,51 @@ fn a_name_a_shaken_build_cannot_find_stops_it() {
     );
     // Not shaken, it builds: the run says the file is not there.
     built(Options::new().without_sources(), dir.path(), out.path()).unwrap();
+}
+
+/// A type of a crate of its own, as a module library of a set is.
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Example.Glow", name = "Glow")]
+pub struct Glow {
+    #[ljos(notify)]
+    pub level: f64,
+}
+
+fn register_glow(engine: &Engine) {
+    engine.register_module(ljos::module!("Example.Glow" 1.0 => [Glow]));
+}
+
+const GLOW: Crate = Crate {
+    path: "glow::register",
+    register: register_glow,
+};
+
+/// A program on the shared runtime loads a module library when a file
+/// imports it (docs/research/15-runtime-modules.md §4): its QML is
+/// compiled against the crate, and the program neither registers nor
+/// links it. One that registers the crate names it in `modules.rs`.
+#[test]
+fn a_crate_the_set_loads_is_compiled_against_and_left_out_of_the_registration() {
+    let (dir, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    write(
+        dir.path(),
+        "Main.qml",
+        "import QtQuick\nimport Example.Glow\nItem { Glow { level: 2 } }\n",
+    );
+    let shaken = || Options::new().without_sources().with_shake(Shake::Types);
+
+    let (source, modules) = built(shaken().loading(&[GLOW]), dir.path(), out.path()).unwrap();
+    let compiled: Vec<&str> = source.keys().collect();
+    assert_eq!(compiled, ["Main"], "{modules}");
+    assert_eq!(source.failures().count(), 0, "{modules}");
+    assert!(!modules.contains("glow::register"), "{modules}");
+
+    let (_, modules) = built(shaken().registering(&[GLOW]), dir.path(), out.path()).unwrap();
+    assert!(modules.contains("    glow::register(engine);"), "{modules}");
+
+    // Neither registered nor loaded, the import names nothing installed:
+    // the build stops, or the file is packed as one that failed.
+    if let Ok((source, modules)) = built(shaken(), dir.path(), out.path()) {
+        assert_eq!(source.failures().count(), 1, "{modules}");
+    }
 }

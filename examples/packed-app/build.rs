@@ -47,11 +47,8 @@ const CRATES: &[Crate] = &[
         path: "ljos_jsonmodel::register",
         register: ljos_jsonmodel::register,
     },
-    #[cfg(feature = "lottie")]
-    Crate {
-        path: "ljos_lottie::register",
-        register: ljos_lottie::register,
-    },
+    #[cfg(all(feature = "lottie", not(feature = "dylib")))]
+    LOTTIE,
     #[cfg(feature = "timeline")]
     Crate {
         path: "ljos_timeline::register",
@@ -63,6 +60,21 @@ const CRATES: &[Crate] = &[
         register: ljos_positioning::register,
     },
 ];
+
+/// The modules a set carries as libraries of their own (`bundle --dylib`
+/// lays each out in `lib/ljos/`). A program on the shared runtime leaves
+/// them out of its registration, and the runtime loads one the first time
+/// a file imports it; a static program registers them with the rest.
+const LOADED: &[Crate] = &[
+    #[cfg(all(feature = "lottie", feature = "dylib"))]
+    LOTTIE,
+];
+
+#[cfg(feature = "lottie")]
+const LOTTIE: Crate = Crate {
+    path: "ljos_lottie::register",
+    register: ljos_lottie::register,
+};
 
 fn main() {
     for var in [
@@ -112,7 +124,8 @@ fn main() {
         .without_sources()
         .with_root(root.as_str())
         .with_shake(shake)
-        .registering(CRATES);
+        .registering(CRATES)
+        .loading(LOADED);
     for pattern in std::env::var("LJOS_APP_KEEP").unwrap_or_default().lines() {
         let pattern = pattern.trim();
         if !pattern.is_empty() {
