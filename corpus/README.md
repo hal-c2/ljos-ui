@@ -8,6 +8,7 @@ copied, or edited (CLEAN_ROOM.md). `qml6` is a black box that is run and whose p
 |---|---|
 | `examples.json` | the examples the gallery runs, and how |
 | `expected.json` | the committed ratchet |
+| `environment.json` | the variables an example's own build starts it with (todolist's `QML_COMPAT_RESOLVE_URLS_ON_ASSIGNMENT`), which `gallery:run` sets unless the caller did |
 | `harness/reference.qml` | our own QML that loads an example in `qml6`, waits and saves a picture |
 | `harness/overlay.sh` | writes a `qmldir` per CMake-registered module so plain `qml6` finds it |
 | `reference/` | the Qt pictures; git-ignored, made on each machine |

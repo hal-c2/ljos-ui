@@ -70,21 +70,17 @@ if [ -f "$root/corpus/qtdoc/$dir/qtquickcontrols2.conf" ] && [ -z "${QT_QUICK_CO
   export QT_QUICK_CONTROLS_CONF="$root/corpus/qtdoc/$dir/qtquickcontrols2.conf"
 fi
 
-# The example's build may start it with Qt 5's way of resolving a url as it is written (todolist's
-# pages hand their buttons icons from beside them, through aliases): its C++ says so with
-# qputenv, its .qmlproject in its Environment.
-if [ -z "${QML_COMPAT_RESOLVE_URLS_ON_ASSIGNMENT+set}" ]; then
-  compat="$(
-    find "$root/corpus/qtdoc/$dir" -maxdepth 2 \( -name '*.qmlproject' -o -path '*/src/*.h' -o -path '*/src/*.cpp' \) -type f -print0 |
-      xargs -0 -r sed -n -E \
-        -e 's/.*qputenv\("QML_COMPAT_RESOLVE_URLS_ON_ASSIGNMENT", *"([^"]*)"\).*/\1/p' \
-        -e 's/^[[:space:]]*QML_COMPAT_RESOLVE_URLS_ON_ASSIGNMENT[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/p' |
-      sed -n 1p
-  )"
-  if [ -n "$compat" ]; then
-    export QML_COMPAT_RESOLVE_URLS_ON_ASSIGNMENT="$compat"
-  fi
-fi
+# The variables the example's own build starts it with (corpus/environment.json): todolist's
+# resolves a url where it is written, as Qt 5 did, so its pages can hand their buttons icons from
+# beside them, through aliases. One the caller set wins.
+while IFS=$'\t' read -r name value; do
+  [ -n "${!name+set}" ] || export "$name=$value"
+done < <(python3 - "$root/corpus/environment.json" "$id" <<'EOF'
+import json, sys
+for name, value in json.load(open(sys.argv[1])).get(sys.argv[2], {}).items():
+    print(f"{name}\t{value}")
+EOF
+)
 
 # corpus/standins/<id> is QML for the C++ types of the example's own build: each module there
 # answers the import of its name.
