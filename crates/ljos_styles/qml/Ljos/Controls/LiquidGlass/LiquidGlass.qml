@@ -43,8 +43,13 @@ QtObject {
     // Measured on macOS 27 against SwiftUI's glassEffect(.regular) with
     // tools/liquid-glass-reference (PR #942, shots/pr-942-mac): it shows
     // no dispersion, and its rim is a 1-point line on the top and bottom
-    // edges, +57 levels at the edge pixel (§10.4). The small and medium
-    // shadows were not measured cleanly and keep the first guesses. The
+    // edges, +57 levels at the edge pixel (§10.4). The small shadow is
+    // Apple's under a glass button (Mac round 9: a faint band cast 9
+    // down, 1.1 times as dark in dark mode, where a panel's is 1.55;
+    // its 0.010 is 0.008 here, as a colour's alpha is 8 bits and 0.010
+    // rounds to 3/255, a level more than Apple's on #cc);
+    // the medium one keeps the first guess. `shadowDark` is how much
+    // darker it is in dark mode. The
     // blur, the clarity, the lens and the light spilled in at the edge
     // are not the tier's but the shape's: see blurFor, clarityFor,
     // edgeFor, lensingFor and spillWidthFor.
@@ -53,17 +58,20 @@ QtObject {
         case glass.medium:
             return {
                 dispersion: 0, rim: 0.25,
-                shadowBlur: 14, shadowAlpha: 0.14, shadowOffset: 4
+                shadowBlur: 14, shadowAlpha: 0.14, shadowOffset: 4,
+                shadowDark: glass.darkShadow
             }
         case glass.large:
             return {
                 dispersion: 0, rim: 0.25,
-                shadowBlur: 30, shadowAlpha: 0.10, shadowOffset: 8
+                shadowBlur: 30, shadowAlpha: 0.10, shadowOffset: 8,
+                shadowDark: glass.darkShadow
             }
         default:
             return {
                 dispersion: 0, rim: 0.25,
-                shadowBlur: 6, shadowAlpha: 0.10, shadowOffset: 2
+                shadowBlur: 3.25, shadowAlpha: 0.008, shadowOffset: 9,
+                shadowDark: 1.1
             }
         }
     }
@@ -196,9 +204,9 @@ QtObject {
         return Math.min(width, height) * (dark ? glass.lerp(0.67, 0.5, t) : glass.lerp(0.24, 0.29, t))
     }
 
-    // DECISION: the research gives each tier's shadow blur and alpha but
-    // no offset; a third of the blur, rounded, puts the light above as
-    // macOS's other shadows do (2, 4 and 8 above).
+    // DECISION: the research gives the medium tier's shadow blur and
+    // alpha but no offset; a third of the blur, rounded, puts the light
+    // above as macOS's other shadows do (4 above).
 
     // The material's colour (§5, §10.6, §10.14), fitted to Apple's grey
     // ramp, colour bars and stripes under small and large glass at both
@@ -338,10 +346,11 @@ QtObject {
     // black or half white.
     readonly property real contrastFill: 0.85
     readonly property real borderAlpha: 0.5
-    // Dark glass's shadow is darker and wider: Apple's is 1.55 times as
+    // Dark glass's shadow is darker and wider: a panel's is 1.55 times as
     // dark and 1.1 times as blurred in dark mode over the same content
-    // (§10.8). DECISION: it follows the glass's appearance, not what
-    // lies beneath it.
+    // (§10.8; a button's is 1.1 as dark, the small tier's `shadowDark`).
+    // DECISION: it follows the glass's appearance, not what lies beneath
+    // it.
     readonly property real darkShadow: 1.55
     readonly property real darkShadowBlur: 1.1
     // Apple's shadow falls below the glass: beside it the 1–8 pt band

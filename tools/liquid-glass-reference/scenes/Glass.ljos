@@ -124,23 +124,24 @@ BackdropEffect {
     rimWidth: 1
     lightAngle: -90
     rimOpposite: 1
-    // LiquidGlass.darkShadow and darkShadowBlur: dark glass's shadow is
-    // 1.55 times as dark and 1.1 times as wide.
+    // LiquidGlass.tier's shadowDark and darkShadowBlur: dark glass's
+    // shadow is 1.1 times as wide, and 1.55 times as dark (1.1 small).
     readonly property real tierShadowBlur: match (tier) {
-        when "small": 6;
+        when "small": 3.25;
         when "medium": 14;
         default: 30;
     }
     readonly property real tierShadowAlpha: match (tier) {
-        when "small": 0.10;
+        when "small": 0.008;
         when "medium": 0.14;
         default: 0.10;
     }
     shadowBlur: tierShadowBlur * (dark ? 1.1 : 1)
     // `.clear` casts none.
-    shadowColor: rgba(0, 0, 0, variant ? 0 : tierShadowAlpha * (dark ? 1.55 : 1))
+    readonly property real tierShadowDark: tier === "small" ? 1.1 : 1.55
+    shadowColor: rgba(0, 0, 0, variant ? 0 : tierShadowAlpha * (dark ? tierShadowDark : 1))
     shadowOffsetY: match (tier) {
-        when "small": 2;
+        when "small": 9;
         when "medium": 4;
         default: 8;
     }

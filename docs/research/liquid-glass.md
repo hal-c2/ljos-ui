@@ -259,12 +259,13 @@ alike, whatever the light's angle (`rimSpike` and `rimSpikeWidth`:
 `LiquidGlass.rimSpikeLight` 0.25 over 0.69 of a point, `rimSpikeDark`
 0.28 over 0.64): Apple's first device pixel is +61 over its neighbour.
 No dispersion
-shows. The small and medium shadows are still the first guesses (the
-scenes do not separate them from the stripes).
+shows. The medium shadow is still the first guess (the scenes do not
+separate it from the stripes); the small one is a glass button's
+(§10.8, round 9).
 
 | Tier | Used by | blur, clarity | lensing | edge | spill | dispersion | rim | fill, Clear → Tinted (light / dark) | shadow (blur, alpha) |
 |---|---|---|---|---|---|---|---|---|---|
-| small | buttons, toggles' thumbs, slider thumbs, segment pills, toolbar items | by size | by size | by size | by size | 0 | 0.25 | 0 → 0.481 / 0.142 → 0.568 | 6, 0.10 |
+| small | buttons, toggles' thumbs, slider thumbs, segment pills, toolbar items | by size | by size | by size | by size | 0 | 0.25 | 0 → 0.481 / 0.142 → 0.568 | 3.25, 0.008 (offset 9; ×1.1 dark) |
 | medium | toolbars, tab bars, search fields, popovers | by size | by size | by size | by size | 0 | 0.25 | by size | 14, 0.14 |
 | large | sidebars, menus, sheets, alerts | by size | by size | by size | by size | 0 | 0.25 | 0.089 → 0.572 / 0.25 → 0.603 | 30, 0.10 (offset 8) |
 
@@ -459,7 +460,8 @@ How these values change:
   242) against (159, 243, 244).
 - **Dark glass's shadow** is 1.55 times as dark and 1.1 times as blurred
   as light glass's over the same content (`darkShadow`,
-  `darkShadowBlur`). DECISION: it follows the glass's appearance, not
+  `darkShadowBlur`), under a panel; under a glass button 1.1 times as
+  dark (the small tier's `shadowDark`, §10.8). DECISION: it follows the glass's appearance, not
   what lies beneath it: Apple's measured the same over black and white
   stripes.
 - **The shadow falls below the glass.** Beside Apple's glass it is about
@@ -993,6 +995,21 @@ and notify API, per platform).
    −3.2, where Apple reads −3.5 and Ljós read −6; below unchanged.
    DECISION: the slope along the offset comes from two more samples of
    the field half a point either side, not from a normalised gradient.
+   Round 9, the heights scene's five glass buttons (13 to 36 tall) over
+   the colour bars, 2 to 14 pt below each at 2x: Apple casts a faint
+   flat band, 1.3 to 1.9 levels (0.010 of the bar's luma) to about 7
+   pt, gone by 10 to 11, the same at every size; nothing above, about
+   a level for a point beside. Fitted to Ljós's shadow (the outline
+   moved down, a smoothstep over ±blur): offset 9, blur 3.25, alpha
+   0.010 in light (RMS 0.15 levels; 1.23 with no shadow); dark 9, 4,
+   0.011. With the dark blur at 1.1 × 3.25 the dark fit is 0.19 either
+   way, but 1.55 times the alpha gives 0.62, so the small tier is 1.1
+   times as dark in dark mode (`shadowDark`). Ljós's first guess (blur
+   6, 0.10, offset 2) read 8 to 15 levels a point below, gone by 6.
+   The style sets 0.008: a colour's alpha is 8 bits, and 0.010 rounds
+   to 3/255, which darkens #cc by 3 levels where Apple's darkens by 2.
+   DECISION: every small glass (thumbs, pills, toolbar items) takes the
+   button's shadow.
 9. The spacing and bridge profile of `GlassEffectContainer(spacing: 20)`
    with a 10 px gap.
    Measured on macOS 27 (round 4): the two capsules reach into the 10 px

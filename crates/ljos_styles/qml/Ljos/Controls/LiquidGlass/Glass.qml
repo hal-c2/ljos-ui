@@ -167,7 +167,7 @@ Item {
     // either appearance (§10.8).
     readonly property color shadowColorAmount: Qt.rgba(0, 0, 0, clear ? 0
                                                        : tier.shadowAlpha * presence
-                                                         * (dark ? LiquidGlass.darkShadow : 1))
+                                                         * (dark ? tier.shadowDark : 1))
     readonly property real shadowBlurAmount: tier.shadowBlur * (dark ? LiquidGlass.darkShadowBlur : 1)
     readonly property real shadowSidesAmount: dark ? LiquidGlass.shadowSidesDark : LiquidGlass.shadowSidesLight
     // DECISION: under Reduce Transparency BackdropEffect draws this

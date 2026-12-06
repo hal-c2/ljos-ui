@@ -787,10 +787,13 @@ Feature: Liquid Glass in the macOS and iOS styles
         | false | false | 12   | -15     | 2       | 0.66  |
 
     Scenario Outline: Dark glass casts a darker, wider shadow
-      # Apple's shadow is 1.55 times as dark and 1.1 times as blurred in
-      # dark mode over the same content; it follows the glass's
-      # appearance, not what lies beneath it. A small tier's shadow is
-      # blur 6 at 0.10.
+      # Apple's shadow is 1.1 times as blurred in dark mode over the same
+      # content, and 1.55 times as dark under a panel; it follows the
+      # glass's appearance, not what lies beneath it. Under a glass
+      # button (the small tier) it is a faint band cast 9 down, blur 3.25
+      # at 0.008, and 1.1 times as dark (Mac round 9's heights scene:
+      # light offset 9, blur 3.25, 0.010; dark 9, 4, 0.011; 0.008 is 2/255,
+      # as 0.010 in a colour's 8 bits rounds to a level more than Apple's).
       Given the QML:
         """qml
         import QtQuick
@@ -802,19 +805,21 @@ Feature: Liquid Glass in the macOS and iOS styles
           property real shadowAlpha: glass.shadowColorAmount.a
           Glass {
             id: glass; x: 50; y: 80; width: 100; height: 40
-            size: LiquidGlass.small; schemeDark: <dark>; adaptsToContent: false
+            size: LiquidGlass.<size>; schemeDark: <dark>; adaptsToContent: false
           }
         }
         """
       When 100 milliseconds pass
       Then the property "shadowBlur" of "probe" is within 0.001 of <blur>
-      And the property "shadowAlpha" of "probe" is within 0.005 of <alpha>
+      And the property "shadowAlpha" of "probe" is within 0.0005 of <alpha>
 
       Examples:
-        | beneath | dark  | blur | alpha |
-        | #ffffff | false | 6    | 0.10  |
-        | #000000 | false | 6    | 0.10  |
-        | #ffffff | true  | 6.6  | 0.155 |
+        | size  | beneath | dark  | blur  | alpha  |
+        | small | #ffffff | false | 3.25  | 0.008  |
+        | small | #000000 | false | 3.25  | 0.008  |
+        | small | #ffffff | true  | 3.575 | 0.0088 |
+        | large | #ffffff | false | 30    | 0.10   |
+        | large | #ffffff | true  | 33    | 0.155  |
 
     Scenario Outline: Glass's shadow falls below it, and less of it beside
       # Beside Apple's regular and tinted glass the 1–8 pt band darkens
