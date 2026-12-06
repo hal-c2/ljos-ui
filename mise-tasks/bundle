@@ -279,7 +279,9 @@ stripper() {
 # against, read from its NEEDED entries: the build directory keeps every
 # earlier build's runtime beside this one's, and the toolchain could hold
 # more than one libstd, so a glob could pick a file the program never
-# loads.
+# loads. Read before the loop: a tool missing ends needed_of's subshell, and
+# a here-doc would hand the loop nothing and the task would blame the link.
+needed="$(needed_of "$built")" || exit 1
 runtime="" std=""
 while IFS= read -r lib; do
   case "$lib" in
@@ -290,7 +292,7 @@ while IFS= read -r lib; do
     libstd-*.so) std="$lib" ;;
   esac
 done <<EOF_NEEDED
-$(needed_of "$built")
+$needed
 EOF_NEEDED
 [ -n "$runtime" ] ||
   die "$(task_name): $built needs no libljos_dylib.so, so it was linked statically (is packed-app's dylib feature on?)"
