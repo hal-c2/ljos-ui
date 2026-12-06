@@ -332,7 +332,12 @@ impl Packed {
                 .iter()
                 .map(|c| (c.name.clone(), c.objects.len()))
                 .collect(),
-            described: main.docs.entries.iter().map(|doc| doc.component.clone()).collect(),
+            described: main
+                .docs
+                .entries
+                .iter()
+                .map(|doc| doc.component.clone())
+                .collect(),
             modules: main
                 .scripts
                 .iter()
@@ -381,7 +386,10 @@ fn a_shaken_build_leaves_out_what_nothing_uses_and_the_descriptions() {
     assert!(main.described.is_empty(), "{:?}", main.described);
     let exports = ljos_compiler::prune::exports;
     assert_eq!(exports(main.module("logic.lts")), names(&["square"]));
-    assert_eq!(main.module("unread.lts"), ljos_compiler::prune::SKIPPED_MODULE);
+    assert_eq!(
+        main.module("unread.lts"),
+        ljos_compiler::prune::SKIPPED_MODULE
+    );
 
     // The report says the same of the files as compiled.
     let compiled = ljos::dev::compile(dir.path(), None, ljos::dev::OnError::Fail).unwrap();
@@ -431,7 +439,10 @@ fn a_build_that_does_not_shake_or_keeps_its_sources_keeps_every_component_and_ex
         assert_eq!(main.objects("Old"), 2);
         assert!(main.describes(Some("Old")), "{:?}", main.described);
         let exports = ljos_compiler::prune::exports;
-        assert_eq!(exports(main.module("logic.lts")), names(&["cube", "square"]));
+        assert_eq!(
+            exports(main.module("logic.lts")),
+            names(&["cube", "square"])
+        );
         assert_eq!(exports(main.module("unread.lts")), names(&["answer"]));
         let dead = options.dead_code(&compiled, &reach_beside(out.path()));
         assert_eq!(dead, ljos::build::DeadCode::Kept);

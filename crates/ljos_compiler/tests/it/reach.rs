@@ -200,7 +200,9 @@ fn an_export_imported_under_another_name_is_read() {
         "{scripts:?}"
     );
     assert!(
-        scripts.get(logic).is_some_and(|read| !read.contains("square")),
+        scripts
+            .get(logic)
+            .is_some_and(|read| !read.contains("square")),
         "{scripts:?}"
     );
 }

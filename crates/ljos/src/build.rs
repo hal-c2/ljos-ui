@@ -1777,7 +1777,12 @@ fn write_rust(
                     let within = ljos_compiler::prune::written_in(&file, names);
                     file.exprs
                         .iter()
-                        .map(|e| within.get(e.scope.component.index()).copied().unwrap_or(false))
+                        .map(|e| {
+                            within
+                                .get(e.scope.component.index())
+                                .copied()
+                                .unwrap_or(false)
+                        })
                         .collect()
                 })
                 .unwrap_or_default();
