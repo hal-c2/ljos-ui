@@ -521,7 +521,7 @@ fn qml_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// `cargo test --release -p ljos_mcp_author --test front -- --ignored --nocapture`
+/// `cargo test --release -p ljos_mcp_author --test it -- front:: --ignored --nocapture`
 ///
 /// Qt's own documentation and examples are valid QML, so almost everything
 /// reported is a false positive or a project that cannot be seen whole.
