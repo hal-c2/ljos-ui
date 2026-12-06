@@ -257,7 +257,7 @@ class Total(unittest.TestCase):
         with open(path, "w", encoding="utf-8") as f:
             json.dump(dict({
                 "name": name, "profile": "dylib", "target": "x86_64-unknown-linux-gnu", "rustc": "rustc 1.98.1",
-                "bytes": {"stripped": stripped, "gzip9": gzip9, "unstripped": stripped * 2},
+                "bytes": {"stripped": stripped, "gzip9": gzip9, "unstripped": (stripped or 0) * 2},
             }, **extra), f)
         return path
 
@@ -276,6 +276,19 @@ class Total(unittest.TestCase):
         with self.assertRaises(Failure) as said:
             total(paths)
         self.assertIn("of one build", str(said.exception))
+
+    def test_a_file_with_no_stripped_size_is_no_part_of_a_total(self):
+        # A budget's check reads the total's stripped size, so a report
+        # without one would pass a set under budget that it never weighed.
+        for stripped in (0, None):
+            paths = [self.report("bin/app", 1_000, 400), self.report("lib/x.so", stripped, 400)]
+            with self.subTest(stripped=stripped), self.assertRaises(Failure) as said:
+                total(paths)
+            self.assertIn("no stripped size", str(said.exception))
+
+    def test_a_total_says_which_rustc_built_the_set(self):
+        got = total([self.report("bin/app", 1_000, 400), self.report("lib/libstd-2c3d.so", 2_000, 900)])
+        self.assertEqual(got["rustc"], "rustc 1.98.1")
 
     def test_the_command_line_writes_a_total_a_budget_checks(self):
         paths = [self.report("bin/app", 1_000, 400), self.report("lib/libstd-2c3d.so", 2_000, 900)]
