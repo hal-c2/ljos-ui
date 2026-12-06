@@ -247,8 +247,9 @@ Feature: A program built from a directory carries only what its files reach
 
     A program's style is chosen as its QML compiles (QT_QUICK_CONTROLS_STYLE,
     else the configuration file QT_QUICK_CONTROLS_CONF names, else the
-    platform's), so a shaken build carries that style, its fallback, and
-    of them only the files its controls reach.
+    program's own qtquickcontrols2.conf, which a Qt build compiles in, else
+    the platform's), so a shaken build carries that style, its fallback,
+    and of them only the files its controls reach.
 
     Background:
       Given the file "Main.qml":
@@ -289,6 +290,20 @@ Feature: A program built from a directory carries only what its files reach
       And the command's output does not mention "QtQuick/Controls/Fusion"
       And the command's output does not mention "QtQuick/Controls/Universal"
       And the command's output does not mention "Ljos/Controls"
+
+    Scenario: A shaken build of an app whose qtquickcontrols2.conf names Material keeps Material and leaves out the style the conf does not name
+      Given the text file "qtquickcontrols2.conf":
+        """
+        [Controls]
+        Style=Material
+        """
+      And the author's environment has no "QT_QUICK_CONTROLS_STYLE"
+      When the author runs "mise-tasks/bundle . --dry --list-styles"
+      Then the command exits with status 0
+      And the command's output mentions "style: Material, falling back to Basic"
+      And the command's output mentions "QtQuick/Controls/Material/Button"
+      And the command's output does not mention "QtQuick/Controls/Fusion"
+      And the command's output does not mention "QtQuick/Controls/Universal"
 
     Scenario: A style the program imports by name is its style, whatever the environment says
       Given the file "Main.qml":
