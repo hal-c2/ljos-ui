@@ -14,7 +14,8 @@
 //! `differentiateWithoutColor`, `showBorders`, `liquidGlass`, `glassTint`,
 //! `glassLook`) and the user's accent colour (`accentColor`) follow the
 //! same path; docs/research/liquid-glass.md §7 says what each
-//! does to a material.
+//! does to a material. A control's `palette.accent` follows the accent in
+//! turn (`ljos_controls`).
 //!
 //! The colour scheme is the one value an application may set
 //! (`Qt.styleHints.colorScheme = Qt.ColorScheme.Dark`). What it asked for
