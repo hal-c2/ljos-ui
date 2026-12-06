@@ -15,7 +15,7 @@ use ljos_engine::{Engine, LjosType, MetaRef, ObjectId, Value};
 use ljos_quick::keys::{KeyItem, Shortcut, key, register_key_item};
 use ljos_quick::{Accessible, Item, KeyEvent, KeyKind, Rectangle};
 
-mod common;
+use crate::common;
 use common::{make, set};
 
 thread_local! {

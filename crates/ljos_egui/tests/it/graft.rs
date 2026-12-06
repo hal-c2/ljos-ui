@@ -14,7 +14,7 @@ use ljos_egui::LjosView;
 use ljos_engine::{Engine, LjosType, MetaRef, ObjectId, Value};
 use ljos_quick::{Accessible, Item, MouseArea, Rectangle};
 
-mod common;
+use crate::common;
 use common::{make, set};
 
 const SUB: TreeId = TreeId(Uuid::from_u128(0x6c6a_6f73_0000_0000_0000_0000_0000_0001));

@@ -13,7 +13,7 @@ use ljos_engine::{Engine, ObjectId, Value};
 use ljos_quick::{Flickable, Item};
 use ljos_runtime::VirtualClock;
 
-mod common;
+use crate::common;
 use common::make;
 
 fn num(e: &Engine, o: ObjectId, name: &str) -> f64 {

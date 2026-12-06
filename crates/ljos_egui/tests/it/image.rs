@@ -11,7 +11,7 @@ use ljos_engine::{Engine, ObjectId, Value};
 use ljos_quick::{Image, ImageStore, Item, image_status};
 use ljos_runtime::ComputePool;
 
-mod common;
+use crate::common;
 use common::{gpu_turn, make, set};
 
 /// A 4 by 2 PNG: the left half red, the right half blue.
