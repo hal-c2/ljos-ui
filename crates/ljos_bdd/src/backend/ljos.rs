@@ -340,6 +340,7 @@ fn report_all(engine: &Engine, p: ljos_a11y::SystemPrefs) {
             reduced_motion: Some(p.reduced_motion),
             font_scale: Some(p.font_scale),
             screen_reader_active: Some(p.screen_reader_active),
+            accent: Some(p.accent),
         },
     );
 }
@@ -364,6 +365,7 @@ fn change_setting(p: &mut ljos_a11y::SystemPrefs, setting: super::SystemSetting)
         S::ReducedMotion(reduced) => p.reduced_motion = reduced,
         S::FontScale(scale) => p.font_scale = scale,
         S::ScreenReader(active) => p.screen_reader_active = active,
+        S::Accent(accent) => p.accent = accent,
         // Not a preference; `apply` hands it to the engine before this.
         S::DragDistance(_) => {}
     }

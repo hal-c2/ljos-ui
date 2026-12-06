@@ -973,6 +973,8 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         let number = |name: &str| field(name, Ty::NUMBER, true);
         let boolean = |name: &str| field(name, Ty::BOOLEAN, true);
         self.arena.intern(Kind::Record(notifying(vec![
+            // Ours: the user's accent, invalid while the system names none.
+            field("accentColor", Ty::COLOR, true),
             field("accessibility", accessibility, true),
             field("colorScheme", scheme, false),
             field("contextMenuTrigger", trigger, false),
