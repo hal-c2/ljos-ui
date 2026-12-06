@@ -131,6 +131,44 @@ struct Workers {
     /// [`set_workers_profiled`]: given to the workers started from now on
     /// as well as those running.
     profiled: Cell<bool>,
+    /// The workers that ended while script was recorded, with what they
+    /// ran in it: the recording's until it ends ([`recorded_workers`]).
+    ended: RefCell<Vec<WorkerInfo>>,
+}
+
+impl Workers {
+    /// Lets go of `owner`'s retired workers whose threads have ended.
+    fn sweep(&self, me: ObjectId, owner: &mut Owner) {
+        let (ended, running): (Vec<Retired>, _) = std::mem::take(&mut owner.retired)
+            .into_iter()
+            .partition(Retired::is_finished);
+        owner.retired = running;
+        self.keep(me, owner.kind, ended.iter().map(Retired::probe));
+    }
+
+    /// Keeps the counts of workers `me` let go of while script is
+    /// recorded, so that what they ran stays in the recording.
+    fn keep(&self, me: ObjectId, kind: Kind, probes: impl Iterator<Item = WorkerProbe>) {
+        if !self.profiled.get() {
+            return;
+        }
+        self.ended.borrow_mut().extend(
+            probes
+                .filter(|p| p.stats().script_runs > 0)
+                .map(|probe| info(me, kind, probe, false)),
+        );
+    }
+}
+
+fn info(owner: ObjectId, kind: Kind, probe: WorkerProbe, current: bool) -> WorkerInfo {
+    WorkerInfo {
+        owner,
+        owner_type: kind.type_name(),
+        source: probe.label().to_owned(),
+        generation: probe.id().generation,
+        current,
+        probe,
+    }
 }
 
 /// How long a worker of an earlier source may go on answering what it was
@@ -162,21 +200,12 @@ struct Owner {
 
 impl Owner {
     fn at_rest(&self) -> bool {
-        self.current
-            .iter()
-            .map(Worker::probe)
-            .chain(self.retired.iter().map(Retired::probe))
-            .all(|p| p.at_rest())
+        self.probes().all(|p| p.at_rest())
     }
 
     /// How many of its workers' threads still run.
     fn running(&self) -> usize {
-        self.current
-            .iter()
-            .map(Worker::probe)
-            .chain(self.retired.iter().map(Retired::probe))
-            .filter(|p| p.stats().alive)
-            .count()
+        self.probes().filter(|p| p.stats().alive).count()
     }
 
     /// Whether `id` is one of this owner's workers, current or retired:
@@ -191,9 +220,12 @@ impl Owner {
             && id.generation <= self.generation
     }
 
-    /// Lets go of the retired workers whose threads have ended.
-    fn sweep(&mut self) {
-        self.retired.retain(|r| !r.is_finished());
+    /// Every worker it has, current or retired.
+    fn probes(&self) -> impl Iterator<Item = WorkerProbe> + '_ {
+        self.current
+            .iter()
+            .map(Worker::probe)
+            .chain(self.retired.iter().map(Retired::probe))
     }
 }
 
@@ -264,7 +296,7 @@ pub(crate) fn start(
             told_ended: false,
         }
     });
-    owner.sweep();
+    workers.sweep(me, owner);
     let was_running = owner.current.is_some();
     if let Some(old) = owner.current.take() {
         owner.retired.push(old.retire_within(RETIRING_GRACE));
@@ -329,6 +361,7 @@ pub(crate) fn stop(e: &Engine, me: ObjectId) {
             return;
         };
         owner.stopped_through = owner.generation;
+        workers.keep(me, owner.kind, owner.probes());
         (owner.current.take(), std::mem::take(&mut owner.retired))
     };
     // Stopped with the owners let go of: joining a thread waits for it.
@@ -381,7 +414,7 @@ fn deliver(e: &Engine, me: ObjectId, d: Delivery) {
         if !owner.knows(id) {
             return;
         }
-        owner.sweep();
+        workers.sweep(me, owner);
         (
             owner.kind,
             owner.current.as_ref().map(Worker::id) == Some(id),
@@ -431,13 +464,18 @@ fn log_level(level: ljos_worker::LogLevel) -> LogLevel {
 /// delivered finds no owner.
 fn destroyed(e: &Engine, ids: &[ObjectId]) {
     let workers = e.extension::<Workers>();
-    let gone: Vec<Owner> = {
+    let gone: Vec<(ObjectId, Owner)> = {
         let mut owners = workers.owners.borrow_mut();
         if owners.is_empty() {
             return;
         }
-        ids.iter().filter_map(|id| owners.remove(id)).collect()
+        ids.iter()
+            .filter_map(|id| owners.remove(id).map(|owner| (*id, owner)))
+            .collect()
     };
+    for (id, owner) in &gone {
+        workers.keep(*id, owner.kind, owner.probes());
+    }
     drop(gone);
 }
 
@@ -724,9 +762,9 @@ pub fn running_workers(engine: &Engine) -> usize {
     let workers = engine.extension::<Workers>();
     let mut owners = workers.owners.borrow_mut();
     owners
-        .values_mut()
-        .map(|owner| {
-            owner.sweep();
+        .iter_mut()
+        .map(|(&me, owner)| {
+            workers.sweep(me, owner);
             owner.running()
         })
         .sum()
@@ -771,21 +809,25 @@ pub fn workers(engine: &Engine) -> Vec<WorkerInfo> {
     let mut owners = workers.owners.borrow_mut();
     let mut out = Vec::new();
     for (&owner, o) in owners.iter_mut() {
-        o.sweep();
+        workers.sweep(owner, o);
         let current = o.current.as_ref().map(|w| (w.probe(), true));
         let retired = o.retired.iter().map(|r| (r.probe(), false));
         for (probe, is_current) in retired.chain(current) {
-            out.push(WorkerInfo {
-                owner,
-                owner_type: o.kind.type_name(),
-                source: probe.label().to_owned(),
-                generation: probe.id().generation,
-                current: is_current,
-                probe,
-            });
+            out.push(info(owner, o.kind, probe, is_current));
         }
     }
     // The map's order is a hash's: sorted, two reads list alike.
+    out.sort_by_key(|w| (w.owner, w.generation));
+    out
+}
+
+/// The workers whose script the recording timed ([`set_workers_profiled`]):
+/// those [`workers`] lists, and those that ended while it ran, whose time
+/// in it stays the recording's until it ends. Off a recording, what
+/// [`workers`] lists.
+pub fn recorded_workers(engine: &Engine) -> Vec<WorkerInfo> {
+    let mut out = workers(engine);
+    out.extend(engine.extension::<Workers>().ended.borrow().iter().cloned());
     out.sort_by_key(|w| (w.owner, w.generation));
     out
 }
@@ -799,13 +841,10 @@ pub fn set_workers_profiled(engine: &Engine, on: bool) {
     if workers.profiled.replace(on) == on {
         return;
     }
+    // What ended in the recording before was its own.
+    workers.ended.borrow_mut().clear();
     for owner in workers.owners.borrow().values() {
-        for probe in owner
-            .current
-            .iter()
-            .map(Worker::probe)
-            .chain(owner.retired.iter().map(Retired::probe))
-        {
+        for probe in owner.probes() {
             probe.set_profiled(on);
         }
     }
