@@ -1,5 +1,8 @@
 //! Propagation cost on 10k nodes. Run with
-//! `cargo test --release -p ljos_reactive --test bench -- --ignored --nocapture`.
+//!
+//! ```text
+//! cargo test --release -p ljos_reactive --test it -- bench:: --skip dispose_bench:: --ignored --nocapture
+//! ```
 
 use std::cell::Cell;
 use std::hint::black_box;

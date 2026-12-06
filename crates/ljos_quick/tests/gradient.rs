@@ -1,7 +1,7 @@
 //! `Gradient` and `GradientStop` on a Rectangle: what the stops written in
 //! QML come to when the rectangle is painted. What Qt does was observed on
 //! Qt 6.11.2 (qml6); the pictures are in features/items/gradient.feature
-//! and crates/ljos_render/tests/gradient.rs.
+//! and crates/ljos_render/tests/it/gradient.rs.
 
 mod common;
 

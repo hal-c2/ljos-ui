@@ -1,7 +1,7 @@
 //! The facade as an application sees it: a native type written only
 //! against `ljos::prelude`, registered through the `App` builder,
 //! used from QML the test compiles, and read back. The compile
-//! pattern is `crates/ljos_controls/tests/navigation.rs`'s; compiling
+//! pattern is `crates/ljos_controls/tests/it/navigation.rs`'s; compiling
 //! in a test links the parser in the test only, never in the facade.
 //!
 //! The QML here reaches the native type through a context property,

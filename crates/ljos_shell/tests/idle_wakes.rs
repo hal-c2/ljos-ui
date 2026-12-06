@@ -1,3 +1,4 @@
+// Kept out of tests/it: it counts the context switches of every thread in the process.
 //! Nothing polls (ARCHITECTURE.md principle 6): once the session bus is
 //! connected and followed the way the shell follows it (the screen reader,
 //! the settings portal, the badge, the accessibility bridge), no thread of

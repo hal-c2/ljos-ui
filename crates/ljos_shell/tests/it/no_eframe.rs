@@ -3,7 +3,7 @@
 //! eframe one; this asks cargo what a build without the feature links, as
 //! `no_mcp.rs` does for the inspector.
 
-mod common;
+use crate::common;
 
 use common::{linked, linked_by};
 

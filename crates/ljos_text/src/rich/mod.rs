@@ -24,7 +24,7 @@
 //!
 //! [`RichText`] is the other side: a rich text a user edits, character by
 //! character with the format of each, written back out as HTML or Markdown.
-//! Malformed input never panics (see `tests/rich_fuzz.rs`).
+//! Malformed input never panics (see `tests/it/rich_fuzz.rs`).
 
 mod auto;
 mod css;

@@ -11,7 +11,7 @@ use ljos_engine::{Engine, Value};
 use ljos_quick::{Image, ImageStore, Item, Text};
 use ljos_runtime::MemoryPressure;
 
-mod common;
+use crate::common;
 use common::{gpu_turn, make, set};
 
 /// kittest's renderer, made in the calling test's turn ([`common::gpu_turn`]).

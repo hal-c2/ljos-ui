@@ -13,7 +13,7 @@ use ljos_egui::LjosView;
 use ljos_engine::{Engine, LjosType, MetaRef, ObjectId, Value};
 use ljos_quick::{Accessible, Item, MouseArea, Rectangle, TapHandler, Text};
 
-mod common;
+use crate::common;
 use common::{geom, make, set};
 
 /// Gives `o` an `Accessible` object, as `Accessible.role: ...` in QML does.

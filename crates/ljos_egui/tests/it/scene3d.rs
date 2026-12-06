@@ -1,9 +1,8 @@
 //! A 3D view drawn on egui-wgpu's own device, in egui's own pass, over
 //! what egui drew under it.
 
-use std::io::Write;
 use std::ops::Deref;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, MutexGuard};
 
 use egui_kittest::Harness;
 use egui_kittest::wgpu::{WgpuTestRenderer, create_render_state, default_wgpu_setup};
@@ -87,16 +86,9 @@ impl Deref for Gpu {
 /// The calling test's turn on egui's renderer for tests, with the 3D
 /// resources on it; `None`, said, where the machine has no adapter at all.
 fn render_state() -> Option<Gpu> {
-    static TURN: Mutex<()> = Mutex::new(());
-    // A test that failed holding its turn has dropped its device all the
-    // same; the next one may go.
-    let turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
-    // A crash inside the driver prints nothing of its own, and the harness
-    // holds back what a test prints until it ends: the last such line
-    // names the test a crash was in.
-    let thread = std::thread::current();
-    let test = thread.name().unwrap_or("a test");
-    let _ = writeln!(std::io::stderr(), "scene3d: {test} takes the device");
+    // The one turn of this program: the other modules' tests draw on the
+    // GPU in the same process.
+    let turn = crate::common::gpu_turn();
     let state = std::panic::catch_unwind(|| {
         create_render_state(
             default_wgpu_setup(),

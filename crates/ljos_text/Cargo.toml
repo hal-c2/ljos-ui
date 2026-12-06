@@ -56,7 +56,7 @@ objc2-core-text.workspace = true
 [dev-dependencies]
 proptest.workspace = true
 
-# CoreText's own advances, which tests/system_font_tracking.rs holds the
+# CoreText's own advances, which tests/it/system_font_tracking.rs holds the
 # system UI font to.
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 objc2-core-text = { workspace = true, features = ["objc2-core-graphics"] }

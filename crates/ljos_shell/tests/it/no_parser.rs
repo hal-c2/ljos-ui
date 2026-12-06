@@ -3,7 +3,7 @@
 //! and with them the compiler, only behind its `user-qml` feature (which
 //! `dev` builds on); this asks cargo what a build without them links.
 
-mod common;
+use crate::common;
 
 use common::linked;
 

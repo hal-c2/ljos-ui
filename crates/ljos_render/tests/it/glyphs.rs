@@ -19,17 +19,18 @@ use skrifa::instance::{LocationRef, Size as FontSize};
 use skrifa::{FontRef, MetadataProvider};
 
 /// Liberation Sans Regular (SIL OFL 1.1), the font `ljos_text` bundles.
-const FONT: &[u8] = include_bytes!("../../ljos_text/fonts/LiberationSans-Regular.ttf");
+const FONT: &[u8] = include_bytes!("../../../ljos_text/fonts/LiberationSans-Regular.ttf");
 
 /// Ljos Color Test (features/text/fonts, made by make-color-test.py there): a
 /// colour bitmap font, as Noto Color Emoji is. Glyph 1 is a PNG of 20 by 20
 /// at 20 pixels per em, red above and blue below, 16 pixels above the
 /// baseline, with no outline.
-const COLOR_FONT: &[u8] = include_bytes!("../../../features/text/fonts/LjosColorTest-Regular.ttf");
+const COLOR_FONT: &[u8] =
+    include_bytes!("../../../../features/text/fonts/LjosColorTest-Regular.ttf");
 /// A colour layer font (`COLR`), as Windows' and newer Android's emoji fonts
 /// are: glyph 1 is a version 0 glyph, 2 a version 1 glyph (see
 /// make-colr-test.py beside it).
-const COLR_FONT: &[u8] = include_bytes!("../../../features/text/fonts/LjosColrTest-Regular.ttf");
+const COLR_FONT: &[u8] = include_bytes!("../../../../features/text/fonts/LjosColrTest-Regular.ttf");
 
 const WHITE_BG: RasterConfig = RasterConfig {
     background: Rgba::WHITE,
