@@ -290,13 +290,70 @@ Item {
     let pink = Color::from_rgba8(255, 0, 255, 255);
     let item = |name| find(&e, root, name);
     assert_eq!(glyphs(&s, item("styled"), pink), 4);
-    for name in ["rich", "markdown"] {
+    // Markdown has links only where the reader is linked; without it the
+    // marks are shown as written (the test after this one).
+    let linked: &[&str] = if ljos_text::rich::MARKDOWN {
+        &["rich", "markdown"]
+    } else {
+        &["rich"]
+    };
+    for &name in linked {
         assert_eq!(glyphs(&s, item(name), BLUE), 4, "{name}");
         assert_eq!(glyphs(&s, item(name), pink), 0, "{name}");
         // The underline of a link is its glyphs' own bar.
         assert_eq!(bars(&s, item(name), BLUE), 1, "{name}");
     }
     assert_eq!(glyphs(&s, item("own"), GREEN), 4);
+}
+
+/// A shaken build whose QML reached no Markdown, given some anyway, shows
+/// it as the plain text it is written in and says, once, how to build the
+/// reader in (docs/research/14-tree-shaking.md S5).
+#[cfg(not(feature = "markdown"))]
+#[test]
+fn markdown_a_build_left_out_is_plain_text_and_says_how_to_build_it_in() {
+    // The reader is ljos_text's own default, so a run that also tests
+    // ljos_text with its defaults links it although this crate's `markdown`
+    // is off: then there is no fallback to see.
+    if ljos_text::rich::MARKDOWN {
+        eprintln!("ljos_text reads Markdown in this run: nothing left out to check");
+        return;
+    }
+    let e = engine();
+    let (root, s) = shown(
+        &e,
+        r##"
+import QtQuick
+Item {
+    width: 400; height: 300
+    Text { objectName: "markdown"; textFormat: Text.MarkdownText; text: "**bold** [here](x)" }
+    Text { objectName: "plain"; y: 100; textFormat: Text.PlainText; text: "**bold** [here](x)" }
+    Text { objectName: "heading"; y: 200; textFormat: Text.MarkdownText; text: "# Title" }
+}
+"##,
+    );
+    let markdown = find(&e, root, "markdown");
+    assert_eq!(
+        implicit(&e, markdown),
+        implicit(&e, find(&e, root, "plain"))
+    );
+    // No link was read, so nothing is in a link's blue.
+    assert_eq!(glyphs(&s, markdown, BLUE), 0);
+    let told: Vec<_> = e
+        .take_log()
+        .into_iter()
+        .filter(|entry| entry.category == "ljos.build")
+        .collect();
+    assert_eq!(told.len(), 1, "once per engine: {told:?}");
+    assert_eq!(told[0].level, ljos_engine::LogLevel::Warning);
+    let message = &told[0].message;
+    for part in [
+        "Markdown is shown as plain text",
+        "left out the Markdown reader",
+        "--with markdown",
+    ] {
+        assert!(message.contains(part), "{part:?} in {message:?}");
+    }
 }
 
 #[test]

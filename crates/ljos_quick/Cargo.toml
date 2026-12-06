@@ -69,9 +69,6 @@ hayro = { workspace = true, optional = true }
 unicode-general-category = { workspace = true }
 
 [dev-dependencies]
-# The crate's own tests check patterns and Markdown, so they build it with
-# both readers.
-ljos_quick = { path = ".", features = ["regex", "markdown"] }
 # Budget tests count the lookups by name an instance makes.
 ljos_engine = { path = "../ljos_engine", features = ["lookup-counts"] }
 # Tests compile QML strings; the crate itself never links the parser.
@@ -85,6 +82,16 @@ jpeg-encoder.workspace = true
 ljos_platform = { path = "../ljos_platform", features = ["http"] }
 # The Loader's fault and retry state machine is checked against a model.
 proptest.workspace = true
+
+# Some tests check patterns and Markdown, and others what a build without
+# their readers does instead, so each kind runs only with its features as
+# they are: a dev-dependency on this crate with the features on would leave
+# the second kind never built. CI tests the crate with both on
+# (scripts/ci_changes.py); locally, `cargo test -p ljos_quick --features
+# regex,markdown`, and without them for the fallbacks (`cargo test -p
+# ljos_quick -p ljos_text --no-default-features build_left_out`).
+[package.metadata.ci]
+test-features = ["regex", "markdown"]
 
 [lints]
 workspace = true
