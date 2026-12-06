@@ -712,6 +712,10 @@ type takes Back), so Ljós runs them anywhere; they take no phone.
 `When the project is packed shaken keeping "pattern"` ·
 `Then the shaken pack carries the style "s"` · `Then the shaken pack carries no style besides "s"`
 (`tooling/tree-shaking.feature`, docs/research/14-tree-shaking.md).
+`Given a program built with "--dylib"` · `Given a program built with "--dylib" that has loaded "uri"` ·
+`When the program loads "file"` · `Then the program's loaded modules are "uri"` ·
+`Then the program's loaded modules are empty` · `Then no file under "dir" is mapped by the program`
+(`tooling/runtime-modules.feature`, docs/research/15-runtime-modules.md).
 
 ## Adding a backend operation
 
