@@ -1,7 +1,7 @@
 //! The application's icon, from pixels or a picture file, and a window's
 //! own in place of it: what the shell gives each platform's windows and
 //! the Dock. What the window manager is given is checked off-screen on
-//! X11 (`crates/ljos_bdd/tests/x11_icon.rs`).
+//! X11 (`crates/ljos_bdd/tests/it/x11_icon.rs`).
 
 use ljos::prelude::*;
 use ljos::window::{Icon, IconError};

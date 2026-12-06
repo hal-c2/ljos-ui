@@ -1,6 +1,6 @@
 # Design guidelines
 
-These pages are the reference every design finding links to, and what an author or an agent reads before writing QML. They hold for any application on Ljós or on Qt. Each rule has a code (`motion-ease-in-enter`), a section at `docs/design/<page>#<code>`, its numbers in `crates/ljos_design/src/limits.rs` (named here as `limits::…`), a bad and a good QML snippet, and its sources. The rule table itself is `ljos_design::RULES`; when this text and the table disagree, the table is right and this text is a bug (`crates/ljos_design/tests/guides.rs` keeps them together).
+These pages are the reference every design finding links to, and what an author or an agent reads before writing QML. They hold for any application on Ljós or on Qt. Each rule has a code (`motion-ease-in-enter`), a section at `docs/design/<page>#<code>`, its numbers in `crates/ljos_design/src/limits.rs` (named here as `limits::…`), a bad and a good QML snippet, and its sources. The rule table itself is `ljos_design::RULES`; when this text and the table disagree, the table is right and this text is a bug (`crates/ljos_design/tests/it/guides.rs` keeps them together).
 
 | Page | Area | Codes start with |
 |---|---|---|
