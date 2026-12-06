@@ -1,3 +1,4 @@
+// Kept out of tests/it: the application font it sets is the whole process's.
 //! A host's application font (`Font::set_application_font`), which a
 //! desktop shell sets to the desktop's. A binary of its own: the font is the
 //! process's.

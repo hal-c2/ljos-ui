@@ -9,7 +9,7 @@
 # ShaderEffectSource's own drawing for NoMirroring, and it never finishes
 # drawing a source that holds it. Those are pinned on Ljós only, as qml6
 # on GL (xcb in the off-screen desktop) drew them; wrapMode, which only a
-# custom shader shows, is in crates/ljos_quick/tests/shader_source.rs.
+# custom shader shows, is in crates/ljos_quick/tests/it/shader_source.rs.
 
 Feature: ShaderEffectSource
   A ShaderEffectSource draws a picture of another item, its source,

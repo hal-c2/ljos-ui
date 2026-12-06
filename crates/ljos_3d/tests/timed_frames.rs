@@ -1,3 +1,4 @@
+// Kept out of tests/it: the frames it times are the whole process's.
 //! Which frames' GPU time is read. A host sums the readings of the targets
 //! it drew into one frame's GPU time, so the targets drawn in a frame are
 //! timed together, whatever each was drawn in the frames before.
@@ -15,6 +16,7 @@ use ljos_3d::{
 
 const SIDE: u32 = 64;
 
+#[path = "it/device/mod.rs"]
 mod device;
 use device::offscreen;
 
