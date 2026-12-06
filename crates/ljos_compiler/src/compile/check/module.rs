@@ -18,10 +18,10 @@ use ljos_syntax::{
     Allocator, GetSpan, Span,
     ast::{LjosDocument, LjosImportSource},
     js::{
-        BindingPattern, Class, Declaration, ImportDeclarationSpecifier, ImportOrExportKind,
-        Program, Statement, TSEnumDeclaration, TSInterfaceDeclaration, TSInterfaceHeritage,
-        TSNamespaceDeclaration, TSType, TSTypeAliasDeclaration, TSTypeName, TSTypeParameter,
-        VariableDeclarationKind,
+        BindingPattern, Class, Declaration, ImportDeclaration, ImportDeclarationSpecifier,
+        ImportOrExportKind, Program, Statement, TSEnumDeclaration, TSInterfaceDeclaration,
+        TSInterfaceHeritage, TSNamespaceDeclaration, TSType, TSTypeAliasDeclaration, TSTypeName,
+        TSTypeParameter, VariableDeclarationKind,
     },
 };
 
@@ -639,6 +639,26 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         for statement in body {
             if let Statement::ImportDeclaration(import) = statement {
                 let path = import.source.value.as_str();
+                // What `@ljos/core` gives is the file's thread's: the
+                // runtime holds it there only (docs/DIALECT.md §4.28).
+                if module.worker && path == erase::CORE_MODULE && imports_values(import) {
+                    self.report(
+                        Code::WorkerScope,
+                        "a worker module runs on a thread of its own, without what `@ljos/core` gives; pass what it needs in the message".to_string(),
+                        import.span,
+                    );
+                }
+                // A JavaScript file is shipped as a script of the file's
+                // thread, which the worker's does not call as it is
+                // called there, and the checker does not read it for
+                // what that thread lacks.
+                if module.worker && relative(path) && erase::is_javascript(path) {
+                    self.report(
+                        Code::WorkerScope,
+                        format!("a worker module imports only `.lts` and `.ts` modules, and \"{path}\" is JavaScript: write it as a module beside this one"),
+                        import.source.span,
+                    );
+                }
                 let reached = reached(directory, path);
                 if let Some(script) = self.bare_javascript(directory, path, reached.as_deref()) {
                     for specifier in import.specifiers.iter().flatten() {
@@ -1292,4 +1312,21 @@ pub(super) fn lib_type(name: &str) -> bool {
             | "ClassAccessorDecoratorResult"
             | "ClassFieldDecoratorContext"
     )
+}
+
+/// Whether `import` binds a value: a name not marked `type`, under an
+/// import not marked `type`.
+fn imports_values(import: &ImportDeclaration<'_>) -> bool {
+    import.import_kind != ImportOrExportKind::Type
+        && import
+            .specifiers
+            .iter()
+            .flatten()
+            .any(|specifier| match specifier {
+                ImportDeclarationSpecifier::ImportSpecifier(it) => {
+                    it.import_kind != ImportOrExportKind::Type
+                }
+                ImportDeclarationSpecifier::ImportDefaultSpecifier(_)
+                | ImportDeclarationSpecifier::ImportNamespaceSpecifier(_) => true,
+            })
 }
