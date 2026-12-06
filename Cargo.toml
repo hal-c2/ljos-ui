@@ -381,3 +381,12 @@ codegen-units = 1
 inherits = "dist"
 opt-level = "s"
 strip = true
+
+# The runtime of a set as a shared library (mise run bundle --dylib, note 15
+# §4.1): release, without LTO. rustc cannot run LTO across a dylib
+# boundary, and a program that links `ljos_dylib` takes `ljos` from it, so
+# LTO would have nothing left to optimise but the program's own crate.
+# strip and debug stay release's: bundle strips each file itself.
+[profile.dylib]
+inherits = "release"
+lto = false
