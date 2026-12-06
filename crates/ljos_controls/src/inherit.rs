@@ -1611,7 +1611,11 @@ fn role_from_above(engine: &Engine, obj: ObjectId, prop: PropIndex) -> Value {
     }
     let dark = palette_is_dark(engine);
     let roles = style_roles(engine).unwrap_or(&ROLES);
-    let accent = ljos_quick::accent_color(engine);
+    // A plain item keeps the style's accent; only what a platform's palette
+    // reaches on Qt (controls, windows, popups) follows the system's.
+    let accent = (kind != Kind::Item)
+        .then(|| ljos_quick::accent_color(engine))
+        .flatten();
     Value::Color(style_colour(roles, i, dark, g != DISABLED, accent))
 }
 

@@ -35,6 +35,7 @@ Feature: The palette's accent is the system's
         Button { objectName: "off"; y: 40; text: "B"; enabled: false }
         Label { objectName: "words"; y: 80; text: "L" }
         Popup { objectName: "over" }
+        Item { objectName: "plain"; y: 260 }
         Pane {
           objectName: "outer"
           y: 120
@@ -85,6 +86,10 @@ Feature: The palette's accent is the system's
       When the system setting "accent color" changes to "#af52de"
       Then the property "palette.accent" of "off" is "#919191"
       And the property "palette.disabled.accent" of "free" is "#919191"
+
+    Scenario: A plain item keeps the style's accent
+      When the system setting "accent color" changes to "#af52de"
+      Then the property "palette.accent" of "plain" is "#308cc6"
 
     Scenario: The highlight stays the style's
       When the system setting "accent color" changes to "#af52de"
