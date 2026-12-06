@@ -4702,6 +4702,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "ljos_dylib"
+version = "0.0.0"
+dependencies = [
+ "ljos",
+]
+
+[[package]]
 name = "ljos_edit"
 version = "0.0.0"
 dependencies = [
