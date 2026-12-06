@@ -669,7 +669,12 @@ pub(crate) struct ProcessActivity {
     pub(crate) collect_due: Option<Instant>,
 }
 
-/// Answers `app_processes`, on the UI thread.
+/// Answers `app_processes`, on the UI thread. Every row is named by the
+/// application: an objectName, an id, a boundary's name or a fault's
+/// message may be bound to what a hidden field holds. So the whole answer,
+/// whatever kinds it lists, is masked with every secret the inspector has
+/// known, once and before the rows are fitted to the budget, which then
+/// measures what is sent.
 pub(crate) fn processes(
     engine: &Engine,
     secrets: &SecretBook,
@@ -699,12 +704,14 @@ pub(crate) fn processes(
             let _ = write!(summary, "; {resting} under way at rest");
         }
         let _ = writeln!(text, "{summary}");
-        let value = json!({
+        let mut value = json!({
             "processes": rows,
             "scheduled": scheduled,
             "listening": listening,
             "resting": resting,
         });
+        secrets.mask_json(&mut value);
+        secrets.mask_text(&mut text);
         return ToolReply::from(value).with_text(text.trim_end().to_owned());
     }
     let wants = |k: ProcessKind| args.kind.is_none_or(|w| w == k);
@@ -842,7 +849,7 @@ pub(crate) fn processes(
             rows.push(row);
         }
     }
-    let faults = wants(ProcessKind::Fault).then(|| fault_rows(engine, secrets, &mut text));
+    let faults = wants(ProcessKind::Fault).then(|| fault_rows(engine, &mut text));
     if rows.is_empty() && !args.wants_mailboxes() && faults.is_none() {
         text.push_str("nothing of that kind is running\n");
     }
@@ -855,6 +862,8 @@ pub(crate) fn processes(
         process_text(&block, &mut text);
         value["process"] = block;
     }
+    secrets.mask_json(&mut value);
+    secrets.mask_text(&mut text);
     fit_rows(&mut value, &mut text, per_copy);
     ToolReply::from(value).with_text(text.trim_end().to_owned())
 }
@@ -897,9 +906,9 @@ fn supervisor_row(engine: &Engine, s: &ljos_engine::SupervisorInfo) -> Value {
 
 /// The faults on record, the oldest first, and a line for each. What a
 /// fault says (its message, where it was, its stack) may repeat what a
-/// hidden field held when it was thrown, so it is masked with every secret
-/// the inspector has known.
-fn fault_rows(engine: &Engine, secrets: &SecretBook, text: &mut String) -> Vec<Value> {
+/// hidden field held when it was thrown; [`processes`] masks it with the
+/// rest of the answer.
+fn fault_rows(engine: &Engine, text: &mut String) -> Vec<Value> {
     use ljos_engine::TakenBy;
     let faults = engine.faults();
     let mut rows = Vec::with_capacity(faults.len());
@@ -917,23 +926,14 @@ fn fault_rows(engine: &Engine, secrets: &SecretBook, text: &mut String) -> Vec<V
         // The boundary took it and left its content shown.
         let kept = matches!(f.taken_by, TakenBy::Kept { .. });
         let origin_handle = f.origin.and_then(alive);
-        let masked = |s: &str| {
-            let mut s = s.to_owned();
-            secrets.mask_text(&mut s);
-            s
-        };
         let stack: Vec<Value> = f
             .stack
             .iter()
-            .map(|s| {
-                let mut frame = json!({ "function": s.function, "file": s.file, "line": s.line });
-                secrets.mask_json(&mut frame);
-                frame
-            })
+            .map(|s| json!({ "function": s.function, "file": s.file, "line": s.line }))
             .collect();
-        let message = masked(&f.message());
-        let fault_file = f.file.as_deref().map(masked);
-        let origin = f.origin_name.as_deref().map(masked);
+        let message = f.message();
+        let fault_file = f.file.as_deref();
+        let origin = f.origin_name.as_deref();
         let now = engine.now();
         rows.push(json!({
             "seq": f.seq,
@@ -953,9 +953,7 @@ fn fault_rows(engine: &Engine, secrets: &SecretBook, text: &mut String) -> Vec<V
             "kept": kept,
             "stack": stack,
         }));
-        let file = fault_file
-            .as_deref()
-            .map(|p| p.rsplit('/').next().unwrap_or(p));
+        let file = fault_file.map(|p| p.rsplit('/').next().unwrap_or(p));
         let _ = writeln!(
             text,
             "fault {} {} at {}:{}: {}, taken by {taken_by}{}",
