@@ -1124,6 +1124,17 @@ fn prepare(
     put_context(engine, context, on_window);
 }
 
+/// What a program says as it starts when it registered no part of the
+/// standard modules, `registered` being the parts it did register: why its
+/// first `Rectangle` will fail, and the two ways out.
+#[cfg(any(test, not(feature = "standard")))]
+fn no_standard_module<T>(registered: &[T]) -> Option<&'static str> {
+    registered.is_empty().then_some(
+        "ljos: warning: no standard module is registered: turn on ljos's `standard` feature, \
+         or register the modules.rs a build writes (ljos::build)",
+    )
+}
+
 /// The first half of [`prepare`]: the modules, then the components.
 fn install(engine: &Engine, modules: Vec<Module>, source: Source) {
     for module in modules {
@@ -1135,11 +1146,8 @@ fn install(engine: &Engine, modules: Vec<Module>, source: Source) {
     // `default-features = false` manifest written before the feature
     // existed is the one that meets this.
     #[cfg(not(feature = "standard"))]
-    if engine.registered_parts().is_empty() {
-        eprintln!(
-            "ljos: warning: no standard module is registered: turn on ljos's `standard` feature, \
-             or register the modules.rs a build writes (ljos::build)"
-        );
+    if let Some(warning) = no_standard_module(&engine.registered_parts()) {
+        eprintln!("{warning}");
     }
     #[cfg(feature = "dev-qml")]
     if let Some(source) = &source.source {
@@ -1220,7 +1228,19 @@ pub fn create_root(
 mod tests {
     use std::ffi::OsStr;
 
-    use super::unbuilt_inspector;
+    use super::{no_standard_module, unbuilt_inspector};
+
+    #[test]
+    fn a_program_that_registers_no_standard_module_says_so_and_one_that_does_not() {
+        let warning = no_standard_module::<&str>(&[]).expect("said");
+        assert!(
+            warning.contains("no standard module is registered"),
+            "{warning}"
+        );
+        assert!(warning.contains("`standard` feature"), "{warning}");
+        assert!(warning.contains("modules.rs"), "{warning}");
+        assert_eq!(no_standard_module(&["quick::ITEMS"]), None);
+    }
 
     #[test]
     fn a_program_without_the_inspector_says_so_when_asked_for_it() {
