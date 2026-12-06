@@ -1,3 +1,4 @@
+// Kept out of tests/it: its #[global_allocator] would be every module's allocator.
 //! What a new instance costs, counted exactly: graph nodes by kind, engine
 //! objects, lookups by name, heap allocations and the bytes they keep.
 //! The delegate track
