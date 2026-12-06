@@ -170,7 +170,7 @@ Feature: WebRTC tracks and transceivers
       When 1 second passes
       Then the property "out" of "pc" is "recvonly null video true true"
 
-    Scenario: A track that is stopped ends and is sent no more
+    Scenario: A track that is stopped is ended, and does not signal it
       Given the QML:
         """ljos
         import Ljos.Core

@@ -34,8 +34,10 @@ Feature: WebRTC audio and video between two connections
           property int answer: -1
           property RtpReceiver heard: null
           property RtpReceiver seen: null
+          property RtpSender spoke: null
+          property RtpSender showed: null
           function call(tracks) {
-            for (const t of tracks) addTrack(t, ["call"])
+            for (const t of tracks) { const s = addTrack(t, ["call"]); if (t.kind === "audio") spoke = s; else showed = s }
             offer = createOffer({})
           }
           onIceCandidate: (candidate) => other.addIceCandidate(candidate)
@@ -69,10 +71,10 @@ Feature: WebRTC audio and video between two connections
           property int frames: 0
           Connections { target: shown.videoSink; function onVideoFrameChanged() { root.frames++ } }
           readonly property string size: shown.videoSink.videoSize.width + "x" + shown.videoSink.videoSize.height
-          readonly property real level: bob.heard?.audioLevel ?? -1
-          readonly property int heardPackets: bob.heard?.packetsReceived ?? -1
-          readonly property bool seenMuted: bob.seen?.track?.muted ?? true
-          readonly property bool heardMuted: bob.heard?.track?.muted ?? true
+          function hush() { voice.stop() }
+          property int sentAt: -1
+          function mark() { sentAt = alice.spoke?.packetsSent ?? -1 }
+          readonly property int sentSince: (alice.spoke?.packetsSent ?? 0) - sentAt
         }
         """
 
@@ -86,16 +88,38 @@ Feature: WebRTC audio and video between two connections
       Then the property "size" of "root" is "64x48"
       And the property "frames" of "root" is at least 1
       And the pixel at 32, 24 of the window is within 8 of "#2080e0"
-      And the property "seenMuted" of "root" is false
+      And the property "seen.track.muted" of "bob" is false
+      And the property "showed.framesEncoded" of "alice" is at least 1
+      And the property "showed.bytesSent" of "alice" is at least 1
+      And the property "seen.framesDecoded" of "bob" is at least 1
+      And the property "seen.bytesReceived" of "bob" is at least 1
 
     # A full-scale 1 kHz sine at half amplitude has an RMS of 0.354; Opus
     # keeps a tone's level to well within 0.05.
     Scenario: The tone is heard at the other end at its level
       When the method "start" of "root" is called
       And 3 seconds pass
-      Then the property "heardPackets" of "root" is at least 40
-      And the property "level" of "root" is within 0.05 of 0.354
-      And the property "heardMuted" of "root" is false
+      Then the property "spoke.packetsSent" of "alice" is at least 40
+      And the property "spoke.framesEncoded" of "alice" is at least 40
+      And the property "spoke.bytesSent" of "alice" is at least 1
+      And the property "heard.packetsReceived" of "bob" is at least 40
+      And the property "heard.framesDecoded" of "bob" is at least 40
+      And the property "heard.bytesReceived" of "bob" is at least 1
+      And the property "heard.audioLevel" of "bob" is within 0.05 of 0.354
+      And the property "heard.track.muted" of "bob" is false
+
+    # What was on the encoder's thread when the track stopped may still be
+    # counted: the count is taken once that has had time to come back.
+    Scenario: A track that is stopped in a call is sent no more
+      When the method "start" of "root" is called
+      And 1 second passes
+      And the method "hush" of "root" is called
+      And 100 milliseconds pass
+      And the method "mark" of "root" is called
+      And 1 second passes
+      Then the property "sentAt" of "root" is at least 25
+      And the property "sentSince" of "root" is 0
+      And the property "connectionState" of "bob" is "connected"
 
     Scenario: Connections with media that are closed leave nothing scheduled
       When the method "start" of "root" is called
