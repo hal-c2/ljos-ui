@@ -1,0 +1,5 @@
+import Ljos.Ui
+Item {
+    width: 960; height: 720
+    ControlsScene { scale: 2; transformOrigin: Item.TopLeft }
+}

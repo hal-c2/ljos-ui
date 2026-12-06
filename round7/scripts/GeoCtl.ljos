@@ -1,0 +1,97 @@
+// Sources: docs/research/liquid-glass.md §5, §10; features/items/backdrop-effect.feature;
+//   docs/DIALECT.md (the dialect). Mirrors Sources/GlassReference/Scenes.swift: the same
+//   sizes and backdrops, so ljos render and glass-reference snapshots line up pixel for pixel.
+// The style's own controls, not the Glass wrapper: this is the scene that
+// shows whether MacOSTheme draws what Apple draws. UNSURE: the control names
+// below (TabBar for the segmented picker, ComboBox for the menu) are the
+// Ljos.Controls.macOS names as the dialect doc lists them, not checked.
+import Ljos.Ui
+import Ljos.Core
+import Ljos.Controls.macOS
+import Ljos.Layout
+
+Item {
+    id: geoRoot
+    function gSwitch(n: string, it: Switch): string {
+        let x = it.x
+        let q = it.parent
+        while (q !== undefined && q !== null && q !== geoRoot) { x += q.x; q = q.parent }
+        return n + " x " + x + " w " + it.width + " h " + it.height
+    }
+    function gTabBar(n: string, it: TabBar): string {
+        let x = it.x
+        let q = it.parent
+        while (q !== undefined && q !== null && q !== geoRoot) { x += q.x; q = q.parent }
+        return n + " x " + x + " w " + it.width + " h " + it.height
+    }
+    function gTabButton(n: string, it: TabButton): string {
+        let x = it.x
+        let q = it.parent
+        while (q !== undefined && q !== null && q !== geoRoot) { x += q.x; q = q.parent }
+        return n + " x " + x + " w " + it.width + " h " + it.height
+    }
+    function gToolBar(n: string, it: ToolBar): string {
+        let x = it.x
+        let q = it.parent
+        while (q !== undefined && q !== null && q !== geoRoot) { x += q.x; q = q.parent }
+        return n + " x " + x + " w " + it.width + " h " + it.height
+    }
+    function gToolButton(n: string, it: ToolButton): string {
+        let x = it.x
+        let q = it.parent
+        while (q !== undefined && q !== null && q !== geoRoot) { x += q.x; q = q.parent }
+        return n + " x " + x + " w " + it.width + " h " + it.height
+    }
+    Timer {
+        interval: 1200; running: true
+        onTriggered: console.warn("GEO " + [gSwitch("switch", sw), gTabBar("tabbar", tabs), gTabButton("tab1", t1), gTabButton("tab2", t2), gTabButton("tab3", t3), gToolBar("toolbar", tools), gToolButton("back", b1), gToolButton("forward", b2), gToolButton("share", b3)].join(" | "))
+    }
+    width: 480; height: 360
+    BarsBackdrop { anchors.fill: parent }
+    // `ljos render` has no system appearance: the scene turns the style's glass
+    // on itself, and run.sh's dark pass renders a copy with dark set to true.
+    // The Clear or Tinted look and the tint between are the system's, which
+    // run.sh's TINT gives `ljos render` as LJOS_GLASS_TINT.
+    Component.onCompleted: {
+        MacOSTheme.glass = true
+        MacOSTheme.dark = false
+    }
+
+    Button { x: 30; y: 30; text: "Glass" }
+    Button { x: 130; y: 30; text: "Prominent"; primary: true }
+    // Apple's scene has a pop-up Picker(.menu) with the same items.
+    ComboBox { x: 260; y: 30; model: ["Menu", "One", "Two"] }
+    Switch {
+        id: sw
+        x: 30; y: 90; text: "Toggle"; checked: true
+        // As the TabBar below: Apple's picture is 2x, so the switch's width
+        // is rounded to its device pixels.
+        pixelRatio: 2
+    }
+    Slider { x: 30; y: 140; width: 220; value: 0.4 }
+    TabBar {
+        id: tabs
+        x: 30; y: 190; width: 260
+        // This 1x picture is judged against Apple's 2x one, where each
+        // segment lands on whole device pixels.
+        pixelRatio: 2
+        currentIndex: 1
+        TabButton { id: t1; text: "One" }
+        TabButton { id: t2; text: "Two" }
+        TabButton { id: t3; text: "Three" }
+    }
+    // Apple's side is a row of glass buttons in a container, not a window's
+    // toolbar (Sources/GlassReference/Scenes.swift), so this bar pads
+    // nothing and its items start where Apple's do.
+    ToolBar {
+        id: tools
+        x: 30; y: 260
+        padding: 0; leftPadding: 0; rightPadding: 0
+        Row {
+            spacing: 8
+            ToolButton { id: b1; text: "Back" }
+            ToolButton { id: b2; text: "Forward" }
+            ToolButton { id: b3; text: "Share" }
+        }
+    }
+}

@@ -1,0 +1,15 @@
+import Ljos.Ui
+import Ljos.Core
+import Ljos.Layout
+
+Item {
+    width: 200; height: 100
+    Row {
+        id: row
+        x: 10; y: 20
+        spacing: 4
+        Rectangle { id: a; width: 20; height: 10; y: (36 - height) / 2; fill: "red" }
+        Rectangle { id: b; width: 20; height: 30; y: 3; fill: "blue" }
+    }
+    Timer { interval: 300; running: true; onTriggered: console.warn("ROWY a.y " + a.y + " b.y " + b.y + " row.height " + row.height) }
+}
