@@ -2977,6 +2977,7 @@ module QtQml
 	Qt QtQml.Qt
 	QtObject QtQml.QtObject
 	Timer QtQml.Timer
+	WorkerScript QtQml.WorkerScript
 	bool QtQml.bool
 	int QtQml.int
 	point QtQml.point
@@ -3214,6 +3215,14 @@ module QtQml
 		method start
 		method stop
 		method restart
+	type QtQml.WorkerScript WorkerScript
+		prototype QtQml.QtObject named
+		prop source QtQml.url named
+		prop ready QtQml.bool named readonly
+		signal sourceChanged
+		signal readyChanged
+		signal message messageObject:var
+		method sendMessage
 	type QtQml.ComponentAttached ComponentAttached
 		is uncreatable
 		signal completed
@@ -3467,6 +3476,9 @@ module QtQml.Models
 		is uncreatable
 		prop index QtQml.int named readonly
 		signal indexChanged
+
+module QtQml.WorkerScript
+	WorkerScript QtQml.WorkerScript
 
 module QtQml.XmlListModel
 	XmlListModel QtQml.XmlListModel.XmlListModel

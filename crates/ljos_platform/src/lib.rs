@@ -19,6 +19,8 @@
 //!   on macOS;
 //! - `QtSensors`: the device's accelerometer and other motion and
 //!   environment sensors, read through a [`SensorService`];
+//! - `QtQml`'s `WorkerScript`, a script on a thread of its own
+//!   ([`ljos_worker`]), whose answers come through the inbox below;
 //! - `Qt.platform`.
 //!
 //! Answers from other threads come back through one bounded inbox that the
@@ -60,6 +62,7 @@ mod sensors;
 mod settings;
 mod web_fetch;
 mod window_handle;
+mod worker_script;
 mod xhr;
 mod xml_dom;
 
@@ -107,8 +110,8 @@ pub use permissions::{
     PermissionService, PermissionStatus, UngatedPermissions,
 };
 pub use platform::{
-    BUSY_WAIT, CATEGORY, Job, Laid, LaidFile, Opener, Overlay, Platform, Post, Promise, Reply,
-    RequestId, mounted, program_name,
+    BUSY_WAIT, CATEGORY, Job, Laid, LaidFile, Nudge, Opener, Overlay, Platform, Post, Promise,
+    Reply, RequestId, mounted, program_name,
 };
 pub use raw_window_handle;
 pub use sensors::{
@@ -119,13 +122,17 @@ pub use sensors::{
 };
 pub use settings::{Settings, flush_writes};
 pub use window_handle::NativeWindow;
+pub use worker_script::{
+    WorkerScript, has_workers, let_workers_run, panic_worker, running_workers,
+    set_worker_time_limit,
+};
 
 /// Set once the modules are in an engine.
 #[derive(Default)]
 struct Registered(Cell<bool>);
 
 /// Registers `QtQuick.Dialogs`, `QtCore`, `Ljos.Platform`, `QtSensors`, `QtNetwork`'s
-/// `NetworkInformation`, `Qt.platform`, `Qt.openUrlExternally` and the
+/// `NetworkInformation`, `QtQml`'s `WorkerScript`, `Qt.platform`, `Qt.openUrlExternally` and the
 /// `XMLHttpRequest` global. Calling it again does nothing. The drawn dialogs are QtQuick.Controls, so a host
 /// registers those too.
 pub fn register(engine: &Engine) {
@@ -150,6 +157,7 @@ pub fn register(engine: &Engine) {
 
     sensors::register(engine);
     network::register(engine);
+    worker_script::register(engine);
 
     let (library, undecoded) = DialogLibrary::embedded();
     let empty = library.is_empty();

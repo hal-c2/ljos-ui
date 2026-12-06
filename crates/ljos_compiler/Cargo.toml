@@ -28,6 +28,9 @@ oxc_isolated_declarations.workspace = true
 # scoping leaves unbound, and this is oxc's scope analysis of the same AST.
 oxc_semantic.workspace = true
 blake3.workspace = true
+# `reach.json`, what a build reaches, beside its pack (`reach.rs`).
+serde.workspace = true
+serde_json.workspace = true
 # The sources a pack carries for its users (`sources.rs`), deflated.
 miniz_oxide.workspace = true
 thiserror.workspace = true

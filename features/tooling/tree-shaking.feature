@@ -7,7 +7,7 @@
 # A reported column counts the characters of the line as it is in the file, and a file given here is
 # written with the eight spaces it is indented by: the first visible column is 9.
 
-@ljos-only @headless @backlog
+@ljos-only @headless
 Feature: A program built from a directory carries only what its files reach
   A program that its users cannot change carries no compiler, so nothing
   it does at run time can name a type, a file or a picture its QML did
@@ -35,7 +35,7 @@ Feature: A program built from a directory carries only what its files reach
       When the files are checked
       Then the check reports:
         """
-        Main.qml:4:28: warning: this Loader's source is computed; a shaken build cannot see which files it names. Name the component (`sourceComponent: Page`) or keep the files it may load (`--keep "pages/*.qml"`) [dynamic-reach]
+        Main.qml:4:28: warning: this Loader's source is computed; a shaken build cannot see which files it names. Name the component (`sourceComponent: Page`) or keep the files it may load (`--keep "*.qml"`) [dynamic-reach]
         1 files, 0 errors, 1 warnings
         """
 
@@ -68,6 +68,134 @@ Feature: A program built from a directory carries only what its files reach
       When the author runs "ljos check ."
       Then the command's output mentions "Old.qml: hint: nothing reaches this file from Main [unreached-file]"
 
+    Scenario: A project that does not compile says no file is unreached
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+        """
+      And the file "Old.qml":
+        """qml
+        import QtQuick
+        Item { }
+        """
+      When the author runs "ljos check ."
+      Then the command exits with status 1
+      And the command's output does not mention "unreached-file"
+
+    Scenario: A project whose Main imports a module that does not compile says no file is unreached
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import "width.lts" as W
+        Item { width: W.gap }
+        """
+      And the file "width.lts":
+        """ts
+        export const gap = [1].length
+        """
+      And the file "Old.qml":
+        """qml
+        import QtQuick
+        Item { }
+        """
+      When the author runs "ljos check ."
+      Then the command exits with status 1
+      And the command's output does not mention "unreached-file"
+
+    Scenario: A component made from a computed address is a warning that says how to name it
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          property string page: "Page"
+          Component.onCompleted: Qt.createComponent(page + ".qml")
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Main.qml:4:53: warning: this `Qt.createComponent` address is computed; a shaken build cannot see which file it names. Name the component (`Page.createObject(parent)`) or keep the files it may load (`--keep "*.qml"`) [dynamic-reach]
+        1 files, 0 errors, 1 warnings
+        """
+
+    Scenario: A picture whose path is computed is a warning that names what to keep
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          property string name: "sun"
+          Image { source: "icons/" + name + ".png"; Accessible.ignored: true }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Main.qml:4:27: warning: this Image's source is computed; a shaken build cannot see which files it names. Write the path out or keep the files it may load (`--keep "*.png"`) [dynamic-reach]
+        1 files, 0 errors, 1 warnings
+        """
+
+    Scenario: A picture whose path is computed in a file of Ljós's API is a warning too
+      Given the file "Main.ljos":
+        """ljos
+        Item {
+          property string name: "sun"
+          Image { source: `icons/${name}.png`; Accessible.ignored: true }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Main.ljos:3:27: warning: this Image's source is computed; a shaken build cannot see which files it names. Write the path out or keep the files it may load (`--keep "*.png"`) [dynamic-reach]
+        1 files, 0 errors, 1 warnings
+        """
+
+  Rule: A build writes down what its files reach, and leaves nothing out yet
+
+    Background:
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Controls
+        Item {
+          Button { text: "Click" }
+          Loader { source: "Page.qml" }
+        }
+        """
+      And the file "Page.qml":
+        """qml
+        import QtQuick
+        Rectangle { }
+        """
+      And the file "Old.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Controls
+        Slider { }
+        """
+
+    Scenario: The reach beside the pack names the types and files its QML reaches from Main
+      When the project is packed
+      Then the reach names the types "Button, Item, Loader, Rectangle"
+      And the reach does not name the type "Slider"
+      And the reach names the files:
+        | file     |
+        | Main.qml |
+        | Page.qml |
+
+    Scenario: A program its users may change still carries every file
+      When the project is packed for a program its users may change
+      Then the pack carries the QML files:
+        | file |
+        | Main |
+        | Old  |
+        | Page |
+      And the reach names the files:
+        | file     |
+        | Main.qml |
+        | Page.qml |
+
+  @backlog
   Rule: A shaken build takes the types, styles and files its QML reaches
 
     Background:
@@ -140,6 +268,7 @@ Feature: A program built from a directory carries only what its files reach
       And the packed application runs
       Then the packed application's errors mention "Page.qml was left out of this build: nothing reached it. Keep it with --keep"
 
+  @backlog
   Rule: A program its users may change keeps everything
 
     Background:

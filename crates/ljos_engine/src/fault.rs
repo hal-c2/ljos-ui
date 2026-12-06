@@ -71,6 +71,10 @@ pub struct FaultReport {
     /// What `origin` was called when the fault happened
     /// ([`Engine::label_of`]): a boundary may destroy it for the fault.
     pub origin_name: Option<String>,
+    /// For a fault in a script that runs apart from the QML, as a
+    /// worker's ([`Engine::report_fault_in`]): that script, which the
+    /// message names, as `origin` is only the object that started it.
+    pub script: Option<String>,
     /// The QML file the fault belongs to: where a JS exception was thrown,
     /// else where `origin` is declared.
     pub file: Option<String>,
@@ -113,11 +117,15 @@ impl FaultReport {
     /// What went wrong, without the kind in front: the exception's
     /// message, the panic's payload, why the component could not be made.
     pub fn message(&self) -> String {
-        match &self.fault {
+        let message = match &self.fault {
             Fault::JsException(info) => info.message.clone(),
             Fault::Panic(m) => m.to_string(),
             Fault::Startup(m) | Fault::Internal(m) => m.clone(),
             other => other.to_string(),
+        };
+        match &self.script {
+            Some(script) => format!("{script}: {message}"),
+            None => message,
         }
     }
 
@@ -343,6 +351,18 @@ impl Engine {
     /// [`Engine::faults`] and queued for the boundary around `origin`;
     /// the host is asked for a turn to deliver it in.
     pub fn report_fault(&self, origin: Option<ObjectId>, fault: Fault) {
+        self.report_fault_of(origin, fault, None);
+    }
+
+    /// [`Engine::report_fault`] for a fault in `script`, a script that
+    /// runs apart from the QML (a worker's), which `origin` started: an
+    /// out-of-memory or interrupt says nothing of where it happened, and
+    /// the object alone does not say which script it was running.
+    pub fn report_fault_in(&self, origin: Option<ObjectId>, fault: Fault, script: &str) {
+        self.report_fault_of(origin, fault, Some(script.to_owned()));
+    }
+
+    fn report_fault_of(&self, origin: Option<ObjectId>, fault: Fault, script: Option<String>) {
         // Whoever caught the panic, the object it unwound out of first is
         // the one whose code failed.
         let origin = match &fault {
@@ -352,10 +372,14 @@ impl Engine {
         self.run_again_after(origin, &[], &fault);
         let (file, line) = self.declared_place(origin);
         let place = origin.and_then(|o| self.declared_at(o)).unwrap_or_default();
-        self.warn(format!("{place}{fault}"));
+        match &script {
+            Some(script) => self.warn(format!("{place}{script}: {fault}")),
+            None => self.warn(format!("{place}{fault}")),
+        }
         self.file_fault(FaultReport {
             fault,
             origin,
+            script,
             file,
             line,
             stack: Vec::new(),
@@ -386,6 +410,7 @@ impl Engine {
             target: Some(boundary),
             seq: 0,
             origin_name: self.label_of(boundary),
+            script: None,
             taken_by: TakenBy::Waiting,
             stopped: None,
         });
@@ -461,6 +486,7 @@ impl Engine {
                         target: None,
                         seq: 0,
                         origin_name: origin.and_then(|o| self.label_of(o)),
+                        script: None,
                         taken_by: TakenBy::Waiting,
                         stopped: None,
                     },
@@ -486,6 +512,7 @@ impl Engine {
                         target: None,
                         seq: 0,
                         origin_name: origin.and_then(|o| self.label_of(o)),
+                        script: None,
                         taken_by: TakenBy::Waiting,
                         stopped,
                     },
@@ -849,6 +876,19 @@ mod tests {
         assert_eq!(filed.len(), 2, "{filed:?}");
         assert_eq!(filed[0].origin, None, "{filed:?}");
         assert_eq!(filed[1].origin, Some(obj), "{filed:?}");
+    }
+
+    /// A fault in a script apart from the QML names that script; its kind
+    /// is still the fault's own.
+    #[test]
+    fn a_fault_in_a_script_of_its_own_names_the_script() {
+        let e = Engine::new();
+        e.report_fault_in(None, Fault::JsOutOfMemory, "hog.js");
+        e.report_fault(None, Fault::JsOutOfMemory);
+        let filed = e.faults();
+        assert_eq!(filed[0].kind(), "JsOutOfMemory");
+        assert_eq!(filed[0].message(), "hog.js: JS out of memory");
+        assert_eq!(filed[1].message(), "JS out of memory");
     }
 
     #[test]

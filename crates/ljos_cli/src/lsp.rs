@@ -31,7 +31,7 @@
 //! a crate of the protocol's types: the server speaks a handful of them.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     io::{self, BufRead, Write},
     path::{Path, PathBuf},
     sync::mpsc,
@@ -39,7 +39,7 @@ use std::{
 };
 
 use ljos_compiler::{
-    Project, Severity, check_modules, compile_file,
+    Project, Severity, check_modules, compile_file, reach,
     rename::{Importer, LjosPlan, LtsPlan, Unreadable, ljos_syntax, plan_ljos_with, plan_lts_with},
 };
 use ljos_front::QtTypeOracle;
@@ -121,6 +121,10 @@ struct Server<W> {
     /// The project as last read from disk, with the open documents' texts
     /// put over their files'; read when first needed.
     project: Option<Project<QtTypeOracle>>,
+    /// The files nothing reaches from `Main`, with the read of the project
+    /// they were worked out from: every file is compiled for it, so it is
+    /// done once a read, not on every change.
+    unreached: Option<(usize, BTreeSet<String>)>,
     out: W,
     /// `shutdown` was asked.
     shut: bool,
@@ -146,6 +150,7 @@ impl<W: Write> Server<W> {
             told: false,
             unread: HashSet::new(),
             project: None,
+            unreached: None,
             out,
             shut: false,
             loads: 0,
@@ -377,8 +382,11 @@ impl<W: Write> Server<W> {
                 self.checks += 1;
                 match self.project() {
                     Ok(project) => {
-                        let found = check(project, &key, &text);
+                        let mut found = check(project, &key, &text);
                         self.told = false;
+                        if ljos_ir::files::split(&key).is_some() && self.unreached(&key) {
+                            found.push(unreached_hint());
+                        }
                         found
                     }
                     Err(e) => {
@@ -403,6 +411,26 @@ impl<W: Write> Server<W> {
             "textDocument/publishDiagnostics",
             json!({"uri": uri, "diagnostics": diagnostics}),
         )
+    }
+
+    /// Whether nothing reaches the file `key` (its name, with its
+    /// extension) from `Main`, as `ljos check` says it.
+    ///
+    /// DECISION: it is worked out from the project as last read, with the
+    /// open documents as they were then: an edit that adds or drops a use
+    /// of a file is seen at the next save, which reads the project again.
+    fn unreached(&mut self, key: &str) -> bool {
+        if self.project().is_err() {
+            return false;
+        }
+        let loads = self.loads;
+        if self.unreached.as_ref().is_none_or(|(at, _)| *at != loads) {
+            let project = self.project.as_ref().expect("the project was just read");
+            self.unreached = Some((loads, unreached_files(project)));
+        }
+        self.unreached
+            .as_ref()
+            .is_some_and(|(_, unreached)| unreached.contains(key))
     }
 
     /// An `.lts` module that is saved has its declaration written again,
@@ -578,9 +606,38 @@ impl<W: Write> Server<W> {
 /// passes (members, lints, `--tsc`) stay with `ljos check`.
 fn check(project: &Project<QtTypeOracle>, key: &str, text: &str) -> Vec<Value> {
     let key = key.to_owned();
+    let mut cut = false;
     let (failed, found) = if let Some((file, _)) = ljos_ir::files::split(&key) {
         match compile_file(project, file) {
-            Ok(compiled) => (false, compiled.diagnostics),
+            Ok(compiled) => {
+                // What a shaken build could not see in this file: with the
+                // component files it is built from, which say whether what
+                // it sets holds a url (`AsyncLoader { source }` of a
+                // Loader). Every file is a root, so nothing is said to be
+                // unreached, and only this file's findings are its own.
+                let (used, left_out) = used_components(project, file, &compiled.file);
+                cut = left_out;
+                let mut files = vec![reach::ReachFile {
+                    key: file,
+                    compiled: &compiled.file,
+                    source: Some(text),
+                }];
+                files.extend(used.iter().map(|(key, used)| reach::ReachFile {
+                    key,
+                    compiled: &used.file,
+                    source: project.written(key),
+                }));
+                let name = files[0].name();
+                let unseen = reach::analyse(&files, None, project.oracle()).findings;
+                let mut found = compiled.diagnostics;
+                found.extend(
+                    unseen
+                        .into_iter()
+                        .filter(|finding| finding.file == name)
+                        .map(|finding| finding.diagnostic),
+                );
+                (false, found)
+            }
             Err(diagnostics) => (true, diagnostics),
         }
     } else if is_module(&key) {
@@ -604,13 +661,128 @@ fn check(project: &Project<QtTypeOracle>, key: &str, text: &str) -> Vec<Value> {
             });
             json!({
                 "range": {"start": start, "end": start},
-                "severity": if failed || d.severity == Severity::Error { 1 } else { 2 },
+                "severity": match d.severity {
+                    _ if failed => 1,
+                    Severity::Error => 1,
+                    Severity::Warning => 2,
+                    // The protocol's Hint.
+                    Severity::Hint => 4,
+                },
                 "code": d.code.as_str(),
                 "source": "ljos",
                 "message": d.message,
             })
         })
+        .chain(cut.then(components_cut_note))
         .collect()
+}
+
+/// That the check stopped at [`USED_COMPONENTS`] component files, said
+/// at the file's start as information: a url set in one of the files
+/// past them is not known to be one, so its `dynamic-reach` warning may
+/// be missing. Nothing is said to be unused for it.
+///
+/// DECISION: a note in the file's diagnostics, not a log line: the server
+/// has no log channel, and the note is where the missing warning would
+/// have been looked for.
+fn components_cut_note() -> Value {
+    let start = json!({"line": 0, "character": 0});
+    json!({
+        "range": {"start": start, "end": start},
+        // The protocol's Information.
+        "severity": 3,
+        "code": "dynamic-reach",
+        "source": "ljos",
+        "message": format!(
+            "only the first {USED_COMPONENTS} component files this file is built on were read; \
+             a computed url set in one of the rest is not warned of"
+        ),
+    })
+}
+
+/// How many component files a check of one file compiles for what its
+/// objects are built on: a project deeper than this is one an edit is not
+/// to wait on, and what is past it is only not known to hold a url.
+const USED_COMPONENTS: usize = 64;
+
+/// The component files of `project` the objects of `file` (key `key`) are
+/// built on, and theirs, compiled; and whether there were more than
+/// [`USED_COMPONENTS`] of them, so some were left out.
+fn used_components(
+    project: &Project<QtTypeOracle>,
+    key: &str,
+    file: &ljos_ir::CompiledFile,
+) -> (Vec<(String, ljos_compiler::Compiled)>, bool) {
+    fn built_on(file: &ljos_ir::CompiledFile, queue: &mut std::collections::VecDeque<String>) {
+        for component in &file.components {
+            for object in &component.objects {
+                if let ljos_ir::TypeRef::Component { file, .. } = &object.ty {
+                    queue.push_back(file.clone());
+                }
+            }
+        }
+    }
+    let mut seen = HashSet::from([key.to_owned()]);
+    let mut queue = std::collections::VecDeque::new();
+    built_on(file, &mut queue);
+    let mut out = Vec::new();
+    while let Some(key) = queue.pop_front() {
+        if !seen.insert(key.clone()) {
+            continue;
+        }
+        // Past the cap only on a file not yet read: one met again is no
+        // more left out than it was.
+        if out.len() >= USED_COMPONENTS {
+            return (out, true);
+        }
+        if let Ok(compiled) = compile_file(project, &key) {
+            built_on(&compiled.file, &mut queue);
+            out.push((key, compiled));
+        }
+    }
+    (out, false)
+}
+
+/// The files of `project` nothing reaches from `Main`, by name; none when
+/// it has no `Main` or a file of it does not compile, as an edge from a
+/// file with errors may be missing.
+fn unreached_files(project: &Project<QtTypeOracle>) -> BTreeSet<String> {
+    let keys: Vec<&str> = project.files().collect();
+    if !keys.contains(&"Main") {
+        return BTreeSet::new();
+    }
+    let mut compiled = Vec::with_capacity(keys.len());
+    for key in keys {
+        match compile_file(project, key) {
+            // A module the file imports may be what has the error.
+            Ok(file) if !file.has_errors() => compiled.push((key, file)),
+            _ => return BTreeSet::new(),
+        }
+    }
+    let files: Vec<reach::ReachFile<'_>> = compiled
+        .iter()
+        .map(|(key, file)| reach::ReachFile {
+            key,
+            compiled: &file.file,
+            source: project.written(key),
+        })
+        .collect();
+    reach::analyse(&files, Some("Main"), project.oracle())
+        .reach
+        .unreached
+}
+
+/// That nothing reaches the file, said at its start: the protocol has no
+/// finding without a place.
+fn unreached_hint() -> Value {
+    let start = json!({"line": 0, "character": 0});
+    json!({
+        "range": {"start": start, "end": start},
+        "severity": 4,
+        "code": "unreached-file",
+        "source": "ljos",
+        "message": "nothing reaches this file from Main",
+    })
 }
 
 /// Puts `text` over the file `key` of `project`, as the editor has it.
@@ -940,6 +1112,70 @@ mod tests {
             let answer = messages.iter().find(|m| m["id"] == id).unwrap();
             assert_eq!(answer["result"], json!([]), "{answer}");
         }
+    }
+
+    /// What is published for `Main.qml`, which places `before` components
+    /// of the project and then a Loader of the project with a computed
+    /// source.
+    fn published_past(before: usize) -> Vec<Value> {
+        let dir = tempfile::tempdir().unwrap();
+        let mut main = String::from("import QtQuick\nItem {\n    property string page: \"Page\"\n");
+        for n in 0..before {
+            std::fs::write(
+                dir.path().join(format!("Part{n}.qml")),
+                "import QtQuick\nItem {}\n",
+            )
+            .unwrap();
+            main.push_str(&format!("    Part{n} {{}}\n"));
+        }
+        std::fs::write(
+            dir.path().join("AsyncLoader.qml"),
+            "import QtQuick\nLoader { asynchronous: true }\n",
+        )
+        .unwrap();
+        main.push_str("    AsyncLoader { source: page + \".qml\" }\n}\n");
+        let path = dir.path().join("Main.qml");
+        std::fs::write(&path, &main).unwrap();
+        let mut server = super::Server::new(dir.path().to_owned(), Vec::new());
+        server
+            .handle(&json!({"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": {"uri": url(&path), "languageId": "qml", "version": 1, "text": main}}}))
+            .unwrap();
+        let mut heard = &server.out[..];
+        let mut published = None;
+        while let Some(message) = read(&mut heard).unwrap() {
+            if message["method"] == "textDocument/publishDiagnostics" {
+                published = message["params"]["diagnostics"].as_array().cloned();
+            }
+        }
+        published.expect("Main.qml is published")
+    }
+
+    /// The component walk stops at its cap, and says so: the Loader that
+    /// is the 65th component file is not read, so its computed source is
+    /// not warned of, and the file is told the walk was cut.
+    #[test]
+    fn a_composition_past_the_component_cap_is_told_it_was_cut() {
+        let at = |found: &[Value], severity: i64| {
+            found
+                .iter()
+                .filter(|d| d["code"] == "dynamic-reach" && d["severity"] == severity)
+                .count()
+        };
+        let within = published_past(super::USED_COMPONENTS - 1);
+        assert_eq!(at(&within, 2), 1, "the 64th is read: {within:?}");
+        assert_eq!(at(&within, 3), 0, "nothing was cut: {within:?}");
+        let past = published_past(super::USED_COMPONENTS);
+        assert_eq!(at(&past, 2), 0, "the 65th is not read: {past:?}");
+        assert_eq!(at(&past, 3), 1, "the cut is said: {past:?}");
+        let note = past.iter().find(|d| d["severity"] == 3).unwrap();
+        assert_eq!(note["range"]["start"], json!({"line": 0, "character": 0}));
+        assert!(
+            note["message"]
+                .as_str()
+                .unwrap()
+                .contains("first 64 component files"),
+            "{note}"
+        );
     }
 
     #[test]
