@@ -370,10 +370,11 @@ impl Default for WebRtc {
 /// `MediaStreamTrack`; or, made by a connection, what the other end sends.
 ///
 /// A video track sends its `camera`'s pictures, else a `pattern`. An
-/// audio track sends the
-/// source the application gave it (`ljos_webrtc::set_audio_source`), else
-/// a sine of `tone` hertz, else silence. A track costs nothing until a
-/// connected connection sends it.
+/// audio track sends its `microphone`'s sound, else the source the
+/// application gave it (`ljos_webrtc::set_audio_source`), else a sine of
+/// `tone` hertz, else silence. A received video track is shown in its
+/// `videoOutput`, and a received audio track plays on its `audioOutput`.
+/// A track costs nothing until a connected connection sends it.
 #[derive(Debug, LjosObject)]
 #[ljos(module = "Ljos.WebRtc", name = "MediaTrack", extends = QtObject)]
 pub struct MediaTrack {
@@ -401,6 +402,11 @@ pub struct MediaTrack {
     /// The `Camera` a video track sends.
     #[ljos(notify)]
     pub camera: Option<ObjectId>,
+    /// The `AudioInput` whose microphone an audio track sends, at its
+    /// volume and silent while it is muted. The microphone captures only
+    /// while a connection sends the track.
+    #[ljos(notify)]
+    pub microphone: Option<ObjectId>,
     /// The hertz of the sine an audio track with no other source sends;
     /// 0 for silence.
     #[ljos(notify)]
@@ -414,6 +420,11 @@ pub struct MediaTrack {
     /// or a `VideoSink`.
     #[ljos(notify)]
     pub video_output: Option<ObjectId>,
+    /// Where a received audio track plays: an `AudioOutput`, at its
+    /// volume and silent while it is muted; nowhere while it is null.
+    /// What comes late is dropped rather than waited for.
+    #[ljos(notify)]
+    pub audio_output: Option<ObjectId>,
     /// Made by a connection for what the other end sends.
     #[ljos(notify, readonly)]
     pub remote: bool,
@@ -430,9 +441,11 @@ impl Default for MediaTrack {
             muted: false,
             ready_state: Atom::from("live"),
             camera: None,
+            microphone: None,
             tone: 0.0,
             pattern: Atom::EMPTY,
             video_output: None,
+            audio_output: None,
             remote: false,
         }
     }

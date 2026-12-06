@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use ljos::prelude::{Engine, ObjectId, Platform, Value};
-use ljos_media::{FakeCameras, VideoFrame};
+use ljos_media::{FakeCameras, MOVING_SIZE, VideoFrame};
 use ljos_webrtc::audio::{RATE, Tone};
 
 const MAIN: &str = r#"
@@ -165,11 +165,16 @@ fn psnr(a: &[u8], b: &[u8]) -> f64 {
     10.0 * (255.0f64.powi(2) / mse.max(f64::MIN_POSITIVE)).log10()
 }
 
-/// The SNR of `got` as a 1 kHz tone: the least-squares sine of any phase
-/// at 1 kHz is the signal, what is left the noise. Phase-free, so neither
-/// the network's nor the codec's delay matters.
+/// The SNR of `got` as a 1 kHz tone at 48 kHz.
 fn tone_snr(got: &[f32]) -> f64 {
-    let w = std::f64::consts::TAU * 1000.0 / f64::from(RATE);
+    snr_at(got, 1000.0, RATE)
+}
+
+/// The SNR of `got` as a tone of `hertz` at `rate`: the least-squares
+/// sine of any phase at that pitch is the signal, what is left the noise.
+/// Phase-free, so neither the network's nor the codec's delay matters.
+fn snr_at(got: &[f32], hertz: f64, rate: u32) -> f64 {
+    let w = std::f64::consts::TAU * hertz / f64::from(rate);
     let (mut ss, mut cc, mut sc, mut ys, mut yc) = (0.0, 0.0, 0.0, 0.0, 0.0);
     for (n, y) in got.iter().enumerate() {
         let (s, c) = (w * n as f64).sin_cos();
@@ -410,5 +415,126 @@ fn an_offer_says_h264_constrained_baseline_and_opus_and_a_browser_offer_is_answe
             &"a=fmtp:102 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42001f"
         ),
         "{video:#?}"
+    );
+}
+
+const FAKES: &str = r#"
+import QtQuick
+import QtMultimedia
+import Ljos.WebRtc
+Item {
+    component Peer: PeerConnection {
+        property PeerConnection other
+        property int offer: -1
+        property int answer: -1
+        property var video: null
+        property AudioOutput speaker: null
+        function call(tracks) {
+            for (const t of tracks) addTrack(t, ["call"])
+            offer = createOffer({})
+        }
+        onTrack: (receiver, track) => { if (track.kind === "audio") track.audioOutput = speaker; else video = track }
+        onIceCandidate: (candidate) => other.addIceCandidate(candidate)
+        onResolved: (request, value) => {
+            if (request === offer) { setLocalDescription(value); other.setRemoteDescription(value); other.answer = other.createAnswer({}) }
+            if (request === answer) { setLocalDescription(value); other.setRemoteDescription(value) }
+        }
+        onRejected: (request, name, message) => console.warn(name + ": " + message)
+    }
+    Camera { id: lens; active: true }
+    AudioInput { id: mic }
+    AudioOutput { id: out }
+    MediaTrack { id: picture; camera: lens }
+    MediaTrack { id: voice; microphone: mic }
+    function start() { alice.call([voice, picture]) }
+    Peer { id: alice; objectName: "alice"; other: bob }
+    Peer { id: bob; objectName: "bob"; other: alice; speaker: out }
+}
+"#;
+
+/// The number a moving fake picture says along its bottom, read from its
+/// sixteen cells.
+fn picture_number(f: &VideoFrame) -> u64 {
+    let (w, h) = (f.width(), f.height());
+    let rgba = f.clone().into_rgba().unwrap();
+    let y = h - h / 20;
+    (0..16u32).fold(0, |n, cell| {
+        let x = cell * w / 16 + w / 32;
+        let at = ((y * w + x) * 4) as usize;
+        (n << 1) | u64::from(rgba[at + 1] > 128)
+    })
+}
+
+// Ljós's fake devices end to end, as `--fake-media-devices` gives them:
+// the camera's moving picture and the default microphone's 440 Hz tone
+// go over UDP, and the sound comes out of a speaker at 44.1 kHz.
+#[test]
+fn the_fake_camera_and_microphone_are_seen_and_heard_at_the_other_end() {
+    let host = Host::new(ljos_webrtc::Network::Udp {
+        addresses: vec![IpAddr::V4(Ipv4Addr::LOCALHOST)],
+    });
+    let e = &host.e;
+    let _fakes = ljos_media::use_fake_devices(e);
+    let speaker = ljos_media::use_fake_speaker(e, 44_100, 2);
+    let root = load(e, FAKES);
+    let bob = find(e, root, "bob");
+    let _ = e
+        .invoke_by_name(root, "start", &[])
+        .unwrap_or_else(|err| panic!("start: {err}"));
+
+    let pictures: Arc<Mutex<Vec<VideoFrame>>> = Arc::default();
+    let mut played: Vec<f32> = Vec::new();
+    let mut tapped = false;
+    let enough = host.run_until(
+        Duration::from_secs(20),
+        |_| {},
+        |e| {
+            played.extend(speaker.drain().into_iter().step_by(2));
+            if !tapped && let Some(t) = object(e, bob, "video") {
+                let p = Arc::clone(&pictures);
+                tapped = ljos_webrtc::tap_video(
+                    e,
+                    t,
+                    Box::new(move |f| p.lock().unwrap().push(f.clone())),
+                );
+            }
+            pictures.lock().unwrap().len() >= 20 && played.len() >= 44_100 * 3 / 2
+        },
+    );
+    let pictures = std::mem::take(&mut *pictures.lock().unwrap());
+    assert!(
+        enough,
+        "20 pictures and 1.5 s of sound arrive: {} pictures, {} samples; warnings {:?}",
+        pictures.len(),
+        played.len(),
+        e.take_warnings()
+    );
+    for f in &pictures {
+        assert_eq!((f.width(), f.height()), MOVING_SIZE);
+    }
+    let numbers: Vec<u64> = pictures.iter().map(picture_number).collect();
+    assert!(
+        numbers.windows(2).all(|n| n[0] < n[1]),
+        "the pictures arrive in order and none twice: {numbers:?}"
+    );
+    // What starts playing is the decoder settling, from rest.
+    let heard = &played[44_100 / 2..];
+    let snr = snr_at(heard, 440.0, 44_100);
+    let level = ljos_webrtc::audio::rms(heard);
+    eprintln!(
+        "fake devices: pictures {numbers:?}; {} samples played, SNR {snr:.1} dB, level {level:.3}",
+        played.len()
+    );
+    assert!(snr > 15.0, "{snr} dB");
+    assert!((level - 0.354).abs() < 0.05, "{level}");
+
+    for name in ["alice", "bob"] {
+        let pc = find(e, root, name);
+        let _ = e.invoke_by_name(pc, "close", &[]);
+    }
+    host.run_until(Duration::from_millis(300), |_| {}, |_| false);
+    assert!(
+        speaker.drain().is_empty(),
+        "nothing plays once the call is closed"
     );
 }
