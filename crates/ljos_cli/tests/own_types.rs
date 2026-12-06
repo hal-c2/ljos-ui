@@ -76,6 +76,10 @@ fn engine() -> Engine {
     let engine = Engine::new();
     ljos_quick::register(&engine);
     ljos_controls::register(&engine);
+    // The platform styles (`Ljos.Controls.macOS` and the rest), which `run`
+    // and `render` register: without them a `.ljos` file that imports one
+    // compiles against nothing in `ljos run`.
+    ljos_styles::register(&engine);
     ljos_media::register(&engine);
     // What `render::register_modules` gives `run`, `render` and `test`.
     ljos_localstorage::register(&engine);
