@@ -7948,6 +7948,7 @@ module QtQuick.Effects
 		prop fill QtQuick.color named
 		prop lensing QtQml.real named
 		prop edge QtQml.real named
+		prop lensFalloff QtQml.real named
 		prop dispersion QtQml.real named
 		prop rim QtQml.real named
 		prop rimWidth QtQml.real named
@@ -7988,6 +7989,7 @@ module QtQuick.Effects
 		signal fillChanged
 		signal lensingChanged
 		signal edgeChanged
+		signal lensFalloffChanged
 		signal dispersionChanged
 		signal rimChanged
 		signal rimWidthChanged

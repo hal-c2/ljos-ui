@@ -145,6 +145,24 @@ QtObject {
     function lensingFor(width: real, height: real): real {
         return -1.25 * edgeFor(width, height)
     }
+    // How fast the regular lens fades across its band
+    // (BackdropEffect.lensFalloff): it bends the whole band.
+    readonly property real lensFalloff: 2
+    // `.clear` glass folds the picture at its rim (round 6 #2). Apple's
+    // 140 by 100 shows what lies 42 points in at 1 point in, 34 at 2.5,
+    // 26 at 4.7, 18 at 10 and again at 17.5, 22 at 22 and 26 at 26: the
+    // picture turns back on itself 13 points in and is as it is from 21.
+    // A bend of -L (1 - d/E)^k fits it within 0.7 of a point with L 47.2,
+    // E 34.8 and k 5.4. The compressed stripes at the fold are the thin
+    // dark outline; there is no line of its own.
+    // DECISION: the band and the bend scale with the shorter side as the
+    // regular lens's do; only the 140 by 100 glass was measured.
+    function clearEdgeFor(width: real, height: real): real {
+        return Math.min(width, height) * glass.clearVariant.edge
+    }
+    function clearLensingFor(width: real, height: real): real {
+        return glass.clearVariant.lensing * clearEdgeFor(width, height)
+    }
 
     // The light beyond the edge that shows inside it, a band fading to
     // nothing (BackdropEffect.spill): white beside Apple's 150-point glass
@@ -292,7 +310,13 @@ QtObject {
     // SwiftUI's `.clear` variant, one material in both appearances: no
     // fill, no curve, the backdrop as it is over Clear (Apple's stripes
     // read 34 and 253) and frosted over Tinted (154), lifted by this.
-    readonly property var clearVariant: ({ brightness: [0.125, 0.104], blur: 4.5 })
+    // Its lens (clearEdgeFor): a band of 0.348 of the shorter side, a
+    // bend of 1.357 of it fading to the fifth-and-a-bit power. Its darks
+    // read 32 at the outline as in the middle, so no light spills in.
+    readonly property var clearVariant: ({
+        brightness: [0.125, 0.104], blur: 4.5,
+        edge: 0.348, lensing: -1.357, lensFalloff: 5.4, spill: 0
+    })
     // The rim line (§10.4): a point wide, lit from above and as brightly
     // below, so the top and bottom edges show it and the sides do not.
     readonly property real rimWidth: 1

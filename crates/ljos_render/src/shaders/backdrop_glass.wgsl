@@ -48,7 +48,7 @@ struct Glass {
     // spill, its width (device px), clarity, tone width.
     params5: vec4<f32>,
     // rim spike, its width (device px), the sharp picture's tap spread
-    // (device px), unused.
+    // (device px), the lens's fall-off.
     params6: vec4<f32>,
     // highlight centre x, y (item units), its radius (item units), border
     // width (device px).
@@ -346,7 +346,12 @@ fn shade(local: vec2<f32>, dev: vec2<f32>, d_px: f32, d_aa: f32) -> vec4<f32> {
     if (opaque_tier) {
         c = glass.opaque.rgb;
     } else {
-        let bend = lens_px * e * e;
+        // `backdrop::shade`: the bend fades as `e` to the lens's fall-off;
+        // pow is not defined at 0, and beyond the band there is none.
+        var bend = 0.0;
+        if (e > 0.0) {
+            bend = lens_px * pow(e, glass.params6.w);
+        }
         if (bend != 0.0 && dispersion > 0.0) {
             let spread = clamp(dispersion, 0.0, 1.0) * DISPERSION;
             let r = mixed(dev + normal * (bend * (1.0 + spread)), clarity);

@@ -100,12 +100,15 @@ BackdropEffect {
                  (tintColor.b * tintShare + materialFill.b * underShare) / fillShare, fillShare)
     // LiquidGlass.edgeFor and lensingFor: a band of 0.23 of the shorter side
     // up to 12, bending inward by 1.25 of it, as Apple's capsule ends (§10.2).
-    edge: Math.min(12, side * 0.23)
-    lensing: -1.25 * edge
+    // `.clear` (clearEdgeFor, clearLensingFor) folds the picture at its rim:
+    // a band of 0.348 of the side, a bend of 1.357 of it, fading steeply.
+    edge: variant ? side * 0.348 : Math.min(12, side * 0.23)
+    lensing: (variant ? -1.357 : -1.25) * edge
+    lensFalloff: variant ? 5.4 : 2
     // LiquidGlass.spillFor and spillWidthFor: the light beyond the edge
     // shows inside it (§10.2), over 0.24 of the side light, 0.67 dark
-    // (0.29 and half the side under Tinted).
-    spill: darkMaterial ? at(0.375, 1, spillCurve) : at(0.66, 0.6, spillCurve)
+    // (0.29 and half the side under Tinted). `.clear` lets none in.
+    spill: variant ? 0 : darkMaterial ? at(0.375, 1, spillCurve) : at(0.66, 0.6, spillCurve)
     spillWidth: side * (darkMaterial ? at(0.67, 0.5, spillCurve) : at(0.24, 0.29, spillCurve))
     dispersion: match (tier) {
         when "small": 0;

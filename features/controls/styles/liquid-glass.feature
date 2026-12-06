@@ -758,6 +758,34 @@ Feature: Liquid Glass in the macOS and iOS styles
         | true  | false | 0     |
         | true  | true  | 0     |
 
+    Scenario Outline: The clear variant folds the picture at its rim
+      # Apple's 140 by 100 .clear shows what lies 42 points in at 1 point
+      # in, 26 at 4.7, 18 at 10 and again at 17.5, and is as it is from
+      # 21: the picture turns back on itself 13 points in (round 6 #2). A
+      # bend of -47.2 (1 - d/34.8)^5.4 fits it within 0.7 of a point: a
+      # band of 0.348 of the shorter side, a bend of 1.357 of it. Its
+      # darks read 32 at the outline as in the middle: no light spills
+      # in. The regular material keeps its band of 12 and fall-off of 2.
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.LiquidGlass
+        Glass {
+          objectName: "glass"; width: 140; height: 100; size: LiquidGlass.medium
+          clear: <clear>; schemeDark: <dark>; adaptsToContent: false
+        }
+        """
+      Then the property "edgeAmount" of "glass" is within 0.01 of <edge>
+      And the property "lensingAmount" of "glass" is within 0.01 of <lensing>
+      And the property "lensFalloffAmount" of "glass" is within 0.001 of <falloff>
+      And the property "spillAmount" of "glass" is within 0.001 of <spill>
+
+      Examples:
+        | clear | dark  | edge | lensing | falloff | spill |
+        | true  | false | 34.8 | -47.22  | 5.4     | 0     |
+        | true  | true  | 34.8 | -47.22  | 5.4     | 0     |
+        | false | false | 12   | -15     | 2       | 0.66  |
+
     Scenario Outline: Dark glass casts a darker, wider shadow
       # Apple's shadow is 1.55 times as dark and 1.1 times as blurred in
       # dark mode over the same content; it follows the glass's

@@ -46,6 +46,7 @@ Feature: BackdropEffect
         | fill             | "#00000000" |
         | lensing          | 0           |
         | edge             | 0           |
+        | lensFalloff      | 2           |
         | dispersion       | 0           |
         | rim              | 0           |
         | rimWidth         | 1           |
@@ -183,6 +184,32 @@ Feature: BackdropEffect
       And the pixel at 51, 102 of the window is within 30 of "#ffffff"
       And the pixel at 55, 102 of the window is within 10 of "#000000"
       And the pixel at 61, 102 of the window is "#ffffff"
+
+    Scenario Outline: A steeper lens fall-off folds the picture at the rim
+      # The pixel at depth u reads u + 20 × (1 - u/20)^lensFalloff inside.
+      # A white stripe lies 10 to 12 in. At 5.5 in, a fall-off of 2 reads
+      # 16.0 in, past the stripe; one of 4 keeps the bend at the outline
+      # and reads 11.0, the stripe, which then shows twice: the picture
+      # turns back on itself, as `.clear` glass's does.
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          width: 200; height: 200; fill: "#000000"
+          Rectangle { x: 60; width: 2; height: 200; fill: "#ffffff" }
+          BackdropEffect {
+            x: 50; y: 50; width: 100; height: 100
+            lensing: -20; edge: 20; lensFalloff: <falloff>
+          }
+        }
+        """
+      When 100 milliseconds pass
+      Then the pixel at 55, 100 of the window is within <within> of "<colour>"
+
+      Examples:
+        | falloff | within | colour  |
+        | 2       | 10     | #000000 |
+        | 4       | 30     | #ffffff |
 
     Scenario: Light from beyond the edge spills into a band inside it
       # The light at the nearest edge is mixed in by spill × k², k going

@@ -345,7 +345,23 @@ How these values change:
   the stripes) and frosted at 4.5 under Tinted (154), brightness 0.104
   there (`LiquidGlass.clearVariant`). It casts no shadow: Apple's reads
   nothing beside it in either appearance. DECISION: its clarity replaces
-  the third of the blur it had.
+  the third of the blur it had. Its lens folds the picture at the rim
+  (Mac round 6 #2, ΔE 13.1 before): Apple's 140×100 shows what lies 42
+  points in at 1 point in, 38 at 1.5, 34 at 2.5, 30 at 3.5, 26 at 4.7,
+  22 at 6.6, 18 at 10 and again at 17.5, 22 at 22 and 26 at 26, the
+  same in light and dark, so the picture turns back on itself about 13
+  points in and is as it is from 21. A bend of −L (1 − d/E)^k, the lens
+  with `lensFalloff` k, fits it within 0.7 of a point with L 47.2, E
+  34.8 and k 5.4 (the fold at 12.7, 16.8 in): a band of 0.348 of the
+  shorter side bending by −1.357 of it (`clearEdgeFor`,
+  `clearLensingFor`). The thin dark line at its outline is the stripes
+  compressed there, not a line of its own. Its darks read 32 at the
+  outline as in the middle, so no light spills in (`spill` 0).
+  DECISION: the band scales with the shorter side; only the 140×100
+  glass was measured. The regular material keeps its fall-off of 2: a
+  one-dimensional simulation of Apple's regular capsules fits the
+  `.clear` profile a little better (RMS 11.1 levels against 12.6) but
+  not enough to tell the profile from its frost; round 7 measures it.
 - **A tint** (`Glass.tint`, `.tint(.blue)`) is laid over the material's
   fill at 0.95 of the colour's alpha (`tintAlpha`): an opaque one is
   nearly the colour, as Apple's light `.tint(.blue)` reads (0, 120, 229)

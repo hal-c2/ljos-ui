@@ -146,11 +146,19 @@ pub struct Material {
     /// positive one reads outward, so what lies just outside the shape
     /// shows at its rim; a negative one reads inward, so what lies
     /// beneath the rim is drawn wider, magnified, as a lens of glass
-    /// thicker in the middle bends it. It fades as the square of the way
-    /// across [`Self::edge`].
+    /// thicker in the middle bends it. It fades across [`Self::edge`] as
+    /// the way left to its inner side to the power
+    /// [`Self::lens_falloff`].
     pub lensing: f32,
     /// How wide the band at the rim is where the lens bends.
     pub edge: f32,
+    /// How the lens fades across [`Self::edge`]: the bend is
+    /// [`Self::lensing`] times `(1 - depth / edge)` to this power, so 2
+    /// (the default) fades as the square and more keeps the bend near the
+    /// rim. A strong inward lens with a steep fall-off folds the picture
+    /// into a mirror image partway across the band, as SwiftUI's `.clear`
+    /// glass does (docs/research/liquid-glass.md §10.2).
+    pub lens_falloff: f32,
     /// 0..1: how far apart red and blue are bent.
     pub dispersion: f32,
     /// 0..1: the light the rim adds to each channel where it is brightest,
@@ -230,6 +238,7 @@ impl Default for Material {
             fill: Rgba::TRANSPARENT,
             lensing: 0.0,
             edge: 0.0,
+            lens_falloff: LENS_FALLOFF,
             dispersion: 0.0,
             rim: 0.0,
             rim_width: 1.0,
@@ -708,12 +717,12 @@ pub fn glass_uniforms(op: &BackdropOp, place: &Placement) -> GlassUniforms {
         tone_width(m.tone_width),
     ]);
     // params6: the rim's spike, its width (device px), the sharp
-    // picture's tap spread (device px).
+    // picture's tap spread (device px), the lens's fall-off.
     v.extend([
         m.rim_spike.max(0.0),
         m.rim_spike_width.max(0.0) * scale,
         sharp_spread(scale),
-        0.0,
+        m.lens_falloff.max(0.0),
     ]);
     // highlight: where (item units), its radius (item units), border width
     // (device px).
@@ -1054,6 +1063,10 @@ fn over(dst: [f32; 4], src: Rgba) -> [f32; 4] {
     ]
 }
 
+/// [`Material::lens_falloff`] by default: the lens fades as the square
+/// of the way across its band.
+pub const LENS_FALLOFF: f32 = 2.0;
+
 /// [`Material::tone_width`] by default: the curve bends from slope 1 to
 /// [`Material::tone_slope`] over this much of the luma, centred on
 /// [`Material::tone_knee`].
@@ -1210,6 +1223,7 @@ pub fn glass_cpu(
         linear,
         lens_px,
         edge_px,
+        lens_falloff: f64::from(m.lens_falloff.max(0.0)),
         rim_px,
         spill_px,
         light: (lx, ly),
@@ -1271,6 +1285,7 @@ struct Shading {
     linear: Affine,
     lens_px: f64,
     edge_px: f64,
+    lens_falloff: f64,
     rim_px: f64,
     spill_px: f64,
     light: (f32, f32),
@@ -1342,7 +1357,12 @@ fn shade(
             [o.r, o.g, o.b]
         }
         (_, Some(b)) => {
-            let bend = s.lens_px * e * e;
+            // `e` is 0 beyond the band, where any power must give 0.
+            let bend = if e > 0.0 {
+                s.lens_px * e.powf(s.lens_falloff)
+            } else {
+                0.0
+            };
             let (mut c, contrast) = if bend != 0.0 && m.dispersion > 0.0 {
                 let spread = f64::from(m.dispersion.clamp(0.0, 1.0)) * DISPERSION;
                 let (r, _) = b.mixed(dev + normal * (bend * (1.0 + spread)), clarity);
@@ -1956,6 +1976,26 @@ mod tests {
     }
 
     #[test]
+    fn a_steep_fall_off_folds_the_picture_at_the_rim() {
+        // A white stripe 10 to 12 pixels inside the shape's left edge.
+        let pixels = picture(|x| (20..22).contains(&x));
+        let lens = |lens_falloff| Material {
+            lensing: -20.0,
+            edge: 20.0,
+            lens_falloff,
+            ..Material::default()
+        };
+        // 5.5 in, a fall-off of 2 reads 5.5 + 20 × 0.725² = 16.0 in,
+        // past the stripe.
+        assert_eq!(row_through(lens(2.0), &pixels)[15], 0);
+        // One of 4 keeps the bend at the outline: 5.5 + 20 × 0.725⁴ =
+        // 11.0, the stripe, which also shows where it lies.
+        let folded = row_through(lens(4.0), &pixels);
+        assert!(folded[15] > 240, "{folded:?}");
+        assert!(folded[0] < 15 && folded[10] < 15, "{folded:?}");
+    }
+
+    #[test]
     fn light_from_beyond_the_edge_spills_in() {
         // White up to 2 pixels inside the shape's left edge, black past.
         let pixels = picture(|x| x < 12);
@@ -2096,11 +2136,11 @@ mod tests {
         // the clarity and the tone's width; params6 the rim's spike and
         // its width in device pixels, a device pixel and 0.28 of the next
         // at 2x, then the sharp picture's tap spread, half a device pixel
-        // at 2x.
+        // at 2x, and the lens's fall-off.
         assert_eq!(u.0[36..40], [0.0, 0.0, 0.0, TONE_WIDTH]);
         assert_eq!(u.0[40..42], [0.0, RIM_SPIKE_WIDTH * 2.0]);
         assert!((u.0[42] - 0.5).abs() < 1e-6, "{}", u.0[42]);
-        assert_eq!(u.0[43], 0.0);
+        assert_eq!(u.0[43], LENS_FALLOFF);
         let op = BackdropOp::single(
             BackdropShape::rounded(Rect::new(0.0, 0.0, 10.0, 10.0), 2.0),
             Material {

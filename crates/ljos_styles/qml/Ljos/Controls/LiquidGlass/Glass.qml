@@ -139,11 +139,18 @@ Item {
     readonly property real toneWidthAmount: clear ? 0.2 : look.toneWidth
     readonly property real toneSlopeAmount: clear ? 1 : look.toneSlope
     // Reduce Motion halves the lensing and drops the colour fringes.
-    readonly property real edgeAmount: LiquidGlass.edgeFor(width, height)
-    readonly property real lensingAmount: LiquidGlass.lensingFor(width, height)
+    // `.clear` folds the picture at its rim (LiquidGlass.clearEdgeFor).
+    readonly property real edgeAmount: clear ? LiquidGlass.clearEdgeFor(width, height)
+                                             : LiquidGlass.edgeFor(width, height)
+    readonly property real lensingAmount: (clear ? LiquidGlass.clearLensingFor(width, height)
+                                                 : LiquidGlass.lensingFor(width, height))
                                           * (reducedMotion ? 0.5 : 1) * presence
-    // The light beyond the edge that shows inside it (§10.2).
-    readonly property real spillAmount: LiquidGlass.spillFor(darkMaterial, glassTint) * presence
+    readonly property real lensFalloffAmount: clear ? LiquidGlass.clearVariant.lensFalloff
+                                                    : LiquidGlass.lensFalloff
+    // The light beyond the edge that shows inside it (§10.2); `.clear`
+    // lets none in.
+    readonly property real spillAmount: clear ? LiquidGlass.clearVariant.spill
+                                              : LiquidGlass.spillFor(darkMaterial, glassTint) * presence
     readonly property real spillWidthAmount: LiquidGlass.spillWidthFor(width, height, darkMaterial, glassTint)
     readonly property real dispersionAmount: highContrast || reducedMotion ? 0 : tier.dispersion
     // The rim and the border fade with the rest, so a glass that has
@@ -213,6 +220,7 @@ Item {
         fill: glass.fillColor
         lensing: glass.lensingAmount
         edge: glass.edgeAmount
+        lensFalloff: glass.lensFalloffAmount
         spill: glass.spillAmount
         spillWidth: glass.spillWidthAmount
         dispersion: glass.dispersionAmount
@@ -251,6 +259,7 @@ Item {
             fill: glass.fillColor
             lensing: glass.lensingAmount
             edge: glass.edgeAmount
+            lensFalloff: glass.lensFalloffAmount
             spill: glass.spillAmount
             spillWidth: glass.spillWidthAmount
             dispersion: glass.dispersionAmount
