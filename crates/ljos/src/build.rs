@@ -563,7 +563,10 @@ impl Options {
     /// `qrc:` address, which loads that file even where an earlier
     /// directory's file holds its path. Where two files have one address,
     /// it is the one a build lists, then the one of the module with the
-    /// longest address, then the first directory's. Prints nothing for Cargo.
+    /// longest address, then the first directory's. The program's own
+    /// `qtquickcontrols2.conf` ([`ljos_compiler::app_conf`]) is also at
+    /// [`ljos_controls::BUILT_CONF`], where its controls read it as it
+    /// starts. Prints nothing for Cargo.
     pub fn pack(&self, source: &MapSource, dirs: &[&Path]) -> Result<Vec<u8>, BuildError> {
         let trailer = if self.sources {
             sources_of(dirs, self.controls_style(dirs)).encode(true)
@@ -746,6 +749,15 @@ impl Options {
         }
         for (address, key) in addresses {
             source.insert_resource_address(address, key);
+        }
+        // The program's own `qtquickcontrols2.conf`, the one its style was
+        // compiled for ([`controls_style`](Self::controls_style)), where a
+        // Qt build compiles it in: its controls read each style's settings
+        // from it as the program starts (`ljos::App`), unless
+        // `QT_QUICK_CONTROLS_CONF` names another file then.
+        if let Some(path) = ljos_compiler::app_conf(dirs, &self.root) {
+            let bytes = std::fs::read(&path).map_err(unread(&path))?;
+            source.insert_resource(ljos_controls::BUILT_CONF, bytes);
         }
         Ok(())
     }

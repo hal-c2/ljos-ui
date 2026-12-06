@@ -1,5 +1,5 @@
 ---
-source: crates/ljos_compiler/tests/golden.rs
+source: crates/ljos_compiler/tests/it/golden.rs
 expression: "compile(&[(\"Main\",\nr##\"\nimport QtQuick\n\nItem {\n    property string kind: typeof nowhere\n    property var made: new Maker.Kind(1)\n    property var both: ({ short })\n    function later() {\n        absent()\n        other.x = 1\n        written = 2\n        return written\n    }\n}\n\"##,)])"
 ---
 file Main

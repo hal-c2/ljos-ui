@@ -1,5 +1,5 @@
 ---
-source: crates/ljos_compiler/tests/golden.rs
+source: crates/ljos_compiler/tests/it/golden.rs
 expression: "compile(&[(\"Main\",\nr##\"\nimport QtQuick\n\nItem {\n    id: root\n    property int total: add(1, 2)\n    function add(a: int, b: int): int {\n        const sum = a + b\n        return sum + width\n    }\n    function reset() {\n        for (let i = 0; i < 3; i++) root.x = i\n        total = 0\n    }\n}\n\"##,)])"
 ---
 file Main

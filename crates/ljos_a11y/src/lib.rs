@@ -18,7 +18,7 @@ mod tree;
 
 pub use accesskit;
 pub use desktop::{DesktopFont, DesktopSettings, SettingValue};
-pub use prefs::{ColorScheme, Contrast, HostPrefs, SystemPrefs};
+pub use prefs::{Accent, ColorScheme, Contrast, HostPrefs, SystemColor, SystemPrefs};
 pub use read::AccessibleNode;
 pub use role::{
     OWN_ROLES, ROLE_ALIASES, ROLES, Role, RoleFlags, RoleInfo, qt_role_keys, role_word,

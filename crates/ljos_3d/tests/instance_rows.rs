@@ -1,3 +1,4 @@
+// Kept out of tests/it: the frame counts it reads are the whole process's.
 //! What a frame uploads when the node above an instanced model turns: the
 //! model's uniforms, not its copies'. A table is in the model's own space,
 //! so it is written when it changes, not when what holds it moves; and

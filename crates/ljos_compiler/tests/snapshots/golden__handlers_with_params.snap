@@ -1,5 +1,5 @@
 ---
-source: crates/ljos_compiler/tests/golden.rs
+source: crates/ljos_compiler/tests/it/golden.rs
 expression: "compile(&[(\"Main\",\nr##\"\nimport QtQuick\n\nItem {\n    id: root\n    signal picked(int index, string name)\n    property int count: 0\n    onPicked: (i, n) => console.log(i, n)\n    onCountChanged: console.log(count)\n    onWidthChanged: { count++ }\n    MouseArea {\n        onClicked: root.count = mouse.x\n        onPressed: function(m) { root.picked(m.x, \"pressed\") }\n        onDoubleClicked: console.log(arguments.length)\n    }\n    Text {\n        onLinkActivated: Qt.openUrlExternally(link)\n    }\n    Connections {\n        target: root\n        function onPicked(index, name) { console.log(index, name) }\n        onCountChanged: console.log(root.count)\n    }\n}\n\"##,)])"
 ---
 file Main

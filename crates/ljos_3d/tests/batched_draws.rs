@@ -1,3 +1,4 @@
+// Kept out of tests/it: the frame counts it reads are the whole process's.
 //! A thousand models that differ only in where they are and their colour
 //! are drawn as one: one draw call, the picture of drawing each on its own
 //! to the rounding of their normals, and a click meets the model drawn

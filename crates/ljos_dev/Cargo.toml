@@ -103,19 +103,7 @@ png.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 
 [[test]]
-name = "inspector"
-required-features = ["mcp"]
-
-[[test]]
-name = "inspector_http"
-required-features = ["mcp"]
-
-[[test]]
 name = "observe_alloc"
-required-features = ["mcp"]
-
-[[test]]
-name = "conformance"
 required-features = ["mcp"]
 
 [lints]

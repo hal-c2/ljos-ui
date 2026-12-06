@@ -1,3 +1,4 @@
+// Kept out of tests/it: its #[global_allocator] would be every module's allocator.
 //! A frame of a thousand models whose camera alone moves makes its draw
 //! lists in what the frames before it left: the renderer asks the
 //! allocator a few dozen times for it, not once for each model, cell or

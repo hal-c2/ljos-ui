@@ -120,7 +120,7 @@ and not a reload of half the edit.
   - a row the same as the row before is blurred once, and so is a row whose taps all fall on the same row: the straight sides and the empty padding of a card cost one row each;
   - an opaque pixel of the source leaves the shadow under it unworked, and a pixel the same as the one before comes out the same.
 
-  The numbers are still the same to the bit (`rows_that_repeat_blur_to_the_numbers_one_pixel_at_a_time_gives`). A moved shadow is not drawn again, and a resize draws again only the shadows whose size changed (`crates/ljos_quick/tests/effects.rs`).
+  The numbers are still the same to the bit (`rows_that_repeat_blur_to_the_numbers_one_pixel_at_a_time_gives`). A moved shadow is not drawn again, and a resize draws again only the shadows whose size changed (`crates/ljos_quick/tests/it/effects.rs`).
 - **Measured** with `frame_profile` on coffee's choosing page at 1000x600, the window 3 px wider every other frame (`--grow 3`):
 
   | | a card's shadow | a circle's shadow | shadow work per resize frame | a frame |

@@ -3,7 +3,7 @@
 //!
 //! The arithmetic is kept in `f64` and in the same order as the JavaScript, so
 //! the scores agree to the last bit rather than to a tolerance. The
-//! cross-check test in `tests/js_parity.rs` keeps it that way.
+//! cross-check test in `tests/it/js_parity.rs` keeps it that way.
 
 use crate::image::Rgba;
 
