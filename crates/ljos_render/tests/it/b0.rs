@@ -699,7 +699,7 @@ fn a_list_no_node_draws_any_more_is_let_go_at_once() {
 }
 
 /// Release-mode numbers for the report:
-/// `cargo test -p ljos_render --release --test b0 -- --ignored --nocapture`.
+/// `cargo test -p ljos_render --release --test it -- b0:: --ignored --nocapture`.
 #[test]
 #[ignore = "timing only"]
 fn perf_300_text_nodes_and_1000_rects() {
