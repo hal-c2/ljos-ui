@@ -90,6 +90,20 @@ fn main() {
         println!("cargo:warning=malleable: keeps every standard module");
         shake = Shake::None;
     }
+    // A program on the shared runtime finds it in `lib/` beside its own
+    // `bin/` (mise run bundle --dylib), wherever the set is unpacked, and
+    // never in the system's directories. DT_RPATH rather than the newer
+    // DT_RUNPATH, which only the program's own NEEDED entries are looked up
+    // by: an RPATH also serves what those libraries load in turn, so the
+    // standard library that libljos_dylib needs is found in the same
+    // `lib/`. The linker may default to RUNPATH, hence --disable-new-dtags.
+    // `$ORIGIN` reaches the linker as written: no shell is between.
+    if std::env::var_os("CARGO_FEATURE_DYLIB").is_some()
+        && std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "linux")
+    {
+        println!("cargo:rustc-link-arg-bins=-Wl,-rpath,$ORIGIN/../lib");
+        println!("cargo:rustc-link-arg-bins=-Wl,--disable-new-dtags");
+    }
     let mut options = Options::new()
         .without_sources()
         .with_root(root.as_str())

@@ -584,9 +584,9 @@ impl<'a, 'c> Module<'a, 'c> {
             if methods.insert(method.name.as_str()) {
                 let _ = write!(out, "\t\tmethod {}", method.name);
                 // What the checker can type a call by: a primitive, or an
-                // object type the method names (`#[ljos(object = ..)]`);
-                // anything else is `unknown` to it, as a method of Qt's
-                // table is.
+                // object type, or a list of one, the method names
+                // (`#[ljos(object = ..)]`); anything else is `unknown` to
+                // it, as a method of Qt's table is.
                 if matches!(
                     method.ret,
                     TypeTag::Bool
@@ -594,6 +594,7 @@ impl<'a, 'c> Module<'a, 'c> {
                         | TypeTag::Real
                         | TypeTag::String
                         | TypeTag::Object(Some(_))
+                        | TypeTag::List(Some(_))
                 ) {
                     let _ = write!(out, " returns:{}", method.ret.name());
                 }
