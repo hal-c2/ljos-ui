@@ -145,3 +145,15 @@ fn without_stats_it_counts_and_a_mistake_fails_it() {
     assert!(text.contains("files      2"), "{text}");
     assert!(text.contains("all        1 of 1 tier 1"), "{text}");
 }
+
+#[test]
+fn a_root_without_reaches_is_refused() {
+    // `--root` only names where `--reaches` starts; a plain check reads
+    // every file, so a root given to it would be silently ignored.
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "Main.qml", CARD);
+    let out = ljos(&["check", "--root", "Foo", dir.path().to_str().unwrap()]);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{err}");
+    assert!(err.contains("--reaches"), "{err}");
+}

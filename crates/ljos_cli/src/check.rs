@@ -109,7 +109,12 @@ pub struct Check {
     reaches: bool,
     /// With `--reaches`: the root component, a file of the directory
     /// without its extension.
-    #[arg(long, default_value = "Main", value_name = "NAME")]
+    #[arg(
+        long,
+        requires = "reaches",
+        default_value = "Main",
+        value_name = "NAME"
+    )]
     root: String,
     /// With `--reaches`: a file (`pages/*.qml`) the build keeps whatever
     /// reaches it, as `--keep` of the bundle; what it reaches counts too.
