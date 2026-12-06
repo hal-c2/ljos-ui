@@ -370,7 +370,7 @@ Feature: Liquid Glass in the macOS and iOS styles
 
       Examples:
         | dark  | tint | fill   | saturation | contrast | slope  | knee   | blur   | clarity | spill |
-        | false | 0    | 0      | 1.452      | 0.388    | 0.534  | 0.539  | 7.2    | 0.625   | 0.75  |
+        | false | 0    | 0      | 1.452      | 0.388    | 0.534  | 0.539  | 7.2    | 0.625   | 0.66  |
         | false | 0.25 | 0.1058 | 1.7788     | 0.291    | 0.5067 | 0.5546 | 8.64   | 0.4688  | 0.6   |
         | false | 0.5  | 0.202  | 1.871      | 0.194    | 0.4832 | 0.5681 | 10.08  | 0.3125  | 0.6   |
         | false | 0.75 | 0.3463 | 1.871      | 0.0737   | 0.4621 | 0.5802 | 11.52  | 0.1188  | 0.6   |
@@ -399,9 +399,11 @@ Feature: Liquid Glass in the macOS and iOS styles
       # Apple's capsule ends magnify: a stripe under a 44-point one moves
       # 12 points at 0.75 in and 1.4 at 6.75, under a 24-point one 3.25 at
       # 1.75; a band of 0.23 of the side up to 12, bending by -1.25 of it,
-      # fits both. The light beyond the edge spills 0.29 of the side in
-      # over light glass and 0.67 over dark, fitted on a 150-point glass;
-      # Tinted dark glass spills over half the side.
+      # fits both. The light beyond the edge spills 0.24 of the side in
+      # over light glass and 0.67 over dark, fitted on a 150-point glass
+      # (Mac round 5 read light's band 38.5 levels over the body a point
+      # in and 4 at thirty, at 1x); Tinted spills over 0.29 of the side
+      # in light and half of it in dark.
       Given the QML:
         """qml
         import QtQuick
@@ -412,6 +414,7 @@ Feature: Liquid Glass in the macOS and iOS styles
           property real lensing: LiquidGlass.lensingFor(<width>, <height>)
           property real spillLight: LiquidGlass.spillWidthFor(<width>, <height>, false, 0)
           property real spillDark: LiquidGlass.spillWidthFor(<width>, <height>, true, 0)
+          property real tintedLight: LiquidGlass.spillWidthFor(<width>, <height>, false, 1)
           property real tintedDark: LiquidGlass.spillWidthFor(<width>, <height>, true, 1)
         }
         """
@@ -419,13 +422,44 @@ Feature: Liquid Glass in the macOS and iOS styles
       And the property "lensing" of "probe" is within 0.01 of <lensing>
       And the property "spillLight" of "probe" is within 0.01 of <light>
       And the property "spillDark" of "probe" is within 0.01 of <dark>
+      And the property "tintedLight" of "probe" is within 0.01 of <tintedLight>
       And the property "tintedDark" of "probe" is within 0.01 of <tinted>
 
       Examples:
-        | width | height | edge  | lensing | light | dark  | tinted |
-        | 64    | 24     | 5.52  | -6.9    | 6.96  | 16.08 | 12     |
-        | 168   | 44     | 10.12 | -12.65  | 12.76 | 29.48 | 22     |
-        | 200   | 150    | 12    | -15     | 43.5  | 100.5 | 75     |
+        | width | height | edge  | lensing | light | dark  | tintedLight | tinted |
+        | 64    | 24     | 5.52  | -6.9    | 5.76  | 16.08 | 6.96        | 12     |
+        | 168   | 44     | 10.12 | -12.65  | 10.56 | 29.48 | 12.76       | 22     |
+        | 200   | 150    | 12    | -15     | 36    | 100.5 | 43.5        | 75     |
+
+    Scenario Outline: Light glass's rim spike is dimmer and reaches further than dark's
+      # Apple's left edge at 2x, levels over the body on the three
+      # outermost device pixels: light 96, 60, 39, dark 83, 39, 23. Less
+      # the spill, light's spike is 57 levels on the first pixel and 22 on
+      # the second, dark's 62 and 17: light takes 0.25 of the colour
+      # beyond over 0.69 of a point, dark 0.28 over 0.64.
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.LiquidGlass
+        Rectangle {
+          objectName: "probe"
+          width: 300; height: 200
+          property real spike: glass.rimSpikeAmount
+          property real spikeWidth: glass.rimSpikeWidthAmount
+          Glass {
+            id: glass; width: 200; height: 150; size: LiquidGlass.large
+            schemeDark: <dark>; adaptsToContent: false
+          }
+        }
+        """
+      When 100 milliseconds pass
+      Then the property "spike" of "probe" is within 0.001 of <spike>
+      And the property "spikeWidth" of "probe" is within 0.001 of <width>
+
+      Examples:
+        | dark  | spike | width |
+        | false | 0.25  | 0.69  |
+        | true  | 0.28  | 0.64  |
 
     Scenario Outline: The clear variant shows the backdrop as it is
       # Apple's .clear reads 34 and 253 over the stripes under Clear,

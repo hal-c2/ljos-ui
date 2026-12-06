@@ -59,6 +59,7 @@ Feature: BackdropEffect
         | clarity          | 0           |
         | contrastFill     | "#00000000" |
         | rimSpike         | 0           |
+        | rimSpikeWidth    | 0.64        |
         | highlight        | 0           |
         | fallbackColor    | "#f2f2f2"   |
         | quality          | 0           |
@@ -348,6 +349,28 @@ Feature: BackdropEffect
       And the pixel at 51, 100 of the window is "#000000"
       And the pixel at 149, 100 of the window is "#000000"
       And the pixel at 100, 50 of the window is "#000000"
+
+    Scenario: A wider spike lights more of the pixel inside the outline
+      # rimSpikeWidth sets the spike's width in points. A point wide at 1x
+      # it covers the whole edge pixel, 0.5 of white (128 levels), and
+      # still nothing inside it. Apple's light glass carries its spike
+      # 0.69 of a point, its dark 0.64 (docs/research/liquid-glass.md
+      # §10.4).
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          width: 200; height: 200; fill: "#000000"
+          Rectangle { width: 40; height: 200; fill: "#ffffff" }
+          BackdropEffect {
+            x: 50; y: 50; width: 100; height: 100
+            edge: 20; rimSpike: 0.5; rimSpikeWidth: 1
+          }
+        }
+        """
+      When 100 milliseconds pass
+      Then the pixel at 50, 100 of the window is within 2 of "#808080"
+      And the pixel at 51, 100 of the window is "#000000"
 
     Scenario: Under the tone curve a colour keeps its hue
       # Apple's dark glass, its numbers: saturation 1.4, brightness 0.14,

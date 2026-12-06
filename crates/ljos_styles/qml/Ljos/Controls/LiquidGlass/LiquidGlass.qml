@@ -151,10 +151,15 @@ QtObject {
     // lifts it to 142 at the edge, 124 ten points in and 104 forty in
     // over light, and 56 at the edge to 39 forty in over dark (§10.2).
     // Fitted, the light glass takes 0.75 of the edge's light over 44
-    // points, the dark 0.375 over 100.
-    // DECISION: the band scales with the shorter side, 0.29 of it light
-    // and 0.67 dark; only the 150-point glass was measured.
-    readonly property real spillLight: 0.75
+    // points, the dark 0.375 over 100. Mac round 5 read the light band at
+    // 1x, 38.5 levels over the body a point in, 28.5 at five, 18 at twelve
+    // and 4 at thirty, and at 2x its outermost device pixels 11 and 4 too
+    // bright: refitted, light takes 0.66 over 0.24 of the side, 36 points
+    // (§10.2, §10.4).
+    // DECISION: the band scales with the shorter side, 0.24 of it light
+    // and 0.67 dark; only the 150-point glass was measured. Light Tinted
+    // keeps its 0.29, which round 5 did not fault.
+    readonly property real spillLight: 0.66
     readonly property real spillDark: 0.375
     // Tinted glass lets more of it in under its thicker fill: Apple's
     // lifts 26 levels at the edge to 1 forty in over light, 37 to 7 over
@@ -170,7 +175,7 @@ QtObject {
     }
     function spillWidthFor(width: real, height: real, dark: bool, tint: real): real {
         const t = glass.along(glass.curvesFor(dark).spill, tint)
-        return Math.min(width, height) * (dark ? glass.lerp(0.67, 0.5, t) : 0.29)
+        return Math.min(width, height) * (dark ? glass.lerp(0.67, 0.5, t) : glass.lerp(0.24, 0.29, t))
     }
 
     // DECISION: the research gives each tier's shadow blur and alpha but
@@ -283,11 +288,17 @@ QtObject {
     readonly property real lightAngle: -90
     readonly property real rimOpposite: 1
     // The rim's spike: the device pixel at the outline, and a little of
-    // the next (0.64 of a point, ljos_render's RIM_SPIKE_WIDTH), carries
-    // the light beneath the glass's edge band, on every edge
-    // (BackdropEffect.rimSpike, §10.4): Apple's first device pixel reads
-    // 61 levels over what its neighbour does.
-    readonly property real rimSpike: 0.28
+    // the next, carries the light beneath the glass's edge band, on every
+    // edge (BackdropEffect.rimSpike and rimSpikeWidth, §10.4). Apple's dark
+    // glass at 2x reads 83, 39 and 23 levels over the body on its three
+    // outermost device pixels of the left edge, its light 96, 60 and 39:
+    // the light spike is a little dimmer than the dark one, 57 levels
+    // against 62, and reaches further into the second pixel, 0.38 of it
+    // against 0.28, so 0.69 of a point against 0.64.
+    readonly property real rimSpikeLight: 0.25
+    readonly property real rimSpikeDark: 0.28
+    readonly property real rimSpikeWidthLight: 0.69
+    readonly property real rimSpikeWidthDark: 0.64
     // Increase Contrast: the fill this opaque, the border 1 px of half
     // black or half white.
     readonly property real contrastFill: 0.85

@@ -237,10 +237,10 @@ a quarter of the way (§10.15). The lens also follows the size: it reads inward 
 magnifies, in a band of 0.23 of the shorter side up to 12
 (`LiquidGlass.edgeFor`) bending by −1.25 of it (`lensingFor`). The faint
 lift that reaches 20 (light) to 40 (dark) px in is not the lens but the
-light beyond the edge spilling in (`spill`, `spillWidth`): 0.75 of it over
-0.29 of the shorter side in light mode, 0.375 over 0.67 in dark
-(`spillWidthFor`); Tinted takes 0.6 light, as its wider frost already
-carries the edge's light in, and 1 dark over half the side (`spillFor`),
+light beyond the edge spilling in (`spill`, `spillWidth`): 0.66 of it over
+0.24 of the shorter side in light mode, 0.375 over 0.67 in dark
+(`spillWidthFor`); Tinted takes 0.6 light over 0.29, as its wider frost
+already carries the edge's light in, and 1 dark over half the side (`spillFor`),
 so it reads 24 at the edge to 1 forty in over light and 34 to 7 over
 dark against Apple's 26 to 1 and 37 to 7 (fitted on the 150-point glass
 only). Its rim
@@ -248,8 +248,10 @@ is a 1 px line on the top and bottom edges only, +57 levels at the edge
 pixel, which the styles draw with `rimWidth` 1, `lightAngle` -90 and
 `rimOpposite` 1. On top of it the outline's one device pixel (half a
 point at 2x) carries the light beneath the edge band, top and bottom
-alike, whatever the light's angle (`rimSpike` 0.28, `LiquidGlass.rimSpike`):
-Apple's first device pixel is +61 over its neighbour. No dispersion
+alike, whatever the light's angle (`rimSpike` and `rimSpikeWidth`:
+`LiquidGlass.rimSpikeLight` 0.25 over 0.69 of a point, `rimSpikeDark`
+0.28 over 0.64): Apple's first device pixel is +61 over its neighbour.
+No dispersion
 shows. The small and medium shadows are still the first guesses (the
 scenes do not separate them from the stripes).
 
@@ -273,8 +275,8 @@ two points measured.
 By size, for a 24-tall pill, a 44-tall capsule and a 150-tall panel:
 clarity (Clear) 1, 1 and 0; frost (Clear / Tinted) 4.5 / 4.5, 4.5 / 4.5
 and 7.2 / 13; edge 5.5, 10.1 and 12; lensing −6.9, −12.7 and −15; spill
-width (light / dark, Clear; dark Tinted) 7 / 16, 12.8 / 29.5 and
-43.5 / 100.5; 12, 22 and 75.
+width (light / dark, Clear; light / dark Tinted) 5.8 / 16, 10.6 / 29.5
+and 36 / 100.5; 7 / 12, 12.8 / 22 and 43.5 / 75.
 
 How these values change:
 
@@ -735,8 +737,16 @@ and notify API, per platform).
    by `spill × k²`, k falling from 1 at the edge to 0 `spillWidth` in,
    fits light with 0.75 over 44 (rms 0.6 levels) and dark with 0.375
    over 100 (rms 3.1). DECISION: the width scales with the shorter side
-   (0.29 light, 0.67 dark), from that one size. Still open: the spill on
-   other sizes, and the lens past 44.
+   (0.29 light, 0.67 dark), from that one size. Mac round 5 read the
+   light band again at 1x, as levels over the body 1.5, 3.5, 5.5, 8.5,
+   12.5, 16.5, 20.5 and 30.5 points in: Apple 38.5, 33.5, 28.5, 23.5, 18,
+   12.5, 8.5 and 4, Ljós 43, 40, 38, 34, 26, 19, 14 and 5, a band too
+   bright near the edge and too long; and at 2x its two outermost device
+   pixels 11 and 4 too bright (§10.4). With the spike taken out, 0.66 over
+   0.24 of the side (36 points) fits it: 38.4, 35.1, 32.8, 28.5, 20.3,
+   13.3, 8.6 and 1.8, and 4.4 levels off every pixel at the edge. Light
+   Tinted keeps 0.29, which round 5 did not fault. Still open: the spill
+   on other sizes, and the lens past 44.
 3. Dispersion: present on small controls or only on large ones? To
    measure: the same scene, the R−B offset at the rim.
 4. Rim: the light direction, its width, and whether it moves with the
@@ -759,7 +769,18 @@ and notify API, per platform).
    198–202 and 115–119 against Ljós's 211 and 115), and the second
    predicts about 165 and 70; at 1x the edge pixel takes 0.64 of the
    spike, the average of 2x's two. The top and bottom are unchanged:
-   the picture beyond them is black. Still open: pointer and motion.
+   the picture beyond them is black.
+   Round 5 at 2x, levels over the body on the left edge's device pixels
+   0, 1 and 2: Apple 96, 60, 39 light and 83, 39, 23 dark; Ljós 107, 61,
+   43 and 84, 39, 22. Dark matches. Light is a flat spill of about 43
+   under a spike of 64 and 18 where Apple's is a spill of 39 under 57 and
+   21: its spike is dimmer than dark's (62 and 17) and reaches further
+   into the second pixel, 0.38 of it against 0.28. So each appearance
+   has its own (`BackdropEffect.rimSpikeWidth`): light 0.25 over 0.69 of
+   a point, dark 0.28 over 0.64, and the light spill drops 4.4 (§10.2).
+   Predicted light: 96, 60, 39. The top edge reads black beyond it and
+   the body's colour at its edge, so neither change moves it. Still open:
+   pointer and motion.
 5. Fill and tint alphas per size, in light and dark mode, Clear and
    Tinted.
    Measured on macOS 27: the fills in §5's table; `.clear` 146 over the

@@ -150,6 +150,9 @@ pub struct BackdropEffect {
     /// blurred colour just beyond it, on every edge.
     #[ljos(notify)]
     pub rim_spike: f64,
+    /// How wide the spike is, in logical pixels.
+    #[ljos(notify)]
+    pub rim_spike_width: f64,
     #[ljos(notify)]
     pub highlight: f64,
     #[ljos(notify)]
@@ -214,6 +217,8 @@ impl Default for BackdropEffect {
             clarity: 0.0,
             contrast_fill: Color::TRANSPARENT,
             rim_spike: 0.0,
+            // ljos_render::RIM_SPIKE_WIDTH, written out, as tone_width is.
+            rim_spike_width: 0.64,
             highlight: 0.0,
             highlight_at: Point::default(),
             noise: 0.0,
@@ -310,7 +315,7 @@ fn material(e: &Engine, obj: ObjectId) -> Material {
         clarity: n(B::CLARITY.index).clamp(0.0, 1.0),
         contrast_fill: to_rgba(color(e, obj, B::CONTRAST_FILL.index)),
         rim_spike: n(B::RIM_SPIKE.index).clamp(0.0, 1.0),
-        rim_spike_width: ljos_render::RIM_SPIKE_WIDTH,
+        rim_spike_width: n(B::RIM_SPIKE_WIDTH.index).max(0.0),
         highlight: n(B::HIGHLIGHT.index).clamp(0.0, 1.0),
         highlight_at: point(e, obj, B::HIGHLIGHT_AT.index),
         noise: n(B::NOISE.index).clamp(0.0, 1.0),

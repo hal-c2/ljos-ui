@@ -168,6 +168,10 @@ fn the_contrast_fill_thickens_only_a_busy_backdrop() {
 }
 
 fn spike(scale: f32) -> RgbaImage {
+    spike_wide(scale, Material::default().rim_spike_width)
+}
+
+fn spike_wide(scale: f32, width: f32) -> RgbaImage {
     let mut s = Scene::new(200.0, 200.0);
     s.rect(0.0, 0.0, 40.0, 200.0, WHITE);
     s.glass(
@@ -175,6 +179,7 @@ fn spike(scale: f32) -> RgbaImage {
         full(Material {
             edge: 20.0,
             rim_spike: 0.5,
+            rim_spike_width: width,
             ..Material::default()
         }),
     );
@@ -211,6 +216,26 @@ fn the_rim_spike_reaches_a_little_into_the_second_device_pixel_at_2x() {
     );
     assert!(
         (grey(&img, 101, 200) - 36).abs() <= 2,
+        "{}",
+        grey(&img, 101, 200)
+    );
+    assert_eq!(grey(&img, 102, 200), 0);
+}
+
+/// Apple's light glass carries its spike 0.69 of a point, 1.38 device
+/// pixels at 2x: the outline's wholly lit (0.5 of white) and 0.38 of the
+/// next (48 levels), where the dark glass's 0.64 lights 0.28 of it
+/// (docs/research/liquid-glass.md §10.4).
+#[test]
+fn a_wider_spike_lights_more_of_the_second_device_pixel() {
+    let img = spike_wide(2.0, 0.69);
+    assert!(
+        (grey(&img, 100, 200) - 128).abs() <= 2,
+        "{}",
+        grey(&img, 100, 200)
+    );
+    assert!(
+        (grey(&img, 101, 200) - 48).abs() <= 2,
         "{}",
         grey(&img, 101, 200)
     );

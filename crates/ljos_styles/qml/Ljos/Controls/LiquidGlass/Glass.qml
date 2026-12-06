@@ -149,7 +149,10 @@ Item {
     // The rim and the border fade with the rest, so a glass that has
     // materialized out draws nothing until it is hidden.
     readonly property real rimAmount: highContrast ? 0 : tier.rim * presence
-    readonly property real rimSpikeAmount: highContrast ? 0 : LiquidGlass.rimSpike * presence
+    readonly property real rimSpikeAmount: highContrast ? 0 : (darkMaterial ? LiquidGlass.rimSpikeDark
+                                                                            : LiquidGlass.rimSpikeLight) * presence
+    readonly property real rimSpikeWidthAmount: darkMaterial ? LiquidGlass.rimSpikeWidthDark
+                                                             : LiquidGlass.rimSpikeWidthLight
     readonly property real borderWidthAmount: highContrast || borders ? 1 : 0
     readonly property color borderColorAmount: dark ? Qt.rgba(1, 1, 1, LiquidGlass.borderAlpha * presence)
                                                     : Qt.rgba(0, 0, 0, LiquidGlass.borderAlpha * presence)
@@ -214,6 +217,7 @@ Item {
         dispersion: glass.dispersionAmount
         rim: glass.rimAmount
         rimSpike: glass.rimSpikeAmount
+        rimSpikeWidth: glass.rimSpikeWidthAmount
         rimWidth: LiquidGlass.rimWidth
         lightAngle: LiquidGlass.lightAngle
         rimOpposite: LiquidGlass.rimOpposite
@@ -250,6 +254,7 @@ Item {
             dispersion: glass.dispersionAmount
             rim: glass.rimAmount
             rimSpike: glass.rimSpikeAmount
+            rimSpikeWidth: glass.rimSpikeWidthAmount
             rimWidth: LiquidGlass.rimWidth
             lightAngle: LiquidGlass.lightAngle
             rimOpposite: LiquidGlass.rimOpposite

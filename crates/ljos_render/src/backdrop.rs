@@ -1047,7 +1047,10 @@ pub fn tone(v: f32, knee: f32, slope: f32, width: f32) -> f32 {
 /// dark: the first device pixel as bright as Ljós's at a width of one,
 /// the second +19 over the body in light and +15 in dark against a spike
 /// of +63 and +62, 0.30 and 0.25 of it (docs/research/liquid-glass.md
-/// §10.4). DECISION: one width for both, 0.28.
+/// §10.4). DECISION: one width for both, 0.28. It is the default, and
+/// the dark glass's; round 5 measured light's spike reaching 0.38 into
+/// the second pixel, and the Liquid Glass style sets that one through
+/// `BackdropEffect.rimSpikeWidth`.
 pub const RIM_SPIKE_WIDTH: f32 = 0.64;
 
 /// How much of a pixel at depth `depth` (device pixels in from the edge

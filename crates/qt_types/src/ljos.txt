@@ -7861,6 +7861,7 @@ module QtQuick.Effects
 		prop clarity QtQml.real named
 		prop contrastFill QtQuick.color named
 		prop rimSpike QtQml.real named
+		prop rimSpikeWidth QtQml.real named
 		prop highlight QtQml.real named
 		prop highlightAt QtQml.point named
 		prop noise QtQml.real named
@@ -7899,6 +7900,7 @@ module QtQuick.Effects
 		signal clarityChanged
 		signal contrastFillChanged
 		signal rimSpikeChanged
+		signal rimSpikeWidthChanged
 		signal highlightChanged
 		signal highlightAtChanged
 		signal noiseChanged

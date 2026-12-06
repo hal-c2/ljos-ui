@@ -103,10 +103,10 @@ BackdropEffect {
     edge: Math.min(12, side * 0.23)
     lensing: -1.25 * edge
     // LiquidGlass.spillFor and spillWidthFor: the light beyond the edge
-    // shows inside it (§10.2), over 0.29 of the side light, 0.67 dark
-    // (half the side under Tinted).
-    spill: darkMaterial ? at(0.375, 1, spillCurve) : at(0.75, 0.6, spillCurve)
-    spillWidth: side * (darkMaterial ? at(0.67, 0.5, spillCurve) : 0.29)
+    // shows inside it (§10.2), over 0.24 of the side light, 0.67 dark
+    // (0.29 and half the side under Tinted).
+    spill: darkMaterial ? at(0.375, 1, spillCurve) : at(0.66, 0.6, spillCurve)
+    spillWidth: side * (darkMaterial ? at(0.67, 0.5, spillCurve) : at(0.24, 0.29, spillCurve))
     dispersion: match (tier) {
         when "small": 0;
         when "medium": 0;
@@ -114,9 +114,10 @@ BackdropEffect {
     }
     // The rim line (§10.4): a point wide on the top and bottom edges, and
     // its spike, the device pixel at the outline and a little of the next
-    // (LiquidGlass.rimSpike).
+    // (LiquidGlass.rimSpikeLight, rimSpikeDark and their widths).
     rim: 0.25
-    rimSpike: 0.28
+    rimSpike: darkMaterial ? 0.28 : 0.25
+    rimSpikeWidth: darkMaterial ? 0.64 : 0.69
     rimWidth: 1
     lightAngle: -90
     rimOpposite: 1
