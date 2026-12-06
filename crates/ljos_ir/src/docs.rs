@@ -2,10 +2,11 @@
 //! (docs/DIALECT.md §4.26): [`CompiledFile::docs`](crate::CompiledFile::docs).
 //!
 //! The section is the tools' (a hover, the MCP tools, the Observer, the
-//! generated declarations). The engine never reads it, so a running app
-//! keeps nothing for it, and a build that ships no descriptions drops the
-//! whole of it ([`crate::CompiledFile::strip_docs`]) without touching
-//! anything that runs: [`crate::aot::content_key`] does not read it.
+//! generated declarations). The engine never reads it, but it holds it
+//! with the rest of a loaded file, so the Observer on a running app can show
+//! it. A build that ships no descriptions drops the whole of it
+//! ([`crate::CompiledFile::strip_docs`]) without touching anything that
+//! runs: [`crate::aot::content_key`] does not read it.
 //!
 //! The text is read here rather than in the compiler so that what a tool
 //! with no parser shows (the Observer on a shipped app) is read by the same
