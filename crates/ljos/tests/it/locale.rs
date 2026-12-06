@@ -2,7 +2,7 @@
 //! `Qt.locale()`, for the application's locale and a named one, and a
 //! change of locale reaches Rust.
 
-mod common;
+use crate::common;
 
 use std::cell::RefCell;
 use std::rc::Rc;

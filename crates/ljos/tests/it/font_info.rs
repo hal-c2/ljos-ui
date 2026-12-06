@@ -3,7 +3,7 @@
 //! monospace interface face other leading, from the font's characters
 //! rather than its name.
 
-mod common;
+use crate::common;
 
 use ljos::item::Font;
 use ljos::prelude::*;

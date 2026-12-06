@@ -8,7 +8,7 @@ use ljos::item::{self, ItemGrabResult};
 use ljos::prelude::*;
 use ljos_quick::QuickScene;
 
-mod common;
+use crate::common;
 
 const GRABBED: &str = r##"
 import QtQuick

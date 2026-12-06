@@ -317,7 +317,7 @@ fn a_shader_effect_compiles_the_source_its_pack_carries() {
     write(
         root.path(),
         "fx.frag",
-        include_bytes!("../../ljos_shader/defaults/default.frag"),
+        include_bytes!("../../../ljos_shader/defaults/default.frag"),
     );
     write(
         root.path(),
@@ -357,7 +357,7 @@ fn a_shader_beside_its_qml_is_carried_by_a_default_pack() {
     write(
         root.path(),
         "fx.frag",
-        include_bytes!("../../ljos_shader/defaults/default.frag"),
+        include_bytes!("../../../ljos_shader/defaults/default.frag"),
     );
     write(
         root.path(),

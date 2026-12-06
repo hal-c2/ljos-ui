@@ -1,7 +1,7 @@
 //! What a camera captures reaches Rust through a tap, as planes, and the
 //! viewfinder the camera's `CaptureSession` joins it to.
 
-mod common;
+use crate::common;
 
 use std::sync::{Arc, Mutex};
 

@@ -2,7 +2,7 @@
 //! engine's warnings reach the Engine's log handler, the one place they
 //! go.
 
-mod common;
+use crate::common;
 
 use std::cell::RefCell;
 use std::rc::Rc;

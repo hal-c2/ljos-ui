@@ -3,8 +3,8 @@
 
 use ljos::media::{DecodeError, Decoder, StreamFormat, VideoFrame, YuvColour, YuvMatrix};
 
-const MJPEG: &[u8] = include_bytes!("../../../features/multimedia/media/clip.mjpeg");
-const H264: &[u8] = include_bytes!("../../../features/multimedia/media/clip.h264");
+const MJPEG: &[u8] = include_bytes!("../../../../features/multimedia/media/clip.mjpeg");
+const H264: &[u8] = include_bytes!("../../../../features/multimedia/media/clip.h264");
 
 /// Every picture of `bytes`, written in pieces of `size`.
 fn decode(format: StreamFormat, bytes: &[u8], size: usize) -> Vec<VideoFrame> {
@@ -89,10 +89,11 @@ fn a_program_that_skips_to_the_newest_picture_converts_that_one() {
 /// Four 72x160 Constrained Baseline pictures, one slice each, no VUI:
 /// red, red, blue, blue (libx264, `-profile:v baseline -bf 0`, SEI
 /// removed).
-const BASELINE: &[u8] = include_bytes!("../../../features/multimedia/media/baseline-red-blue.h264");
+const BASELINE: &[u8] =
+    include_bytes!("../../../../features/multimedia/media/baseline-red-blue.h264");
 /// Six 32x32 High pictures shown red, green, blue, white, black, yellow
 /// and coded I P B B P B (libx264, `-bf 2`, SEI removed).
-const HIGH: &[u8] = include_bytes!("../../../features/multimedia/media/high-bframes.h264");
+const HIGH: &[u8] = include_bytes!("../../../../features/multimedia/media/high-bframes.h264");
 
 /// The stream cut before each parameter set or delimiter and before the
 /// first slice after a slice (one slice a picture), as a live source
