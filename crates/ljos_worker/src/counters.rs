@@ -99,10 +99,12 @@ impl Shared {
             return true;
         }
         let rested = self.rested.load(Ordering::Acquire);
-        // A message taken counts in `drained` before the owner counts it
-        // in `sent`, so a rest may see more drained than sent.
+        // `sent` counts a message before it is queued, so one the worker
+        // has taken is never missing from it; `depth` covers one queued
+        // while the worker last rested.
         rested != NEVER
             && self.running.load(Ordering::Acquire) == 0
+            && self.depth.load(Ordering::Acquire) == 0
             && rested >= self.sent.load(Ordering::Acquire)
     }
 
@@ -152,6 +154,21 @@ impl Shared {
         // Only a retired worker reads the clock here.
         let after = self.cut_after.load(Ordering::Acquire);
         after != 0 && self.born.elapsed().as_nanos() >= u128::from(after)
+    }
+
+    /// Counts a message `Worker::put` is about to queue, before the worker
+    /// can take it: a rest is never read between the queue and the count.
+    pub(crate) fn queuing(&self) {
+        // `depth` first: the worker, which counts it down when it takes
+        // the message, never sees it below zero.
+        self.depth.fetch_add(1, Ordering::Relaxed);
+        self.sent.fetch_add(1, Ordering::AcqRel);
+    }
+
+    /// Takes back [`Shared::queuing`] for a message the inbox refused.
+    pub(crate) fn not_queued(&self) {
+        self.sent.fetch_sub(1, Ordering::AcqRel);
+        self.depth.fetch_sub(1, Ordering::Relaxed);
     }
 
     pub(crate) fn bump(counter: &AtomicU64) {
@@ -249,5 +266,54 @@ impl std::fmt::Debug for WorkerProbe {
             .field("thread", &self.0.thread_name)
             .field("stats", &self.0.stats())
             .finish()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rested_worker() -> Shared {
+        let shared = Shared::new(
+            WorkerId {
+                owner: 1,
+                generation: 1,
+            },
+            "a.js".to_owned(),
+            "ljos-worker-1".to_owned(),
+            4,
+        );
+        // It ran out of messages once, and nothing was sent since.
+        shared.rested.store(0, Ordering::Release);
+        shared
+    }
+
+    #[test]
+    fn a_message_in_the_inbox_that_sent_does_not_count_yet_is_no_rest() {
+        let shared = rested_worker();
+        assert!(shared.at_rest());
+        // `Worker::put` between its queue and its count.
+        shared.depth.fetch_add(1, Ordering::Relaxed);
+        assert!(!shared.at_rest());
+    }
+
+    #[test]
+    fn a_message_the_worker_took_before_put_returned_is_no_rest() {
+        let shared = rested_worker();
+        shared.queuing();
+        // The worker takes it at once and has not set it running yet.
+        shared.depth.fetch_sub(1, Ordering::Relaxed);
+        Shared::bump(&shared.drained);
+        assert!(!shared.at_rest());
+    }
+
+    #[test]
+    fn a_refused_message_counts_as_never_sent() {
+        let shared = rested_worker();
+        shared.queuing();
+        shared.not_queued();
+        assert_eq!(shared.stats().sent, 0);
+        assert_eq!(shared.stats().depth, 0);
+        assert!(shared.at_rest());
     }
 }
