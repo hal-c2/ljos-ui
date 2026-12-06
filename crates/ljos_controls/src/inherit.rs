@@ -13,7 +13,10 @@
 //! what an author set there. A
 //! palette colour nobody set is the style's, and the style has a second
 //! set for a control that is not enabled, and both again for a dark colour
-//! scheme (`Qt.styleHints.colorScheme`).
+//! scheme (`Qt.styleHints.colorScheme`). The accent of one that is enabled
+//! is the system's instead, while the system names one
+//! (`Qt.styleHints.accentColor`, in the scheme shown), as Qt takes it from
+//! the platform; a plain item keeps the style's.
 //!
 //! The same holds for each colour of each of the palette's groups
 //! (`palette.disabled.button`): one set in a group of an object, or else on
@@ -55,7 +58,8 @@
 //!
 //! Behaviour is pinned by `features/controls/control-font.feature`,
 //! `control-palette.feature`, `control-look-reset.feature`,
-//! `style-font.feature` and `application-font.feature`.
+//! `palette-system-accent.feature`, `style-font.feature` and
+//! `application-font.feature`.
 //!
 //! Limits: an attribute set to the value it would have had anyway is not
 //! seen as set; a control that has the application's locale keeps the one
@@ -512,6 +516,9 @@ fn roles_of(kind: Kind) -> &'static [PropIndex; ROLE_COUNT] {
 /// The groups of a palette, as in [`ljos_quick::palette::GROUPS`].
 const ACTIVE: usize = 0;
 const DISABLED: usize = 2;
+
+/// The accent's place among the roles ([`ROLES`]).
+const ACCENT: usize = 0;
 
 /// What is read now, then each group: role `i` of slot `s` is at
 /// `s * ROLE_COUNT + i`.
@@ -1094,10 +1101,18 @@ fn resolve_palette(
 ) -> Result<(), EngineError> {
     let in_use = in_use(engine, Which::Palette);
     let now = group_now(engine, obj, kind);
-    // Tracked: every palette is resolved again when the scheme changes.
+    // Tracked: every palette is resolved again when the scheme changes,
+    // and when the user picks another accent.
     let dark = palette_is_dark(engine);
+    let accent = ljos_quick::accent_color(engine);
     let roles = style_roles(engine);
-    if !in_use && now == ACTIVE && !dark && roles.is_none() && !state.palette_touched.get() {
+    if !in_use
+        && now == ACTIVE
+        && !dark
+        && accent.is_none()
+        && roles.is_none()
+        && !state.palette_touched.get()
+    {
         return Ok(());
     }
     let roles = roles.unwrap_or(&ROLES);
@@ -1174,7 +1189,8 @@ fn resolve_palette(
     let plain = engine.extension::<PlainItems>();
     for at in (0..SLOTS).filter(|at| !mine[*at]) {
         let g = group(at);
-        let c = found[at].unwrap_or(roles[at % ROLE_COUNT].colour(dark, g != DISABLED));
+        let c = found[at]
+            .unwrap_or_else(|| style_colour(roles, at % ROLE_COUNT, dark, g != DISABLED, accent));
         let p = prop(at);
         let cur = engine.untrack(|| engine.read(obj, p));
         if color_of(&cur) != Some(c) {
@@ -1594,7 +1610,28 @@ fn role_from_above(engine: &Engine, obj: ObjectId, prop: PropIndex) -> Value {
         }
     }
     let dark = palette_is_dark(engine);
-    Value::Color(style_roles(engine).unwrap_or(&ROLES)[i].colour(dark, g != DISABLED))
+    let roles = style_roles(engine).unwrap_or(&ROLES);
+    let accent = ljos_quick::accent_color(engine);
+    Value::Color(style_colour(roles, i, dark, g != DISABLED, accent))
+}
+
+/// Role `i` where nobody set a colour: the style's, but for the accent,
+/// which is the system's while it names one (`Qt.styleHints.accentColor`,
+/// in the scheme shown), as a platform's palette gives it on Qt. A control
+/// that is not enabled keeps the style's paler accent, and the highlight
+/// stays the style's: macOS, for one, has a highlight colour of its own,
+/// apart from the accent.
+fn style_colour(
+    roles: &[Role; ROLE_COUNT],
+    i: usize,
+    dark: bool,
+    enabled: bool,
+    accent: Option<Color>,
+) -> Color {
+    match accent {
+        Some(accent) if i == ACCENT && enabled => accent,
+        _ => roles[i].colour(dark, enabled),
+    }
 }
 
 /// Whether the style's dark colours are the ones in use. Tracked. An
@@ -1638,6 +1675,33 @@ fn take_role_back(engine: &Engine, obj: ObjectId, prop: PropIndex) -> Result<(),
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_an_enabled_accent_is_the_systems() {
+        assert_eq!(ROLES[ACCENT].name, "accent");
+        let picked = Color::from_rgba8(0xaf, 0x52, 0xde, 255);
+        for roles in [&ROLES, &FUSION_ROLES] {
+            for dark in [false, true] {
+                assert_eq!(style_colour(roles, ACCENT, dark, true, Some(picked)), picked);
+                assert_eq!(
+                    style_colour(roles, ACCENT, dark, false, Some(picked)),
+                    roles[ACCENT].colour(dark, false)
+                );
+                assert_eq!(
+                    style_colour(roles, ACCENT, dark, true, None),
+                    roles[ACCENT].colour(dark, true)
+                );
+                for i in (0..ROLE_COUNT).filter(|i| *i != ACCENT) {
+                    assert_eq!(
+                        style_colour(roles, i, dark, true, Some(picked)),
+                        roles[i].colour(dark, true),
+                        "{} is the style's",
+                        roles[i].name
+                    );
+                }
+            }
+        }
+    }
 
     #[test]
     fn a_size_set_here_replaces_the_other_unit_from_above() {
