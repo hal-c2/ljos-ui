@@ -695,4 +695,17 @@ mod without_markdown {
             assert!(shown.contains(marks), "{marks:?} in {shown:?}");
         }
     }
+
+    /// Read as plain text, it is laid out as plain text is: one block, not
+    /// a stack of paragraphs.
+    #[test]
+    fn markdown_a_build_left_out_is_laid_out_flat() {
+        let source = "# Title\n\nsome **bold**";
+        let mut markdown = RichDoc::new();
+        markdown.update(source, TextFormat::Markdown, &ParseOptions::default());
+        assert!(markdown.is_flat());
+        let mut plain = RichDoc::new();
+        plain.update(source, TextFormat::Plain, &ParseOptions::default());
+        assert!(plain.is_flat());
+    }
 }
