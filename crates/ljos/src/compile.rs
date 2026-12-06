@@ -6,10 +6,12 @@
 use std::fmt;
 use std::path::{Component, Path, PathBuf};
 
+use ljos_engine::MapSource;
 #[cfg(feature = "dev-qml")]
-use ljos_engine::ComponentTextCompiler;
-use ljos_engine::{Engine, MapSource};
-use ljos_front::{QtTypeOracle, TypeOracle};
+use ljos_engine::{ComponentTextCompiler, Engine};
+#[cfg(feature = "dev-qml")]
+use ljos_front::QtTypeOracle;
+use ljos_front::TypeOracle;
 
 pub use crate::oracle::{EngineOracle, EngineType, NativeTypeError};
 
@@ -189,6 +191,7 @@ pub fn compile(
 /// Each diagnostic is printed to stderr as one line
 /// (`path:line:column: severity: message`); [`compile_quiet`] hands
 /// them back instead.
+#[cfg(feature = "dev-qml")]
 pub fn compile_dirs(
     dirs: &[&Path],
     engine: Option<&Engine>,
@@ -279,6 +282,7 @@ pub(crate) fn text_compiler_with_oracle<O: TypeOracle + Clone + 'static>(
     })
 }
 
+#[cfg(feature = "dev-qml")]
 pub(crate) fn compile_quiet_with_oracle<O: TypeOracle>(
     dirs: &[&Path],
     oracle: O,
@@ -368,6 +372,7 @@ fn compiled_of(files: Vec<ljos_compiler::FileResult>) -> Compiled {
 
 /// [`compile_quiet_with_oracle`], printing each diagnostic, and with
 /// [`OnError::Fail`] failing on any error.
+#[cfg(feature = "dev-qml")]
 pub(crate) fn compile_with_oracle<O: TypeOracle>(
     dirs: &[&Path],
     oracle: O,
