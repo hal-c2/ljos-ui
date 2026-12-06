@@ -20,10 +20,10 @@ use ljos_quick::Item;
 use ljos_runtime::SystemClock;
 use ljos_shell::{Setup, SetupError, ShellApp, ShellConfig};
 
-#[path = "../examples/shared/demo_scene.rs"]
+#[path = "../../examples/shared/demo_scene.rs"]
 mod demo_scene;
 
-#[path = "../examples/shared/demo_qml.rs"]
+#[path = "../../examples/shared/demo_qml.rs"]
 mod demo_qml;
 
 const SIZE: Vec2 = Vec2::new(640.0, 480.0);
