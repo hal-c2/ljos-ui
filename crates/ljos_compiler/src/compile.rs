@@ -271,8 +271,8 @@ fn compile_alone<O: TypeOracle>(
     if compiler.dialect {
         check::document(&mut compiler, &parsed.document, &modules);
         check::javascript(&mut compiler, &parsed.document);
-    } else if !modules.is_empty() {
-        check::modules_only(&mut compiler, &modules);
+    } else if !modules.is_empty() || check::writes_worker(&parsed.document) {
+        check::modules_only(&mut compiler, Some(&parsed.document), &modules);
     }
     Ok(compiler.finish(&parsed.document))
 }
@@ -305,7 +305,7 @@ pub fn check_modules<O: TypeOracle>(
     let lines = Lines::lowered(source, map);
     let mut compiler = Compiler::new(project, key, source, text, lines, types, &tree);
     let modules = check::modules(&allocator, project, key, &parsed.document, false);
-    check::modules_only(&mut compiler, &modules);
+    check::modules_only(&mut compiler, None, &modules);
     compiler
         .modules
         .into_iter()
