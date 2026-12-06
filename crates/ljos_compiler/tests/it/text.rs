@@ -1,7 +1,7 @@
 //! QML a running program holds as text (`Qt.createQmlObject`), and the
 //! `Qt` a module is given when its scripts ask for files by address.
 
-mod oracle;
+use crate::oracle;
 
 use ljos_compiler::{Project, Severity, compile_file, compile_text, compile_text_beside};
 use oracle::Runtime;

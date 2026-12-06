@@ -1,6 +1,6 @@
 //! A project read from disk: its files, and the modules `qmldir` describes.
 
-mod oracle;
+use crate::oracle;
 
 use ljos_compiler::{Severity, compile_project_with};
 use ljos_ir::{CompiledFile, ObjectValue, TypeRef};

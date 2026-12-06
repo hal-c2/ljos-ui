@@ -2,7 +2,7 @@
 //! `pragma Translator` names. Literal calls carry it in the IR; scripts get
 //! it from one line of the file's module.
 
-mod oracle;
+use crate::oracle;
 
 use ljos_compiler::{Project, compile_file};
 use ljos_ir::CompiledFile;

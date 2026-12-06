@@ -2,7 +2,7 @@
 //! translator is given, and where a message that cannot be translated is
 //! reported.
 
-mod oracle;
+use crate::oracle;
 
 use ljos_compiler::{Diagnostic, Project, compile_file};
 use ljos_ir::{Arg, CompiledFile, Param, TranslationKind};

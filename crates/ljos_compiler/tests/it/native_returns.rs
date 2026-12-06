@@ -2,7 +2,7 @@
 //! table says, from the nearest type that declares the method, else
 //! `unknown`, which a typed property does not take as it is.
 
-mod oracle;
+use crate::oracle;
 
 use ljos_compiler::{Code, Project, Severity, compile_file};
 use oracle::Runtime;
