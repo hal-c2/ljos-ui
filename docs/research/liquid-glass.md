@@ -655,7 +655,12 @@ then updated on change:
     the sample region.
   - The blur is dual-filter: `blur_plan` picks the levels.
   - One pass then does lens, dispersion, colour, rim, glow, border,
-    coverage and shadow, from the SDF of the merged shapes.
+    coverage and shadow, from the SDF of the merged shapes. A smooth
+    union's value is not a distance near a neck (it slopes by as little
+    as 0.05), so the coverage, the rim line, the spike and the border
+    are measured from the value over its slope (`Field::edge_distance`,
+    §10.9); the lens and the spill, bands many pixels wide, from the
+    value.
 - **Tiers:**
   - Full;
   - BlurOnly: no lens, rim or glow, for small devices and for a painter
@@ -835,8 +840,32 @@ and notify API, per platform).
    DECISION: the union is not changed for the light excess: Ljós's
    capsule ends read lighter over the stripes as a whole, not only in
    the gap, and the kit renders Ljós at 1x, so each neck pixel there
-   is half glass; a 2x render is the next measure. Still open: the neck's profile
-   while two shapes part.
+   is half glass; a 2x render is the next measure.
+   Round 5: dark matches, but light glass shows a dark notch where
+   Apple's neck is solid. On the centre row over the black stripe at
+   x 196 to 199 Apple's light glass reads 156, 222, 213 and 167, Ljós's
+   213, 170, 125 and 99; Apple's 2x is whole glass up to 199.0 and part
+   only at 199.5. The open gap by row (y 82, 80, 78, 76, 74, 72), Apple
+   / Ljós: Clear dark 1.5, 3.5, 7, 10, 10.5, 13.5 / 2, 4, 4, 8, 10, 12;
+   Tinted dark 0, 2, 5, 8, 10.5, 13 / 0, 0, 1, 5, 8, 12. The union's
+   outline was right; its antialiasing was not. Coverage was `0.5 − d`
+   with `d` the union's value, which near a neck slopes by far less than
+   1: 0.35, 0.25, 0.15 and 0.05 at x 196.5 to 199.5 on the centre row,
+   so the half-pixel ramp spread over three or four pixels (coverage 1,
+   0.81, 0.61 and 0.51), and through light glass over black that ramp is
+   the notch (dark glass over black barely changes with it). Coverage,
+   the rim line, the spike and the border now take the value over its
+   slope (`Field::edge_distance`, a first-order distance; DECISION: the
+   slope is floored at 0.05, the meeting pixel's own); the lens and the
+   spill keep the value, as inside a merged neck the saddle's slope runs
+   to nothing and the distance with it. Predicted at 1x: coverage 1, 1,
+   1 and 0.65 at x 196 to 199, the light centre row about 213, 212, 208
+   and 129 against Apple's 2x averaged to 1x 163, 220, 192 and 140; the
+   gap by row 0, 2, 4, 6, 8 and 12, nearer Apple's Tinted than the 0, 0,
+   0, 4, 8 and 10 the value gave, so the 2–3 pt of fullness just off the
+   centre is the same soft ramp (`glass_mix`
+   `a_merged_neck_is_solid_glass_up_to_where_the_outlines_meet`).
+   Still open: the neck's profile while two shapes part.
 10. The Reduce Transparency solid colour, per size and appearance.
 11. The Increase Contrast border width and colour.
 12. The control heights on macOS 26 (mini to extra-large) and the window

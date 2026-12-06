@@ -562,6 +562,30 @@ Feature: BackdropEffect
       Then the pixel at 85, 90 of the window is "#ff0000"
       And the pixel at 85, 110 of the window is "#ff0000"
 
+    Scenario: Where two effects meet, the glass is solid up to the meeting pixel
+      # Near the neck the union's value slopes by as little as 0.05, so
+      # antialiased by the value alone the neck faded over three pixels
+      # (206 and 155 at 82 and 83). Antialiased by its distance, the
+      # glass is whole up to the pixel the outlines meet in, and the gap
+      # above stays open (docs/research/liquid-glass.md §10.9).
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          width: 200; height: 200; fill: "#000000"
+          BackdropGroup {
+            anchors.fill: parent
+            spacing: 20
+            BackdropEffect { x: 20; y: 80; width: 60; height: 40; radius: 20; fill: "#ffffff" }
+            BackdropEffect { x: 90; y: 80; width: 60; height: 40; radius: 20; fill: "#ffffff" }
+          }
+        }
+        """
+      When 100 milliseconds pass
+      Then the pixel at 82, 100 of the window is within 4 of "#ffffff"
+      And the pixel at 83, 100 of the window is within 4 of "#ffffff"
+      And the pixel at 82, 94 of the window is "#000000"
+
     Scenario: Effects further apart than its spacing stay apart
       Given the QML:
         """ljos

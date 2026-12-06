@@ -56,6 +56,16 @@ impl Scene {
         n
     }
 
+    fn group(&mut self, op: BackdropOp) {
+        let root = self.tree.root();
+        let n = self.tree.add_child(root);
+        self.tree.set_size(n, self.vp.size());
+        let rect = op.shape_bounds();
+        let mut b = DisplayListBuilder::new();
+        b.backdrop(rect, Arc::new(op));
+        self.tree.set_content(n, Some(b.finish_arc()));
+    }
+
     fn render(&mut self, scale: f32) -> RgbaImage {
         let snap = self.tree.compose(self.vp, 1);
         VelloCpuReference::new(RasterConfig {
@@ -268,4 +278,50 @@ fn the_sharp_picture_is_softened_by_a_third_of_a_point() {
     assert!((at(199) - 64).abs() <= 2, "{}", at(199));
     assert!((at(200) - 191).abs() <= 2, "{}", at(200));
     assert!(at(201) >= 254, "{}", at(201));
+}
+
+/// The reference kit's container scene: two 100 × 44 capsules 10 apart,
+/// merged with a smoothness of 20, white glass over black. Where they
+/// meet, the union's field slopes by as little as 0.05, so its value is a
+/// twentieth of the distance to the outline; antialiased by the value, the
+/// neck was a ramp three pixels wide, 255, 206, 155, 130 at x 196 to 199,
+/// the dark notch round 5 saw through light glass. Antialiased by the
+/// value over its slope the neck is solid up to the pixel the two
+/// outlines meet in (docs/research/liquid-glass.md §10.9).
+#[test]
+fn a_merged_neck_is_solid_glass_up_to_where_the_outlines_meet() {
+    let mut s = Scene::new(400.0, 200.0);
+    let mut op = BackdropOp::single(
+        BackdropShape::rounded(Rect::new(95.0, 60.0, 195.0, 104.0), 22.0),
+        full(Material {
+            fill: WHITE,
+            ..Material::default()
+        }),
+    );
+    op.shapes.push(BackdropShape::rounded(
+        Rect::new(205.0, 60.0, 305.0, 104.0),
+        22.0,
+    ));
+    op.smooth = 20.0;
+    s.group(op);
+    let img = s.render(1.0);
+    let at = |x, y| grey(&img, x, y);
+    // The centre row: solid up to the meeting pixel, which the two
+    // outlines cross 0.65 of.
+    for x in [196, 197, 198, 201, 202, 203] {
+        assert!(at(x, 82) >= 250, "{x}: {}", at(x, 82));
+    }
+    for x in [199, 200] {
+        assert!((at(x, 82) - 165).abs() <= 12, "{x}: {}", at(x, 82));
+    }
+    // Six above the centre the gap is open four pixels wide, where the
+    // value alone left a grey 61 and 13 in it.
+    assert!((at(196, 76) - 143).abs() <= 12, "{}", at(196, 76));
+    for x in 197..=202 {
+        assert!(at(x, 76) <= 1, "{x}: {}", at(x, 76));
+    }
+    // Away from the neck the field slopes by 1 and the outline is where
+    // it was: the capsule's left end is 95.
+    assert!(at(94, 82) <= 1, "{}", at(94, 82));
+    assert!(at(95, 82) >= 254, "{}", at(95, 82));
 }

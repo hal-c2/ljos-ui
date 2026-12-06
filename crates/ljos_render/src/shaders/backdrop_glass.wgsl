@@ -149,14 +149,31 @@ fn field_distance(p: vec2<f32>) -> f32 {
     return d;
 }
 
-fn field_normal(p: vec2<f32>) -> vec2<f32> {
+// `Field::gradient`.
+fn field_gradient(p: vec2<f32>) -> vec2<f32> {
     let h = 0.5;
-    let n = vec2<f32>(
+    return vec2<f32>(
         field_distance(p + vec2<f32>(h, 0.0)) - field_distance(p - vec2<f32>(h, 0.0)),
         field_distance(p + vec2<f32>(0.0, h)) - field_distance(p - vec2<f32>(0.0, h)),
-    );
+    ) / (2.0 * h);
+}
+
+fn field_normal(p: vec2<f32>) -> vec2<f32> {
+    let n = field_gradient(p);
     let len = length(n);
     return select(vec2<f32>(0.0), n / len, len > 1e-9);
+}
+
+// `backdrop::MIN_SLOPE`.
+const MIN_SLOPE: f32 = 0.05;
+
+// `Field::edge_distance`: the field's value `d` at `p` over its slope,
+// where a smooth union blends two shapes.
+fn field_edge_distance(p: vec2<f32>, d: f32) -> f32 {
+    if (glass.params0.x <= 0.0 || u32(glass.params0.z) < 2u) {
+        return d;
+    }
+    return d / max(length(field_gradient(p)), MIN_SLOPE);
 }
 
 // ---------------------------------------------------------------------------
@@ -279,7 +296,9 @@ fn grain(x: i32, y: i32) -> f32 {
 
 // ---------------------------------------------------------------------------
 
-fn shade(local: vec2<f32>, dev: vec2<f32>, d_px: f32) -> vec4<f32> {
+// `d_aa` is `Shading::d_aa`: the pixel-wide parts are measured from it,
+// the wide bands from the field's value `d_px`.
+fn shade(local: vec2<f32>, dev: vec2<f32>, d_px: f32, d_aa: f32) -> vec4<f32> {
     let tier = glass.params0.w;
     let full = tier < 0.5;
     let opaque_tier = tier > 1.5;
@@ -298,7 +317,7 @@ fn shade(local: vec2<f32>, dev: vec2<f32>, d_px: f32) -> vec4<f32> {
     let rim_px = glass.params4.x;
     var depth = RIM_REACH;
     if (rim_px > 0.0) {
-        depth = -d_px / rim_px;
+        depth = -d_aa / rim_px;
     }
     let rim_on = full && rim > 0.0 && depth < RIM_REACH;
     // How much of the edge spills in here.
@@ -310,7 +329,7 @@ fn shade(local: vec2<f32>, dev: vec2<f32>, d_px: f32) -> vec4<f32> {
     }
     var spike = 0.0;
     if (full && glass.params6.x > 0.0) {
-        spike = glass.params6.x * spike_cover(-d_px, glass.params6.y);
+        spike = glass.params6.x * spike_cover(-d_aa, glass.params6.y);
     }
     var normal = vec2<f32>(0.0);
     if (full && (e > 0.0 || rim_on || spill > 0.0 || spike > 0.0)) {
@@ -379,7 +398,7 @@ fn shade(local: vec2<f32>, dev: vec2<f32>, d_px: f32) -> vec4<f32> {
     }
     let border_w = glass.highlight.w;
     if (border_w > 0.0) {
-        let inner = clamp(d_px + border_w + 0.5, 0.0, 1.0);
+        let inner = clamp(d_aa + border_w + 0.5, 0.0, 1.0);
         p = over(p, glass.border_color * inner);
     }
     return p;
@@ -405,11 +424,18 @@ fn fs_main(in: Varyings) -> @location(0) vec4<f32> {
     );
     let scale = glass.params0.y;
     let opacity = glass.params3.w;
-    let d_px = field_distance(local) * scale;
-    let coverage = clamp(0.5 - d_px, 0.0, 1.0);
+    let d = field_distance(local);
+    let d_px = d * scale;
+    // The slope is at most 1: a value of half a pixel or more is outside
+    // either way.
+    var d_aa = d_px;
+    if (d_px < 0.5) {
+        d_aa = field_edge_distance(local, d) * scale;
+    }
+    let coverage = clamp(0.5 - d_aa, 0.0, 1.0);
     var px = vec4<f32>(0.0);
     if (coverage > 0.0) {
-        px = shade(local, dev, d_px) * (coverage * opacity);
+        px = shade(local, dev, d_px, d_aa) * (coverage * opacity);
     }
     if (coverage < 1.0 && glass.shadow_color.a > 0.0) {
         let a = shadow_alpha(local - glass.shadow.xy, glass.shadow.z) * (1.0 - coverage);

@@ -458,17 +458,53 @@ impl Field<'_> {
         d
     }
 
-    /// The outward normal at `p`, from the field's slope; zero where it is
-    /// flat.
-    pub fn normal(&self, p: Point) -> Vec2 {
+    /// The field's slope at `p`, from central differences half a unit
+    /// either side. A shape's own field slopes by 1 everywhere; where a
+    /// smooth union blends two, by less, down to none at the middle of a
+    /// neck.
+    pub fn gradient(&self, p: Point) -> Vec2 {
         const H: f64 = 0.5;
         let dx = self.distance(p + Vec2::new(H, 0.0)) - self.distance(p - Vec2::new(H, 0.0));
         let dy = self.distance(p + Vec2::new(0.0, H)) - self.distance(p - Vec2::new(0.0, H));
-        let n = Vec2::new(dx, dy);
+        Vec2::new(dx, dy) / (2.0 * H)
+    }
+
+    /// The outward normal at `p`, from the field's slope; zero where it is
+    /// flat.
+    pub fn normal(&self, p: Point) -> Vec2 {
+        let n = self.gradient(p);
         let len = n.hypot();
         if len > 1e-9 { n / len } else { Vec2::ZERO }
     }
+
+    /// Whether the field can slope by less than 1: only where a smooth
+    /// union blends two shapes.
+    pub fn blends(&self) -> bool {
+        self.smooth > 0.0 && self.shapes.len() > 1
+    }
+
+    /// How far the outline is from a point where the field reads `d`,
+    /// with `p` the point: `d` over the field's slope there, to first
+    /// order. A smooth union's value near a neck is a fraction of that
+    /// distance (a twentieth where two capsules 10 apart meet at a
+    /// smoothness of 20), and antialiased by the value alone the neck
+    /// fades over several pixels where Apple's outline is as sharp as
+    /// anywhere (docs/research/liquid-glass.md §10.9). The slope is
+    /// floored at [`MIN_SLOPE`].
+    pub fn edge_distance(&self, p: Point, d: f64) -> f64 {
+        if !self.blends() {
+            return d;
+        }
+        d / self.gradient(p).hypot().max(MIN_SLOPE)
+    }
 }
+
+/// The least slope [`Field::edge_distance`] divides by. DECISION: 0.05,
+/// the slope of the pixel two capsules 10 apart meet in at a smoothness
+/// of 20 (the kit's container scene); flatter is only the saddle deep
+/// inside a merged neck, where the value is already far below the
+/// antialiasing's half pixel.
+pub const MIN_SLOPE: f64 = 0.05;
 
 // ---------------------------------------------------------------------------
 // The blur a GPU runs.
@@ -1157,6 +1193,18 @@ pub fn glass_cpu(
     let spill_px = f64::from(m.spill_width.max(0.0)) * scale;
     let full = m.tier == Tier::Full;
     let hl_r = f64::from(highlight_radius(op.shape_bounds()));
+    let shading = Shading {
+        linear,
+        lens_px,
+        edge_px,
+        rim_px,
+        spill_px,
+        light: (lx, ly),
+        full,
+        hl_r,
+        scale,
+        d_aa: 0.0,
+    };
     let (x0, y0, w, h) = area;
     let mut out = vec![0u8; w as usize * h as usize * 4];
     for row in 0..h {
@@ -1166,8 +1214,16 @@ pub fn glass_cpu(
                 f64::from(y0) + f64::from(row) + 0.5,
             );
             let local = to_local * dev;
-            let d_px = field.distance(local) * scale;
-            let coverage = (0.5 - d_px).clamp(0.0, 1.0) as f32;
+            let d = field.distance(local);
+            let d_px = d * scale;
+            // The slope is at most 1, so a value of half a pixel or more
+            // is outside either way, and only nearer ones pay for it.
+            let d_aa = if d_px < 0.5 {
+                field.edge_distance(local, d) * scale
+            } else {
+                d_px
+            };
+            let coverage = (0.5 - d_aa).clamp(0.0, 1.0) as f32;
             let mut px = [0.0f32; 4];
             if coverage > 0.0 {
                 let glass = shade(
@@ -1177,17 +1233,7 @@ pub fn glass_cpu(
                     local,
                     dev,
                     d_px,
-                    Shading {
-                        linear,
-                        lens_px,
-                        edge_px,
-                        rim_px,
-                        spill_px,
-                        light: (lx, ly),
-                        full,
-                        hl_r,
-                        scale,
-                    },
+                    Shading { d_aa, ..shading },
                 );
                 px = glass.map(|v| v * coverage * place.opacity);
             }
@@ -1219,6 +1265,12 @@ struct Shading {
     full: bool,
     hl_r: f64,
     scale: f64,
+    /// The pixel's distance from the outline ([`Field::edge_distance`]),
+    /// device pixels: what the pixel-wide parts (the rim line, the
+    /// spike, the border) are measured from. The wide bands (the lens,
+    /// the spill) keep the field's value, which inside a merged neck
+    /// stays near the outline where the distance runs far off.
+    d_aa: f64,
 }
 
 /// The material's premultiplied colour at one pixel inside the shape.
@@ -1239,14 +1291,14 @@ fn shade(
     };
     // How deep in the rim line, in its widths.
     let depth = if s.rim_px > 0.0 {
-        (-d_px / s.rim_px) as f32
+        (-s.d_aa / s.rim_px) as f32
     } else {
         RIM_REACH
     };
     let rim_on = s.full && m.rim > 0.0 && depth < RIM_REACH;
     let spike_w = m.rim_spike_width.max(0.0) * s.scale as f32;
     let spike = if s.full && m.rim_spike > 0.0 {
-        m.rim_spike * spike_cover((-d_px) as f32, spike_w)
+        m.rim_spike * spike_cover((-s.d_aa) as f32, spike_w)
     } else {
         0.0
     };
@@ -1345,7 +1397,7 @@ fn shade(
     if let Some((width, color)) = m.border {
         let w = f64::from(width) * s.scale;
         if w > 0.0 {
-            let inner = (d_px + w + 0.5).clamp(0.0, 1.0) as f32;
+            let inner = (s.d_aa + w + 0.5).clamp(0.0, 1.0) as f32;
             p = over(p, color.with_opacity(inner));
         }
     }
@@ -1708,6 +1760,32 @@ mod tests {
         // leaves 99.2 to 110.8 open.
         assert!(at(101.8, 16.0) > 0.0 && at(108.2, 16.0) > 0.0);
         assert!(at(100.8, 16.0) < 0.0 && at(109.2, 16.0) < 0.0);
+    }
+
+    #[test]
+    fn a_neck_is_antialiased_by_its_distance_not_its_value() {
+        // The container scene again, one and a half points from the
+        // gap's middle on the centre row: the union reads -0.11, sloping
+        // by 0.15, so the outline is 0.75 away.
+        let a = BackdropShape::rounded(Rect::new(0.0, 0.0, 100.0, 44.0), 22.0);
+        let b = BackdropShape::rounded(Rect::new(110.0, 0.0, 210.0, 44.0), 22.0);
+        let mut op = BackdropOp::single(a, Material::default());
+        op.shapes.push(b);
+        op.smooth = 20.0;
+        let field = op.field();
+        let p = Point::new(103.5, 22.0);
+        let d = field.distance(p);
+        assert!((d + 0.1125).abs() < 0.005, "{d}");
+        assert!((field.gradient(p).hypot() - 0.15).abs() < 0.01);
+        let e = field.edge_distance(p, d);
+        assert!((e + 0.75).abs() < 0.03, "{e}");
+        // Away from the neck the slope is 1 and the two agree.
+        let q = Point::new(-0.5, 22.0);
+        assert!((field.edge_distance(q, field.distance(q)) - 0.5).abs() < 1e-6);
+        // A lone shape, or no smoothing, is never divided.
+        op.smooth = 0.0;
+        assert!(!op.field().blends());
+        assert_eq!(op.field().edge_distance(p, 0.25), 0.25);
     }
 
     #[test]
