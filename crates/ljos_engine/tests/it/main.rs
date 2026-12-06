@@ -41,6 +41,7 @@ mod reset;
 mod script_holders;
 mod script_owned;
 mod script_share;
+mod shipped_module;
 mod slow_calls;
 mod sort_filter;
 mod support;
