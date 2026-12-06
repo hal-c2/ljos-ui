@@ -540,7 +540,12 @@ fn color_value(c: Color) -> WorkerValue {
 
 /// Whether any WorkerScript of `engine` has a worker, running or ending.
 pub fn has_workers(engine: &Engine) -> bool {
-    !engine.extension::<Workers>().owners.borrow().is_empty()
+    engine
+        .extension::<Workers>()
+        .owners
+        .borrow()
+        .values()
+        .any(|owner| owner.current.is_some() || !owner.retired.is_empty())
 }
 
 /// How many workers' threads run for the engine's WorkerScripts: their
@@ -662,6 +667,13 @@ mod tests {
                 "x", "y", "width", "height", "left", "right", "top", "bottom"
             ]
         );
+    }
+
+    #[test]
+    fn a_worker_script_with_no_source_has_no_worker() {
+        let engine = Engine::new();
+        start(&engine, ObjectId::default(), Url::default());
+        assert!(!has_workers(&engine));
     }
 
     #[test]
