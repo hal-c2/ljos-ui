@@ -2027,7 +2027,7 @@ fn written_format(expression: &Expression<'_>) -> Option<bool> {
             let key = member.property.name.as_str();
             (named && is_type_name(key)).then(|| key == "MarkdownText" || key == "Markdown")
         }
-        Expression::ConditionalExpression(conditional) => either(
+        Expression::ConditionalExpression(conditional) => markdown_either(
             written_format(&conditional.consequent),
             written_format(&conditional.alternate),
         ),
@@ -2037,7 +2037,7 @@ fn written_format(expression: &Expression<'_>) -> Option<bool> {
                 LogicalOperator::Or | LogicalOperator::Coalesce
             ) =>
         {
-            either(
+            markdown_either(
                 written_format(&logical.left),
                 written_format(&logical.right),
             )
@@ -2052,7 +2052,7 @@ fn written_format(expression: &Expression<'_>) -> Option<bool> {
 
 /// Of two formats one may be: Markdown where either may be, whatever the
 /// other; plain only where both are written out as plain.
-fn either(a: Option<bool>, b: Option<bool>) -> Option<bool> {
+fn markdown_either(a: Option<bool>, b: Option<bool>) -> Option<bool> {
     match (a, b) {
         (Some(true), _) | (_, Some(true)) => Some(true),
         (Some(false), Some(false)) => Some(false),
