@@ -919,6 +919,13 @@ impl Live {
     /// `files`; this copy is for what reads a script as a file at run
     /// time, as a WorkerScript does, and the modules it imports beside it.
     fn write_scripts(&self, files: &BTreeMap<String, String>) -> Result<()> {
+        let mut scripts = files.iter().filter(|(name, _)| is_script(name)).peekable();
+        // A scenario that left its sandbox for the real disk (roots it
+        // watches, a shipped application) may still compile files with
+        // no script in them.
+        if scripts.peek().is_none() {
+            return Ok(());
+        }
         let env = ljos_platform::Platform::of(&self.engine).env();
         // Only into the scenario's own directory, never the machine's root.
         let root = std::path::Path::new("/");
@@ -927,7 +934,7 @@ impl Live {
                 "the scenario has no directory of its own for its scripts",
             ));
         }
-        for (name, source) in files.iter().filter(|(name, _)| is_script(name)) {
+        for (name, source) in scripts {
             let path = env
                 .real(std::path::Path::new(&format!("/{name}")))
                 .map_err(|e| failed(format!("{name}: {e}")))?;
