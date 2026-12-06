@@ -26,13 +26,15 @@
 //! whole (it has colour glyphs)`, `subsets no fonts`, or `keeps every
 //! font whole` for a build that does not shake.
 //! With `--kept FILE` it writes what the program would keep there, as the
-//! build's `kept.json`, for `ljos update --for` (§7, S9).
+//! build's `kept.json`, for `ljos update --for` (§7, S9): compiled against
+//! the toolkit's modules as the build compiles, linking what the QML needs
+//! and what `--with` names, and with `--sources` carrying its sources.
 
 use std::collections::BTreeSet;
 
 use anyhow::{Context as _, bail};
 use ljos::build::reach::DynamicKind;
-use ljos::build::{Carried, CarriedFiles, EngineOracle, Options, Shake};
+use ljos::build::{Carried, CarriedFiles, EngineOracle, Need, Options, Shake};
 use ljos_engine::ComponentSource as _;
 use ljos_ir::ImportSource;
 
@@ -152,7 +154,32 @@ pub fn run(check: &Check) -> anyhow::Result<()> {
         }
     }
     if let Some(kept) = &check.kept {
-        let installed = options.installed(&engine, &reach, &oracle);
+        // Against the engine, as the program's build and `ljos update`
+        // compile: a kept set read from Qt's table alone keys the
+        // toolkit's own types under other modules, and refuses updates
+        // the program takes. The report above stays on the table.
+        let options = if check.sources {
+            options.with_sources()
+        } else {
+            options
+        };
+        let dirs = [dir.as_path()];
+        let source = options
+            .compile_against(&dirs, &engine)
+            .with_context(|| format!("{} does not compile", dir.display()))?;
+        let reach = options.reach(&source, &dirs, &oracle);
+        // What the bundle turns on: what the QML needs and what `--with`
+        // names. Recorded, or the kept set takes an update needing any
+        // dependency, which the program then refuses.
+        let mut linked = options.needs(&reach);
+        linked.extend(
+            check
+                .with
+                .iter()
+                .map(String::as_str)
+                .filter_map(Need::from_feature),
+        );
+        let installed = options.linking(linked).installed(&engine, &reach, &oracle);
         std::fs::write(kept, installed.to_json())
             .with_context(|| format!("cannot write {}", kept.display()))?;
     }

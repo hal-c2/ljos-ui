@@ -155,9 +155,25 @@ pub struct Check {
     subset_font: Vec<String>,
     /// With `--reaches`: write what the program would keep to FILE, as
     /// the `kept.json` the build writes beside its pack: what `ljos update
-    /// --for` checks an update against.
+    /// --for` checks an update against. The QML is compiled for it
+    /// against the toolkit's modules, as the build compiles it, and the
+    /// program links the dependencies its QML needs and those `--with`
+    /// names.
     #[arg(long, requires = "reaches", value_name = "FILE")]
     kept: Option<PathBuf>,
+    /// With `--kept`: what else the program is built with, as the
+    /// bundle's `--with` (comma-separated, may be given again). The
+    /// dependencies among them (`network`, `regex`, `markdown`, …) are
+    /// recorded as linked, so an update that needs one fits; the rest
+    /// (opt-in modules) change nothing here.
+    #[arg(long, requires = "kept", value_delimiter = ',', value_name = "PARTS")]
+    with: Vec<String>,
+    /// With `--kept`: the program carries its sources, as one that links
+    /// the compiler so its users may change it does (the bundle's
+    /// `--inspector`): it shakes nothing, and takes only an update that
+    /// carries its sources too.
+    #[arg(long, requires = "kept")]
+    sources: bool,
 }
 
 /// How a lint that is certain counts.

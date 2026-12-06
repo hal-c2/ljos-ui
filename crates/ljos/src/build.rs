@@ -159,9 +159,9 @@ use std::path::{Path, PathBuf};
 use ljos_compiler::reach::ReachFile;
 pub use ljos_compiler::reach::{self, Need, Reach};
 use ljos_compiler::sources::PackSources;
+pub use ljos_engine::update::{Installed, KEPT_FILE, Missing, Wants};
 use ljos_engine::{Engine, EngineError, MapSource, TypeDump, TypeDumpError};
 use ljos_front::project::ControlsStyle;
-pub use ljos_engine::update::{Installed, KEPT_FILE, Missing, Wants};
 
 pub use self::catalogs::Catalogues;
 pub use self::fonts::Fonts;
@@ -1462,6 +1462,26 @@ impl Options {
         )?)
     }
 
+    /// [`compile_source`](Self::compile_source) against `engine` in place
+    /// of the table: as the program's build and `ljos update` compile, a
+    /// type the table knows staying the table's and the engine's natives
+    /// filling the gaps. What a program keeps ([`installed`](Self::installed))
+    /// is read from this compile, or it keys the toolkit's own types under
+    /// other modules than the program's build does. Unlike a build
+    /// script's compile, it says nothing to Cargo.
+    pub fn compile_against(
+        &self,
+        dirs: &[&Path],
+        engine: &Engine,
+    ) -> Result<MapSource, BuildError> {
+        Ok(compile_styled_with_oracle(
+            dirs,
+            EngineOracle::from_engine(engine),
+            self.controls_style(dirs),
+            OnError::Fail,
+        )?)
+    }
+
     /// The style this build compiles the QML under `dirs` for, behind
     /// `import QtQuick.Controls`: this process's `QT_QUICK_CONTROLS_STYLE`,
     /// else the file its `QT_QUICK_CONTROLS_CONF` names, else the
@@ -1517,12 +1537,16 @@ impl Options {
         let style_files = (shake != Shake::None).then(|| self.style_files(closure));
         // A program that did not shake links what its runtime has whole:
         // its users' edits may need any of it.
-        let needs = self.linked.as_ref().filter(|_| shake != Shake::None).map(|linked| {
-            linked
-                .iter()
-                .map(|need| need.feature().to_owned())
-                .collect()
-        });
+        let needs = self
+            .linked
+            .as_ref()
+            .filter(|_| shake != Shake::None)
+            .map(|linked| {
+                linked
+                    .iter()
+                    .map(|need| need.feature().to_owned())
+                    .collect()
+            });
         Installed {
             shake: shake.name().to_owned(),
             sources: self.sources,
@@ -1613,7 +1637,14 @@ impl Options {
             // What a shaken program would have to link to run it; a
             // program that did not shake checks none.
             needs: self
-                .needs_as(&reach, if shake == Shake::None { Shake::Types } else { shake })
+                .needs_as(
+                    &reach,
+                    if shake == Shake::None {
+                        Shake::Types
+                    } else {
+                        shake
+                    },
+                )
                 .iter()
                 .map(|need| need.feature().to_owned())
                 .collect(),
@@ -1644,7 +1675,8 @@ impl Options {
         installed: &Installed,
         out: &Path,
     ) -> Result<Wants, BuildError> {
-        let (source, oracle, engine) = registered_source(dirs, &self.crates, register)?;
+        let (source, oracle, engine) =
+            registered_source(dirs, &self.crates, register, self.controls_style(dirs))?;
         let (pack, wants) = self.update_pack(&source, dirs, &engine, &oracle)?;
         installed.takes(&wants)?;
         write_pack(&pack, out)?;
