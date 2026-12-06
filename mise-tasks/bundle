@@ -7,7 +7,7 @@
 #USAGE flag "--3d" help="With QtQuick3D's views (wgpu)"
 #USAGE flag "--inspector" help="With the MCP inspector `ljos observe` attaches to (LJOS_MCP=inspect turns it on); links the compiler"
 #USAGE flag "--with <parts>" help="What else to build in, comma-separated: the facade's optional parts (collation, woff, monospace, media, pdf, user-qml) and the opt-in modules (folderlistmodel, localstorage, xml, jsonmodel, lottie, timeline, positioning); see examples/packed-app/Cargo.toml"
-#USAGE flag "--dylib" help="Link the toolkit from the shared runtime and lay out a set: <out>/bin/<out's name>, and the runtime and Rust's standard library it needs in <out>/lib under cargo's names (lib/libljos_dylib-<hash>.so, lib/libstd-<hash>.so), each stripped; the program finds them through its own directory. Linux only (macOS and Windows are step D9 of docs/research/15-runtime-modules.md); needs readelf or objdump, and strip"
+#USAGE flag "--dylib" help="Link the toolkit from the shared runtime and lay out a set: <out>/bin/<out's name>, and the runtime and Rust's standard library it needs in <out>/lib under cargo's names (lib/libljos_dylib-<hash>.so, lib/libstd-<hash>.so), each stripped; the program finds them through its own directory. A module that is a library of its own (lottie) goes into lib/ljos/ (lib/ljos/libljos_lottie.so), named in lib/ljos/modules.json, and is loaded the first time a file imports it. Linux only (macOS and Windows are step D9 of docs/research/15-runtime-modules.md); needs readelf or objdump, and strip"
 #USAGE flag "--profile <name>" help="Cargo's profile (default: small, for size; release builds quicker and larger; with --dylib, dylib, which is release without LTO)"
 #USAGE flag "--out <file>" help="Where the program goes (default: bundle/<directory's name> under this checkout's corner of the target directory; with --dylib, the set's directory, default bundle/sets/<directory's name>)"
 #USAGE flag "--report" help="Say what the program weighs: its stripped size, its size under gzip -9, its sections and its symbols by crate and by family of crates (scripts/size_report.py), also written as <out>.size.json; with --dylib, each file of the set into <out>.size/<file>.size.json and their total into <out>.size.json; needs python3, and nm and strip (binutils, or LLVM's)"
@@ -79,9 +79,42 @@ fi
 # file: `--out app` makes app/bin/app.
 program="$(basename "$out")"
 
-args=(build -p ljos_example_packed_app --bin packed-app --profile "$profile")
-if [ ${#features[@]} -gt 0 ]; then
-  args+=(--features "$(IFS=,; printf '%s' "${features[*]}")")
+# The opt-in modules a set carries as libraries of their own, by --with
+# name: the crate that builds one, the file it is in lib/ljos/, and the
+# URIs it registers (docs/research/15-runtime-modules.md §4.1). The program
+# leaves each out (packed-app's modules.rs) and the runtime loads it the
+# first time a file imports one of the URIs.
+module_crate() { case "$1" in lottie) echo ljos_lottie_module ;; *) return 1 ;; esac; }
+module_file() { case "$1" in lottie) echo libljos_lottie.so ;; esac; }
+module_uris() { case "$1" in lottie) echo '"Qt.labs.lottieqt"' ;; esac; }
+modules=()
+if [ "$dylib" = true ]; then
+  for part in ${features[@]+"${features[@]}"}; do
+    if module_crate "$part" >/dev/null; then modules+=("$part"); fi
+  done
+fi
+
+if [ ${#modules[@]} -eq 0 ]; then
+  args=(build -p ljos_example_packed_app --bin packed-app --profile "$profile")
+  if [ ${#features[@]} -gt 0 ]; then
+    args+=(--features "$(IFS=,; printf '%s' "${features[*]}")")
+  fi
+else
+  # The modules are built in the same cargo run as the program, so that
+  # cargo unifies the runtime's features and both link the one
+  # libljos_dylib it builds: a module built alone would link another, and
+  # the loader would refuse it. With more than one package, cargo takes a
+  # feature only by its package's name, and every target of each: packed-app
+  # has only the program, and a module only its library.
+  args=(build -p ljos_example_packed_app)
+  for part in "${modules[@]}"; do
+    args+=(-p "$(module_crate "$part")")
+  done
+  qualified=()
+  for part in "${features[@]}"; do
+    qualified+=("ljos_example_packed_app/$part")
+  done
+  args+=(--profile "$profile" --features "$(IFS=,; printf '%s' "${qualified[*]}")")
 fi
 [ -z "$triple" ] || args+=(--target "$triple")
 
@@ -102,7 +135,11 @@ if [ "$dry" = true ]; then
   if [ "$dylib" = true ]; then
     # The libraries' names are cargo's hashes, known once the program is
     # linked: the dry run names what it would look for.
-    echo "into $out: bin/$program, lib/libljos_dylib-<hash>.so and lib/libstd-<hash>.so, the ones bin/$program needs, each stripped"
+    libraries=""
+    for part in ${modules[@]+"${modules[@]}"}; do
+      libraries="$libraries, lib/ljos/$(module_file "$part")"
+    done
+    echo "into $out: bin/$program, lib/libljos_dylib-<hash>.so and lib/libstd-<hash>.so, the ones bin/$program needs$libraries, each stripped, and lib/ljos/modules.json, which names the modules the runtime may load"
   else
     echo "into $out"
   fi
@@ -275,6 +312,44 @@ runtime_file="$build/${triple:+$triple/}$profile/deps/$runtime"
 std_file="$(cd "$ljos_root" && rustc --print sysroot)/lib/rustlib/${triple:-$host}/lib/$std"
 [ -f "$std_file" ] || die "$(task_name): $built needs $std, and the toolchain has none at $std_file"
 
+# The set's id, as the runtime carries it in LJOS_RUNTIME: its magic and
+# header version, then the 32 bytes (crates/ljos_engine/src/module_header.rs).
+# The manifest names it, so the runtime refuses a manifest of another build
+# before it opens anything the manifest names.
+set_id_of() {
+  local file="$1" magic="$2" offsets offset id ids=""
+  offsets="$(LC_ALL=C grep -obUaP "${magic}\\x00\\x01\\x00\\x00\\x00" "$file" | cut -d: -f1)" || true
+  for offset in $offsets; do
+    id="$(od -An -v -tx1 -j "$((offset + 12))" -N 32 "$file" | tr -d ' \n')"
+    case " $ids " in *" $id "*) ;; *) ids="${ids:+$ids }$id" ;; esac
+  done
+  case "$ids" in
+    "") die "$(task_name): $file has no ${magic} header" ;;
+    *" "*) die "$(task_name): $file has more than one ${magic} header: $ids" ;;
+  esac
+  printf '%s\n' "$ids"
+}
+set_id="$(set_id_of "$runtime_file" LJOSRUN)"
+# Each module, as cargo uplifted it into this run's own target directory
+# (pin_programs), checked against the runtime before it is laid out: the
+# loader would refuse it at run time, and a set that cannot load its own
+# modules is not one to ship.
+module_files=""
+for part in ${modules[@]+"${modules[@]}"}; do
+  crate="$(module_crate "$part")"
+  from="$pins/.target/${triple:+$triple/}$profile/lib$crate.so"
+  [ -f "$from" ] || die "$(task_name): cargo built no $from for $part"
+  module_needs="$(needed_of "$from")"
+  case "$module_needs" in
+    *"$runtime"*) ;;
+    *) die "$(task_name): $from does not need $runtime, the runtime bin/$program needs, so it is not of this set" ;;
+  esac
+  [ "$(set_id_of "$from" LJOSMOD)" = "$set_id" ] ||
+    die "$(task_name): $from was built for another runtime than $runtime_file"
+  module_files="$module_files
+lib/ljos/$(module_file "$part")	$from"
+done
+
 # A set is laid out afresh, so that no library of an earlier build stays in
 # lib/ beside the ones the program needs. Only a set's own bin/ and lib/ are
 # replaced: a directory holding anything else is not one this task made.
@@ -289,11 +364,24 @@ if [ -e "$out" ] || [ -L "$out" ]; then
   done
   rm -rf "${out:?}/bin" "${out:?}/lib"
 fi
-mkdir -p "$out/bin" "$out/lib"
+mkdir -p "$out/bin" "$out/lib/ljos"
 # Where each file goes, and what it is made from (tab between).
 set_files="bin/$program	$built
 lib/$runtime	$runtime_file
-lib/$std	$std_file"
+lib/$std	$std_file$module_files"
+
+# The manifest, which every set has, with no modules or some: the runtime
+# reads it the first time a file imports a module the program lacks, and
+# never otherwise.
+{
+  printf '{ "set": "%s",\n  "modules": [' "$set_id"
+  sep=""
+  for part in ${modules[@]+"${modules[@]}"}; do
+    printf '%s\n    { "name": "%s", "file": "%s", "uris": [%s], "needs": [] }' "$sep" "$part" "$(module_file "$part")" "$(module_uris "$part")"
+    sep=","
+  done
+  printf ' ] }\n'
+} >"$out/lib/ljos/modules.json"
 
 if [ "$report" = true ]; then
   # Each file is weighed as a program is, and the set by their sum.
@@ -323,12 +411,14 @@ $set_files
 EOF_SET
 fi
 chmod +x "$out/bin/$program"
-total=0
+total=0 count=0
 while IFS='	' read -r into from; do
   bytes="$(wc -c <"$out/$into" | tr -d ' ')"
   total=$((total + bytes))
+  count=$((count + 1))
   echo "$out/$into: $bytes bytes"
 done <<EOF_SET
 $set_files
+lib/ljos/modules.json	-
 EOF_SET
-echo "$out: $total bytes in 3 files ($profile profile${triple:+, $triple}, ${features[*]})"
+echo "$out: $total bytes in $count files ($profile profile${triple:+, $triple}, ${features[*]})"

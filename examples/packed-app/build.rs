@@ -40,6 +40,13 @@ fn main() {
     }
 }
 
+// `register` is the program's: under `dylib` it leaves out what the set
+// loads. The QML is compiled against every module either way.
 #[path = "src/modules.rs"]
+#[allow(dead_code)]
 mod modules;
-use modules::register;
+
+fn register(engine: &ljos::Engine) {
+    modules::linked(engine);
+    modules::loadable(engine);
+}
