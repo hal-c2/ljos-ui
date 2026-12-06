@@ -535,7 +535,7 @@ files above) are a project, compiled into a pack the way a program's build scrip
 | `When the packed application runs with the arguments "--store /mail"` | the same, given those words, split at spaces, as the application's own command line after the program |
 | `When the project is packed` | the pack built, not run; a QML file that does not compile fails the build |
 | `When the project is packed with the files that do not compile` | the same, with a file that does not compile kept in the pack with why |
-| `When the project is packed for a program its users may change` | the same, the pack carrying the sources its files were compiled from |
+| `When the project is packed for a program its users may change` | the same, the pack carrying the sources its files were compiled from; packed as a shaken build packs, which for such a program leaves nothing out |
 | `When the project is packed carrying only "png, ttf" files` / `carrying no other files` | the same, carrying the files of those kinds alone, or none besides the QML; the files a module's build keeps (`RESOURCES`) are carried either way |
 | `When the project is packed shaken` | the same, leaving out the files nothing reaches from `Main`, as a shaken build does; each is kept as a failure that says it was left out, and a packed application that runs after it runs that pack. It carries only the pictures, fonts and other files its QML and scripts name |
 | `When the project is packed shaken keeping "img/*.png"` | the same, also keeping what the pattern names (`--keep`): files, pictures and types |

@@ -511,6 +511,9 @@ fn project_packed_with_sources(w: &mut LjosWorld) -> StepResult {
         w,
         &Packing {
             sources: true,
+            // Through the path a shaken build takes, which must keep
+            // everything for a program its users may change.
+            shaken: true,
             ..Packing::default()
         },
     )

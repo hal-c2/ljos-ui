@@ -659,7 +659,8 @@ impl Options {
     /// nothing. A module's `RESOURCES` file of a kind the build does not
     /// take (a `.conf`) is kept whatever names it.
     ///
-    /// With no root every file is one, and none is left out.
+    /// With no root every file is one, and none is left out; nor is any
+    /// from a pack that carries its sources ([`with_sources`](Self::with_sources)).
     pub fn pack_reached(
         &self,
         source: &MapSource,
@@ -668,7 +669,10 @@ impl Options {
     ) -> Result<Vec<u8>, BuildError> {
         use ljos_engine::ComponentSource as _;
 
-        if reach.root.is_none() {
+        // A pack that carries its sources is a program's that links the
+        // compiler, whose users may give it QML that names any file or
+        // type (ARCHITECTURE.md goal 1): it is never shaken.
+        if reach.root.is_none() || self.sources {
             return self.pack(source, dirs);
         }
         // Not `reach.unreached`: that leaves out what a computed address
