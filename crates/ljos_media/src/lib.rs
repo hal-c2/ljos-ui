@@ -1,6 +1,6 @@
 //! The `QtMultimedia` module for Ljós: `MediaPlayer`, `AudioOutput`,
-//! `VideoOutput`, `Video`, `SoundEffect`, `MediaDevices` and the
-//! `MediaMetaData` and `AudioDevice` types they hand out.
+//! `AudioInput`, `VideoOutput`, `Video`, `SoundEffect`, `MediaDevices`
+//! and the `MediaMetaData` and `AudioDevice` types they hand out.
 //!
 //! A host registers it beside the standard modules:
 //!
@@ -50,8 +50,18 @@
 //!   `VideoOutput`, and the program's Rust is handed every picture on
 //!   the capture's thread through [`tap_camera`].
 //!
-//! MediaRecorder, ImageCapture, ScreenCapture, WindowCapture, AudioInput
-//! and subtitles are not built.
+//! - **Microphones**: an `AudioInput` captures from one of the system's
+//!   microphones (a [`MicrophoneService`]: cpal's input devices with the
+//!   `audio` feature, or one the host installs with [`set_microphones`]),
+//!   and the program's Rust is handed every block of samples on the
+//!   capture's thread through [`tap_microphone`], scaled by its `volume`
+//!   and silent while `muted`. Nothing records yet, so it captures only
+//!   while it is tapped; a `CaptureSession` holds it (`audioInput`) and
+//!   does nothing with it.
+//!
+//! MediaRecorder, ImageCapture, ScreenCapture, WindowCapture, a session's
+//! `audioOutput` (hearing the input as it is captured) and subtitles are
+//! not built.
 
 // Without a decoder no frame, sample or metadata is ever made, so the
 // paths that carry them are unreachable but kept, to keep one shape.
@@ -62,6 +72,7 @@ mod container_bytes;
 mod devices;
 mod frame_input;
 mod meta;
+mod microphone;
 mod open;
 mod player;
 mod sink;
@@ -96,6 +107,10 @@ pub use frame_input::{
     FrameError, PixelFormat, Plane, StridedPlane, VideoFrame, VideoFrameInput, YuvColour, YuvMatrix,
 };
 pub use meta::MediaMetaData;
+pub use microphone::{
+    AudioFrame, AudioInput, FakeMicrophones, MicrophoneInfo, MicrophoneSamples, MicrophoneService,
+    MicrophoneTap, MicrophoneTapError, NoMicrophones, microphones, set_microphones, tap_microphone,
+};
 pub use player::MediaPlayer;
 pub use sound::SoundEffect;
 pub use stream::{MediaStream, StreamError, StreamFormat, StreamOptions};
@@ -111,6 +126,7 @@ pub fn register(engine: &Engine) {
     engine.register_module(ljos_engine::module!("QtMultimedia" 6.0 => [
         MediaPlayer,
         AudioOutput,
+        AudioInput,
         AudioDevice,
         MediaDevices,
         MediaMetaData,

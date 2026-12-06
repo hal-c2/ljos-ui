@@ -5,7 +5,7 @@
 #   https://learn.microsoft.com/en-us/windows/win32/dlls/dynamic-link-library-search-order
 # `mise run bundle` and a program's loaded modules are Ljós's own: Qt has nothing to compare them with.
 
-@ljos-only @headless @backlog
+@ljos-only @headless
 Feature: A program shares one runtime and loads a module when a file imports it
   A program built with `--dylib` is a small executable beside a set of
   shared libraries: the runtime, which every program of the set shares,
@@ -19,21 +19,17 @@ Feature: A program shares one runtime and loads a module when a file imports it
 
   Rule: A program built against the shared runtime is laid out as a set
 
-    Scenario: A dylib bundle is an executable, the runtime and its modules
-      Given the file "Main.qml":
-        """qml
-        import QtQuick
-        Item {}
-        """
-      When the author runs "mise run bundle . --dylib --out app"
-      Then the command exits with status 0
-      And the directory "app" holds "bin/app", the runtime "lib/libljos_dylib-<hash>.so" and "lib/ljos/modules.json"
-      And "bin/app" finds the runtime through its own directory, not the system's
+    # The set is laid out once for the run from examples/packed-app/qml,
+    # or named by LJOS_DYLIB_SET for a runner with no Rust to build it.
+    Scenario: A dylib bundle is an executable, the runtime and Rust's standard library
+      Given a set laid out by the bundle with "--dylib"
+      Then the set holds "bin/<set>", "lib/libljos_dylib<hash>.so" and "lib/libstd<hash>.so", and nothing else
+      And the set's program finds the runtime through its own directory, not the system's
 
     Scenario: Two programs of one set share the runtime's pages
-      Given two programs built with "--dylib" against the same set
-      When both run headless
-      Then the runtime's library is mapped once in memory and counted half to each
+      Given a set laid out by the bundle with "--dylib"
+      When two copies of the set's program run headless until both are idle
+      Then each copy maps the set's runtime and is counted only part of its pages
 
     Scenario: A static build is still one file
       Given the file "Main.qml":
@@ -41,12 +37,16 @@ Feature: A program shares one runtime and loads a module when a file imports it
         import QtQuick
         Item {}
         """
-      When the author runs "mise run bundle . --out app"
+      And the author's environment has no "MISE_ORIGINAL_CWD"
+      When the author runs "mise-tasks/bundle . --dry --out app"
       Then the command exits with status 0
-      And the program needs no Ljós library to start
+      And the command's output mentions "--profile small"
+      And the command's output does not mention "dylib"
+      And a program built on the facade without --dylib needs no library of Ljós's or of Rust's to start
 
   Rule: A module is loaded the first time a file imports it
 
+    @backlog
     Scenario: A file that imports Lottie loads the Lottie module
       Given a program built with "--dylib"
       And the file "Main.qml":
@@ -59,6 +59,7 @@ Feature: A program shares one runtime and loads a module when a file imports it
       Then the log says "module \"Qt.labs.lottieqt\" loaded from lib/ljos/libljos_lottie.so"
       And the program's loaded modules are "Qt.labs.lottieqt"
 
+    @backlog
     Scenario: A program that never imports a module never loads it
       Given a program built with "--dylib"
       And the file "Main.qml":
@@ -70,11 +71,13 @@ Feature: A program shares one runtime and loads a module when a file imports it
       Then the program's loaded modules are empty
       And no file under "lib/ljos" is mapped by the program
 
+    @backlog
     Scenario: A module loaded once stays loaded when its last item goes
       Given a program built with "--dylib" that has loaded "Qt.labs.lottieqt"
       When the item that imported it is destroyed
       Then the program's loaded modules are "Qt.labs.lottieqt"
 
+    @backlog
     Scenario: An idle program with modules loaded does no work
       Given a program built with "--dylib" that has loaded "Qt.labs.lottieqt"
       When the program is idle for 2 seconds
@@ -82,6 +85,7 @@ Feature: A program shares one runtime and loads a module when a file imports it
 
   Rule: A module that cannot be loaded says why
 
+    @backlog
     Scenario: A module whose library is missing is not installed, and says where it looked
       Given a program built with "--dylib"
       And the file "lib/ljos/libljos_lottie.so" is removed
@@ -94,6 +98,7 @@ Feature: A program shares one runtime and loads a module when a file imports it
       When the program loads "Main.qml"
       Then loading fails with "Main.qml: module \"Qt.labs.lottieqt\" is not installed: its library lib/ljos/libljos_lottie.so is missing"
 
+    @backlog
     Scenario: A module from another build of the runtime is refused before any of its code runs
       Given a program built with "--dylib"
       And "lib/ljos/libljos_lottie.so" is replaced by the same module from another build
@@ -108,6 +113,7 @@ Feature: A program shares one runtime and loads a module when a file imports it
 
   Rule: What is loaded can be seen
 
+    @backlog
     Scenario: The inspector lists the loaded modules with their libraries and load times
       Given a program built with "--dylib" that has loaded "Qt.labs.lottieqt"
       When an agent calls the inspector tool "modules"
@@ -116,12 +122,14 @@ Feature: A program shares one runtime and loads a module when a file imports it
 
   Rule: The compiler is a module a program loads when its user changes it
 
+    @backlog
     Scenario: A program its users may change loads the compiler only once they have a file
       Given a program built with "--dylib --with user-qml"
       And the user's directory is empty
       When the program starts
       Then the program's loaded modules are empty
 
+    @backlog
     Scenario: The user's first file loads the compiler
       Given a program built with "--dylib --with user-qml"
       When the user writes "Main.qml" in their directory

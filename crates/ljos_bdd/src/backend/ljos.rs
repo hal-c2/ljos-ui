@@ -149,6 +149,8 @@ struct Live {
     wakes: u64,
     /// `wakes` when a step last counted them.
     wakes_counted: Option<u64>,
+    /// The program's tap on a microphone, and what it heard.
+    ear: Option<platform::Ear>,
 }
 
 #[derive(Default)]
@@ -534,6 +536,7 @@ impl LjosBackend {
             kept: None,
             wakes: 0,
             wakes_counted: None,
+            ear: None,
         };
         // A decode takes as long as it takes; scenarios see its result when
         // time is advanced and not before, whatever the machine's speed.

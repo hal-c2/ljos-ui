@@ -1,20 +1,21 @@
 #!/usr/bin/env bash
-#MISE description="Build a directory of QML into one small program of its own (examples/packed-app): the QML compiled into a pack it carries, no parser, only the parts of the toolkit its QML reaches, built for size and stripped; --target builds it for another machine, --report says what it weighs and where, --dry says what it would build"
+#MISE description="Build a directory of QML into one small program of its own (examples/packed-app): the QML compiled into a pack it carries, no parser, only the parts of the toolkit its QML reaches, built for size and stripped; --dylib lays it out as a program and the shared runtime it loads (Linux), --target builds it for another machine, --report says what it weighs and where, --dry says what it would build"
 #USAGE arg "[dir]" help="The application's directory (default: the current one)"
 #USAGE flag "--root <name>" help="The root component, a file of the directory without .ljos or .qml (default: Main)"
 #USAGE flag "--title <title>" help="The window's title for a root that does not set one (default: the root's name)"
 #USAGE flag "--target <triple>" help="Build for another machine (aarch64-unknown-linux-gnu, say): needs Rust's standard library for it, a linker (zig on PATH will do) and, on Linux, a sysroot with fontconfig's development files (PKG_CONFIG_SYSROOT_DIR)"
 #USAGE flag "--3d" help="With QtQuick3D's views (wgpu)"
 #USAGE flag "--inspector" help="With the MCP inspector `ljos observe` attaches to (LJOS_MCP=inspect turns it on); links the compiler"
-#USAGE flag "--with <parts>" help="What else to build in, comma-separated: the facade's optional parts (collation, woff, monospace), the dependencies a value computed while the program runs may need (network, regex, markdown) and opt-in modules the QML does not reach (folderlistmodel, localstorage, xml, jsonmodel, lottie, timeline, positioning); see examples/packed-app/Cargo.toml"
+#USAGE flag "--with <parts>" help="What else to build in, comma-separated: the facade's optional parts (collation, woff, monospace, media, pdf, user-qml), the dependencies a value computed while the program runs may need (network, regex, markdown) and opt-in modules the QML does not reach (folderlistmodel, localstorage, xml, jsonmodel, lottie, timeline, positioning); see examples/packed-app/Cargo.toml"
 #USAGE flag "--shake <mode>" help="How much of the toolkit the program keeps: types (the default) the parts that register the types its QML reaches, modules every type of each module it reaches, none everything; --inspector keeps everything whatever this says"
 #USAGE flag "--keep <pattern>" help="A file (pages/*.qml, img/*.png) or type (QtQuick.Canvas) to keep whatever reaches it, * standing for anything: what a computed address names; may be given again"
 #USAGE flag "--keep-style <style>" help="Carry every file of this style (Universal) besides the one the QML was compiled for (QT_QUICK_CONTROLS_STYLE), so the program started with it is not told its build left it out; may be given again"
 #USAGE flag "--list-styles" help="Also list the style files the build carries"
 #USAGE flag "--list-files" help="Also list the files beside the QML the build leaves out (without it, they are counted)"
-#USAGE flag "--profile <name>" help="Cargo's profile (default: small, for size; release builds quicker and larger)"
-#USAGE flag "--out <file>" help="Where the program goes (default: bundle/<directory's name> under this checkout's corner of the target directory)"
-#USAGE flag "--report" help="Say what the program weighs: its stripped size, its size under gzip -9, its sections and its symbols by crate and by family of crates (scripts/size_report.py), also written as <out>.size.json; needs python3, and nm and strip (binutils, or LLVM's)"
+#USAGE flag "--dylib" help="Link the toolkit from the shared runtime and lay out a set: <out>/bin/<out's name>, and the runtime and Rust's standard library it needs in <out>/lib under the names it was linked against (lib/libljos_dylib<hash>.so, lib/libstd<hash>.so, where <hash> is the -<hex> cargo or rustc put in a name, if any), each stripped; the program finds them through its own directory. Linux only (macOS and Windows are step D9 of docs/research/15-runtime-modules.md); needs readelf or objdump, and strip"
+#USAGE flag "--profile <name>" help="Cargo's profile (default: small, for size; release builds quicker and larger; with --dylib, dylib, which is release without LTO)"
+#USAGE flag "--out <file>" help="Where the program goes (default: bundle/<directory's name> under this checkout's corner of the target directory; with --dylib, the set's directory, default bundle/sets/<directory's name>)"
+#USAGE flag "--report" help="Say what the program weighs: its stripped size, its size under gzip -9, its sections and its symbols by crate and by family of crates (scripts/size_report.py), also written as <out>.size.json; with --dylib, each file of the set into <out>.size/<file>.size.json and their total into <out>.size.json; needs python3, and nm and strip (binutils, or LLVM's)"
 #USAGE flag "--dry" help="Say what the QML reaches and what would be built, and build nothing but the ljos that reads the reach (LJOS_BIN names one built already)"
 set -euo pipefail
 # shellcheck source-path=SCRIPTDIR source=_lib/env.sh
@@ -22,7 +23,7 @@ set -euo pipefail
 # Not cd'd to the checkout: a directory named on the command line is where
 # the author is. The arguments are read here rather than from mise's usage
 # variables, so that the script runs the same when it is started directly.
-dir=. root=Main title="" triple="" features=() out="" dry=false profile=small report=false
+dir=. root=Main title="" triple="" features=() out="" dry=false profile="" report=false dylib=false
 shake=types keep=() keep_styles=() inspector=false list_styles=false list_files=false
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -34,6 +35,7 @@ while [ $# -gt 0 ]; do
     --target=*) triple="${1#*=}" ;;
     --3d) features+=(quick3d) ;;
     --inspector) features+=(inspector); inspector=true ;;
+    --dylib) dylib=true ;;
     --with) IFS=, read -r -a parts <<<"${2:?--with needs parts}"; features+=("${parts[@]}"); shift ;;
     --with=*) IFS=, read -r -a parts <<<"${1#*=}"; features+=("${parts[@]}") ;;
     --shake) shake="${2:?--shake needs a mode}"; shift ;;
@@ -67,7 +69,33 @@ dir="$(physical "$dir")"
   die "$(task_name): $dir has no $root.ljos or $root.qml (name the root with --root)"
 name="$(basename "$dir")"
 [ -n "$title" ] || title="$root"
-if [ -n "$out" ]; then out="$(from_asked "$out")"; else out="$(checkout_dir bundle)/$name"; fi
+if [ "$dylib" = true ]; then
+  # Only Linux's layout exists so far: Android's APK, macOS's @rpath bundles
+  # and Windows's DLL search are steps D9 and D10 of
+  # docs/research/15-runtime-modules.md.
+  machine="${triple:-$(uname -s)}"
+  case "$machine" in
+    *-android*)
+      die "$(task_name): --dylib lays out a Linux set; Android's is step D10 of docs/research/15-runtime-modules.md, not $machine's" ;;
+    *-linux-* | Linux) ;;
+    *)
+      die "$(task_name): --dylib lays out a Linux set; macOS's and Windows's are step D9 of docs/research/15-runtime-modules.md, not $machine's" ;;
+  esac
+  features+=(dylib)
+  [ -n "$profile" ] || profile=dylib
+fi
+[ -n "$profile" ] || profile=small
+if [ -n "$out" ]; then
+  out="$(from_asked "$out")"
+elif [ "$dylib" = true ]; then
+  # Not bundle/<name>, which the same application's static program takes.
+  out="$(checkout_dir bundle)/sets/$name"
+else
+  out="$(checkout_dir bundle)/$name"
+fi
+# A set's program is named after the set, as a static program is after its
+# file: `--out app` makes app/bin/app.
+program="$(basename "$out")"
 
 # A program that links the compiler may be given QML that names anything
 # (ARCHITECTURE.md goal 1), so it keeps everything; the build script says
@@ -165,8 +193,8 @@ done
 case "$needs" in
   "needs nothing" | "") ;;
   needs\ *)
-    IFS=, read -r -a needed <<<"$(printf '%s' "${needs#needs }" | tr -d ' ')"
-    features+=(${needed[@]+"${needed[@]}"})
+    IFS=, read -r -a reach_needs <<<"$(printf '%s' "${needs#needs }" | tr -d ' ')"
+    features+=(${reach_needs[@]+"${reach_needs[@]}"})
     ;;
   *) die "$(task_name): ljos check --reaches printed \"$needs\" where it says what the QML needs" ;;
 esac
@@ -184,6 +212,32 @@ if [ ${#features[@]} -gt 0 ]; then
   args+=(--features "$(IFS=,; printf '%s' "${features[*]}")")
 fi
 [ -z "$triple" ] || args+=(--target "$triple")
+# Rustc links a dylib's dependencies, std among them, into it unless told
+# to prefer dynamic ones; the program, which needs std as well, would then
+# meet it twice (inside the runtime, and as the toolchain's libstd) and
+# rustc refuses to link it. -C prefer-dynamic links std and the runtime as
+# the shared libraries the set carries. It goes to the target's crates
+# only: with --target named, even this machine's, RUSTFLAGS stay off build
+# scripts and proc-macros, which are built as for every other build. Like
+# any RUSTFLAGS, it sets aside rustflags from cargo's settings.
+flags_env=""
+if [ "$dylib" = true ]; then
+  if [ -z "$triple" ]; then
+    host="$(cd "$ljos_root" && rustc -vV | sed -n 's/^host: //p')"
+    [ -n "$host" ] || die "$(task_name): rustc could not say which machine this is"
+    args+=(--target "$host")
+  fi
+  if [ -n "${CARGO_ENCODED_RUSTFLAGS+x}" ]; then
+    CARGO_ENCODED_RUSTFLAGS="${CARGO_ENCODED_RUSTFLAGS:+$CARGO_ENCODED_RUSTFLAGS$'\x1f'}-C"$'\x1f'"prefer-dynamic"
+    export CARGO_ENCODED_RUSTFLAGS
+    flags_env="CARGO_ENCODED_RUSTFLAGS=$(printf '%q' "$CARGO_ENCODED_RUSTFLAGS") "
+  else
+    RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-C prefer-dynamic"
+    export RUSTFLAGS
+    # Quoted for reading, as the dry run shows it.
+    flags_env="RUSTFLAGS='$RUSTFLAGS' "
+  fi
+fi
 
 # The report reads the symbols the profile would strip: the program is built
 # with them, and stripped by the report into what ships, as the profile would
@@ -198,11 +252,22 @@ if [ "$report" = true ]; then
 fi
 
 if [ "$dry" = true ]; then
-  printf '%sLJOS_APP_DIR=%s LJOS_APP_ROOT=%s LJOS_APP_TITLE=%q LJOS_APP_SHAKE=%s LJOS_APP_KEEP=%q LJOS_APP_KEEP_STYLE=%q cargo %s --message-format=json-render-diagnostics\n' "${keep_symbols:+$keep_symbols=false }" "$dir" "$root" "$title" "$shake" "$kept" "$kept_styles" "${args[*]}"
-  echo "into $out"
+  printf '%s%sLJOS_APP_DIR=%s LJOS_APP_ROOT=%s LJOS_APP_TITLE=%q LJOS_APP_SHAKE=%s LJOS_APP_KEEP=%q LJOS_APP_KEEP_STYLE=%q cargo %s --message-format=json-render-diagnostics\n' "$flags_env" "${keep_symbols:+$keep_symbols=false }" "$dir" "$root" "$title" "$shake" "$kept" "$kept_styles" "${args[*]}"
+  if [ "$dylib" = true ]; then
+    # The libraries' names, with whatever hash cargo or rustc gave them,
+    # are known once the program is linked: the dry run names what it
+    # would look for.
+    echo "into $out: bin/$program, lib/libljos_dylib<hash>.so and lib/libstd<hash>.so, the ones bin/$program needs, each stripped"
+  else
+    echo "into $out"
+  fi
   if [ "$report" = true ]; then
     # What a report would hold, without a size: nothing was built to weigh.
-    echo "would report into $out.size.json: the stripped size, the size under gzip -9, the sections (.text, .rodata, .eh_frame, .gcc_except_table, .rela.dyn, .data.rel.ro) and the symbols by crate and by family"
+    if [ "$dylib" = true ]; then
+      echo "would report each file into $out.size/<file>.size.json and the set's total into $out.size.json: the stripped size, the size under gzip -9, the sections (.text, .rodata, .eh_frame, .gcc_except_table, .rela.dyn, .data.rel.ro) and the symbols by crate and by family"
+    else
+      echo "would report into $out.size.json: the stripped size, the size under gzip -9, the sections (.text, .rodata, .eh_frame, .gcc_except_table, .rela.dyn, .data.rel.ro) and the symbols by crate and by family"
+    fi
   fi
   exit 0
 fi
@@ -279,19 +344,157 @@ programs="$(cd "$ljos_root" && LJOS_APP_DIR="$dir" LJOS_APP_ROOT="$root" LJOS_AP
 built="$(pinned_program packed-app "$programs")"
 [ -n "$built" ] || die "$(task_name): cargo built no program"
 mkdir -p "$(dirname "$out")"
-if [ "$report" = true ]; then
-  # A report names the machine it was built for, so that a budget of one
-  # machine's program is never held to another's.
-  report_args=(--name "$name" --profile "$profile")
-  if [ -n "$triple" ]; then
-    report_args+=(--target "$triple" --cross)
-  else
-    report_args+=(--target "$(cd "$ljos_root" && rustc -vV | sed -n 's/^host: //p')")
-  fi
-  python3 -I "$ljos_root/scripts/size_report.py" report "$built" --stripped "$out" --json "$out.size.json" \
-    "${report_args[@]}" --rustc "$(cd "$ljos_root" && rustc --version)" ||
-    die "$(task_name): the size report failed"
+[ -n "${host:-}" ] || host="$(cd "$ljos_root" && rustc -vV | sed -n 's/^host: //p')"
+# A report names the machine it was built for, so that a budget of one
+# machine's program is never held to another's.
+report_args=(--profile "$profile")
+if [ -n "$triple" ]; then
+  report_args+=(--target "$triple" --cross)
 else
-  cp "$built" "$out"
+  report_args+=(--target "$host")
 fi
-echo "$out: $(wc -c <"$out" | tr -d ' ') bytes ($profile profile${triple:+, $triple}${features[0]:+, ${features[*]}})"
+
+if [ "$dylib" = false ]; then
+  if [ "$report" = true ]; then
+    python3 -I "$ljos_root/scripts/size_report.py" report "$built" --stripped "$out" --json "$out.size.json" \
+      --name "$name" "${report_args[@]}" --rustc "$(cd "$ljos_root" && rustc --version)" ||
+      die "$(task_name): the size report failed"
+  else
+    cp "$built" "$out"
+  fi
+  echo "$out: $(wc -c <"$out" | tr -d ' ') bytes ($profile profile${triple:+, $triple}${features[0]:+, ${features[*]}})"
+  exit 0
+fi
+
+# The libraries a file names in its dynamic section (NEEDED), one a line:
+# the names the loader looks for, which are cargo's hashed ones.
+needed_of() {
+  if command -v readelf >/dev/null 2>&1; then
+    readelf -d "$1" | sed -n 's/.*NEEDED.*\[\(.*\)\].*/\1/p'
+  elif command -v llvm-readelf >/dev/null 2>&1; then
+    llvm-readelf -d "$1" | sed -n 's/.*NEEDED.*\[\(.*\)\].*/\1/p'
+  elif command -v objdump >/dev/null 2>&1; then
+    objdump -p "$1" | awk '$1 == "NEEDED" { print $2 }'
+  else
+    die "$(task_name): --dylib reads what the program needs with readelf or objdump (binutils, or LLVM's llvm-readelf), and none is on PATH"
+  fi
+}
+
+# The strip scripts/size_report.py would pick: STRIP if set; for another
+# machine's files the triple's own and then LLVM's, which reads every
+# architecture; for this machine's the system's before LLVM's.
+stripper() {
+  local name
+  if [ -n "${STRIP:-}" ]; then
+    printf '%s\n' "$STRIP"
+    return 0
+  fi
+  if [ -n "$triple" ]; then
+    set -- "$triple-strip" "${triple/-unknown-/-}-strip" llvm-strip strip
+  else
+    set -- strip llvm-strip
+  fi
+  for name in "$@"; do
+    if command -v "$name" >/dev/null 2>&1; then
+      printf '%s\n' "$name"
+      return 0
+    fi
+  done
+  die "$(task_name): --dylib strips each file with strip (binutils, or LLVM's llvm-strip), and none is on PATH; or set STRIP"
+}
+
+# The runtime and the standard library are the ones the program was linked
+# against, read from its NEEDED entries: the build directory keeps every
+# earlier build's runtime beside this one's, and the toolchain could hold
+# more than one libstd, so a glob could pick a file the program never
+# loads. Read before the loop: a tool missing ends needed_of's subshell, and
+# a here-doc would hand the loop nothing and the task would blame the link.
+needed="$(needed_of "$built")" || exit 1
+runtime="" std=""
+while IFS= read -r lib; do
+  case "$lib" in
+    # Cargo leaves the hash out of a path package's dylib, unless
+    # __CARGO_DEFAULT_LIB_METADATA asks for it (which a build sharing its
+    # target directory with others may).
+    libljos_dylib.so | libljos_dylib-*.so) runtime="$lib" ;;
+    libstd-*.so) std="$lib" ;;
+  esac
+done <<EOF_NEEDED
+$needed
+EOF_NEEDED
+[ -n "$runtime" ] ||
+  die "$(task_name): $built needs no libljos_dylib.so, so it was linked statically (is packed-app's dylib feature on?)"
+[ -n "$std" ] ||
+  die "$(task_name): $built needs no libstd<hash>.so, which a program on a Rust dylib always does"
+# The library the program was linked against is in the build directory's
+# deps/, under the target named (this machine's, when none was asked for);
+# a copy cargo uplifts may be another build's.
+build="$(cd "$ljos_root" && build_dir)" || die "$(task_name): no build directory"
+# Cargo builds its dev and test profiles into debug/, and bench into release/.
+case "$profile" in
+  dev | test) profile_dir=debug ;;
+  bench) profile_dir=release ;;
+  *) profile_dir="$profile" ;;
+esac
+runtime_file="$build/${triple:-$host}/$profile_dir/deps/$runtime"
+[ -f "$runtime_file" ] || die "$(task_name): $built needs $runtime, and cargo left none at $runtime_file"
+std_file="$(cd "$ljos_root" && rustc --print sysroot)/lib/rustlib/${triple:-$host}/lib/$std"
+[ -f "$std_file" ] || die "$(task_name): $built needs $std, and the toolchain has none at $std_file"
+
+# A set is laid out afresh, so that no library of an earlier build stays in
+# lib/ beside the ones the program needs. Only a set's own bin/ and lib/ are
+# replaced: a directory holding anything else is not one this task made.
+if [ -e "$out" ] || [ -L "$out" ]; then
+  [ -d "$out" ] && [ ! -L "$out" ] || die "$(task_name): $out is not a directory, and --dylib lays out a set in one"
+  for entry in "$out"/* "$out"/.[!.]* "$out"/..?*; do
+    [ -e "$entry" ] || [ -L "$entry" ] || continue
+    case "${entry##*/}" in
+      bin | lib) ;;
+      *) die "$(task_name): $out holds ${entry##*/}, so it is not a set: name another --out" ;;
+    esac
+  done
+  rm -rf "${out:?}/bin" "${out:?}/lib"
+fi
+mkdir -p "$out/bin" "$out/lib"
+# Where each file goes, and what it is made from (tab between).
+set_files="bin/$program	$built
+lib/$runtime	$runtime_file
+lib/$std	$std_file"
+
+if [ "$report" = true ]; then
+  # Each file is weighed as a program is, and the set by their sum.
+  rustc_version="$(cd "$ljos_root" && rustc --version)"
+  mkdir -p "$out.size"
+  reports=()
+  while IFS='	' read -r into from; do
+    json="$out.size/${into##*/}.size.json"
+    python3 -I "$ljos_root/scripts/size_report.py" report "$from" --stripped "$out/$into" --json "$json" \
+      --name "$into" "${report_args[@]}" --rustc "$rustc_version" ||
+      die "$(task_name): the size report of $into failed"
+    reports+=("$json")
+  done <<EOF_SET
+$set_files
+EOF_SET
+  python3 -I "$ljos_root/scripts/size_report.py" total "${reports[@]}" --json "$out.size.json" --name "$program" ||
+    die "$(task_name): the set's total failed"
+else
+  strip_with="$(stripper)" || exit 1
+  # The dylib profile is release's, which keeps the symbols: what ships is
+  # stripped here, as the small profile strips a static program.
+  while IFS='	' read -r into from; do
+    "$strip_with" --strip-all -o "$out/$into" "$from" ||
+      die "$(task_name): $strip_with could not strip $from into $out/$into"
+  done <<EOF_SET
+$set_files
+EOF_SET
+fi
+chmod +x "$out/bin/$program"
+total=0
+while IFS='	' read -r into from; do
+  bytes="$(wc -c <"$out/$into" | tr -d ' ')"
+  total=$((total + bytes))
+  echo "$out/$into: $bytes bytes"
+done <<EOF_SET
+$set_files
+EOF_SET
+echo "$out: $total bytes in 3 files ($profile profile${triple:+, $triple}, ${features[*]})"
