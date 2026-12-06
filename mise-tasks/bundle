@@ -300,7 +300,13 @@ EOF_NEEDED
 # deps/, under the target named (this machine's, when none was asked for);
 # a copy cargo uplifts may be another build's.
 build="$(cd "$ljos_root" && build_dir)" || die "$(task_name): no build directory"
-runtime_file="$build/${triple:-$host}/$profile/deps/$runtime"
+# Cargo builds its dev and test profiles into debug/, and bench into release/.
+case "$profile" in
+  dev | test) profile_dir=debug ;;
+  bench) profile_dir=release ;;
+  *) profile_dir="$profile" ;;
+esac
+runtime_file="$build/${triple:-$host}/$profile_dir/deps/$runtime"
 [ -f "$runtime_file" ] || die "$(task_name): $built needs $runtime, and cargo left none at $runtime_file"
 std_file="$(cd "$ljos_root" && rustc --print sysroot)/lib/rustlib/${triple:-$host}/lib/$std"
 [ -f "$std_file" ] || die "$(task_name): $built needs $std, and the toolchain has none at $std_file"
