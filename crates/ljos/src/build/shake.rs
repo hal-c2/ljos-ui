@@ -690,8 +690,10 @@ mod tests {
         let packs = Packs {
             style: super::super::styles::style_of(
                 &reaching(&[("QtQuick.Controls.Material", "Button")]),
-                |name| (name == "QT_QUICK_CONTROLS_STYLE").then(|| "Material".to_owned()),
-                |_| None,
+                ljos_compiler::controls_style(
+                    |name| (name == "QT_QUICK_CONTROLS_STYLE").then(|| "Material".to_owned()),
+                    |_| None,
+                ),
             ),
             styles: vec!["Material".to_owned(), "Basic".to_owned()],
             controls: "/out/style.pack".into(),

@@ -20,6 +20,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use ljos_compiler::reach::Reach;
+use ljos_front::project::ControlsStyle;
 
 use super::BuildError;
 
@@ -106,15 +107,12 @@ impl fmt::Display for Carried {
     }
 }
 
-/// The style `reach`'s QML was compiled for, with `var` and `read` as
-/// the compile read them: none when it names none of `QtQuick.Controls`'
-/// modules. A module's `impl` is no style: Ljós's own controls are built
-/// on `QtQuick.Controls.impl` and draw in none of Qt's.
-pub fn style_of(
-    reach: &Reach,
-    var: impl Fn(&str) -> Option<String>,
-    read: impl Fn(&str) -> Option<String>,
-) -> Option<Style> {
+/// The style `reach`'s QML was compiled for, `chosen` the one its compile
+/// chose ([`Options::controls_style`](super::Options::controls_style)):
+/// none when it names none of `QtQuick.Controls`' modules. A module's
+/// `impl` is no style: Ljós's own controls are built on
+/// `QtQuick.Controls.impl` and draw in none of Qt's.
+pub fn style_of(reach: &Reach, chosen: Option<ControlsStyle>) -> Option<Style> {
     let names_controls = reach.modules.keys().any(|module| {
         module == "QtQuick.Controls"
             || module
@@ -124,13 +122,6 @@ pub fn style_of(
     if !names_controls {
         return None;
     }
-    // As the compile chose: the platform's own style when the program
-    // links it. "The program" here is the build script's own `ljos`: a
-    // program that turns on a platform style turns it on in its
-    // `[build-dependencies]` `ljos` too, or the build carries Fusion or
-    // Basic where an unshaken build would draw the platform's.
-    ljos_compiler::add_linked_styles(ljos_styles::style_names());
-    let chosen = ljos_compiler::controls_style(var, read);
     let name = chosen
         .as_ref()
         .map_or_else(|| BASIC.to_owned(), |style| style.name.clone());
@@ -286,6 +277,14 @@ mod tests {
         reach
     }
 
+    /// The style a compile with these variables chose.
+    fn chose(
+        var: impl Fn(&str) -> Option<String>,
+        read: impl Fn(&str) -> Option<String>,
+    ) -> Option<ControlsStyle> {
+        ljos_compiler::controls_style(var, read)
+    }
+
     fn vars<'a>(set: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> + 'a {
         move |name| {
             set.iter()
@@ -307,8 +306,7 @@ mod tests {
         ]);
         let basic = style_of(
             &reach,
-            vars(&[("QT_QUICK_CONTROLS_STYLE", "Basic")]),
-            |_| None,
+            chose(vars(&[("QT_QUICK_CONTROLS_STYLE", "Basic")]), |_| None),
         )
         .unwrap();
         assert_eq!(basic.name, "Basic");
@@ -316,19 +314,22 @@ mod tests {
         let conf = "[Controls]\nStyle=Material\n";
         let material = style_of(
             &reach,
-            vars(&[("QT_QUICK_CONTROLS_CONF", "x.conf")]),
-            |_| Some(conf.to_owned()),
+            chose(vars(&[("QT_QUICK_CONTROLS_CONF", "x.conf")]), |_| {
+                Some(conf.to_owned())
+            }),
         )
         .unwrap();
         assert_eq!(material.name, "Material");
         assert_eq!(material.fallback.as_deref(), Some("Basic"));
         let chosen = style_of(
             &reach,
-            vars(&[
-                ("QT_QUICK_CONTROLS_STYLE", "Kit"),
-                ("QT_QUICK_CONTROLS_FALLBACK_STYLE", "Fusion"),
-            ]),
-            |_| None,
+            chose(
+                vars(&[
+                    ("QT_QUICK_CONTROLS_STYLE", "Kit"),
+                    ("QT_QUICK_CONTROLS_FALLBACK_STYLE", "Fusion"),
+                ]),
+                |_| None,
+            ),
         )
         .unwrap();
         assert_eq!(chosen.fallback.as_deref(), Some("Fusion"));
@@ -336,13 +337,13 @@ mod tests {
 
     #[test]
     fn qml_that_names_no_style_has_none() {
-        let style = vars(&[("QT_QUICK_CONTROLS_STYLE", "Basic")]);
-        assert_eq!(style_of(&reaching(&["QtQuick"]), &style, |_| None), None);
+        let style = chose(vars(&[("QT_QUICK_CONTROLS_STYLE", "Basic")]), |_| None);
+        assert_eq!(style_of(&reaching(&["QtQuick"]), style.clone()), None);
         // Ljós's dialect, and the helpers its controls are built on.
         let dialect = reaching(&["Ljos.Ui", "Ljos.Controls", "QtQuick.Controls.impl"]);
-        assert_eq!(style_of(&dialect, &style, |_| None), None);
+        assert_eq!(style_of(&dialect, style.clone()), None);
         let basic_impl = reaching(&["QtQuick.Controls.Basic.impl"]);
-        assert_eq!(style_of(&basic_impl, &style, |_| None), None);
+        assert_eq!(style_of(&basic_impl, style), None);
     }
 
     #[test]
@@ -382,18 +383,18 @@ mod tests {
 
     #[test]
     fn a_style_imported_by_name_is_the_style_whatever_the_variables_say() {
-        let style = vars(&[("QT_QUICK_CONTROLS_STYLE", "Fusion")]);
+        let style = chose(vars(&[("QT_QUICK_CONTROLS_STYLE", "Fusion")]), |_| None);
         let universal =
-            style_of(&reaching(&["QtQuick.Controls.Universal"]), &style, |_| None).unwrap();
+            style_of(&reaching(&["QtQuick.Controls.Universal"]), style.clone()).unwrap();
         assert_eq!(universal.name, "Universal");
         assert_eq!(universal.fallback.as_deref(), Some("Basic"));
-        let basic = style_of(&reaching(&["QtQuick.Controls.Basic"]), &style, |_| None).unwrap();
+        let basic = style_of(&reaching(&["QtQuick.Controls.Basic"]), style.clone()).unwrap();
         assert_eq!(basic.name, "Basic");
         assert_eq!(basic.fallback, None);
         // The chosen style reached with another, imported for its
         // attached properties, stays the chosen one.
         let both = reaching(&["QtQuick.Controls.Fusion", "QtQuick.Controls.Material"]);
-        assert_eq!(style_of(&both, &style, |_| None).unwrap().name, "Fusion");
+        assert_eq!(style_of(&both, style).unwrap().name, "Fusion");
     }
 
     #[test]

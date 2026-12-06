@@ -799,6 +799,34 @@ impl<O: TypeOracle> Project<O> {
         mounts: &[Mount],
         oracle: O,
     ) -> Result<Self, Error> {
+        // A program chooses its style as it starts, as Qt's does; a
+        // scenario or a tool that adds files itself chooses one or none.
+        let style = controls_style(
+            |name| std::env::var(name).ok(),
+            |path| std::fs::read_to_string(path).ok(),
+        );
+        Self::load_roots_with(roots, aliases, mounts, style, oracle)
+    }
+
+    /// As [`load_roots`](Self::load_roots), with `style` behind
+    /// `import QtQuick.Controls` in place of the one the program would
+    /// choose as it starts: a build's, which also reads the program's own
+    /// configuration file ([`crate::built_controls_style`]).
+    pub fn load_roots_styled(
+        roots: &[&Path],
+        style: Option<ControlsStyle>,
+        oracle: O,
+    ) -> Result<Self, Error> {
+        Self::load_roots_with(roots, &Aliases::new(), &[], style, oracle)
+    }
+
+    fn load_roots_with(
+        roots: &[&Path],
+        aliases: &Aliases,
+        mounts: &[Mount],
+        style: Option<ControlsStyle>,
+        oracle: O,
+    ) -> Result<Self, Error> {
         let mut project = Self::new(oracle);
         let mut found = Vec::new();
         for root in roots {
@@ -818,12 +846,7 @@ impl<O: TypeOracle> Project<O> {
                 project.add_module(dir, module);
             }
         }
-        // A program chooses its style as it starts, as Qt's does; a
-        // scenario or a tool that adds files itself chooses one or none.
-        project.front.set_controls_style(controls_style(
-            |name| std::env::var(name).ok(),
-            |path| std::fs::read_to_string(path).ok(),
-        ));
+        project.front.set_controls_style(style);
         project.settle_all();
         Ok(project)
     }

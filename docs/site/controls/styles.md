@@ -25,6 +25,8 @@ When your QML files import the unstyled `QtQuick.Controls` module, Ljós chooses
 3. The `[Controls] Style=` key in the configuration file that `QT_QUICK_CONTROLS_CONF` names (a `qtquickcontrols2.conf` sitting beside your files is not read on its own)
 4. The platform style, which is Fusion on Linux
 
+A built program (`ljos::build`, `mise run bundle`) also reads your own `qtquickcontrols2.conf`, beside your main file or at the top of your QML directory, between steps 3 and 4, as a Qt build compiles it in.
+
 If a QML file imports a style module by name—such as `import QtQuick.Controls.Material`—it always uses that style regardless of the startup setting or platform default.
 
 Each style brings its own default control sizes:
