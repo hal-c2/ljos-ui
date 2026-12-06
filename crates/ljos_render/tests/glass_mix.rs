@@ -112,6 +112,18 @@ fn clarity_shows_the_backdrop_as_it_is() {
     assert!((h - l / 2).abs() <= 2, "{h} against {l}");
 }
 
+/// At 1x the pixel on each side of an edge moves an eighth of the way to
+/// the other side: Apple's 2x picture moves the device pixel beside it a
+/// quarter, and a 1x pixel covers that one and one that stays
+/// (`backdrop::sharp_spread`, docs/research/liquid-glass.md §10.15).
+#[test]
+fn the_sharp_picture_moves_the_pixel_beside_an_edge_an_eighth_at_1x() {
+    let sharp = split(1.0);
+    let (black, white) = (grey(&sharp, 99, 100), grey(&sharp, 100, 100));
+    assert!((black - 32).abs() <= 3, "{black}");
+    assert!((white - 223).abs() <= 3, "{white}");
+}
+
 /// The contrast fill is laid over where the sharp picture and the frosted
 /// one disagree: over 4 px stripes blurred by 6 each stripe is a full half
 /// from the blur's grey, so half of white goes over a black stripe; over a

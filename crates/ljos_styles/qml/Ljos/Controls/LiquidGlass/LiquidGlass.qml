@@ -196,6 +196,12 @@ QtObject {
     // the dark Clear blue bar's blue 212. DECISION: the slope and the
     // fill move, not the brightness or a grey fill: the blue bar pins
     // them, a darker fill alone loses its blue.
+    // Dark large Clear glass read 0.26 x + 90 in Mac round 5, its offset
+    // 4 high at Apple's gain: a fuller dark fill (0.227 to 0.25) takes 4
+    // off the offset and a flatter slope (0.313 to 0.34) gives back the
+    // gain, 0.27 x + 86. DECISION: the blue bar's blue (199 against 212)
+    // and the chroma (0.87 against 0.90) stay as they are; a higher
+    // saturation would move the other bars.
     // Large Tinted light glass also moves its knee up (toneKneeLarge,
     // 0.539 to 0.61): Apple's 200 x 150 body over black reads 184 and its
     // #cccc66 bar (241,246,178), where a lower slope and a fuller fill
@@ -228,8 +234,8 @@ QtObject {
     })
     readonly property var darkLook: ({
         brightness: 0.131, toneKnee: 0.581, toneWidth: 0.05, toneSlope: 0.429,
-        toneKneeLarge: [0.581, 0.581], toneSlopeLarge: [0.313, 0.151],
-        saturation: [1.405, 1.425], fillSmall: [0.142, 0.568], fillLarge: [0.227, 0.603],
+        toneKneeLarge: [0.581, 0.581], toneSlopeLarge: [0.34, 0.151],
+        saturation: [1.405, 1.425], fillSmall: [0.142, 0.568], fillLarge: [0.25, 0.603],
         contrast: [0.182, 0],
         curves: {
             saturation: [0.25, 0.5, 0.75], fill: [0.03, 0.06, 0.62], slope: [0.55, 1, 1],

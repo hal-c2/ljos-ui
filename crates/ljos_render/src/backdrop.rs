@@ -887,13 +887,17 @@ pub const SHARP_SOFTNESS: f32 = std::f32::consts::FRAC_1_SQRT_2 * 0.5;
 
 /// How far, in device pixels on each axis, the four bilinear taps that read
 /// the sharp picture sit from the point, at `scale` device pixels per
-/// logical one. Taps at (±o, ±o) spread a pixel over its neighbours as
-/// o / 2, 1 − o, o / 2 on each axis, a variance of o, so o is the square of
-/// [`SHARP_SOFTNESS`] in device pixels: 0.5 at 2x, 0.125 at 1x. Past a
-/// pixel the taps would skip one, so it stops there.
+/// logical one. Taps at (±o, ±o) move the pixel beside an edge o / 2 of
+/// the way to the other side. What a blur moves a whole pixel by grows
+/// with its sigma in that pixel's units, not with the sigma's square: a
+/// pixel at 1x covers two at 2x, one moved a quarter and one not at all,
+/// so it moves an eighth. So o is [`SHARP_SOFTNESS`] in device pixels
+/// over √2: 0.5 at 2x, 0.25 at 1x (Mac round 5: at 0.125, 1x stripes
+/// under small Clear glass read 201 light and 96 dark against Apple's
+/// 198 to 201 and 98 to 100). Past a pixel the taps would skip one, so it
+/// stops there.
 pub fn sharp_spread(scale: f32) -> f32 {
-    let s = SHARP_SOFTNESS * scale;
-    (s * s).min(1.0)
+    (SHARP_SOFTNESS * scale * std::f32::consts::FRAC_1_SQRT_2).min(1.0)
 }
 
 /// The blurred picture and the scale it was shrunk by, and the sharp one
@@ -1637,6 +1641,17 @@ mod tests {
         // The corner is cut: (1, 1) lies outside a radius of 10.
         assert!(rounded_box_distance(Point::new(1.0, 1.0), r, [10.0; 4]) > 0.0);
         assert!(rounded_box_distance(Point::new(1.0, 1.0), r, [0.0; 4]) < 0.0);
+    }
+
+    #[test]
+    fn the_sharp_pictures_spread_grows_with_the_scale_not_its_square() {
+        // Apple's 2x picture moves the device pixel beside an edge a
+        // quarter of the way (o / 2 = 0.25); read at 1x the pixel covers
+        // that one and one that does not move, an eighth (o = 0.25).
+        for (scale, spread) in [(1.0, 0.25), (2.0, 0.5), (3.0, 0.75), (8.0, 1.0)] {
+            let o = sharp_spread(scale);
+            assert!((o - spread).abs() < 1e-6, "{scale}: {o}");
+        }
     }
 
     #[test]

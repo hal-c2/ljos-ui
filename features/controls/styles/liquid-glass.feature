@@ -375,8 +375,8 @@ Feature: Liquid Glass in the macOS and iOS styles
         | false | 0.5  | 0.2405 | 1.871      | 0.2406   | 0.4832 | 0.5681 | 10.08  | 0.3875  | 0.6   |
         | false | 0.75 | 0.3608 | 1.871      | 0.0931   | 0.4621 | 0.5802 | 11.52  | 0.15    | 0.6   |
         | false | 1    | 0.481  | 1.871      | 0        | 0.41   | 0.61   | 12.96  | 0       | 0.6   |
-        | true  | 0    | 0.142  | 1.405      | 0.182    | 0.313  | 0.581  | 7.2    | 0.625   | 0.375 |
-        | true  | 0.25 | 0.1548 | 1.41       | 0.1365   | 0.2239 | 0.581  | 7.776  | 0.4688  | 0.375 |
+        | true  | 0    | 0.142  | 1.405      | 0.182    | 0.34   | 0.581  | 7.2    | 0.625   | 0.375 |
+        | true  | 0.25 | 0.1548 | 1.41       | 0.1365   | 0.2361 | 0.581  | 7.776  | 0.4688  | 0.375 |
         | true  | 0.5  | 0.1676 | 1.415      | 0.1019   | 0.151  | 0.581  | 9.619  | 0.35    | 0.375 |
         | true  | 0.75 | 0.4061 | 1.42       | 0.0582   | 0.151  | 0.581  | 11.808 | 0.2     | 0.375 |
         | true  | 1    | 0.568  | 1.425      | 0        | 0.151  | 0.581  | 12.96  | 0       | 1     |
@@ -505,6 +505,34 @@ Feature: Liquid Glass in the macOS and iOS styles
         | LiquidGlass.clearLook  | #9a9a9a | #fbfbfb |
         | LiquidGlass.tintedLook | #d8d8d8 | #d8d8d8 |
 
+    Scenario: Small Clear glass softens the stripes' edges at 1x as Apple's 2x picture does
+      # Apple's 2x picture moves the device pixel beside each edge a
+      # quarter of the way across; read at 1x, a pixel covers that one and
+      # one that stays, so it moves an eighth. Mac round 5: Ljós moved it
+      # a sixteenth (245 and 156), so the stripes' mean read 201 against
+      # Apple's 198 to 201. An eighth through the light curve and the
+      # contrast fill (the fill weighed by 0.75 of the stripes' busyness):
+      # 238 beside the edge on the white side, 159 on the black.
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.LiquidGlass
+        Rectangle {
+          width: 200; height: 200; color: "#000000"
+          Repeater {
+            model: 25
+            Rectangle { x: index * 8; width: 4; height: 200; color: "#ffffff" }
+          }
+          Glass {
+            x: 40; y: 80; width: 100; height: 40
+            size: LiquidGlass.small; adaptsToContent: false; glassLook: LiquidGlass.clearLook
+          }
+        }
+        """
+      When 100 milliseconds pass
+      Then the pixel at 91, 100 of the window is within 3 of "#eeeeee"
+      And the pixel at 92, 100 of the window is within 3 of "#9f9f9f"
+
     Scenario: A tinted glass is its colour
       # Apple's .tint(.blue) reads (0, 120, 229) over white in light mode,
       # the tint nearly opaque. White under the light curve is 0.972, and
@@ -611,7 +639,7 @@ Feature: Liquid Glass in the macOS and iOS styles
         | #6666cc | false | LiquidGlass.tintedLook | 0.41  | 0.572 | 0.61  | #d5d5ff |
         | #000000 | false | LiquidGlass.tintedLook | 0.41  | 0.572 | 0.61  | #b8b8b8 |
         | #cccc66 | false | LiquidGlass.tintedLook | 0.41  | 0.572 | 0.61  | #f1f1b5 |
-        | #6666cc | true  | LiquidGlass.clearLook  | 0.313 | 0.227 | 0.581 | #6b6bcb |
+        | #6666cc | true  | LiquidGlass.clearLook  | 0.34  | 0.25  | 0.581 | #6868c7 |
         | #808080 | true  | LiquidGlass.tintedLook | 0.151 | 0.603 | 0.581 | #4c4c4c |
 
     Scenario Outline: The material follows the glass's shorter side
@@ -619,7 +647,7 @@ Feature: Liquid Glass in the macOS and iOS styles
       # as a 64 x 24 pill), large from 150, a line between: Apple's
       # 140 x 100 glass reads between the two, so it takes 56 / 106 =
       # 0.528 of the way. Light Clear fill 0.089 x 0.528; dark Clear fill
-      # 0.142 to 0.227 and slope 0.429 to 0.313; light Tinted fill 0.481
+      # 0.142 to 0.25 and slope 0.429 to 0.34; light Tinted fill 0.481
       # to 0.572, slope 0.534 to 0.41 and knee 0.539 to 0.61.
       Given the QML:
         """qml
@@ -641,9 +669,9 @@ Feature: Liquid Glass in the macOS and iOS styles
         | width | height | dark  | tint | fill  | slope | knee  |
         | 168   | 44     | false | 0    | 0     | 0.534 | 0.539 |
         | 140   | 100    | false | 0    | 0.047 | 0.534 | 0.539 |
-        | 140   | 100    | true  | 0    | 0.187 | 0.368 | 0.581 |
+        | 140   | 100    | true  | 0    | 0.199 | 0.382 | 0.581 |
         | 140   | 100    | false | 1    | 0.529 | 0.469 | 0.577 |
-        | 400   | 300    | true  | 0    | 0.227 | 0.313 | 0.581 |
+        | 400   | 300    | true  | 0    | 0.25  | 0.34  | 0.581 |
 
     Scenario Outline: A tint takes the contrast fill's place
       # Apple's light .tint(.blue) reads (0, 120, 228); white laid under the

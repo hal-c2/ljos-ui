@@ -257,7 +257,7 @@ scenes do not separate them from the stripes).
 |---|---|---|---|---|---|---|---|---|---|
 | small | buttons, toggles' thumbs, slider thumbs, segment pills, toolbar items | by size | by size | by size | by size | 0 | 0.25 | 0 → 0.481 / 0.142 → 0.568 | 6, 0.10 |
 | medium | toolbars, tab bars, search fields, popovers | by size | by size | by size | by size | 0 | 0.25 | by size | 14, 0.14 |
-| large | sidebars, menus, sheets, alerts | by size | by size | by size | by size | 0 | 0.25 | 0.089 → 0.572 / 0.227 → 0.603 | 30, 0.10 (offset 8) |
+| large | sidebars, menus, sheets, alerts | by size | by size | by size | by size | 0 | 0.25 | 0.089 → 0.572 / 0.25 → 0.603 | 30, 0.10 (offset 8) |
 
 The fill and the slope follow the glass's shorter side, not its tier
 (`LiquidGlass.heftFor`): the small material up to 44, as a 168 × 44 bar
@@ -288,7 +288,7 @@ How these values change:
   | | saturation (Clear → Tinted) | brightness | knee | large knee (Clear → Tinted) | width | slope | large slope (Clear → Tinted) | contrast fill (Clear) |
   |---|---|---|---|---|---|---|---|---|
   | light | 1.452 → 1.871 | 0.35 | 0.539 | 0.539 → 0.61 | 0.286 | 0.534 | 0.534 → 0.41 | 0.388 of white |
-  | dark | 1.405 → 1.425 | 0.131 | 0.581 | 0.581 | 0.05 | 0.429 | 0.313 → 0.151 | 0.182 of `#1c1c1e` |
+  | dark | 1.405 → 1.425 | 0.131 | 0.581 | 0.581 | 0.05 | 0.429 | 0.34 → 0.151 | 0.182 of `#1c1c1e` |
 
   Large glass bends its highlights further (`toneSlopeLarge`): Apple's
   large glass over the colour bars (round 4) reads a gain of 0.53 light
@@ -297,7 +297,13 @@ How these values change:
   0.51 x + 120 and 0.26 x + 90 Clear (dark blue bar 203 against 212),
   0.20 x + 197 and 0.06 x + 68 Tinted (blue bar 255 and 118 against 255
   and 122). DECISION: the slope and the fill move together; a grey fill
-  or a darker fill alone cannot keep the dark blue bar's blue.
+  or a darker fill alone cannot keep the dark blue bar's blue. Mac
+  round 5 read dark large Clear at 0.26 x + 90 against Apple's
+  0.27 x + 86: the dark large Clear fill went 0.227 → 0.25 and its
+  slope 0.313 → 0.34, which takes 4 off the offset at Apple's
+  gain (0.27 x + 86 by the model; the blue bar 199, the chroma 0.87
+  against 0.90). DECISION: the saturation stays; it would move the
+  other bars.
 
   Large Tinted light glass also moves its knee (`toneKneeLarge`, 0.539
   → 0.61). Round 5 read its 200 × 150 body over black 184 / 190 and its
@@ -824,9 +830,20 @@ and notify API, per platform).
     σ 0.4 points fits both appearances' profiles as well (error 20 light,
     11 dark). Ljós softens the sharp picture by that much on every path
     (`backdrop::SHARP_SOFTNESS`, four bilinear taps half a device pixel
-    off at 2x, an eighth at 1x), so the mean over the stripes reads 200
-    light and 98.5 dark at 2x (201 and 96 at 1x) against Apple's 198 and
+    off at 2x, a quarter at 1x), so the mean over the stripes reads 200
+    light and 98.5 dark at 2x (200.3 and 98.4 at 1x) against Apple's 198 and
     99 under a 64 × 24 pill and 202 and 94 under a 168 × 44 capsule.
     DECISION: this, not the flat level, was the small glass's gap: the
     levels already matched, and the stripes' mean moves only through the
     curve and the contrast fill the softened edge pixels go through.
+    Mac round 5 read the 1x pictures (Apple's 2x shrunk to 1x) at 198 and
+    201 light under the pill and the capsule, 98.3 and 99.8 dark, Ljós at
+    201.2 and 95.8 under both: the plateaus matched again (153 / 251
+    light, 32 / 155 dark), the edge pixels did not (Ljós 245 and 156
+    light, 153 and 43 dark). A 1x pixel covers two device pixels at 2x,
+    one moved a quarter and one not at all, so it moves an eighth: what a
+    blur moves a whole pixel by grows with its sigma, not its square.
+    Ljós's taps now sit 0.25 off at 1x (`backdrop::sharp_spread`, σ over
+    √2 in device pixels; still half a pixel at 2x), and the model reads
+    238 and 159 light, 151 and 56 dark at the edges, a mean of 200.3 and
+    98.4 under both (Apple 198 and 201, 98.3 and 99.8).
