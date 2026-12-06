@@ -9,9 +9,54 @@
 //! here too, as `"<name>: <message>"`.
 
 use ljos_engine::ljos_singleton;
-use ljos_engine::{Atom, Cx, EngineError, LjosObject, ObjectId, QtObject, Value, ljos_impl};
+use ljos_engine::{
+    Atom, ConvertError, Cx, EngineError, LjosList, LjosObject, LjosValue, ObjectId, QtObject,
+    TypeTag, Value, ljos_impl,
+};
 
-use crate::driver;
+use crate::{driver, media};
+
+/// A signal's argument of one of this module's object types, so the
+/// checker types a handler's parameter: `#[ljos(object = ..)]` names one
+/// type for all of a signal's arguments, and `track` gives three.
+macro_rules! object_argument {
+    ($name:ident, $type:literal) => {
+        pub(crate) struct $name(pub Option<ObjectId>);
+        impl LjosValue for $name {
+            fn type_tag() -> TypeTag {
+                TypeTag::Object(Some(Atom::intern($type)))
+            }
+            fn to_value(&self) -> Value {
+                self.0.to_value()
+            }
+            fn from_value(v: &Value) -> Result<Self, ConvertError> {
+                Option::<ObjectId>::from_value(v).map($name)
+            }
+        }
+    };
+}
+object_argument!(ReceiverArgument, "RtpReceiver");
+object_argument!(TrackArgument, "MediaTrack");
+object_argument!(TransceiverArgument, "RtpTransceiver");
+
+/// `track`'s stream ids, a `list<string>` to the checker.
+pub(crate) struct StreamsArgument(pub Vec<String>);
+impl LjosValue for StreamsArgument {
+    fn type_tag() -> TypeTag {
+        TypeTag::List(Some(Atom::intern("string")))
+    }
+    fn to_value(&self) -> Value {
+        Value::list(
+            self.0
+                .iter()
+                .map(|s| Value::String(Atom::from(s.as_str())))
+                .collect(),
+        )
+    }
+    fn from_value(v: &Value) -> Result<Self, ConvertError> {
+        Vec::<String>::from_value(v).map(StreamsArgument)
+    }
+}
 
 /// `PeerConnection` (Ljos.WebRtc): one end of a WebRTC connection.
 #[derive(Debug, LjosObject)]
@@ -102,6 +147,17 @@ impl PeerConnection {
     /// The other end opened a channel.
     #[ljos(signal, name = "dataChannel", object = "DataChannel")]
     fn data_channel(channel: Option<ObjectId>);
+    /// The other end sends on a section: its receiver, the receiver's
+    /// track, the transceiver, and the ids of the streams the track is
+    /// in. Told while the description that says so is applied, before its
+    /// request resolves.
+    #[ljos(signal)]
+    fn track(
+        receiver: ReceiverArgument,
+        track: TrackArgument,
+        transceiver: TransceiverArgument,
+        streams: StreamsArgument,
+    );
 
     #[ljos(invokable, name = "createOffer")]
     fn create_offer(cx: &Cx, options: Value) -> Result<i32, EngineError> {
@@ -154,6 +210,44 @@ impl PeerConnection {
         driver::create_data_channel(cx.engine, cx.this, &label, &init)
             .map(Some)
             .map_err(|r| EngineError::Invoke(r.thrown()))
+    }
+
+    /// Sends `track` (a `MediaTrack`) in the streams `streams` (their ids),
+    /// in a transceiver of its kind that sends nothing, else a new one.
+    #[ljos(invokable, name = "addTrack", object = "RtpSender")]
+    fn add_track(cx: &Cx, track: Value, streams: Value) -> Result<Option<ObjectId>, EngineError> {
+        media::add_track(cx.engine, cx.this, &track, &streams)
+            .map(Some)
+            .map_err(|r| EngineError::Invoke(r.thrown()))
+    }
+
+    /// A new transceiver for `trackOrKind` (a `MediaTrack`, or `"audio"`
+    /// or `"video"`), `init` an `RTCRtpTransceiverInit` (`direction`,
+    /// `streams`).
+    #[ljos(invokable, name = "addTransceiver", object = "RtpTransceiver")]
+    fn add_transceiver(
+        cx: &Cx,
+        track_or_kind: Value,
+        init: Value,
+    ) -> Result<Option<ObjectId>, EngineError> {
+        media::add_transceiver(cx.engine, cx.this, &track_or_kind, &init)
+            .map(Some)
+            .map_err(|r| EngineError::Invoke(r.thrown()))
+    }
+
+    #[ljos(invokable, name = "getTransceivers", object = "RtpTransceiver")]
+    fn get_transceivers(cx: &Cx) -> Result<LjosList, EngineError> {
+        Ok(media::list(cx.engine, cx.this, media::Part::Transceiver))
+    }
+
+    #[ljos(invokable, name = "getSenders", object = "RtpSender")]
+    fn get_senders(cx: &Cx) -> Result<LjosList, EngineError> {
+        Ok(media::list(cx.engine, cx.this, media::Part::Sender))
+    }
+
+    #[ljos(invokable, name = "getReceivers", object = "RtpReceiver")]
+    fn get_receivers(cx: &Cx) -> Result<LjosList, EngineError> {
+        Ok(media::list(cx.engine, cx.this, media::Part::Receiver))
     }
 
     /// Closes the connection and its channels at once, without their
@@ -270,4 +364,203 @@ impl Default for WebRtc {
     fn default() -> Self {
         WebRtc { available: true }
     }
+}
+
+/// `MediaTrack` (Ljos.WebRtc): audio or video to send, as W3C's
+/// `MediaStreamTrack`; or, made by a connection, what the other end sends.
+///
+/// A video track sends its `camera`'s pictures, else a `pattern`. An
+/// audio track sends the
+/// source the application gave it (`ljos_webrtc::set_audio_source`), else
+/// a sine of `tone` hertz, else silence. A track costs nothing until a
+/// connected connection sends it.
+#[derive(Debug, LjosObject)]
+#[ljos(module = "Ljos.WebRtc", name = "MediaTrack", extends = QtObject)]
+pub struct MediaTrack {
+    #[ljos(base)]
+    pub object: QtObject,
+    /// `"audio"` or `"video"`; when left empty, video with a camera or a
+    /// pattern and audio without.
+    #[ljos(notify)]
+    pub kind: Atom,
+    #[ljos(notify)]
+    pub label: Atom,
+    /// W3C's `id`: a UUID made with the track, or, for a received track,
+    /// the one the other end's description names.
+    #[ljos(notify, readonly)]
+    pub track_id: Atom,
+    /// False sends silence or black, as W3C's `enabled`; here, nothing.
+    #[ljos(notify)]
+    pub enabled: bool,
+    /// A received track is muted until its first packet comes.
+    #[ljos(notify, readonly)]
+    pub muted: bool,
+    /// `"live"` or `"ended"`.
+    #[ljos(notify, readonly)]
+    pub ready_state: Atom,
+    /// The `Camera` a video track sends.
+    #[ljos(notify)]
+    pub camera: Option<ObjectId>,
+    /// The hertz of the sine an audio track with no other source sends;
+    /// 0 for silence.
+    #[ljos(notify)]
+    pub tone: f64,
+    /// A picture a video track with no camera sends, 30 times a second:
+    /// `"bars"`, colour bars with a stripe that moves across them (what
+    /// a browser's fake camera shows), or `""` for none.
+    #[ljos(notify)]
+    pub pattern: Atom,
+    /// Where a received video track shows its pictures: a `VideoOutput`
+    /// or a `VideoSink`.
+    #[ljos(notify)]
+    pub video_output: Option<ObjectId>,
+    /// Made by a connection for what the other end sends.
+    #[ljos(notify, readonly)]
+    pub remote: bool,
+}
+
+impl Default for MediaTrack {
+    fn default() -> Self {
+        MediaTrack {
+            object: QtObject::default(),
+            kind: Atom::EMPTY,
+            label: Atom::EMPTY,
+            track_id: Atom::EMPTY,
+            enabled: true,
+            muted: false,
+            ready_state: Atom::from("live"),
+            camera: None,
+            tone: 0.0,
+            pattern: Atom::EMPTY,
+            video_output: None,
+            remote: false,
+        }
+    }
+}
+
+#[ljos_impl]
+impl MediaTrack {
+    /// The track ended by itself (its source went); not on `stop()`.
+    #[ljos(signal)]
+    fn ended();
+
+    #[ljos(on_complete)]
+    fn completed(cx: &Cx) -> Result<(), EngineError> {
+        if cx.get(MediaTrack::KIND)?.is_empty() {
+            let kind = if cx.get(MediaTrack::CAMERA)?.is_some()
+                || !cx.get(MediaTrack::PATTERN)?.is_empty()
+            {
+                "video"
+            } else {
+                "audio"
+            };
+            cx.set(MediaTrack::KIND, Atom::from(kind))?;
+        }
+        if cx.get(MediaTrack::TRACK_ID)?.is_empty() {
+            cx.engine.set_internal(
+                cx.this,
+                MediaTrack::TRACK_ID,
+                Atom::from(media::uuid().as_str()),
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Ends the track for good: every connection stops sending it.
+    #[ljos(invokable)]
+    fn stop(cx: &Cx) -> Result<(), EngineError> {
+        cx.engine
+            .set_internal(cx.this, MediaTrack::READY_STATE, Atom::from("ended"))?;
+        Ok(())
+    }
+}
+
+/// `RtpTransceiver` (Ljos.WebRtc): a media section of a connection, its
+/// sender and its receiver, as W3C's `RTCRtpTransceiver`.
+#[derive(Debug, LjosObject)]
+#[ljos(module = "Ljos.WebRtc", name = "RtpTransceiver", extends = QtObject, uncreatable)]
+pub struct RtpTransceiver {
+    #[ljos(base)]
+    pub object: QtObject,
+    /// The section's `a=mid`, once a description that has it is
+    /// applied; null before.
+    #[ljos(notify, readonly)]
+    pub mid: Value,
+    /// `"sendrecv"`, `"sendonly"`, `"recvonly"`, `"inactive"`, or
+    /// `"stopped"` once stopped. Setting it renegotiates.
+    #[ljos(notify)]
+    pub direction: Atom,
+    /// The direction both descriptions agreed on; null until both are
+    /// applied.
+    #[ljos(notify, readonly)]
+    pub current_direction: Value,
+    #[ljos(notify, readonly, object = "RtpSender")]
+    pub sender: Option<ObjectId>,
+    #[ljos(notify, readonly, object = "RtpReceiver")]
+    pub receiver: Option<ObjectId>,
+}
+
+impl Default for RtpTransceiver {
+    fn default() -> Self {
+        RtpTransceiver {
+            object: QtObject::default(),
+            mid: Value::Null,
+            direction: Atom::from("sendrecv"),
+            current_direction: Value::Null,
+            sender: None,
+            receiver: None,
+        }
+    }
+}
+
+#[ljos_impl]
+impl RtpTransceiver {
+    /// Stops sending and receiving for good; the section is rejected at
+    /// the next negotiation.
+    #[ljos(invokable)]
+    fn stop(cx: &Cx) -> Result<(), EngineError> {
+        media::stop_transceiver(cx.engine, cx.this);
+        Ok(())
+    }
+}
+
+/// `RtpSender` (Ljos.WebRtc): what a transceiver sends, as W3C's
+/// `RTCRtpSender`, with the counts of its outbound-rtp statistics.
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Ljos.WebRtc", name = "RtpSender", extends = QtObject, uncreatable)]
+pub struct RtpSender {
+    #[ljos(base)]
+    pub object: QtObject,
+    /// The track sent; null for none.
+    #[ljos(notify, readonly, object = "MediaTrack")]
+    pub track: Option<ObjectId>,
+    #[ljos(notify, readonly)]
+    pub packets_sent: i32,
+    /// Payload bytes, without the RTP headers.
+    #[ljos(notify, readonly)]
+    pub bytes_sent: f64,
+    #[ljos(notify, readonly)]
+    pub frames_encoded: i32,
+}
+
+/// `RtpReceiver` (Ljos.WebRtc): what a transceiver receives, as W3C's
+/// `RTCRtpReceiver`, with the counts of its inbound-rtp statistics.
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Ljos.WebRtc", name = "RtpReceiver", extends = QtObject, uncreatable)]
+pub struct RtpReceiver {
+    #[ljos(base)]
+    pub object: QtObject,
+    /// The received track, made with the transceiver.
+    #[ljos(notify, readonly, object = "MediaTrack")]
+    pub track: Option<ObjectId>,
+    #[ljos(notify, readonly)]
+    pub packets_received: i32,
+    /// Payload bytes, without the RTP headers.
+    #[ljos(notify, readonly)]
+    pub bytes_received: f64,
+    #[ljos(notify, readonly)]
+    pub frames_decoded: i32,
+    /// The RMS of the sound last decoded, 0 to 1 (an audio track's).
+    #[ljos(notify, readonly)]
+    pub audio_level: f64,
 }

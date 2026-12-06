@@ -2419,6 +2419,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "filmcraft-h264enc"
+version = "0.8.0"
+dependencies = [
+ "filmcraft-bitstream",
+ "rayon",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "filmcraft-hevc"
 version = "0.8.0"
 dependencies = [
@@ -4704,6 +4713,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "ljos_dylib"
+version = "0.0.0"
+dependencies = [
+ "ljos",
+]
+
+[[package]]
 name = "ljos_edit"
 version = "0.0.0"
 dependencies = [
@@ -4851,6 +4867,7 @@ name = "ljos_example_packed_app"
 version = "0.0.0"
 dependencies = [
  "ljos",
+ "ljos_dylib",
  "ljos_folderlistmodel",
  "ljos_jsonmodel",
  "ljos_localstorage",
@@ -5622,12 +5639,18 @@ name = "ljos_webrtc"
 version = "0.0.0"
 dependencies = [
  "bytes",
+ "filmcraft-h264enc",
+ "filmcraft-opus",
+ "getrandom 0.4.3",
  "ljos",
  "ljos_compiler",
  "ljos_engine",
+ "ljos_media",
  "ljos_platform",
  "ljos_runtime",
+ "opus",
  "rtc",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -6587,6 +6610,25 @@ name = "once_cell_polyfill"
 version = "1.70.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
+
+[[package]]
+name = "opus"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "33718946cc77d4032911d4efe03a66dbcbfbd2bb16c3da06aaeadcc637c32216"
+dependencies = [
+ "opusic-sys",
+]
+
+[[package]]
+name = "opusic-sys"
+version = "0.7.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7c7b752cb64088a92cecccb3de3a6f23db8c237faa3ed2191f3ba4479af91532"
+dependencies = [
+ "cmake",
+ "pkg-config",
+]
 
 [[package]]
 name = "orbclient"
