@@ -42,10 +42,10 @@ fn is_linked(name: &str) -> bool {
 /// the `[Controls]` group of the file `QT_QUICK_CONTROLS_CONF` names, else
 /// the [platform's](platform_style); the fallback style from
 /// `QT_QUICK_CONTROLS_FALLBACK_STYLE` or `FallbackStyle` likewise. A
-/// `qtquickcontrols2.conf` beside the files is not read, as `qml` does
-/// not read it; a build, which compiles it in, does
-/// ([`built_controls_style`]). A `-style` on the program's command line
-/// is the caller's to put first.
+/// `qtquickcontrols2.conf` beside the files is not read here, as `qml`
+/// does not read it; a program's build and `ljos run` read it
+/// ([`built_controls_style`], [`conf_file`]). A `-style` on the program's
+/// command line is the caller's to put first.
 pub fn controls_style(
     var: impl Fn(&str) -> Option<String>,
     read: impl Fn(&str) -> Option<String>,
@@ -118,14 +118,30 @@ pub fn app_conf(roots: &[&Path], main: &str) -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
-/// The style a built program starts with, as a Qt build of it would:
-/// [`controls_style`], with the program's own configuration file
-/// (`app_conf`, [`app_conf`] finds it) read where `QT_QUICK_CONTROLS_CONF`
-/// names none. So the variable comes first, then the file the variable
-/// names, then the program's file, then the platform's style.
-// DECISION: only a build reads the program's file. `ljos run` chooses as
-// `qml` does, which reads no file beside the QML; a build is what compiles
-// the file in, as a Qt build puts it at `:/qtquickcontrols2.conf`.
+/// The configuration file a program reads its controls' settings from as
+/// it starts, as a path: the one `QT_QUICK_CONTROLS_CONF` names, else the
+/// program's own (`app_conf`, [`app_conf`] finds it), as a Qt program
+/// reads the one its build compiles in at `:/qtquickcontrols2.conf`
+/// unless the variable names another. An empty variable names none, as
+/// an unset one. Its `[Controls]` group chooses the style
+/// ([`built_controls_style`]) and each style's own group its settings
+/// (`[Material]`'s theme and colours), so a build and `ljos run` that both
+/// ask this read the same file.
+pub fn conf_file(var: impl Fn(&str) -> Option<String>, app_conf: Option<&Path>) -> Option<String> {
+    var("QT_QUICK_CONTROLS_CONF")
+        .filter(|path| !path.is_empty())
+        .or_else(|| app_conf.map(|path| path.to_string_lossy().into_owned()))
+}
+
+/// The style a program built from its files starts with, as a Qt build
+/// of it would: [`controls_style`], with the file [`conf_file`] gives
+/// read as the one `QT_QUICK_CONTROLS_CONF` names. So the variable comes
+/// first, then the file the variable names, then the program's own file,
+/// then the platform's style.
+// DECISION: `ljos run` reads the program's file too (#1028): it runs a
+// program from its files as its build would, and a build compiles the
+// file in, as a Qt build puts it at `:/qtquickcontrols2.conf`. Only
+// `controls_style` alone, for a caller that knows no program, reads none.
 pub fn built_controls_style(
     var: impl Fn(&str) -> Option<String>,
     read: impl Fn(&str) -> Option<String>,
@@ -141,10 +157,9 @@ pub fn built_controls_style_on(
     read: impl Fn(&str) -> Option<String>,
     app_conf: Option<&Path>,
 ) -> Option<ControlsStyle> {
+    let conf = conf_file(&var, app_conf);
     let var = |name: &str| match name {
-        "QT_QUICK_CONTROLS_CONF" => var(name)
-            .filter(|path| !path.is_empty())
-            .or_else(|| app_conf.map(|path| path.to_string_lossy().into_owned())),
+        "QT_QUICK_CONTROLS_CONF" => conf.clone(),
         _ => var(name),
     };
     controls_style_on(os, var, read)
@@ -291,6 +306,27 @@ mod tests {
             built_controls_style_on("linux", empty, read, Some(app)),
             named("Material", Some("Fusion"))
         );
+    }
+
+    /// The file a program reads: the variable's, else its own; an empty
+    /// variable names none.
+    #[test]
+    fn the_file_a_program_reads_is_the_variables_else_its_own() {
+        let own = Path::new("app/qtquickcontrols2.conf");
+        let none = |_: &str| None;
+        assert_eq!(conf_file(none, None), None);
+        assert_eq!(
+            conf_file(none, Some(own)).as_deref(),
+            Some("app/qtquickcontrols2.conf")
+        );
+        let named = |name: &str| (name == "QT_QUICK_CONTROLS_CONF").then(|| "env.conf".to_owned());
+        assert_eq!(conf_file(named, Some(own)).as_deref(), Some("env.conf"));
+        let empty = |name: &str| (name == "QT_QUICK_CONTROLS_CONF").then(String::new);
+        assert_eq!(
+            conf_file(empty, Some(own)).as_deref(),
+            Some("app/qtquickcontrols2.conf")
+        );
+        assert_eq!(conf_file(empty, None), None);
     }
 
     /// The program's file is the one beside its main file, else at a root.

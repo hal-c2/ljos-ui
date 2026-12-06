@@ -53,7 +53,8 @@ pub use script::module::is_declarations;
 pub use script::{ModuleFault, StandaloneModule, standalone_module};
 pub use style::{
     CONF_FILE, add_linked_styles, app_conf, built_controls_style, built_controls_style_on,
-    controls_style, controls_style_on, platform_style, platform_style_among, qt_platform_style,
+    conf_file, controls_style, controls_style_on, platform_style, platform_style_among,
+    qt_platform_style,
 };
 
 /// A file's compiled form, with what was wrong with it. A file with errors
