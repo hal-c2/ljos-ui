@@ -463,16 +463,36 @@ pub(crate) fn send(e: &Engine, me: ObjectId, message: &Value) {
 
 /// `message` as the worker is given it, by the rules Qt copies by.
 fn copy_in(e: &Engine, kind: Kind, message: &Value) -> Result<WorkerValue, String> {
-    if !matches!(message, Value::Js(_)) {
-        return Ok(worker_value_of(message, kind));
+    let mut failed = None;
+    let copied = copy_value(e, kind, message, &mut failed);
+    failed.map_or(Ok(copied), Err)
+}
+
+/// `v` copied for the worker, the first refusal kept in `failed`. A
+/// script's value inside the host's (a record a script put in a
+/// `list<var>`) is copied as a script's value is for a `Worker`, whose
+/// module is typed to read it; `WorkerScript` is given qml6's
+/// `undefined`.
+fn copy_value(e: &Engine, kind: Kind, v: &Value, failed: &mut Option<String>) -> WorkerValue {
+    let mut script = |inner: &Value| match kind {
+        Kind::Typed => copy_value(e, kind, inner, failed),
+        Kind::Script => WorkerValue::Undefined,
+    };
+    if !matches!(v, Value::Js(_)) {
+        return value_with(v, kind, &mut script);
     }
-    let copied = e.with_js_value(message, |value, host| {
-        WorkerValue::from_js_with(value, &mut |o| host(o).map(|v| worker_value_of(&v, kind)))
+    let copied = e.with_js_value(v, |value, host| {
+        WorkerValue::from_js_with(value, &mut |o| {
+            host(o).map(|h| value_with(&h, kind, &mut script))
+        })
     });
     match copied {
-        Some(Ok(v)) => Ok(v),
-        Some(Err(why)) => Err(why.to_string()),
-        None => Ok(WorkerValue::Undefined),
+        Some(Ok(v)) => v,
+        Some(Err(why)) => {
+            failed.get_or_insert_with(|| why.to_string());
+            WorkerValue::Undefined
+        }
+        None => WorkerValue::Undefined,
     }
 }
 
@@ -485,19 +505,19 @@ fn copy_in(e: &Engine, kind: Kind, message: &Value) -> Result<WorkerValue, Strin
 /// `list<T>` as a readonly array, and a module written to that type would
 /// find no `length`, `map` or `for … of` on qml6's object of indices.
 /// `WorkerScript` keeps qml6's shape for the scripts written to it.
-fn host_list(items: &[Value], kind: Kind) -> WorkerValue {
+fn host_list(items: &[Value], kind: Kind, script: &mut Script<'_>) -> WorkerValue {
     if kind == Kind::Typed {
         return WorkerValue::Array(
             items
                 .iter()
-                .map(|item| worker_value_of(item, kind))
+                .map(|item| value_with(item, kind, script))
                 .collect(),
         );
     }
     let mut fields: Vec<(String, WorkerValue)> = items
         .iter()
         .enumerate()
-        .map(|(i, item)| (i.to_string(), worker_value_of(item, kind)))
+        .map(|(i, item)| (i.to_string(), value_with(item, kind, script)))
         .collect();
     // DECISION: the list's entries tell what it holds, for no type comes
     // with it: an empty list is a list of values, `{}`, where qml6 gives
@@ -511,19 +531,29 @@ fn host_list(items: &[Value], kind: Kind) -> WorkerValue {
     WorkerValue::Object(fields)
 }
 
+/// What a script's value inside a host value is copied as.
+type Script<'a> = dyn FnMut(&Value) -> WorkerValue + 'a;
+
+/// A host value as the worker is given it, with no script's value in it.
+#[cfg(test)]
+fn worker_value_of(v: &Value, kind: Kind) -> WorkerValue {
+    value_with(v, kind, &mut |_| WorkerValue::Undefined)
+}
+
 /// A host value as the worker is given it. Objects are `undefined`, a
 /// value type is a plain object of its members in the order qml6 lists
-/// them (measured with qml6 6.11.2), a url is its text.
-fn worker_value_of(v: &Value, kind: Kind) -> WorkerValue {
+/// them (measured with qml6 6.11.2), a url is its text, and a script's
+/// value is what `script` copies it as.
+fn value_with(v: &Value, kind: Kind, script: &mut Script<'_>) -> WorkerValue {
     let number = |x: f64| WorkerValue::Number(x);
-    let members = |names: &[&str]| {
+    let members = |names: &[&str], script: &mut Script<'_>| {
         WorkerValue::Object(
             names
                 .iter()
                 .map(|&name| {
                     let m = v
                         .member(name)
-                        .map_or(WorkerValue::Undefined, |m| worker_value_of(&m, kind));
+                        .map_or(WorkerValue::Undefined, |m| value_with(&m, kind, script));
                     (name.to_owned(), m)
                 })
                 .collect(),
@@ -539,32 +569,36 @@ fn worker_value_of(v: &Value, kind: Kind) -> WorkerValue {
         // DECISION: a url crosses as its text, which a worker can use; qml6
         // gives it `{}`.
         Value::String(s) | Value::Url(s) => WorkerValue::String(s.to_string()),
-        Value::Point(_) | Value::IntPoint(_) => members(&["x", "y"]),
-        Value::Size(_) => members(&["width", "height"]),
-        Value::Rect(_) => members(&[
-            "x", "y", "width", "height", "left", "right", "top", "bottom",
-        ]),
-        Value::Vector2d(_) => members(&["x", "y"]),
-        Value::Vector3d(_) => members(&["x", "y", "z"]),
-        Value::Vector4d(_) => members(&["x", "y", "z", "w"]),
-        Value::Quaternion(_) => members(&["scalar", "x", "y", "z"]),
-        Value::Font(_) => font_value(v, kind),
+        Value::Point(_) | Value::IntPoint(_) => members(&["x", "y"], script),
+        Value::Size(_) => members(&["width", "height"], script),
+        Value::Rect(_) => members(
+            &[
+                "x", "y", "width", "height", "left", "right", "top", "bottom",
+            ],
+            script,
+        ),
+        Value::Vector2d(_) => members(&["x", "y"], script),
+        Value::Vector3d(_) => members(&["x", "y", "z"], script),
+        Value::Vector4d(_) => members(&["x", "y", "z", "w"], script),
+        Value::Quaternion(_) => members(&["scalar", "x", "y", "z"], script),
+        Value::Font(_) => font_value(v, kind, script),
         Value::Color(c) => color_value(*c),
-        Value::List(items) => host_list(items, kind),
+        Value::List(items) => host_list(items, kind, script),
         Value::Map(fields) => WorkerValue::Object(
             fields
                 .iter()
-                .map(|(k, v)| (k.to_string(), worker_value_of(v, kind)))
+                .map(|(k, v)| (k.to_string(), value_with(v, kind, script)))
                 .collect(),
         ),
-        Value::Object(_) | Value::Js(_) | Value::Custom(_) => WorkerValue::Undefined,
+        Value::Js(_) => script(v),
+        Value::Object(_) | Value::Custom(_) => WorkerValue::Undefined,
     }
 }
 
 /// A font's members in qml6's order. `features` and `variableAxes` are
 /// script objects the worker cannot be given; qml6 gives `{}` for a font
 /// that sets none.
-fn font_value(v: &Value, kind: Kind) -> WorkerValue {
+fn font_value(v: &Value, kind: Kind, script: &mut Script<'_>) -> WorkerValue {
     const NAMES: [&str; 18] = [
         "family",
         "styleName",
@@ -590,7 +624,7 @@ fn font_value(v: &Value, kind: Kind) -> WorkerValue {
         .map(|&name| {
             let m = v
                 .member(name)
-                .map_or(WorkerValue::Undefined, |m| worker_value_of(&m, kind));
+                .map_or(WorkerValue::Undefined, |m| value_with(&m, kind, script));
             (name.to_owned(), m)
         })
         .collect();
