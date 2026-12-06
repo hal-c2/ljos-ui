@@ -1,6 +1,6 @@
 [package]
 name = "ljos_example_webrtc"
-description = "Two peer connections in one window open a data channel and say hello both ways"
+description = "Two peer connections in one window: a data channel that says hello both ways, and a video call"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

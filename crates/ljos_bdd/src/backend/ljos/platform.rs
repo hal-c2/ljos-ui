@@ -4,8 +4,51 @@
 
 use ljos_runtime::Clock as _;
 
+use std::sync::{Arc, Mutex};
+
 use super::{HostSetting, LjosBackend, drop_action, failed};
-use crate::backend::{BackendError, Platform, Result};
+use crate::backend::{BackendError, HeardSound, Platform, Result};
+
+/// The program's tap on a microphone, kept while the scenario's program
+/// listens, and what it heard.
+pub(super) struct Ear {
+    _tap: ljos_media::MicrophoneTap,
+    heard: Arc<Mutex<Heard>>,
+}
+
+/// What a tap heard so far, counted as it hears it.
+#[derive(Default)]
+struct Heard {
+    sound: HeardSound,
+    /// The first channel's last sample, to count where it crosses zero.
+    last: f32,
+}
+
+impl Heard {
+    fn hear(&mut self, frame: &ljos_media::AudioFrame<'_>) {
+        let channels = usize::from(frame.channels().max(1));
+        for sample in frame.samples() {
+            self.sound.loudest = self.sound.loudest.max(sample.abs());
+        }
+        for first in frame.samples().iter().step_by(channels) {
+            if self.last < 0.0 && *first >= 0.0 {
+                self.sound.cycles += 1;
+            }
+            self.last = *first;
+        }
+        self.sound.frames += frame.frames() as u64;
+        self.sound.sample_rate = frame.sample_rate();
+    }
+}
+
+impl LjosBackend {
+    fn ear(&mut self) -> Result<&Ear> {
+        self.live()?
+            .ear
+            .as_ref()
+            .ok_or_else(|| failed("the program has no tap on a microphone"))
+    }
+}
 
 impl Platform for LjosBackend {
     fn set_clipboard(&mut self, text: &str) -> Result<()> {
@@ -305,6 +348,70 @@ impl Platform for LjosBackend {
         let live = self.live()?;
         ljos_platform::Platform::of(&live.engine).finish(&live.engine);
         live.settle()
+    }
+
+    fn add_microphone(&mut self, name: &str, hertz: f64, level: f32) -> Result<()> {
+        if self.live.is_some() {
+            return Err(failed("say what microphones the system has before the QML"));
+        }
+        self.platform.add_microphone(name, hertz, level);
+        Ok(())
+    }
+
+    fn microphone_disconnected(&mut self, name: &str) -> Result<()> {
+        self.live()?;
+        self.platform.microphone_disconnected(name)?;
+        let live = self.live()?;
+        ljos_platform::Platform::of(&live.engine).finish(&live.engine);
+        live.settle()
+    }
+
+    fn microphones_capturing(&mut self) -> Result<Vec<String>> {
+        Ok(self.platform.microphones_capturing())
+    }
+
+    fn tap_microphone(&mut self, path: &str) -> Result<()> {
+        let live = self.live()?;
+        let input = live.find(path)?;
+        // The old tap goes first, as a program that taps again lets go.
+        live.ear = None;
+        let heard = Arc::new(Mutex::new(Heard::default()));
+        let into = Arc::clone(&heard);
+        let tap = ljos_media::tap_microphone(&live.engine, input, move |frame| {
+            into.lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .hear(frame);
+        })
+        .map_err(failed)?;
+        live.ear = Some(Ear { _tap: tap, heard });
+        ljos_platform::Platform::of(&live.engine).finish(&live.engine);
+        live.settle()
+    }
+
+    fn stop_tapping_microphone(&mut self) -> Result<()> {
+        let live = self.live()?;
+        if live.ear.take().is_none() {
+            return Err(failed("the program has no tap on a microphone"));
+        }
+        ljos_platform::Platform::of(&live.engine).finish(&live.engine);
+        live.settle()
+    }
+
+    fn forget_heard_sound(&mut self) -> Result<()> {
+        let ear = self.ear()?;
+        *ear.heard
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Heard::default();
+        Ok(())
+    }
+
+    fn heard_sound(&mut self) -> Result<HeardSound> {
+        let ear = self.ear()?;
+        let heard = ear
+            .heard
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        Ok(heard.sound.clone())
     }
 
     fn system_position(&mut self, latitude: f64, longitude: f64, altitude: f64) -> Result<()> {

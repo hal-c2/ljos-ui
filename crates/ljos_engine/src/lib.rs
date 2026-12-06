@@ -342,11 +342,15 @@ pub mod __private {
     }
 
     /// `#[ljos(object = "T")]`: an object the member takes or gives is a `T`,
-    /// so the checker types what a script reads from it.
+    /// and a list of objects a `list<T>`, so the checker types what a
+    /// script reads from it.
     pub fn narrow(tag: crate::TypeTag, object: Option<&str>) -> crate::TypeTag {
         match (tag, object) {
             (crate::TypeTag::Object(None), Some(t)) => {
                 crate::TypeTag::Object(Some(crate::Atom::intern(t)))
+            }
+            (crate::TypeTag::List(None), Some(t)) => {
+                crate::TypeTag::List(Some(crate::Atom::intern(t)))
             }
             (tag, _) => tag,
         }
