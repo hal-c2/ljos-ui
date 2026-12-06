@@ -18,6 +18,20 @@ fn main() {
     let title = std::env::var("LJOS_APP_TITLE").unwrap_or_else(|_| root.clone());
     println!("cargo:rustc-env=LJOS_APP_ROOT={root}");
     println!("cargo:rustc-env=LJOS_APP_TITLE={title}");
+    // A program on the shared runtime finds it in `lib/` beside its own
+    // `bin/` (mise run bundle --dylib), wherever the set is unpacked, and
+    // never in the system's directories. DT_RPATH rather than the newer
+    // DT_RUNPATH, which only the program's own NEEDED entries are looked up
+    // by: an RPATH also serves what those libraries load in turn, so the
+    // standard library that libljos_dylib needs is found in the same
+    // `lib/`. The linker may default to RUNPATH, hence --disable-new-dtags.
+    // `$ORIGIN` reaches the linker as written: no shell is between.
+    if std::env::var_os("CARGO_FEATURE_DYLIB").is_some()
+        && std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "linux")
+    {
+        println!("cargo:rustc-link-arg-bins=-Wl,-rpath,$ORIGIN/../lib");
+        println!("cargo:rustc-link-arg-bins=-Wl,--disable-new-dtags");
+    }
     // `reach.json` beside the pack reads what the program reaches from the
     // root it runs.
     if let Err(e) = ljos::build::Options::new()
