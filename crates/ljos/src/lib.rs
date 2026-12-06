@@ -224,17 +224,21 @@ pub mod reload {
 /// Video a program makes or receives itself, shown by a `VideoOutput`,
 /// a `Video` or a `VideoSink` (the `media` feature): a
 /// [`media::VideoFrameInput`] takes frames from any thread and keeps the
-/// newest. Sound plays through the system's output only with
+/// newest. What a camera or a microphone captures reaches Rust through
+/// [`media::tap_camera`] and [`media::tap_microphone`]. Sound plays through the system's output only with
 /// `media-audio` (on by default); without it the sound library is not
 /// linked and sound goes nowhere.
 #[cfg(feature = "media")]
 #[cfg(not(target_arch = "wasm32"))]
 pub mod media {
     pub use ljos_media::{
-        CameraFrames, CameraInfo, CameraPosition, CameraService, CameraTap, CameraTapError,
-        Capture, DecodeError, Decoder, FakeCameras, FrameError, MediaStream, NoCameras,
-        PixelFormat, Plane, StreamError, StreamFormat, StreamOptions, StridedPlane, VideoFrame,
-        VideoFrameInput, VideoSink, YuvColour, YuvMatrix, cameras, set_cameras, tap_camera,
+        AudioFrame, CameraFrames, CameraInfo, CameraPosition, CameraService, CameraTap,
+        CameraTapError, Capture, DecodeError, Decoder, FakeCameras, FakeMicrophones, FrameError,
+        MediaStream, MicrophoneInfo, MicrophoneSamples, MicrophoneService, MicrophoneTap,
+        MicrophoneTapError, NoCameras, NoMicrophones, PixelFormat, Plane, StreamError,
+        StreamFormat, StreamOptions, StridedPlane, VideoFrame, VideoFrameInput, VideoSink,
+        YuvColour, YuvMatrix, cameras, microphones, set_cameras, set_microphones, tap_camera,
+        tap_microphone,
     };
 }
 #[cfg(feature = "render")]

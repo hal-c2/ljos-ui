@@ -139,6 +139,14 @@ filmcraft-time = { path = "third_party/filmcraft/crates/time" }
 filmcraft-h264 = { path = "third_party/filmcraft/crates/h264" }
 filmcraft-bitstream = { path = "third_party/filmcraft/crates/bitstream" }
 filmcraft-isobmff = { path = "third_party/filmcraft/crates/isobmff" }
+# The encoders and the Opus decoder a native WebRTC sends and receives
+# with, measured by ljos_media's `codec-check` test before anything ships
+# on them.
+filmcraft-h264enc = { path = "third_party/filmcraft/crates/h264enc" }
+filmcraft-opus = { path = "third_party/filmcraft/crates/opus" }
+# libopus (BSD-3-Clause) built from source by opusic-sys: FilmCraft has
+# no Opus encoder.
+opus = "0.4"
 # Audio output: ALSA (libasound2-dev on Linux), CoreAudio, WASAPI, AAudio.
 cpal = "0.18.2"
 

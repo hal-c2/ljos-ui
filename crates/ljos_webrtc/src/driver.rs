@@ -39,6 +39,7 @@ use rtc::sansio::Protocol;
 use rtc::shared::{TaggedBytesMut, TransportContext, TransportProtocol};
 
 use crate::errors::{self, Refusal};
+use crate::media::{self, Media};
 use crate::net::{self, Datagram, Endpoints, Network};
 use crate::types::{DataChannel, PeerConnection};
 
@@ -83,6 +84,8 @@ struct Conn {
     inbox: VecDeque<Datagram>,
     sctp: Sctp,
     closed: bool,
+    /// Its transceivers' objects, and what sends and receives on them.
+    media: Media,
 }
 
 /// What `RTCPeerConnection.sctp` reads, kept here rather than read from
@@ -158,6 +161,8 @@ enum Tell {
     ChannelError(RTCDataChannelId),
     Message(RTCDataChannelId, RTCDataChannelMessage),
     Channel(ObjectId, i32, i32),
+    /// The transceivers changed: see [`media::sync`].
+    Media,
     Settle(Settle),
 }
 
@@ -217,6 +222,7 @@ impl State {
                     inbox: VecDeque::new(),
                     sctp: Sctp::None,
                     closed: false,
+                    media: Media::default(),
                 },
             );
         }
@@ -239,12 +245,55 @@ fn build(e: &Engine, obj: ObjectId, now: Instant) -> Result<RTCPeerConnection, R
     RTCPeerConnectionBuilder::new()
         .with_configuration(config)
         .with_setting_engine(SettingEngineBuilder::new().build())
+        .with_media_engine(media::media_engine())
         .build(now)
         .map_err(Refusal::from)
 }
 
+/// What the media half of a connection works on, lent by [`media_of`] and
+/// [`media_make`] with the hub held: no QML may run while it is.
+pub(crate) struct Access<'a> {
+    pub pc: &'a mut RTCPeerConnection,
+    pub media: &'a mut Media,
+    pub closed: bool,
+    /// `rtc`'s instant for the Engine's now.
+    pub now: Instant,
+}
+
+/// `f` on the media of `obj`'s connection, if it has one.
+pub(crate) fn media_of<R>(e: &Engine, obj: ObjectId, f: impl FnOnce(Access<'_>) -> R) -> Option<R> {
+    let hub = hub(e);
+    let mut st = hub.st.borrow_mut();
+    let now = st.now(e);
+    let conn = st.conns.get_mut(&obj)?;
+    Some(f(Access {
+        pc: &mut conn.pc,
+        media: &mut conn.media,
+        closed: conn.closed,
+        now,
+    }))
+}
+
+/// `f` on the media of `obj`'s connection, made if it is not yet.
+pub(crate) fn media_make<R>(
+    e: &Engine,
+    obj: ObjectId,
+    f: impl FnOnce(Access<'_>) -> R,
+) -> Result<R, Refusal> {
+    let hub = hub(e);
+    let mut st = hub.st.borrow_mut();
+    let now = st.now(e);
+    let conn = st.conn(e, obj)?;
+    Ok(f(Access {
+        pc: &mut conn.pc,
+        media: &mut conn.media,
+        closed: conn.closed,
+        now,
+    }))
+}
+
 /// Asks for a drive of `obj` this turn, once however often it is asked.
-fn kick(e: &Engine, obj: ObjectId) {
+pub(crate) fn kick(e: &Engine, obj: ObjectId) {
     let hub = hub(e);
     let mut st = hub.st.borrow_mut();
     let Some(conn) = st.conns.get_mut(&obj) else {
@@ -376,6 +425,8 @@ pub(crate) fn set_description(e: &Engine, obj: ObjectId, v: &Value, side: Side) 
         };
         match r {
             Ok(()) => {
+                // Mids, directions and tracks are told before this settles.
+                conn.media.dirty = true;
                 if side == Side::Local && !conn.gathered {
                     conn.gather = true;
                 }
@@ -582,6 +633,7 @@ pub(crate) fn close(e: &Engine, obj: ObjectId) {
     if had_sctp {
         set_text(e, obj, PeerConnection::SCTP_STATE, Sctp::Closed.as_str());
     }
+    media::closed(e, obj);
     for c in channels {
         if e.is_alive(c) {
             let _ = e.set_internal(c, DataChannel::READY_STATE, Atom::from("closed"));
@@ -606,6 +658,7 @@ fn shut(conn: &mut Conn) -> Vec<TaggedBytesMut> {
 }
 
 fn stop(e: &Engine, conn: &mut Conn) {
+    media::halt(e, &mut conn.media);
     if let Some((id, _)) = conn.timer.take() {
         e.cancel_call(id);
     }
@@ -748,6 +801,11 @@ pub(crate) fn drive(e: &Engine, obj: ObjectId) {
         ));
         let mut out = Vec::new();
         pump(conn, &mut tells, &mut out);
+        // What the descriptions did to the transceivers, and the tracks
+        // they announce, before the request that applied them settles.
+        if std::mem::take(&mut conn.media.dirty) {
+            tells.push(Tell::Media);
+        }
         tells.extend(conn.settles.drain(..).map(Tell::Settle));
         if conn.gather {
             conn.gather = false;
@@ -773,6 +831,10 @@ pub(crate) fn drive(e: &Engine, obj: ObjectId) {
             let _ = conn.pc.add_local_candidate(RTCIceCandidateInit::default());
             pump(conn, &mut tells, &mut out);
         }
+        if std::mem::take(&mut conn.media.dirty) {
+            tells.push(Tell::Media);
+        }
+        media::dispatch(e, obj, &mut conn.media);
         sends = out;
         let ids: Vec<(RTCDataChannelId, ObjectId)> =
             conn.channels.iter().map(|(i, o)| (*i, *o)).collect();
@@ -837,8 +899,12 @@ fn pump(conn: &mut Conn, tells: &mut Vec<Tell>, sends: &mut Vec<TaggedBytesMut>)
         }
         while let Some(m) = conn.pc.poll_read() {
             any = true;
-            if let RTCMessage::DataChannelMessage(id, msg) = m.message {
-                tells.push(Tell::Message(id, msg));
+            match m.message {
+                RTCMessage::DataChannelMessage(id, msg) => tells.push(Tell::Message(id, msg)),
+                RTCMessage::RtpPacket(track, packet) => {
+                    media::inbound(&mut conn.pc, &mut conn.media, &track, packet);
+                }
+                _ => {}
             }
         }
         while let Some(w) = conn.pc.poll_write() {
@@ -893,6 +959,8 @@ fn event(conn: &mut Conn, ev: RTCPeerConnectionEvent, tells: &mut Vec<Tell>) {
             }
         }
         E::OnConnectionStateChangeEvent(s) => {
+            conn.media.connected = s == RTCPeerConnectionState::Connected;
+            conn.media.dirty = true;
             let sctp = conn.sctp.with_connection(s);
             if sctp != conn.sctp {
                 conn.sctp = sctp;
@@ -943,6 +1011,7 @@ fn tell(e: &Engine, obj: ObjectId, tells: Vec<Tell>) {
         match t {
             Tell::State(p, s) => set_text(e, obj, p, &s),
             Tell::Description => descriptions(e, obj),
+            Tell::Media => media::sync(e, obj),
             Tell::NegotiationNeeded => {
                 let _ = e.emit_by_name(obj, "negotiationNeeded", &[]);
             }
@@ -1093,7 +1162,7 @@ fn same_description(a: &Value, b: &Value) -> bool {
     }
 }
 
-fn set_text(e: &Engine, obj: ObjectId, p: Prop<Atom>, s: &str) {
+pub(crate) fn set_text(e: &Engine, obj: ObjectId, p: Prop<Atom>, s: &str) {
     if e.untrack(|| e.get(obj, p))
         .is_ok_and(|old| old.as_str() == s)
     {
@@ -1102,7 +1171,7 @@ fn set_text(e: &Engine, obj: ObjectId, p: Prop<Atom>, s: &str) {
     let _ = e.set_internal(obj, p, Atom::from(s));
 }
 
-fn set_int(e: &Engine, obj: ObjectId, p: Prop<i32>, v: i32) {
+pub(crate) fn set_int(e: &Engine, obj: ObjectId, p: Prop<i32>, v: i32) {
     if e.untrack(|| e.get(obj, p)) == Ok(v) {
         return;
     }
@@ -1162,7 +1231,7 @@ fn sdp_attribute(sdp: &str, name: &str) -> Option<String> {
 }
 
 /// A member of an object from a script, or of a map.
-fn member(e: &Engine, v: &Value, key: &str) -> Option<Value> {
+pub(crate) fn member(e: &Engine, v: &Value, key: &str) -> Option<Value> {
     match v {
         Value::Map(fields) => fields
             .iter()
@@ -1174,7 +1243,7 @@ fn member(e: &Engine, v: &Value, key: &str) -> Option<Value> {
     .filter(|v| !matches!(v, Value::Undefined | Value::Null))
 }
 
-fn text(e: &Engine, v: &Value) -> String {
+pub(crate) fn text(e: &Engine, v: &Value) -> String {
     match v {
         Value::Undefined | Value::Null => String::new(),
         Value::String(s) => s.to_string(),

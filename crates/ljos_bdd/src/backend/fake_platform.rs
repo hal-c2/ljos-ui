@@ -60,6 +60,9 @@ pub struct FakePlatform {
     /// The system's cameras, which capture what the scenario says; none
     /// unless it says so, and never the machine's own.
     cameras: ljos_media::FakeCameras,
+    /// The system's microphones, each hearing the tone the scenario says;
+    /// none unless it says so, and never the machine's own.
+    microphones: ljos_media::FakeMicrophones,
 }
 
 /// The system's badge on the application's icon. A system that asks
@@ -127,6 +130,7 @@ impl FakePlatform {
             ljos_positioning::set_service(engine, Rc::new(position.clone()));
         }
         ljos_media::set_cameras(engine, Rc::new(self.cameras.clone()));
+        ljos_media::set_microphones(engine, Rc::new(self.microphones.clone()));
         // A real network, as Qt has: a scenario reaches its own web server
         // on the loopback interface, and nothing else it names answers.
         platform.set_fetcher(Arc::new(HttpFetcher::new()));
@@ -185,6 +189,26 @@ impl FakePlatform {
         } else {
             Err(failed(format!("the system has no camera {name:?}")))
         }
+    }
+
+    /// The system has the microphone `name`, hearing a tone of `hertz`
+    /// peaking at `level`; the first is the default.
+    pub fn add_microphone(&self, name: &str, hertz: f64, level: f32) {
+        self.microphones.add(name, hertz, level);
+    }
+
+    /// The microphone `name` is taken away while the system runs.
+    pub fn microphone_disconnected(&self, name: &str) -> Result<()> {
+        if self.microphones.disconnect(name) {
+            Ok(())
+        } else {
+            Err(failed(format!("the system has no microphone {name:?}")))
+        }
+    }
+
+    /// The microphones capturing now, once for each capture.
+    pub fn microphones_capturing(&self) -> Vec<String> {
+        self.microphones.capturing()
     }
 
     /// The system is at the position given, and has a position service.
