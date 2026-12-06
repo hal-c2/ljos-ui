@@ -240,6 +240,24 @@ pub mod media {
 #[cfg(feature = "render")]
 #[cfg(not(target_arch = "wasm32"))]
 pub mod render;
+/// The parts the standard modules are registered in (docs/ARCHITECTURE.md
+/// §5.5): what [`engine`] and the shell register, all of them, and what a
+/// shaken program's registration names one by one, the ones its QML
+/// reaches. A part's name is its path here: `quick::SHAPES` is
+/// `ljos::registration::quick::SHAPES`.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod registration {
+    pub use ljos_controls::registration as controls;
+    pub use ljos_platform::registration as platform;
+    pub use ljos_quick::registration as quick;
+    pub use ljos_styles::registration as styles;
+
+    /// Parts kept whenever the first of a pair is, though the program
+    /// names nothing of the second: the styles draw the controls, and
+    /// which of them does is chosen when the program starts, not when it
+    /// is built.
+    pub static FOLLOWS: &[(&str, &str)] = &[("controls::CONTROLS", "styles::STYLES")];
+}
 #[cfg(any(feature = "render", feature = "testing"))]
 #[cfg(not(target_arch = "wasm32"))]
 mod scene_error;

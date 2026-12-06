@@ -7,12 +7,13 @@
 Feature: A directory of QML built into a small program of its own
   `mise run bundle DIR` builds the QML of DIR into one program: its QML
   compiled into a pack the program carries, no parser, and only the parts
-  of the toolkit it asks for. It is built for size and stripped, for this
-  machine or for another one (`--target`), so that it is one file to copy
-  to a device, or into a guest, and run. The program takes the options a
+  of the toolkit its QML reaches or it asks for. It is built for size and
+  stripped, for this machine or for another one (`--target`), so that it
+  is one file to copy to a device, or into a guest, and run. The program takes the options a
   shipped application needs, which directories its scripts may read and
   write, and passes the rest of its command line to the application.
-  `--dry` says what would be built and builds nothing.
+  `--dry` says what would be built, and builds only the `ljos` that reads
+  what the QML reaches.
 
   Background:
     Given the file "Main.qml":
@@ -40,7 +41,7 @@ Feature: A directory of QML built into a small program of its own
       Then the packed application's errors mention "debug: arguments"
       And the packed application's errors do not mention "undefined"
 
-  Rule: The build takes only what it is asked for
+  Rule: The build takes only what its QML reaches and what it is asked for
 
     Scenario: A dry run names the program, the size profile and the directory
       When the author runs "mise-tasks/bundle . --dry"

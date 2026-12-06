@@ -232,6 +232,14 @@ impl Engine {
             .find_map(|m| m.get(name).cloned())
     }
 
+    /// The compiled library file `key`, as the first library that has it
+    /// gives it: what a build reads to follow what a type written in QML
+    /// reaches.
+    pub fn library_compiled(&self, key: &str) -> Option<std::sync::Arc<ljos_ir::CompiledFile>> {
+        let sources = self.inner.loader.borrow().qml_types.sources.clone();
+        sources.iter().find_map(|s| s.load(key))
+    }
+
     /// The library file `key`, loaded on first use; `None` when no library
     /// has it.
     pub(crate) fn library_file(&self, key: &str) -> Result<Option<Rc<LoadedFile>>, EngineError> {

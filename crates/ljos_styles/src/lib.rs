@@ -15,7 +15,6 @@
 //! files have the same keys and are added over them, and its modules are
 //! registered after them, so where it has a file, its file is the type.
 
-use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap};
 
 use ljos_controls::style_kit::{
@@ -25,6 +24,7 @@ use ljos_engine::{Engine, LjosType, MetaRef, Version};
 use ljos_platform::{FileDialog, FolderDialog};
 
 pub mod manifest;
+pub mod registration;
 
 #[cfg(feature = "fluentwinui3")]
 mod fluent;
@@ -37,10 +37,6 @@ pub use manifest::{STYLES, Style};
 
 /// The enabled styles' compiled QML, as `build.rs` packs it.
 static PACK: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/styles.bin"));
-
-/// Set once the styles are in an engine.
-#[derive(Default)]
-struct Registered(Cell<bool>);
 
 /// The names of the enabled styles, as Qt calls them (`Material`), for a
 /// program that chooses a style at start among those it has.
@@ -59,9 +55,10 @@ pub fn style_names() -> impl Iterator<Item = &'static str> {
 /// are registered over them. Registering twice does nothing.
 pub fn register(engine: &Engine) {
     ljos_controls::register(engine);
-    if engine.extension::<Registered>().0.replace(true) {
-        return;
-    }
+    engine.register_part(&registration::STYLES);
+}
+
+fn register_styles(engine: &Engine) {
     let (libraries, undecoded) = StyleLibrary::from_pack(PACK, STYLES_URL_PREFIX);
     let mut names: HashMap<String, Vec<String>> = HashMap::new();
     for (directory, library) in libraries {
