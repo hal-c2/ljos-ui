@@ -303,6 +303,11 @@ fn ticks(d: Duration, rate: u32) -> u32 {
     (d.as_secs_f64() * f64::from(rate)).round() as u32
 }
 
+/// The largest access unit a receiver puts together: what `rtc`'s
+/// depacketizer allows one fragmented NAL unit. A peer that never sets the
+/// marker bit would otherwise grow one without end.
+const UNIT_MOST: usize = rtp::codec::MAX_REASSEMBLED_UNIT_SIZE;
+
 /// RTP packets to H.264 to pictures, on a receiving video track's
 /// worker.
 pub struct VideoDecode {
@@ -359,8 +364,11 @@ impl VideoDecode {
             self.timestamp = Some(h.timestamp);
         }
         match self.depacketizer.depacketize(&packet.payload) {
-            Ok(nals) => self.unit.extend_from_slice(&nals),
-            Err(_) => {
+            Ok(nals) if self.unit.len() + nals.len() <= UNIT_MOST => {
+                self.unit.extend_from_slice(&nals);
+            }
+            // Too large to be a picture: dropped, as a lost one is.
+            _ => {
                 self.restart();
                 return Ok(Vec::new());
             }
@@ -671,6 +679,30 @@ mod tests {
         }
         // Up to 9, then nothing until the keyframe at 60.
         assert_eq!(shown, (0..10).chain(60..70).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn an_access_unit_that_never_ends_is_dropped_at_its_limit() {
+        let mut dec = VideoDecode::new().unwrap();
+        // A non-IDR slice in one packet, never marked as the last of its
+        // picture, in order and at one timestamp.
+        let mut payload = vec![0u8; MTU - 12];
+        payload[0] = 0x41;
+        let payload = Bytes::from(payload);
+        let packets = UNIT_MOST / payload.len() + 10;
+        for i in 0..packets {
+            let p = rtp::Packet {
+                header: rtp::header::Header {
+                    sequence_number: i as u16,
+                    timestamp: 3000,
+                    ..Default::default()
+                },
+                payload: payload.clone(),
+            };
+            assert!(dec.push(&p).unwrap().is_empty());
+            assert!(dec.unit.len() <= UNIT_MOST, "{} bytes", dec.unit.len());
+        }
+        assert!(dec.want_key);
     }
 
     #[test]
