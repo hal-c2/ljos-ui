@@ -235,7 +235,24 @@ keeps a label legible over sharp stripes. The sharp picture is not quite sharp: 
 blur of 0.354 points, one device pixel each side of an edge at 2x moved
 a quarter of the way (§10.15). The lens also follows the size: it reads inward and
 magnifies, in a band of 0.23 of the shorter side up to 12
-(`LiquidGlass.edgeFor`) bending by −1.25 of it (`lensingFor`). The faint
+(`LiquidGlass.edgeFor`) bending by −1.25 of it (`lensingFor`), on
+capsules. Panels fold as `.clear` does (below): Mac round 7 drew the
+regular glass with `.clear`'s profile, and the RMS luminance against
+Apple in its edge bands, own → `.clear`'s, light / dark, went
+14.3→13.6 and 16.9→12.9 / 16.0→13.9 and 14.4→12.9 on the 140×100 and
+4.3→4.3 and 4.2→2.3 / 4.1→4.1 and 4.3→2.2 on the 160×180, but
+22.5→26.1 and 19.7→19.2 / 26.5→24.8 and 27.1→30.7 on the 168×44,
+21.8→25.1 and 21.7→22.2 / 25.6→31.1 and 28.6→25.6 on the container's
+100×44 and 12.1→17.8 and 17.0→17.4 / 20.6→34.5 and 14.3→8.2 on the
+64×24. So the band, the bend and `lensFalloff` go from the capsule's
+(0.23 of the side up to 12, −1.25 of it, 2) to `.clear`'s (0.348,
+−1.357, 5.4) along a smoothstep of the shorter side from 44 to 100
+(`lensShareFor`, `lensFalloffFor`; DECISION: a smoothstep so a growing
+glass has no kink in how it bends; nothing between was measured, and
+a 100×72 sits halfway, a band of 18.5 bending by 24.5 at 3.7). Round 8
+should read the panels' bands at the `.clear` column above (140×100
+light 13.6 / 12.9, dark 13.9 / 12.9; 160×180 about 4.3 / 2.3 and 4.1 /
+2.2) and the capsules unchanged. The faint
 lift that reaches 20 (light) to 40 (dark) px in is not the lens but the
 light beyond the edge spilling in (`spill`, `spillWidth`): 0.66 of it over
 0.24 of the shorter side in light mode, 0.375 over 0.67 in dark

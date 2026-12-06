@@ -98,13 +98,19 @@ BackdropEffect {
           : rgba((tintColor.r * tintShare + materialFill.r * underShare) / fillShare,
                  (tintColor.g * tintShare + materialFill.g * underShare) / fillShare,
                  (tintColor.b * tintShare + materialFill.b * underShare) / fillShare, fillShare)
-    // LiquidGlass.edgeFor and lensingFor: a band of 0.23 of the shorter side
-    // up to 12, bending inward by 1.25 of it, as Apple's capsule ends (§10.2).
-    // `.clear` (clearEdgeFor, clearLensingFor) folds the picture at its rim:
-    // a band of 0.348 of the side, a bend of 1.357 of it, fading steeply.
-    edge: variant ? side * 0.348 : Math.min(12, side * 0.23)
-    lensing: (variant ? -1.357 : -1.25) * edge
-    lensFalloff: variant ? 5.4 : 2
+    // LiquidGlass.edgeFor and lensingFor: a capsule's band is 0.23 of the
+    // shorter side up to 12, bending inward by 1.25 of it, as Apple's capsule
+    // ends (§10.2). `.clear` (clearEdgeFor, clearLensingFor) folds the
+    // picture at its rim: a band of 0.348 of the side, a bend of 1.357 of
+    // it, fading steeply. A regular panel bends as `.clear` does, and the
+    // lens goes from the capsule's to the panel's as the side goes from 44
+    // to 100 (LiquidGlass.lensShareFor, a smoothstep).
+    readonly property real lensRamp: Math.max(0, Math.min(1, (side - 44) / 56))
+    readonly property real lensShare: variant ? 1 : lensRamp * lensRamp * (3 - 2 * lensRamp)
+    readonly property real capsuleEdge: Math.min(12, side * 0.23)
+    edge: capsuleEdge + (side * 0.348 - capsuleEdge) * lensShare
+    lensing: -1.25 * capsuleEdge + (-1.357 * side * 0.348 + 1.25 * capsuleEdge) * lensShare
+    lensFalloff: 2 + (5.4 - 2) * lensShare
     // LiquidGlass.spillFor and spillWidthFor: the light beyond the edge
     // shows inside it (§10.2), over 0.24 of the side light, 0.67 dark
     // (0.29 and half the side under Tinted). `.clear` lets none in.
