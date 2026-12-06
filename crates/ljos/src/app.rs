@@ -392,7 +392,9 @@ impl<M> App<M> {
     /// [`source`](App::source) it was built with, when the program
     /// `installed` describes takes it: `installed` is the kept set its
     /// build wrote (`modules.rs`'s `KEPT`, or the text of the `kept.json`
-    /// beside its pack). Call it after [`source`](App::source).
+    /// beside its pack). Call it after [`source`](App::source): a
+    /// `source` after it replaces the update with the pack it names, and
+    /// nothing is logged.
     ///
     /// A shaken program links only what its QML reached when it was
     /// built, so an update that reaches a type, a style file or a
