@@ -61,7 +61,7 @@ When a program starts, Ljós selects the style in this order:
 
 1. The `-style` command-line option
 2. The `QT_QUICK_CONTROLS_STYLE` environment variable
-3. The `[Controls] Style=` line in the configuration file that `QT_QUICK_CONTROLS_CONF` names
+3. The `[Controls] Style=` line in the configuration file that `QT_QUICK_CONTROLS_CONF` names, else in the program's own `qtquickcontrols2.conf` beside its main file
 4. The platform style (Fusion on Linux)
 
 Importing a style module by name in QML overrides the startup selection for that file. You can also supply a custom style as a module of your own application; its controls replace those of the same name in `QtQuick.Controls`, while any controls it omits come from its fallback style.
