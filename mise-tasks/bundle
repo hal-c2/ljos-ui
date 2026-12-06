@@ -49,8 +49,8 @@ while [ $# -gt 0 ]; do
     --list-styles) list_styles=true ;;
     --list-files) list_files=true ;;
     --list-code) list_code=true ;;
-    --strip-docs) docs=strip ;;
-    --keep-docs) docs=keep ;;
+    --strip-docs) docs="strip" ;;
+    --keep-docs) docs="keep" ;;
     --profile) profile="${2:?--profile needs a name}"; shift ;;
     --profile=*) profile="${1#*=}" ;;
     --out) out="${2:?--out needs a file}"; shift ;;
@@ -174,10 +174,26 @@ case "$code" in
     if [ "$list_code" = true ]; then
       echo "$code"
     else
-      # A comma ends each but the last (`drops Main.qml Old, logic.lts cube`).
+      # A comma ends each but the last (`drops Main.qml Old, logic.lts cube,
+      # unread.lts (not run)`); a module that is not run is no component or
+      # export, so it is counted apart.
       count=$(($(printf '%s' "$code" | tr -cd ',' | wc -c) + 1))
-      if [ "$count" = 1 ]; then noun="component or export"; else noun="components and exports"; fi
-      echo "drops $count $noun nothing uses (--list-code lists them)"
+      not_run=" (not run)"
+      run="${code//"$not_run"/}"
+      modules=$(((${#code} - ${#run}) / ${#not_run}))
+      count=$((count - modules))
+      what=""
+      if [ "$count" = 1 ]; then
+        what="drops 1 component or export nothing uses"
+      elif [ "$count" -gt 1 ]; then
+        what="drops $count components and exports nothing uses"
+      fi
+      if [ "$modules" = 1 ]; then
+        what="${what:+$what, and }does not run 1 module nothing reads"
+      elif [ "$modules" -gt 1 ]; then
+        what="${what:+$what, and }does not run $modules modules nothing reads"
+      fi
+      echo "$what (--list-code lists them)"
     fi
     ;;
 esac
