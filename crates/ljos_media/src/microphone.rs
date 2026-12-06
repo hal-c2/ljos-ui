@@ -383,7 +383,9 @@ pub fn tap_microphone(
 // ------------------------------------------------------------ devices
 
 /// The input devices this engine has handed out, by microphone id, with
-/// what the service said of the microphone then.
+/// what the service said of the microphone then: what an input opens is
+/// looked up here by its device's id, so `AudioDevice` keeps only Qt's
+/// fields.
 #[derive(Default)]
 struct Known(RefCell<HashMap<String, (ObjectId, MicrophoneInfo)>>);
 
@@ -410,7 +412,6 @@ fn device_of(e: &Engine, info: Option<&MicrophoneInfo>) -> Option<ObjectId> {
         description: Atom::from(info.description.as_str()),
         is_default: info.is_default,
         mode: mode::INPUT,
-        input: Some(info.clone()),
     };
     let id = e.create_native_incomplete(device, None).ok()?;
     let _ = e.complete(id);
@@ -569,9 +570,15 @@ fn capturing(e: &Engine, me: ObjectId) -> bool {
 
 fn chosen(e: &Engine, me: ObjectId) -> Option<MicrophoneInfo> {
     let device = e.untrack(|| e.get(me, AudioInput::DEVICE)).ok().flatten()?;
-    e.with::<AudioDevice, _>(device, |d| d.input.clone())
+    let id = e
+        .with::<AudioDevice, _>(device, |d| (d.mode == mode::INPUT).then(|| d.id.clone()))
         .ok()
-        .flatten()
+        .flatten()?;
+    e.extension::<Known>()
+        .0
+        .borrow()
+        .get(id.as_str())
+        .map(|(_, info)| info.clone())
 }
 
 fn warn(e: &Engine, why: &str) {

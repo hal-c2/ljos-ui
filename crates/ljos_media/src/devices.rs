@@ -12,7 +12,6 @@ use ljos_engine::{
     Atom, Cx, Engine, EngineError, LjosObject, ObjectId, QtObject, Value, ljos_impl,
 };
 
-use crate::microphone::MicrophoneInfo;
 use crate::sink::Audio;
 
 fn device_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
@@ -46,9 +45,6 @@ pub struct AudioDevice {
     pub is_default: bool,
     #[ljos(readonly, constant, enumeration = "Mode")]
     pub mode: i32,
-    /// The microphone an input device is, to open it by.
-    #[ljos(skip)]
-    pub(crate) input: Option<MicrophoneInfo>,
 }
 
 #[ljos_impl]
@@ -75,7 +71,6 @@ pub(crate) fn default_output(e: &Engine) -> Option<ObjectId> {
             description: Atom::from(d.description),
             is_default: true,
             mode: mode::OUTPUT,
-            input: None,
         },
         None => AudioDevice::default(),
     };
