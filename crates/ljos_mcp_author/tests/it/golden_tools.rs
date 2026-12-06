@@ -12,7 +12,8 @@ fn every_tool_definition_matches_its_golden_file() {
     let dir = tempfile::tempdir().unwrap();
     let server = AuthorServer::new(Project::open(dir.path()).unwrap(), Arc::new(StubFrontEnd));
     let mut settings = insta::Settings::clone_current();
-    settings.set_snapshot_path("golden");
+    // Relative to this file, which sits in tests/it; the goldens stay in tests/golden.
+    settings.set_snapshot_path("../golden");
     settings.set_prepend_module_to_snapshot(false);
     settings.bind(|| {
         for def in server.tools().all() {

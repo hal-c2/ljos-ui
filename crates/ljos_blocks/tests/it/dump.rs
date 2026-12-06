@@ -5,7 +5,7 @@ use ljos_blocks::{
     StateEntry, Version,
 };
 
-const DUMP: &str = include_str!("fixtures/ljostypes.json");
+const DUMP: &str = include_str!("../fixtures/ljostypes.json");
 
 fn state(name: &str, ty: &str, notify: Option<&str>) -> StateEntry {
     StateEntry {

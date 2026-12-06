@@ -20,7 +20,7 @@
 //!
 //! ```sh
 //! LJOS_CUA_HOME=target/cua-features scripts/cua-sandbox.sh env > target/features/desktop.env
-//! LJOS_BDD_DESKTOP=target/features/desktop.env cargo test -p ljos_bdd --test scroll_copies
+//! LJOS_BDD_DESKTOP=target/features/desktop.env cargo test -p ljos_bdd --test it -- scroll_copies::
 //! ```
 
 use ljos_bdd::backend::desktop::{self, DesktopBackend};
@@ -180,6 +180,7 @@ fn moved_pixels_are_the_pixels_drawn_again() {
         eprintln!("SKIPPED: {why}");
         return;
     }
+    let _desktop = crate::one_desktop_at_a_time();
     let on = run("on");
     let off = run("off");
     let moves = on.moved.iter().filter(|m| **m).count();

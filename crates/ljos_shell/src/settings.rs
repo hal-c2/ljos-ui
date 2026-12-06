@@ -19,12 +19,13 @@
 //!   on the session bus): its `ReadAll` at start and its `SettingChanged`
 //!   signal after, heard on a thread of its own that sleeps until the bus
 //!   has a message. The keys are those of [`ljos_a11y::DesktopSettings`],
-//!   the colour scheme among them. Without a portal nothing is said, and
-//!   the application keeps the defaults. The desktop's interface font is
+//!   the colour scheme and the accent colour (`org.freedesktop.appearance`
+//!   `accent-color`, which GNOME and KDE fill in) among them. Without a
+//!   portal nothing is said, and the application keeps the defaults. The
+//!   desktop's interface font is
 //!   heard there too, and becomes the application font
-//!   (`crate::desktop_font::followed`). The accent colour is the portal's
-//!   `accent-color`. No Linux desktop has Liquid Glass or a transparency
-//!   setting the portal says.
+//!   (`crate::desktop_font::followed`). No Linux desktop has Liquid Glass
+//!   or a transparency setting the portal says.
 //! - macOS: `NSWorkspace`'s `accessibilityDisplayShouldReduceMotion`,
 //!   `accessibilityDisplayShouldIncreaseContrast`,
 //!   `accessibilityDisplayShouldReduceTransparency` and

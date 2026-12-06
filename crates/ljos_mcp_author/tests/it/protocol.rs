@@ -17,7 +17,7 @@ use rmcp::{
 };
 use serde_json::{Value, json};
 
-const LEDGER: &str = include_str!("../../../ledger/qtquick.toml");
+const LEDGER: &str = include_str!("../../../../ledger/qtquick.toml");
 
 /// What one copy of an answer may be: the model's text and the structured
 /// value each get half of a tool's budget.
