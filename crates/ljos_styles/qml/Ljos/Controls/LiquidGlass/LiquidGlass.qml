@@ -135,41 +135,19 @@ QtObject {
     // at 2.75, 3.3 at 4.75 and 1.4 at 6.75, a 24-point one 3.25 at 1.75
     // and nothing at 4.75. A band of 10 and 6 with a lens of -1.25 times
     // the band fits both.
-    // That is the capsule's lens. Panels bend as `.clear` does (Mac round
-    // 7's lens test drew the regular glass with `.clear`'s profile): RMS
-    // luminance against Apple in the edge bands, own → `.clear`'s, light /
-    // dark, 140 by 100 14.3→13.6 and 16.9→12.9 / 16.0→13.9 and 14.4→12.9,
-    // 160 by 180 4.3→4.3 and 4.2→2.3 / 4.1→4.1 and 4.3→2.2, but 168 by 44
-    // 22.5→26.1 and 19.7→19.2 / 26.5→24.8 and 27.1→30.7 and 64 by 24
-    // 12.1→17.8 and 17.0→17.4 / 20.6→34.5 and 14.3→8.2: no better or
-    // worse on capsules. So the lens goes from the capsule's to the
-    // panel's as the shorter side goes from 44 to 100 (lensShareFor).
-    // DECISION: a smoothstep, not a line, so neither end has a kink in how
-    // a growing glass bends; nothing between 44 and 100 was measured.
-    function lensShareFor(width: real, height: real): real {
-        const t = Math.max(0, Math.min(1, (Math.min(width, height) - 44) / 56))
-        return t * t * (3 - 2 * t)
-    }
+    // DECISION: the band is 0.23 of the shorter side up to 12 points;
+    // larger glass was not measured, its blur hides the stripes it would
+    // be measured on.
     function edgeFor(width: real, height: real): real {
-        const side = Math.min(width, height)
-        const capsule = Math.min(12, side * 0.23)
-        return capsule + (side * glass.clearVariant.edge - capsule) * lensShareFor(width, height)
+        return Math.min(12, Math.min(width, height) * 0.23)
     }
     // Negative: the lens reads inward (BackdropEffect.lensing).
     function lensingFor(width: real, height: real): real {
-        const side = Math.min(width, height)
-        const capsule = -1.25 * Math.min(12, side * 0.23)
-        const panel = glass.clearVariant.lensing * side * glass.clearVariant.edge
-        return capsule + (panel - capsule) * lensShareFor(width, height)
+        return -1.25 * edgeFor(width, height)
     }
     // How fast the regular lens fades across its band
-    // (BackdropEffect.lensFalloff): a capsule's bends the whole band, a
-    // panel's folds the picture at its rim as `.clear`'s does.
+    // (BackdropEffect.lensFalloff): it bends the whole band.
     readonly property real lensFalloff: 2
-    function lensFalloffFor(width: real, height: real): real {
-        return glass.lensFalloff
-               + (glass.clearVariant.lensFalloff - glass.lensFalloff) * lensShareFor(width, height)
-    }
     // `.clear` glass folds the picture at its rim (round 6 #2). Apple's
     // 140 by 100 shows what lies 42 points in at 1 point in, 34 at 2.5,
     // 26 at 4.7, 18 at 10 and again at 17.5, 22 at 22 and 26 at 26: the
@@ -178,8 +156,7 @@ QtObject {
     // E 34.8 and k 5.4. The compressed stripes at the fold are the thin
     // dark outline; there is no line of its own.
     // DECISION: the band and the bend scale with the shorter side as the
-    // regular lens's do; only the 140 by 100 glass was measured. A
-    // regular panel's lens is this one (edgeFor).
+    // regular lens's do; only the 140 by 100 glass was measured.
     function clearEdgeFor(width: real, height: real): real {
         return Math.min(width, height) * glass.clearVariant.edge
     }

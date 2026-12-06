@@ -399,11 +399,7 @@ Feature: Liquid Glass in the macOS and iOS styles
       # Apple's capsule ends magnify: a stripe under a 44-point one moves
       # 12 points at 0.75 in and 1.4 at 6.75, under a 24-point one 3.25 at
       # 1.75; a band of 0.23 of the side up to 12, bending by -1.25 of it,
-      # fits both. Panels, from a shorter side of 100, take `.clear`'s
-      # fold (Mac round 7's lens test: RMS luminance in the edge bands
-      # 16.9→12.9 light, 14.4→12.9 dark on the 140 by 100), and the lens
-      # goes between the two along a smoothstep of the side from 44 to
-      # 100. The light beyond the edge spills 0.24 of the side in
+      # fits both. The light beyond the edge spills 0.24 of the side in
       # over light glass and 0.67 over dark, fitted on a 150-point glass
       # (Mac round 5 read light's band 38.5 levels over the body a point
       # in and 4 at thirty, at 1x); Tinted spills over 0.29 of the side
@@ -416,7 +412,6 @@ Feature: Liquid Glass in the macOS and iOS styles
           objectName: "probe"
           property real edge: LiquidGlass.edgeFor(<width>, <height>)
           property real lensing: LiquidGlass.lensingFor(<width>, <height>)
-          property real falloff: LiquidGlass.lensFalloffFor(<width>, <height>)
           property real spillLight: LiquidGlass.spillWidthFor(<width>, <height>, false, 0)
           property real spillDark: LiquidGlass.spillWidthFor(<width>, <height>, true, 0)
           property real tintedLight: LiquidGlass.spillWidthFor(<width>, <height>, false, 1)
@@ -425,19 +420,16 @@ Feature: Liquid Glass in the macOS and iOS styles
         """
       Then the property "edge" of "probe" is within 0.01 of <edge>
       And the property "lensing" of "probe" is within 0.01 of <lensing>
-      And the property "falloff" of "probe" is within 0.001 of <falloff>
       And the property "spillLight" of "probe" is within 0.01 of <light>
       And the property "spillDark" of "probe" is within 0.01 of <dark>
       And the property "tintedLight" of "probe" is within 0.01 of <tintedLight>
       And the property "tintedDark" of "probe" is within 0.01 of <tinted>
 
       Examples:
-        | width | height | edge   | lensing | falloff | light | dark  | tintedLight | tinted |
-        | 64    | 24     | 5.52   | -6.9    | 2       | 5.76  | 16.08 | 6.96        | 12     |
-        | 168   | 44     | 10.12  | -12.65  | 2       | 10.56 | 29.48 | 12.76       | 22     |
-        | 100   | 72     | 18.53  | -24.5   | 3.7     | 17.28 | 48.24 | 20.88       | 36     |
-        | 140   | 100    | 34.8   | -47.22  | 5.4     | 24    | 67    | 29          | 50     |
-        | 200   | 150    | 52.2   | -70.84  | 5.4     | 36    | 100.5 | 43.5        | 75     |
+        | width | height | edge  | lensing | light | dark  | tintedLight | tinted |
+        | 64    | 24     | 5.52  | -6.9    | 5.76  | 16.08 | 6.96        | 12     |
+        | 168   | 44     | 10.12 | -12.65  | 10.56 | 29.48 | 12.76       | 22     |
+        | 200   | 150    | 12    | -15     | 36    | 100.5 | 43.5        | 75     |
 
     Scenario Outline: Light glass's rim spike is dimmer and reaches further than dark's
       # Apple's left edge at 2x, levels over the body on the three
@@ -773,8 +765,7 @@ Feature: Liquid Glass in the macOS and iOS styles
       # bend of -47.2 (1 - d/34.8)^5.4 fits it within 0.7 of a point: a
       # band of 0.348 of the shorter side, a bend of 1.357 of it. Its
       # darks read 32 at the outline as in the middle: no light spills
-      # in. A regular panel this size folds the same way (round 7's lens
-      # test) but lets the light beyond its edge in.
+      # in. The regular material keeps its band of 12 and fall-off of 2.
       Given the QML:
         """qml
         import QtQuick
@@ -793,7 +784,7 @@ Feature: Liquid Glass in the macOS and iOS styles
         | clear | dark  | edge | lensing | falloff | spill |
         | true  | false | 34.8 | -47.22  | 5.4     | 0     |
         | true  | true  | 34.8 | -47.22  | 5.4     | 0     |
-        | false | false | 34.8 | -47.22  | 5.4     | 0.66  |
+        | false | false | 12   | -15     | 2       | 0.66  |
 
     Scenario Outline: Dark glass casts a darker, wider shadow
       # Apple's shadow is 1.55 times as dark and 1.1 times as blurred in

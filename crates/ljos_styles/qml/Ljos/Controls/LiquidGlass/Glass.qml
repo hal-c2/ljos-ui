@@ -139,15 +139,14 @@ Item {
     readonly property real toneWidthAmount: clear ? 0.2 : look.toneWidth
     readonly property real toneSlopeAmount: clear ? 1 : look.toneSlope
     // Reduce Motion halves the lensing and drops the colour fringes.
-    // `.clear` folds the picture at its rim (LiquidGlass.clearEdgeFor), and
-    // so does a regular panel (LiquidGlass.lensShareFor).
+    // `.clear` folds the picture at its rim (LiquidGlass.clearEdgeFor).
     readonly property real edgeAmount: clear ? LiquidGlass.clearEdgeFor(width, height)
                                              : LiquidGlass.edgeFor(width, height)
     readonly property real lensingAmount: (clear ? LiquidGlass.clearLensingFor(width, height)
                                                  : LiquidGlass.lensingFor(width, height))
                                           * (reducedMotion ? 0.5 : 1) * presence
     readonly property real lensFalloffAmount: clear ? LiquidGlass.clearVariant.lensFalloff
-                                                    : LiquidGlass.lensFalloffFor(width, height)
+                                                    : LiquidGlass.lensFalloff
     // The light beyond the edge that shows inside it (§10.2); `.clear`
     // lets none in.
     readonly property real spillAmount: clear ? LiquidGlass.clearVariant.spill
