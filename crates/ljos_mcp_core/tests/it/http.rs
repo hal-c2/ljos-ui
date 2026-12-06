@@ -604,8 +604,10 @@ fn child_of(test: &str) {
 #[test]
 fn sigterm_removes_the_token_file_and_the_socket() {
     child_of("http::sigterm_removes_the_token_file_and_the_socket");
-    let (code, token, socket) =
-        end_a_server_with("http::sigterm_removes_the_token_file_and_the_socket", "-TERM");
+    let (code, token, socket) = end_a_server_with(
+        "http::sigterm_removes_the_token_file_and_the_socket",
+        "-TERM",
+    );
     assert_eq!(code, Some(143));
     assert!(!token, "the token file was left");
     assert!(!socket, "the socket was left");
