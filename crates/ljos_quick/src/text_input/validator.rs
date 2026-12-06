@@ -569,28 +569,30 @@ fn validate_regex(engine: &Engine, validator: ObjectId, text: &str) -> Validatio
     }) else {
         return Validation::Acceptable;
     };
-    let mut slot = slot.borrow_mut();
-    if !slot
+    let kept = slot
+        .borrow()
         .as_ref()
-        .is_some_and(|c| c.source == source && c.flags == flags)
-    {
+        .is_some_and(|c| c.source == source && c.flags == flags);
+    if !kept {
         let matcher = compile(&source, &flags);
-        if matcher.is_none() {
-            engine.log(
-                LogLevel::Warning,
-                CATEGORY,
-                format!(
-                    "RegularExpressionValidator: /{source}/{flags} {NOT_COMPILED}; it accepts \
-                     everything"
-                ),
-            );
-        }
-        *slot = Some(Compiled {
+        let warning = matcher.is_none().then(|| {
+            format!(
+                "RegularExpressionValidator: /{source}/{flags} {NOT_COMPILED}; it accepts \
+                 everything"
+            )
+        });
+        *slot.borrow_mut() = Some(Compiled {
             source,
             flags,
             matcher,
         });
+        // Told once the pattern is kept and no longer held: what hears it
+        // may validate with this validator again.
+        if let Some(warning) = warning {
+            engine.log(LogLevel::Warning, CATEGORY, warning);
+        }
     }
+    let mut slot = slot.borrow_mut();
     match slot.as_mut().and_then(|c| c.matcher.as_mut()) {
         Some(matcher) => judge(matcher, text).unwrap_or(Validation::Acceptable),
         None => Validation::Acceptable,
@@ -789,5 +791,37 @@ mod tests {
         ] {
             assert!(message.contains(part), "{part:?} in {message:?}");
         }
+    }
+
+    /// What hears the warning may judge a text with the same validator, as
+    /// a form that checks its fields on a warning might: the pattern is
+    /// not held while it is told of.
+    #[cfg(not(feature = "regex"))]
+    #[test]
+    fn what_hears_a_left_out_pattern_may_validate_with_it() {
+        let engine = Engine::new();
+        let validator = engine
+            .create_native(
+                RegularExpressionValidator {
+                    regular_expression: Value::from("b+"),
+                    ..Default::default()
+                },
+                None,
+            )
+            .expect("a validator");
+        let judged = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let weak = engine.downgrade();
+        let into = Rc::clone(&judged);
+        engine.add_log_listener(move |entry| {
+            if entry.category != CATEGORY {
+                return;
+            }
+            if let Some(engine) = weak.upgrade() {
+                into.borrow_mut().push(validate(&engine, validator, "a"));
+            }
+        });
+        assert_eq!(validate(&engine, validator, "bb"), Acceptable);
+        // Told once: the pattern was kept before it was told of.
+        assert_eq!(*judged.borrow(), [Acceptable]);
     }
 }
