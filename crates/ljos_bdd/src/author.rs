@@ -1634,7 +1634,11 @@ impl Slot {
         }
         Err(format!(
             "its errors {} {text:?}; they are:\n{said}",
-            if mentions { "do not mention" } else { "mention" }
+            if mentions {
+                "do not mention"
+            } else {
+                "mention"
+            }
         ))
     }
 

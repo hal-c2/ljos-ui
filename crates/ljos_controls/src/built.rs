@@ -114,11 +114,8 @@ pub fn check_style(
         // Its QML names no style: what a variable says draws nothing.
         return;
     }
-    let given = |value: Option<String>| {
-        value
-            .map(|v| v.trim().to_owned())
-            .filter(|v| !v.is_empty())
-    };
+    let given =
+        |value: Option<String>| value.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
     let (named, from) = match given(var("QT_QUICK_CONTROLS_STYLE")) {
         Some(name) => (name, "QT_QUICK_CONTROLS_STYLE"),
         None => {
@@ -185,7 +182,12 @@ mod tests {
 
     #[test]
     fn a_style_the_build_left_out_is_an_error_that_names_the_keep_flags() {
-        let lines = errors("Basic", &["Basic"], &[("QT_QUICK_CONTROLS_STYLE", "Universal")], "");
+        let lines = errors(
+            "Basic",
+            &["Basic"],
+            &[("QT_QUICK_CONTROLS_STYLE", "Universal")],
+            "",
+        );
         assert_eq!(lines.len(), 1, "{lines:?}");
         assert!(lines[0].starts_with("error: "), "{lines:?}");
         assert!(
@@ -201,7 +203,7 @@ mod tests {
 
     #[test]
     fn the_style_built_for_or_kept_says_nothing() {
-        let style = |name: &str| [("QT_QUICK_CONTROLS_STYLE", name)];
+        let style = |name: &'static str| [("QT_QUICK_CONTROLS_STYLE", name)];
         assert!(errors("Basic", &["Basic"], &style("Basic"), "").is_empty());
         // Qt's names in another case are the same style.
         assert!(errors("Basic", &["Basic"], &style("basic"), "").is_empty());

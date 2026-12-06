@@ -78,6 +78,7 @@ use ljos_engine::{Engine, LjosType, MetaRef, Version};
 pub use action::Action;
 pub use action_group::{ActionGroup, ActionGroupAttached};
 pub use bars::{BusyIndicator, ProgressBar, ToolSeparator};
+pub use built::check_style;
 pub use button::display as button_display;
 pub use button::{AbstractButton, Button, CheckBox, Icon, RadioButton, Switch, ToolButton};
 pub use calendar::{Calendar, CalendarModel, DayOfWeekRow, MonthGrid, WeekNumberColumn};
@@ -119,7 +120,6 @@ pub use text_area::TextArea;
 pub use text_field::TextField;
 pub use tooltip::{ToolTip, ToolTipAttached};
 pub use tumbler::{Tumbler, TumblerAttached};
-pub use built::check_style;
 pub use util::CATEGORY;
 pub use window::{
     Application, ApplicationState, ApplicationWindow, CloseEvent, FRAMELESS, KIND_MASK, Modality,

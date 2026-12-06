@@ -285,11 +285,10 @@ pub(crate) fn closure<O: TypeOracle>(
         // What a control's code makes in its style, once the styles the
         // build carries files of are known; what those files reach in
         // turn is followed before the next look.
-        let made: Vec<String> =
-            made_in_style(&files, |key| engine.library_compiled(key).is_some())
-                .into_iter()
-                .filter(|key| !files.contains(key))
-                .collect();
+        let made: Vec<String> = made_in_style(&files, |key| engine.library_compiled(key).is_some())
+            .into_iter()
+            .filter(|key| !files.contains(key))
+            .collect();
         if made.is_empty() {
             break;
         }
@@ -355,10 +354,12 @@ fn is_style_directory(dir: &str) -> bool {
 /// and in Basic's (where a tool tip on an item no style draws is made),
 /// each the style's own when `has` it, else Basic's.
 fn made_in_style(files: &BTreeSet<String>, has: impl Fn(&str) -> bool) -> BTreeSet<String> {
-    let in_style = |key: &str| {
+    // A fn, not a closure: a closure's return cannot borrow from its
+    // elided parameter (rust-lang/rust#58052).
+    fn in_style(key: &str) -> Option<(&str, &str)> {
         key.rsplit_once('/')
             .filter(|(dir, _)| is_style_directory(dir))
-    };
+    }
     let mut dirs: BTreeSet<&str> = files
         .iter()
         .filter_map(|key| in_style(key))
@@ -447,9 +448,8 @@ impl Registration {
         for part in &self.parts {
             match (*part, packs) {
                 (CONTROLS, Some(packs)) => write_built(&mut out, packs),
-                (STYLES, Some(_)) => out.push_str(
-                    "    engine.register_part(&::ljos::registration::styles::BUILT);\n",
-                ),
+                (STYLES, Some(_)) => out
+                    .push_str("    engine.register_part(&::ljos::registration::styles::BUILT);\n"),
                 _ => {
                     let _ = writeln!(
                         out,
@@ -684,12 +684,7 @@ mod tests {
     fn a_shaken_build_registers_the_controls_from_its_own_packs() {
         let shaken = Registration {
             shake: Shake::Types,
-            parts: vec![
-                "quick::QUICK",
-                CONTROLS,
-                "controls::DESIGN",
-                STYLES,
-            ],
+            parts: vec!["quick::QUICK", CONTROLS, "controls::DESIGN", STYLES],
             left_out: BTreeMap::new(),
         };
         let packs = Packs {
@@ -726,7 +721,10 @@ mod tests {
         );
         // Without packs the parts are named as they are.
         let plain = shaken.modules_rs(&[]);
-        assert!(plain.contains("registration::controls::CONTROLS);"), "{plain}");
+        assert!(
+            plain.contains("registration::controls::CONTROLS);"),
+            "{plain}"
+        );
         assert!(plain.contains("registration::styles::STYLES);"), "{plain}");
     }
 
@@ -859,11 +857,23 @@ mod tests {
                 "QtQuick/Controls/macOS/",
                 "Ljos/Controls/",
             ] {
-                assert!(!carries_under(&shaken, other), "{other}: {:?}", shaken.files);
+                assert!(
+                    !carries_under(&shaken, other),
+                    "{other}: {:?}",
+                    shaken.files
+                );
             }
             // What it does not carry it is told it left out.
-            assert!(left_out(&shaken.registration, "QtQuick.Controls.Basic", "Slider"));
-            assert!(!left_out(&shaken.registration, "QtQuick.Controls.Basic", "Button"));
+            assert!(left_out(
+                &shaken.registration,
+                "QtQuick.Controls.Basic",
+                "Slider"
+            ));
+            assert!(!left_out(
+                &shaken.registration,
+                "QtQuick.Controls.Basic",
+                "Button"
+            ));
             // Ljós's design module and Design Studio's are not reached.
             assert!(!has(&shaken.registration, "controls::DESIGN"));
             assert!(!has(&shaken.registration, "controls::STUDIO"));
@@ -878,7 +888,10 @@ mod tests {
                 "{:?}",
                 shaken.files
             );
-            assert!(!carries(&shaken, "QtQuick/Controls/Fusion/impl/SliderGroove"));
+            assert!(!carries(
+                &shaken,
+                "QtQuick/Controls/Fusion/impl/SliderGroove"
+            ));
             assert!(!carries_under(&shaken, "QtQuick/Controls/Material/"));
         }
 
@@ -909,7 +922,11 @@ mod tests {
 
         #[test]
         fn a_text_field_carries_the_edit_menu_its_code_makes() {
-            let shaken = carried(&[("QtQuick.Controls.Basic", "TextField")], Shake::Types, &[]);
+            let shaken = carried(
+                &[("QtQuick.Controls.Basic", "TextField")],
+                Shake::Types,
+                &[],
+            );
             for made in ["Menu", "MenuItem", "MenuSeparator"] {
                 let key = format!("QtQuick/Controls/Basic/{made}");
                 assert!(carries(&shaken, &key), "{key}: {:?}", shaken.files);
@@ -921,8 +938,16 @@ mod tests {
         #[test]
         fn ljos_s_controls_carry_none_of_qt_s_styles() {
             let shaken = carried(&[("Ljos.Controls", "Button")], Shake::Types, &[]);
-            assert!(carries(&shaken, "Ljos/Controls/Button"), "{:?}", shaken.files);
-            assert!(!carries_under(&shaken, "QtQuick/Controls/"), "{:?}", shaken.files);
+            assert!(
+                carries(&shaken, "Ljos/Controls/Button"),
+                "{:?}",
+                shaken.files
+            );
+            assert!(
+                !carries_under(&shaken, "QtQuick/Controls/"),
+                "{:?}",
+                shaken.files
+            );
         }
 
         #[test]

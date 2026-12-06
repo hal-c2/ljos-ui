@@ -463,7 +463,9 @@ fn shaken_starts(w: &mut LjosWorld, style: String) -> StepResult {
 
 #[then(regex = r#"^the shaken program's errors (mention|do not mention) "(.*)"$"#)]
 fn shaken_says(w: &mut LjosWorld, verb: String, text: String) -> StepResult {
-    w.author().0.shaken_says(&unquoted(&text), verb == "mention")
+    w.author()
+        .0
+        .shaken_says(&unquoted(&text), verb == "mention")
 }
 
 #[then(regex = r"^the packed application ended within (\d+) seconds?$")]
