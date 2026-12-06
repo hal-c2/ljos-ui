@@ -238,6 +238,22 @@ impl<'a> Driver<'a> {
         })
     }
 
+    /// Gives the application's workers (`WorkerScript`) up to `ms` of real
+    /// time, delivering what they say, and settles the scene after. The
+    /// test clock does not move a worker's thread, so time a test lets
+    /// pass is given to its workers too; they take no more than they
+    /// need, and a scene without workers is left as it is.
+    pub fn let_workers_run(&mut self, ms: u64) -> Result<(), DriveError> {
+        if !ljos_platform::has_workers(self.engine) {
+            return Ok(());
+        }
+        // A WorkerScript destroyed in the last step is gone before its
+        // worker is given time to answer it.
+        self.settle()?;
+        ljos_platform::let_workers_run(self.engine, std::time::Duration::from_millis(ms));
+        self.settle()
+    }
+
     /// Lets `ms` pass on the test clock: every timer fires at its own
     /// deadline, and the scene is settled in between.
     pub fn advance(&mut self, ms: u64) -> Result<(), DriveError> {
@@ -257,6 +273,7 @@ impl<'a> Driver<'a> {
         // The scene says when it next wants a frame only after a frame.
         self.settle()?;
         self.finish_promised()?;
+        self.let_workers_run(ms)?;
         loop {
             let extra = also.as_deref_mut().and_then(|f| f());
             if advance

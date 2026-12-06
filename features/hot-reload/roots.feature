@@ -121,3 +121,14 @@ Feature: Hot reload over every directory of an application's import path
       """
     Then the object "users" exists
     And the object "main" does not exist
+
+  # The roots are on the real disk, so the application has no sandbox of
+  # its own any more; a window of files with no script to put there opens.
+  Scenario: A window opened once the roots are watched is made of the files given since
+    Given the file "Panel.qml":
+      """qml
+      import QtQuick
+      Item { objectName: "panel" }
+      """
+    When the file "Panel.qml" is opened in a window of its own
+    Then the object "panel" exists
