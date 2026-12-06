@@ -1,7 +1,8 @@
 //! Rough timings, ignored by default:
 //!
-//! `cargo test --release -p ljos_engine --test it -- bench:: --skip qml_bench::
-//! --ignored --nocapture`
+//! ```text
+//! cargo test --release -p ljos_engine --test it -- bench:: --skip qml_bench:: --ignored --nocapture
+//! ```
 
 use crate::common;
 
