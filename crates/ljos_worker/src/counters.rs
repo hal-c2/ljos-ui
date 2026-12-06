@@ -442,6 +442,7 @@ mod tests {
             },
             "a.js".to_owned(),
             "ljos-worker-1".to_owned(),
+            "a.js".to_owned(),
             4,
         );
         // It ran out of messages once, and nothing was sent since.
