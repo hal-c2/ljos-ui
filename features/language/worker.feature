@@ -151,6 +151,114 @@ Feature: A Worker runs a typed module on a thread of its own
     And the property "shown" of "root" is 5
     And the application has no fault
 
+  Scenario: A module named at run time was not compiled with the file, and the Worker says so
+    Given the file "Main.ljos":
+      """ljos
+      Item {
+        id: root
+        objectName: "root"
+        property string failed: worker.error
+        Worker { id: worker }
+        function send(n: number) {
+          worker.module = "./sort.lts"
+          worker.postMessage(n)
+        }
+      }
+      """
+    When "Main.ljos" is loaded
+    And the method "send" of "root" is called with 4
+    And 300 milliseconds pass
+    Then the log has a warning matching "sort\.lts: the module was not compiled with the file"
+    And the property "failed" of "root" is not ""
+
+  Scenario: A terminated Worker drops what it is sent after
+    Given the file "Main.ljos":
+      """ljos
+      Item {
+        id: root
+        objectName: "root"
+        property int handled: 0
+        property bool up: sorter.ready
+        property string failed: sorter.error
+        Worker {
+          id: sorter
+          module: "./sort.lts"
+          onMessage: (reply) => root.handled = reply.handled
+        }
+        function sort(items: number[]) { sorter.postMessage({ items }) }
+        function stop() { sorter.terminate() }
+      }
+      """
+    When "Main.ljos" is loaded
+    And the method "sort" of "root" is called with [2, 1]
+    And 300 milliseconds pass
+    Then the property "handled" of "root" is 1
+    And the property "up" of "root" is true
+    When the method "stop" of "root" is called
+    And the method "sort" of "root" is called with [4, 3]
+    And 300 milliseconds pass
+    Then the property "handled" of "root" is 1
+    And the property "up" of "root" is false
+    And the property "failed" of "root" is "the worker was terminated"
+
+  Scenario: A terminated Worker answers nothing more, not even what it was working on
+    Given the file "busy.lts":
+      """ts
+      export function onMessage(n: number): number {
+        const until = Date.now() + 100
+        let spins = 0
+        while (Date.now() < until) { spins += 1 }
+        return n
+      }
+      """
+    And the file "Main.ljos":
+      """ljos
+      Item {
+        id: root
+        objectName: "root"
+        property int answered: 0
+        Worker { id: worker; module: "./busy.lts"; onMessage: (n) => root.answered = n }
+        function sendThenStop(n: number) {
+          worker.postMessage(n)
+          worker.terminate()
+        }
+      }
+      """
+    When "Main.ljos" is loaded
+    And the method "sendThenStop" of "root" is called with 7
+    And 400 milliseconds pass
+    Then the property "answered" of "root" is 0
+    And the application has no fault
+
+  Scenario: A Worker whose module changes answers from the new module
+    Given the file "hello.lts":
+      """ts
+      export function onMessage(name: string): string { return `hello ${name}` }
+      """
+    And the file "bye.lts":
+      """ts
+      export function onMessage(name: string): string { return `bye ${name}` }
+      """
+    And the file "Main.ljos":
+      """ljos
+      Item {
+        id: root
+        objectName: "root"
+        property string seen: ""
+        Worker { module: "./bye.lts" }
+        Worker { id: worker; module: "./hello.lts"; onMessage: (text) => root.seen += `${text};` }
+        function send(name: string) { worker.postMessage(name) }
+        function leave() { worker.module = "./bye.lts" }
+      }
+      """
+    When "Main.ljos" is loaded
+    And the method "send" of "root" is called with "a"
+    And 300 milliseconds pass
+    And the method "leave" of "root" is called
+    And the method "send" of "root" is called with "b"
+    And 300 milliseconds pass
+    Then the property "seen" of "root" is "hello a;bye b;"
+
   Rule: The checker types both directions from the module
 
     Background:
@@ -199,6 +307,24 @@ Feature: A Worker runs a typed module on a thread of its own
         ljos: 1 errors
         """
 
+    Scenario: A Map in a message is an error, since it comes out empty
+      Given the file "counts.lts":
+        """ts
+        export type Request = { readonly counts: Map<string, number> }
+        export function onMessage(message: Request): number { return 0 }
+        """
+      And the file "Main.ljos":
+        """ljos
+        Worker { module: "./counts.lts" }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        counts.lts:2:36: error: a worker's message is copied, and `Request.counts` is a Map, which is not [worker-message]
+        3 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
     Scenario: The module is a relative path written in place
       Given the file "Main.ljos":
         """ljos
@@ -231,6 +357,64 @@ Feature: A Worker runs a typed module on a thread of its own
         """
         reach.lts:2:18: error: a worker module runs on a thread of its own, without `Qt` or QML objects; pass what it needs in the message [worker-scope]
         3 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
+    Scenario: A worker module has no `fetch` and no `@ljos/core`
+      Given the file "web.lts":
+        """ts
+        import { t } from "@ljos/core"
+        export async function onMessage(url: string): Promise<string> {
+          const response = await fetch(url)
+          return t`got ${response.status}`
+        }
+        """
+      And the file "Main.ljos":
+        """ljos
+        Worker { module: "./web.lts" }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        web.lts:1:1: error: a worker module runs on a thread of its own, without what `@ljos/core` gives; pass what it needs in the message [worker-scope]
+        web.lts:3:26: error: a worker module runs on a thread of its own, without `fetch`; fetch on the file's thread and pass what it gives in the message [worker-scope]
+        3 files, 2 errors, 0 warnings
+        ljos: 2 errors
+        """
+
+    Scenario: A worker module imports no JavaScript file
+      Given the file "old.js":
+        """js
+        function twice(n) { return n * 2 }
+        """
+      And the file "twice.lts":
+        """ts
+        import { twice } from "./old.js"
+        export function onMessage(n: number): number { return n }
+        """
+      And the file "Main.ljos":
+        """ljos
+        Worker { module: "./twice.lts" }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        twice.lts:1:23: error: a worker module imports only `.lts` and `.ts` modules, and "./old.js" is JavaScript: write it as a module beside this one [worker-scope]
+        3 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
+    Scenario: A Worker in a file of Qt's JavaScript is checked all the same
+      Given the file "Main.ljos":
+        """ljos
+        pragma Scripts: JavaScript
+        Worker { module: "./missing.lts" }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Main.ljos:2:18: error: there is no module at "./missing.lts" for the Worker to run [worker-module]
+        2 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
 
