@@ -262,6 +262,53 @@ fn agent_calls_with(w: &mut LjosWorld, tool: String, step: &Step) -> StepResult 
     inspector_call(w, &tool, args)
 }
 
+// One line, whatever its length: the feature lint reads attributes line by line.
+#[rustfmt::skip]
+#[when(regex = r#"^the agent calls the tool "([^"]+)" until the answer's "(/[^"]*)" is ([^a].*) within (\d+) milliseconds, with:$"#)]
+fn agent_calls_until(
+    w: &mut LjosWorld,
+    tool: String,
+    pointer: String,
+    json: String,
+    ms: u64,
+    step: &Step,
+) -> StepResult {
+    let want = value::parse(&json)?;
+    agent_calls_until_seen(w, &tool, ms, step, |s| s.answer_is(&pointer, &want))
+}
+
+// One line, whatever its length: the feature lint reads attributes line by line.
+#[rustfmt::skip]
+#[when(regex = r#"^the agent calls the tool "([^"]+)" until the answer's "(/[^"]*)" is at least (-?\d+(?:\.\d+)?) within (\d+) milliseconds, with:$"#)]
+fn agent_calls_until_at_least(
+    w: &mut LjosWorld,
+    tool: String,
+    pointer: String,
+    least: f64,
+    ms: u64,
+    step: &Step,
+) -> StepResult {
+    agent_calls_until_seen(w, &tool, ms, step, |s| s.answer_at_least(&pointer, least))
+}
+
+/// The tool is called again, time passing between calls, until its
+/// answer passes `check`: what an inspector reads of another thread is
+/// there once that thread has got to it.
+fn agent_calls_until_seen(
+    w: &mut LjosWorld,
+    tool: &str,
+    ms: u64,
+    step: &Step,
+    check: impl Fn(&Seen) -> Result<(), String>,
+) -> StepResult {
+    let args: Value = serde_json::from_str(&inspector_doc(step)?)
+        .map_err(|e| format!("the arguments are not JSON: {e}"))?;
+    super::scene::within(w, ms, |w| {
+        inspector_call(w, tool, args.clone())?;
+        inspector_seen(w, &check)
+    })
+}
+
 #[when(regex = r#"^the agent, naming itself "([^"]+)", calls the tool "([^"]+)" with:$"#)]
 fn agent_named_calls_with(
     w: &mut LjosWorld,

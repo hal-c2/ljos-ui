@@ -335,6 +335,7 @@ setter tries to write `depth` and logs the error it gets.
 | `Then the property "p" of "o" is V` | equals; numbers compare numerically, colours are lower-case hex |
 | `Then the property "p" of "o" is not V` | differs |
 | `Then the property "p" of "o" is at least N` / `is at most N` | numeric bound |
+| `Then the property "p" of "o" becomes V within N milliseconds` | equals, looked at every 20 ms of application time until it does or N milliseconds have passed: for what another thread (a worker) answers |
 | `Then the property "p" of "o" is within T of N` | numeric, give or take `T` (values an easing curve computes) |
 | `Then setting the property "p" of "o" to V is rejected` | the application refuses the assignment |
 | `Then loading "X.qml" is rejected` | the file does not load (syntax error, unknown type) |
@@ -451,6 +452,7 @@ into the answer's structured content.
 | `When the agent inspects the reference of the "role" named "name"` | `app_inspect` with the reference a snapshot or a search gave for that item |
 | `When the agent calls the tool "name"` / `Given the agent has called the tool "name"` | any tool, without arguments |
 | `When the agent calls the tool "name" with:` + doc string | any tool, with the arguments in the doc string (labelled `json`) |
+| `When the agent calls the tool "name" until the answer's "/pointer" is V within N milliseconds, with:` + doc string (also `… is at least N within …`) | the tool, called again every 20 ms of application time until its answer holds V or N milliseconds have passed; the last answer is the one the next steps read |
 | `When the agent calls the tool "name" on the reference of the "role" named "name"` (also `… with:` + doc string) | any tool with `target` set to the reference a snapshot or a search gave for that item; the doc string holds the other arguments |
 | `When the agent calls the tool "app_batch" with N steps of "tool"` | a batch of N steps that press a key, for the limit on steps |
 | `When the agent asks for the log since its last request` | `app_logs` from where the last `app_logs` answer ended |
