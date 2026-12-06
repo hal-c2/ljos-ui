@@ -133,6 +133,9 @@ struct Owner {
     kind: Kind,
     serial: u64,
     generation: u32,
+    /// The generations [`stop`] cut off: nothing they said is delivered,
+    /// though it was on its way when they were stopped.
+    stopped_through: u32,
     /// The `source` the current worker was started for, as written.
     url: Url,
     /// The script's name, for the warnings about what was sent to it.
@@ -171,7 +174,9 @@ impl Owner {
     /// WorkerScript destroyed takes its owner with it, and one made after
     /// in the same place has a serial of its own.
     fn knows(&self, id: WorkerId) -> bool {
-        id.owner == self.serial && id.generation <= self.generation
+        id.owner == self.serial
+            && id.generation > self.stopped_through
+            && id.generation <= self.generation
     }
 
     /// Lets go of the retired workers whose threads have ended.
@@ -239,6 +244,7 @@ pub(crate) fn start(
             kind,
             serial,
             generation: 0,
+            stopped_through: 0,
             url: Url::default(),
             source: String::new(),
             current: None,
@@ -285,6 +291,24 @@ pub(crate) fn start(
         }
     }
     was_running
+}
+
+/// Stops every worker `me` has, now: what runs is cut off, what waits is
+/// dropped, and nothing any of them said is delivered after, though it
+/// was on its way. What `me` names is kept, so that what is sent after
+/// finds no worker; a change of it starts one.
+pub(crate) fn stop(e: &Engine, me: ObjectId) {
+    let gone = {
+        let workers = e.extension::<Workers>();
+        let mut owners = workers.owners.borrow_mut();
+        let Some(owner) = owners.get_mut(&me) else {
+            return;
+        };
+        owner.stopped_through = owner.generation;
+        (owner.current.take(), std::mem::take(&mut owner.retired))
+    };
+    // Stopped with the owners let go of: joining a thread waits for it.
+    drop(gone);
 }
 
 /// The script's text when the program carries it, else the file it is,

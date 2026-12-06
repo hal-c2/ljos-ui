@@ -62,9 +62,12 @@ impl Worker {
         let (e, me) = (cx.engine, cx.this);
         let module = e.untrack(|| e.get(me, Worker::MODULE)).unwrap_or_default();
         let url = Url(module.into());
-        if worker_script::start(e, me, Kind::Typed, url, None) {
-            set(e, me, Worker::READY, false);
-        }
+        // Named, so a message sent after is not taken for one to a module
+        // not yet started; then stopped at once, not retired: a retired
+        // worker answers for a grace, and a terminated one answers nothing.
+        worker_script::start(e, me, Kind::Typed, url, None);
+        worker_script::stop(e, me);
+        set(e, me, Worker::READY, false);
         set(e, me, Worker::ERROR, "the worker was terminated".to_owned());
         Ok(())
     }

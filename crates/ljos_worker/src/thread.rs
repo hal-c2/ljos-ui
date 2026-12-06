@@ -597,7 +597,16 @@ impl Serve {
                     let qt: Object = ctx.eval_with_options(QT_VALUES, options)?;
                     globals.set("Qt", qt)?;
                 }
-                Api::Module => globals.set("postMessage", send)?,
+                Api::Module => {
+                    globals.set("postMessage", send)?;
+                    // The compiler opens a module that writes the name of
+                    // one of `Qt`'s makers anywhere, a string's text
+                    // included, by asking for the file's `Qt`. A worker
+                    // has none (the checker's `worker-scope`): the ask
+                    // gives nothing rather than stopping the module.
+                    let no_qt = Function::new(ctx.clone(), |_url: Opt<Value<'js>>| ())?;
+                    globals.set("__ljos_qt", no_qt)?;
+                }
             }
             Ok(())
         })();

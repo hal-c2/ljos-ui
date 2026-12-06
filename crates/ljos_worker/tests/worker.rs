@@ -805,6 +805,34 @@ fn a_shipped_module_missing_an_import_warns_and_answers_nothing() {
 }
 
 #[test]
+fn a_shipped_module_that_names_a_qt_maker_still_answers() {
+    // The compiler opens a module that writes `resolvedUrl` anywhere, a
+    // string included, with the line that asks for the file's `Qt`. A
+    // worker has no `Qt` (the checker holds the module to that), so the
+    // line gives nothing rather than stopping the module.
+    let (mut owner, ui) = Owner::new(64);
+    let named = lowered(
+        "named.lts",
+        "const Qt = globalThis.__ljos_qt(__ljos_url);function onMessage(n) { return `resolvedUrl ${n}` }",
+        &["onMessage"],
+        &[],
+    );
+    let source = Source::Lowered {
+        entry: "named.lts".to_owned(),
+        scripts: vec![named],
+    };
+    let config = WorkerConfig {
+        api: Api::Module,
+        ..WorkerConfig::default()
+    };
+    let worker = start(ui, source, config);
+    worker.send(n(3.0)).expect("room");
+    owner.until("an answer", |got| count_replies(got) == 1);
+    assert_eq!(owner.replies(), vec![s("resolvedUrl 3")]);
+    assert_eq!(owner.warnings(), Vec::<String>::new());
+}
+
+#[test]
 fn the_script_logs_through_its_owner() {
     let (mut owner, ui) = Owner::new(64);
     let text =
