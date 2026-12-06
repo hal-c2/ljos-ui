@@ -12,4 +12,4 @@ The rest is in `git log`.
   `"standard"`, unless it registers the `modules.rs` its build script writes
   (`ljos::build`, docs/research/14-tree-shaking.md). Without either, the
   shell registers no standard module, and the program says so when it
-  starts (`ljos: warning: no standard module is registered`).
+  starts (`warning: no standard module is registered`, in the app's log).

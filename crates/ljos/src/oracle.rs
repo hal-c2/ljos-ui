@@ -44,6 +44,11 @@ struct NativeType {
     /// Registered as one object ([`Engine::register_singleton`]): a file
     /// reads its members, it does not make one.
     singleton: bool,
+    /// A library file that says `pragma Singleton` (a style's `IOSTheme`,
+    /// or one of an application's own library), as the dump's
+    /// `singletonFile` says. Whether another type is a file the dump does
+    /// not say, and none is taken for one.
+    file: bool,
     /// A file may make one: it is not only a holder of enums.
     creatable: bool,
     /// Inherited first; a later one of a name shadows an earlier.
@@ -77,6 +82,8 @@ struct NativeProperty {
     /// QML's `final` (`PropertyFlags::SEALED`), not the `FINAL` every Rust
     /// property has.
     sealed: bool,
+    /// `undefined` resets it (`PropertyInfo::reset`).
+    reset: bool,
 }
 
 impl NativeType {
@@ -86,6 +93,7 @@ impl NativeType {
             module,
             name: meta.name.to_string(),
             singleton,
+            file: false,
             creatable: meta.create.is_some(),
             properties: meta
                 .properties
@@ -97,6 +105,7 @@ impl NativeType {
                     readonly: p.is_readonly(),
                     required: p.flags.contains(PropertyFlags::REQUIRED),
                     sealed: p.flags.contains(PropertyFlags::SEALED),
+                    reset: p.reset.is_some(),
                 })
                 .collect(),
             signals: meta
@@ -135,7 +144,11 @@ impl NativeType {
         ty.checked = !module.is_empty();
         ty.module = module;
         ty.name.clone_from(&entry.name);
-        ty.singleton = entry.singleton;
+        // A singleton file is one object as a native singleton is, so
+        // `Theme.member` reads that object; `file` is what refuses a file
+        // that declares one.
+        ty.singleton = entry.singleton || entry.singleton_file;
+        ty.file = entry.singleton_file;
         ty.creatable = entry.creatable;
         for p in &entry.properties {
             ty.properties.push(NativeProperty {
@@ -145,6 +158,9 @@ impl NativeType {
                 readonly: p.readonly,
                 required: p.required,
                 sealed: p.sealed,
+                // The dump does not say which properties reset: a type
+                // known only from it takes `undefined` nowhere.
+                reset: false,
             });
         }
         // The dump leaves out the change signals the Engine makes for a
@@ -235,12 +251,15 @@ impl EngineOracle {
                     continue;
                 }
                 if let Some(meta) = engine.lookup_type(&module.uri, &ty.name) {
-                    // The dump marks native singletons only. A library file
-                    // that says `pragma Singleton` (a style's `IOSTheme`) is
-                    // one object too, so `Theme.member` reads that object
-                    // rather than an attached or static member of a type.
-                    let singleton = ty.singleton || engine.is_singleton_type(&module.uri, &ty.name);
-                    natives.push(NativeType::from_meta(&meta, module.uri.clone(), singleton));
+                    // A library file that says `pragma Singleton` (a style's
+                    // `IOSTheme`) is one object too, so `Theme.member` reads
+                    // that object rather than an attached or static member
+                    // of a type. The dump says so, as it does for a build
+                    // that reads only the dump ([`from_dump`](Self::from_dump)).
+                    let singleton = ty.singleton || ty.singleton_file;
+                    let mut native = NativeType::from_meta(&meta, module.uri.clone(), singleton);
+                    native.file = ty.singleton_file;
+                    natives.push(native);
                 }
             }
         }
@@ -433,6 +452,7 @@ fn qt_property(property: FrontProperty<QtType>) -> FrontProperty<EngineType> {
         is_list: property.is_list,
         is_readonly: property.is_readonly,
         is_final: property.is_final,
+        has_reset: property.has_reset,
         value: property.value.map(EngineType::Qt),
     }
 }
@@ -488,6 +508,15 @@ impl TypeOracle for EngineOracle {
         }
     }
 
+    /// A native type is taken for a file only when it is a library's
+    /// singleton file; the engine is not asked about other files.
+    fn is_file(&self, ty: EngineType) -> bool {
+        match ty {
+            EngineType::Qt(ty) => QtTypeOracle.is_file(ty),
+            EngineType::Native(i) => self.native(i).file,
+        }
+    }
+
     fn property(&self, ty: EngineType, name: &str) -> Option<FrontProperty<EngineType>> {
         match ty {
             EngineType::Qt(ty) => QtTypeOracle.property(ty, name).map(qt_property),
@@ -512,6 +541,7 @@ impl TypeOracle for EngineOracle {
                     is_list: info.list || matches!(info.ty, TypeTag::List(_)),
                     is_readonly: info.readonly,
                     is_final: info.sealed,
+                    has_reset: info.reset,
                     value: match &info.ty {
                         TypeTag::Group(n) | TypeTag::Object(Some(n)) | TypeTag::List(Some(n)) => {
                             self.named(n.as_str())

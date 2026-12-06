@@ -28,6 +28,8 @@ ljos_media = { path = "../ljos_media", optional = true, default-features = false
 # Only with `webengine`: QtWebEngine on CEF, registered beside the
 # standard modules.
 ljos_webengine = { path = "../ljos_webengine", optional = true }
+# Only with `webrtc`: Ljos.WebRtc, registered beside the other modules.
+ljos_webrtc = { path = "../ljos_webrtc", optional = true }
 # The HTTP fetcher, and (below, off Android) the desktop's own clipboard
 # and dialogs, which only the shell's loop installs; the other hosts keep
 # the in-process ones.
@@ -83,7 +85,7 @@ blocking.workspace = true
 # The platform's own style, as Qt's default there.
 ljos_styles = { path = "../ljos_styles", features = ["macos"] }
 objc2.workspace = true
-objc2-app-kit = { workspace = true, features = ["NSWorkspace", "NSAccessibility", "NSDragging", "NSDraggingItem", "NSDraggingSession", "NSEvent", "NSGraphicsContext", "NSImage", "NSPasteboard", "NSPasteboardItem", "NSView", "NSWindow", "objc2-quartz-core", "NSMenu", "NSMenuItem", "NSCell"] }
+objc2-app-kit = { workspace = true, features = ["NSWorkspace", "NSAccessibility", "NSDragging", "NSDraggingItem", "NSDraggingSession", "NSEvent", "NSGraphicsContext", "NSImage", "NSBitmapImageRep", "NSImageRep", "NSGraphics", "NSPasteboard", "NSPasteboardItem", "NSView", "NSWindow", "objc2-quartz-core", "NSMenu", "NSMenuItem", "NSCell"] }
 objc2-foundation = { workspace = true, features = ["NSNotification", "NSOperation", "block2", "NSArray", "NSData", "NSGeometry", "NSProcessInfo", "NSUserDefaults", "NSDictionary", "NSValue", "NSURL"] }
 block2.workspace = true
 # The wgpu painter's layer, tagged sRGB (src/srgb_layer.rs).
@@ -187,6 +189,8 @@ media-audio = ["media", "ljos_media/audio"]
 media-camera = ["media", "ljos_media/v4l2"]
 # QtWebEngine: live pages drawn off-screen by CEF into the scene.
 webengine = ["dep:ljos_webengine", "ljos_webengine/cef"]
+# Ljos.WebRtc: peer connections and data channels.
+webrtc = ["dep:ljos_webrtc"]
 # QtQuick3D's views: drawn by the painter on its own device (egui-wgpu's, or
 # wgpu on the GL painter's context), and off-screen and read back where the
 # painter is the processor.

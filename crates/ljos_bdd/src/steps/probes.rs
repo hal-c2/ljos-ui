@@ -1330,6 +1330,27 @@ fn did_no_work(w: &mut LjosWorld) -> StepResult {
     })
 }
 
+// What a host would be woken for while time passes and nobody touches the
+// application: its timers' deadlines, frames of something moving.
+#[when("the application's wakes are counted")]
+fn timer_wakes_are_counted(w: &mut LjosWorld) -> StepResult {
+    w.each(|b| b.probes()?.count_timer_wakes())
+}
+
+#[then(regex = r"^the application woke at most (\d+) times? since its wakes were counted$")]
+fn timer_woke_at_most(w: &mut LjosWorld, most: u64) -> StepResult {
+    w.each(|b| {
+        let woke = b.probes()?.timer_wakes_since_counted()?;
+        if woke <= most {
+            Ok(())
+        } else {
+            Err(BackendError::Failed(format!(
+                "the application woke {woke} times since its wakes were counted, more than {most}"
+            )))
+        }
+    })
+}
+
 // Nothing would wake the application: 0 % CPU when idle.
 #[then("the application has nothing scheduled")]
 fn nothing_scheduled(w: &mut LjosWorld) -> StepResult {

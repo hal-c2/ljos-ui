@@ -15,6 +15,7 @@ use ljos_jni::jni::objects::{JIntArray, JString, JValue};
 use ljos_jni::jni::{jni_sig, jni_str};
 use ljos_jni::{services, with_java};
 
+use crate::clipboard::has_text_from_read;
 use crate::{
     BadgeService, ClipboardError, ClipboardImage, ClipboardMode, ClipboardService, OpenUrlService,
 };
@@ -44,6 +45,8 @@ impl ClipboardService for AndroidClipboard {
                     &[JValue::Object(context)],
                 )?
                 .l()?;
+            // Null is a clipboard that could not be read; one that holds
+            // no text is "" (see `has_text`).
             if text.is_null() {
                 return Ok(None);
             }
@@ -54,6 +57,17 @@ impl ClipboardService for AndroidClipboard {
             log::warn!("the clipboard was not read: {e}");
             None
         })
+    }
+
+    /// `LjosServices.clipboardText` answers "" for a clipboard that holds
+    /// no text (a copied picture, a `content:` URI that gives none), so a
+    /// picture copied in another application is `Some(false)` and a paste
+    /// gets nothing (#997). It answers null only when `getPrimaryClip`
+    /// gives no clip, which since Android 10 is also what an application
+    /// without focus is refused: nothing is known then, so `None`, and a
+    /// paste may use what was copied in this application before.
+    fn has_text(&self, mode: ClipboardMode) -> Option<bool> {
+        has_text_from_read(self.text(mode).as_deref())
     }
 
     fn set_text(&self, mode: ClipboardMode, text: &str) -> Result<(), ClipboardError> {
@@ -345,6 +359,13 @@ mod tests {
             AndroidClipboard.clear(ClipboardMode::Selection),
             Err(ClipboardError::Unavailable)
         );
+    }
+
+    #[test]
+    fn a_clipboard_not_read_says_nothing() {
+        // A test binary has no application, so no Java side to ask.
+        assert_eq!(AndroidClipboard.has_text(ClipboardMode::Clipboard), None);
+        assert_eq!(AndroidClipboard.has_text(ClipboardMode::Selection), None);
     }
 
     #[test]

@@ -1130,7 +1130,7 @@ fn prepare(
 #[cfg(any(test, not(feature = "standard")))]
 fn no_standard_module<T>(registered: &[T]) -> Option<&'static str> {
     registered.is_empty().then_some(
-        "ljos: warning: no standard module is registered: turn on ljos's `standard` feature, \
+        "no standard module is registered: turn on ljos's `standard` feature, \
          or register the modules.rs a build writes (ljos::build)",
     )
 }
@@ -1147,7 +1147,9 @@ fn install(engine: &Engine, modules: Vec<Module>, source: Source) {
     // existed is the one that meets this.
     #[cfg(not(feature = "standard"))]
     if let Some(warning) = no_standard_module(&engine.registered_parts()) {
-        eprintln!("{warning}");
+        // Through the engine's log, which reaches the app's log handler
+        // where stderr goes nowhere (Android); it adds the `warning:` level.
+        engine.warn(warning.to_owned());
     }
     #[cfg(feature = "dev-qml")]
     if let Some(source) = &source.source {

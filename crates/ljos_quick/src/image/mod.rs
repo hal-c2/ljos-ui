@@ -601,7 +601,7 @@ fn reload(e: &Engine, me: ObjectId) {
         finish(e, me, key, picture, cache, None);
         return;
     }
-    if is_local(&key.url) && !asynchronous {
+    if store.is_at_hand(&key.url) && !asynchronous {
         let plain = key.request.width == 0
             && key.request.height == 0
             && key.request.clip.is_none()

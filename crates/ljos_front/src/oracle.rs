@@ -41,6 +41,18 @@ pub trait TypeOracle {
         true
     }
 
+    /// The type is a QML file of its module's (`Colors.qml`), not one the
+    /// runtime implements. A singleton written so is one object that no
+    /// file may declare again (Qt: "Composite Singleton Type … is not
+    /// creatable"), and that is the question this answers: ask it of a
+    /// type [`is_singleton`](Self::is_singleton) holds for. Of any other
+    /// type an oracle may not know: [`QtTypeOracle`] knows every file of
+    /// its table, but an engine's oracle knows a library's file only by its
+    /// `pragma Singleton`. An oracle that cannot tell says it is not.
+    fn is_file(&self, _ty: Self::Type) -> bool {
+        false
+    }
+
     fn property(&self, ty: Self::Type, name: &str) -> Option<Property<Self::Type>>;
 
     /// The names a handler of the signal `name` may call its arguments; None
@@ -320,6 +332,9 @@ pub struct Property<T> {
     /// No type deriving from the one that has it may declare a member of
     /// its name.
     pub is_final: bool,
+    /// Giving it `undefined` resets it, as a size goes back to its implicit
+    /// size and an anchor is taken away: it is written `reset` in the table.
+    pub has_reset: bool,
     /// The type of the value, for what is under it: `font.bold`.
     pub value: Option<T>,
 }
@@ -336,6 +351,7 @@ impl<T> Property<T> {
             is_list,
             is_readonly,
             is_final: false,
+            has_reset: false,
             value: None,
         }
     }
@@ -417,6 +433,10 @@ impl TypeOracle for QtTypeOracle {
 
     fn is_creatable(&self, ty: QtType) -> bool {
         ty.0.is_creatable
+    }
+
+    fn is_file(&self, ty: QtType) -> bool {
+        ty.0.qml_file.is_some()
     }
 
     fn property(&self, ty: QtType, name: &str) -> Option<Property<QtType>> {
@@ -673,6 +693,7 @@ fn qt_property(property: &'static qt_types::Property) -> Property<QtType> {
         is_list: property.is_list,
         is_readonly: property.is_readonly,
         is_final: property.is_final,
+        has_reset: property.has_reset,
         value: property.value_type().map(QtType),
     }
 }

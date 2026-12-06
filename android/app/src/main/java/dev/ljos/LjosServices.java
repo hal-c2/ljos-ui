@@ -90,7 +90,13 @@ public final class LjosServices {
     // The clipboard. Android lets only the application with focus read it,
     // and its listeners and its manager belong to the main thread.
 
-    /** The clipboard's text; empty when it holds none, null when it cannot be read. */
+    /**
+     * The clipboard's text; empty when it holds none, null when it cannot be
+     * read. Null only when there is no clip, which since Android 10 is also
+     * what an application without focus is given, so it cannot mean "no
+     * text": the Rust side ({@code AndroidClipboard.has_text}) reads "" as no
+     * text and null as nothing known.
+     */
     public static String clipboardText(Context context) throws Exception {
         ClipData.Item item = clipboardItem(context);
         if (item == null) {

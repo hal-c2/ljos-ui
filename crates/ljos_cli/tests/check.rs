@@ -157,3 +157,34 @@ fn a_root_without_reaches_is_refused() {
     assert_eq!(out.status.code(), Some(2), "{err}");
     assert!(err.contains("--reaches"), "{err}");
 }
+
+/// A module's singleton written in QML is one object, as a project's is:
+/// a file that declares one as an object is refused with Qt's words, where
+/// it would otherwise make an object nothing of the declaration reaches
+/// (#973).
+#[test]
+fn an_object_of_a_modules_singleton_file_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        "Main.qml",
+        "import QtQuick\nimport Ljos.Design\nItem {\n    Colors { }\n}\n",
+    );
+    let out = ljos(&["check", dir.path().to_str().unwrap()]);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "{err}");
+    assert!(
+        err.contains("Main.qml:4:5: error: Composite Singleton Type Colors is not creatable."),
+        "{err}"
+    );
+
+    // A type of the module that is not a singleton is still made.
+    write(
+        dir.path(),
+        "Main.qml",
+        "import QtQuick\nimport Ljos.Design\nRectangle {\n    MoveBehavior on x { }\n}\n",
+    );
+    let out = ljos(&["check", dir.path().to_str().unwrap()]);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{err}");
+}
