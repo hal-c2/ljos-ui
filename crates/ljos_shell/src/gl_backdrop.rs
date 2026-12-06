@@ -949,7 +949,18 @@ unsafe fn link(gl: &glow::Context, text: &Text) -> Result<glow::Program, String>
             (glow::VERTEX_SHADER, &text.vertex),
             (glow::FRAGMENT_SHADER, &text.fragment),
         ] {
-            let s = gl.create_shader(kind)?;
+            // glow's handles have no Drop: every way out frees what this
+            // made, as `link_all` does one level up.
+            let s = match gl.create_shader(kind) {
+                Ok(s) => s,
+                Err(e) => {
+                    for s in shaders {
+                        gl.delete_shader(s);
+                    }
+                    gl.delete_program(p);
+                    return Err(e);
+                }
+            };
             gl.shader_source(s, source);
             gl.compile_shader(s);
             if !gl.get_shader_compile_status(s) {
