@@ -4,7 +4,7 @@
 //! scene, the renderer and the shell, so two Ljós programs on one machine
 //! hold two copies of the same code on disk and in memory. A program that
 //! depends on this crate (`use ljos_dylib as _;`) links `ljos` and
-//! everything under it from `libljos_dylib-<hash>.so` instead, and every
+//! everything under it from `libljos_dylib<hash>.so` instead, and every
 //! program of a set maps that one file, sharing its pages
 //! (docs/research/15-runtime-modules.md, step D1).
 //!
