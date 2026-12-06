@@ -956,6 +956,26 @@ Feature: A program built from a directory carries only what its files reach
         | file        |
         | i18n/de.ljl |
 
+    Scenario: A catalogue that names no language is carried for any locale
+      Given the file "i18n/app.ts":
+        """xml
+        <?xml version="1.0" encoding="utf-8"?>
+        <!DOCTYPE TS>
+        <TS version="2.1">
+        <context><name>Main</name>
+          <message><source>Open</source><translation>Opna</translation></message>
+        </context>
+        </TS>
+        """
+      When the project is packed shaken for the locale "is"
+      Then the pack carries the files:
+        | file         |
+        | i18n/app.ljl |
+        | i18n/is.ljl  |
+      And the pack lists as left out the files:
+        | file        |
+        | i18n/de.ljl |
+
     Scenario: The bundle says what it carries of the catalogues
       When the author runs "mise-tasks/bundle . --dry --locale is"
       Then the command exits with status 0

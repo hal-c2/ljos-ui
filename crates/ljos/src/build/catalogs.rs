@@ -83,15 +83,23 @@ pub(super) fn carry(
     let mut report = Catalogues::default();
     let mut characters = BTreeSet::new();
     for (language, catalogs) in read(dirs)? {
+        // `read` keys a catalogue that names no language by its file's
+        // name; it serves none, so no locale list leaves it out, and the
+        // pack keeps it naming none, as `ljos run` installs it.
+        let named = catalogs
+            .iter()
+            .map(Catalog::language)
+            .find(|l| !l.is_empty())
+            .unwrap_or("");
         if let Some(locales) = shaking.locales
-            && !language.is_empty()
+            && !named.is_empty()
             && !ships(&language, locales)
         {
             source.insert_left_out_file(file_of(&language));
             report.left_out.insert(language);
             continue;
         }
-        let mut all = Catalog::new(&language);
+        let mut all = Catalog::new(named);
         // The program installs one file of a language in name order, and
         // the one installed last wins a message both have: merged with
         // the first insert winning, the last file goes in first.
@@ -100,7 +108,7 @@ pub(super) fn carry(
         }
         let reached = match shaking.reach {
             Some(reach) if reach.translating.is_empty() => {
-                let mut kept = Catalog::new(&language);
+                let mut kept = Catalog::new(named);
                 copy(&mut kept, &all, &|key| reached(reach, key));
                 kept
             }
