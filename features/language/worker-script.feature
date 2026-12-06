@@ -38,6 +38,10 @@
 #   a `url` is `{}` (Ljós gives its text); `Qt.size` and `Qt.rect` are their
 #   fields, a rect's edges with them. An object or array that holds itself
 #   crashed qml6; Ljós refuses that send (runtime/worker-script-inbox.feature).
+# - A `list<>` property, sent whole or inside a value, is not an array: it is
+#   an object of its indices. A list of values (`list<int>`) has no `length`;
+#   a list of objects has its objects `undefined` and a `length`. A `var`
+#   holding an array stays an array.
 # - A ListModel sent to the worker is the same model: what the worker appends
 #   shows in the UI after the worker calls `sync()`, and not before.
 # - Destroying a WorkerScript while its script works: no reply arrives and
@@ -276,6 +280,7 @@ Feature: WorkerScript runs a script on a thread of its own
           id: root
           objectName: "root"
           property string seen: ""
+          property url link: "https://example.com/a"
           property var worker: WorkerScript {
               id: script
               source: "describe.js"
@@ -332,6 +337,49 @@ Feature: WorkerScript runs a script on a thread of its own
       | Qt.point(1, 2)                                                          | object{x=number:1,y=number:2}            |
       | Qt.size(3, 4)                                                           | object{width=number:3,height=number:4}   |
       | Qt.rect(1, 2, 3, 4)                                                     | object{x=number:1,y=number:2,width=number:3,height=number:4,left=number:1,right=number:4,top=number:2,bottom=number:6} |
+
+    # qml6 gives a url `{}`; a script of Ljós holds a url as its text, and the copy keeps it.
+    @qt-diverges
+    Examples: a url is its text
+      | value     | seen                         |
+      | root.link | string:https://example.com/a |
+
+  Scenario: A list property is an object of its indices, sent whole or inside a value
+    Given the file "lists.js":
+      """js
+      function describe(v) {
+          if (v === undefined) return "undefined"
+          if (typeof v !== "object") return typeof v + ":" + String(v)
+          if (Array.isArray(v)) return "array[" + v.length + "]"
+          return "object{" + Object.keys(v).map(function (k) { return k + "=" + describe(v[k]) }).join(",") + "}"
+      }
+      WorkerScript.onMessage = function (message) { WorkerScript.sendMessage(describe(message)) }
+      """
+    And the QML:
+      """qml
+      import QtQml
+      QtObject {
+          id: root
+          objectName: "root"
+          property string seen: ""
+          property list<int> ints: [1, 2, 3]
+          property list<QtObject> objs: [QtObject {}, QtObject {}]
+          property var worker: WorkerScript {
+              id: script
+              source: "lists.js"
+              onMessage: (answer) => root.seen += answer + ";"
+          }
+          function send() {
+              script.sendMessage(root.ints)
+              script.sendMessage(root.objs)
+              script.sendMessage({ i: root.ints, o: root.objs })
+          }
+      }
+      """
+    When 300 milliseconds pass
+    And the method "send" of "root" is called
+    And 300 milliseconds pass
+    Then the property "seen" of "root" is "object{0=number:1,1=number:2,2=number:3};object{0=undefined,1=undefined,length=number:2};object{i=object{0=number:1,1=number:2,2=number:3},o=object{0=undefined,1=undefined,length=number:2}};"
 
   Scenario: Every answer of a flood comes back, in order
     Given the file "flood.js":
