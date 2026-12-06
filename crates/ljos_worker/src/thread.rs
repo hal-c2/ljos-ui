@@ -513,17 +513,16 @@ impl Serve {
                         seq += 1;
                         self.shared.running.store(seq, Ordering::Release);
                         self.arm();
-                        // One flag load a message while nobody records.
+                        // One load a message while nobody records.
                         let timed = self
                             .shared
-                            .profiled
-                            .load(Ordering::Relaxed)
-                            .then(Instant::now);
+                            .recording()
+                            .map(|recording| (recording, Instant::now()));
                         ctx.with(|ctx| self.handle(&ctx, &value));
-                        if let Some(began) = timed {
+                        if let Some((recording, began)) = timed {
                             let waited = self.clock.waited.get();
                             self.shared
-                                .record_script(began.elapsed().saturating_sub(waited));
+                                .record_script(recording, began.elapsed().saturating_sub(waited));
                         }
                         self.settle(rt);
                     }
