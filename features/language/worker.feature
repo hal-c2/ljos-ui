@@ -279,6 +279,65 @@ Feature: A Worker runs a typed module on a thread of its own
     And 300 milliseconds pass
     Then the property "shown" of "root" is "1,2,3"
 
+  Scenario: Records a script puts in a list property reach the module as records
+    Given the file "rows.ts":
+      """ts
+      export interface Row { readonly name: string }
+      """
+    And the file "names.lts":
+      """ts
+      export type Row = { readonly name: string }
+      export function onMessage(rows: readonly Row[]): string {
+        return rows.map((row) => row.name).join(",")
+      }
+      """
+    And the file "Main.ljos":
+      """ljos
+      import "rows.ts" as Rows
+      Item {
+        id: root
+        objectName: "root"
+        property list<Rows.Row> rows: []
+        property string shown: ""
+        Worker { id: namer; module: "./names.lts"; onMessage: (names) => root.shown = names }
+        function send() {
+          root.rows = [{ name: "b" }, { name: "a" }]
+          namer.postMessage(root.rows)
+        }
+      }
+      """
+    When "Main.ljos" is loaded
+    And the method "send" of "root" is called
+    And 300 milliseconds pass
+    Then the property "shown" of "root" is "b,a"
+
+  Scenario: A Worker that is a component's root runs the module its own file ships
+    Given the file "join.lts":
+      """ts
+      export function onMessage(items: readonly number[]): string {
+        return [...items].sort((a, b) => a - b).join(",")
+      }
+      """
+    And the file "Sorter.ljos":
+      """ljos
+      Worker { module: "./join.lts" }
+      """
+    And the file "Main.ljos":
+      """ljos
+      Item {
+        id: root
+        objectName: "root"
+        property string shown: ""
+        Sorter { id: sorter; onMessage: (reply) => root.shown = String(reply) }
+        function sort() { sorter.postMessage([2, 1]) }
+      }
+      """
+    When "Main.ljos" is loaded
+    And the method "sort" of "root" is called
+    And 300 milliseconds pass
+    Then the property "shown" of "root" is "1,2"
+    And the application has no fault
+
   Rule: The checker types both directions from the module
 
     Background:
@@ -457,4 +516,154 @@ Feature: A Worker runs a typed module on a thread of its own
         Main.ljos:1:26: error: "./empty.lts" exports no `onMessage(message)` for a Worker to call [worker-module]
         3 files, 1 errors, 0 warnings
         ljos: 1 errors
+        """
+
+    Scenario: A worker module re-exports no value from a JavaScript file
+      Given the file "old.js":
+        """js
+        export function twice(n) { return n * 2 }
+        """
+      And the file "old.d.ts":
+        """ts
+        export declare function twice(n: number): number
+        """
+      And the file "twice.lts":
+        """ts
+        export { twice } from "./old.js"
+        export function onMessage(n: number): number { return n }
+        """
+      And the file "Main.ljos":
+        """ljos
+        Worker { module: "./twice.lts" }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        twice.lts:1:31: error: a worker module imports only `.lts` and `.ts` modules, and "./old.js" is JavaScript: write it as a module beside this one [worker-scope]
+        4 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
+    Scenario: onMessage writes its return type, which types the Worker's message
+      Given the file "work.ts":
+        """ts
+        export function onMessage(n: number) { return () => n }
+        """
+      And the file "Main.ljos":
+        """ljos
+        Worker { module: "./work.ts" }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        work.ts:1:25: error: a Worker's `message` is typed by what `onMessage` returns: write its return type, `onMessage(message: In): Out` [worker-message]
+        3 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
+    Scenario: onMessage is called with the message alone, so a parameter after it is optional
+      Given the file "scale.lts":
+        """ts
+        export type Options = { readonly factor: number }
+        export function onMessage(n: number, options: Options): number { return n * options.factor }
+        """
+      And the file "Main.ljos":
+        """ljos
+        Worker { module: "./scale.lts" }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        scale.lts:2:25: error: a Worker calls `onMessage` with the message alone, and `options` is a parameter it needs after it: make it optional, or send it in the message [worker-message]
+        3 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
+    Scenario: A Promise in what onMessage returns is settled before it is posted
+      Given the file "maybe.lts":
+        """ts
+        async function later(n: number): Promise<number> { return n }
+        export function onMessage(n: number): number | Promise<number> {
+          return n > 0 ? n : later(0)
+        }
+        """
+      And the file "Main.ljos":
+        """ljos
+        Item {
+          property real shown: 0
+          Worker { module: "./maybe.lts"; onMessage: (reply) => shown = reply }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        3 files, 0 errors, 0 warnings
+        """
+
+    Scenario: What the file sends is copied as it is, even to a module that takes anything
+      Given the file "any.lts":
+        """ts
+        export function onMessage(message: unknown): string { return typeof message }
+        """
+      And the file "Main.ljos":
+        """ljos
+        Item {
+          Worker { id: worker; module: "./any.lts" }
+          function send() { worker.postMessage(() => 1) }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Main.ljos:3:48: error: a worker's message is copied, and `() => 1` is a function, which is not [worker-message]
+        3 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
+    Scenario: A worker module posts by calling postMessage by its name
+      Given the file "progress.lts":
+        """ts
+        const send = postMessage
+        export function onMessage(n: number): number {
+          send("half")
+          return n
+        }
+        """
+      And the file "Main.ljos":
+        """ljos
+        Worker { module: "./progress.lts" }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        progress.lts:1:22: error: a worker module calls `postMessage(value)` by its name, so the Worker's `message` is typed by what it posts [worker-message]
+        3 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
+    Scenario: A Worker's module changes to one the file ships, of the same types
+      Given the file "hello.lts":
+        """ts
+        export function onMessage(name: string): string { return `hello ${name}` }
+        """
+      And the file "count.lts":
+        """ts
+        export function onMessage(text: string): number { return text.length }
+        """
+      And the file "Main.ljos":
+        """ljos
+        Item {
+          Worker { module: "./count.lts" }
+          Worker { id: worker; module: "./hello.lts" }
+          function count() { worker.module = "./count.lts" }
+          function leave() { worker.module = "./gone.lts" }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Main.ljos:4:46: error: a Worker keeps the types of "./hello.lts", which takes a string and posts a string, and "./count.lts" takes a string and posts a number [worker-module]
+        Main.ljos:5:46: error: "./gone.lts" is not a module the file ships: a Worker changes `module` to one another Worker of the file names, `Worker { module: "./gone.lts" }` [worker-module]
+        4 files, 2 errors, 0 warnings
+        ljos: 2 errors
         """
