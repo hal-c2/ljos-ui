@@ -5279,7 +5279,6 @@ dependencies = [
  "ljos_front",
  "ljos_ir",
  "ljos_platform",
- "ljos_quick",
  "ljos_reactive",
  "ljos_render",
  "ljos_route",

@@ -290,13 +290,138 @@ Item {
     let pink = Color::from_rgba8(255, 0, 255, 255);
     let item = |name| find(&e, root, name);
     assert_eq!(glyphs(&s, item("styled"), pink), 4);
-    for name in ["rich", "markdown"] {
+    // Markdown has links only where the reader is linked; without it the
+    // marks are shown as written (the test after this one).
+    let linked: &[&str] = if ljos_text::rich::MARKDOWN {
+        &["rich", "markdown"]
+    } else {
+        &["rich"]
+    };
+    for &name in linked {
         assert_eq!(glyphs(&s, item(name), BLUE), 4, "{name}");
         assert_eq!(glyphs(&s, item(name), pink), 0, "{name}");
         // The underline of a link is its glyphs' own bar.
         assert_eq!(bars(&s, item(name), BLUE), 1, "{name}");
     }
     assert_eq!(glyphs(&s, item("own"), GREEN), 4);
+}
+
+/// A shaken build whose QML reached no Markdown, given some anyway, shows
+/// it as the plain text it is written in and says, once, how to build the
+/// reader in (docs/research/14-tree-shaking.md S5).
+#[cfg(not(feature = "markdown"))]
+#[test]
+fn markdown_a_build_left_out_is_plain_text_and_says_how_to_build_it_in() {
+    // The reader is ljos_text's own default, so a run that also tests
+    // ljos_text with its defaults links it although this crate's `markdown`
+    // is off: then there is no fallback to see.
+    if ljos_text::rich::MARKDOWN {
+        eprintln!("ljos_text reads Markdown in this run: nothing left out to check");
+        return;
+    }
+    let e = engine();
+    let (root, s) = shown(
+        &e,
+        r##"
+import QtQuick
+Item {
+    width: 400; height: 300
+    Text { objectName: "markdown"; textFormat: Text.MarkdownText; text: "**bold** [here](x)" }
+    Text { objectName: "plain"; y: 100; textFormat: Text.PlainText; text: "**bold** [here](x)" }
+    Text { objectName: "heading"; y: 200; textFormat: Text.MarkdownText; text: "# Title" }
+}
+"##,
+    );
+    let markdown = find(&e, root, "markdown");
+    assert_eq!(
+        implicit(&e, markdown),
+        implicit(&e, find(&e, root, "plain"))
+    );
+    // No link was read, so nothing is in a link's blue.
+    assert_eq!(glyphs(&s, markdown, BLUE), 0);
+    let told: Vec<_> = e
+        .take_log()
+        .into_iter()
+        .filter(|entry| entry.category == "ljos.build")
+        .collect();
+    assert_eq!(told.len(), 1, "once per engine: {told:?}");
+    assert_eq!(told[0].level, ljos_engine::LogLevel::Warning);
+    let message = &told[0].message;
+    for part in [
+        "Markdown is shown as plain text",
+        "left out the Markdown reader",
+        "--with markdown",
+    ] {
+        assert!(message.contains(part), "{part:?} in {message:?}");
+    }
+}
+
+/// A Markdown file a build left the reader out of is told of before the
+/// editor takes it in: what hears the warning may read the editor.
+#[cfg(not(feature = "markdown"))]
+#[test]
+fn a_markdown_file_a_build_left_out_is_told_of_before_the_editor_takes_it_in() {
+    if ljos_text::rich::MARKDOWN {
+        eprintln!("ljos_text reads Markdown in this run: nothing left out to check");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("ljos-markdown-left-out-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("notes.md");
+    std::fs::write(&file, "**bold**").unwrap();
+    let e = engine();
+    // AutoText: the file's suffix says Markdown (a TextEdit is PlainText
+    // unless told).
+    let edit = load(
+        &e,
+        "import QtQuick\nTextEdit { textFormat: TextEdit.AutoText }\n",
+    );
+    let doc = get(&e, edit, "textDocument")
+        .as_object()
+        .expect("its document");
+    let heard = std::rc::Rc::new(std::cell::Cell::new(0));
+    // What the listener's read came to: a native method's panic is caught
+    // and comes back as an error, so the error is what says the editor was
+    // still borrowed.
+    let read = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let weak = e.downgrade();
+    let counted = heard.clone();
+    let got = read.clone();
+    e.add_log_listener(move |entry| {
+        if entry.category != "ljos.build" {
+            return;
+        }
+        counted.set(counted.get() + 1);
+        if let Some(e) = weak.upgrade() {
+            // Reads the editor's text, as a log view might.
+            let r = e.invoke_by_name(edit, "getText", &[Value::Int(0), Value::Int(1)]);
+            *got.borrow_mut() = Some(r.map(|_| ()).map_err(|err| err.to_string()));
+        }
+    });
+    set(
+        &e,
+        doc,
+        "source",
+        Value::from(format!("file://{}", file.display()).as_str()),
+    );
+    ljos_platform::Platform::of(&e).finish(&e);
+    let error = get(&e, doc, "errorString").to_js_string();
+    assert_eq!(num(&e, doc, "status"), 2.0, "loaded: {}", error.as_str());
+    assert_eq!(heard.get(), 1);
+    assert_eq!(
+        read.borrow().clone(),
+        Some(Ok(())),
+        "the listener read the editor"
+    );
+    // Its characters are the file's, read as plain text (`text` is the
+    // document written back as Markdown).
+    let length = Value::Int(num(&e, edit, "length") as i32);
+    let shown = e
+        .invoke_by_name(edit, "getText", &[Value::Int(0), length])
+        .expect("getText");
+    assert_eq!(shown.to_js_string().as_str(), "**bold**");
+    std::fs::remove_file(&file).unwrap();
+    std::fs::remove_dir(&dir).unwrap();
 }
 
 #[test]

@@ -140,6 +140,8 @@ reach_out="$("$ljos" "${reach_args[@]}" "$dir")" || die "$(task_name): cannot te
 reaches="" needs="" style="" carries="" files="" computed=()
 while IFS= read -r line; do
   case "$line" in
+    # A root that reaches nothing prints a bare `reaches`.
+    "reaches") reaches="" ;;
     "reaches "*) reaches="${line#reaches }" ;;
     "needs "*) needs="$line" ;;
     "style: "* | "carries every style") [ -n "$style" ] || style="$line" ;;

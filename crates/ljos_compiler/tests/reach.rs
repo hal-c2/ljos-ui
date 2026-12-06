@@ -259,6 +259,21 @@ fn a_picture_from_the_network_needs_the_client() {
 }
 
 #[test]
+fn a_picture_at_an_address_put_together_needs_the_client() {
+    let (analysis, _) = analyse(&[(
+        "Main.qml",
+        "import QtQuick\n\nImage {\n    source: \"https\" + \"://example.org/logo.png\"\n}\n",
+    )]);
+    assert_eq!(needs(&analysis), [Need::Network]);
+    let (analysis, _) = analyse(&[(
+        "Main.qml",
+        "import QtQuick\n\nImage {\n    property string host\n    \
+         source: \"https\" + \"://\" + host + \"/logo.png\"\n}\n",
+    )]);
+    assert_eq!(needs(&analysis), [Need::Network]);
+}
+
+#[test]
 fn a_request_a_handler_sends_needs_the_client() {
     let (analysis, _) = analyse(&[(
         "Main.qml",
@@ -351,6 +366,49 @@ fn a_computed_format_is_a_warning_that_names_markdown() {
         warnings[0].diagnostic.message.contains("--with markdown"),
         "{}",
         warnings[0].diagnostic.message
+    );
+}
+
+#[test]
+fn a_format_set_through_an_alias_is_the_texts() {
+    let label = (
+        "Label.qml",
+        "import QtQuick\n\nItem {\n    property alias format: text.textFormat\n    \
+         Text {\n        id: text\n    }\n}\n",
+    );
+    let (analysis, _) = analyse(&[
+        ("Main.qml", "import QtQuick\n\nLabel {\n    format: 3\n}\n"),
+        label,
+    ]);
+    assert_eq!(needs(&analysis), [Need::Markdown]);
+    let (analysis, _) = analyse(&[
+        (
+            "Main.qml",
+            "import QtQuick\n\nLabel {\n    property int chosen\n    format: chosen\n}\n",
+        ),
+        label,
+    ]);
+    assert!(
+        analysis.reach.needs.is_empty(),
+        "{:?}",
+        analysis.reach.needs
+    );
+    assert_eq!(
+        keeps(&analysis, DynamicKind::TextFormat),
+        [Vec::<String>::new()]
+    );
+    // One the author declares as a number of their own is no format.
+    let (analysis, _) = analyse(&[
+        ("Main.qml", "import QtQuick\n\nNote {\n    format: 3\n}\n"),
+        (
+            "Note.qml",
+            "import QtQuick\n\nText {\n    property int format\n}\n",
+        ),
+    ]);
+    assert!(
+        analysis.reach.needs.is_empty(),
+        "{:?}",
+        analysis.reach.needs
     );
 }
 

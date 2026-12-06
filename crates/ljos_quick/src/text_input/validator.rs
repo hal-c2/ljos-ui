@@ -752,4 +752,42 @@ mod tests {
     fn a_pattern_neither_engine_takes_is_none() {
         assert!(compile(r"(a", "").is_none());
     }
+
+    /// A shaken build whose QML reached no RegularExpressionValidator, given
+    /// a pattern anyway, accepts every text and says, once per pattern, how
+    /// to build the engines in (docs/research/14-tree-shaking.md S5).
+    #[cfg(not(feature = "regex"))]
+    #[test]
+    fn a_pattern_a_build_left_out_accepts_everything_and_says_how_to_build_it_in() {
+        let engine = Engine::new();
+        let validator = engine
+            .create_native(
+                RegularExpressionValidator {
+                    regular_expression: Value::from("b+"),
+                    ..Default::default()
+                },
+                None,
+            )
+            .expect("a validator");
+        // What the engines would call invalid and intermediate too.
+        for text in ["bb", "a", ""] {
+            assert_eq!(validate(&engine, validator, text), Acceptable, "{text:?}");
+        }
+        let told: Vec<_> = engine
+            .take_log()
+            .into_iter()
+            .filter(|entry| entry.category == CATEGORY)
+            .collect();
+        assert_eq!(told.len(), 1, "once per pattern: {told:?}");
+        assert_eq!(told[0].level, LogLevel::Warning);
+        let message = &told[0].message;
+        for part in [
+            "/b+/",
+            "left out regular expressions",
+            "--with regex",
+            "accepts everything",
+        ] {
+            assert!(message.contains(part), "{part:?} in {message:?}");
+        }
+    }
 }

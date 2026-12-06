@@ -125,9 +125,12 @@ pub fn style_of(reach: &Reach, chosen: Option<ControlsStyle>) -> Option<Style> {
     let name = chosen
         .as_ref()
         .map_or_else(|| BASIC.to_owned(), |style| style.name.clone());
-    // A program that imports a style by name (`QtQuick.Controls.Universal`)
+    // A program that imports one style by name (`QtQuick.Controls.Universal`)
     // and not the one the variables choose draws in the one it imports,
-    // whatever they say.
+    // whatever they say. One that imports several draws each control in
+    // whichever its file imports, which no single name says: the chosen
+    // style stays the recorded one, and every style reached is carried
+    // ([`with_carried`]).
     let styles_reached = || {
         reach
             .modules
@@ -135,8 +138,9 @@ pub fn style_of(reach: &Reach, chosen: Option<ControlsStyle>) -> Option<Style> {
             .filter_map(|module| module.strip_prefix("QtQuick.Controls."))
             .filter(|rest| !rest.contains('.') && *rest != "impl")
     };
-    if !styles_reached().any(|reached| reached == name)
-        && let Some(imported) = styles_reached().next()
+    let mut imported = styles_reached();
+    if let (Some(imported), None) = (imported.next(), imported.next())
+        && imported != name
     {
         return Some(Style {
             name: imported.to_owned(),
@@ -394,7 +398,13 @@ mod tests {
         // The chosen style reached with another, imported for its
         // attached properties, stays the chosen one.
         let both = reaching(&["QtQuick.Controls.Fusion", "QtQuick.Controls.Material"]);
-        assert_eq!(style_of(&both, style).unwrap().name, "Fusion");
+        assert_eq!(style_of(&both, style.clone()).unwrap().name, "Fusion");
+        // Two styles imported by name, neither the chosen one: no import
+        // order says which one draws, so the chosen one is recorded.
+        let two = reaching(&["QtQuick.Controls.Universal", "QtQuick.Controls.Material"]);
+        let recorded = style_of(&two, style).unwrap();
+        assert_eq!(recorded.name, "Fusion");
+        assert_eq!(recorded.fallback.as_deref(), Some("Basic"));
     }
 
     #[test]
