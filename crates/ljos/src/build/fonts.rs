@@ -502,18 +502,28 @@ impl Fonts {
 }
 
 /// The characters a cut font keeps besides those `reach` writes out:
-/// printable ASCII and the no-break space, which numbers, dates and the
-/// text a program formats while it runs are made of, and `more` (the
-/// texts of the catalogues the pack carries).
+/// printable ASCII, the spaces and signs the locales write numbers and
+/// dates with, and an elided text's ellipsis, which the program writes
+/// while it runs, and `more` (the texts of the catalogues the pack
+/// carries). The text of a data file the program reads (a JSON model of
+/// icon code points) is not among them: a font it draws in is not one to
+/// name to `--subset-font`.
 fn kept_characters(reach: &Reach, more: impl IntoIterator<Item = char>) -> BTreeSet<char> {
     reach
         .characters
         .chars()
         .chain(' '..='~')
-        .chain([char::from(0xa0u8)])
+        .chain(WRITTEN_WHILE_RUNNING)
         .chain(more)
         .collect()
 }
+
+/// The no-break and narrow no-break spaces, the minus sign and the
+/// direction marks number formatting writes (`ljos_i18n::number`), and
+/// the ellipsis of an elided text (`ljos_text::elide`).
+const WRITTEN_WHILE_RUNNING: [char; 6] = [
+    '\u{a0}', '\u{202f}', '\u{2212}', '\u{200e}', '\u{200f}', '\u{2026}',
+];
 
 /// Cuts the fonts `source` carries that one of `patterns` names to the
 /// characters `reach` writes out, those of `more` and those every
