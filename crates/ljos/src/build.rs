@@ -794,9 +794,11 @@ impl Options {
     /// path (`icons/sun.png` in a list or a script's variable), by a file
     /// kept that names it (a model's buffers and textures), or by a keep
     /// pattern; a picture also by its name without its suffix or at a
-    /// scale (`sun@2x.png`). A path computed while the program runs names
-    /// nothing. A module's `RESOURCES` file of a kind the build does not
-    /// take (a `.conf`) is kept whatever names it.
+    /// scale (`sun@2x.png`). A path computed while the program runs keeps
+    /// what the parts of it written out bound (`"img/" + name + ".png"`
+    /// keeps `img/*.png`); one with nothing written out names nothing. A
+    /// module's `RESOURCES` file of a kind the build does not take (a
+    /// `.conf`) is kept whatever names it.
     ///
     /// Of the files it keeps, it leaves out what nothing reached uses
     /// ([`dead_code`](Self::dead_code) says what): the inline components
@@ -805,8 +807,11 @@ impl Options {
     /// functions only they name. A module nothing reads anything of is
     /// not run (docs/DIALECT.md §4.4). Kept whole are the files a keep
     /// pattern names, tests and the files the compiler writes, and the
-    /// modules any of them imports. And it drops the files' descriptions
-    /// unless told [`keeping_docs`](Self::keeping_docs).
+    /// modules any of them imports. An inline component left out is made
+    /// empty, with no message, if something the reach did not see makes
+    /// it: unlike a file left out, it does not say it was. And it drops
+    /// the files' descriptions unless told
+    /// [`keeping_docs`](Self::keeping_docs).
     ///
     /// With no root every file is one, and none is left out; nor is
     /// anything from a pack that carries its sources
