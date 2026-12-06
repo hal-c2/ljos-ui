@@ -14,7 +14,7 @@ use ljos_engine::{Color, Engine, ObjectId, Value};
 use ljos_quick::{Item, MouseArea, Rectangle, Text};
 use ljos_runtime::{Time, VirtualClock};
 
-mod common;
+use crate::common;
 use common::{geom, gpu_turn, make, set};
 
 const RED: Color = Color::from_rgba8(255, 0, 0, 255);
