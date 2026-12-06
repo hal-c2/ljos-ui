@@ -221,7 +221,7 @@ fn dead_code(dir: &Path) {
     write(
         dir,
         "Main.ljos",
-        "import \"logic.lts\" as Logic\nimport \"unread.lts\" as Unread\n\n\
+        "import * as Logic from \"./logic.lts\"\nimport * as Unread from \"./unread.lts\"\n\n\
          /// The program's one page.\nItem {\n    /// A card it shows.\n    \
          component Card: Rectangle {\n        Item {\n        }\n    }\n\n    \
          /// A card it no longer shows.\n    \
