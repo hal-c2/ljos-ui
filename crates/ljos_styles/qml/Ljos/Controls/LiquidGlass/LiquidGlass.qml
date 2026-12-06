@@ -309,6 +309,14 @@ QtObject {
     // lies beneath it.
     readonly property real darkShadow: 1.55
     readonly property real darkShadowBlur: 1.1
+    // Apple's shadow falls below the glass: beside it the 1–8 pt band
+    // darkens 2.0 levels in light and 2.8 in dark, where an even shadow
+    // with this blur and alpha darkens 5.25 and 8.5 (Mac round 5,
+    // §10.8). Beside, it keeps this share of its strength, above this
+    // share squared; below is untouched. DECISION: each tier takes the
+    // medium glass's ratio, the one measured.
+    readonly property real shadowSidesLight: 0.38
+    readonly property real shadowSidesDark: 0.33
 
     // §4: a press lights the glass to this at the press point, scales it
     // by this with a spring, and the light fades over this long after.

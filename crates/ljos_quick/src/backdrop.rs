@@ -171,6 +171,11 @@ pub struct BackdropEffect {
     pub shadow_offset_x: f64,
     #[ljos(notify)]
     pub shadow_offset_y: f64,
+    /// How dark the shadow is beside its offset, as a share of along it:
+    /// 1 all round; less keeps it beyond the side the offset points to,
+    /// this share at the two beside, and its square on the far side.
+    #[ljos(notify)]
+    pub shadow_sides: f64,
     /// What it is filled with when it does not show what lies beneath.
     #[ljos(notify)]
     pub fallback_color: Color,
@@ -228,6 +233,7 @@ impl Default for BackdropEffect {
             shadow_blur: 0.0,
             shadow_offset_x: 0.0,
             shadow_offset_y: 0.0,
+            shadow_sides: 1.0,
             fallback_color: Color::from_rgba8(0xf2, 0xf2, 0xf2, 0xff),
             quality: quality::AUTO,
             // DECISION: before the first measure it says light, what an
@@ -346,6 +352,7 @@ fn shadow(e: &Engine, obj: ObjectId) -> Option<BackdropShadow> {
         ),
         blur: (num(e, obj, B::SHADOW_BLUR.index) as f32).max(0.0),
         color: c,
+        sides: (num(e, obj, B::SHADOW_SIDES.index) as f32).clamp(0.0, 1.0),
     })
 }
 

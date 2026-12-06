@@ -7871,6 +7871,7 @@ module QtQuick.Effects
 		prop shadowBlur QtQml.real named
 		prop shadowOffsetX QtQml.real named
 		prop shadowOffsetY QtQml.real named
+		prop shadowSides QtQml.real named
 		prop fallbackColor QtQuick.color named
 		prop quality Quality
 		prop contentLuminance QtQml.real named readonly
@@ -7910,6 +7911,7 @@ module QtQuick.Effects
 		signal shadowBlurChanged
 		signal shadowOffsetXChanged
 		signal shadowOffsetYChanged
+		signal shadowSidesChanged
 		signal fallbackColorChanged
 		signal qualityChanged
 		signal contentLuminanceChanged

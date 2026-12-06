@@ -392,6 +392,13 @@ How these values change:
   `darkShadowBlur`). DECISION: it follows the glass's appearance, not
   what lies beneath it: Apple's measured the same over black and white
   stripes.
+- **The shadow falls below the glass.** Beside Apple's glass it is about
+  a third as dark as below, and above it nearly gone (§10.8): it keeps
+  `shadowSides` of its strength beside, the square of that above, and
+  all of it below (`LiquidGlass.shadowSidesLight` 0.38,
+  `shadowSidesDark` 0.33; BackdropEffect's `shadowSides`, 1 by
+  default). DECISION: every tier takes the medium glass's ratio, the
+  one measured.
 
 ## 6. Per-control use
 
@@ -661,6 +668,10 @@ then updated on change:
     are measured from the value over its slope (`Field::edge_distance`,
     §10.9); the lens and the spill, bands many pixels wide, from the
     value.
+  - The shadow is the merged shapes' field, offset and smoothstepped
+    over its blur, weighted by `shadowSides^(1 − n·ô)`: `n·ô` is the
+    field's slope along the offset, from two more samples
+    (`backdrop::shadow_sides`), 1 on the side the offset points to.
 - **Tiers:**
   - Full;
   - BlurOnly: no lens, rim or glow, for small devices and for a painter
@@ -829,6 +840,23 @@ and notify API, per platform).
    Measured on macOS 27: in dark mode 1.55 times as dark and 1.1 times
    as wide, over light and dark content alike (§5). `.clear` casts none
    in either appearance.
+   Round 5: beside the left edge of the regular and tinted 140 × 100
+   variants the 1 to 8 pt band darkens 2.0 levels in light and 2.8 in
+   dark (Apple), 5.25 and 8.5 (Ljós). Per white column at y 80, 3 to 6
+   pt out, Apple light reads −5, −4.5, −4, −3 and Ljós −13, −11, −10,
+   −8; dark −7, −6.5, −5.5, −5 and −21, −18, −16, −13. 11 to 14 pt out
+   both are within a level or two of nothing, so Apple's is not shorter
+   sideways but weaker: 0.38 of Ljós's in light and 0.33 in dark, at
+   every distance. Above the glass Apple reads about −1 at 3 pt where
+   Ljós read −6; below, the two match (Apple light −10, −9, −7.5, −6 at
+   2 to 8 pt). So the shadow is cast down: `shadowSides` keeps
+   `S^(1 − n·ô)` of it, with `n·ô` the outline's outward direction
+   along the offset, S beside (0.38 light, 0.33 dark), S² above (0.14
+   and 0.11), and all of it below. Predicted: the band −2.0 and −2.8;
+   above at 3 pt −0.9 light; near the bottom-left corner (y 125)
+   −3.2, where Apple reads −3.5 and Ljós read −6; below unchanged.
+   DECISION: the slope along the offset comes from two more samples of
+   the field half a point either side, not from a normalised gradient.
 9. The spacing and bridge profile of `GlassEffectContainer(spacing: 20)`
    with a 10 px gap.
    Measured on macOS 27 (round 4): the two capsules reach into the 10 px

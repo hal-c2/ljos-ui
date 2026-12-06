@@ -118,6 +118,14 @@ pub struct BackdropShadow {
     pub blur: f32,
     /// Premultiplied, at its strongest.
     pub color: Rgba,
+    /// How dark it is across its offset, as a share of along it: 1 is
+    /// the same all round; less leaves it as it is beyond the side the
+    /// offset points to, this share of it at the two sides beside that,
+    /// and this share squared on the far side (`sides^(1 − n·ô)`, with
+    /// `n` the outline's outward direction and `ô` the offset's). Apple's
+    /// glass, lit from above, casts its shadow down: beside it about a
+    /// third as dark as below (docs/research/liquid-glass.md §10.8).
+    pub sides: f32,
 }
 
 /// The numbers of one material. Every length is in the item's logical
@@ -644,9 +652,9 @@ pub fn glass_uniforms(op: &BackdropOp, place: &Placement) -> GlassUniforms {
     };
     let premul = |c: Rgba| [c.r, c.g, c.b, c.a];
     let (border_w, border_c) = m.border.unwrap_or((0.0, Rgba::TRANSPARENT));
-    let (shadow_off, shadow_blur, shadow_c) = match &op.shadow {
-        Some(s) => (s.offset, s.blur, s.color),
-        None => (Vec2::ZERO, 0.0, Rgba::TRANSPARENT),
+    let (shadow_off, shadow_blur, shadow_sides, shadow_c) = match &op.shadow {
+        Some(s) => (s.offset, s.blur, s.sides, s.color),
+        None => (Vec2::ZERO, 0.0, 1.0, Rgba::TRANSPARENT),
     };
     let bounds = op.shape_bounds();
     let mut v: Vec<f32> = Vec::with_capacity(GlassUniforms::SIZE / 4);
@@ -720,12 +728,13 @@ pub fn glass_uniforms(op: &BackdropOp, place: &Placement) -> GlassUniforms {
     v.extend(premul(m.contrast_fill));
     v.extend(premul(opaque(m.opaque)));
     v.extend(premul(border_c));
-    // shadow: offset (item units), blur (item units), then its colour.
+    // shadow: offset (item units), blur (item units), its sides' share,
+    // then its colour.
     v.extend([
         shadow_off.x as f32,
         shadow_off.y as f32,
         shadow_blur.max(0.0),
-        0.0,
+        shadow_sides.clamp(0.0, 1.0),
     ]);
     v.extend(premul(shadow_c));
     debug_assert_eq!(v.len(), HEAD_VEC4S * 4);
@@ -1240,8 +1249,7 @@ pub fn glass_cpu(
             if coverage < 1.0
                 && let Some(s) = &op.shadow
             {
-                let a =
-                    shadow_alpha(&field, local - s.offset, f64::from(s.blur)) * (1.0 - coverage);
+                let a = shadow_alpha(&field, local - s.offset, s) * (1.0 - coverage);
                 let c = s.color.with_opacity(a * place.opacity);
                 px = over(px, c);
             }
@@ -1407,15 +1415,35 @@ fn shade(
 /// The shadow's strength at `p` (item coordinates, already moved back by
 /// its offset): an error-function-like falloff from the shape's edge over
 /// `blur`, half at the edge.
-fn shadow_alpha(field: &Field<'_>, p: Point, blur: f64) -> f32 {
+fn shadow_alpha(field: &Field<'_>, p: Point, s: &BackdropShadow) -> f32 {
     let d = field.distance(p);
-    if blur <= 0.0 {
-        return (0.5 - d).clamp(0.0, 1.0) as f32;
+    let blur = f64::from(s.blur);
+    let a = if blur <= 0.0 {
+        (0.5 - d).clamp(0.0, 1.0) as f32
+    } else {
+        // A smoothstep over ±blur is within a few hundredths of the
+        // gaussian's integral for a deviation of blur / 2.
+        let t = ((d + blur) / (2.0 * blur)).clamp(0.0, 1.0);
+        (1.0 - t * t * (3.0 - 2.0 * t)) as f32
+    };
+    a * shadow_sides(field, p, s)
+}
+
+/// What [`BackdropShadow::sides`] leaves of the shadow at `p`: the
+/// field's slope along the offset is the outline's outward direction's
+/// share of it, 1 beyond the side the offset points to and −1 beyond
+/// the far one.
+fn shadow_sides(field: &Field<'_>, p: Point, s: &BackdropShadow) -> f32 {
+    let len = s.offset.hypot();
+    if s.sides >= 1.0 || len <= 1e-9 {
+        return 1.0;
     }
-    // A smoothstep over ±blur is within a few hundredths of the gaussian's
-    // integral for a deviation of blur / 2.
-    let t = ((d + blur) / (2.0 * blur)).clamp(0.0, 1.0);
-    (1.0 - t * t * (3.0 - 2.0 * t)) as f32
+    const H: f64 = 0.5;
+    let o = s.offset / len;
+    let along = ((field.distance(p + o * H) - field.distance(p - o * H)) / (2.0 * H))
+        .clamp(-1.0, 1.0) as f32;
+    // Floored above 0 as the shader's `pow` must be.
+    s.sides.max(1e-6).powf(1.0 - along)
 }
 
 // ---------------------------------------------------------------------------

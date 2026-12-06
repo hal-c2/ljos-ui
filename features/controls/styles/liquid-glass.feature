@@ -786,6 +786,35 @@ Feature: Liquid Glass in the macOS and iOS styles
         | #000000 | false | 6    | 0.10  |
         | #ffffff | true  | 6.6  | 0.155 |
 
+    Scenario Outline: Glass's shadow falls below it, and less of it beside
+      # Beside Apple's regular and tinted glass the 1–8 pt band darkens
+      # 2.0 levels in light and 2.8 in dark, where an even shadow of the
+      # same blur and alpha darkens 5.25 and 8.5 (Mac round 5). The
+      # shadow keeps 0.38 and 0.33 of itself beside the glass, the
+      # square of that above it, and all of it below
+      # (docs/research/liquid-glass.md §10.8).
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.LiquidGlass
+        Rectangle {
+          objectName: "probe"
+          width: 200; height: 200; color: "#ffffff"
+          property real shadowSides: glass.shadowSidesAmount
+          Glass {
+            id: glass; x: 30; y: 50; width: 140; height: 100
+            size: LiquidGlass.medium; schemeDark: <dark>; adaptsToContent: false
+          }
+        }
+        """
+      When 100 milliseconds pass
+      Then the property "shadowSides" of "probe" is within 0.001 of <sides>
+
+      Examples:
+        | dark  | sides |
+        | false | 0.38  |
+        | true  | 0.33  |
+
     Scenario: Only glass that adapts flips with what lies beneath it
       # iOS's small glass turns dark over dark content; Apple's macOS glass
       # keeps the window's appearance over a ramp from black to white, and

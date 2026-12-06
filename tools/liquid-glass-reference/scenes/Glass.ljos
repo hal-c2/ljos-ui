@@ -141,4 +141,7 @@ BackdropEffect {
         when "medium": 4;
         default: 8;
     }
+    // LiquidGlass.shadowSidesLight and Dark: beside the glass the shadow
+    // keeps this share, above its square.
+    shadowSides: dark ? 0.33 : 0.38
 }

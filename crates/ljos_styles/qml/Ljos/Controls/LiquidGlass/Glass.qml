@@ -162,6 +162,7 @@ Item {
                                                        : tier.shadowAlpha * presence
                                                          * (dark ? LiquidGlass.darkShadow : 1))
     readonly property real shadowBlurAmount: tier.shadowBlur * (dark ? LiquidGlass.darkShadowBlur : 1)
+    readonly property real shadowSidesAmount: dark ? LiquidGlass.shadowSidesDark : LiquidGlass.shadowSidesLight
     // DECISION: under Reduce Transparency BackdropEffect draws this
     // instead (quality Auto). The styles go flat there anyway; it is for
     // an app that keeps glass on.
@@ -231,6 +232,7 @@ Item {
         shadowColor: glass.shadowColorAmount
         shadowBlur: glass.shadowBlurAmount
         shadowOffsetY: glass.tier.shadowOffset
+        shadowSides: glass.shadowSidesAmount
         fallbackColor: glass.fallback
     }
 
@@ -268,6 +270,7 @@ Item {
             shadowColor: glass.shadowColorAmount
             shadowBlur: glass.shadowBlurAmount
             shadowOffsetY: glass.tier.shadowOffset
+            shadowSides: glass.shadowSidesAmount
             fallbackColor: glass.fallback
         }
     }

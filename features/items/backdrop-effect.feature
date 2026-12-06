@@ -61,6 +61,7 @@ Feature: BackdropEffect
         | rimSpike         | 0           |
         | rimSpikeWidth    | 0.64        |
         | highlight        | 0           |
+        | shadowSides      | 1           |
         | fallbackColor    | "#f2f2f2"   |
         | quality          | 0           |
 
@@ -371,6 +372,31 @@ Feature: BackdropEffect
       When 100 milliseconds pass
       Then the pixel at 50, 100 of the window is within 2 of "#808080"
       And the pixel at 51, 100 of the window is "#000000"
+
+    Scenario: A shadow cast down is lighter beside the glass and lighter still above
+      # The shadow is offset 6 down. shadowSides keeps it whole below,
+      # that share of it beside and its square above. The pixels beside
+      # and below are both 7.5 past the offset outline, where an even
+      # shadow of blur 16 and alpha 0.6 takes 27 levels off white; beside,
+      # a quarter of that. Above, 9.5 past it, 16 levels become one. Apple's
+      # glass darkens beside it about a third as much as below
+      # (docs/research/liquid-glass.md §10.8).
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          width: 200; height: 200; fill: "#ffffff"
+          BackdropEffect {
+            x: 60; y: 60; width: 80; height: 80
+            shadowColor: "#99000000"; shadowBlur: 16; shadowOffsetY: 6
+            shadowSides: 0.25
+          }
+        }
+        """
+      When 100 milliseconds pass
+      Then the pixel at 52, 100 of the window is within 2 of "#f8f8f8"
+      And the pixel at 100, 153 of the window is within 2 of "#e4e4e4"
+      And the pixel at 100, 56 of the window is within 2 of "#fefefe"
 
     Scenario: Under the tone curve a colour keeps its hue
       # Apple's dark glass, its numbers: saturation 1.4, brightness 0.14,

@@ -59,7 +59,7 @@ struct Glass {
     contrast_fill: vec4<f32>,
     opaque: vec4<f32>,
     border_color: vec4<f32>,
-    // offset x, y and blur, item units.
+    // offset x, y and blur, item units; the sides' share.
     shadow: vec4<f32>,
     shadow_color: vec4<f32>,
     // Per shape: rect (x0, y0, x1, y1), then radii (tl, tr, br, bl).
@@ -407,11 +407,27 @@ fn shade(local: vec2<f32>, dev: vec2<f32>, d_px: f32, d_aa: f32) -> vec4<f32> {
 // The shadow's strength at `p`, item units, moved back by its offset.
 fn shadow_alpha(p: vec2<f32>, blur: f32) -> f32 {
     let d = field_distance(p);
+    var a: f32;
     if (blur <= 0.0) {
-        return clamp(0.5 - d, 0.0, 1.0);
+        a = clamp(0.5 - d, 0.0, 1.0);
+    } else {
+        let t = clamp((d + blur) / (2.0 * blur), 0.0, 1.0);
+        a = 1.0 - t * t * (3.0 - 2.0 * t);
     }
-    let t = clamp((d + blur) / (2.0 * blur), 0.0, 1.0);
-    return 1.0 - t * t * (3.0 - 2.0 * t);
+    return a * shadow_sides(p);
+}
+
+// `backdrop::shadow_sides`.
+fn shadow_sides(p: vec2<f32>) -> f32 {
+    let sides = glass.shadow.w;
+    let len = length(glass.shadow.xy);
+    if (sides >= 1.0 || len <= 1e-9) {
+        return 1.0;
+    }
+    let h = 0.5;
+    let o = glass.shadow.xy / len;
+    let along = clamp((field_distance(p + o * h) - field_distance(p - o * h)) / (2.0 * h), -1.0, 1.0);
+    return pow(max(sides, 1e-6), 1.0 - along);
 }
 
 @fragment

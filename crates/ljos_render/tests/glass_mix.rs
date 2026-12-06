@@ -7,9 +7,9 @@
 
 use std::sync::Arc;
 
-use ljos_render::kurbo::{Rect, Size};
+use ljos_render::kurbo::{Rect, Size, Vec2};
 use ljos_render::{
-    BackdropOp, BackdropShape, DisplayListBuilder, FrameView, Material, NodeId, RasterConfig,
+    BackdropOp, BackdropShadow, BackdropShape, DisplayListBuilder, FrameView, Material, NodeId, RasterConfig,
     RenderTree, Rgba, RgbaImage, TextMode, Tier, VelloCpuReference,
 };
 
@@ -324,4 +324,44 @@ fn a_merged_neck_is_solid_glass_up_to_where_the_outlines_meet() {
     // it was: the capsule's left end is 95.
     assert!(at(94, 82) <= 1, "{}", at(94, 82));
     assert!(at(95, 82) >= 254, "{}", at(95, 82));
+}
+
+fn shadowed(sides: f32) -> RgbaImage {
+    let mut s = Scene::new(200.0, 200.0);
+    s.rect(0.0, 0.0, 200.0, 200.0, WHITE);
+    let mut op = BackdropOp::single(
+        BackdropShape::rounded(Rect::new(60.0, 60.0, 140.0, 140.0), 0.0),
+        full(Material::default()),
+    );
+    op.shadow = Some(BackdropShadow {
+        offset: Vec2::new(0.0, 6.0),
+        blur: 16.0,
+        color: Rgba::from_premul(0.0, 0.0, 0.0, 0.6),
+        sides,
+    });
+    s.group(op);
+    s.render(1.0)
+}
+
+/// A shadow cast down keeps its strength below the shape, `sides` of it
+/// beside and `sides` squared above: Apple's glass darkens the band beside
+/// it about a third as much as an even shadow would (Mac round 5,
+/// docs/research/liquid-glass.md §10.8). The pixels beside and below are
+/// both 7.5 past the offset outline, where an even shadow of blur 16 and
+/// alpha 0.6 leaves 228 of white; above is 9.5 past it, 239.
+#[test]
+fn a_shadow_cast_down_is_lighter_beside_the_glass_and_lighter_still_above() {
+    let even = shadowed(1.0);
+    let down = shadowed(0.25);
+    let (beside, below, above) = ((52, 100), (100, 153), (100, 56));
+    let at = |img: &RgbaImage, (x, y): (u32, u32)| grey(img, x, y);
+    for p in [beside, below] {
+        assert!((at(&even, p) - 228).abs() <= 2, "{p:?}: {}", at(&even, p));
+    }
+    assert!((at(&even, above) - 239).abs() <= 2, "{}", at(&even, above));
+    // A quarter of 27 levels beside, a sixteenth of 16 above, and below
+    // as it was.
+    assert!((at(&down, beside) - 248).abs() <= 2, "{}", at(&down, beside));
+    assert!(at(&down, above) >= 253, "{}", at(&down, above));
+    assert_eq!(at(&down, below), at(&even, below));
 }
