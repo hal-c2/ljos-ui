@@ -152,7 +152,7 @@ pub fn written() -> String {
          # §4.3.1): a line per enum, `<type> flags|enum <Qt's enum>`, then a line per\n\
          # key, `<Qt's key> <Ljós's key> <number>`.\n\
          #\n\
-         # Do not edit: `crates/ljos_cli/tests/own_types.rs` writes this file from\n\
+         # Do not edit: `crates/ljos_cli/tests/it/own_types.rs` writes this file from\n\
          # the engine's table (`crates/ljos_engine/src/ljos_enums.rs`).\n",
     );
     for e in ljos_enums() {

@@ -1,5 +1,5 @@
 //! The Android template's `TextInputOf.java`, compiled as it is and driven.
-//! What it extends are stand-ins (`android_text_input/`) that make the calls
+//! What it extends are stand-ins (`tests/android_text_input/`) that make the calls
 //! games-activity 4.4.0 makes, in its order; that Android makes them so is
 //! for a device to show. It needs a JDK, not the Android SDK.
 

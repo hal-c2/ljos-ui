@@ -2,7 +2,7 @@
 # §4.3.1): a line per enum, `<type> flags|enum <Qt's enum>`, then a line per
 # key, `<Qt's key> <Ljós's key> <number>`.
 #
-# Do not edit: `crates/ljos_cli/tests/own_types.rs` writes this file from
+# Do not edit: `crates/ljos_cli/tests/it/own_types.rs` writes this file from
 # the engine's table (`crates/ljos_engine/src/ljos_enums.rs`).
 
 ColorScheme enum ColorScheme

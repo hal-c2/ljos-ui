@@ -9,7 +9,7 @@
 //! nothing said by TypeScript (docs/DIALECT.md §4.21), where there is a
 //! TypeScript to ask: the `tsc` `LJOS_TSC` names, or `deno`.
 //!
-//! What is not there yet is listed in `docs_site.txt` beside this file, with
+//! What is not there yet is listed in `tests/docs_site.txt`, with
 //! why; an entry that no longer applies fails too, so the list only shrinks.
 
 use std::{
