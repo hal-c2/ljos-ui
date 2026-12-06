@@ -117,6 +117,10 @@ QtObject {
     //     extra large are capsules (the radius is half the height).
     //   - DECISION: a glass button has no minimum width beyond its height:
     //     "Aa" measured 27, 34, 40, 44 and 52 wide, its text and padding.
+    //     DECISION (round 6): Ljós sets "Aa" 1.3 narrower at regular
+    //     (38.7), yet "Glass", "Prominent", "Back", "Forward" and "Share"
+    //     come within half a point of Apple's, so the padding stays; the
+    //     gap is how the two set those two letters, not the button's.
     //   - The switch is 36 by 16, 44 by 20, 54 by 24 and 64 by 28, mini to
     //     large (the Mac's measures of SwiftUI's Toggle at each size).
     //     DECISION: extra large keeps large's, as no picture has a larger.

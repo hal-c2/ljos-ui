@@ -58,7 +58,7 @@ its own opaque backdrop, because glass composites what is behind it):
 
    Clear and Tinted need no settings run: see `TINT` in step 5.
 7. **§10.14, by hand.** `defaults read -g > /tmp/before.txt`, move the Clear/Tinted slider in System Settings, `defaults read -g > /tmp/after.txt`, then `diff /tmp/before.txt /tmp/after.txt`. A changed key is the answer; no change means an app cannot read it. Do the same with `defaults read com.apple.universalaccess` and `defaults read com.apple.WindowManager`.
-8. **The control heights, §10.12.** `out/default/report.md` is not where they are: `run.sh` prints the `SIZE button.glass controlSize=… W H` lines of both apps after the scenes. Apple's give the five sizes of macOS 26; Ljós's has the regular one for now.
+8. **The control heights, §10.12.** `out/default/report.md` is not where they are: `run.sh` prints the `SIZE button.glass controlSize=… W H` lines of both apps after the scenes. Apple's give the five sizes of macOS 26, and Ljós's the same five, each Button's own `controlSize`.
 
 ## Reading the report
 

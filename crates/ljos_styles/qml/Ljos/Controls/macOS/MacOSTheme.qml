@@ -117,8 +117,17 @@ QtObject {
     property color warning: dark ? Aqua.systemOrangeDark : Aqua.systemOrange
     property color shadow: Qt.rgba(0, 0, 0, dark ? 0.5 : 0.2)
 
+    // The control sizes by name, Aqua's, for a file that imports this
+    // module alone: `controlSize: MacOSTheme.large`.
+    readonly property int mini: Aqua.mini
+    readonly property int small: Aqua.small
+    readonly property int regular: Aqua.regular
+    readonly property int large: Aqua.large
+    readonly property int extraLarge: Aqua.extraLarge
+
     // Sizes. `controlSize` picks the HIG's mini, small, regular or large
-    // measures for every control at once (Aqua.mini … Aqua.extraLarge).
+    // measures for every control at once (Aqua.mini … Aqua.extraLarge); a
+    // Button's own `controlSize` picks them for that button alone.
     // With Liquid Glass on, buttons, switches, sliders and segmented
     // controls take macOS 26's taller measures (Aqua.glassMetrics).
     property int controlSize: Aqua.regular

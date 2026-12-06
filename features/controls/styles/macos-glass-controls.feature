@@ -59,6 +59,43 @@ Feature: The macOS controls' Liquid Glass measures
         | large      | 28     | 13.5    |
         | extraLarge | 36     | 17.5    |
 
+    Scenario Outline: A button set to <size> is <height> high beside a regular one
+      # SwiftUI's `.controlSize` is set on one control, so a row can hold
+      # every size, as the reference kit's heights scene does. A button
+      # left unset keeps the theme's size.
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.macOS
+        Row {
+          Button { objectName: "button"; text: "Aa"; controlSize: MacOSTheme.<size> }
+          Button { objectName: "plain"; text: "Aa" }
+        }
+        """
+      Then the property "implicitHeight" of "button" is <height>
+      And the property "horizontalPadding" of "button" is <padding>
+      And the property "font.pixelSize" of "button" is <font>
+      And the property "implicitHeight" of "plain" is 24
+      And the property "font.pixelSize" of "plain" is 13
+
+      Examples:
+        | size       | height | padding | font |
+        | mini       | 13     | 7.5     | 9    |
+        | small      | 20     | 9.5     | 11   |
+        | regular    | 24     | 11.5    | 13   |
+        | large      | 28     | 13.5    | 13   |
+        | extraLarge | 36     | 17.5    | 13   |
+
+    Scenario: A button set to large is a capsule while the theme stays regular
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.macOS
+        Button { objectName: "button"; text: "Aa"; controlSize: MacOSTheme.large }
+        """
+      # Half its 28, and the glass's edge half a point past the box.
+      Then the property "radius" of "bezelGlass" is 14.5
+
     Scenario: A glass button has no minimum width beyond its height
       Given the QML:
         """qml
