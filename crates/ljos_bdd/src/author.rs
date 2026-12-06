@@ -448,6 +448,9 @@ struct Rig {
     /// What the files of that pack reach from `Main`, as the reach
     /// beside it says (`ljos::build::reach_path`).
     reach: Option<ljos::build::Reach>,
+    /// How the project was last packed: a packed application that runs
+    /// after `When the project is packed shaken` runs that pack.
+    packing: Option<packed::Packing>,
 }
 
 /// A real parent, a shell, with `ljos` as its child: killing the shell
@@ -524,6 +527,7 @@ impl Rig {
             written_bytes: BTreeMap::new(),
             pack: None,
             reach: None,
+            packing: None,
         })
     }
 
@@ -745,6 +749,9 @@ impl Rig {
         if task {
             // A task asks git about the checkout it runs in.
             self.git_alone(&mut command)?;
+            // A task that runs `ljos` (the bundle asks it what the files
+            // reach) runs the one under test, and does not build its own.
+            command.env("LJOS_BIN", testrun::ljos_bin().map_err(|e| e.to_string())?);
         }
         let project = self.physical_dir()?;
         for (key, value) in &self.env {

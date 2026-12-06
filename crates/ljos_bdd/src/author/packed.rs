@@ -80,6 +80,9 @@ pub struct Packing {
     /// The pack carries the sources, for a program whose users change it
     /// while it runs (`Options::with_sources`).
     pub sources: bool,
+    /// The pack leaves out the files nothing reaches from `Main`, as a
+    /// shaken build does (`Options::pack_reached`).
+    pub shaken: bool,
 }
 
 /// A packed application that ran to its end.
@@ -109,15 +112,18 @@ impl Rig {
             Some(kinds) => options.with_files(kinds.iter().map(String::as_str)),
             None => options,
         };
-        let pack = options
-            .pack(&source, &[self.dir.path()])
-            .map_err(|e| format!("the project cannot be packed: {e}"))?;
-        let file: PathBuf = self.outside.path().join("app.pack");
-        std::fs::write(&file, &pack).map_err(|e| format!("cannot write the pack: {e}"))?;
         // Beside the pack, as a build writes it, and read back from the
         // file: what the scenario reads is what a reader of the file gets.
         // `ljos::dev::compile` with no Engine compiles against the table.
         let reach = options.reach(&source, &[self.dir.path()], &ljos_front::QtTypeOracle);
+        let pack = if packing.shaken {
+            options.pack_reached(&source, &[self.dir.path()], &reach)
+        } else {
+            options.pack(&source, &[self.dir.path()])
+        }
+        .map_err(|e| format!("the project cannot be packed: {e}"))?;
+        let file: PathBuf = self.outside.path().join("app.pack");
+        std::fs::write(&file, &pack).map_err(|e| format!("cannot write the pack: {e}"))?;
         let reach_file = ljos::build::reach_path(&file);
         let text = reach
             .to_json()
@@ -133,13 +139,16 @@ impl Rig {
             ljos_engine::MapSource::from_pack(&pack)
                 .map_err(|e| format!("the pack cannot be read: {e}"))?,
         );
+        self.packing = Some(packing.clone());
         Ok(file)
     }
 
-    /// The project compiled into a pack beside it, and the program that
-    /// runs a pack.
+    /// The project compiled into a pack beside it, as it was last packed
+    /// (a build script's way when it was not), and the program that runs a
+    /// pack.
     fn packed_command(&mut self, log: Log, given: &Given) -> Result<Command, String> {
-        let file = self.pack(&Packing::default())?;
+        let packing = self.packing.clone().unwrap_or_default();
+        let file = self.pack(&packing)?;
         let bin = testrun::example_bin("LJOS_PACKED_LOG_BIN", "ljos", "packed_log")
             .map_err(|e| e.to_string())?;
         // As `Rig::command` runs `ljos`: no display, no session bus.

@@ -150,7 +150,7 @@ Feature: A program built from a directory carries only what its files reach
         1 files, 0 errors, 1 warnings
         """
 
-  Rule: A build writes down what its files reach, and leaves nothing out yet
+  Rule: A build writes down what its files reach, and one that does not shake leaves nothing out
 
     Background:
       Given the file "Main.qml":
@@ -195,8 +195,7 @@ Feature: A program built from a directory carries only what its files reach
         | Main.qml |
         | Page.qml |
 
-  @backlog
-  Rule: A shaken build takes the types, styles and files its QML reaches
+  Rule: A shaken build takes the modules and files its QML reaches
 
     Background:
       Given the file "Main.qml":
@@ -226,6 +225,38 @@ Feature: A program built from a directory carries only what its files reach
       Then the command exits with status 0
       And the command's output does not mention "localstorage"
 
+    Scenario: What a shaken build left out is named when asked for
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          property string page: "Page"
+          Component.onCompleted: { Qt.createComponent(page + ".qml"); Qt.quit() }
+        }
+        """
+      And the file "Page.qml":
+        """qml
+        import QtQuick
+        Item { }
+        """
+      When the project is packed shaken
+      And the packed application runs
+      Then the packed application's errors mention "Page.qml was left out of this build: nothing reached it. Keep it with --keep"
+
+  @backlog
+  Rule: A shaken build takes only the client, styles and pictures its QML reaches
+
+    Background:
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Controls
+        ApplicationWindow {
+          Button { text: "Click" }
+        }
+        """
+      And the author's environment has no "MISE_ORIGINAL_CWD"
+
     Scenario: A program with no network source carries no network client
       When the author runs "mise-tasks/bundle . --dry --report"
       Then the command exits with status 0
@@ -250,25 +281,6 @@ Feature: A program built from a directory carries only what its files reach
         | img/used.png   |
         | img/unused.png |
 
-    Scenario: What a shaken build left out is named when asked for
-      Given the file "Main.qml":
-        """qml
-        import QtQuick
-        Item {
-          property string page: "Page"
-          Component.onCompleted: Qt.createComponent(page + ".qml")
-        }
-        """
-      And the file "Page.qml":
-        """qml
-        import QtQuick
-        Item { }
-        """
-      When the project is packed shaken
-      And the packed application runs
-      Then the packed application's errors mention "Page.qml was left out of this build: nothing reached it. Keep it with --keep"
-
-  @backlog
   Rule: A program its users may change keeps everything
 
     Background:
@@ -282,7 +294,7 @@ Feature: A program built from a directory carries only what its files reach
     Scenario: Asking for the compiler turns shaking off
       When the author runs "mise-tasks/bundle . --dry --inspector"
       Then the command exits with status 0
-      And the command's output mentions "malleable: keeps every module"
+      And the command's output mentions "malleable: keeps every standard module"
 
     Scenario: Shaking is turned off by name
       When the author runs "mise-tasks/bundle . --dry --shake none"
