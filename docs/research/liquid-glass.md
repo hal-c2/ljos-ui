@@ -313,10 +313,33 @@ How these values change:
   now clamps after the fill and the contrast fill (`backdrop::shade`),
   predicting 212 / 210 / 207 / 159 / 127 (RMS over the stops 8.3 to
   4.5); light glass, whose white fill keeps the excess over white, is
-  unchanged. Still open: light Clear's `#cccc66` green, 228 against
-  235, of which the spill explains 2; Apple lifts green over red where
-  a bar's red and green are equal, which no saturation about the luma
-  (601 or 709, sRGB or P3) reproduces.
+  unchanged. Mac round 7 read the `#cccc66` bar under light glass
+  (233, 235, 124) / (230, 228, 127) at Clear, (234, 237, 136) /
+  (232, 229, 140) at 0.25, (235, 240, 147) / (233, 232, 152) at 0.5,
+  (238, 243, 163) / (237, 236, 169) at 0.75 and (241, 246, 178) /
+  (241, 240, 182) Tinted: green 6 to 8 low, blue 4 to 6 high. A 1-D
+  model of the colors scene (frost, spill, material) reproduces Ljós's
+  bar centres within 2 levels at every stop in both appearances. Part
+  of the miss is the spill: it mixed in the edge's colour, and the
+  orange `#cc9966` beyond the left edge pulled the yellow's red over
+  its green (dark Clear (149, 145, 66) against Apple's (148, 150, 66)).
+  The spill now carries the edge's luma over the pixel's, alike on
+  every channel (`backdrop::shade`, `backdrop_glass.wgsl`), which takes
+  the bars' RMS over all five stops from 2.94 to 2.61 light and 2.90
+  to 2.27 dark, the dark yellow to (147, 147, 63) and the blue bar to
+  (105, 105, 213) against (105, 106, 212). The rest is not modelled:
+  every channel-wise step and any saturation about a luma (601 or 709,
+  gamma or linear, sRGB or P3, clipped or not) keeps red equal to
+  green where the backdrop has them equal, and Apple's greys are
+  neutral, so Apple's green over red on the yellow (and on the blue
+  bar, light 171 against 167) needs a cross-channel matrix; the
+  grey-keeping matrix fitted to light (RMS 2.61 to 2.29) is unlike
+  dark's (2.27 to 1.74) and a joint one gains nothing (2.45 to 2.41),
+  so it is not taken. DECISION: the spill change only; round 8 should
+  read light yellow about (229, 229, 126) at Clear and (240, 241, 181)
+  Tinted, the miss left at about 6 green, and a scene of one colour
+  under the whole glass would separate a matrix from mixing across the
+  bars.
 
   Large Tinted light glass also moves its knee (`toneKneeLarge`, 0.539
   → 0.61). Round 5 read its 200 × 150 body over black 184 / 190 and its

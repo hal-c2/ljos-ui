@@ -183,10 +183,11 @@ pub struct Material {
     /// 0..1: above the knee a change in what lies beneath shows as this
     /// much of itself, which keeps highlights down.
     pub tone_slope: f32,
-    /// 0..1: how much of what lies at the shape's own edge shows inside
+    /// 0..1: how much of the light at the shape's own edge shows inside
     /// it, at the edge: light gathered from beyond the rim, so a bright
-    /// edge beyond the glass lights a band inside it. It fades as the
-    /// square of the way across [`Self::spill_width`].
+    /// edge beyond the glass lights a band inside it. It carries the
+    /// edge's luma, not its hue, and fades as the square of the way
+    /// across [`Self::spill_width`].
     pub spill: f32,
     /// How far in the spill reaches, in logical pixels.
     pub spill_width: f32,
@@ -1405,8 +1406,12 @@ fn shade(
                 // The edge nearest this pixel: `-d_px` along the outward
                 // normal, outward from inside and inward from the
                 // antialiased fringe.
+                // It carries the edge's light, not its hue: the luma over
+                // this pixel's, alike on every channel, as Apple's glass
+                // beside the colour bars does (Mac round 7).
                 let (at, _) = b.mixed(dev - normal * d_px, clarity);
-                c = std::array::from_fn(|i| c[i] + (at[i] - c[i]) * spill);
+                let lift = (luma(at) - luma(c)) * spill;
+                c = c.map(|v| v + lift);
             }
             c
         }
@@ -2093,6 +2098,45 @@ mod tests {
         // It fades as it goes in, and is gone at its width.
         assert!(row[15] > row[20] && row[20] > row[25], "{row:?}");
         assert_eq!(row[31], 0);
+    }
+
+    #[test]
+    fn the_spill_carries_the_edges_light_not_its_hue() {
+        // Red up to 2 pixels inside the shape's left edge, black past:
+        // what spills in is grey, red's luma (Rec. 601).
+        let mut pixels = picture(|_| false);
+        for (i, px) in pixels.chunks_exact_mut(4).enumerate() {
+            if i % 60 < 12 {
+                px[0] = 0xff;
+            }
+        }
+        let m = Material {
+            spill: 0.5,
+            spill_width: 21.0,
+            ..Material::default()
+        };
+        let op = BackdropOp::single(
+            BackdropShape::rounded(Rect::new(10.0, 0.0, 50.0, 40.0), 0.0),
+            m,
+        );
+        let beneath = Captured {
+            pixels: &pixels,
+            width: 60,
+            height: 40,
+            x: 0,
+            y: 0,
+        };
+        let place = Placement {
+            to_device: Affine::IDENTITY,
+            captured: Rect::new(0.0, 0.0, 60.0, 40.0),
+            opacity: 1.0,
+        };
+        let out = glass_cpu(&op, &place, &beneath, (0, 0, 60, 40));
+        // 10.5 in, of 21: a quarter of the half the edge gives, of 0.299.
+        let i = (20 * 60 + 20) * 4;
+        let rgb = [out[i], out[i + 1], out[i + 2]];
+        assert!((i32::from(rgb[0]) - 10).abs() <= 1, "{rgb:?}");
+        assert_eq!(rgb, [rgb[0]; 3], "{rgb:?}");
     }
 
     #[test]
