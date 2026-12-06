@@ -328,7 +328,9 @@ pub(crate) fn answer(
         "count": count,
         "more": count > max,
         "dropped": profile.dropped_entries,
-        "workers": worker_rows(engine),
+        // A worker keeps the counts of a recording that ended; off a
+        // recording the answer lists nothing, as the engine's do.
+        "workers": if window.is_some() { worker_rows(engine) } else { Vec::new() },
     });
     let text = text(&value);
     ToolReply::from(value).with_text(text)
@@ -341,7 +343,7 @@ pub(crate) fn answer(
 /// it needs.
 fn worker_rows(engine: &Engine) -> Vec<Value> {
     let late = Duration::from_secs_f64(WORKER_LATE_MS / 1000.0);
-    let mut workers: Vec<_> = ljos_platform::workers(engine)
+    let mut workers: Vec<_> = ljos_platform::recorded_workers(engine)
         .into_iter()
         .map(|w| (w.probe.stats(), w))
         .filter(|(s, _)| s.script_runs > 0)
