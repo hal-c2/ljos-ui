@@ -360,12 +360,12 @@ pub use ljos_engine::log_to_stderr;
 #[doc(hidden)]
 #[cfg(not(target_arch = "wasm32"))]
 pub use ljos_engine::module;
-#[cfg(not(target_arch = "wasm32"))]
-pub use ljos_engine::{ComponentSource, Engine, MapSource, ObjectId, ReloadError};
 /// What a shaken program was built with, and whether an update of its QML
 /// fits it ([`App::update`], `ljos update`).
 #[cfg(not(target_arch = "wasm32"))]
 pub use ljos_engine::update;
+#[cfg(not(target_arch = "wasm32"))]
+pub use ljos_engine::{ComponentSource, Engine, MapSource, ObjectId, ReloadError};
 /// Waits until every line [`log_to_stderr`] queued so far is written, at
 /// most two seconds: what a host that opened the application with
 /// [`App::build`] and writes its log to stderr calls before it ends, so

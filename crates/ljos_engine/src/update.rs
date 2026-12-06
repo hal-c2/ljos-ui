@@ -487,7 +487,10 @@ mod tests {
         assert_eq!(missing.types["QtQuick.Shapes"], set(&["Shape"]));
         let text = missing.to_string();
         assert!(text.contains("QtQuick.Shapes.Shape"), "{text}");
-        assert!(text.contains("the style file QtQuick/Controls/Basic/Slider.qml"), "{text}");
+        assert!(
+            text.contains("the style file QtQuick/Controls/Basic/Slider.qml"),
+            "{text}"
+        );
         assert!(text.contains("the dependency network"), "{text}");
         assert!(
             text.contains(
@@ -553,7 +556,10 @@ mod tests {
         assert_eq!(Installed::find(&program).unwrap().unwrap(), installed);
         assert!(Installed::find(b"no mark here").is_none());
         // The file a build writes beside its pack, and the embedded form.
-        assert_eq!(Installed::from_json(&installed.to_json()).unwrap(), installed);
+        assert_eq!(
+            Installed::from_json(&installed.to_json()).unwrap(),
+            installed
+        );
         assert_eq!(
             Installed::from_json(&installed.to_embedded()).unwrap(),
             installed

@@ -417,7 +417,10 @@ fn a_shaken_build_says_what_it_kept_in_its_program_and_beside_its_pack() {
 
     let kept = kept_beside(out.path());
     assert_eq!(kept.shake, "types");
-    assert!(kept.left_out["QtQuick.Shapes"].contains("Shape"), "{kept:?}");
+    assert!(
+        kept.left_out["QtQuick.Shapes"].contains("Shape"),
+        "{kept:?}"
+    );
     assert!(!kept.left_out["QtQuick"].contains("Canvas"), "{kept:?}");
     assert!(kept.modules.contains("QtQuick"), "{kept:?}");
     assert_eq!(kept.needs, Some(BTreeSet::from(["regex".to_owned()])));
@@ -438,18 +441,20 @@ fn an_update_reaching_a_type_the_program_left_out_is_refused_and_not_written() {
     let kept = kept_beside(out.path());
     let pack = out.path().join("update.pack");
 
-    let refused = Options::for_installed(&kept).write_update(
-        &[update.path()],
-        |_| {},
-        &kept,
-        &pack,
-    );
+    let refused =
+        Options::for_installed(&kept).write_update(&[update.path()], |_| {}, &kept, &pack);
 
     let Err(BuildError::Refused(missing)) = refused else {
         panic!("an update reaching a Shape was made for a program without one: {refused:?}");
     };
-    assert!(missing.types["QtQuick.Shapes"].contains("Shape"), "{missing:?}");
-    assert!(missing.to_string().contains("QtQuick.Shapes.Shape"), "{missing}");
+    assert!(
+        missing.types["QtQuick.Shapes"].contains("Shape"),
+        "{missing:?}"
+    );
+    assert!(
+        missing.to_string().contains("QtQuick.Shapes.Shape"),
+        "{missing}"
+    );
     assert!(!pack.exists());
 }
 

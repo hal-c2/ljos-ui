@@ -155,13 +155,19 @@ mod tests {
     #[test]
     fn an_update_is_given_after_an_equals_sign_or_as_the_next_argument() {
         assert_eq!(
-            parse(&["app", "--update=/u.pack"]).unwrap().update.as_deref(),
+            parse(&["app", "--update=/u.pack"])
+                .unwrap()
+                .update
+                .as_deref(),
             Some("/u.pack")
         );
         let options = parse(&["app", "--update", "/u.pack", "--headless"]).unwrap();
         assert_eq!(options.update.as_deref(), Some("/u.pack"));
         assert!(options.headless);
-        assert_eq!(parse(&["app", "--update"]).unwrap_err(), "--update needs a file");
+        assert_eq!(
+            parse(&["app", "--update"]).unwrap_err(),
+            "--update needs a file"
+        );
     }
 
     #[test]
