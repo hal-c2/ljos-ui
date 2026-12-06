@@ -1,5 +1,5 @@
 ---
-source: crates/ljos_compiler/tests/golden.rs
+source: crates/ljos_compiler/tests/it/golden.rs
 expression: "compile(&[(\"Main\",\nr##\"\nimport QtQuick\nimport QtQuick as Q\n\nItem {\n    id: root\n    Item { id: other }\n    property bool on: Keys.enabled && other.Keys.enabled\n    property bool qualified: Q.Keys.enabled\n    property int both: Keys.priority + Keys.BeforeItem\n    property var plain: ({ Keys: 1 })\n    property int untouched: plain?.Keys + Text.AlignLeft\n    function set(v) { Keys.enabled = v; parent.Keys.enabled = v; other.children[0].Keys.priority++ }\n}\n\"##,)])"
 ---
 file Main
