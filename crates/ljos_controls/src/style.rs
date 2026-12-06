@@ -1376,6 +1376,13 @@ fn reset_material_background(
     Ok(())
 }
 
+/// Where a program built from its files carries its own
+/// `qtquickcontrols2.conf`, as a Qt build compiles it in at
+/// `:/qtquickcontrols2.conf`: the controls read it as the program starts
+/// unless `QT_QUICK_CONTROLS_CONF` names another file
+/// ([`MaterialDefaults::from_vars_and_own`]).
+pub const BUILT_CONF: &str = "qrc:/qtquickcontrols2.conf";
+
 /// The Material theme, variant and colours an application starts with:
 /// what an item has that neither it nor an item it is in sets. Qt reads
 /// them from the `QT_QUICK_CONTROLS_MATERIAL_` variables (`THEME`,
@@ -1414,6 +1421,31 @@ impl MaterialDefaults {
         read: impl Fn(&str) -> Option<String>,
     ) -> Self {
         let conf = var("QT_QUICK_CONTROLS_CONF").and_then(|path| read(&path));
+        Self::from_conf(var, conf)
+    }
+
+    /// The defaults of a program started with the variables `var` gives
+    /// that carries its own configuration file, whose text is `own`, as a
+    /// program built from its files carries it ([`BUILT_CONF`]): the file
+    /// is read where `QT_QUICK_CONTROLS_CONF` names none, as a Qt program
+    /// reads the one its build compiled in. An empty variable names none;
+    /// a file it names is read with `read` in place of `own`, and each
+    /// `QT_QUICK_CONTROLS_MATERIAL_` variable comes before either file.
+    pub fn from_vars_and_own(
+        var: impl Fn(&str) -> Option<String>,
+        read: impl Fn(&str) -> Option<String>,
+        own: Option<&str>,
+    ) -> Self {
+        let conf = match var("QT_QUICK_CONTROLS_CONF").filter(|path| !path.is_empty()) {
+            Some(path) => read(&path),
+            None => own.map(str::to_owned),
+        };
+        Self::from_conf(var, conf)
+    }
+
+    /// The defaults the variables `var` give over the configuration text
+    /// `conf`.
+    fn from_conf(var: impl Fn(&str) -> Option<String>, conf: Option<String>) -> Self {
         let setting = |key: &str| {
             var(&format!(
                 "QT_QUICK_CONTROLS_MATERIAL_{}",
@@ -2929,6 +2961,40 @@ mod tests {
         assert_eq!(vars(Some("Teal")).accent, RawColor::Enum(8));
         // Without a file, nothing is read.
         let none = MaterialDefaults::from_vars(|_| None, |_| Some(conf.to_owned()));
+        assert_eq!(none, MaterialDefaults::default());
+    }
+
+    /// A program's own file is read where the variable names none; a file
+    /// the variable names is read in its place, and a Material variable
+    /// comes before either.
+    #[test]
+    fn a_programs_own_file_is_read_where_the_variable_names_none() {
+        let own = "[Controls]\nStyle=Material\n\n[Material]\nTheme=Dark\nAccent=Red\n";
+        let other = "[Material]\nTheme=Light\n";
+        let start = |vars: &[(&str, &str)]| {
+            let vars: Vec<(String, String)> = vars
+                .iter()
+                .map(|(n, v)| ((*n).to_owned(), (*v).to_owned()))
+                .collect();
+            MaterialDefaults::from_vars_and_own(
+                move |name| vars.iter().find(|(n, _)| n == name).map(|(_, v)| v.clone()),
+                |path| (path == "other.conf").then(|| other.to_owned()),
+                Some(own),
+            )
+        };
+        let mine = start(&[]);
+        assert_eq!(mine.theme, Some(1));
+        assert_eq!(mine.accent, RawColor::Enum(0));
+        // An empty variable names no file.
+        assert_eq!(start(&[("QT_QUICK_CONTROLS_CONF", "")]), mine);
+        let named = start(&[("QT_QUICK_CONTROLS_CONF", "other.conf")]);
+        assert_eq!(named.theme, Some(0));
+        assert_eq!(named.accent, RawColor::Unset);
+        let light = start(&[("QT_QUICK_CONTROLS_MATERIAL_THEME", "Light")]);
+        assert_eq!(light.theme, Some(0));
+        assert_eq!(light.accent, RawColor::Enum(0));
+        // A program that carries none reads only what the variables say.
+        let none = MaterialDefaults::from_vars_and_own(|_| None, |_| None, None);
         assert_eq!(none, MaterialDefaults::default());
     }
 
