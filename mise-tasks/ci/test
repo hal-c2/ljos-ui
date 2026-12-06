@@ -6,6 +6,8 @@ set -euo pipefail
 . "$(dirname "$0")/../_lib/env.sh"
 cd "$ljos_root"
 need_python3
+# The main check's scripts and their stand-in gh filter answers through jq, as gh's --jq does.
+need jq "install jq (mise install, which reads mise.toml; Arch: pacman -S jq; Debian, Ubuntu: apt install jq; macOS: brew install jq) for the main check's tests"
 python3 scripts/ci_changes_test.py
 python3 scripts/main_check_test.py
 python3 scripts/gallery_assets_test.py

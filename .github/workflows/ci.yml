@@ -82,9 +82,10 @@ jobs:
     steps:
       # A pull request is checked out as its merge with the base, whose first parent is the base.
       # A merge group, a main check and a dispatch with a base need the history back to theirs.
+      # The full history is '0', quoted: a bare 0 is falsy, and `&& 0 || 2` always gives 2.
       - uses: actions/checkout@v5
         with:
-          fetch-depth: ${{ (inputs.base != '' || github.event_name == 'merge_group' || github.event_name == 'schedule') && 0 || 2 }}
+          fetch-depth: ${{ (inputs.base != '' || github.event_name == 'merge_group' || github.event_name == 'schedule') && '0' || 2 }}
           persist-credentials: false
       - id: since
         if: github.event_name == 'schedule' && github.event.schedule != '17 3 * * *'

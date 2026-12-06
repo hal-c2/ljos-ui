@@ -11,6 +11,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import textwrap
 import unittest
@@ -339,4 +340,9 @@ class Report(Stand):
 
 
 if __name__ == "__main__":
+    # The script and the stand-in gh filter answers through jq, as gh's --jq does: without it
+    # every test would fail on a missing program rather than say what is missing.
+    if shutil.which("jq") is None:
+        sys.exit(f"{Path(__file__).name} needs jq, which is not on PATH: install jq (mise install; "
+                 "Arch: pacman -S jq; Debian, Ubuntu: apt install jq; macOS: brew install jq)")
     unittest.main()
