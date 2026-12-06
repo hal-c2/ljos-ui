@@ -3127,6 +3127,16 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     });
                     return self.apply(f, &new.arguments, new.span);
                 }
+                // A worker's thread has none of the page's classes, which
+                // `new` reads past `name`.
+                if let Expression::Identifier(id) = &new.callee
+                    && self.local(id.name.as_str()).is_none()
+                    && Web::named(id.name.as_str()).is_some()
+                    && let Some(ty) = self.worker_name(id.name.as_str(), id.span)
+                {
+                    self.loose_args(&new.arguments);
+                    return ty;
+                }
                 if let Expression::Identifier(id) = &new.callee
                     && self.local(id.name.as_str()).is_none()
                     && let Some(class) = Web::named(id.name.as_str())
