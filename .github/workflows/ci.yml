@@ -568,10 +568,13 @@ jobs:
     if: ${{ !cancelled() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.base == '')) && github.ref == 'refs/heads/main' && needs.changes.outputs.skip != 'true' }}
     # Reports one at a time, none cancelled: each reads `verified` and the open issue after the
     # last one wrote them, so a rerun of an older run never files what a newer pass fixed. Only
-    # this job waits; the builds before it keep their own groups.
+    # this job waits; the builds before it keep their own groups. `queue: max` keeps every waiting
+    # report (up to 100): a group otherwise holds one pending job, and the next to arrive cancels
+    # it, so a rerun of an older commit could drop a newer failure's report.
     concurrency:
       group: main-check-report
       cancel-in-progress: false
+      queue: max
     permissions:
       actions: read # the failed jobs
       contents: write # moving `verified`
