@@ -10,6 +10,9 @@
 //! it with the tracked getters here. Nothing polls: a value changes when a
 //! host says so, and what read it runs again.
 //!
+//! The user's accent colour (`accentColor`) follows the same path, and a
+//! control's `palette.accent` follows it in turn (`ljos_controls`).
+//!
 //! The colour scheme is the one value an application may set
 //! (`Qt.styleHints.colorScheme = Qt.ColorScheme.Dark`). What it asked for
 //! stays while the system's scheme changes underneath, until it asks for
@@ -20,8 +23,8 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use ljos_a11y::{ColorScheme, Contrast, HostPrefs, SystemPrefs};
-use ljos_engine::{Engine, Interception, LjosObject, ObjectId, Value};
+use ljos_a11y::{Accent, ColorScheme, Contrast, HostPrefs, SystemPrefs};
+use ljos_engine::{Color, Engine, Interception, LjosObject, ObjectId, Value};
 use ljos_reactive::WriteKind;
 
 /// `Qt.styleHints`. Of what Qt's has, the part an application adapts its
@@ -93,6 +96,11 @@ pub struct StyleHints {
     pub use_hover_effects: bool,
     #[ljos(notify)]
     pub mouse_quick_selection_threshold: i32,
+    /// Ours: the accent colour the user picked for controls, as the system
+    /// draws it in the colour scheme shown; invalid while the system names
+    /// none.
+    #[ljos(notify, readonly)]
+    pub accent_color: Color,
 }
 
 /// `startDragDistance` until a host says otherwise: Qt's own default, what
@@ -218,6 +226,7 @@ fn objects(engine: &Engine) -> Option<(ObjectId, ObjectId)> {
                 context_menu_trigger: 0,
                 use_hover_effects: true,
                 mouse_quick_selection_threshold: 10,
+                accent_color: accent_color_in(p.accent, shown_scheme(&s)),
             },
             None,
         )
@@ -250,13 +259,34 @@ fn objects(engine: &Engine) -> Option<(ObjectId, ObjectId)> {
     Some((hints, a11y))
 }
 
+/// The accent as `Qt.styleHints.accentColor` reads it in `scheme`.
+fn accent_color_in(accent: Option<Accent>, scheme: ColorScheme) -> Color {
+    match accent {
+        Some(accent) => {
+            let c = accent.in_scheme(scheme);
+            Color::from_rgba8(c.r, c.g, c.b, 255)
+        }
+        None => Color::INVALID,
+    }
+}
+
+/// The scheme changed: so does the accent, which is drawn for it.
 fn show_scheme(engine: &Engine, hints: ObjectId, scheme: ColorScheme) {
-    let _ = engine.write_internal(
-        hints,
-        StyleHints::COLOR_SCHEME.index,
-        Value::Int(scheme.qt_value()),
-        WriteKind::Imperative,
-    );
+    let accent = engine.extension::<State>().system.get().accent;
+    engine.batch(|| {
+        let _ = engine.write_internal(
+            hints,
+            StyleHints::COLOR_SCHEME.index,
+            Value::Int(scheme.qt_value()),
+            WriteKind::Imperative,
+        );
+        let _ = engine.write_internal(
+            hints,
+            StyleHints::ACCENT_COLOR.index,
+            Value::Color(accent_color_in(accent, scheme)),
+            WriteKind::Imperative,
+        );
+    });
     engine.request_wake();
 }
 
@@ -294,6 +324,11 @@ fn show(engine: &Engine, s: &State, p: SystemPrefs) {
             AccessibilityHints::SCREEN_READER_ACTIVE.index,
             Value::Bool(p.screen_reader_active),
         );
+        set(
+            hints,
+            StyleHints::ACCENT_COLOR.index,
+            Value::Color(accent_color_in(p.accent, shown_scheme(s))),
+        );
     });
 }
 
@@ -305,6 +340,7 @@ struct Pinned {
     reduced_motion: bool,
     font_scale: bool,
     screen_reader_active: bool,
+    accent: bool,
 }
 
 impl Pinned {
@@ -316,6 +352,7 @@ impl Pinned {
             reduced_motion: set.reduced_motion != host.reduced_motion,
             font_scale: set.font_scale != host.font_scale,
             screen_reader_active: set.screen_reader_active != host.screen_reader_active,
+            accent: set.accent != host.accent,
         }
     }
 
@@ -328,6 +365,7 @@ impl Pinned {
             reduced_motion: pick(self.reduced_motion).reduced_motion,
             font_scale: pick(self.font_scale).font_scale,
             screen_reader_active: pick(self.screen_reader_active).screen_reader_active,
+            accent: pick(self.accent).accent,
         }
     }
 }
@@ -491,6 +529,22 @@ pub fn screen_reader_active(engine: &Engine) -> bool {
             .to_boolean(),
         None => system_prefs(engine).screen_reader_active,
     }
+}
+
+/// The user's accent colour in the colour scheme shown, or `None` while
+/// the system names none. Tracked.
+pub fn accent_color(engine: &Engine) -> Option<Color> {
+    let color = match objects(engine) {
+        Some((hints, _)) => match engine.read(hints, StyleHints::ACCENT_COLOR.index) {
+            Value::Color(c) => c,
+            _ => Color::INVALID,
+        },
+        None => {
+            let s = state(engine);
+            accent_color_in(s.system.get().accent, shown_scheme(&s))
+        }
+    };
+    color.is_valid().then_some(color)
 }
 
 /// Tells the application how far a pointer goes before a press is a drag,
