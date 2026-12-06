@@ -375,7 +375,7 @@ fn copy_in(e: &Engine, message: &Value) -> Result<WorkerValue, String> {
         return Ok(worker_value_of(message));
     }
     let copied = e.with_js_value(message, |value, host| {
-        WorkerValue::from_js_with(value, &mut |o| host(o).map(|v| nested_host_value(&v)))
+        WorkerValue::from_js_with(value, &mut |o| host(o).map(|v| worker_value_of(&v)))
     });
     match copied {
         Some(Ok(v)) => Ok(v),
@@ -384,22 +384,26 @@ fn copy_in(e: &Engine, message: &Value) -> Result<WorkerValue, String> {
     }
 }
 
-/// A host value met inside a script's value. A host list (a `list<>`
-/// property, an item's `children`) is not an array there: qml6 gives the
-/// worker an object of its indices and `length`, its objects `undefined`.
-fn nested_host_value(v: &Value) -> WorkerValue {
-    match v {
-        Value::List(items) => {
-            let mut fields: Vec<(String, WorkerValue)> = items
-                .iter()
-                .enumerate()
-                .map(|(i, item)| (i.to_string(), worker_value_of(item)))
-                .collect();
-            fields.push(("length".to_owned(), WorkerValue::Number(items.len() as f64)));
-            WorkerValue::Object(fields)
-        }
-        other => worker_value_of(other),
+/// A `list<>` property (an item's `children` too) as qml6 gives it to a
+/// worker, sent whole or inside a value: not an array but an object of its
+/// indices, with a `length` when it holds objects (measured with qml6
+/// 6.11.2). Its objects are `undefined`.
+fn host_list(items: &[Value]) -> WorkerValue {
+    let mut fields: Vec<(String, WorkerValue)> = items
+        .iter()
+        .enumerate()
+        .map(|(i, item)| (i.to_string(), worker_value_of(item)))
+        .collect();
+    // DECISION: the list's entries tell what it holds, for no type comes
+    // with it: an empty list is a list of values, `{}`, where qml6 gives
+    // an empty list of objects `{ length: 0 }`.
+    if items
+        .iter()
+        .any(|item| matches!(item, Value::Object(_) | Value::Null))
+    {
+        fields.push(("length".to_owned(), WorkerValue::Number(items.len() as f64)));
     }
+    WorkerValue::Object(fields)
 }
 
 /// A host value as the worker is given it. Objects are `undefined`, a
@@ -441,10 +445,7 @@ fn worker_value_of(v: &Value) -> WorkerValue {
         Value::Quaternion(_) => members(&["scalar", "x", "y", "z"]),
         Value::Font(_) => font_value(v),
         Value::Color(c) => color_value(*c),
-        // DECISION: a list sent whole (a `list<>` property as the message)
-        // crosses as an array; nested in a script's value it is qml6's
-        // object of indices (`nested_host_value`).
-        Value::List(items) => WorkerValue::Array(items.iter().map(worker_value_of).collect()),
+        Value::List(items) => host_list(items),
         Value::Map(fields) => WorkerValue::Object(
             fields
                 .iter()
@@ -664,18 +665,21 @@ mod tests {
     }
 
     #[test]
-    fn a_host_list_inside_a_value_is_an_object_of_indices() {
+    fn a_host_list_of_values_is_an_object_of_its_indices_whole_or_inside() {
         let list = Value::list(vec![Value::Int(3)]);
-        assert_eq!(
-            nested_host_value(&list),
-            WorkerValue::Object(vec![
-                ("0".to_owned(), WorkerValue::Number(3.0)),
-                ("length".to_owned(), WorkerValue::Number(1.0)),
-            ])
-        );
-        assert_eq!(
-            worker_value_of(&list),
-            WorkerValue::Array(vec![WorkerValue::Number(3.0)])
-        );
+        let indices = WorkerValue::Object(vec![("0".to_owned(), WorkerValue::Number(3.0))]);
+        assert_eq!(worker_value_of(&list), indices);
+    }
+
+    #[test]
+    fn a_host_list_of_objects_has_its_length_too() {
+        let object = ObjectId::default();
+        let list = Value::list(vec![Value::Object(object), Value::Object(object)]);
+        let indices = WorkerValue::Object(vec![
+            ("0".to_owned(), WorkerValue::Undefined),
+            ("1".to_owned(), WorkerValue::Undefined),
+            ("length".to_owned(), WorkerValue::Number(2.0)),
+        ]);
+        assert_eq!(worker_value_of(&list), indices);
     }
 }
