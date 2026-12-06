@@ -1836,7 +1836,7 @@ renames are theirs: they follow when those types are in `Ljos.Ui`.
 | `Screen.pixelDensity` | — | DECISION: kept; it is physical pixels per mm, not the logical DPI `Screen.points` uses, and the corpus has no use of it |
 | `property var` | `property unknown`, or a type | mechanical |
 | `Qt.labs.platform`, `StandardPaths` | `Ljos.Platform` | mechanical |
-| `WorkerScript` | `Worker` (`Ljos.Core`, §4.28) | DECISION: kept as Qt's type, which a `.qml` file goes on using; a `.ljos` file writes `Worker`, whose module is typed. Not mechanical: a `.mjs` worker answers through `WorkerScript.onMessage` and the module through what `onMessage` returns, so the port is by hand |
+| `WorkerScript` | `Worker` (`Ljos.Core`, §4.28) | DECISION: kept as Qt's type, which a `.qml` file goes on using; a `.ljos` file writes `Worker`, whose module is typed. Not mechanical: a `.mjs` worker answers through `WorkerScript.sendMessage` and the module through what `onMessage` returns, so the port is by hand |
 | `Canvas`, `Shape` | the same | none; `QtQuick.Shapes` import lowered (§4.2) |
 | `QtQuick.Controls.Basic` | `Ljos.Controls.Basic` | mechanical, for the controls the module has (§4.16) |
 | `QtQuick.Controls` | `Ljos.Controls.Basic`; `Ljos.Controls` by hand | mechanical to `Ljos.Controls.Basic` where the program starts with Basic, so the look stays; kept with another style. A port by hand (docs, examples) takes `Ljos.Controls`, which has every control Basic has (§4.16) |
@@ -4310,10 +4310,17 @@ and types the object from it:
 - `postMessage` takes `onMessage`'s parameter type. What the file sends
   is checked against it (`ts-assign-type`).
 - The `message` signal's argument is the union of what `onMessage`
-  returns (its Promise's value for an async one, without `void` and
-  `undefined`) and of every type the module posts with `postMessage`,
-  widened as a variable is. A handler reads it as that type, and a member
-  the module does not give is `ts-no-any`.
+  returns (its Promise's value for an async one, a Promise in a union
+  too, without `void` and `undefined`) and of every type the module
+  posts with `postMessage`, widened as a variable is. A handler reads it
+  as that type, and a member the module does not give is `ts-no-any`.
+  So `onMessage` writes its return type (`worker-message` when it does
+  not), the worker calls it with the message alone (a parameter after
+  the first is optional or `worker-message`), and the module calls
+  `postMessage` by that name, not through another binding of it.
+- What the file sends is copied as it is, not as the type it is written
+  to: a host object or function passed for an `unknown` parameter is
+  `worker-message` at the argument.
 - Both are copied to the other thread, by the rules `WorkerScript`'s
   messages follow (`language/worker-script.feature`). A function, a
   Promise, a QML object, a module, an object of the page's, and a `Map`,
@@ -4326,7 +4333,8 @@ and types the object from it:
   `Parameters<typeof onMessage>[0]` or `ReturnType<typeof onMessage>`.
 - A `list<T>` property the file sends, whole or inside a record, reaches
   the module as the array it is typed as; its objects come out
-  `undefined`. DECISION: qml6 gives `WorkerScript` an object of the
+  `undefined`, and the records a script put in it are copied as a
+  script's values are. DECISION: qml6 gives `WorkerScript` an object of the
   list's indices, which `WorkerScript` keeps, but `Worker`'s module is
   typed, and a `readonly T[]` with no `length` or `map` would lie.
 
@@ -4335,9 +4343,14 @@ and types the object from it:
 checker reads the module before the file runs, and the compiler ships it
 with the file, so a path built at run time is `worker-module`. So is a
 path that is not relative or not a `.lts` or `.ts` module, one with no
-module there, and a module that exports no `onMessage`. At run time, a
-`module` that names nothing the file shipped leaves the worker stopped,
-with `error` set and a warning logged.
+module there, and a module that exports no `onMessage`. A script that
+changes `module` writes the new path in place too (`worker.module =
+"./bye.lts"`), names a module the file ships (another `Worker` of the
+file names it), and that module takes and posts the types the object was
+typed with; else it is `worker-module`, since `postMessage` and
+`message` keep the first module's types. At run time, a `module` that
+names nothing the file shipped leaves the worker stopped, with `error`
+set and a warning logged.
 
 **Shipped erased.** The compiler erases the module's types and ships it,
 with the modules it imports, in the file's compiled form (the file's
