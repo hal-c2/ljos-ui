@@ -361,6 +361,7 @@ the toolkit it asks for. `--report` says what that program weighs and where:
 ```sh
 mise run bundle bench/hello --report             # the small profile, for this machine
 mise run bundle path/to/app --report --profile release
+mise run bundle path/to/app --report --dylib     # a set: the program, the shared runtime, libstd
 mise run bench:size                              # the minimal app and two corpus apps, as a table
 mise run bench:size --check                      # the minimal app against its budget
 mise run bench:size --update                     # write a new budget (say why in the commit)
@@ -386,6 +387,14 @@ compiler and the `strip` and `nm` it used. A program stripped by `strip` may dif
 from one cargo's linker stripped. Compare reports made the same way. `--report` reads ELF programs
 (Linux and Android); with `--target` it uses the target's own `strip` and `nm`
 (`aarch64-linux-gnu-strip`, say), or LLVM's, or `NM` and `STRIP`.
+
+**A set.** `--dylib` builds the program against the shared runtime (`ljos_dylib`, the `dylib`
+profile: `release` without LTO, which cannot cross a shared library) and lays out
+`<out>/bin/<name>` beside `<out>/lib/libljos_dylib<hash>.so` and `<out>/lib/libstd<hash>.so`, the
+files the program needs, each stripped (docs/research/15-runtime-modules.md, step D1). With
+`--report` each file gets a report in `<out>.size/`, and `<out>.size.json` holds their total. A set
+is weighed whole: its program alone is small because the runtime is shared, and what the set costs
+is the sum, spread over the programs that load it. Linux only so far.
 
 **What `bench:size` builds.** The `small` profile (fat LTO, one codegen unit, `opt-level = "s"`),
 for this machine, of:
@@ -3931,7 +3940,7 @@ with one spike to 92. Each cell lists three runs, in ms of CPU over the bench wi
 Under this load the wall-clock CPU moves by up to 2× between runs of one build, so it cannot
 tell the builds apart. The CPU work is compared below by instructions counted under callgrind.
 
-- **Scroll copies, pixel for pixel.** `ljos_bdd/tests/scroll_copies.rs` scrolls a clipped
+- **Scroll copies, pixel for pixel.** `ljos_bdd/tests/it/scroll_copies.rs` scrolls a clipped
   ListView and a Flickable fourteen times, once with the copies on and once with
   `LJOS_SCROLL_COPIES=off`, and compares the windows. The scenario is
   `features/window/scroll-pixels.feature`.

@@ -14,7 +14,6 @@
 # - Qt has no limit on a worker's heap and no fault for a worker: an exception
 #   is a warning and nothing else (language/worker-script.feature).
 
-@backlog
 Feature: A worker's faults stay in its worker
   Each WorkerScript runs its script in a runtime of its own, on a thread of
   its own, with a heap of its own held to the application's script heap
@@ -63,6 +62,7 @@ Feature: A worker's faults stay in its worker
     And the log has no warnings
 
   # In Qt the old script spins on, `ready` stays false and the new script never answers.
+  # Ljós's old script answers what it was sent for 250 ms, then what still runs is cut off.
   @qt-diverges
   Scenario: A new source stops a script that never returns and runs the new one
     Given the file "again.js":
@@ -197,6 +197,8 @@ Feature: A worker's faults stay in its worker
     And the property "second" of "root" is 20
     And the application has no fault
 
+  # A first fault of the heap is tried again at once, which clears `fault`:
+  # what the boundary took is read when it fails.
   @ljos-only
   Scenario: An ErrorBoundary around a worker takes its fault
     Given the file "hog.js":
@@ -211,7 +213,12 @@ Feature: A worker's faults stay in its worker
       ErrorBoundary {
           id: boundary
           objectName: "boundary"
-          property string kind: fault.kind
+          property string kind: ""
+          property bool named: false
+          onFailedChanged: if (failed) {
+              kind = fault.kind
+              named = fault.message.endsWith("hog.js: JS out of memory")
+          }
           property var worker: WorkerScript { id: script; source: "hog.js" }
           function send() { script.sendMessage(0) }
       }
@@ -220,6 +227,8 @@ Feature: A worker's faults stay in its worker
     And the method "send" of "boundary" is called
     And 500 milliseconds pass
     Then the property "kind" of "boundary" is "JsOutOfMemory"
+    And the property "named" of "boundary" is true
+    And the log has a warning matching "ErrorBoundary: JS out of memory, making the content again"
     And the application has no fault
 
   @ljos-only

@@ -1608,6 +1608,65 @@ impl Engine {
         (!matches!(out, Value::Undefined)).then_some(out)
     }
 
+    /// Runs `f` on the script's own value `v`, for Rust that copies it out
+    /// of this engine (a message to a worker's runtime) before any script
+    /// runs again. `f` is handed, with the value, what tells an object the
+    /// engine made from what a script made: `Some` of what it stands for
+    /// (an object of the scene, a list property's list, a point, a colour),
+    /// `None` for a script's own object, array, Date or function. `None`
+    /// when `v` is not a script's value or the script could not be read.
+    pub fn with_js_value<R>(
+        &self,
+        v: &Value,
+        f: impl for<'js> FnOnce(
+            &ljos_js::rquickjs::Value<'js>,
+            &mut dyn FnMut(&ljos_js::rquickjs::Object<'js>) -> Option<Value>,
+        ) -> R,
+    ) -> Option<R> {
+        let Value::Js(h) = v else {
+            return None;
+        };
+        let r = h.0.clone();
+        self.run_js("copy", |s| {
+            let value = s.restore(&r)?;
+            Ok(f(&value, &mut |o| self.host_value(s, o)))
+        })
+    }
+
+    /// What the engine object `o` stands for, as [`Engine::with_js_value`]
+    /// tells it; `None` for an object a script made.
+    fn host_value<'js>(&self, s: &Scope<'js>, o: &ljos_js::rquickjs::Object<'js>) -> Option<Value> {
+        // An array is the script's, and reading one copies it whole.
+        if o.is_array() || o.is_function() {
+            return None;
+        }
+        match s.from_value(o.as_value()).ok()? {
+            JsValue::Handle(r) => self.face_list(&r),
+            v @ (JsValue::Object(_)
+            | JsValue::LiveList { .. }
+            | JsValue::Color(_)
+            | JsValue::InvalidColor(_)
+            | JsValue::Typed(..)) => Some(self.js_to_value(s, v, &crate::TypeTag::Var)),
+            _ => None,
+        }
+    }
+
+    /// A value of this engine's scripts that `make` builds: what comes from
+    /// outside it (a worker's answer) made into a script's own value, for
+    /// a signal to carry. `None` when `make` failed or there is no JS.
+    pub fn make_js_value(
+        &self,
+        make: impl for<'js> FnOnce(
+            &ljos_js::rquickjs::Ctx<'js>,
+        ) -> ljos_js::rquickjs::Result<ljos_js::rquickjs::Value<'js>>,
+    ) -> Option<Value> {
+        self.run_js("make", |s| {
+            let made = make(s.ctx())?;
+            let v = s.from_value_kept(&made)?;
+            Ok(self.js_to_value(s, v, &crate::TypeTag::Var))
+        })
+    }
+
     /// `String(v)` for a JS object, as a script prints it: a Date's time,
     /// an array's items. `None` for any other value.
     pub fn js_text(&self, v: &Value) -> Option<String> {

@@ -1112,6 +1112,19 @@ pub trait Environment: Backend {
     }
 }
 
+/// What a program's tap on a microphone heard.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct HeardSound {
+    /// Frames (one sample of every channel) heard.
+    pub frames: u64,
+    /// Frames a second, as the last block said; 0 before any.
+    pub sample_rate: u32,
+    /// The largest magnitude of any sample.
+    pub loudest: f32,
+    /// How often the first channel crossed zero going up: a tone's cycles.
+    pub cycles: u64,
+}
+
 /// The system's services: the clipboard, dialogs, drags from other
 /// applications, permissions, sensors, a position, opening URLs, and what
 /// the window system draws behind a window.
@@ -1332,6 +1345,52 @@ pub trait Platform: Backend {
     /// The camera `name` is taken away.
     fn camera_disconnected(&mut self, _name: &str) -> Result<()> {
         Err(BackendError::NotImplemented("a camera the system has"))
+    }
+
+    /// The system has the microphone `name`, the first one its default,
+    /// which hears a tone of `hertz` peaking at `level`. Said before the
+    /// QML; without it there is none.
+    fn add_microphone(&mut self, _name: &str, _hertz: f64, _level: f32) -> Result<()> {
+        Err(BackendError::NotImplemented("a microphone the system has"))
+    }
+
+    /// The microphone `name` is taken away.
+    fn microphone_disconnected(&mut self, _name: &str) -> Result<()> {
+        Err(BackendError::NotImplemented("a microphone the system has"))
+    }
+
+    /// The names of the microphones capturing now, once for each capture.
+    fn microphones_capturing(&mut self) -> Result<Vec<String>> {
+        Err(BackendError::NotImplemented("a microphone the system has"))
+    }
+
+    /// The program's Rust taps the `AudioInput` at `path`, keeping what
+    /// it hears; a tap it had before is dropped.
+    fn tap_microphone(&mut self, _path: &str) -> Result<()> {
+        Err(BackendError::NotImplemented(
+            "a program's tap on a microphone",
+        ))
+    }
+
+    /// The program drops its tap.
+    fn stop_tapping_microphone(&mut self) -> Result<()> {
+        Err(BackendError::NotImplemented(
+            "a program's tap on a microphone",
+        ))
+    }
+
+    /// The program's tap forgets what it heard so far.
+    fn forget_heard_sound(&mut self) -> Result<()> {
+        Err(BackendError::NotImplemented(
+            "a program's tap on a microphone",
+        ))
+    }
+
+    /// What the program's tap heard since it was made or last forgot.
+    fn heard_sound(&mut self) -> Result<HeardSound> {
+        Err(BackendError::NotImplemented(
+            "a program's tap on a microphone",
+        ))
     }
 
     /// The system's position service is at `latitude`, `longitude` and
@@ -1631,6 +1690,24 @@ pub trait Application: Backend {
         Err(BackendError::NotImplemented(
             "bindings worked out when read",
         ))
+    }
+
+    /// The application interrupts a worker's message that runs longer
+    /// than `ms` as the worker's fault. Given before anything is loaded.
+    fn worker_time_limit(&mut self, _ms: u64) -> Result<()> {
+        Err(BackendError::NotImplemented("a worker time limit"))
+    }
+
+    /// How many WorkerScript workers' threads run, those of earlier
+    /// sources still ending among them.
+    fn running_workers(&mut self) -> Result<usize> {
+        Err(BackendError::NotImplemented("counting workers"))
+    }
+
+    /// The worker of the WorkerScript at `object` panics with `message`
+    /// when it takes this from its inbox.
+    fn panic_worker(&mut self, _object: &str, _message: &str) -> Result<()> {
+        Err(BackendError::NotImplemented("a worker that panics"))
     }
 
     /// The application holds the script heap to `bytes`. Given before

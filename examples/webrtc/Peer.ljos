@@ -14,7 +14,10 @@ PeerConnection {
     property string received: ""
     readonly property string channelState: channel?.readyState ?? "none"
 
-    function call(label: string) {
+    // The tracks go in one stream, "call", as a browser's getUserMedia
+    // stream would.
+    function call(label: string, tracks: list<MediaTrack> = []) {
+        for (const t of tracks) addTrack(t, ["call"])
         channel = createDataChannel(label, { ordered: true })
         offer = createOffer({})
     }
