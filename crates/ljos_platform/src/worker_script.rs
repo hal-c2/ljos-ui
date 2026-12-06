@@ -147,7 +147,10 @@ impl Workers {
     }
 
     /// Keeps the counts of workers `me` let go of while script is
-    /// recorded, so that what they ran stays in the recording.
+    /// recorded, so that what they ran stays in the recording. Called
+    /// once their threads have ended: a message cut off by the stop is
+    /// counted as its thread unwinds, and one that ran nothing else
+    /// would read as having run nothing before.
     fn keep(&self, me: ObjectId, kind: Kind, probes: impl Iterator<Item = WorkerProbe>) {
         if !self.profiled.get() {
             return;
@@ -354,18 +357,20 @@ pub(crate) fn start(
 /// was on its way. What `me` names is kept, so that what is sent after
 /// finds no worker; a change of it starts one.
 pub(crate) fn stop(e: &Engine, me: ObjectId) {
-    let gone = {
+    let (gone, kind, probes) = {
         let workers = e.extension::<Workers>();
         let mut owners = workers.owners.borrow_mut();
         let Some(owner) = owners.get_mut(&me) else {
             return;
         };
         owner.stopped_through = owner.generation;
-        workers.keep(me, owner.kind, owner.probes());
-        (owner.current.take(), std::mem::take(&mut owner.retired))
+        let probes: Vec<WorkerProbe> = owner.probes().collect();
+        let gone = (owner.current.take(), std::mem::take(&mut owner.retired));
+        (gone, owner.kind, probes)
     };
     // Stopped with the owners let go of: joining a thread waits for it.
     drop(gone);
+    e.extension::<Workers>().keep(me, kind, probes.into_iter());
 }
 
 /// The last part of a script's path or URL, which is how a person names
@@ -473,10 +478,14 @@ fn destroyed(e: &Engine, ids: &[ObjectId]) {
             .filter_map(|id| owners.remove(id).map(|owner| (*id, owner)))
             .collect()
     };
-    for (id, owner) in &gone {
-        workers.keep(*id, owner.kind, owner.probes());
-    }
+    let probes: Vec<(ObjectId, Kind, Vec<WorkerProbe>)> = gone
+        .iter()
+        .map(|(id, owner)| (*id, owner.kind, owner.probes().collect()))
+        .collect();
     drop(gone);
+    for (id, kind, probes) in probes {
+        workers.keep(id, kind, probes.into_iter());
+    }
 }
 
 /// Copies `message` to `me`'s current worker. The caller has made sure
