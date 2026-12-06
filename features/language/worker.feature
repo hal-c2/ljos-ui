@@ -259,6 +259,27 @@ Feature: A Worker runs a typed module on a thread of its own
     And 300 milliseconds pass
     Then the property "seen" of "root" is "hello a;bye b;"
 
+  Scenario: A list property reaches the module as the array it is typed as
+    Given the file "Main.ljos":
+      """ljos
+      Item {
+        id: root
+        objectName: "root"
+        property list<int> values: [3, 1, 2]
+        property string shown: ""
+        Worker {
+          id: sorter
+          module: "./sort.lts"
+          onMessage: (reply) => root.shown = reply.sorted.join(",")
+        }
+        function sortValues() { sorter.postMessage({ items: root.values }) }
+      }
+      """
+    When "Main.ljos" is loaded
+    And the method "sortValues" of "root" is called
+    And 300 milliseconds pass
+    Then the property "shown" of "root" is "1,2,3"
+
   Rule: The checker types both directions from the module
 
     Background:

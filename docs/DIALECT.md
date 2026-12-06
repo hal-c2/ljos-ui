@@ -4324,6 +4324,11 @@ and types the object from it:
   to an arrow, `export { onMessage }`, or `export { onMessage } from`),
   a type it does not write is said at its name, as
   `Parameters<typeof onMessage>[0]` or `ReturnType<typeof onMessage>`.
+- A `list<T>` property the file sends, whole or inside a record, reaches
+  the module as the array it is typed as; its objects come out
+  `undefined`. DECISION: qml6 gives `WorkerScript` an object of the
+  list's indices, which `WorkerScript` keeps, but `Worker`'s module is
+  typed, and a `readonly T[]` with no `length` or `map` would lie.
 
 **The path is written in place.** `module` is a relative path
 (`./sort.lts`, `../work/sort.ts`) written as a string on the object. The

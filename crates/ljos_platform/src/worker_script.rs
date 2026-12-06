@@ -414,9 +414,18 @@ fn destroyed(e: &Engine, ids: &[ObjectId]) {
 /// Copies `message` to `me`'s current worker. The caller has made sure
 /// the worker follows what `me` names now.
 pub(crate) fn send(e: &Engine, me: ObjectId, message: &Value) {
+    let Some(kind) = e
+        .extension::<Workers>()
+        .owners
+        .borrow()
+        .get(&me)
+        .map(|owner| owner.kind)
+    else {
+        return;
+    };
     // Copied before the owners are borrowed: reading a script's object
     // can run its getters.
-    let copied = copy_in(e, message);
+    let copied = copy_in(e, kind, message);
     let warning = {
         let workers = e.extension::<Workers>();
         let mut owners = workers.owners.borrow_mut();
@@ -453,12 +462,12 @@ pub(crate) fn send(e: &Engine, me: ObjectId, message: &Value) {
 }
 
 /// `message` as the worker is given it, by the rules Qt copies by.
-fn copy_in(e: &Engine, message: &Value) -> Result<WorkerValue, String> {
+fn copy_in(e: &Engine, kind: Kind, message: &Value) -> Result<WorkerValue, String> {
     if !matches!(message, Value::Js(_)) {
-        return Ok(worker_value_of(message));
+        return Ok(worker_value_of(message, kind));
     }
     let copied = e.with_js_value(message, |value, host| {
-        WorkerValue::from_js_with(value, &mut |o| host(o).map(|v| worker_value_of(&v)))
+        WorkerValue::from_js_with(value, &mut |o| host(o).map(|v| worker_value_of(&v, kind)))
     });
     match copied {
         Some(Ok(v)) => Ok(v),
@@ -471,11 +480,24 @@ fn copy_in(e: &Engine, message: &Value) -> Result<WorkerValue, String> {
 /// worker, sent whole or inside a value: not an array but an object of its
 /// indices, with a `length` when it holds objects (measured with qml6
 /// 6.11.2). Its objects are `undefined`.
-fn host_list(items: &[Value]) -> WorkerValue {
+///
+/// DECISION: Ljós's `Worker` is given an array. Its checker types a
+/// `list<T>` as a readonly array, and a module written to that type would
+/// find no `length`, `map` or `for … of` on qml6's object of indices.
+/// `WorkerScript` keeps qml6's shape for the scripts written to it.
+fn host_list(items: &[Value], kind: Kind) -> WorkerValue {
+    if kind == Kind::Typed {
+        return WorkerValue::Array(
+            items
+                .iter()
+                .map(|item| worker_value_of(item, kind))
+                .collect(),
+        );
+    }
     let mut fields: Vec<(String, WorkerValue)> = items
         .iter()
         .enumerate()
-        .map(|(i, item)| (i.to_string(), worker_value_of(item)))
+        .map(|(i, item)| (i.to_string(), worker_value_of(item, kind)))
         .collect();
     // DECISION: the list's entries tell what it holds, for no type comes
     // with it: an empty list is a list of values, `{}`, where qml6 gives
@@ -492,7 +514,7 @@ fn host_list(items: &[Value]) -> WorkerValue {
 /// A host value as the worker is given it. Objects are `undefined`, a
 /// value type is a plain object of its members in the order qml6 lists
 /// them (measured with qml6 6.11.2), a url is its text.
-fn worker_value_of(v: &Value) -> WorkerValue {
+fn worker_value_of(v: &Value, kind: Kind) -> WorkerValue {
     let number = |x: f64| WorkerValue::Number(x);
     let members = |names: &[&str]| {
         WorkerValue::Object(
@@ -501,7 +523,7 @@ fn worker_value_of(v: &Value) -> WorkerValue {
                 .map(|&name| {
                     let m = v
                         .member(name)
-                        .map_or(WorkerValue::Undefined, |m| worker_value_of(&m));
+                        .map_or(WorkerValue::Undefined, |m| worker_value_of(&m, kind));
                     (name.to_owned(), m)
                 })
                 .collect(),
@@ -526,13 +548,13 @@ fn worker_value_of(v: &Value) -> WorkerValue {
         Value::Vector3d(_) => members(&["x", "y", "z"]),
         Value::Vector4d(_) => members(&["x", "y", "z", "w"]),
         Value::Quaternion(_) => members(&["scalar", "x", "y", "z"]),
-        Value::Font(_) => font_value(v),
+        Value::Font(_) => font_value(v, kind),
         Value::Color(c) => color_value(*c),
-        Value::List(items) => host_list(items),
+        Value::List(items) => host_list(items, kind),
         Value::Map(fields) => WorkerValue::Object(
             fields
                 .iter()
-                .map(|(k, v)| (k.to_string(), worker_value_of(v)))
+                .map(|(k, v)| (k.to_string(), worker_value_of(v, kind)))
                 .collect(),
         ),
         Value::Object(_) | Value::Js(_) | Value::Custom(_) => WorkerValue::Undefined,
@@ -542,7 +564,7 @@ fn worker_value_of(v: &Value) -> WorkerValue {
 /// A font's members in qml6's order. `features` and `variableAxes` are
 /// script objects the worker cannot be given; qml6 gives `{}` for a font
 /// that sets none.
-fn font_value(v: &Value) -> WorkerValue {
+fn font_value(v: &Value, kind: Kind) -> WorkerValue {
     const NAMES: [&str; 18] = [
         "family",
         "styleName",
@@ -568,7 +590,7 @@ fn font_value(v: &Value) -> WorkerValue {
         .map(|&name| {
             let m = v
                 .member(name)
-                .map_or(WorkerValue::Undefined, |m| worker_value_of(&m));
+                .map_or(WorkerValue::Undefined, |m| worker_value_of(&m, kind));
             (name.to_owned(), m)
         })
         .collect();
@@ -740,7 +762,7 @@ mod tests {
             width: 3.0,
             height: 4.0,
         }));
-        let names: Vec<String> = fields(worker_value_of(&rect))
+        let names: Vec<String> = fields(worker_value_of(&rect, Kind::Script))
             .into_iter()
             .map(|(k, _)| k)
             .collect();
@@ -763,7 +785,7 @@ mod tests {
     fn a_host_list_of_values_is_an_object_of_its_indices_whole_or_inside() {
         let list = Value::list(vec![Value::Int(3)]);
         let indices = WorkerValue::Object(vec![("0".to_owned(), WorkerValue::Number(3.0))]);
-        assert_eq!(worker_value_of(&list), indices);
+        assert_eq!(worker_value_of(&list, Kind::Script), indices);
     }
 
     #[test]
@@ -775,6 +797,17 @@ mod tests {
             ("1".to_owned(), WorkerValue::Undefined),
             ("length".to_owned(), WorkerValue::Number(2.0)),
         ]);
-        assert_eq!(worker_value_of(&list), indices);
+        assert_eq!(worker_value_of(&list, Kind::Script), indices);
+    }
+
+    #[test]
+    fn a_host_list_sent_to_a_typed_worker_is_the_array_it_is_typed_as() {
+        let object = ObjectId::default();
+        let list = Value::list(vec![Value::Int(3), Value::Object(object)]);
+        let array = WorkerValue::Array(vec![WorkerValue::Number(3.0), WorkerValue::Undefined]);
+        assert_eq!(worker_value_of(&list, Kind::Typed), array);
+        let inside = Value::map([("items", list)]);
+        let record = WorkerValue::Object(vec![("items".to_owned(), array)]);
+        assert_eq!(worker_value_of(&inside, Kind::Typed), record);
     }
 }
