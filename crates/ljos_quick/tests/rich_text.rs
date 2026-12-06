@@ -368,13 +368,15 @@ fn a_markdown_file_a_build_left_out_is_told_of_before_the_editor_takes_it_in() {
     }
     let dir = std::env::temp_dir().join(format!("ljos-markdown-left-out-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
+    // AutoText: the file's suffix says Markdown (a TextEdit is PlainText
+    // unless told).
     let file = dir.join("notes.md");
     std::fs::write(&file, "**bold**").unwrap();
     let e = engine();
     let edit = load(
         &e,
         &format!(
-            "import QtQuick\nTextEdit {{ textDocument.source: \"file://{}\" }}\n",
+            "import QtQuick\nTextEdit {{ textFormat: TextEdit.AutoText; textDocument.source: \"file://{}\" }}\n",
             file.display()
         ),
     );
