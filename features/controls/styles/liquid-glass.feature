@@ -353,6 +353,7 @@ Feature: Liquid Glass in the macOS and iOS styles
           property real saturation: look.saturation
           property real contrast: look.contrast
           property real slope: LiquidGlass.materialFor(200, 150, <dark>, <tint>).toneSlope
+          property real knee: LiquidGlass.materialFor(200, 150, <dark>, <tint>).toneKnee
           property real blur: LiquidGlass.blurFor(200, 150, <dark>, <tint>)
           property real clarity: LiquidGlass.clarityFor(72, 72, <dark>, <tint>)
           property real spill: LiquidGlass.spillFor(<dark>, <tint>)
@@ -362,22 +363,23 @@ Feature: Liquid Glass in the macOS and iOS styles
       And the property "saturation" of "probe" is within 0.001 of <saturation>
       And the property "contrast" of "probe" is within 0.001 of <contrast>
       And the property "slope" of "probe" is within 0.001 of <slope>
+      And the property "knee" of "probe" is within 0.001 of <knee>
       And the property "blur" of "probe" is within 0.01 of <blur>
       And the property "clarity" of "probe" is within 0.001 of <clarity>
       And the property "spill" of "probe" is within 0.001 of <spill>
 
       Examples:
-        | dark  | tint | fill   | saturation | contrast | slope  | blur   | clarity | spill |
-        | false | 0    | 0      | 1.452      | 0.388    | 0.534  | 7.2    | 0.625   | 0.75  |
-        | false | 0.25 | 0.1203 | 1.7788     | 0.3143   | 0.5182 | 8.64   | 0.5063  | 0.6   |
-        | false | 0.5  | 0.2405 | 1.871      | 0.2406   | 0.5045 | 10.08  | 0.3875  | 0.6   |
-        | false | 0.75 | 0.3608 | 1.871      | 0.0931   | 0.4922 | 11.52  | 0.15    | 0.6   |
-        | false | 1    | 0.481  | 1.871      | 0        | 0.462  | 12.96  | 0       | 0.6   |
-        | true  | 0    | 0.142  | 1.405      | 0.182    | 0.313  | 7.2    | 0.625   | 0.375 |
-        | true  | 0.25 | 0.1548 | 1.41       | 0.1365   | 0.2239 | 7.776  | 0.4688  | 0.375 |
-        | true  | 0.5  | 0.1676 | 1.415      | 0.1019   | 0.151  | 9.619  | 0.35    | 0.375 |
-        | true  | 0.75 | 0.4061 | 1.42       | 0.0582   | 0.151  | 11.808 | 0.2     | 0.375 |
-        | true  | 1    | 0.568  | 1.425      | 0        | 0.151  | 12.96  | 0       | 1     |
+        | dark  | tint | fill   | saturation | contrast | slope  | knee   | blur   | clarity | spill |
+        | false | 0    | 0      | 1.452      | 0.388    | 0.534  | 0.539  | 7.2    | 0.625   | 0.75  |
+        | false | 0.25 | 0.1203 | 1.7788     | 0.3143   | 0.5067 | 0.5546 | 8.64   | 0.5063  | 0.6   |
+        | false | 0.5  | 0.2405 | 1.871      | 0.2406   | 0.4832 | 0.5681 | 10.08  | 0.3875  | 0.6   |
+        | false | 0.75 | 0.3608 | 1.871      | 0.0931   | 0.4621 | 0.5802 | 11.52  | 0.15    | 0.6   |
+        | false | 1    | 0.481  | 1.871      | 0        | 0.41   | 0.61   | 12.96  | 0       | 0.6   |
+        | true  | 0    | 0.142  | 1.405      | 0.182    | 0.313  | 0.581  | 7.2    | 0.625   | 0.375 |
+        | true  | 0.25 | 0.1548 | 1.41       | 0.1365   | 0.2239 | 0.581  | 7.776  | 0.4688  | 0.375 |
+        | true  | 0.5  | 0.1676 | 1.415      | 0.1019   | 0.151  | 0.581  | 9.619  | 0.35    | 0.375 |
+        | true  | 0.75 | 0.4061 | 1.42       | 0.0582   | 0.151  | 0.581  | 11.808 | 0.2     | 0.375 |
+        | true  | 1    | 0.568  | 1.425      | 0        | 0.151  | 0.581  | 12.96  | 0       | 1     |
 
     Scenario Outline: A glass takes the look the style gives it
       Given the QML:
@@ -576,7 +578,10 @@ Feature: Liquid Glass in the macOS and iOS styles
       # and 0.06 x + 69 under Tinted, the dark Clear #6666cc bar's blue 212.
       # Large glass takes its own tone slope at each end (toneSlopeLarge)
       # and a fill fitted with it. Over a flat colour: saturate, brighten,
-      # bend the luma by the slope, then the fill.
+      # bend the luma by the slope, then the fill. Light Tinted also moves
+      # its knee up to 0.61 (toneKneeLarge): round 5 read its body over
+      # black 184 and its #cccc66 bar (241,246,178), where slope 0.462 and
+      # fill 0.609 alone gave 190 and (241,240,188).
       Given the QML:
         """qml
         import QtQuick
@@ -586,6 +591,7 @@ Feature: Liquid Glass in the macOS and iOS styles
           width: 300; height: 250; color: "<beneath>"
           property real slope: glass.toneSlopeAmount
           property real fill: glass.fillAlpha
+          property real knee: glass.toneKneeAmount
           Glass {
             id: glass; x: 50; y: 50; width: 200; height: 150; radius: 28
             size: LiquidGlass.large; schemeDark: <dark>; glassLook: <look>
@@ -596,14 +602,17 @@ Feature: Liquid Glass in the macOS and iOS styles
       When 100 milliseconds pass
       Then the property "slope" of "probe" is within 0.001 of <slope>
       And the property "fill" of "probe" is within 0.001 of <fill>
+      And the property "knee" of "probe" is within 0.001 of <knee>
       And the pixel at 150, 125 of the window is within 4 of "<glass>"
 
       Examples:
-        | beneath | dark  | look                   | slope | fill  | glass   |
-        | #6666cc | false | LiquidGlass.clearLook  | 0.534 | 0.089 | #a7a7ff |
-        | #6666cc | false | LiquidGlass.tintedLook | 0.462 | 0.609 | #d6d6ff |
-        | #6666cc | true  | LiquidGlass.clearLook  | 0.313 | 0.227 | #6b6bcb |
-        | #808080 | true  | LiquidGlass.tintedLook | 0.151 | 0.603 | #4c4c4c |
+        | beneath | dark  | look                   | slope | fill  | knee  | glass   |
+        | #6666cc | false | LiquidGlass.clearLook  | 0.534 | 0.089 | 0.539 | #a7a7ff |
+        | #6666cc | false | LiquidGlass.tintedLook | 0.41  | 0.572 | 0.61  | #d5d5ff |
+        | #000000 | false | LiquidGlass.tintedLook | 0.41  | 0.572 | 0.61  | #b8b8b8 |
+        | #cccc66 | false | LiquidGlass.tintedLook | 0.41  | 0.572 | 0.61  | #f1f1b5 |
+        | #6666cc | true  | LiquidGlass.clearLook  | 0.313 | 0.227 | 0.581 | #6b6bcb |
+        | #808080 | true  | LiquidGlass.tintedLook | 0.151 | 0.603 | 0.581 | #4c4c4c |
 
     Scenario Outline: The material follows the glass's shorter side
       # Small material up to a shorter side of 44 (a 168 x 44 bar measures
@@ -611,7 +620,7 @@ Feature: Liquid Glass in the macOS and iOS styles
       # 140 x 100 glass reads between the two, so it takes 56 / 106 =
       # 0.528 of the way. Light Clear fill 0.089 x 0.528; dark Clear fill
       # 0.142 to 0.227 and slope 0.429 to 0.313; light Tinted fill 0.481
-      # to 0.609.
+      # to 0.572, slope 0.534 to 0.41 and knee 0.539 to 0.61.
       Given the QML:
         """qml
         import QtQuick
@@ -621,18 +630,20 @@ Feature: Liquid Glass in the macOS and iOS styles
           property var look: LiquidGlass.materialFor(<width>, <height>, <dark>, <tint>)
           property real fill: look.fill
           property real slope: look.toneSlope
+          property real knee: look.toneKnee
         }
         """
       Then the property "fill" of "probe" is within 0.001 of <fill>
       And the property "slope" of "probe" is within 0.001 of <slope>
+      And the property "knee" of "probe" is within 0.001 of <knee>
 
       Examples:
-        | width | height | dark  | tint | fill  | slope |
-        | 168   | 44     | false | 0    | 0     | 0.534 |
-        | 140   | 100    | false | 0    | 0.047 | 0.534 |
-        | 140   | 100    | true  | 0    | 0.187 | 0.368 |
-        | 140   | 100    | false | 1    | 0.549 | 0.496 |
-        | 400   | 300    | true  | 0    | 0.227 | 0.313 |
+        | width | height | dark  | tint | fill  | slope | knee  |
+        | 168   | 44     | false | 0    | 0     | 0.534 | 0.539 |
+        | 140   | 100    | false | 0    | 0.047 | 0.534 | 0.539 |
+        | 140   | 100    | true  | 0    | 0.187 | 0.368 | 0.581 |
+        | 140   | 100    | false | 1    | 0.529 | 0.469 | 0.577 |
+        | 400   | 300    | true  | 0    | 0.227 | 0.313 | 0.581 |
 
     Scenario Outline: A tint takes the contrast fill's place
       # Apple's light .tint(.blue) reads (0, 120, 228); white laid under the

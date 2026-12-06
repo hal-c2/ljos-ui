@@ -196,6 +196,15 @@ QtObject {
     // the dark Clear blue bar's blue 212. DECISION: the slope and the
     // fill move, not the brightness or a grey fill: the blue bar pins
     // them, a darker fill alone loses its blue.
+    // Large Tinted light glass also moves its knee up (toneKneeLarge,
+    // 0.539 to 0.61): Apple's 200 x 150 body over black reads 184 and its
+    // #cccc66 bar (241,246,178), where a lower slope and a fuller fill
+    // alone (0.462, 0.609, Mac round 5) lifted the black to 190 and took
+    // blue into the yellow (188). The higher knee leaves the darks to the
+    // fill and bends only the highlights: slope 0.41, fill 0.572 keep the
+    // gain 0.20 and the mean 228, the black 184 and the yellow's blue 181.
+    // DECISION: the knee follows the slope's curve (`curves.slope`), so
+    // the middle stops, which matched, keep their means within a level.
     // Between the ends each number follows its own curve (`along`), the
     // knots at t 0.25, 0.5 and 0.75, fitted to Apple's five stops of the
     // slider (§10.14): light glass is all Tinted's saturation and spill
@@ -209,8 +218,8 @@ QtObject {
     // contrast fill, `spill` the spill and its width.
     readonly property var lightLook: ({
         brightness: 0.35, toneKnee: 0.539, toneWidth: 0.286, toneSlope: 0.534,
-        toneSlopeLarge: [0.534, 0.462],
-        saturation: [1.452, 1.871], fillSmall: [0, 0.481], fillLarge: [0.089, 0.609],
+        toneKneeLarge: [0.539, 0.61], toneSlopeLarge: [0.534, 0.41],
+        saturation: [1.452, 1.871], fillSmall: [0, 0.481], fillLarge: [0.089, 0.572],
         contrast: [0.388, 0],
         curves: {
             saturation: [0.78, 1, 1], fill: [0.25, 0.5, 0.75], slope: [0.22, 0.41, 0.58],
@@ -219,7 +228,7 @@ QtObject {
     })
     readonly property var darkLook: ({
         brightness: 0.131, toneKnee: 0.581, toneWidth: 0.05, toneSlope: 0.429,
-        toneSlopeLarge: [0.313, 0.151],
+        toneKneeLarge: [0.581, 0.581], toneSlopeLarge: [0.313, 0.151],
         saturation: [1.405, 1.425], fillSmall: [0.142, 0.568], fillLarge: [0.227, 0.603],
         contrast: [0.182, 0],
         curves: {
@@ -246,7 +255,8 @@ QtObject {
         const h = glass.heftFor(width, height)
         return {
             saturation: at(l.saturation, l.curves.saturation), brightness: l.brightness,
-            toneKnee: l.toneKnee, toneWidth: l.toneWidth,
+            toneKnee: glass.lerp(l.toneKnee, at(l.toneKneeLarge, l.curves.slope), h),
+            toneWidth: l.toneWidth,
             toneSlope: glass.lerp(l.toneSlope, at(l.toneSlopeLarge, l.curves.slope), h),
             fill: glass.lerp(at(l.fillSmall, l.curves.fill), at(l.fillLarge, l.curves.fill), h),
             contrast: at(l.contrast, l.curves.clarity)
