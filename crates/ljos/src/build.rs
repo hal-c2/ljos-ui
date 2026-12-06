@@ -502,8 +502,15 @@ impl Options {
     /// its own features named as the dependencies are (`network`, `regex`,
     /// `markdown`), each forwarding to `ljos`'s feature of the name: what
     /// Cargo tells the package's build script (`CARGO_FEATURE_NETWORK`).
+    /// A package feature named `standard` links all three, as `ljos`'s
+    /// does. A program that turns `ljos/network` on in its `[dependencies]`
+    /// rather than through a feature of its own calls
+    /// [`linking`](Self::linking) itself: its build script is not told.
     #[must_use]
     pub fn linking_cargo_features(self) -> Self {
+        if std::env::var_os("CARGO_FEATURE_STANDARD").is_some() {
+            return self.linking(Need::ALL);
+        }
         let on = Need::ALL.into_iter().filter(|need| {
             let var = format!("CARGO_FEATURE_{}", need.feature().to_ascii_uppercase());
             std::env::var_os(var).is_some()
@@ -525,7 +532,12 @@ impl Options {
         for &(module, name, need) in reach::TYPE_NEEDS {
             let whole = shake == Shake::Modules && reach.modules.contains_key(module);
             let named = format!("{module}.{name}");
-            if whole || self.keep.iter().any(|pattern| reach::matches(pattern, &named)) {
+            if whole
+                || self
+                    .keep
+                    .iter()
+                    .any(|pattern| reach::matches(pattern, &named))
+            {
                 needs.insert(need);
             }
         }
@@ -804,6 +816,22 @@ impl Options {
         let reach = self.reach(source, dirs, oracle);
         let shake = self.shake();
         let pack = if shake == Shake::None {
+            // Not an error: a small build that does not shake may leave them
+            // out on purpose. But nothing else would say that what it loads
+            // at run time may need them.
+            if let Some(linked) = &self.linked {
+                let missing: Vec<&str> = Need::ALL
+                    .into_iter()
+                    .filter(|need| !linked.contains(need))
+                    .map(Need::feature)
+                    .collect();
+                if !missing.is_empty() {
+                    println!(
+                        "cargo:warning=a build that does not shake may load anything, and this one is built without {} (turn on `standard`, or the features)",
+                        missing.join(", ")
+                    );
+                }
+            }
             self.pack(source, dirs)?
         } else {
             let names: Vec<String> = reach
