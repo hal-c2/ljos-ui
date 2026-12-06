@@ -718,10 +718,12 @@ fn tap_heard_for(w: &mut LjosWorld, ms: u64) -> StepResult {
         // A microphone hands its sound over in blocks, as a device does, so
         // what a tap has after N ms is N give or take one block: one may
         // still be on its way, or have begun before the tap forgot. None
-        // at all is exact: a capture that goes on fails it.
+        // at all is exact: a capture that goes on fails it. And some is
+        // never none: the block's give does not let a tap that heard
+        // nothing pass for one that heard a little.
         let close = match ms {
             0 => lasted == 0,
-            _ => lasted.abs_diff(ms) <= HEARD_BLOCK_MS,
+            _ => heard.frames > 0 && lasted.abs_diff(ms) <= HEARD_BLOCK_MS,
         };
         if close {
             Ok(())
