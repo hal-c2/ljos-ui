@@ -35,8 +35,8 @@ impl Refusal {
 }
 
 pub(crate) const INVALID_STATE: &str = "InvalidStateError";
-const OPERATION: &str = "OperationError";
-const INVALID_ACCESS: &str = "InvalidAccessError";
+pub(crate) const OPERATION: &str = "OperationError";
+pub(crate) const INVALID_ACCESS: &str = "InvalidAccessError";
 const TYPE: &str = "TypeError";
 const SYNTAX: &str = "SyntaxError";
 
