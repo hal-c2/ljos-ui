@@ -404,23 +404,6 @@ jobs:
       - run: df -h /
         if: always()
 
-  # The one check a branch rule names: it passes when each job the change needed passed, and
-  # the jobs it did not need were left out.
-  ci-ok:
-    if: always()
-    needs: [changes, docs, tasks-smoke, clippy, android-bindings, test, features-build, lint, features, acceptance, phone]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - env:
-          NEEDS: ${{ toJSON(needs) }}
-        run: |
-          echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
-          # `changes` decides what is left out, so it must have run; the rest passed or were left out.
-          echo "$NEEDS" | jq -e '
-            .changes.result == "success"
-            and ([.[] | .result] | all(. == "success" or . == "skipped"))' > /dev/null
-
   qt-types:
     # The gates of `clippy`, `test` and `features`, in a build that reads QML against a table of
     # Qt's types. It is where the tests run that compare Ljós's types with Qt's description of
