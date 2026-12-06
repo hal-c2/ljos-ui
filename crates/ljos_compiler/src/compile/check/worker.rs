@@ -5,16 +5,20 @@
 //! settled, and what the module posts.
 //!
 //! A message is copied from one thread to the other, so what it holds is
-//! data: a function in it is `worker-message`. The module runs on a thread
-//! with no QML objects and no `Qt` (`worker-scope`), and the checker reads
-//! it only when the file writes its path in place (`worker-module`).
+//! data: a function or a `Map` in it is `worker-message`. The module runs
+//! on a thread with no QML objects, no `Qt`, no `fetch` and nothing of
+//! `@ljos/core` (`worker-scope`), and the checker reads it only when the
+//! file writes its path in place on a `Worker` (`worker-module`).
 
 use ljos_front::TypeOracle;
 use ljos_front::scope::is_group;
 use ljos_syntax::{
     GetSpan, Span,
     ast::{LjosBindingValue, LjosDocument, LjosMember, LjosObject},
-    js::{Argument, CallExpression, Declaration, Expression, Statement},
+    js::{
+        Argument, BindingPattern, CallExpression, Declaration, Expression, FormalParameter,
+        Statement, TSTypeAnnotation,
+    },
 };
 
 use super::ty::{Kind, Sig, Ty, Web};
@@ -52,6 +56,28 @@ pub(in crate::compile) fn written_modules<'a>(document: &LjosDocument<'a>) -> Ve
     let mut found = Vec::new();
     written_in(&document.root, &mut found);
     found
+}
+
+/// Whether the file writes an object `Worker`, with a module or not: a
+/// file in Qt's QML has its Workers checked only then, as the rest of it
+/// is not.
+pub(in crate::compile) fn writes_worker(document: &LjosDocument<'_>) -> bool {
+    fn any(object: &LjosObject<'_>) -> bool {
+        let value = |value: &LjosBindingValue<'_>| match value {
+            LjosBindingValue::Object(object) => any(object),
+            LjosBindingValue::Objects(objects) => objects.iter().any(any),
+            LjosBindingValue::Expression(_) | LjosBindingValue::Statement(_) => false,
+        };
+        object.type_name.parts.last() == Some(&WORKER)
+            || object.members.iter().any(|member| match member {
+                LjosMember::Object(child) => any(child),
+                LjosMember::Binding(binding) => value(&binding.value),
+                LjosMember::Property(declaration) => declaration.value.as_ref().is_some_and(value),
+                LjosMember::InlineComponent(inline) => any(&inline.object),
+                LjosMember::Signal(_) | LjosMember::Function(_) | LjosMember::Enum(_) => false,
+            })
+    }
+    any(&document.root)
 }
 
 fn written_in<'a>(object: &LjosObject<'a>, found: &mut Vec<(&'a str, Span)>) {
@@ -155,8 +181,8 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// Types the Worker `index` from the module its `module` names.
     ///
     /// DECISION: a Worker whose `module` is not written on it (a component
-    /// built on Worker, given its module where it is used) is typed as
-    /// the table has it: it takes and gives `var`.
+    /// built on Worker, which binds its module in its own file) is typed
+    /// as the table has it where it is used: it takes and gives `var`.
     fn declare_worker(&mut self, object: &LjosObject<'a>, index: usize) {
         let Some(value) = object.members.iter().find_map(|member| match member {
             LjosMember::Binding(binding) if binding.name.as_simple() == Some("module") => {
@@ -197,6 +223,20 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 Code::WorkerModule,
                 format!(
                     "a Worker's `module` is a relative path to a `.lts` or `.ts` module, and \"{path}\" is not one: `module: \"{EXAMPLE}\"`"
+                ),
+                span,
+            );
+            return;
+        }
+        // The module is read and shipped where the object is written
+        // `Worker` ([`written_modules`]): a component built on one is
+        // given its module in its own file.
+        if object.type_name.parts.last() != Some(&WORKER) {
+            let written = object.type_name.parts.join(".");
+            self.report(
+                Code::WorkerModule,
+                format!(
+                    "`{written}` is built on Worker, and its module is read and shipped only where the object is written `Worker`: bind `module` in `{written}`'s own file, or write `Worker {{ module: \"{path}\" }}` here"
                 ),
                 span,
             );
@@ -290,36 +330,68 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
 
     /// Where the module at `index` writes the type of `onMessage`'s
     /// message, and the type it returns, at the offsets of the text it
-    /// was read as. A result whose type is inferred is said at the
-    /// function's name, as what calling it gives.
+    /// was read as. A type that is not written there is said where the
+    /// module names `onMessage`, as TypeScript would name it: what
+    /// calling it gives, or what it is given. However the module exports
+    /// it: a function, a `const` bound to one, a name exported by
+    /// `export { }`, or one exported from another module.
     fn on_message_at(&self, index: usize) -> (Option<Written<'a>>, Option<Written<'a>>) {
+        const GIVEN: &str = "Parameters<typeof onMessage>[0]";
+        const GIVES: &str = "ReturnType<typeof onMessage>";
         let module = &self.modules[index];
-        for statement in &module.program.body {
-            let Statement::ExportDeclaration(export) = statement else {
-                continue;
+        let source: &'a str = module.source;
+        let text = |span: Span| &source[span.start as usize..span.end as usize];
+        let at = |handler: Handler<'_, 'a>| {
+            let param = match handler.first.and_then(|p| p.type_annotation.as_ref()) {
+                Some(a) => (a.type_annotation.span(), text(a.type_annotation.span())),
+                None => (handler.first.map_or(handler.name, |p| p.span), GIVEN),
             };
-            let Declaration::FunctionDeclaration(function) = &export.declaration else {
-                continue;
+            let ret = match handler.returns {
+                Some(a) => (a.type_annotation.span(), text(a.type_annotation.span())),
+                None => (handler.name, GIVES),
             };
-            if function.id.as_ref().map(|id| id.name.as_str()) != Some("onMessage") {
-                continue;
+            (Some(param), Some(ret))
+        };
+        let body = &module.program.body;
+        // The local name `export { }` gives as `onMessage`, and where.
+        let mut exported: Option<(&str, Span)> = None;
+        for statement in body {
+            match statement {
+                Statement::ExportDeclaration(export) => {
+                    if let Some(handler) = handler(&export.declaration, "onMessage") {
+                        return at(handler);
+                    }
+                }
+                Statement::ExportNamedDeclaration(export) => {
+                    for specifier in &export.specifiers {
+                        if specifier.exported.name().as_str() == "onMessage" {
+                            exported =
+                                Some((specifier.local.name().as_str(), specifier.exported.span()));
+                        }
+                    }
+                }
+                // What the other module writes is read there; here it is
+                // what the Worker is sent and given.
+                Statement::ExportFromDeclaration(export) => {
+                    if let Some(specifier) = export
+                        .specifiers
+                        .iter()
+                        .find(|s| s.exported.name().as_str() == "onMessage")
+                    {
+                        let span = specifier.exported.span();
+                        return (Some((span, GIVEN)), Some((span, GIVES)));
+                    }
+                }
+                _ => {}
             }
-            let source: &'a str = module.source;
-            let text = |span: Span| &source[span.start as usize..span.end as usize];
-            let param = function
-                .params
-                .items
-                .first()
-                .and_then(|p| p.type_annotation.as_ref())
-                .map(|a| (a.type_annotation.span(), text(a.type_annotation.span())));
-            let ret = match (&function.return_type, &function.id) {
-                (Some(a), _) => Some((a.type_annotation.span(), text(a.type_annotation.span()))),
-                (None, Some(id)) => Some((id.span, "ReturnType<typeof onMessage>")),
-                (None, None) => None,
-            };
-            return (param, ret);
         }
-        (None, None)
+        let Some((local, span)) = exported else {
+            return (None, None);
+        };
+        body.iter()
+            .filter_map(|statement| statement.as_declaration())
+            .find_map(|declaration| handler(declaration, local))
+            .map_or((Some((span, GIVEN)), Some((span, GIVES))), at)
     }
 
     /// Reports, in the module at `index`, what of a message of type `ty`,
@@ -348,15 +420,19 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             Kind::Function(_) | Kind::Method(..) => Some((at, "a function")),
             Kind::Promise(_) => Some((at, "a Promise")),
             Kind::Object(_) | Kind::Type(_) => Some((at, "a QML object")),
-            Kind::Web(Web::ArrayBuffer | Web::Uint8Array) => None,
+            // Copied as Qt copies a message (worker-script.feature): a Map
+            // and an ArrayBuffer come out `{}`, a typed array an object of
+            // its indexes. The data goes as an array or a record.
+            Kind::Map { .. } => Some((at, "a Map")),
+            Kind::Web(Web::ArrayBuffer) => Some((at, "an ArrayBuffer")),
+            Kind::Web(Web::Uint8Array) => Some((at, "a Uint8Array")),
             Kind::Web(_) => Some((at, "an object of the page's")),
+            Kind::Module(_) | Kind::Namespace(_) | Kind::Script(_) => Some((at, "a module")),
+            Kind::Global(_) => Some((at, "a global object")),
             Kind::Record(fields) => fields.iter().find_map(|field| {
                 self.uncopied(field.ty, format!("{at}.{}", field.name), depth + 1)
             }),
             Kind::Array { elem, .. } => self.uncopied(*elem, format!("{at}[number]"), depth + 1),
-            Kind::Map { key, value } => self
-                .uncopied(*key, at.clone(), depth + 1)
-                .or_else(|| self.uncopied(*value, at, depth + 1)),
             Kind::Union(parts) => parts
                 .iter()
                 .find_map(|part| self.uncopied(*part, at.clone(), depth + 1)),
@@ -414,8 +490,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         Some(Ty::VOID)
     }
 
-    /// A name a worker module reads that only a QML file has (`Qt`), or
-    /// the worker's own `postMessage` named as a value. None for the
+    /// A name a worker module reads that only the file's thread has
+    /// (`Qt`, `fetch` and the page's classes), or the worker's own
+    /// `postMessage` named as a value. None for the
     /// rest, which are found as any module's.
     pub(super) fn worker_name(&mut self, name: &str, span: Span) -> Option<Ty> {
         if !self.in_worker() {
@@ -426,6 +503,20 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 self.report(
                     Code::WorkerScope,
                     "a worker module runs on a thread of its own, without `Qt` or QML objects; pass what it needs in the message".to_string(),
+                    span,
+                );
+                Some(Ty::ERROR)
+            }
+            // The page's network and what comes with it are the file's
+            // thread's (ljos_platform's web_fetch); the worker's has the
+            // language's own classes only, bytes and stacks among them.
+            "fetch" | "Response" | "Request" | "Headers" | "AbortController" | "AbortSignal"
+            | "DOMException" => {
+                self.report(
+                    Code::WorkerScope,
+                    format!(
+                        "a worker module runs on a thread of its own, without `{name}`; fetch on the file's thread and pass what it gives in the message"
+                    ),
                     span,
                 );
                 Some(Ty::ERROR)
@@ -442,5 +533,59 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             }
             _ => None,
         }
+    }
+}
+
+/// A function a module declares: its first parameter, the type it says
+/// it returns, and where it is named.
+#[derive(Clone, Copy)]
+struct Handler<'b, 'a> {
+    first: Option<&'b FormalParameter<'a>>,
+    returns: Option<&'b TSTypeAnnotation<'a>>,
+    name: Span,
+}
+
+/// The function `name` that `declaration` declares: a function, or a
+/// `const` bound to an arrow or a function expression. A `const` bound
+/// to anything else is said at its name.
+fn handler<'b, 'a>(declaration: &'b Declaration<'a>, name: &str) -> Option<Handler<'b, 'a>> {
+    match declaration {
+        Declaration::FunctionDeclaration(function) => {
+            let id = function.id.as_ref()?;
+            (id.name.as_str() == name).then(|| Handler {
+                first: function.params.items.first(),
+                returns: function.return_type.as_deref(),
+                name: id.span,
+            })
+        }
+        Declaration::VariableDeclaration(declaration) => {
+            declaration.declarations.iter().find_map(|declarator| {
+                let BindingPattern::BindingIdentifier(id) = &declarator.id else {
+                    return None;
+                };
+                if id.name.as_str() != name {
+                    return None;
+                }
+                let (first, returns) = match &declarator.init {
+                    // A type written on the `const` is what it is: its
+                    // value's own annotations are not looked at.
+                    _ if declarator.type_annotation.is_some() => (None, None),
+                    Some(Expression::ArrowFunctionExpression(arrow)) => {
+                        (arrow.params.items.first(), arrow.return_type.as_deref())
+                    }
+                    Some(Expression::FunctionExpression(function)) => (
+                        function.params.items.first(),
+                        function.return_type.as_deref(),
+                    ),
+                    _ => (None, None),
+                };
+                Some(Handler {
+                    first,
+                    returns,
+                    name: id.span,
+                })
+            })
+        }
+        _ => None,
     }
 }
