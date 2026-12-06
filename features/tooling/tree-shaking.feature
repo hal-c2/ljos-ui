@@ -35,7 +35,7 @@ Feature: A program built from a directory carries only what its files reach
       When the files are checked
       Then the check reports:
         """
-        Main.qml:4:28: warning: this Loader's source is computed; a shaken build cannot see which files it names. Name the component (`sourceComponent: Page`) or keep the files it may load (`--keep "pages/*.qml"`) [dynamic-reach]
+        Main.qml:4:28: warning: this Loader's source is computed; a shaken build cannot see which files it names. Name the component (`sourceComponent: Page`) or keep the files it may load (`--keep "*.qml"`) [dynamic-reach]
         1 files, 0 errors, 1 warnings
         """
 
@@ -131,7 +131,7 @@ Feature: A program built from a directory carries only what its files reach
       When the files are checked
       Then the check reports:
         """
-        Main.qml:4:27: warning: this Image's source is computed; a shaken build cannot see which files it names. Write the path out or keep the files it may load (`--keep "icons/*.png"`) [dynamic-reach]
+        Main.qml:4:27: warning: this Image's source is computed; a shaken build cannot see which files it names. Write the path out or keep the files it may load (`--keep "*.png"`) [dynamic-reach]
         1 files, 0 errors, 1 warnings
         """
 
@@ -146,7 +146,7 @@ Feature: A program built from a directory carries only what its files reach
       When the files are checked
       Then the check reports:
         """
-        Main.ljos:3:27: warning: this Image's source is computed; a shaken build cannot see which files it names. Write the path out or keep the files it may load (`--keep "icons/*.png"`) [dynamic-reach]
+        Main.ljos:3:27: warning: this Image's source is computed; a shaken build cannot see which files it names. Write the path out or keep the files it may load (`--keep "*.png"`) [dynamic-reach]
         1 files, 0 errors, 1 warnings
         """
 
