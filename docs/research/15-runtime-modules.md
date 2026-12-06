@@ -438,7 +438,7 @@ The build writes `lib/ljos/modules.json` beside the modules:
   search includes the current folder. Ljós passes full paths and
   `LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS`.
 - **The executable finds the runtime by a path relative to itself:**
-  `RUNPATH=$ORIGIN/../lib` on Linux, `@rpath` with
+  an `RPATH` of `$ORIGIN/../lib` on Linux, `@rpath` with
   `@executable_path/../Frameworks` on macOS, and the executable's own
   folder on Windows.
 
@@ -587,7 +587,7 @@ Each step is one PR. Its scenarios leave `@backlog` as its code lands.
 
 | # | Step | What it gives | Depends on |
 |---|---|---|---|
-| D1 | **The runtime as a shared library on Linux.** A `ljos_dylib` crate (`crate-type = ["dylib"]`, the `ljos` facade's `shell` features re-exported). A `dylib` profile, `release` with no LTO. `mise run bundle --dylib` lays out `bin/`, `lib/libljos_dylib-<hash>.so` and `lib/libstd-<hash>.so`, with `RUNPATH=$ORIGIN/../lib`. `bundle --report` weighs each file. packed-app's `--with` list gains `user-qml`, `media` and `pdf`. Three scenarios: the layout, two programs sharing pages, and the static build unchanged. | Measured sharing. The layout that tests and tools move onto. | — |
+| D1 | **The runtime as a shared library on Linux.** A `ljos_dylib` crate (`crate-type = ["dylib"]`, the `ljos` facade's `shell` features re-exported). A `dylib` profile, `release` with no LTO. `mise run bundle --dylib` lays out `bin/`, `lib/libljos_dylib-<hash>.so` and `lib/libstd-<hash>.so`, with an `RPATH` of `$ORIGIN/../lib` (not a `RUNPATH`, which is searched only for the program's own needs, not for what the runtime and its modules load in turn, and comes after `LD_LIBRARY_PATH`). `bundle --report` weighs each file. packed-app's `--with` list gains `user-qml`, `media` and `pdf`. Three scenarios: the layout, two programs sharing pages, and the static build unchanged. | Measured sharing. The layout that tests and tools move onto. | — |
 | D1b | **A smaller export surface.** Measure, then take what pays: a version script that exports only what the set's modules and the facade's public API reach, so `--gc-sections` can drop the rest; `#[inline]` and generic instances that need not cross the boundary; `pub` items of inner crates made `pub(crate)`. The target is a runtime whose file and touched pages are close to a static program's. | A lone program on the runtime close to a static one in memory | D1 |
 | D2 | **The loader and the first module: Lottie.** `ModuleLoader`, the header and set id, `modules.json`. `check_imports` and the oracle ask the loader. `Engine::loaded_modules`, the log line, and the error messages. `ljos_lottie` built as `lib/ljos/libljos_lottie.so`. | A module loaded on import, refused when from another build, and reported | D1 |
 | D3 | **The inspector tool and Observer tab.** `modules` in the inspector's tools, with mapped size. A tab in `ljos observe`. | What is loaded is visible to agents and people | D2 |
@@ -682,7 +682,7 @@ first job in D1, because packed-app's `--with` list lacks them today.
 
 The bundle has no `--dylib` layout yet, so the runtime and `libstd` were
 copied out of `target/spike/deps` by hand, and the programs ran with
-`LD_LIBRARY_PATH` pointing at them (D1 gives them a `RUNPATH`).
+`LD_LIBRARY_PATH` pointing at them (D1 gives them an `RPATH`).
 
 **Start-up and memory.** A small Python script started each program
 headless, sampled `/proc/<pid>/stat` every 10 ms, and called the program
