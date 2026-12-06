@@ -111,16 +111,11 @@ impl Worker {
         if !shared.alive.load(Ordering::Acquire) {
             return Err(Refused::Stopped);
         }
-        // Counted before it is queued, so that the worker, which counts it
-        // down when it takes it, never sees the depth below zero.
-        shared.depth.fetch_add(1, Ordering::Relaxed);
+        shared.queuing();
         match inbox.try_send(entry) {
-            Ok(()) => {
-                Shared::bump(&shared.sent);
-                Ok(())
-            }
+            Ok(()) => Ok(()),
             Err(TrySendError::Full(_)) => {
-                shared.depth.fetch_sub(1, Ordering::Relaxed);
+                shared.not_queued();
                 Shared::bump(&shared.refused);
                 let first = !shared.full_spell.swap(true, Ordering::AcqRel);
                 Err(Refused::Full {
@@ -129,7 +124,7 @@ impl Worker {
                 })
             }
             Err(TrySendError::Closed(_)) => {
-                shared.depth.fetch_sub(1, Ordering::Relaxed);
+                shared.not_queued();
                 Err(Refused::Stopped)
             }
         }
