@@ -18,10 +18,10 @@ use ljos_syntax::{
     Allocator, GetSpan, Span,
     ast::{LjosDocument, LjosImportSource},
     js::{
-        BindingPattern, Class, Declaration, ImportDeclarationSpecifier, ImportOrExportKind,
-        Program, Statement, TSEnumDeclaration, TSInterfaceDeclaration, TSInterfaceHeritage,
-        TSNamespaceDeclaration, TSType, TSTypeAliasDeclaration, TSTypeName, TSTypeParameter,
-        VariableDeclarationKind,
+        BindingPattern, Class, Declaration, ImportDeclaration, ImportDeclarationSpecifier,
+        ImportOrExportKind, Program, Statement, TSEnumDeclaration, TSInterfaceDeclaration,
+        TSInterfaceHeritage, TSNamespaceDeclaration, TSType, TSTypeAliasDeclaration, TSTypeName,
+        TSTypeParameter, VariableDeclarationKind,
     },
 };
 
@@ -45,11 +45,11 @@ pub(in crate::compile) struct Module<'a> {
     pub(super) map: ljos_syntax::SpanMap,
     /// The module as written.
     pub(super) original: &'a str,
-    program: Program<'a>,
+    pub(super) program: Program<'a>,
     /// What its erasure refuses: what is not only types and does not
     /// erase. A module that does not parse has its syntax error here, alone.
     faults: Vec<Fault>,
-    broken: bool,
+    pub(super) broken: bool,
     /// The declarations of a JavaScript file (`calc.d.ts`): types alone,
     /// with nothing that runs.
     declarations: bool,
@@ -59,6 +59,11 @@ pub(in crate::compile) struct Module<'a> {
     /// What is found in it before it is read, at `original`'s offsets: a
     /// `.ts` module's `match`, which is the syntax of an `.lts` one.
     pub(super) said: Vec<(Code, String, Span)>,
+    /// Whether it runs on a Worker's thread: a module a Worker names, or
+    /// one such a module imports (docs/DIALECT.md §4.28).
+    pub(super) worker: bool,
+    /// The keys of the modules it imports.
+    pub(super) reaches: Vec<String>,
 }
 
 impl Module<'_> {
@@ -114,9 +119,10 @@ fn reached(directory: &str, path: &str) -> Option<String> {
     }
 }
 
-/// The modules `document`, the file at `key`, reaches: those it imports,
-/// then those they import, each once. A file in Ljós's API, `dialect`,
-/// reaches the JavaScript files it imports through their declarations too.
+/// The modules `document`, the file at `key`, reaches: those it imports
+/// and those its Workers run, then those they import, each once. A file
+/// in Ljós's API, `dialect`, reaches the JavaScript files it imports
+/// through their declarations too.
 pub(in crate::compile) fn modules<'a, O: TypeOracle>(
     allocator: &'a Allocator,
     project: &'a Project<O>,
@@ -148,6 +154,18 @@ pub(in crate::compile) fn modules<'a, O: TypeOracle>(
             if !list.contains(&key) {
                 list.push(key);
             }
+        }
+    }
+    // What a Worker runs is read as an imported module is, and marked to
+    // run on the worker's thread.
+    let mut workers: Vec<String> = Vec::new();
+    for (path, _) in super::worker::written_modules(document) {
+        let at = project.front().import_dir(key, path);
+        if !keys.contains(&at) {
+            keys.push(at.clone());
+        }
+        if !workers.contains(&at) {
+            workers.push(at);
         }
     }
     let mut next = 0;
@@ -243,6 +261,7 @@ pub(in crate::compile) fn modules<'a, O: TypeOracle>(
             erase::erase(&key, source).faults
         };
         let directory = project::directory(&key);
+        let mut reaches = Vec::new();
         for statement in &parsed.program.body {
             let path = match statement {
                 Statement::ImportDeclaration(import) => import.source.value.as_str(),
@@ -251,9 +270,11 @@ pub(in crate::compile) fn modules<'a, O: TypeOracle>(
             };
             if let Some(key) = reached(directory, path)
                 && (erase::is_module(&key) || project.declaration(&key).is_some())
-                && !keys.contains(&key)
             {
-                keys.push(key);
+                if !keys.contains(&key) {
+                    keys.push(key.clone());
+                }
+                reaches.push(key);
             }
         }
         let types = declared_types(&parsed.program);
@@ -268,7 +289,32 @@ pub(in crate::compile) fn modules<'a, O: TypeOracle>(
             declarations,
             types,
             said,
+            worker: false,
+            reaches,
         });
+    }
+    // A module a worker module imports runs on its thread too, whichever
+    // other file imports it as well.
+    let mut marked: Vec<usize> = modules
+        .iter()
+        .enumerate()
+        .filter(|(_, module)| workers.contains(&module.key))
+        .map(|(index, _)| index)
+        .collect();
+    let mut next = 0;
+    while next < marked.len() {
+        let at = marked[next];
+        next += 1;
+        for key in modules[at].reaches.clone() {
+            if let Some(found) = modules.iter().position(|module| module.key == key)
+                && !marked.contains(&found)
+            {
+                marked.push(found);
+            }
+        }
+    }
+    for index in marked {
+        modules[index].worker = true;
     }
     modules
 }
@@ -593,6 +639,26 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         for statement in body {
             if let Statement::ImportDeclaration(import) = statement {
                 let path = import.source.value.as_str();
+                // What `@ljos/core` gives is the file's thread's: the
+                // runtime holds it there only (docs/DIALECT.md §4.28).
+                if module.worker && path == erase::CORE_MODULE && imports_values(import) {
+                    self.report(
+                        Code::WorkerScope,
+                        "a worker module runs on a thread of its own, without what `@ljos/core` gives; pass what it needs in the message".to_string(),
+                        import.span,
+                    );
+                }
+                // A JavaScript file is shipped as a script of the file's
+                // thread, which the worker's does not call as it is
+                // called there, and the checker does not read it for
+                // what that thread lacks.
+                if module.worker && relative(path) && erase::is_javascript(path) {
+                    self.report(
+                        Code::WorkerScope,
+                        format!("a worker module imports only `.lts` and `.ts` modules, and \"{path}\" is JavaScript: write it as a module beside this one"),
+                        import.source.span,
+                    );
+                }
                 let reached = reached(directory, path);
                 if let Some(script) = self.bare_javascript(directory, path, reached.as_deref()) {
                     for specifier in import.specifiers.iter().flatten() {
@@ -1246,4 +1312,21 @@ pub(super) fn lib_type(name: &str) -> bool {
             | "ClassAccessorDecoratorResult"
             | "ClassFieldDecoratorContext"
     )
+}
+
+/// Whether `import` binds a value: a name not marked `type`, under an
+/// import not marked `type`.
+fn imports_values(import: &ImportDeclaration<'_>) -> bool {
+    import.import_kind != ImportOrExportKind::Type
+        && import
+            .specifiers
+            .iter()
+            .flatten()
+            .any(|specifier| match specifier {
+                ImportDeclarationSpecifier::ImportSpecifier(it) => {
+                    it.import_kind != ImportOrExportKind::Type
+                }
+                ImportDeclarationSpecifier::ImportDefaultSpecifier(_)
+                | ImportDeclarationSpecifier::ImportNamespaceSpecifier(_) => true,
+            })
 }

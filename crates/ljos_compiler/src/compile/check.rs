@@ -29,9 +29,11 @@ mod shadow;
 mod task;
 mod ty;
 mod web;
+mod worker;
 
 pub(super) use javascript::javascript;
 pub(super) use module::{Module, modules};
+pub(super) use worker::{writes_worker, written_modules};
 
 use std::collections::HashMap;
 
@@ -80,6 +82,7 @@ pub(super) fn document<'a, O: TypeOracle>(
         checker.roots(&document.root, None);
         checker.declare(&document.root, None);
         checker.tasks(&document.root, None);
+        checker.workers(&document.root, None);
         checker.functions(&document.root, None);
         checker.object(&document.root);
         checker.read_all();
@@ -123,17 +126,33 @@ fn is_style(code: Code) -> bool {
 }
 
 /// Holds the modules a file in Qt's QML reaches to the checker's rules:
-/// they are Ljós code, whichever file imports them.
+/// they are Ljós code, whichever file imports them. So is what a Worker
+/// of `document` runs: its module is checked as it is from a file in the
+/// dialect, and the file is told what its Workers name wrongly, as the
+/// rest of the file, Qt's JavaScript, is not.
 pub(super) fn modules_only<'a, O: TypeOracle>(
     compiler: &mut Compiler<'_, 'a, '_, O>,
+    document: Option<&LjosDocument<'a>>,
     modules: &[Module<'a>],
 ) {
-    let found = module_findings(compiler, modules);
-    compiler.modules = checked_modules(modules, found);
+    let (found, in_modules) = {
+        let mut checker = Checker::new(compiler, modules);
+        if let Some(document) = document {
+            checker.workers(&document.root, None);
+        }
+        checker.read_all();
+        (checker.found, checker.module_found)
+    };
+    compiler.modules = checked_modules(modules, in_modules);
+    for (code, message, span) in found {
+        let span = compiler.span(span);
+        compiler.diagnostics.push(diagnostic(code, message, span));
+    }
 }
 
 /// What the checker finds in `modules`: each finding as it is made, at the
 /// offsets of the text it read, before [`checked_modules`] says one a place.
+#[cfg(test)]
 pub(super) fn module_findings<'a, O: TypeOracle>(
     compiler: &mut Compiler<'_, 'a, '_, O>,
     modules: &[Module<'a>],
@@ -356,6 +375,9 @@ pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
     fresh: Vec<(u32, Ty)>,
     /// The file's Tasks whose `run` is typed, by object.
     tasks_typed: HashMap<usize, task::TaskSig>,
+    /// What each worker module posts with its global `postMessage`, by
+    /// module: the type, and where it is written, with its text.
+    posted: HashMap<usize, Vec<(Ty, worker::Written<'a>)>>,
     /// The sums `+` reads as part of a sum around them.
     summed: Vec<Span>,
     /// Above 0, the walk is in a `ListElement`, whose `qsTr` stays Qt's
@@ -397,6 +419,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             nested: 0,
             fresh: Vec::new(),
             tasks_typed: HashMap::new(),
+            posted: HashMap::new(),
             summed: Vec::new(),
             listed: 0,
         }

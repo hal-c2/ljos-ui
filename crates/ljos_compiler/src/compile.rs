@@ -271,8 +271,8 @@ fn compile_alone<O: TypeOracle>(
     if compiler.dialect {
         check::document(&mut compiler, &parsed.document, &modules);
         check::javascript(&mut compiler, &parsed.document);
-    } else if !modules.is_empty() {
-        check::modules_only(&mut compiler, &modules);
+    } else if !modules.is_empty() || check::writes_worker(&parsed.document) {
+        check::modules_only(&mut compiler, Some(&parsed.document), &modules);
     }
     Ok(compiler.finish(&parsed.document))
 }
@@ -305,7 +305,7 @@ pub fn check_modules<O: TypeOracle>(
     let lines = Lines::lowered(source, map);
     let mut compiler = Compiler::new(project, key, source, text, lines, types, &tree);
     let modules = check::modules(&allocator, project, key, &parsed.document, false);
-    check::modules_only(&mut compiler, &modules);
+    check::modules_only(&mut compiler, None, &modules);
     compiler
         .modules
         .into_iter()
@@ -2668,6 +2668,28 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                     Code::ScriptUnavailable,
                     format!("the script \"{path}\" is unavailable: {trouble}"),
                     self.span(import.span),
+                ));
+            }
+            scripts.push(script);
+        }
+        // The modules its `Worker`s run, by the path each writes, which is
+        // how the runtime finds one: they run on a thread with no parser,
+        // so they go erased, with the file, or not at all. Shipping one
+        // makes nothing on this thread; only an import is made here.
+        for (path, span) in check::written_modules(document) {
+            if scripts.iter().any(|s| s.path == path) {
+                continue;
+            }
+            let key = self.project.front().import_dir(self.key, path);
+            let Some(text) = self.project.script(&key) else {
+                continue;
+            };
+            let script = crate::script::lower(path, &key, text);
+            if let Some(trouble) = self.unavailable(&script, &mut vec![key.clone()]) {
+                self.diagnostics.push(Diagnostic::error(
+                    Code::ScriptUnavailable,
+                    format!("the worker module \"{path}\" is unavailable: {trouble}"),
+                    self.span(span),
                 ));
             }
             scripts.push(script);

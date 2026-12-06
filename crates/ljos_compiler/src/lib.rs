@@ -279,6 +279,19 @@ pub enum Code {
     ImportShadow,
     /// An import of a `.ljos` file that names nothing it brings.
     LjosImportNames,
+    // `Worker` and the module it runs (docs/DIALECT.md §4.28).
+    /// A message a worker sends or answers with that cannot be copied
+    /// to another thread: a function, a Promise, a QML object, a `Map`
+    /// or bytes, which come out empty.
+    WorkerMessage,
+    /// A `Worker`'s `module` the checker cannot read: not a relative
+    /// path written in place on an object written `Worker`, no module
+    /// there, or one with no `onMessage`.
+    WorkerModule,
+    /// What only the file's thread has, in a worker module: `Qt`,
+    /// `fetch` and the page's classes, `@ljos/core`'s values, and a
+    /// JavaScript file imported.
+    WorkerScope,
 }
 
 impl Code {
@@ -342,6 +355,9 @@ impl Code {
             Code::ImportClash => "import-clash",
             Code::ImportShadow => "import-shadow",
             Code::LjosImportNames => "ljos-import-names",
+            Code::WorkerMessage => "worker-message",
+            Code::WorkerModule => "worker-module",
+            Code::WorkerScope => "worker-scope",
         }
     }
 }
