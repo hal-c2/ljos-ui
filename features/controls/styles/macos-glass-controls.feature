@@ -154,6 +154,20 @@ Feature: The macOS controls' Liquid Glass measures
       And the property "background.radius" of "button" is 6
       And the property "background.implicitWidth" of "button" is 24
 
+    Scenario: The compat style's glass delay button is a glass button's height
+      # Qt's macOS style borrows DelayButton from Fusion; Ljós draws it as
+      # `Ljos.Controls.macOS` does, at the glass button's measures.
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.macOS
+        DelayButton { objectName: "button"; text: "Delay" }
+        """
+      Then the property "implicitHeight" of "button" is 24
+      And the property "background.implicitHeight" of "button" is 24
+      And the property "leftPadding" of "button" is 12
+      And the log has no warnings
+
     Scenario: An app that turns glass off gets the flat measures
       Given the QML:
         """qml
@@ -418,6 +432,39 @@ Feature: The macOS controls' Liquid Glass measures
       Then the property "indicator.implicitWidth" of "row" is 54
       And the property "indicator.implicitHeight" of "row" is 24
 
+    Scenario: The compat style's switch puts its label first and the switch after it
+      # Qt's macOS style borrows Switch from Fusion; Ljós draws it as
+      # `Ljos.Controls.macOS` does, with the same measures.
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.macOS
+        Switch { objectName: "switch"; text: "Toggle"; width: 120 }
+        """
+      Then the property "indicator.implicitWidth" of "switch" is 54
+      And the property "indicator.implicitHeight" of "switch" is 24
+      And the property "indicator.x" of "switch" is 66
+      And the property "indicator.y" of "switch" is 0
+      And the property "spacing" of "switch" is 8
+      And the property "implicitHeight" of "switch" is 24
+      And the log has no warnings
+
+    Scenario: The compat style's labelled switch is rounded up to whole device pixels
+      # As `Ljos.Controls.macOS`' switch is: "Toggle" 40.75 wide is drawn
+      # from 30 + 41 + 8 = 79 by macOS 27 (PR #942, round 6).
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.macOS
+        Switch {
+          objectName: "switch"; text: "Toggle"
+          pixelRatio: 2
+          contentItem: Item { implicitWidth: 102.3; implicitHeight: 16 }
+        }
+        """
+      Then the property "implicitWidth" of "switch" is 102.5
+      And the property "indicator.x" of "switch" is 48.5
+
   Rule: The slider's knob is a capsule on a thicker track
 
     Background:
@@ -470,6 +517,22 @@ Feature: The macOS controls' Liquid Glass measures
       Then the property "handle.implicitWidth" of "slider" is 20
       And the property "handle.implicitHeight" of "slider" is 16
       And the property "background.thickness" of "slider" is 6
+
+    Scenario: The compat style's glass range slider has the glass slider's knobs and track
+      # Qt's macOS style borrows RangeSlider from Fusion; Ljós draws it as
+      # `Ljos.Controls.macOS` does.
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.macOS
+        RangeSlider { objectName: "slider"; width: 220; first.value: 0.25; second.value: 0.75 }
+        """
+      Then the property "first.handle.implicitWidth" of "slider" is 20
+      And the property "first.handle.implicitHeight" of "slider" is 16
+      And the property "second.handle.implicitHeight" of "slider" is 16
+      And the property "background.thickness" of "slider" is 6
+      And the property "implicitHeight" of "slider" is 24
+      And the log has no warnings
 
   Rule: The selected segment is filled with the accent
 
@@ -596,6 +659,37 @@ Feature: The macOS controls' Liquid Glass measures
         """
       Then the property "implicitHeight" of "tab" is 24
       And the property "contentItem.color" of "tab" is "#ffffff"
+
+    Scenario: The compat style's tab bar is the glass segmented control
+      # Qt's macOS style borrows TabBar from Fusion; Ljós draws it as
+      # `Ljos.Controls.macOS` does: its strip has no edge, the selected
+      # segment is the accent, and the segments are rounded and the strip
+      # placed as in round 6's pictures (see the 2x scenario above).
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.macOS
+        TabBar {
+          objectName: "bar"
+          width: 260
+          pixelRatio: 2
+          currentIndex: 1
+          TabButton { objectName: "first"; text: "One"; implicitWidth: 40 }
+          TabButton { objectName: "second"; text: "Two"; implicitWidth: 44 }
+          TabButton { objectName: "third"; text: "Three"; implicitWidth: 59.08 }
+        }
+        """
+      Then the property "background.accentFilled" of "second" is true
+      And the property "background.accentFilled" of "first" is false
+      And the property "background.implicitHeight" of "bar" is 24
+      And the property "background.border.width" of "bar" is 0
+      And the property "width" of "first" is 59.5
+      And the property "width" of "third" is 59.5
+      And the property "implicitWidth" of "bar" is 178.5
+      And the property "background.x" of "bar" is 41.5
+      And the property "background.width" of "bar" is 177.5
+      And the property "contentItem.x" of "bar" is 41
+      And the log has no warnings
 
   Rule: A pop-up button is a plain plate with up and down chevrons
 

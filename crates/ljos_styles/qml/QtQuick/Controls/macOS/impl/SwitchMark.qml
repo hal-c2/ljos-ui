@@ -1,8 +1,8 @@
 // The macOS style of Ljós (CLEAN_ROOM.md): a switch's track and knob, after
 // Apple's Human Interface Guidelines ("Toggles": switches). Qt's macOS
 // style has no Switch (https://doc.qt.io/qt-6/qtquickcontrols-macos.html
-// says it falls back to Fusion); its SwitchDelegate and Ljos.Controls.macOS's
-// Switch draw this.
+// says it falls back to Fusion); Ljós's macOS Switch and SwitchDelegate
+// draw this, in both modules.
 //
 // A capsule, the accent when on and a well when off, with a round white
 // knob that slides to the side that is on. With reduced motion the knob

@@ -635,6 +635,30 @@ How the macOS controls lay out, measured on macOS 27 against
   five with `Layout.alignment: Align.VCenter`, as `Ljos.Layout`'s `Row`
   sets its children's `y`: mini at y 91.5 to 104.5, extra large 80 to
   116.
+- **The compat style draws what Qt's borrows.** The docs say Qt's macOS
+  style lacks BusyIndicator, DelayButton, PageIndicator, RangeSlider,
+  Switch, TabBar and Tumbler and falls back to Fusion, so a file
+  importing `QtQuick.Controls.macOS` drew the rounded Toggle and the
+  segmented strip above in Fusion's look: a DelayButton 26 high, a
+  RangeSlider 13. DECISION (round 8): `QtQuick/Controls/macOS/` now has
+  Switch, TabBar, BusyIndicator, DelayButton and RangeSlider drawn as
+  `Ljos.Controls.macOS`' are, with the same `impl` pieces and metrics
+  (the Switch's device-pixel rounding, the TabBar's strip, and the compat
+  TabButton drawing its segment on that strip), and the style takes a
+  file of its own over the manifest's fallback. Predicted: flat, a
+  Switch 38 × 22, a DelayButton 21 high, a RangeSlider 28 with a 4
+  track; glass, the Switch 54 × 24 after its label, the TabBar's
+  segments 59.5 and its strip 177.5 at 41.5 in a 260 frame, as the
+  dialect's. PageIndicator and Tumbler still come from Fusion.
+  `ljos run --example liquid-glass-reference` cannot load
+  `Ljos.Controls.macOS` from its `.ljos` files: a run without `--watch`
+  compiles before the engine is made, against `qt_types`' `ljos.txt`
+  (`EngineOracle::table_only`), and that table has no `ljos_styles`
+  module, so `ljos_front` reports `Switch` as unknown. `ljos render` and
+  `ljos run --watch` compile against an engine that has the styles. The
+  fix is either to put `ljos_styles` in the table (`own_types`) or to
+  register it in `oracle_for_modules`, at a startup cost to measure;
+  neither is made here.
 - **A pop-up button** (`Picker(.menu)`) shows up and down chevrons; a
   pull-down (`Menu`) one down chevron. Held, its plate darkens to 16.5 %
   black (white in dark mode). Round 5 at 2x, Apple | Ljós: the plate

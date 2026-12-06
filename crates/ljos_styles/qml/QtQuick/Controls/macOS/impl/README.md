@@ -194,7 +194,7 @@ button that is a `PopUpPlate` with one 12-point chevron.
   21 or its icon + 2×5; **ToolButton**: borderless toolbar button, 28×24
   plate on hover/down, icon 16 in `secondaryLabel` unless checked (accent).
 - **CheckBox / RadioButton**: mark 14 then 6 spacing then the label; the
-  label never highlights. **Switch** (dialect only; compat falls back):
+  label never highlights. **Switch** (both modules; Qt's compat borrows Fusion's):
   capsule 38×22, accent when on, `well` when off, white knob with shadow.
 - **Delegates** (ItemDelegate, CheckDelegate, RadioDelegate,
   SwitchDelegate, SwipeDelegate): a list row, 24 high, padding 8/10,
@@ -212,17 +212,19 @@ button that is a `PopUpPlate` with one 12-point chevron.
   item.
 - **Slider**: `SliderTrack` 4 thick, `SliderKnob` 20 round; with
   `snapMode`/`stepSize` showing ticks the knob points. **Dial**: a 32 round
-  bezel with a 3×6 accent dot marker. **RangeSlider** (dialect only): two
+  bezel with a 3×6 accent dot marker. **RangeSlider** (both modules): two
   knobs, accent between.
 - **ProgressBar**: `ProgressTrack` 6 thick, radius 3. **BusyIndicator**
-  (dialect only): `Spinner` 32.
+  (both modules): `Spinner` 32. **DelayButton** (both modules): a push
+  button whose accent fill grows with `progress`.
 - **ScrollBar**: overlay scroller: knob 7 (11 hovered/pressed), radius
   half, `scrollerKnob`, visible while active then fades; `policy:
   AlwaysOn` = legacy: a 15 track `scrollerTrack` with a separator line.
   **ScrollIndicator**: the knob only, never interactive.
 - **TabBar / TabButton**: segmented control: a `well` strip radius 5,
-  22 high, `Segment`s; selected segment raised (dialect TabBar; compat
-  TabBar falls back, compat TabButton draws a `Segment`).
+  22 high, `Segment`s; selected segment raised (TabBar draws the strip and
+  each TabButton a `Segment` on it, in both modules; a compat TabButton
+  outside a TabBar brings its own strip).
 - **GroupBox**: HIG box: title 13 semibold above, then a rounded
   (`boxRadius` 5) `underPageBackground`-ish well `Aqua.alpha(label, 0.05)`
   with `separator` edge, padding 12. **Frame**: the same well, no title.
@@ -259,8 +261,14 @@ button that is a `PopUpPlate` with one 12-point chevron.
 Qt's page: "The macOS style is under development, and some controls are
 not yet supported. Those controls are: BusyIndicator, DelayButton,
 PageIndicator, RangeSlider, Switch, TabBar and Tumbler. Those will fall
-back to use the Fusion Style." So `QtQuick/Controls/macOS/` has no file
-for those seven; the manifest says the fallback is Fusion. Every other
-control in Basic's set has a file.
+back to use the Fusion Style." The manifest says so: those seven are
+unsupported, with Fusion as their fallback. DECISION (GLASS-R8): Ljós
+draws five of them itself, as the dialect does, so a file looks the same
+under either import: `QtQuick/Controls/macOS/` has BusyIndicator,
+DelayButton, RangeSlider, Switch and TabBar, and `register_compat` takes
+a file of the style's own over the manifest's fallback (a partial file of
+`ljos_controls`' is still passed over, as Qt does). PageIndicator and
+Tumbler have no file and come from Fusion. Every other control in
+Basic's set has a file.
 
 The dialect has every name `Ljos.Controls` has: no fallback.

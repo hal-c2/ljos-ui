@@ -110,12 +110,18 @@ fn register_compat(engine: &Engine, style: &Style, names: &HashMap<String, Vec<S
     all.extend(style.controls.iter().map(|c| c.name));
     let fallback_style = format!("QtQuick/Controls/{}", style.fallback_style);
     for name in all {
-        let has_own = own.iter().chain(&partial).any(|n| n == name);
+        let drawn_here = own.iter().any(|n| n == name);
+        let has_partial = partial.iter().any(|n| n == name);
         let mut from: Vec<String> = Vec::new();
         let control = style.control(name);
         // A control the docs say the style lacks is borrowed even when a
-        // partial file exists, as Qt does.
-        if has_own && control.is_none_or(|c| c.supported || c.fallback.is_empty()) {
+        // partial file exists, as Qt does; a file of this crate's own is
+        // drawn all the same, since one is written only for a control the
+        // style draws on purpose where Qt's borrows (macOS's Switch and
+        // TabBar look as `Ljos.Controls.macOS`' do).
+        if drawn_here
+            || (has_partial && control.is_none_or(|c| c.supported || c.fallback.is_empty()))
+        {
             from.push(style.directory.to_owned());
         }
         if let Some(c) = control.filter(|c| !c.fallback.is_empty()) {
