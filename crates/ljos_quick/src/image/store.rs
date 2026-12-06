@@ -554,6 +554,15 @@ impl ImageStore {
         self.state.borrow().resources.contains_key(url)
     }
 
+    /// Whether a picture of `url` is read on the spot, as Qt reads a local
+    /// file: a local file, or what the program registered under a scheme
+    /// of its own (an icon theme's picture, say), which is as much at
+    /// hand. Whatever else has a scheme, a `data:` URL or a network
+    /// source, arrives later.
+    pub(crate) fn is_at_hand(&self, url: &str) -> bool {
+        super::is_local(url) || self.has_resource(url)
+    }
+
     /// Forgets a registered URL. Pictures already decoded from it stay
     /// cached.
     pub fn remove_resource(&self, url: &str) {
@@ -1346,8 +1355,8 @@ impl ImageStore {
 
     /// The texture at `url` ([`ImageStore::load_texture`]) at once, as
     /// `Image` has a picture at once: when it is cached, or a local file
-    /// small enough to decode in less than a frame. None for one to be
-    /// loaded in the background.
+    /// or registered picture small enough to decode in less than a frame.
+    /// None for one to be loaded in the background.
     pub fn texture_now(&self, url: &str) -> Option<Result<ImageHandle, LoadError>> {
         let key = ImageKey {
             url: url.to_owned(),
@@ -1356,7 +1365,7 @@ impl ImageStore {
         if let Some(image) = self.cached(&key) {
             return Some(Ok(image));
         }
-        if !super::is_local(url) {
+        if !self.is_at_hand(url) {
             return None;
         }
         // What says nothing of its size (or is not there) is read in the
