@@ -546,6 +546,7 @@ files above) are a project, compiled into a pack the way a program's build scrip
 | `When the project is packed with the files that do not compile` | the same, with a file that does not compile kept in the pack with why |
 | `When the project is packed for a program its users may change` | the same, the pack carrying the sources its files were compiled from |
 | `When the project is packed carrying only "png, ttf" files` / `carrying no other files` | the same, carrying the files of those kinds alone, or none besides the QML; the files a module's build keeps (`RESOURCES`) are carried either way |
+| `When the project is packed shaken` | the same, leaving out the files nothing reaches from `Main`, as a shaken build does; each is kept as a failure that says it was left out, and a packed application that runs after it runs that pack |
 | `Then the packed application's errors mention "text"` / `do not mention "text"` | what the program wrote as errors (its log) |
 | `Then the pack carries the files:` + table `file` | every file the pack carries besides its QML, by its path under the project |
 | `Then the pack carries no files besides its QML` | |
@@ -733,7 +734,7 @@ type takes Back), so Ljós runs them anywhere; they take no phone.
 
 `When the agent clicks the reference of the "role" named "name"` · `When the object "o" is destroyed` ·
 `Then the signal "s" of "o" has fired once`.
-`When the project is packed shaken` · `When the project is packed shaken keeping "pattern"` ·
+`When the project is packed shaken keeping "pattern"` ·
 `Then the shaken pack carries the style "s"` · `Then the shaken pack carries no style besides "s"`
 (`tooling/tree-shaking.feature`, docs/research/14-tree-shaking.md).
 `Given a program built with "--dylib"` · `Given a program built with "--dylib" that has loaded "uri"` ·

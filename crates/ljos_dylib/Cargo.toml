@@ -21,8 +21,13 @@ ljos = { path = "../ljos", default-features = false }
 # in `ljos` turns it on here too, so the runtime it loads was built with
 # the same parts as the program that names them.
 [features]
-default = ["shell"]
+default = ["shell", "standard"]
 shell = ["ljos/shell"]
+# Every standard module, registered whole (`ljos`'s `standard`): a set's
+# programs each reach different parts, and a program built from its QML
+# registers only its own (examples/packed-app's modules.rs) whatever the
+# runtime carries.
+standard = ["ljos/standard"]
 collation = ["ljos/collation"]
 woff = ["ljos/woff"]
 monospace = ["ljos/monospace"]

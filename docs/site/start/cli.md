@@ -70,6 +70,7 @@ ljos check [OPTIONS] <DIRS>...
 - `--limit <N>`: Stop after `<N>` QML files.
 - `--tsc`: Give the scripts to TypeScript as well, with Ljós's syntax compiled away, and report its findings at their place in your files. Runs `deno check`, or the `tsc` that `LJOS_TSC` names. See [Editor setup](./editors.md#checking-with-typescript-itself).
 - `--project <DIR>`: The project root, under which `.ljos/` holds the declarations of its `.lts` modules (default: the nearest directory upward with a `tsconfig.json`).
+- `--reaches`: Instead of checking, print the modules a build of the one directory reaches from its root, as `reaches QtQuick, QtQuick.Controls`: the ones `mise run bundle` builds in. `--root <NAME>` names the root (default: `Main`), and each `--keep <PATTERN>` a file the build keeps whatever reaches it, whose own reach counts too.
 
 ### Example
 
