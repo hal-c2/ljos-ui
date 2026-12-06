@@ -18,6 +18,19 @@ ljos_runtime = { path = "../ljos_runtime" }
 ljos_platform = { path = "../ljos_platform" }
 rtc.workspace = true
 bytes.workspace = true
+# Pictures from a Camera, and the decoder and VideoFrameInput a received
+# track shows them through. Only `decode`: no sound device or V4L2 here.
+ljos_media = { path = "../ljos_media", default-features = false, features = ["decode"] }
+# H.264 out (Constrained Baseline, one thread a sender) and Opus in, both
+# FilmCraft's pure Rust.
+filmcraft-h264enc.workspace = true
+filmcraft-opus.workspace = true
+# Opus out: libopus, built from source. This crate is linked only through
+# the `webrtc` feature, so a default build has no C dependency.
+opus.workspace = true
+thiserror.workspace = true
+# A new track's id: a random UUID, as a browser makes it.
+getrandom.workspace = true
 
 [dev-dependencies]
 # The UDP test compiles its QML against the types an engine registers,

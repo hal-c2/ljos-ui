@@ -602,12 +602,16 @@ fn clear_error(e: &Engine, me: ObjectId) {
 // ------------------------------------------------------------ CaptureSession
 
 /// `CaptureSession` (QtMultimedia): joins a camera to the output that
-/// shows what it captures.
+/// shows what it captures. Its `audioInput` is held for what records it,
+/// which is not built: a program hears the input through
+/// [`crate::tap_microphone`].
 #[derive(Debug, Default, LjosObject)]
 #[ljos(module = "QtMultimedia", name = "CaptureSession", extends = QtObject)]
 pub struct CaptureSession {
     #[ljos(base)]
     pub object: QtObject,
+    #[ljos(notify, object = "AudioInput")]
+    pub audio_input: Option<ObjectId>,
     #[ljos(notify, object = "Camera")]
     pub camera: Option<ObjectId>,
     #[ljos(notify)]
