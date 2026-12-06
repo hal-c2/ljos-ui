@@ -11,6 +11,8 @@
 //! `LJOS_BIN` names `ljos`. A [`Program`] is laid out from a scenario's
 //! own files, so each is a build of its own; the runtime and the module
 //! libraries are the same build every time, and only the program relinks.
+//! A runner with no Rust copies each program from `LJOS_DYLIB_PROGRAMS`,
+//! where a run that built them kept them.
 
 use std::{
     collections::BTreeSet,
@@ -503,7 +505,7 @@ impl Program {
         let dir =
             tempfile::tempdir().map_err(|e| format!("cannot make a directory for the set: {e}"))?;
         let set = dir.path().join("set");
-        lay_out(project, root, &self.flags, &set)?;
+        provide(project, root, &self.flags, &set)?;
         for file in &self.removed {
             fs::remove_file(set.join(file))
                 .map_err(|e| format!("cannot remove {file} from the set: {e}"))?;
@@ -726,6 +728,110 @@ impl Program {
             )),
         }
     }
+}
+
+/// The variable naming programs laid out already, for a runner with no
+/// Rust to build them with: `<dir>/<flags>/lib/` holds the libraries of
+/// the sets built with those flags, and `<dir>/<flags>/bin/<files>` the
+/// program built from those files, each name a [`key`].
+const PROGRAMS_VAR: &str = "LJOS_DYLIB_PROGRAMS";
+/// The variable naming where a run that builds its programs keeps each
+/// as [`PROGRAMS_VAR`] reads them, before the scenario changes its set.
+const PROGRAMS_OUT_VAR: &str = "LJOS_DYLIB_PROGRAMS_OUT";
+
+/// Lays the set out at `set` from `project`, built with `flags` and with
+/// `root` its root: copied from [`PROGRAMS_VAR`] when that names
+/// programs, else built, and kept in [`PROGRAMS_OUT_VAR`] when that is
+/// set.
+fn provide(project: &Path, root: &str, flags: &[String], set: &Path) -> Result<(), String> {
+    let flags_key = key(&[flags.join(" ").as_bytes(), MODULE_LIBRARIES.as_bytes()]);
+    let mut files = Vec::new();
+    files_below(project, "", &mut files)?;
+    files.sort();
+    let mut parts: Vec<Vec<u8>> = vec![root.as_bytes().to_vec()];
+    for file in &files {
+        parts.push(file.as_bytes().to_vec());
+        parts.push(fs::read(project.join(file)).map_err(|e| format!("cannot read {file}: {e}"))?);
+    }
+    let files_key = key(&parts.iter().map(Vec::as_slice).collect::<Vec<_>>());
+    if let Some(programs) = std::env::var_os(PROGRAMS_VAR) {
+        let built = PathBuf::from(programs).join(&flags_key);
+        let program = built.join("bin").join(&files_key);
+        if !program.is_file() {
+            return Err(format!(
+                "{PROGRAMS_VAR} has no program built with {flags:?} from these files ({}); \
+                 the run that lays them out sets {PROGRAMS_OUT_VAR} and runs this scenario",
+                program.display()
+            ));
+        }
+        copy_tree(&built.join("lib"), &set.join("lib"))?;
+        fs::create_dir_all(set.join("bin")).map_err(|e| format!("cannot make bin/: {e}"))?;
+        copy_runnable(&program, &set.join("bin").join("set"))?;
+        return Ok(());
+    }
+    lay_out(project, root, flags, set)?;
+    if let Some(out) = std::env::var_os(PROGRAMS_OUT_VAR) {
+        let built = PathBuf::from(out).join(&flags_key);
+        // The libraries are the same build for every program with these
+        // flags: the first keeps them.
+        if !built.join("lib").exists() {
+            copy_tree(&set.join("lib"), &built.join("lib"))?;
+        }
+        fs::create_dir_all(built.join("bin")).map_err(|e| format!("cannot make bin/: {e}"))?;
+        copy_runnable(
+            &set.join("bin").join("set"),
+            &built.join("bin").join(&files_key),
+        )?;
+    }
+    Ok(())
+}
+
+/// A name for `parts` that changes when any of them does: FNV-1a over
+/// each part's length and bytes, so the same parts name the same program
+/// in the run that builds it and in the one that copies it.
+fn key(parts: &[&[u8]]) -> String {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut eat = |bytes: &[u8]| {
+        for byte in bytes {
+            hash ^= u64::from(*byte);
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    };
+    for part in parts {
+        eat(&(part.len() as u64).to_le_bytes());
+        eat(part);
+    }
+    format!("{hash:016x}")
+}
+
+/// Copies the directory `from` to `to`, every file runnable: an artifact
+/// a runner downloads has lost its files' modes.
+fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
+    fs::create_dir_all(to).map_err(|e| format!("cannot make {}: {e}", to.display()))?;
+    let entries = fs::read_dir(from).map_err(|e| format!("cannot read {}: {e}", from.display()))?;
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("cannot read {}: {e}", from.display()))?;
+        let path = entry.path();
+        if path.is_dir() {
+            copy_tree(&path, &to.join(entry.file_name()))?;
+        } else {
+            copy_runnable(&path, &to.join(entry.file_name()))?;
+        }
+    }
+    Ok(())
+}
+
+/// Copies the file `from` to `to` and makes it runnable.
+fn copy_runnable(from: &Path, to: &Path) -> Result<(), String> {
+    fs::copy(from, to)
+        .map_err(|e| format!("cannot copy {} to {}: {e}", from.display(), to.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(to, fs::Permissions::from_mode(0o755))
+            .map_err(|e| format!("cannot make {} runnable: {e}", to.display()))?;
+    }
+    Ok(())
 }
 
 /// Lays a set out from `project` with the bundle: the program built with
@@ -994,7 +1100,8 @@ fn cpu_ticks(pid: u32) -> Result<u64, String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Dynamic, MODULE_HEADER, RUNTIME, STD, is_library, loaded_in_log, of_another_build, pattern_of,
+        Dynamic, MODULE_HEADER, RUNTIME, STD, is_library, key, loaded_in_log, of_another_build,
+        pattern_of,
     };
 
     #[test]
@@ -1061,6 +1168,16 @@ Dynamic Section:
         assert!(!is_library("libstd_detect-f99f.so", STD));
         assert!(!is_library("libljos_dylib-.so", RUNTIME));
         assert!(!is_library("libljos_dylib.so.1", RUNTIME));
+    }
+
+    #[test]
+    fn a_program_is_named_by_every_part_and_where_each_ends() {
+        let one = key(&[b"Main", b"Main.qml", b"Item {}"]);
+        assert_eq!(one, key(&[b"Main", b"Main.qml", b"Item {}"]));
+        assert_ne!(one, key(&[b"Main", b"Main.qml", b"Item { }"]));
+        // The same bytes split another way are other files.
+        assert_ne!(one, key(&[b"Main", b"Main.qmlItem", b" {}"]));
+        assert_eq!(one.len(), 16);
     }
 
     #[test]
