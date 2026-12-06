@@ -135,6 +135,10 @@ pub struct WorkerConfig {
     /// rather than sleep out time the worker does not need. It runs on the
     /// worker's thread and must not wait.
     pub on_rest: Option<OnRest>,
+    /// What an observer lists the worker's inbox by, among the process's
+    /// mailboxes: something a person tells it apart by, such as the object
+    /// that owns it and its file. `None`: the script's name.
+    pub name: Option<String>,
 }
 
 impl std::fmt::Debug for WorkerConfig {
@@ -144,6 +148,7 @@ impl std::fmt::Debug for WorkerConfig {
             .field("api", &self.api)
             .field("transform", &self.transform.is_some())
             .field("on_rest", &self.on_rest.is_some())
+            .field("name", &self.name)
             .finish()
     }
 }

@@ -125,8 +125,8 @@ pub use settings::{Settings, flush_writes};
 pub use window_handle::NativeWindow;
 pub use worker::Worker;
 pub use worker_script::{
-    WorkerScript, has_workers, let_workers_run, panic_worker, running_workers,
-    set_worker_time_limit,
+    WorkerInfo, WorkerScript, has_workers, let_workers_run, panic_worker, recorded_workers,
+    running_workers, set_worker_time_limit, set_workers_profiled, workers,
 };
 
 /// Set once the modules are in an engine.
