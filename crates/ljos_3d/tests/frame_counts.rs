@@ -1,3 +1,4 @@
+// Kept out of tests/it: the frame counts it reads are the whole process's.
 //! What a frame of a scene is counted to cost (`ljos_3d::stats`), that a
 //! scene a view already shows is not drawn again, and that showing its
 //! picture again on a frame that draws no scene is not counted.
@@ -7,6 +8,7 @@
 
 // Shared with the tests that compare pixels; this one counts instead.
 #[allow(dead_code)]
+#[path = "it/spike_scene.rs"]
 mod spike_scene;
 
 use ljos_3d::offscreen::read_back;
