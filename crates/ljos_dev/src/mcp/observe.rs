@@ -849,7 +849,7 @@ pub(crate) fn processes(
             rows.push(row);
         }
     }
-    let faults = wants(ProcessKind::Fault).then(|| fault_rows(engine, &mut text));
+    let faults = wants(ProcessKind::Fault).then(|| fault_rows(engine, secrets, &mut text));
     if rows.is_empty() && !args.wants_mailboxes() && faults.is_none() {
         text.push_str("nothing of that kind is running\n");
     }
@@ -907,8 +907,9 @@ fn supervisor_row(engine: &Engine, s: &ljos_engine::SupervisorInfo) -> Value {
 /// The faults on record, the oldest first, and a line for each. What a
 /// fault says (its message, where it was, its stack) may repeat what a
 /// hidden field held when it was thrown; [`processes`] masks it with the
-/// rest of the answer.
-fn fault_rows(engine: &Engine, text: &mut String) -> Vec<Value> {
+/// rest of the answer. The line shows a file by its last part, and
+/// [`file_shown`] masks the whole path before cutting it.
+fn fault_rows(engine: &Engine, secrets: &SecretBook, text: &mut String) -> Vec<Value> {
     use ljos_engine::TakenBy;
     let faults = engine.faults();
     let mut rows = Vec::with_capacity(faults.len());
@@ -953,13 +954,13 @@ fn fault_rows(engine: &Engine, text: &mut String) -> Vec<Value> {
             "kept": kept,
             "stack": stack,
         }));
-        let file = fault_file.map(|p| p.rsplit('/').next().unwrap_or(p));
+        let file = fault_file.map(|p| file_shown(p, secrets));
         let _ = writeln!(
             text,
             "fault {} {} at {}:{}: {}, taken by {taken_by}{}",
             f.seq,
             f.kind(),
-            file.unwrap_or("?"),
+            file.as_deref().unwrap_or("?"),
             f.line,
             message,
             if kept { ", which kept its content" } else { "" }
@@ -971,10 +972,41 @@ fn fault_rows(engine: &Engine, text: &mut String) -> Vec<Value> {
     rows
 }
 
+/// A fault's file as its line shows it: the last part of the path. A
+/// secret may be the whole path, or span a `/`, and the part after the
+/// last `/` alone would no longer match it; so the whole path is masked
+/// first and the part is taken from what is left.
+fn file_shown(file: &str, secrets: &SecretBook) -> String {
+    let mut whole = file.to_owned();
+    secrets.mask_text(&mut whole);
+    match whole.rsplit_once('/') {
+        Some((_, last)) => last.to_owned(),
+        None => whole,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::mcp::process::Thread;
+
+    #[test]
+    fn a_fault_file_is_masked_before_it_is_shortened() {
+        let mut book = SecretBook::default();
+        book.learn(&[
+            "https://example.test/session-token.qml".to_string(),
+            "deep/inner".to_string(),
+        ]);
+        let shown = |file: &str| file_shown(file, &book);
+        assert_eq!(
+            shown("https://example.test/session-token.qml"),
+            "<redacted>"
+        );
+        assert_eq!(shown("/app/deep/inner.qml"), "<redacted>.qml");
+        // A file that holds no secret is shown as before.
+        assert_eq!(shown("/app/qml/Main.qml"), "Main.qml");
+        assert_eq!(shown("Main.qml"), "Main.qml");
+    }
 
     #[test]
     fn a_crowd_of_mailboxes_leaves_the_processes_their_rows() {
