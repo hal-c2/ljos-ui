@@ -305,7 +305,18 @@ How these values change:
   slope 0.313 → 0.34, which takes 4 off the offset at Apple's
   gain (0.27 x + 86 by the model; the blue bar 199, the chroma 0.87
   against 0.90). DECISION: the saturation stays; it would move the
-  other bars.
+  other bars. Mac round 6 put the blue bar's missing blue on the clamp
+  at white before the fill: the bar under dark glass read 199 / 196 /
+  194 / 150 / 119 at 0, 0.25, 0.5, 0.75 and Tinted against Apple's 212
+  / 206 / 200 / 155 / 122, whose blue before the fill, solved back
+  through the fill, is 1.07, 1.05, 1.03, 1.04 and 1.03. The material
+  now clamps after the fill and the contrast fill (`backdrop::shade`),
+  predicting 212 / 210 / 207 / 159 / 127 (RMS over the stops 8.3 to
+  4.5); light glass, whose white fill keeps the excess over white, is
+  unchanged. Still open: light Clear's `#cccc66` green, 228 against
+  235, of which the spill explains 2; Apple lifts green over red where
+  a bar's red and green are equal, which no saturation about the luma
+  (601 or 709, sRGB or P3) reproduces.
 
   Large Tinted light glass also moves its knee (`toneKneeLarge`, 0.539
   → 0.61). Round 5 read its 200 × 150 body over black 184 / 190 and its
@@ -835,8 +846,9 @@ and notify API, per platform).
    knee bends the luma, not each channel, or the blue bar's blue would
    be 135. With the luma curve, saturation 1.4 and the fill at 0.30,
    Ljós predicts (98, 98, 188) and (137, 137, 63): the yellow's blue
-   pins the saturation at 1.4, the blue bar's blue is held by the clamp
-   at 1 before the fill, and the 7 to 11 levels of lightness still short
+   pins the saturation at 1.4, the blue bar's blue goes past white
+   before the fill and is kept to it (Mac round 6, §5; 188 with a clamp
+   there, 196 without), and the 7 to 11 levels of lightness still short
    fit a fill of 0.24 better than 0.30 (DECISION: the fill stays 0.30
    until the medium and large tiers are measured apart). Still open:
    that fill.

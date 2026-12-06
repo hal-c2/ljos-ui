@@ -643,7 +643,9 @@ Feature: Liquid Glass in the macOS and iOS styles
       # bend the luma by the slope, then the fill. Light Tinted also moves
       # its knee up to 0.61 (toneKneeLarge): round 5 read its body over
       # black 184 and its #cccc66 bar (241,246,178), where slope 0.462 and
-      # fill 0.609 alone gave 190 and (241,240,188).
+      # fill 0.609 alone gave 190 and (241,240,188). The blue bar's blue
+      # goes past white before the fill and is kept to it (212, where a
+      # clamp before the fill read 199 in Mac round 6).
       Given the QML:
         """qml
         import QtQuick
@@ -673,7 +675,7 @@ Feature: Liquid Glass in the macOS and iOS styles
         | #6666cc | false | LiquidGlass.tintedLook | 0.41  | 0.572 | 0.61  | #d5d5ff |
         | #000000 | false | LiquidGlass.tintedLook | 0.41  | 0.572 | 0.61  | #b8b8b8 |
         | #cccc66 | false | LiquidGlass.tintedLook | 0.41  | 0.572 | 0.61  | #f1f1b5 |
-        | #6666cc | true  | LiquidGlass.clearLook  | 0.34  | 0.25  | 0.581 | #6868c7 |
+        | #6666cc | true  | LiquidGlass.clearLook  | 0.34  | 0.25  | 0.581 | #6868d4 |
         | #808080 | true  | LiquidGlass.tintedLook | 0.151 | 0.603 | 0.581 | #4c4c4c |
 
     Scenario Outline: The material follows the glass's shorter side

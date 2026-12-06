@@ -1152,7 +1152,11 @@ pub fn colour(m: &Material, c: [f32; 3]) -> [f32; 3] {
             c = c.map(|v| v * k);
         }
     }
-    c = c.map(|v| v.clamp(0.0, 1.0));
+    // DECISION: no clamp to white here. Apple's dark glass keeps what
+    // goes past white until its fill: the #6666cc bar's blue under dark
+    // Clear reads 212, a pre-fill 1.07, where a clamp here left 199 (Mac
+    // round 6). `shade` clamps after the fill. The tint blends the
+    // colour as it is; its own hue stays clamped.
     if m.tint.a > 0.0 {
         let t = [
             m.tint.r / m.tint.a,
@@ -1366,6 +1370,11 @@ fn shade(
     p = over(p, m.fill);
     if clarity > 0.0 && m.contrast_fill.a > 0.0 && busy > 0.0 {
         p = over(p, m.contrast_fill.with_opacity(busy));
+    }
+    // What `colour` carried past white stops at white once the fills
+    // have darkened it: a premultiplied colour never passes its alpha.
+    for v in &mut p[..3] {
+        *v = v.min(1.0);
     }
     if m.noise > 0.0 && m.tier != Tier::Opaque {
         let n = grain(dev.x.floor() as i64, dev.y.floor() as i64) * m.noise;
@@ -1860,6 +1869,8 @@ mod tests {
         // 66) over #cccc66. A curve on each channel pulled the blue down
         // to (100, 100, 135); on the luma it keeps the blue's chroma, and
         // saturation 1.4 puts the yellow's blue channel where Apple's is.
+        // The blue goes past white before the fill and is kept: a clamp
+        // there read 187.5 (Mac round 6).
         let m = Material {
             saturation: 1.4,
             brightness: 0.14,
@@ -1874,7 +1885,7 @@ mod tests {
             std::array::from_fn(|i| (c[i] * (1.0 - m.fill.a) + f[i]) * 255.0)
         };
         for (bar, want) in [
-            ([102.0, 102.0, 204.0], [98.4, 98.4, 187.5]),
+            ([102.0, 102.0, 204.0], [98.4, 98.4, 195.7]),
             ([204.0, 204.0, 102.0], [137.4, 137.4, 62.6]),
         ] {
             let got = through(bar);

@@ -204,9 +204,13 @@ QtObject {
     // Dark large Clear glass read 0.26 x + 90 in Mac round 5, its offset
     // 4 high at Apple's gain: a fuller dark fill (0.227 to 0.25) takes 4
     // off the offset and a flatter slope (0.313 to 0.34) gives back the
-    // gain, 0.27 x + 86. DECISION: the blue bar's blue (199 against 212)
-    // and the chroma (0.87 against 0.90) stay as they are; a higher
-    // saturation would move the other bars.
+    // gain, 0.27 x + 86. The blue bar's blue read 199 against 212 (Mac
+    // round 6: 196 / 194 / 150 / 119 against 206 / 200 / 155 / 122 at
+    // 0.25 to Tinted): the material clamped it at white before the fill,
+    // where Apple keeps it (a pre-fill 1.07). The clamp now comes after
+    // the fill (`backdrop::shade`), which reads 212 / 210 / 207 / 159 /
+    // 127 by the model; the saturation stays, as it would move the other
+    // bars.
     // Large Tinted light glass also moves its knee up (toneKneeLarge,
     // 0.539 to 0.61): Apple's 200 x 150 body over black reads 184 and its
     // #cccc66 bar (241,246,178), where a lower slope and a fuller fill

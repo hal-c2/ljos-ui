@@ -231,7 +231,7 @@ fn colour(c_in: vec3<f32>) -> vec3<f32> {
             c = c * (tone(lc) / lc);
         }
     }
-    c = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
+    // No clamp to white before the fill, as `backdrop::colour` says why.
     let tint = glass.tint;
     if (tint.a > 0.0) {
         let t = tint.rgb / tint.a;
@@ -371,6 +371,8 @@ fn shade(local: vec2<f32>, dev: vec2<f32>, d_px: f32, d_aa: f32) -> vec4<f32> {
     if (clarity > 0.0 && glass.contrast_fill.a > 0.0 && busy > 0.0) {
         p = over(p, glass.contrast_fill * busy);
     }
+    // `backdrop::shade`: what went past white stops there after the fills.
+    p = vec4<f32>(min(p.rgb, vec3<f32>(1.0)), p.a);
     if (noise > 0.0 && !opaque_tier) {
         let n = grain(i32(floor(dev.x)), i32(floor(dev.y))) * noise;
         p = vec4<f32>(clamp(p.rgb + vec3<f32>(n), vec3<f32>(0.0), vec3<f32>(1.0)), p.a);
