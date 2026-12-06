@@ -159,17 +159,17 @@ impl Rig {
         let mut packing = self.packing.clone().unwrap_or_default();
         packing.shaken = true;
         self.pack(&packing)?;
-        let reach = self
-            .reach
-            .as_ref()
-            .ok_or("the project was packed without its reach")?;
         let engine = ljos::engine();
         let oracle = ljos::build::EngineOracle::from_engine(&engine);
         // The rig packs shaken by `pack_reached`; the kept set is a build
-        // that shakes by types, what `mise run bundle` asks for.
-        let installed = options(&packing)
-            .with_shake(ljos::build::Shake::Types)
-            .installed(&engine, reach, &oracle);
+        // that shakes by types, what `mise run bundle` asks for, read as
+        // the build reads it: compiled and reached against the engine, as
+        // the update is below, not against the table the rig packs with.
+        let options = options(&packing).with_shake(ljos::build::Shake::Types);
+        let built = ljos::dev::compile(self.dir.path(), Some(&engine), ljos::dev::OnError::Fail)
+            .map_err(|e| format!("the project does not compile against the engine: {e}"))?;
+        let reach = options.reach(&built, &[self.dir.path()], &oracle);
+        let installed = options.installed(&engine, &reach, &oracle);
         let kept = self.outside.path().join(ljos::build::KEPT_FILE);
         std::fs::write(&kept, installed.to_json())
             .map_err(|e| format!("cannot write the kept set: {e}"))?;
