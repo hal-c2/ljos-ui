@@ -1,0 +1,2398 @@
+//! What a project reaches from its root, and what a build that leaves the
+//! rest out could not see (docs/research/14-tree-shaking.md §3, §6.1).
+//!
+//! The pass reads compiled files and their sources only, so it runs
+//! wherever the compiler does: `ljos check` and the language server say
+//! what it found, and a build writes it beside the pack as `reach.json`.
+//! Nothing is left out of a build yet: the file says what a shaken one
+//! would keep, so the numbers can be read before anything is cut.
+//!
+//! A program that links the compiler keeps everything whatever this says
+//! (ARCHITECTURE.md goal 1): an edit on the device may reach any of it.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+
+use ljos_front::TypeOracle;
+use ljos_ir::{
+    Arg, Binding, CompIdx, CompiledFile, ComponentKind, ImportSource, Literal, Members, ObjectDef,
+    Resolved, SourceSpan, TypeRef, is_script_path,
+};
+use oxc_allocator::Allocator;
+use oxc_ast::ast::{
+    Argument, CallExpression, Expression, IdentifierReference, Program, Statement,
+    StaticMemberExpression, StringLiteral, TemplateLiteral,
+};
+use oxc_ast_visit::{Visit, walk};
+use oxc_parser::Parser;
+use oxc_span::{GetSpan, SourceType};
+use oxc_syntax::operator::{BinaryOperator, LogicalOperator};
+use serde::{Deserialize, Serialize};
+
+use crate::{Code, Diagnostic, Severity};
+
+/// The version of [`Reach`] as `reach.json` holds it: a reader that finds
+/// another knows the file is not one it can trust.
+pub const VERSION: u32 = 1;
+
+/// The name of the file a build writes beside its pack.
+pub const FILE_NAME: &str = "reach.json";
+
+/// How many values a computed address may stand for before the pass
+/// takes it as anything: a chain of conditions doubles them each time.
+const ALTERNATIVES: usize = 32;
+
+/// How far a component built on another is followed for what its
+/// properties are: a chain this long is a cycle the compiler reported.
+const DEPTH: usize = 16;
+
+/// How deeply an expression is followed for the values it may have: past
+/// it the value is computed, so a long chain of `+` cannot run the pass
+/// out of stack.
+const NESTING: usize = 256;
+
+/// What a project reaches from its root. Every collection is sorted, so
+/// two builds of one project write the same file.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Reach {
+    pub version: u32,
+    /// The file everything is reached from (`Main`), or none when the
+    /// project has no such file and every file is a root.
+    pub root: Option<String>,
+    /// The types of the runtime reached, by the module that has them.
+    pub modules: BTreeMap<String, BTreeSet<String>>,
+    /// The component files reached, with their extensions.
+    pub files: BTreeSet<String>,
+    /// Of each file reached that declares inline components, whether
+    /// each is reached.
+    pub inline: BTreeMap<String, Vec<InlineReach>>,
+    /// Each script reached, by its key, with the names of it something
+    /// reads: `*` where the pass cannot see which.
+    pub scripts: BTreeMap<String, BTreeSet<String>>,
+    /// The files a url names that are not components: pictures, fonts.
+    pub assets: BTreeSet<String>,
+    /// The translatable texts reached, by their context: the id where a
+    /// text has one, else the source text.
+    pub strings: BTreeMap<String, BTreeSet<String>>,
+    /// The modules and types that stand in as empty Items.
+    pub stood_in: BTreeSet<String>,
+    /// What each file names that the pass could not find, by file.
+    pub unresolved: BTreeMap<String, BTreeSet<String>>,
+    /// What is named by a value computed while the program runs, with
+    /// the patterns a build would have to keep to be sure of it.
+    pub dynamic: Vec<Dynamic>,
+    /// The component files nothing reaches from the root.
+    pub unreached: BTreeSet<String>,
+}
+
+impl Reach {
+    /// The names of every runtime type reached, whichever module has it.
+    pub fn types(&self) -> BTreeSet<&str> {
+        self.modules
+            .values()
+            .flatten()
+            .map(String::as_str)
+            .collect()
+    }
+
+    /// As `reach.json` holds it.
+    pub fn to_json(&self) -> Result<String, serde_json::Error> {
+        let mut text = serde_json::to_string_pretty(self)?;
+        text.push('\n');
+        Ok(text)
+    }
+
+    /// Reads what [`to_json`](Self::to_json) wrote. `Err` for text that is
+    /// not a reach, or one of a version this pass does not write.
+    pub fn from_json(text: &str) -> Result<Self, ReachError> {
+        let reach: Reach = serde_json::from_str(text)?;
+        match reach.version {
+            VERSION => Ok(reach),
+            // Every field has a default, so a file without the version
+            // reads as version 0, which no pass writes.
+            0 => Err(ReachError::NoVersion),
+            found => Err(ReachError::Version { found }),
+        }
+    }
+}
+
+/// Why a `reach.json` cannot be read.
+#[derive(Debug, thiserror::Error)]
+pub enum ReachError {
+    /// The text is not a reach.
+    #[error(transparent)]
+    Json(#[from] serde_json::Error),
+    /// A reach that says no version: not one a build wrote.
+    #[error("{FILE_NAME} has no version, where {VERSION} is read; build it again")]
+    NoVersion,
+    /// A reach another version wrote, which may mean other things.
+    #[error("{FILE_NAME} version {found} where {VERSION} is read; build it again")]
+    Version { found: u32 },
+}
+
+/// An inline component of a file reached.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct InlineReach {
+    pub name: String,
+    /// Other files may name it: a `.qml` file's always may, a `.ljos`
+    /// file's when it is written `export component`.
+    pub exported: bool,
+    pub reached: bool,
+}
+
+/// One value a build cannot follow.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct Dynamic {
+    /// The file it is written in, with its extension.
+    pub file: String,
+    pub line: u32,
+    pub column: u32,
+    pub kind: DynamicKind,
+    /// What a build would keep for it, as `--keep` takes it: `*.qml`,
+    /// `icons/*.png`, `QtQuick.*`.
+    pub keep: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum DynamicKind {
+    /// A Loader's `source`.
+    Loader,
+    /// A component file made by its address: `Qt.createComponent(url)`,
+    /// `setSource`, `Component.load`.
+    Component,
+    /// A type made by its module and name: `Qt.createComponent(module, type)`.
+    Type,
+    /// A url that names no component: a picture, a font.
+    Asset,
+}
+
+/// One file of the project as the pass reads it.
+#[derive(Debug, Clone, Copy)]
+pub struct ReachFile<'a> {
+    /// Its key: its path from the project's root without its extension.
+    pub key: &'a str,
+    pub compiled: &'a CompiledFile,
+    /// Its text, where the pass is to read the scripts in it: without it
+    /// a computed value is at its binding's place and the names a script
+    /// reads of a module are taken to be all of them.
+    pub source: Option<&'a str>,
+}
+
+impl ReachFile<'_> {
+    /// Its name with its extension: `parts/Gauge.ljos`.
+    pub fn name(&self) -> String {
+        self.compiled.dialect.file_name(self.key)
+    }
+}
+
+/// Whether `compiled` was compiled from `text` (its
+/// [`CompiledFile::source_hash`]): a text edited since, or another copy of
+/// the path, would have the pass read scripts the compiled file does not
+/// run, at the same places.
+pub fn compiled_from(compiled: &CompiledFile, text: &str) -> bool {
+    blake3::hash(text.as_bytes()).as_bytes() == &compiled.source_hash
+}
+
+/// What the pass found: what is reached, and what to tell the author.
+#[derive(Debug, Clone, Default)]
+pub struct Analysis {
+    pub reach: Reach,
+    /// A `dynamic-reach` warning for each value a build cannot follow
+    /// that the author can write out, and an `unreached-file` hint for
+    /// each file nothing reaches from the root.
+    pub findings: Vec<Finding>,
+}
+
+/// A finding of the pass, with the file it is in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Finding {
+    /// The file's name with its extension.
+    pub file: String,
+    pub diagnostic: Diagnostic,
+}
+
+impl Finding {
+    /// As `ljos check` prints it, with the file named `shown`: at its
+    /// place, or after the name alone where it is about the whole file.
+    pub fn line(&self, shown: &str) -> String {
+        let d = &self.diagnostic;
+        if d.span.line == 0 {
+            let severity = match d.severity {
+                Severity::Error => "error",
+                Severity::Warning => "warning",
+                Severity::Hint => "hint",
+            };
+            format!("{shown}: {severity}: {} [{}]", d.message, d.code)
+        } else {
+            format!("{shown}:{d} [{}]", d.code)
+        }
+    }
+}
+
+/// What `files` reach from `root` (a key, `Main`), with what a build
+/// could not see. Without a root, or with one that is not among the
+/// files, every file is a root and none is unreached.
+pub fn analyse<O: TypeOracle>(files: &[ReachFile<'_>], root: Option<&str>, oracle: &O) -> Analysis {
+    let root = root.filter(|root| files.iter().any(|file| file.key == *root));
+    // A text read after its file compiled may hold an edit since: its
+    // imports and scripts are not the ones the compiled file runs, so it
+    // is read as no text at all.
+    let files: Vec<ReachFile<'_>> = files
+        .iter()
+        .map(|file| ReachFile {
+            source: file
+                .source
+                .filter(|text| compiled_from(file.compiled, text)),
+            ..*file
+        })
+        .collect();
+    let files = files.as_slice();
+    let project = Project::new(files, root, oracle);
+    let roots: Vec<&str> = match root {
+        Some(root) => vec![root],
+        None => files.iter().map(|file| file.key).collect(),
+    };
+    let Walked {
+        mut reach,
+        mut findings,
+        ..
+    } = project.walk(&roots);
+    reach.version = VERSION;
+    reach.root = root.map(str::to_owned);
+    if let Some(root) = root {
+        let seen = project.seen(&roots);
+        let mut unreached = BTreeSet::new();
+        for file in files {
+            let name = file.name();
+            // A module's Controller is made from the module.
+            if seen.contains(&name) || crate::is_generated(file.key) {
+                continue;
+            }
+            unreached.insert(name);
+        }
+        for name in &unreached {
+            findings.push(Finding {
+                file: name.clone(),
+                diagnostic: Diagnostic::hint(
+                    Code::UnreachedFile,
+                    format!("nothing reaches this file from {root}"),
+                    SourceSpan::default(),
+                ),
+            });
+        }
+        reach.unreached = unreached;
+    }
+    findings.sort_by(|a, b| {
+        (a.diagnostic.severity, &a.file, a.diagnostic.span.start).cmp(&(
+            b.diagnostic.severity,
+            &b.file,
+            b.diagnostic.span.start,
+        ))
+    });
+    findings.dedup();
+    Analysis { reach, findings }
+}
+
+/// Whether the key is a test's (`tst_button`), which a test runner makes
+/// on its own.
+fn is_test(key: &str) -> bool {
+    key.rsplit('/')
+        .next()
+        .is_some_and(|stem| stem.starts_with("tst_"))
+}
+
+struct Project<'r, O> {
+    files: HashMap<&'r str, &'r ReachFile<'r>>,
+    /// The key of the file everything is reached from, which the program
+    /// loads itself rather than placing it in another file.
+    root: Option<String>,
+    /// Of each `.ljos` file with its text, the name each name it imports
+    /// from a script is exported as: `count` of `import { count as tally }`.
+    exports: HashMap<&'r str, HashMap<String, String>>,
+    oracle: &'r O,
+}
+
+/// One file or inline component: what a type names.
+type Unit = (String, Option<String>);
+
+#[derive(Default)]
+struct Walk {
+    reach: Reach,
+    findings: Vec<Finding>,
+    units: HashSet<Unit>,
+    queue: VecDeque<Unit>,
+    files: BTreeSet<String>,
+    reads: BTreeMap<String, BTreeSet<String>>,
+}
+
+impl Walk {
+    fn enqueue(&mut self, key: &str, inline: Option<&str>) {
+        let unit = (key.to_owned(), inline.map(str::to_owned));
+        if self.units.insert(unit.clone()) {
+            self.queue.push_back(unit);
+        }
+    }
+
+    fn unresolved(&mut self, here: &Here<'_>, name: &str) {
+        self.reach
+            .unresolved
+            .entry(here.name.clone())
+            .or_default()
+            .insert(name.to_owned());
+    }
+
+    fn read(&mut self, script: &str, name: &str) {
+        self.reads
+            .entry(script.to_owned())
+            .or_default()
+            .insert(name.to_owned());
+    }
+}
+
+struct Walked {
+    reach: Reach,
+    findings: Vec<Finding>,
+    /// Each file and inline component the walk went through.
+    units: HashSet<Unit>,
+}
+
+/// The file a part of the walk is in.
+struct Here<'r> {
+    file: &'r ReachFile<'r>,
+    name: String,
+    /// Its directory from the project's root, `""` at the root.
+    dir: &'r str,
+}
+
+impl<'r> Here<'r> {
+    fn new(file: &'r ReachFile<'r>) -> Self {
+        Self {
+            file,
+            name: file.name(),
+            dir: file.key.rsplit_once('/').map_or("", |(dir, _)| dir),
+        }
+    }
+
+    fn compiled(&self) -> &'r CompiledFile {
+        self.file.compiled
+    }
+}
+
+/// What a property that holds a url is, for what to say of a value
+/// computed for it.
+struct UrlProperty {
+    /// The type of the object, as it is named: `Image`.
+    owner: String,
+    /// The property, with the group it is in: `source`, `icon.source`.
+    property: String,
+    /// A Loader's `source`, which names a component.
+    loader: bool,
+    /// The runtime's, which the author did not declare: a value the
+    /// author computes for a property of their own they know about.
+    native: bool,
+    /// Not known to hold a url, only not known not to: what it may name
+    /// is kept, and nothing is said of it.
+    quiet: bool,
+    /// Of a component's root, so read from the file that places it, which
+    /// may be in any directory.
+    placed: bool,
+}
+
+impl UrlProperty {
+    fn kind(&self) -> DynamicKind {
+        if self.loader {
+            DynamicKind::Loader
+        } else {
+            DynamicKind::Asset
+        }
+    }
+}
+
+/// What an object's members set: the object's own properties, or a
+/// PropertyChanges's target's, which may be one the pass cannot find.
+#[derive(Clone, Copy)]
+enum Set<'r> {
+    Object(&'r ObjectDef),
+    /// The PropertyChanges whose target is not known.
+    Unknown(&'r ObjectDef),
+}
+
+impl<'r, O: TypeOracle> Project<'r, O> {
+    fn new(files: &'r [ReachFile<'r>], root: Option<&str>, oracle: &'r O) -> Self {
+        Self {
+            files: files.iter().map(|file| (file.key, file)).collect(),
+            root: root.map(str::to_owned),
+            exports: files
+                .iter()
+                .filter(|file| file.compiled.dialect == ljos_ir::Dialect::Ljos)
+                .filter_map(|file| Some((file.key, imported_names(file.source?))))
+                .collect(),
+            oracle,
+        }
+    }
+
+    fn walk(&self, roots: &[&str]) -> Walked {
+        let mut w = Walk::default();
+        for root in roots {
+            w.enqueue(root, None);
+        }
+        while let Some((key, inline)) = w.queue.pop_front() {
+            let Some(file) = self.files.get(key.as_str()).copied() else {
+                continue;
+            };
+            if w.files.insert(key.clone()) {
+                self.file_level(file, &mut w);
+            }
+            self.unit(file, inline.as_deref(), &mut w);
+        }
+        let files = std::mem::take(&mut w.files);
+        for key in &files {
+            let Some(file) = self.files.get(key.as_str()) else {
+                continue;
+            };
+            let inline = inline_reach(file, &w.units);
+            if !inline.is_empty() {
+                w.reach.inline.insert(file.name(), inline);
+            }
+        }
+        for (script, mut names) in std::mem::take(&mut w.reads) {
+            if names.contains("*") {
+                names = BTreeSet::from(["*".to_owned()]);
+            }
+            w.reach.scripts.insert(script, names);
+        }
+        w.reach.dynamic.sort();
+        w.reach.dynamic.dedup();
+        Walked {
+            reach: w.reach,
+            findings: w.findings,
+            units: w.units,
+        }
+    }
+
+    /// The files the program may load from `roots`: what they reach, what
+    /// a test reaches (a test is run on its own, so what it reaches is not
+    /// unused, though a build of the program leaves it out), and each file
+    /// a computed address may name, with what that reaches in turn, until
+    /// nothing is added. A file a pattern keeps is not known to be unused,
+    /// and nor is what it reaches.
+    fn seen(&self, roots: &[&str]) -> BTreeSet<String> {
+        let mut roots: Vec<&str> = roots.to_vec();
+        roots.extend(self.files.keys().copied().filter(|key| is_test(key)));
+        loop {
+            let walked = self.walk(&roots);
+            // A type made by its module and name is the runtime's: the
+            // engine makes it from the registry, never from a file.
+            let keeps: Vec<&str> = walked
+                .reach
+                .dynamic
+                .iter()
+                .filter(|dynamic| dynamic.kind != DynamicKind::Type)
+                .flat_map(|dynamic| dynamic.keep.iter().map(String::as_str))
+                .collect();
+            let more: Vec<&str> = self
+                .files
+                .values()
+                // A file is in the report once any part of it is walked:
+                // only its inline component may be, and a kept file's own
+                // root, with all it reaches, may still be loaded.
+                .filter(|file| {
+                    !walked.units.contains(&(file.key.to_owned(), None))
+                        && keeps.iter().any(|keep| keeps_file(keep, file))
+                })
+                .map(|file| file.key)
+                .collect();
+            if more.is_empty() {
+                return walked.reach.files;
+            }
+            roots.extend(more);
+        }
+    }
+
+    /// What any part of a file reaching it takes: its scripts, the texts
+    /// it marks for translation, the singletons its programs call into.
+    fn file_level(&self, file: &'r ReachFile<'r>, w: &mut Walk) {
+        let here = Here::new(file);
+        let compiled = here.compiled();
+        w.reach.files.insert(here.name.clone());
+        for script in &compiled.scripts {
+            w.reads.entry(script.key.clone()).or_default();
+            // A script only scripts import is read by code the pass does
+            // not follow.
+            if script.path.is_empty() {
+                w.read(&script.key, "*");
+            }
+            for import in &script.imports {
+                w.read(&import.key, "*");
+            }
+        }
+        for text in &compiled.translations {
+            w.reach
+                .strings
+                .entry(text.context.clone())
+                .or_default()
+                .insert(text.id.clone().unwrap_or_else(|| text.source.clone()));
+        }
+        for invocable in &compiled.invocable {
+            self.type_edge(&here, &invocable.ty, w);
+        }
+        for import in compiled.imports.iter().filter(|import| import.stands_in) {
+            let ImportSource::Module(uri) = &import.source else {
+                continue;
+            };
+            match &import.stood_in {
+                None => {
+                    w.reach.stood_in.insert(uri.clone());
+                }
+                Some(types) => {
+                    for ty in types {
+                        w.reach.stood_in.insert(format!("{uri}.{}", ty.name));
+                    }
+                }
+            }
+        }
+    }
+
+    /// A file's own component (`inline` none) or one of its inline
+    /// components, with the templates written in it.
+    fn unit(&self, file: &'r ReachFile<'r>, inline: Option<&str>, w: &mut Walk) {
+        let here = Here::new(file);
+        let compiled = here.compiled();
+        let components: Vec<usize> = (0..compiled.components.len())
+            .filter(|&i| owner(compiled, CompIdx(i as u32)) == inline)
+            .collect();
+        if components.is_empty() {
+            if let Some(inline) = inline {
+                w.unresolved(
+                    &here,
+                    &format!("{}.{inline}", ljos_ir::files::stem(&here.name)),
+                );
+            }
+            return;
+        }
+        let mut urls: HashMap<usize, UrlProperty> = HashMap::new();
+        for &index in &components {
+            let at = CompIdx(index as u32);
+            let component = &compiled.components[index];
+            // A component's root is placed by the file that uses it, and its
+            // relative urls are read from there (`ljos_engine`'s
+            // `resolve_url`): which file that is, the walk does not carry.
+            let placed = !matches!(component.kind, ComponentKind::Template { .. })
+                && self.root.as_deref() != Some(file.key);
+            for (index, object) in component.objects.iter().enumerate() {
+                self.object(&here, at, object, placed && index == 0, &mut urls, w);
+            }
+        }
+        for (index, binding) in compiled.exprs.iter().enumerate() {
+            if owner(compiled, binding.scope.component) == inline {
+                self.binding(&here, binding, urls.get(&index), w);
+            }
+        }
+    }
+
+    /// `at`: the component the object is in. `placed`: the object is the
+    /// root of a component another file may place.
+    #[allow(clippy::too_many_arguments)]
+    fn object(
+        &self,
+        here: &Here<'r>,
+        at: CompIdx,
+        object: &'r ObjectDef,
+        placed: bool,
+        urls: &mut HashMap<usize, UrlProperty>,
+        w: &mut Walk,
+    ) {
+        self.type_edge(here, &object.ty, w);
+        for declared in &object.properties {
+            self.declared_type(here, &declared.ty, w);
+        }
+        for attached in &object.attached {
+            self.type_edge(here, &attached.ty, w);
+            let set = Set::Object(object);
+            self.members(here, set, None, false, &attached.members, urls, w);
+        }
+        // What a PropertyChanges sets is its target's: `source` there is
+        // the target's, a Loader's maybe.
+        let changes = self.is_native(&object.ty, "PropertyChanges");
+        let set = if changes {
+            target(here, object).map_or(Set::Unknown(object), Set::Object)
+        } else {
+            Set::Object(object)
+        };
+        let placed = placed && !changes;
+        self.members(here, set, Some(&[][..]), placed, &object.members, urls, w);
+        for group in &object.grouped {
+            // `rect.source: …` of a PropertyChanges: the group is the
+            // object with that id, as the PropertyChanges sees it.
+            let by_id = group
+                .path
+                .split_first()
+                .filter(|_| changes)
+                .and_then(|(id, rest)| Some((by_id(here.compiled(), at, id)?, rest)));
+            let (set, path, placed) = match by_id {
+                Some((found, rest)) => (Set::Object(found), rest, false),
+                None => (set, group.path.as_slice(), placed),
+            };
+            self.members(here, set, Some(path), placed, &group.members, urls, w);
+        }
+    }
+
+    /// `path` is the group the members are in, none for what a type
+    /// attaches, whose urls the pass does not look up. `placed`: they are
+    /// of a component's root.
+    #[allow(clippy::too_many_arguments)]
+    fn members(
+        &self,
+        here: &Here<'r>,
+        set: Set<'r>,
+        path: Option<&[String]>,
+        placed: bool,
+        members: &Members,
+        urls: &mut HashMap<usize, UrlProperty>,
+        w: &mut Walk,
+    ) {
+        let url_member = |name: &str| {
+            let mut url = self.url_member(here, set, path?, name)?;
+            url.placed = placed && !url.quiet;
+            Some(url)
+        };
+        for assignment in &members.assignments {
+            let url = url_member(&assignment.name);
+            let is_url = url.as_ref().is_some_and(|url| !url.quiet);
+            self.literal(here, &assignment.value, is_url, w);
+            if let Some(url) = url.filter(|url| url.placed) {
+                let mut keeps = Vec::new();
+                placed_keeps(&assignment.value, &mut keeps);
+                placed_dynamic(here, &url, assignment.span, keeps, w);
+            }
+        }
+        for binding in &members.bindings {
+            if let Some(url) = url_member(&binding.name) {
+                urls.insert(binding.expr.index(), url);
+            }
+        }
+    }
+
+    /// Whether `name`, in the group `path`, of what the members set, is a
+    /// property that holds a url.
+    fn url_member(
+        &self,
+        here: &Here<'r>,
+        set: Set<'r>,
+        path: &[String],
+        name: &str,
+    ) -> Option<UrlProperty> {
+        match set {
+            Set::Object(object) => self.url_property(here.compiled(), object, path, name),
+            // A PropertyChanges's own (`target`, `explicit`) is no url.
+            Set::Unknown(changes)
+                if path.is_empty()
+                    && self
+                        .native_of(&changes.ty, 0)
+                        .is_some_and(|ty| self.oracle.property(ty, name).is_some()) =>
+            {
+                None
+            }
+            // DECISION: what a PropertyChanges sets on a target the pass
+            // cannot find (`target: loader.item`) may be a Loader's source:
+            // what it may name is kept, and not warned of, so no file it
+            // loads is said to be unused.
+            Set::Unknown(_) => Some(UrlProperty {
+                owner: "PropertyChanges".to_owned(),
+                property: path
+                    .iter()
+                    .map(String::as_str)
+                    .chain([name])
+                    .collect::<Vec<_>>()
+                    .join("."),
+                loader: true,
+                native: false,
+                quiet: true,
+                placed: false,
+            }),
+        }
+    }
+
+    fn literal(&self, here: &Here<'r>, value: &Literal, is_url: bool, w: &mut Walk) {
+        match value {
+            Literal::String(text) if is_url => self.url_value(here, text, w),
+            Literal::String(text) => self.named_file(here, text, w),
+            Literal::Enum(value) => self.type_edge(here, &value.ty, w),
+            Literal::Translatable(text) => {
+                w.reach
+                    .strings
+                    .entry(text.context.clone())
+                    .or_default()
+                    .insert(text.id.clone().unwrap_or_else(|| text.source.clone()));
+            }
+            Literal::List(items) => {
+                for item in items {
+                    self.literal(here, item, is_url, w);
+                }
+            }
+            Literal::Object(fields) => {
+                for (_, value) in fields {
+                    self.literal(here, value, false, w);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// A url written out: a component file, or a file to keep as it is.
+    fn url_value(&self, here: &Here<'r>, text: &str, w: &mut Walk) {
+        let Some(path) = locate(here.dir, text).filter(|path| !path.is_empty()) else {
+            return;
+        };
+        if self.file_at(&path, w) {
+            return;
+        }
+        if ljos_ir::files::is_component_file(&path) {
+            w.unresolved(here, text);
+            return;
+        }
+        w.reach.assets.insert(path);
+    }
+
+    /// Any string that names a component file of the project reaches it:
+    /// `property string page: "Page.qml"` is read by a Loader somewhere.
+    fn named_file(&self, here: &Here<'r>, text: &str, w: &mut Walk) {
+        if let Some(path) = locate(here.dir, text)
+            && ljos_ir::files::is_component_file(&path)
+        {
+            self.file_at(&path, w);
+        }
+    }
+
+    /// Reaches the component file at `path`, from the project's root, as
+    /// the engine finds it: by its key, the path without its extension, so
+    /// `Page.qml` loads `Page.ljos` where that is the file there is.
+    fn file_at(&self, path: &str, w: &mut Walk) -> bool {
+        let key = ljos_ir::files::stem(path);
+        if !self.files.contains_key(key) {
+            return false;
+        }
+        w.enqueue(key, None);
+        true
+    }
+
+    fn type_edge(&self, here: &Here<'r>, ty: &TypeRef, w: &mut Walk) {
+        match ty {
+            TypeRef::Native { module, name } => {
+                if !module.is_empty() && !name.is_empty() {
+                    w.reach
+                        .modules
+                        .entry(module.clone())
+                        .or_default()
+                        .insert(name.clone());
+                }
+            }
+            TypeRef::Component { file, inline } => {
+                if self.files.contains_key(file.as_str()) {
+                    w.enqueue(file, inline.as_deref());
+                } else {
+                    w.unresolved(here, file);
+                }
+            }
+            TypeRef::Unresolved(name) => {
+                if !name.is_empty() {
+                    w.unresolved(here, name);
+                }
+            }
+        }
+    }
+
+    fn native(&self, uri: &str, ty: O::Type, w: &mut Walk) {
+        let module = self.oracle.module(ty).unwrap_or_else(|| uri.to_owned());
+        w.reach
+            .modules
+            .entry(module)
+            .or_default()
+            .insert(self.oracle.name(ty).to_owned());
+    }
+
+    /// The type a property is declared with (`property Item content`),
+    /// which the IR keeps as written: found as the compiler finds a type.
+    /// DECISION: a name that starts in lower case is a value type
+    /// (`int`, `url`, `var`) and reaches nothing.
+    fn declared_type(&self, here: &Here<'r>, written: &str, w: &mut Walk) {
+        let written = written.trim();
+        let name = written
+            .strip_prefix("list<")
+            .and_then(|inner| inner.strip_suffix('>'))
+            .unwrap_or(written)
+            .trim();
+        if !name.starts_with(|c: char| c.is_ascii_uppercase()) {
+            return;
+        }
+        let compiled = here.compiled();
+        if let Some((alias, ty)) = name.split_once('.') {
+            for import in &compiled.imports {
+                if import.alias.as_deref() != Some(alias) {
+                    continue;
+                }
+                match &import.source {
+                    ImportSource::Module(uri) => {
+                        if let Some(found) = self.oracle.module_type(uri, ty) {
+                            self.native(uri, found, w);
+                            return;
+                        }
+                    }
+                    ImportSource::Path(path) if !is_script_path(path) => {
+                        if self.dir_type(here, path, ty, w) {
+                            return;
+                        }
+                    }
+                    ImportSource::Path(_) => {}
+                }
+            }
+            w.unresolved(here, name);
+            return;
+        }
+        if compiled
+            .components
+            .iter()
+            .any(|c| matches!(c.kind, ComponentKind::Inline) && c.name == name)
+        {
+            w.enqueue(here.file.key, Some(name));
+            return;
+        }
+        if self.dir_type(here, ".", name, w) {
+            return;
+        }
+        for import in compiled.imports.iter().filter(|i| i.alias.is_none()) {
+            match &import.source {
+                ImportSource::Module(uri) => {
+                    if let Some(found) = self.oracle.module_type(uri, name) {
+                        self.native(uri, found, w);
+                        return;
+                    }
+                }
+                ImportSource::Path(path) if !is_script_path(path) => {
+                    if self.dir_type(here, path, name, w) {
+                        return;
+                    }
+                }
+                ImportSource::Path(_) => {}
+            }
+        }
+        w.unresolved(here, name);
+    }
+
+    /// The type `name` of the directory `dir` (from the file's own) is a
+    /// file of the project: reach it.
+    fn dir_type(&self, here: &Here<'r>, dir: &str, name: &str, w: &mut Walk) -> bool {
+        let Some(dir) = resolve(here.dir, dir) else {
+            return false;
+        };
+        let key = if dir.is_empty() {
+            name.to_owned()
+        } else {
+            format!("{dir}/{name}")
+        };
+        if self.files.contains_key(key.as_str()) {
+            w.enqueue(&key, None);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Whether `name`, in the group `path`, is a property of the object
+    /// of `file` that holds a url. A property the object declares is its
+    /// own, or the one it aliases; a component's is found on its root, then
+    /// on what that is built on.
+    fn url_property(
+        &self,
+        file: &CompiledFile,
+        object: &ObjectDef,
+        path: &[String],
+        name: &str,
+    ) -> Option<UrlProperty> {
+        let (loader, native) = self.url_kind(file, object, path, name, 0)?;
+        let property = if path.is_empty() {
+            name.to_owned()
+        } else {
+            format!("{}.{name}", path.join("."))
+        };
+        Some(UrlProperty {
+            owner: type_name(&object.ty).to_owned(),
+            property,
+            loader,
+            native,
+            quiet: false,
+            placed: false,
+        })
+    }
+
+    /// Whether the property holds a url: (it is a Loader's `source`, it is
+    /// the runtime's).
+    fn url_kind(
+        &self,
+        file: &CompiledFile,
+        object: &ObjectDef,
+        path: &[String],
+        name: &str,
+        depth: usize,
+    ) -> Option<(bool, bool)> {
+        if depth >= DEPTH {
+            return None;
+        }
+        if path.is_empty() {
+            if let Some(declared) = object.properties.iter().find(|p| p.name == name) {
+                // `property alias page: loader.source` is the Loader's.
+                if let Some(alias) = &declared.alias {
+                    let at = alias.object?;
+                    let target = file
+                        .components
+                        .get(at.component.index())?
+                        .objects
+                        .get(at.object.index())?;
+                    let (last, group) = alias.path.split_last()?;
+                    return self.url_kind(file, target, group, last, depth + 1);
+                }
+                return (declared.ty == "url" && !declared.is_list).then_some((false, false));
+            }
+            return self.url_of_type(&object.ty, name, depth + 1);
+        }
+        // `icon.source`: a group is the runtime's, through the type of
+        // the value of each property on the way.
+        let mut ty = self.native_of(&object.ty, 0)?;
+        for part in path {
+            ty = self.oracle.property(ty, part)?.value?;
+        }
+        let property = self.oracle.property(ty, name)?;
+        (property.is_url && !property.is_list).then_some((false, true))
+    }
+
+    /// Whether the property `name` of `ty` holds a url: (it is a Loader's
+    /// `source`, it is the runtime's).
+    fn url_of_type(&self, ty: &TypeRef, name: &str, depth: usize) -> Option<(bool, bool)> {
+        match ty {
+            TypeRef::Native {
+                module,
+                name: type_name,
+            } => {
+                let found = self.oracle.module_type(module, type_name)?;
+                let property = self.oracle.property(found, name)?;
+                if !property.is_url || property.is_list {
+                    return None;
+                }
+                Some((name == "source" && self.is_loader(found), true))
+            }
+            TypeRef::Component { file, inline } => {
+                let other = self.files.get(file.as_str())?.compiled;
+                let root = component_root(other, inline.as_deref())?;
+                self.url_kind(other, root, &[], name, depth)
+            }
+            TypeRef::Unresolved(_) => None,
+        }
+    }
+
+    /// The runtime's type a component is built on.
+    fn native_of(&self, ty: &TypeRef, depth: usize) -> Option<O::Type> {
+        match ty {
+            TypeRef::Native { module, name } => self.oracle.module_type(module, name),
+            TypeRef::Component { file, inline } if depth < DEPTH => {
+                let other = self.files.get(file.as_str())?.compiled;
+                let root = component_root(other, inline.as_deref())?;
+                self.native_of(&root.ty, depth + 1)
+            }
+            _ => None,
+        }
+    }
+
+    fn is_loader(&self, ty: O::Type) -> bool {
+        self.descends(ty, "Loader")
+    }
+
+    /// Whether what `ty` is built on is the runtime's `name` or made from it.
+    fn is_native(&self, ty: &TypeRef, name: &str) -> bool {
+        self.native_of(ty, 0)
+            .is_some_and(|ty| self.descends(ty, name))
+    }
+
+    /// Whether the id `name`, as the binding reads it, is an object of the
+    /// file built on a type of the runtime that is no Loader.
+    fn is_not_loader(&self, here: &Here<'r>, binding: &Binding, name: &str) -> bool {
+        let Some(reference) = binding.refs.iter().find(|r| r.name == name) else {
+            return false;
+        };
+        let (Resolved::Id(at) | Resolved::OuterId(at)) = &reference.resolved else {
+            return false;
+        };
+        let Some(object) = here
+            .compiled()
+            .components
+            .get(at.component.index())
+            .and_then(|component| component.objects.get(at.object.index()))
+        else {
+            return false;
+        };
+        self.native_of(&object.ty, 0)
+            .is_some_and(|ty| !self.is_loader(ty))
+    }
+
+    fn descends(&self, ty: O::Type, name: &str) -> bool {
+        let mut at = Some(ty);
+        for _ in 0..DEPTH {
+            let Some(ty) = at else {
+                return false;
+            };
+            if self.oracle.name(ty) == name {
+                return true;
+            }
+            at = self.oracle.prototype(ty);
+        }
+        false
+    }
+
+    /// One script of the file: the types and singletons its names are,
+    /// what it reads of the scripts the file imports, and what it names
+    /// by a string.
+    fn binding(&self, here: &Here<'r>, binding: &Binding, url: Option<&UrlProperty>, w: &mut Walk) {
+        let compiled = here.compiled();
+        // Each name a script module is imported under (`Calc`, or the
+        // `$import0` a named import is read through), to the module's key.
+        let mut namespaces: HashMap<&str, &str> = HashMap::new();
+        for param in &binding.params {
+            self.arg(here, &param.arg, compiled, &mut namespaces, w);
+        }
+        for reference in &binding.refs {
+            self.resolved(
+                here,
+                &reference.name,
+                &reference.resolved,
+                compiled,
+                &namespaces,
+                w,
+            );
+        }
+        let text = here
+            .file
+            .source
+            .and_then(|source| source.get(binding.span.start as usize..binding.span.end as usize));
+        let Some(scanned) = text.and_then(|text| scan(text, &namespaces)) else {
+            // DECISION: a script the pass cannot read (one with `match`,
+            // which only the compiler lowers) may read anything of what
+            // it imports, and its value may be anything.
+            for script in namespaces.values() {
+                w.read(script, "*");
+            }
+            if let Some(url) = url {
+                self.url_binding(here, binding, url, &[vec![None]], w);
+            }
+            return;
+        };
+        for (alias, member) in &scanned.reads {
+            if let Some(script) = namespaces.get(alias.as_str()) {
+                w.read(script, member.as_deref().unwrap_or("*"));
+            }
+        }
+        for text in &scanned.strings {
+            self.named_file(here, text, w);
+        }
+        for call in &scanned.calls {
+            self.call(here, binding, call, w);
+        }
+        if let Some(url) = url {
+            let value = scanned.value.unwrap_or_else(|| vec![vec![None]]);
+            self.url_binding(here, binding, url, &value, w);
+        }
+    }
+
+    fn arg<'b>(
+        &self,
+        here: &Here<'r>,
+        arg: &'b Arg,
+        compiled: &'b CompiledFile,
+        namespaces: &mut HashMap<&'b str, &'b str>,
+        w: &mut Walk,
+    ) {
+        match arg {
+            Arg::Type(ty) | Arg::Singleton(ty) | Arg::Attached { ty, .. } => {
+                self.type_edge(here, ty, w);
+            }
+            Arg::Context {
+                fallback: Some(fallback),
+                ..
+            }
+            | Arg::MadeIn {
+                fallback: Some(fallback),
+                ..
+            } => self.arg(here, fallback, compiled, namespaces, w),
+            Arg::Namespace {
+                alias,
+                source: ImportSource::Path(path),
+            } if is_script_path(path) => {
+                if let Some(script) = script_key(compiled, path) {
+                    namespaces.insert(alias, script);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn resolved(
+        &self,
+        here: &Here<'r>,
+        name: &str,
+        resolved: &Resolved,
+        compiled: &CompiledFile,
+        namespaces: &HashMap<&str, &str>,
+        w: &mut Walk,
+    ) {
+        match resolved {
+            Resolved::Attached { ty, .. } | Resolved::Singleton(ty) | Resolved::Type(ty) => {
+                self.type_edge(here, ty, w);
+            }
+            Resolved::Enum(value) => self.type_edge(here, &value.ty, w),
+            Resolved::ContextProp {
+                fallback: Some(fallback),
+                ..
+            } => self.resolved(here, name, fallback, compiled, namespaces, w),
+            // `count` of `import { count } from "./logic.lts"`: the name
+            // is the export read. `Logic` of `import * as Logic` is a
+            // namespace, whose members the script's text says.
+            Resolved::ImportNs(ImportSource::Path(path))
+                if is_script_path(path) && !namespaces.contains_key(name) =>
+            {
+                if let Some(script) = script_key(compiled, path) {
+                    // DECISION: without the file's text the export a name
+                    // stands for is not known, so all of them are read.
+                    let export = self
+                        .exports
+                        .get(here.file.key)
+                        .and_then(|names| names.get(name))
+                        .map_or("*", String::as_str);
+                    w.read(script, export);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// A value computed for a property that holds a url.
+    fn url_binding(
+        &self,
+        here: &Here<'r>,
+        binding: &Binding,
+        url: &UrlProperty,
+        value: &[Parts],
+        w: &mut Walk,
+    ) {
+        let mut keeps: Vec<String> = Vec::new();
+        let mut placed: Vec<String> = Vec::new();
+        let mut only_anything = true;
+        for parts in value {
+            let pattern = match address(parts) {
+                // Of a property not known to hold a url, a string is one
+                // only where it names a component file.
+                Value::Written(text) if url.quiet => {
+                    self.named_file(here, &text, w);
+                    continue;
+                }
+                Value::Written(text) => {
+                    self.url_value(here, &text, w);
+                    if url.placed {
+                        placed.extend(anywhere(&text).filter(|keep| keep != "*"));
+                    }
+                    continue;
+                }
+                Value::Pattern(pattern) => pattern,
+            };
+            // A `qrc:` or `file:` address is from the project's root
+            // wherever it is read.
+            let keep = if url.placed && !is_from_root(&pattern) {
+                anywhere(&pattern)
+            } else {
+                locate(here.dir, &pattern)
+            };
+            let Some(keep) = keep else {
+                continue;
+            };
+            only_anything &= keep == "*";
+            let more = if url.loader {
+                component_keeps(keep, here.file.compiled.dialect)
+            } else {
+                vec![keep]
+            };
+            for keep in more {
+                if !keeps.contains(&keep) {
+                    keeps.push(keep);
+                }
+            }
+        }
+        placed_dynamic(here, url, binding.span, placed, w);
+        if keeps.is_empty() {
+            return;
+        }
+        w.reach.dynamic.push(Dynamic {
+            file: here.name.clone(),
+            line: binding.span.line,
+            column: binding.span.column,
+            kind: url.kind(),
+            keep: keeps.clone(),
+        });
+        if url.quiet {
+            return;
+        }
+        // DECISION: a picture whose address is all computed
+        // (`modelData.icon`) has nothing the author could write out, so
+        // it is recorded and not warned of; one of the author's own
+        // `url` properties neither, as the author computes it knowingly.
+        let flags = keep_flags(&keeps);
+        let UrlProperty {
+            owner, property, ..
+        } = url;
+        let message = if url.loader {
+            format!(
+                "this {owner}'s {property} is computed; a shaken build cannot see which files it \
+                 names. Name the component (`sourceComponent: Page`) or keep the files it may load \
+                 (`{flags}`)"
+            )
+        } else if url.native && !only_anything {
+            format!(
+                "this {owner}'s {property} is computed; a shaken build cannot see which files it \
+                 names. Write the path out or keep the files it may load (`{flags}`)"
+            )
+        } else {
+            return;
+        };
+        w.findings.push(Finding {
+            file: here.name.clone(),
+            diagnostic: Diagnostic::warning(Code::DynamicReach, message, binding.span),
+        });
+    }
+
+    fn call(&self, here: &Here<'r>, binding: &Binding, call: &Call, w: &mut Walk) {
+        match call {
+            Call::Address {
+                callee,
+                receiver,
+                value,
+                at,
+                warn,
+                or_module,
+            } => {
+                // DECISION: `setSource` on an object of the file known to be
+                // no Loader (`settings.setSource(x)` of a Settings) loads
+                // nothing; on anything else (a Loader, a name the pass cannot
+                // find) it may load a component, and is kept and warned of.
+                if receiver
+                    .as_deref()
+                    .is_some_and(|receiver| self.is_not_loader(here, binding, receiver))
+                {
+                    return;
+                }
+                let mut keeps: Vec<String> = Vec::new();
+                for parts in value {
+                    match address(parts) {
+                        Value::Written(text) => {
+                            if let Some(path) =
+                                locate(here.dir, &text).filter(|path| !path.is_empty())
+                                && !self.file_at(&path, w)
+                                && !*or_module
+                            {
+                                w.unresolved(here, &text);
+                            }
+                        }
+                        Value::Pattern(pattern) => {
+                            let Some(keep) = locate(here.dir, &pattern) else {
+                                continue;
+                            };
+                            for keep in component_keeps(keep, here.file.compiled.dialect) {
+                                if !keeps.contains(&keep) {
+                                    keeps.push(keep);
+                                }
+                            }
+                        }
+                    }
+                }
+                if keeps.is_empty() {
+                    return;
+                }
+                let span = place(here, binding, *at);
+                w.reach.dynamic.push(Dynamic {
+                    file: here.name.clone(),
+                    line: span.line,
+                    column: span.column,
+                    kind: DynamicKind::Component,
+                    keep: keeps.clone(),
+                });
+                // DECISION: `Component.load` of a computed address is
+                // recorded and not warned of: Ljós's API pins it clean
+                // (features/language/ljos-component-load.feature) until
+                // the build steps that use reach.json say what to keep.
+                if !warn {
+                    return;
+                }
+                let flags = keep_flags(&keeps);
+                w.findings.push(Finding {
+                    file: here.name.clone(),
+                    diagnostic: Diagnostic::warning(
+                        Code::DynamicReach,
+                        format!(
+                            "this `{callee}` address is computed; a shaken build cannot see which \
+                             file it names. Name the component (`Page.createObject(parent)`) or \
+                             keep the files it may load (`{flags}`)"
+                        ),
+                        span,
+                    ),
+                });
+            }
+            Call::Type { module, ty, at } => {
+                let mut keeps: Vec<String> = Vec::new();
+                for module in module {
+                    for ty in ty {
+                        match (joined(module), joined(ty)) {
+                            (Value::Written(module), Value::Written(name)) => {
+                                match self.oracle.module_type(&module, &name) {
+                                    Some(found) => self.native(&module, found, w),
+                                    None => w.unresolved(here, &format!("{module}.{name}")),
+                                }
+                            }
+                            (module, name) => {
+                                let keep = format!("{}.{}", module.text(), name.text());
+                                if !keeps.contains(&keep) {
+                                    keeps.push(keep);
+                                }
+                            }
+                        }
+                    }
+                }
+                if keeps.is_empty() {
+                    return;
+                }
+                let span = place(here, binding, *at);
+                w.reach.dynamic.push(Dynamic {
+                    file: here.name.clone(),
+                    line: span.line,
+                    column: span.column,
+                    kind: DynamicKind::Type,
+                    keep: keeps.clone(),
+                });
+                let flags = keep_flags(&keeps);
+                w.findings.push(Finding {
+                    file: here.name.clone(),
+                    diagnostic: Diagnostic::warning(
+                        Code::DynamicReach,
+                        format!(
+                            "this `Qt.createComponent` module or type is computed; a shaken build \
+                             cannot see which type it names. Write both out or keep the types it \
+                             may make (`{flags}`)"
+                        ),
+                        span,
+                    ),
+                });
+            }
+        }
+    }
+}
+
+/// The addresses written in a value given to a url of a component's root,
+/// as [`anywhere`] keeps them.
+fn placed_keeps(value: &Literal, keeps: &mut Vec<String>) {
+    match value {
+        Literal::String(text) => keeps.extend(anywhere(text).filter(|keep| keep != "*")),
+        Literal::List(items) => {
+            for item in items {
+                placed_keeps(item, keeps);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// DECISION: a url written on a component's root is read from the file
+/// that places the component, which the walk does not carry: it reaches
+/// the file beside the component's own, and what it names beside any
+/// other file is kept too, without a word, so no file it loads is said to
+/// be unused.
+fn placed_dynamic(
+    here: &Here<'_>,
+    url: &UrlProperty,
+    span: SourceSpan,
+    mut keeps: Vec<String>,
+    w: &mut Walk,
+) {
+    keeps.dedup();
+    if keeps.is_empty() {
+        return;
+    }
+    let kind = url.kind();
+    let keeps = if kind == DynamicKind::Loader {
+        keeps
+            .into_iter()
+            .flat_map(|keep| component_keeps(keep, here.file.compiled.dialect))
+            .collect()
+    } else {
+        keeps
+    };
+    w.reach.dynamic.push(Dynamic {
+        file: here.name.clone(),
+        line: span.line,
+        column: span.column,
+        kind,
+        keep: keeps,
+    });
+}
+
+/// What an address written in a file of any directory may name: what
+/// follows its leading `./` and `../`, after anything (`*icons/a.png`).
+/// None for one outside the project, or a `qrc:` one, which is from the
+/// project's root wherever it is written.
+fn anywhere(text: &str) -> Option<String> {
+    let text = strip_query(text);
+    if is_outside(text) {
+        return None;
+    }
+    let mut tail = text;
+    while let Some(rest) = tail.strip_prefix("./").or_else(|| tail.strip_prefix("../")) {
+        tail = rest;
+    }
+    resolve("", &format!("*{}", tail.trim_start_matches('*')))
+}
+
+/// Of a `.ljos` file's text, each name it imports from a module by the
+/// name the module exports it as.
+fn imported_names(source: &str) -> HashMap<String, String> {
+    let allocator = ljos_syntax::Allocator::default();
+    let parsed = ljos_syntax::parse(&allocator, source);
+    let summary = ljos_front::project::summarize(&parsed.document);
+    summary
+        .module_imports
+        .iter()
+        .flat_map(|import| &import.names)
+        .map(|name| (name.local.clone(), name.imported.clone()))
+        .collect()
+}
+
+/// The file's own component (none) or the inline component a component
+/// of the file is part of: a template is its outer component's.
+fn owner(file: &CompiledFile, mut at: CompIdx) -> Option<&str> {
+    // A template's outer component comes before it; the bound only stops
+    // an IR that is not so from looping.
+    for _ in 0..=file.components.len() {
+        let component = file.components.get(at.index())?;
+        match &component.kind {
+            ComponentKind::File => return None,
+            ComponentKind::Inline => return Some(&component.name),
+            ComponentKind::Template { outer, .. } => at = *outer,
+        }
+    }
+    None
+}
+
+fn component_root<'f>(file: &'f CompiledFile, inline: Option<&str>) -> Option<&'f ObjectDef> {
+    let component = match inline {
+        None => file.components.first()?,
+        Some(name) => file
+            .components
+            .iter()
+            .find(|c| matches!(c.kind, ComponentKind::Inline) && c.name == name)?,
+    };
+    component.objects.first()
+}
+
+/// The object a PropertyChanges sets, by the id its `target` is written
+/// as: none where it is anything else (`loader.item`), or where the text
+/// that would say so is gone.
+fn target<'r>(here: &Here<'r>, changes: &ObjectDef) -> Option<&'r ObjectDef> {
+    let file = here.compiled();
+    let binding = changes
+        .members
+        .bindings
+        .iter()
+        .find(|binding| binding.name == "target")?;
+    let expr = file.exprs.get(binding.expr.index())?;
+    let [only] = expr.refs.as_slice() else {
+        return None;
+    };
+    let written = here
+        .file
+        .source?
+        .get(expr.span.start as usize..expr.span.end as usize)?
+        .trim()
+        .trim_end_matches(';')
+        .trim();
+    if written != only.name {
+        return None;
+    }
+    match &only.resolved {
+        Resolved::Id(at) | Resolved::OuterId(at) => file
+            .components
+            .get(at.component.index())?
+            .objects
+            .get(at.object.index()),
+        _ => None,
+    }
+}
+
+/// The object with the id `id` as the component `at` sees it, as the
+/// engine finds it: its own, then a template's outer component's; none
+/// where no component it sees has one.
+fn by_id<'f>(file: &'f CompiledFile, mut at: CompIdx, id: &str) -> Option<&'f ObjectDef> {
+    // Each component has its own ids (an inline component may reuse one of
+    // the file's); a template sees its outer component's too. The bound
+    // only stops an IR whose outers loop.
+    for _ in 0..=file.components.len() {
+        let component = file.components.get(at.index())?;
+        if let Some(found) = component
+            .objects
+            .iter()
+            .find(|object| object.id.as_deref() == Some(id))
+        {
+            return Some(found);
+        }
+        match &component.kind {
+            ComponentKind::Template { outer, .. } => at = *outer,
+            ComponentKind::File | ComponentKind::Inline => return None,
+        }
+    }
+    None
+}
+
+fn type_name(ty: &TypeRef) -> &str {
+    match ty {
+        TypeRef::Native { name, .. } => name,
+        TypeRef::Component {
+            inline: Some(name), ..
+        } => name,
+        TypeRef::Component { file, inline: None } => file.rsplit('/').next().unwrap_or(file),
+        TypeRef::Unresolved(name) => name,
+    }
+}
+
+fn script_key<'f>(file: &'f CompiledFile, path: &str) -> Option<&'f str> {
+    file.scripts
+        .iter()
+        .find(|script| script.path == path)
+        .map(|script| script.key.as_str())
+}
+
+/// The inline components of a file, and whether each is reached.
+fn inline_reach(file: &ReachFile<'_>, units: &HashSet<Unit>) -> Vec<InlineReach> {
+    let compiled = file.compiled;
+    let names: Vec<&str> = compiled
+        .components
+        .iter()
+        .filter(|c| matches!(c.kind, ComponentKind::Inline))
+        .map(|c| c.name.as_str())
+        .collect();
+    if names.is_empty() {
+        return Vec::new();
+    }
+    let exported = match (compiled.dialect, file.source) {
+        (ljos_ir::Dialect::Ljos, Some(source)) => Some(exported_inline(source)),
+        _ => None,
+    };
+    let mut out: Vec<InlineReach> = names
+        .into_iter()
+        .map(|name| InlineReach {
+            name: name.to_owned(),
+            // Every inline component of a QML file is its file's to
+            // other files; a `.ljos` file's is when it says `export`.
+            // DECISION: without the text, one is taken as exported.
+            exported: exported
+                .as_ref()
+                .is_none_or(|exported| exported.get(name).copied().unwrap_or(true)),
+            reached: units.contains(&(file.key.to_owned(), Some(name.to_owned()))),
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+/// Which inline components of a `.ljos` file are written `export`.
+fn exported_inline(source: &str) -> HashMap<String, bool> {
+    let allocator = ljos_syntax::Allocator::default();
+    let parsed = ljos_syntax::parse(&allocator, source);
+    let mut out = HashMap::new();
+    collect_inline(&parsed.document.root, &mut out);
+    out
+}
+
+fn collect_inline(object: &ljos_syntax::ast::LjosObject<'_>, out: &mut HashMap<String, bool>) {
+    for member in &object.members {
+        match member {
+            ljos_syntax::ast::LjosMember::InlineComponent(component) => {
+                out.insert(component.name.name.to_string(), component.export.is_some());
+                collect_inline(&component.object, out);
+            }
+            ljos_syntax::ast::LjosMember::Object(object) => collect_inline(object, out),
+            _ => {}
+        }
+    }
+}
+
+/// Where in the file the argument `at` bytes into a binding's text is.
+fn place(here: &Here<'_>, binding: &Binding, at: u32) -> SourceSpan {
+    let start = binding.span.start + at;
+    match here.file.source {
+        Some(source) => {
+            let (line, column) = ljos_syntax::position(source, start);
+            SourceSpan {
+                start,
+                end: start,
+                line: line as u32,
+                column: column as u32,
+            }
+        }
+        None => binding.span,
+    }
+}
+
+fn keep_flags(keeps: &[String]) -> String {
+    keeps
+        .iter()
+        .map(|keep| format!("--keep \"{keep}\""))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// A path the project does not hold: one with a scheme (`qrc:`, `http:`,
+/// `image:`) or from the root of the machine.
+fn is_outside(path: &str) -> bool {
+    path.starts_with('/') || path.starts_with('\\') || path.contains(':')
+}
+
+/// `path`, written in a file of the directory `dir`, from the project's
+/// root; none when it leaves the project. A `..` that steps back over a
+/// computed part (`*`) may land wherever that part reaches, which may be
+/// directories deep: what is left is what follows, after anything.
+///
+/// DECISION: a computed part may itself hold `/` and `..`
+/// (`"pages/" + name + ".qml"` with `name` `../Help` loads `Help.qml`),
+/// so nothing written before it is sure to be in the path: a pattern
+/// keeps what follows its last computed part, after anything
+/// (`pages/*.qml` is `*.qml`). A keep that is too wide ships a file
+/// more; one too narrow loses a page.
+fn resolve(dir: &str, path: &str) -> Option<String> {
+    let mut parts: Vec<&str> = dir.split('/').filter(|part| !part.is_empty()).collect();
+    let mut loose = false;
+    for segment in path.split('/') {
+        match segment {
+            "" | "." => {}
+            ".." => match parts.pop() {
+                Some(part) if part.contains('*') => {
+                    loose = true;
+                    parts.clear();
+                }
+                Some(_) => {}
+                None if loose => {}
+                None => return None,
+            },
+            segment => parts.push(segment),
+        }
+    }
+    let path = parts.join("/");
+    if let Some(at) = path.rfind('*') {
+        return Some(format!("*{}", path[at + 1..].trim_start_matches('/')));
+    }
+    Some(if loose { format!("*{path}") } else { path })
+}
+
+/// Where the address `text`, written in a file of the directory `dir`,
+/// is in the project, as the engine reads it: without its query or
+/// fragment, a `file:` or `qrc:` address from the project's root
+/// (`ljos_engine`'s `plain_key`, which keys the project's own files as
+/// `file:///{key}.qml`), and a pattern that starts computed from
+/// anywhere, as what is computed may hold directories and `..`. None for
+/// an address outside the project.
+fn locate(dir: &str, text: &str) -> Option<String> {
+    let text = strip_query(text);
+    // `plain_key`'s order: `file:///` before `file://`, so the third slash
+    // is not left on the key.
+    if let Some(rest) = text
+        .strip_prefix("file:///")
+        .or_else(|| text.strip_prefix("file://"))
+    {
+        // `file:///C:/x` is a path of the machine, never a key the
+        // engine holds.
+        return if is_outside(rest) {
+            None
+        } else {
+            resolve("", rest)
+        };
+    }
+    if let Some(rest) = text.strip_prefix("qrc:") {
+        return resolve("", rest);
+    }
+    if is_outside(text) {
+        return None;
+    }
+    if text.starts_with('*') {
+        return resolve("", text);
+    }
+    resolve(dir, text)
+}
+
+/// Whether an address is read from the project's root wherever it is
+/// written, as [`locate`] reads it.
+fn is_from_root(text: &str) -> bool {
+    text.starts_with("qrc:") || text.starts_with("file:")
+}
+
+/// An address without its query or fragment, which name no file.
+fn strip_query(url: &str) -> &str {
+    url.find(['?', '#']).map_or(url, |at| &url[..at])
+}
+
+/// What to keep for a component address that is a pattern: one that is
+/// all computed may name a file of either API, as the engine finds a
+/// component by its key (`Page.qml` loads `Page.ljos`); the file's own
+/// comes first.
+fn component_keeps(keep: String, dialect: ljos_ir::Dialect) -> Vec<String> {
+    if keep != "*" {
+        return vec![keep];
+    }
+    let other = match dialect {
+        ljos_ir::Dialect::Qml => ljos_ir::Dialect::Ljos,
+        ljos_ir::Dialect::Ljos => ljos_ir::Dialect::Qml,
+    };
+    vec![
+        format!("*.{}", dialect.extension()),
+        format!("*.{}", other.extension()),
+    ]
+}
+
+/// Whether `name` is one of what `pattern` keeps, where `*` stands for
+/// any run of characters.
+fn matches(pattern: &str, name: &str) -> bool {
+    let mut pieces = pattern.split('*');
+    let first = pieces.next().unwrap_or_default();
+    let Some(mut rest) = name.strip_prefix(first) else {
+        return false;
+    };
+    let pieces: Vec<&str> = pieces.collect();
+    let Some((last, middle)) = pieces.split_last() else {
+        return rest.is_empty();
+    };
+    for piece in middle {
+        match rest.find(piece) {
+            Some(at) => rest = &rest[at + piece.len()..],
+            None => return false,
+        }
+    }
+    rest.ends_with(last)
+}
+
+/// Whether the keep `pattern` keeps `file`: by its name, or by its key,
+/// as the engine finds a component by its address without the extension
+/// (`ljos_engine`'s `plain_key`), so `pages/*.qml` keeps
+/// `pages/Settings.ljos` too.
+fn keeps_file(pattern: &str, file: &ReachFile<'_>) -> bool {
+    matches(pattern, &file.name()) || matches(ljos_ir::files::stem(pattern), file.key)
+}
+
+/// One value an expression may have: what is written, with a hole (none)
+/// for each part only the running program knows.
+type Parts = Vec<Option<String>>;
+
+enum Value {
+    /// All of it is written out.
+    Written(String),
+    /// With `*` where a part is computed.
+    Pattern(String),
+}
+
+impl Value {
+    fn text(&self) -> &str {
+        match self {
+            Value::Written(text) | Value::Pattern(text) => text,
+        }
+    }
+}
+
+/// A value as an address: what of it the engine reads, cut at its query
+/// or fragment, so `Page.qml?v=${n}` is written out.
+fn address(parts: &Parts) -> Value {
+    match joined(parts) {
+        Value::Written(text) => Value::Written(strip_query(&text).to_owned()),
+        Value::Pattern(text) => {
+            let cut = strip_query(&text);
+            if cut.contains('*') {
+                Value::Pattern(cut.to_owned())
+            } else {
+                Value::Written(cut.to_owned())
+            }
+        }
+    }
+}
+
+fn joined(parts: &Parts) -> Value {
+    let mut text = String::new();
+    let mut computed = false;
+    for part in parts {
+        match part {
+            Some(written) => text.push_str(written),
+            None => {
+                computed = true;
+                if !text.ends_with('*') {
+                    text.push('*');
+                }
+            }
+        }
+    }
+    if computed {
+        Value::Pattern(text)
+    } else {
+        Value::Written(text)
+    }
+}
+
+fn anything() -> Vec<Parts> {
+    vec![vec![None]]
+}
+
+/// The values an expression may have, as far as they are written in it.
+fn evaluate(expression: &Expression<'_>) -> Vec<Parts> {
+    evaluate_at(expression, 0)
+}
+
+/// [`evaluate`] of an expression `depth` deep in the one evaluated.
+fn evaluate_at(expression: &Expression<'_>, depth: usize) -> Vec<Parts> {
+    if depth > NESTING {
+        return anything();
+    }
+    match expression {
+        Expression::StringLiteral(string) => vec![vec![Some(string.value.to_string())]],
+        Expression::TemplateLiteral(template) => {
+            let mut out: Vec<Parts> = vec![Vec::new()];
+            for (i, quasi) in template.quasis.iter().enumerate() {
+                let text = quasi.value.cooked.as_ref().map(|cooked| cooked.to_string());
+                out = concat(&out, &[vec![text]]);
+                if let Some(inner) = template.expressions.get(i) {
+                    out = concat(&out, &evaluate_at(inner, depth + 1));
+                }
+            }
+            out
+        }
+        Expression::BinaryExpression(binary) if binary.operator == BinaryOperator::Addition => {
+            concat(
+                &evaluate_at(&binary.left, depth + 1),
+                &evaluate_at(&binary.right, depth + 1),
+            )
+        }
+        Expression::ConditionalExpression(conditional) => either(
+            evaluate_at(&conditional.consequent, depth + 1),
+            evaluate_at(&conditional.alternate, depth + 1),
+        ),
+        Expression::LogicalExpression(logical)
+            if matches!(
+                logical.operator,
+                LogicalOperator::Or | LogicalOperator::Coalesce
+            ) =>
+        {
+            either(
+                evaluate_at(&logical.left, depth + 1),
+                evaluate_at(&logical.right, depth + 1),
+            )
+        }
+        Expression::ParenthesizedExpression(inner) => evaluate_at(&inner.expression, depth + 1),
+        Expression::TSAsExpression(inner) => evaluate_at(&inner.expression, depth + 1),
+        Expression::TSSatisfiesExpression(inner) => evaluate_at(&inner.expression, depth + 1),
+        Expression::TSNonNullExpression(inner) => evaluate_at(&inner.expression, depth + 1),
+        Expression::CallExpression(call) if is_url_call(call) => call
+            .arguments
+            .first()
+            .map_or_else(anything, |argument| value_at(argument, depth + 1)),
+        _ => anything(),
+    }
+}
+
+fn value_of(argument: &Argument<'_>) -> Vec<Parts> {
+    value_at(argument, 0)
+}
+
+fn value_at(argument: &Argument<'_>, depth: usize) -> Vec<Parts> {
+    match argument {
+        Argument::SpreadElement(_) => anything(),
+        argument => evaluate_at(argument.to_expression(), depth),
+    }
+}
+
+/// `Qt.resolvedUrl(x)` and `url(x)` are the address `x` is.
+fn is_url_call(call: &CallExpression<'_>) -> bool {
+    match &call.callee {
+        Expression::Identifier(callee) => callee.name.as_str() == "url",
+        Expression::StaticMemberExpression(member) => {
+            member.property.name.as_str() == "resolvedUrl"
+                && matches!(&member.object, Expression::Identifier(object) if object.name.as_str() == "Qt")
+        }
+        _ => false,
+    }
+}
+
+fn concat(left: &[Parts], right: &[Parts]) -> Vec<Parts> {
+    if left.len() * right.len() > ALTERNATIVES {
+        return anything();
+    }
+    let mut out = Vec::with_capacity(left.len() * right.len());
+    for l in left {
+        for r in right {
+            let mut parts = l.clone();
+            parts.extend(r.iter().cloned());
+            out.push(parts);
+        }
+    }
+    out
+}
+
+fn either(mut first: Vec<Parts>, second: Vec<Parts>) -> Vec<Parts> {
+    first.extend(second);
+    if first.len() > ALTERNATIVES {
+        return anything();
+    }
+    first
+}
+
+/// A call that makes a component by what it is given.
+enum Call {
+    /// `Qt.createComponent(url)`, `loader.setSource(url)`,
+    /// `Component.load(url)`.
+    Address {
+        callee: String,
+        /// The id the method is called on: `loader` of `loader.setSource`.
+        receiver: Option<String>,
+        value: Vec<Parts>,
+        /// Where the argument starts, in bytes into the binding's text.
+        at: u32,
+        warn: bool,
+        /// A written value may be a module's name instead
+        /// (`Qt.createComponent("QtQuick", kind)`): one that names no file
+        /// is no unresolved address.
+        or_module: bool,
+    },
+    /// `Qt.createComponent(module, type)`.
+    Type {
+        module: Vec<Parts>,
+        ty: Vec<Parts>,
+        at: u32,
+    },
+}
+
+/// What a binding's text says the pass needs.
+struct Scanned {
+    calls: Vec<Call>,
+    /// Every string written out, which may name a file.
+    strings: Vec<String>,
+    /// `Calc.add` as (`Calc`, `add`); a namespace used whole as
+    /// (`Calc`, none).
+    reads: Vec<(String, Option<String>)>,
+    /// The values the text may have, when it is an expression.
+    value: Option<Vec<Parts>>,
+}
+
+/// Reads a binding's text as the compiler wraps it: an expression, else
+/// a block of statements. None where it parses as neither.
+fn scan(text: &str, namespaces: &HashMap<&str, &str>) -> Option<Scanned> {
+    for expression in [true, false] {
+        let (prefix, suffix) = if expression {
+            ("function $h() { return (", "\n); }")
+        } else {
+            ("function $h() {\n", "\n}")
+        };
+        let wrapped = format!("{prefix}{text}{suffix}");
+        let allocator = Allocator::default();
+        // A piece of a QML document, where a string literal may go on
+        // over the end of a line.
+        let parsed = Parser::new(&allocator, &wrapped, SourceType::ts()).parse_qml_script();
+        if !parsed.diagnostics.is_empty() {
+            continue;
+        }
+        let mut scanner = Scanner {
+            namespaces,
+            shift: prefix.len() as u32,
+            calls: Vec::new(),
+            strings: Vec::new(),
+            reads: Vec::new(),
+        };
+        scanner.visit_program(&parsed.program);
+        let value = if expression {
+            returned(&parsed.program).map(evaluate)
+        } else {
+            None
+        };
+        return Some(Scanned {
+            calls: scanner.calls,
+            strings: scanner.strings,
+            reads: scanner.reads,
+            value,
+        });
+    }
+    None
+}
+
+/// What the wrapper of an expression returns: the expression.
+fn returned<'b, 'a>(program: &'b Program<'a>) -> Option<&'b Expression<'a>> {
+    let Some(Statement::FunctionDeclaration(function)) = program.body.first() else {
+        return None;
+    };
+    let body = function.body.as_ref()?;
+    match body.statements.first()? {
+        Statement::ReturnStatement(statement) => statement.argument.as_ref(),
+        _ => None,
+    }
+}
+
+struct Scanner<'n> {
+    namespaces: &'n HashMap<&'n str, &'n str>,
+    /// The wrapper's length: a span less it is into the binding's text.
+    shift: u32,
+    calls: Vec<Call>,
+    strings: Vec<String>,
+    reads: Vec<(String, Option<String>)>,
+}
+
+impl Scanner<'_> {
+    fn call(&mut self, call: &CallExpression<'_>) {
+        let Expression::StaticMemberExpression(member) = &call.callee else {
+            return;
+        };
+        let object = match &member.object {
+            Expression::Identifier(object) => Some(object.name.as_str()),
+            _ => None,
+        };
+        let method = member.property.name.as_str();
+        let Some(first) = call.arguments.first() else {
+            return;
+        };
+        let at = first.span().start.saturating_sub(self.shift);
+        match (object, method) {
+            (Some("Qt"), "createComponent") => {
+                let first = value_of(first);
+                let by_address = |value: Vec<Parts>, or_module: bool| Call::Address {
+                    callee: "Qt.createComponent".to_owned(),
+                    receiver: None,
+                    value,
+                    at,
+                    warn: true,
+                    or_module,
+                };
+                match call.arguments.get(1) {
+                    // `(url, mode, parent)` or `(module, type, mode,
+                    // parent)`: the second is a type when it is a string.
+                    Some(second) if is_text(second) => self.calls.push(Call::Type {
+                        module: first,
+                        ty: value_of(second),
+                        at,
+                    }),
+                    None => self.calls.push(by_address(first, false)),
+                    Some(second) if is_mode(second) => self.calls.push(by_address(first, false)),
+                    // DECISION: a second the text does not say is a mode
+                    // or a string (`mode`, `names[i]`) may be either: the
+                    // first is taken both ways, but for what it cannot be.
+                    // A written first with no component extension is both:
+                    // the engine loads `pages/Help` by its key as a url.
+                    Some(second) => {
+                        let (component, module): (Vec<Parts>, Vec<Parts>) =
+                            first.into_iter().partition(|parts| {
+                                ljos_ir::files::is_component_file(address(parts).text())
+                            });
+                        let urls: Vec<Parts> = module.iter().cloned().chain(component).collect();
+                        if !urls.is_empty() {
+                            self.calls.push(by_address(urls, !module.is_empty()));
+                        }
+                        if !module.is_empty() {
+                            self.calls.push(Call::Type {
+                                module,
+                                ty: value_of(second),
+                                at,
+                            });
+                        }
+                    }
+                }
+            }
+            (Some("Component"), "load") => self.calls.push(Call::Address {
+                callee: "Component.load".to_owned(),
+                receiver: None,
+                value: value_of(first),
+                at,
+                warn: false,
+                or_module: false,
+            }),
+            (object, "setSource") => self.calls.push(Call::Address {
+                callee: object.map_or_else(|| "setSource".to_owned(), |o| format!("{o}.setSource")),
+                receiver: object.map(str::to_owned),
+                value: value_of(first),
+                at,
+                warn: true,
+                or_module: false,
+            }),
+            _ => {}
+        }
+    }
+}
+
+/// A string, written or put together: the type of `Qt.createComponent`.
+fn is_text(argument: &Argument<'_>) -> bool {
+    match argument {
+        Argument::SpreadElement(_) => false,
+        argument => matches!(
+            argument.to_expression().without_parentheses(),
+            Expression::StringLiteral(_) | Expression::TemplateLiteral(_)
+        ),
+    }
+}
+
+/// `Component.Asynchronous`, or a number: a mode of `Qt.createComponent`.
+fn is_mode(argument: &Argument<'_>) -> bool {
+    match argument {
+        Argument::SpreadElement(_) => false,
+        argument => match argument.to_expression() {
+            Expression::NumericLiteral(_) => true,
+            Expression::StaticMemberExpression(member) => matches!(
+                &member.object,
+                Expression::Identifier(object) if object.name.as_str() == "Component"
+            ),
+            _ => false,
+        },
+    }
+}
+
+impl<'a> Visit<'a> for Scanner<'_> {
+    fn visit_call_expression(&mut self, it: &CallExpression<'a>) {
+        self.call(it);
+        walk::walk_call_expression(self, it);
+    }
+
+    fn visit_string_literal(&mut self, it: &StringLiteral<'a>) {
+        self.strings.push(it.value.to_string());
+    }
+
+    fn visit_template_literal(&mut self, it: &TemplateLiteral<'a>) {
+        if it.expressions.is_empty()
+            && let Some(text) = it.quasis.first().and_then(|q| q.value.cooked.as_ref())
+        {
+            self.strings.push(text.to_string());
+        }
+        walk::walk_template_literal(self, it);
+    }
+
+    fn visit_static_member_expression(&mut self, it: &StaticMemberExpression<'a>) {
+        if let Expression::Identifier(object) = &it.object
+            && self.namespaces.contains_key(object.name.as_str())
+        {
+            self.reads
+                .push((object.name.to_string(), Some(it.property.name.to_string())));
+            return;
+        }
+        walk::walk_static_member_expression(self, it);
+    }
+
+    fn visit_identifier_reference(&mut self, it: &IdentifierReference<'a>) {
+        if self.namespaces.contains_key(it.name.as_str()) {
+            self.reads.push((it.name.to_string(), None));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pattern_keeps_what_its_stars_stand_for() {
+        assert!(matches("*.qml", "Page.qml"));
+        assert!(matches("*.qml", "pages/Page.qml"));
+        assert!(matches("icons/*.png", "icons/a.png"));
+        assert!(!matches("icons/*.png", "icons/a.svg"));
+        assert!(!matches("icons/*.png", "Main.qml"));
+        assert!(matches("Main.qml", "Main.qml"));
+        assert!(!matches("Main.qml", "Main.qmlx"));
+        assert!(matches("a*b*c", "abc"));
+        assert!(!matches("a*b*c", "acb"));
+    }
+
+    #[test]
+    fn a_path_is_from_the_project_root_and_none_leaves_it() {
+        assert_eq!(resolve("", "Page.qml").as_deref(), Some("Page.qml"));
+        assert_eq!(
+            resolve("views", "./Page.qml").as_deref(),
+            Some("views/Page.qml")
+        );
+        assert_eq!(
+            resolve("views", "../icons/a.png").as_deref(),
+            Some("icons/a.png")
+        );
+        assert_eq!(resolve("", "../a.png"), None);
+        // A `..` over a computed part lands wherever that part reaches.
+        assert_eq!(
+            resolve("", "pages/*/../Details.qml").as_deref(),
+            Some("*Details.qml")
+        );
+        assert_eq!(resolve("", "*/../../a.png").as_deref(), Some("*a.png"));
+        // What is computed may hold `..` and `/` itself: nothing written
+        // before it is sure to be in the path.
+        assert_eq!(resolve("", "pages/*/x.qml").as_deref(), Some("*x.qml"));
+        assert_eq!(resolve("", "pages/*.qml").as_deref(), Some("*.qml"));
+        assert_eq!(resolve("views", "*/icons/*.png").as_deref(), Some("*.png"));
+        assert_eq!(resolve("", "*Page.qml").as_deref(), Some("*Page.qml"));
+    }
+
+    #[test]
+    fn an_address_is_found_as_the_engine_reads_it() {
+        assert_eq!(
+            locate("views", "Page.qml?v=3").as_deref(),
+            Some("views/Page.qml")
+        );
+        assert_eq!(
+            locate("views", "Page.qml#top").as_deref(),
+            Some("views/Page.qml")
+        );
+        assert_eq!(
+            locate("views", "qrc:/pages/A.qml").as_deref(),
+            Some("pages/A.qml")
+        );
+        // The engine's own address of a project file (`file:///{key}.qml`).
+        assert_eq!(
+            locate("views", "file:///proj/Page.qml").as_deref(),
+            Some("proj/Page.qml")
+        );
+        assert_eq!(
+            locate("views", "file://proj/Page.qml?v=2").as_deref(),
+            Some("proj/Page.qml")
+        );
+        assert_eq!(locate("views", "file:///C:/proj/Page.qml"), None);
+        assert_eq!(locate("views", "*.qml").as_deref(), Some("*.qml"));
+        assert_eq!(locate("views", "http://host/a.qml"), None);
+        assert_eq!(locate("views", "/abs/a.qml"), None);
+        let written = |text: &str| match address(&vec![Some(text.to_owned()), None]) {
+            Value::Written(text) => format!("written {text}"),
+            Value::Pattern(text) => format!("pattern {text}"),
+        };
+        // What follows the query is no part of the file's name.
+        assert_eq!(written("Page.qml?v="), "written Page.qml");
+        assert_eq!(written("pages/"), "pattern pages/*");
+    }
+
+    #[test]
+    fn a_component_address_all_computed_keeps_both_apis() {
+        assert_eq!(
+            component_keeps("*".to_owned(), ljos_ir::Dialect::Qml),
+            ["*.qml", "*.ljos"]
+        );
+        assert_eq!(
+            component_keeps("*".to_owned(), ljos_ir::Dialect::Ljos),
+            ["*.ljos", "*.qml"]
+        );
+        assert_eq!(
+            component_keeps("pages/*.qml".to_owned(), ljos_ir::Dialect::Qml),
+            ["pages/*.qml"]
+        );
+    }
+
+    #[test]
+    fn an_address_on_a_components_root_may_be_beside_any_file() {
+        assert_eq!(anywhere("Page.qml").as_deref(), Some("*Page.qml"));
+        assert_eq!(anywhere("./icons/a.png").as_deref(), Some("*icons/a.png"));
+        assert_eq!(anywhere("../../a.png?x").as_deref(), Some("*a.png"));
+        assert_eq!(anywhere("pages/*.qml").as_deref(), Some("*.qml"));
+        assert_eq!(anywhere("qrc:/a.png"), None);
+    }
+
+    #[test]
+    fn create_component_is_made_by_its_address_unless_its_second_is_a_string() {
+        let calls = |text: &str| {
+            scan(text, &HashMap::new())
+                .unwrap()
+                .calls
+                .iter()
+                .map(|call| match call {
+                    Call::Address { value, .. } => format!(
+                        "address {}",
+                        value
+                            .iter()
+                            .map(|p| joined(p).text().to_owned())
+                            .collect::<Vec<_>>()
+                            .join("|")
+                    ),
+                    Call::Type { module, .. } => format!(
+                        "type {}",
+                        module
+                            .iter()
+                            .map(|p| joined(p).text().to_owned())
+                            .collect::<Vec<_>>()
+                            .join("|")
+                    ),
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            calls(r#"Qt.createComponent("QtQuick", "Text")"#),
+            ["type QtQuick"]
+        );
+        assert_eq!(calls(r#"Qt.createComponent(m, `${t}`)"#), ["type *"]);
+        assert_eq!(
+            calls(r#"Qt.createComponent("A.qml", Component.Asynchronous)"#),
+            ["address A.qml"]
+        );
+        assert_eq!(
+            calls(r#"Qt.createComponent("A.qml", 1)"#),
+            ["address A.qml"]
+        );
+        // A second the text cannot tell: the first both ways, but for what
+        // it cannot be.
+        assert_eq!(
+            calls(r#"Qt.createComponent("pages/" + n + ".qml", mode)"#),
+            ["address pages/*.qml"]
+        );
+        // A written first is a key the engine may load as much as a module.
+        assert_eq!(
+            calls(r#"Qt.createComponent("QtQuick", kind)"#),
+            ["address QtQuick", "type QtQuick"]
+        );
+        assert_eq!(
+            calls(r#"Qt.createComponent("pages/Help", mode)"#),
+            ["address pages/Help", "type pages/Help"]
+        );
+        assert_eq!(
+            calls(r#"Qt.createComponent(m, kind)"#),
+            ["address *", "type *"]
+        );
+    }
+
+    #[test]
+    fn a_computed_address_is_a_pattern_with_its_written_parts() {
+        let scanned = scan(
+            r#"Qt.createComponent(cond ? "A.qml" : `pages/${name}.qml`)"#,
+            &HashMap::new(),
+        )
+        .unwrap();
+        let [Call::Address { value, .. }] = scanned.calls.as_slice() else {
+            panic!("one call");
+        };
+        let values: Vec<String> = value
+            .iter()
+            .map(|parts| joined(parts).text().to_owned())
+            .collect();
+        assert_eq!(values, ["A.qml", "pages/*.qml"]);
+    }
+
+    /// Without the cap each `+` is a frame of `evaluate`: this many runs
+    /// a test's thread out of stack.
+    #[test]
+    fn a_long_chain_of_additions_is_computed_past_the_nesting_followed() {
+        let terms = vec![r#""a""#; 200_000].join(" + ");
+        // Parsed and evaluated alone: the scanner's walk of the tree is
+        // oxc's, and as deep.
+        let text = format!("function $h() {{ return ({terms}); }}");
+        let allocator = Allocator::default();
+        let parsed = Parser::new(&allocator, &text, SourceType::ts()).parse_qml_script();
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        let expression = returned(&parsed.program).expect("an expression");
+        let value = evaluate(expression);
+        let [parts] = value.as_slice() else {
+            panic!("one value: {}", value.len());
+        };
+        let Value::Pattern(pattern) = joined(parts) else {
+            panic!("a computed value");
+        };
+        assert!(pattern.starts_with('*'), "{pattern}");
+        assert!(pattern.ends_with('a'), "{pattern}");
+        assert!(pattern.len() <= NESTING + 2, "{}", pattern.len());
+    }
+}

@@ -105,5 +105,6 @@ Feature: A property whose name begins with on
     When the files are checked
     Then the check reports:
       """
+      Swap.qml: hint: nothing reaches this file from Main [unreached-file]
       3 files, 0 errors, 0 warnings
       """

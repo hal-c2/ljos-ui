@@ -523,7 +523,7 @@ inspector above (`When the agent calls the tool …`, `When the agent reads the 
 | `Then the command exits with status N` | |
 | `Then the command's output mentions "text"` / `does not mention "text"` | in what it wrote to its output or as errors |
 
-### A packed application (`tooling/packed-log.feature`, `tooling/pack-files.feature`, `tooling/bundle.feature`; all `@ljos-only`)
+### A packed application (`tooling/packed-log.feature`, `tooling/pack-files.feature`, `tooling/bundle.feature`, `tooling/tree-shaking.feature`; all `@ljos-only`)
 
 The scenario's files (the QML, and the pictures, fonts and other files given with the steps of
 files above) are a project, compiled into a pack the way a program's build script does
@@ -535,10 +535,14 @@ files above) are a project, compiled into a pack the way a program's build scrip
 | `When the packed application runs with the arguments "--store /mail"` | the same, given those words, split at spaces, as the application's own command line after the program |
 | `When the project is packed` | the pack built, not run; a QML file that does not compile fails the build |
 | `When the project is packed with the files that do not compile` | the same, with a file that does not compile kept in the pack with why |
+| `When the project is packed for a program its users may change` | the same, the pack carrying the sources its files were compiled from |
 | `When the project is packed carrying only "png, ttf" files` / `carrying no other files` | the same, carrying the files of those kinds alone, or none besides the QML; the files a module's build keeps (`RESOURCES`) are carried either way |
 | `Then the packed application's errors mention "text"` / `do not mention "text"` | what the program wrote as errors (its log) |
 | `Then the pack carries the files:` + table `file` | every file the pack carries besides its QML, by its path under the project |
 | `Then the pack carries no files besides its QML` | |
+| `Then the pack carries the QML files:` + table `file` | every QML file the pack carries, by its key (`Main`, `parts/Gauge`) |
+| `Then the reach names the types "Button, Item"` / `does not name the type "Slider"` | what the reach beside the pack (`ljos::build::reach_path`) says the files reach from `Main`: each type is in some module of it, or in none |
+| `Then the reach names the files:` + table `file` | every component file the reach beside the pack says is reached from `Main`, with its extension |
 | `Then the pack names its files at the addresses:` + table `address`, `file` | every `qrc:` address the pack names a file by, in order, with the file's path under the project |
 | `Then the pack says these files did not compile:` + table `file`, `why` | each QML file the pack says did not compile, by its name without `.qml`, and part of why |
 

@@ -26,7 +26,7 @@ use std::{
 use anyhow::bail;
 use clap::Args;
 use ljos_compiler::{
-    Severity, baseline, compile_project,
+    Severity, baseline, compile_project, reach,
     tier1::{Counts, Coverage, Fell, Tally},
 };
 
@@ -278,7 +278,11 @@ impl Checked {
         // A module many files import is checked with each, and said once.
         let mut modules: std::collections::BTreeMap<String, Vec<ljos_compiler::Diagnostic>> =
             std::collections::BTreeMap::new();
-        for file in compile_project(dir)? {
+        let results = compile_project(dir)?;
+        // Each file's text as read once here, for the reach pass after:
+        // none for a file that did not compile or is generated.
+        let mut sources: Vec<Option<String>> = vec![None; results.len()];
+        for (file, kept) in results.iter().zip(&mut sources) {
             // A module's Controller is the module's, which is checked as
             // one of the project's files.
             if ljos_compiler::is_generated(&file.key) {
@@ -334,6 +338,7 @@ impl Checked {
                             ));
                         }
                     }
+                    *kept = source.ok();
                     &compiled.diagnostics
                 }
                 Err(diagnostics) => diagnostics,
@@ -386,6 +391,7 @@ impl Checked {
                     .push(format!("{name}:{diagnostic} [{}]", diagnostic.code));
             }
         }
+        self.reach(label, &results, &sources);
         // What the compiler does not say and the run would: a name that is
         // no member of the type it is written on. Where the compiler said
         // it too, the finding, which may name what was meant, stands for
@@ -420,6 +426,55 @@ impl Checked {
             self.diagnostics.extend(behind);
         }
         Ok(())
+    }
+
+    /// What a build that keeps only what `Main` reaches could not see, and
+    /// the files nothing reaches (docs/research/14-tree-shaking.md §6.1).
+    /// `sources` are the files' texts as [`Checked::project`] read them,
+    /// one for each of `results`.
+    fn reach(
+        &mut self,
+        label: &str,
+        results: &[ljos_compiler::FileResult],
+        sources: &[Option<String>],
+    ) {
+        let mut files = Vec::new();
+        // DECISION: a project that does not compile says no file is
+        // unreached: an edge from a file with errors may be missing.
+        let mut failed = false;
+        for (file, source) in results.iter().zip(sources) {
+            match &file.result {
+                Ok(compiled) => {
+                    // A module the file imports may be what has the error.
+                    failed |= compiled.has_errors();
+                    files.push(reach::ReachFile {
+                        key: &file.key,
+                        compiled: &compiled.file,
+                        source: source.as_deref(),
+                    });
+                }
+                Err(_) => failed = true,
+            }
+        }
+        // DECISION: a project without `Main` has every file as a root, as
+        // a directory of tests does, and says none is unreached.
+        let root = files
+            .iter()
+            .any(|file| file.key == "Main")
+            .then_some("Main");
+        let analysis = reach::analyse(&files, root, &ljos_front::QtTypeOracle);
+        for finding in analysis.findings {
+            match finding.diagnostic.severity {
+                Severity::Error => self.errors += 1,
+                Severity::Warning => self.warnings += 1,
+                Severity::Hint if failed => continue,
+                // A hint counts as nothing: a project that is clean stays
+                // clean.
+                Severity::Hint => {}
+            }
+            self.diagnostics
+                .push(finding.line(&shown_name(label, &finding.file)));
+        }
     }
 
     fn compiled_ahead(&mut self, name: &str, file: &ljos_ir::CompiledFile) {

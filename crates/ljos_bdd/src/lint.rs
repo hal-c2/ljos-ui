@@ -169,14 +169,20 @@ pub fn lint(features_dir: &Path, steps_source: &str) -> Report {
             .iter()
             .flat_map(|b| b.steps.iter())
             .collect();
-        let scenarios = feature
-            .scenarios
-            .iter()
-            .chain(feature.rules.iter().flat_map(|r| r.scenarios.iter()));
-        for s in scenarios {
+        // A Rule's tags are its scenarios' too, as the runner and the
+        // filter read them: a Rule waiting as a whole is `@backlog` once.
+        let no_tags: &[String] = &[];
+        let scenarios = feature.scenarios.iter().map(|s| (no_tags, s)).chain(
+            feature
+                .rules
+                .iter()
+                .flat_map(|r| r.scenarios.iter().map(|s| (r.tags.as_slice(), s))),
+        );
+        for (rule_tags, s) in scenarios {
             report.scenarios += 1;
             let tags: BTreeSet<&str> = file_tags
                 .iter()
+                .chain(rule_tags)
                 .chain(&s.tags)
                 .map(String::as_str)
                 .collect();
@@ -270,6 +276,19 @@ mod tests {
         for needle in ["`# Sources:`", "Qt version", "no step definition", "egui"] {
             assert!(r.contains(needle), "missing {needle:?} in:\n{r}");
         }
+    }
+
+    #[test]
+    fn a_backlog_rule_may_use_planned_steps() {
+        let d = tmp("rule");
+        write(
+            d.path(),
+            "r.feature",
+            "# Sources:\n#   x\n@ljos-only\nFeature: F\n  Rule: built\n    Scenario: s\n      When \"A.qml\" is loaded\n\n  @backlog\n  Rule: waiting\n    Scenario: t\n      When the build is shaken\n",
+        );
+        let r = lint(d.path(), STEPS);
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        assert_eq!((r.scenarios, r.planned_steps), (2, 1));
     }
 
     #[test]
