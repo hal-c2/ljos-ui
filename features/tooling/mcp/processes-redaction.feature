@@ -31,7 +31,11 @@ Feature: The processes are told without what a hidden field holds
         }
         ErrorBoundary {
           objectName: pin.text
-          Item { objectName: "content" }
+          catchExceptions: true
+          Item {
+            objectName: "content"; property int n: 0
+            onNChanged: { throw new Error("no luck") }
+          }
         }
       }
       """
@@ -83,3 +87,14 @@ Feature: The processes are told without what a hidden field holds
   Scenario: Every kind at once is masked too
     When the agent calls the tool "app_processes"
     Then the answer does not contain "s3cret-pin"
+
+  Scenario: The boundary that took a fault is masked in the fault's row
+    When the property "n" of "content" is set to 1
+    And the agent calls the tool "app_processes" with:
+      """json
+      {"kind": "fault"}
+      """
+    Then the answer does not contain "s3cret-pin"
+    And the answer's "/faults" has 1 entries
+    And the answer's "/faults/0/taken_by" is "ErrorBoundary \"<redacted>\""
+    And the answer's text contains "taken by ErrorBoundary \"<redacted>\""
