@@ -1,5 +1,5 @@
 ---
-source: crates/ljos_compiler/tests/golden.rs
+source: crates/ljos_compiler/tests/it/golden.rs
 expression: "compile(&[(\"Main\",\nr##\"\nimport QtQuick\n\nItem {\n    property var steps: function* () { return parent?.parent.Keys.forwardTo[yield 0] }\n    property var before: function* () { return (yield 0)?.Keys }\n    property var inCallee: function* () { return parent[yield \"childAt\"]?.(1, 1).Keys }\n}\n\"##,)])"
 ---
 file Main

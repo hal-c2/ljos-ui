@@ -1,5 +1,5 @@
 ---
-source: crates/ljos_compiler/tests/golden.rs
+source: crates/ljos_compiler/tests/it/golden.rs
 expression: "compile(&[(\"Main\",\nr##\"\nimport QtQuick\n\nListView {\n    id: view\n    property int created: 0\n    property int seen: 0\n    delegate: Rectangle {\n        property int own: 0\n        Component.onCompleted: { created++; own = created; cost = 2 }\n        width: created + seen\n    }\n}\n\"##,)])"
 ---
 file Main
