@@ -59,9 +59,16 @@ Feature: An address resolved where it is written
         property int worked: worked.image.status
         property string workedText: worked.iconSource
         property bool listedHere: String(listed.urls[0]) === here
+      }
+      """
+    And the file "pages/Edge.qml":
+      """qml
+      import QtQuick
+      import "../parts"
+      Item {
         property url query: "?v=1"
         property url fragment: "#top"
-        readonly property string self: Qt.resolvedUrl("Page.qml")
+        readonly property string self: Qt.resolvedUrl("Edge.qml")
         property bool queryHere: String(query) === self + "?v=1"
         property bool fragmentHere: String(fragment) === self + "#top"
         Field { id: stated }
@@ -113,10 +120,10 @@ Feature: An address resolved where it is written
       """qml
       import QtQuick
       import "pages"
-      Page { objectName: "page" }
+      Edge { objectName: "edge" }
       """
-    Then the property "queryHere" of "page" is true
-    And the property "fragmentHere" of "page" is true
+    Then the property "queryHere" of "edge" is true
+    And the property "fragmentHere" of "edge" is true
 
   # Qt 6.11: a state's PropertyChanges hands its address on as written, though
   # it is written in the same file (qml6).
@@ -126,9 +133,9 @@ Feature: An address resolved where it is written
       """qml
       import QtQuick
       import "pages"
-      Page { objectName: "page" }
+      Edge { objectName: "edge" }
       """
-    Then the property "statedText" of "page" is "images/dot.png"
+    Then the property "statedText" of "edge" is "images/dot.png"
 
   Scenario: An address an expression works out stays as it is
     Given the application starts with "QML_COMPAT_RESOLVE_URLS_ON_ASSIGNMENT" set to "1"
