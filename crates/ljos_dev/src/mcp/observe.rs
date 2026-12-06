@@ -747,6 +747,12 @@ pub(crate) fn processes(
     let mut text = String::new();
     let measured = activity.source == ProcessSource::Platform;
     let mut process = None;
+    // Read once: thread rows name the worker they run, worker rows list it.
+    let workers = if wants(ProcessKind::Thread) || wants(ProcessKind::Worker) {
+        ljos_platform::workers(engine)
+    } else {
+        Vec::new()
+    };
     if wants(ProcessKind::Thread) {
         let ui = current_tid().filter(|_| measured);
         let now = if measured {
@@ -757,7 +763,6 @@ pub(crate) fn processes(
         let mut all: Vec<_> = now.threads.iter().flatten().collect();
         // The UI thread first: it is the one the rest serve.
         all.sort_by_key(|t| Some(t.tid) != ui);
-        let workers = ljos_platform::workers(engine);
         for t in &all {
             let is_ui = Some(t.tid) == ui;
             let kind = thread_kind(&t.name, is_ui);
@@ -862,8 +867,8 @@ pub(crate) fn processes(
         }
     }
     if wants(ProcessKind::Worker) {
-        for w in ljos_platform::workers(engine) {
-            let (row, line) = worker_row(engine, &w);
+        for w in &workers {
+            let (row, line) = worker_row(engine, w);
             text.push_str(&line);
             text.push('\n');
             rows.push(row);
