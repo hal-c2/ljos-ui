@@ -52,7 +52,8 @@ pub use roots::Roots;
 pub use script::module::is_declarations;
 pub use script::{ModuleFault, StandaloneModule, standalone_module};
 pub use style::{
-    add_linked_styles, controls_style, controls_style_on, platform_style, platform_style_among,
+    CONF_FILE, add_linked_styles, app_conf, built_controls_style, built_controls_style_on,
+    conf_file, controls_style, controls_style_on, platform_style, platform_style_among,
     qt_platform_style,
 };
 
@@ -655,7 +656,26 @@ pub fn compile_roots_compat<O: TypeOracle>(
     oracle: O,
     lower: bool,
 ) -> Result<Vec<FileResult>, Error> {
-    let mut project = Project::load_roots(roots, oracle)?;
+    let project = Project::load_roots(roots, oracle)?;
+    compile_project_files(project, lower)
+}
+
+/// [`compile_roots_with`], with `style` behind `import QtQuick.Controls`
+/// ([`Project::load_roots_styled`]): what a build compiles, whose style
+/// is its own ([`built_controls_style`]).
+pub fn compile_roots_styled<O: TypeOracle>(
+    roots: &[&Path],
+    oracle: O,
+    style: Option<ljos_front::project::ControlsStyle>,
+) -> Result<Vec<FileResult>, Error> {
+    let project = Project::load_roots_styled(roots, style, oracle)?;
+    compile_project_files(project, false)
+}
+
+fn compile_project_files<O: TypeOracle>(
+    mut project: Project<O>,
+    lower: bool,
+) -> Result<Vec<FileResult>, Error> {
     project.set_compat(lower);
     let mut results: Vec<FileResult> = project
         .files()

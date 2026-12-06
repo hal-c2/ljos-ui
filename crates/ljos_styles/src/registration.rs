@@ -5,10 +5,17 @@ use ljos_engine::Part;
 
 /// Every enabled style's modules, registered over the controls'. A
 /// program that has the controls has their styles too (the facade's
-/// `registration::FOLLOWS`): which style draws them is chosen when the
-/// program starts, not when it is built.
+/// `registration::FOLLOWS`): a program that is not shaken has every style
+/// a file it loads may name.
 pub static STYLES: Part =
     Part::new("styles::STYLES", super::register_styles).needs(&["controls::CONTROLS"]);
+
+/// What a shaken build registers in place of [`STYLES`]: of the enabled
+/// styles only the files its QML reaches, from the pack
+/// `ljos_controls::registration::register_built` was given, which
+/// registers the controls' part before this one.
+pub static BUILT: Part =
+    Part::new("styles::BUILT", super::register_built).needs(&["controls::BUILT"]);
 
 #[cfg(test)]
 mod tests {
@@ -28,6 +35,16 @@ mod tests {
             .map(|p| p.name)
             .filter(|n| n.starts_with("controls::") || n.starts_with("styles::"))
             .collect();
-        assert_eq!(parts, ["controls::CONTROLS", STYLES.name]);
+        // Ljós's design module and Design Studio's are the controls' own
+        // parts, registered by theirs.
+        assert_eq!(
+            parts,
+            [
+                "controls::CONTROLS",
+                "controls::DESIGN",
+                "controls::STUDIO",
+                STYLES.name
+            ]
+        );
     }
 }

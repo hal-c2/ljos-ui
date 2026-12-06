@@ -22,8 +22,10 @@ When your QML files import the unstyled `QtQuick.Controls` module, Ljós chooses
 
 1. The `-style` command-line option
 2. The `QT_QUICK_CONTROLS_STYLE` environment variable
-3. The `[Controls] Style=` key in the configuration file that `QT_QUICK_CONTROLS_CONF` names (a `qtquickcontrols2.conf` sitting beside your files is not read on its own)
+3. The `[Controls] Style=` key in the configuration file that `QT_QUICK_CONTROLS_CONF` names, else in your program's own `qtquickcontrols2.conf`, beside your main file or at the top of your project
 4. The platform style, which is Fusion on Linux
+
+`ljos run` and a built program (`ljos::build`, `mise run bundle`) read your own `qtquickcontrols2.conf` as a Qt build compiles it in: a built program carries it. Its `[Material]` group's settings, such as `Theme=Dark` and `Accent=Red`, are what the program starts with, and a `QT_QUICK_CONTROLS_MATERIAL_*` variable comes before the file's setting.
 
 If a QML file imports a style module by name—such as `import QtQuick.Controls.Material`—it always uses that style regardless of the startup setting or platform default.
 

@@ -557,6 +557,22 @@ fn packed_says(w: &mut LjosWorld, what: String, verb: String, text: String) -> S
         .packed_says(what == "output", &unquoted(&text), mentions)
 }
 
+// A shaken program built for one Controls style, started with the
+// author's environment (features/tooling/tree-shaking.feature).
+
+#[when(regex = r#"^the shaken program built for the style "([^"]+)" starts$"#)]
+fn shaken_starts(w: &mut LjosWorld, style: String) -> StepResult {
+    let (author, files) = w.author_acts();
+    author.start_built_for(files, &style)
+}
+
+#[then(regex = r#"^the shaken program's errors (mention|do not mention) "(.*)"$"#)]
+fn shaken_says(w: &mut LjosWorld, verb: String, text: String) -> StepResult {
+    w.author()
+        .0
+        .shaken_says(&unquoted(&text), verb == "mention")
+}
+
 #[then(regex = r"^the packed application ended within (\d+) seconds?$")]
 fn packed_ended_within(w: &mut LjosWorld, seconds: u64) -> StepResult {
     w.author()
