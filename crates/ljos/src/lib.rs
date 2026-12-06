@@ -233,12 +233,13 @@ pub mod reload {
 pub mod media {
     pub use ljos_media::{
         AudioFrame, CameraFrames, CameraInfo, CameraPosition, CameraService, CameraTap,
-        CameraTapError, Capture, DecodeError, Decoder, FakeCameras, FakeMicrophones, FrameError,
-        MediaStream, MicrophoneInfo, MicrophoneSamples, MicrophoneService, MicrophoneTap,
-        MicrophoneTapError, NoCameras, NoMicrophones, PixelFormat, Plane, StreamError,
-        StreamFormat, StreamOptions, StridedPlane, VideoFrame, VideoFrameInput, VideoSink,
-        YuvColour, YuvMatrix, cameras, microphones, set_cameras, set_microphones, tap_camera,
-        tap_microphone,
+        CameraTapError, Capture, DecodeError, Decoder, FakeCameras, FakeMicrophones, FakeSpeaker,
+        FrameError, LIVE_AHEAD, LiveFeed, LiveSound, LiveSoundError, MOVING_SIZE, MediaStream,
+        MicrophoneInfo, MicrophoneSamples, MicrophoneService, MicrophoneTap, MicrophoneTapError,
+        NoCameras, NoMicrophones, PixelFormat, Plane, StreamError, StreamFormat, StreamOptions,
+        StridedPlane, VideoFrame, VideoFrameInput, VideoSink, YuvColour, YuvMatrix, cameras,
+        microphones, moving_picture, play_live, set_cameras, set_microphones, tap_camera,
+        tap_microphone, use_fake_devices, use_fake_speaker,
     };
 }
 #[cfg(feature = "render")]
