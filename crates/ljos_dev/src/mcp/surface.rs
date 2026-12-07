@@ -576,14 +576,12 @@ mod tests {
 
     /// A worker's inbox, named after an owner whose name holds what a
     /// field hides.
-    struct OwnedInbox;
+    struct OwnedInbox(&'static str);
 
     impl ljos_runtime::observe::MailboxProbe for OwnedInbox {
         fn sample(self: Arc<Self>, _peek: usize) -> Option<ljos_runtime::observe::MailboxSample> {
             Some(ljos_runtime::observe::MailboxSample {
-                name: "surface-test w unlearned-secret (rest.js)"
-                    .to_owned()
-                    .into(),
+                name: self.0.to_owned().into(),
                 thread: Some("ljos-worker-surface-test".into()),
                 capacity: 4,
                 ..Default::default()
@@ -596,7 +594,8 @@ mod tests {
     /// is withheld, and the UI thread's own are still told.
     #[tokio::test]
     async fn a_worker_inbox_is_withheld_when_the_ui_thread_does_not_answer() {
-        let probe: Arc<dyn ljos_runtime::observe::MailboxProbe> = Arc::new(OwnedInbox);
+        let probe: Arc<dyn ljos_runtime::observe::MailboxProbe> =
+            Arc::new(OwnedInbox("surface-test w unlearned-secret (rest.js)"));
         ljos_runtime::observe::register(Arc::downgrade(&probe));
         let (_inbox, handle) = UiInbox::channel(INBOX_CAPACITY);
         let _ui = handle.batch::<()>("surface-test.ui", 2, ljos_runtime::BatchPolicy::DropOldest);
@@ -619,6 +618,53 @@ mod tests {
             assert!(all.contains("surface-test.ui"), "{args}: {all}");
         }
         drop(probe);
+    }
+
+    /// A worker that starts while the UI thread answers has an owner
+    /// whose fields the UI thread looked at before it was there: what the
+    /// masks learned cannot cover its name, so it is not told.
+    #[tokio::test]
+    async fn a_worker_that_starts_while_the_ui_thread_answers_is_not_told() {
+        let (woken, wakes) = std::sync::mpsc::channel::<()>();
+        let woken = std::sync::Mutex::new(woken);
+        let (inbox, handle) = UiInbox::channel_with_wake(
+            INBOX_CAPACITY,
+            Arc::new(move || {
+                let _ = woken.lock().unwrap().send(());
+            }),
+        );
+        let ui = std::thread::spawn(move || {
+            let mut started = Vec::new();
+            while started.is_empty() && wakes.recv().is_ok() {
+                inbox.drain(DrainBudget::UNLIMITED, &SystemClock::new(), |r: DevReq| {
+                    let probe: Arc<dyn ljos_runtime::observe::MailboxProbe> =
+                        Arc::new(OwnedInbox("surface-test w late-secret (late.js)"));
+                    ljos_runtime::observe::register(Arc::downgrade(&probe));
+                    started.push(probe);
+                    let _ = r
+                        .reply
+                        .send(Ok(ToolReply::from(json!({ "processes": [] }))));
+                });
+            }
+            started
+        });
+        let surface = InspectorSurface::new(
+            handle,
+            Duration::from_secs(30),
+            ReloadFeed::new(),
+            ChangeFeed::new(),
+            Arc::new(OnceLock::new()),
+            Arc::new(SharedMasks::default()),
+        );
+        let ctx = CallCtx::new(CapSet::of([Cap::Inspect]));
+        let reply = surface
+            .run("app_processes", &ctx, json!({}), 64 * 1024)
+            .await
+            .unwrap();
+        let started = ui.join().unwrap();
+        let all = format!("{} {}", reply.structured, reply.text.unwrap_or_default());
+        assert!(!all.contains("late-secret"), "{all}");
+        drop(started);
     }
 
     #[tokio::test]

@@ -279,6 +279,20 @@ mod tests {
             "w (<redacted>.js)"
         );
         assert_eq!(shown("w (rest.js)", &path), "w (rest.js)");
+        // A shorter secret masked first would cut into the script before
+        // the path's last part is looked for.
+        assert_eq!(
+            shown(
+                "w (account-session42.js)",
+                &["private/account-session42.js", "account-"]
+            ),
+            "w (<redacted>)"
+        );
+        // A script whose name holds ` (` still starts after the owner's.
+        assert_eq!(
+            shown("w (report (final).js)", &["private/report (final).js"]),
+            "w (<redacted>)"
+        );
     }
 
     #[test]
