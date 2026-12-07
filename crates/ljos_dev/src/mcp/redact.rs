@@ -8,6 +8,7 @@
 //! told later is masked with all of them, not only the ones there now.
 
 use std::collections::{HashSet, VecDeque};
+use std::ops::Range;
 use std::sync::{Arc, PoisonError, RwLock};
 
 use ljos_mcp_core::SurfaceError;
@@ -101,10 +102,26 @@ pub(crate) fn mask_text<S: AsRef<str>>(s: &mut String, secrets: &[S]) {
 /// part of the path, cut when the worker started, before any mask saw the
 /// whole path: a secret that spans the path's last `/` no longer matches
 /// what is left, so the part of the script it covers, the secret's own
-/// last part, is masked too. A script's name may hold ` (` itself, so the
-/// script may start after any of them, and it is masked before the other
-/// secrets are: a shorter one masked first would cut into it.
+/// last part, is masked too. A script's name may hold ` (` itself, and so
+/// may its owner's, so the script may start after any of them. What each
+/// secret covers is found in the name as it came, before any of it is
+/// masked: a mask put in first would cut into another secret, which would
+/// then no longer match and leave what it held outside the cut.
 pub(crate) fn mask_inbox_name<S: AsRef<str>>(name: &mut String, secrets: &[S]) {
+    let mut covered: Vec<Range<usize>> = Vec::new();
+    for secret in secrets {
+        let secret = secret.as_ref();
+        if secret.is_empty() {
+            continue;
+        }
+        // Overlapping matches too: each covers what it covers.
+        let mut from = 0;
+        while let Some(i) = name[from..].find(secret) {
+            let at = from + i;
+            covered.push(at..at + secret.len());
+            from = at + name[at..].chars().next().map_or(1, char::len_utf8);
+        }
+    }
     if name.ends_with(')') {
         let end = name.len() - 1;
         let lasts: Vec<&str> = secrets
@@ -112,28 +129,30 @@ pub(crate) fn mask_inbox_name<S: AsRef<str>>(name: &mut String, secrets: &[S]) {
             .filter_map(|s| s.as_ref().rsplit_once(['/', '\\']).map(|(_, last)| last))
             .filter(|last| !last.is_empty())
             .collect();
-        let mut covered: Vec<std::ops::Range<usize>> = Vec::new();
         for (open, _) in name.match_indices(" (") {
             let at = open + 2;
             let script = &name[at..end];
-            let Some(len) = lasts
+            if let Some(len) = lasts
                 .iter()
                 .filter(|last| script.starts_with(**last))
                 .map(|last| last.len())
                 .max()
-            else {
-                continue;
-            };
-            match covered.last_mut() {
-                Some(prev) if at <= prev.end => prev.end = prev.end.max(at + len),
-                _ => covered.push(at..at + len),
+            {
+                covered.push(at..at + len);
             }
         }
-        for range in covered.into_iter().rev() {
-            name.replace_range(range, REDACTED);
+    }
+    covered.sort_unstable_by_key(|r| r.start);
+    let mut merged: Vec<Range<usize>> = Vec::new();
+    for range in covered {
+        match merged.last_mut() {
+            Some(prev) if range.start <= prev.end => prev.end = prev.end.max(range.end),
+            _ => merged.push(range),
         }
     }
-    mask_text(name, secrets);
+    for range in merged.into_iter().rev() {
+        name.replace_range(range, REDACTED);
+    }
 }
 
 /// A refusal is an answer too: what a method threw or a script said may
@@ -308,6 +327,15 @@ mod tests {
         assert_eq!(
             shown("w (report (final).js)", &["private/report (final).js"]),
             "w (<redacted>)"
+        );
+        // An owner's name may hold ` (` too: the script's mask must not cut
+        // into a secret that spans it before that secret is looked for.
+        assert_eq!(
+            shown(
+                "w account (token (rest.js)",
+                &["account (token", "private/token"]
+            ),
+            "w <redacted> (rest.js)"
         );
     }
 
