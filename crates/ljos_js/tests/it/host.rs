@@ -2320,6 +2320,79 @@ fn a_dispatch_of_native_work_is_stopped_at_its_ceiling() {
     assert!(now.get() - start < Duration::from_secs(100));
 }
 
+/// Short runs nested in a script (the handlers its writes set off), each
+/// within its slice, that together pass the dispatch's cap: the one polling
+/// when it passes finishes, and the script around them is stopped when it
+/// goes on. The fault names the script, not a nested run (#1072).
+#[test]
+fn the_cap_stops_the_script_that_overran_not_the_nested_run_polling() {
+    let host = plain();
+    let _now = fake_clock(&host);
+    let finished = Cell::new(0);
+    let out: Result<(), _> = host.enter("outer", TENTH, |s| {
+        // Twenty runs of about 30 polls: six slices, over the cap of four.
+        for _ in 0..20 {
+            let inner = host.enter("handler", TENTH, |s| s.eval::<bool, _>(SHORT));
+            assert_eq!(inner, Ok(true), "a nested run within its slice was stopped");
+            finished.set(finished.get() + 1);
+            s.eval::<f64, _>("1 + 1")?;
+        }
+        Ok(())
+    });
+    let Err(fault) = out else { panic!("{out:?}") };
+    assert!(matches!(fault, JsFault::JsInterrupted { .. }), "{fault:?}");
+    assert!(!fault.to_string().contains("in `handler`"), "{fault}");
+    assert!(finished.get() < 20, "the script was never stopped");
+}
+
+/// The same with the runs nested in native work (the bindings of the
+/// objects a script makes, one at a time), which pass the ceiling.
+#[test]
+fn the_ceiling_stops_the_script_that_overran_not_the_binding_polling() {
+    let host = plain();
+    let _now = fake_clock(&host);
+    let finished = Cell::new(0);
+    let out: Result<(), _> = host.enter("outer", TENTH, |s| {
+        // Two hundred runs of about 30 polls: sixty slices, over the
+        // ceiling of fifty.
+        for _ in 0..200 {
+            let inner = host.native(|| host.enter("binding", TENTH, |s| s.eval::<bool, _>(SHORT)));
+            assert_eq!(inner, Ok(true), "a nested run within its slice was stopped");
+            finished.set(finished.get() + 1);
+            s.eval::<f64, _>("1 + 1")?;
+        }
+        Ok(())
+    });
+    let Err(fault) = out else { panic!("{out:?}") };
+    assert!(matches!(fault, JsFault::JsInterrupted { .. }), "{fault:?}");
+    assert!(!fault.to_string().contains("in `binding`"), "{fault}");
+    assert!(finished.get() < 200, "the script was never stopped");
+}
+
+/// Native work that makes many objects without giving control back to the
+/// script is not let run on past the ceiling: a slice later the interrupt
+/// lands in the nested run polling then.
+#[test]
+fn nested_work_that_never_gives_control_back_is_stopped_a_slice_past_the_ceiling() {
+    let host = plain();
+    let now = fake_clock(&host);
+    let start = now.get();
+    let out: Result<(), _> = host.enter("outer", TENTH, |_| {
+        let made = host.native(|| {
+            (0..400).all(|_| host.enter("binding", TENTH, |s| s.eval::<bool, _>(SHORT)) == Ok(true))
+        });
+        assert!(!made, "the making was never stopped");
+        assert!(host.interrupted());
+        Err(ljos_js::rquickjs::Error::Exception)
+    });
+    let Err(fault) = out else { panic!("{out:?}") };
+    assert!(matches!(fault, JsFault::JsInterrupted { .. }), "{fault:?}");
+    assert!(fault.to_string().contains("in `binding`"), "{fault}");
+    // The ceiling is five seconds; a slice past it, and the run polling.
+    let took = now.get() - start;
+    assert!(took < Duration::from_millis(5200), "{took:?}");
+}
+
 #[test]
 fn module_exports_become_callable_handles() {
     let host = plain();
