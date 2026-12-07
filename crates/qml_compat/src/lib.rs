@@ -525,7 +525,9 @@ fn lower_unaliased(
         Ok(false) => Outcome::Unchanged,
         Ok(true) => {
             let mut changes = pass.changes;
-            changes.sort_by_key(|c| c.range.start);
+            // A text put before an expression goes before a change that
+            // starts with it (`Math.ceil(` before a renamed name).
+            changes.sort_by_key(|c| (c.range.start, c.range.end));
             changes.dedup();
             messages::fill(source, &mut changes, &pass.filled);
             if let Some(at) = into_requests(&changes, &pass.requests) {

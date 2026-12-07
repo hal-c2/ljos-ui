@@ -490,8 +490,6 @@ pub enum Layout {
         root: bool,
         fill: &'static str,
     },
-    /// A `GridLayout` child's cell.
-    Cell { name: String },
     /// A layout in a layout.
     Fills {
         name: String,
@@ -994,10 +992,6 @@ impl fmt::Display for Layout {
                      `{ljos}` leaves it at the end{sized_by}; give a child `{fill}: true`"
                 )
             }
-            Layout::Cell { name } => write!(
-                f,
-                "`{name}` puts a child of a `GridLayout` where the pass does not yet follow Qt"
-            ),
             Layout::Fills { name, qt, ljos } => write!(
                 f,
                 "a `{name}` in a `{qt}` grows only where a child of it fills and is bounded by \
