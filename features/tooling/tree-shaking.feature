@@ -695,12 +695,11 @@ Feature: A program built from a directory carries only what its files reach
         import QtQuick
         import "logic.lts" as Logic
         Item {
-          id: root
-          width: Logic.square(3)
+          Item { id: box; width: Logic.square(3) }
           Timer {
             interval: 10; running: true
             onTriggered: {
-              console.log("width", root.width)
+              console.log("width", box.width)
               Qt.quit()
             }
           }
