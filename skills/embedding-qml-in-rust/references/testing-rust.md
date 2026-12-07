@@ -9,7 +9,7 @@
 - Screenshot tests with `ljos::render`
 - See also
 
-After reading this page, you will be able to verify your QML files and native type dump, drive the application from TypeScript tests on a virtual clock, write headless Rust unit and integration tests against `Engine` and `App::build`, drive custom visual items and accessibility trees with `TestWindow`, and render deterministic PNG screenshots.
+After reading this page, you will be able to verify your Ljós files and native type dump, drive the application from TypeScript tests on a virtual clock, write headless Rust unit and integration tests against `Engine` and `App::build`, drive custom visual items and accessibility trees with `TestWindow`, and render deterministic PNG screenshots.
 
 ## Checking QML and the native type dump
 
@@ -35,7 +35,7 @@ LJOS_TYPES=write cargo test --no-fail-fast   # writes ljostypes.json; commit it
 cargo test                                   # fails, naming that command, when it is stale
 ```
 
-If you want a Rust test to compile a directory of QML files and assert that there are zero warnings or errors without printing to standard error, enable the `dev-qml` feature in `[dev-dependencies]` and call `ljos::dev::compile_quiet(&dirs, Some(&engine))`. It returns the compiled `MapSource` along with every `Diagnostic`; `MapSource::keys()` and `MapSource::failures()` list the components that succeeded and those that failed.
+If you want a Rust test to compile a directory of `.ljos` and `.qml` files and assert that there are zero warnings or errors without printing to standard error, enable the `dev-qml` feature in `[dev-dependencies]` and call `ljos::dev::compile_quiet(&dirs, Some(&engine))`. It returns the compiled `MapSource` along with every `Diagnostic`; `MapSource::keys()` and `MapSource::failures()` list the components that succeeded and those that failed.
 
 ## Driving the application with `ljos test`
 
