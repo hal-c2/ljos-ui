@@ -8,6 +8,8 @@
 //! told later is masked with all of them, not only the ones there now.
 
 use std::collections::{HashSet, VecDeque};
+use std::ops::Range;
+use std::sync::{Arc, PoisonError, RwLock};
 
 use ljos_mcp_core::SurfaceError;
 use serde_json::Value;
@@ -96,12 +98,92 @@ pub(crate) fn mask_text<S: AsRef<str>>(s: &mut String, secrets: &[S]) {
     }
 }
 
+/// Masks a worker's inbox name, `owner (script)`. Its script is the last
+/// part of the path, cut when the worker started, before any mask saw the
+/// whole path: a secret that spans the path's last `/` no longer matches
+/// what is left, so the part of the script it covers, the secret's own
+/// last part, is masked too. A script's name may hold ` (` itself, and so
+/// may its owner's, so the script may start after any of them. What each
+/// secret covers is found in the name as it came, before any of it is
+/// masked: a mask put in first would cut into another secret, which would
+/// then no longer match and leave what it held outside the cut.
+pub(crate) fn mask_inbox_name<S: AsRef<str>>(name: &mut String, secrets: &[S]) {
+    let mut covered: Vec<Range<usize>> = Vec::new();
+    for secret in secrets {
+        let secret = secret.as_ref();
+        if secret.is_empty() {
+            continue;
+        }
+        // Overlapping matches too: each covers what it covers.
+        let mut from = 0;
+        while let Some(i) = name[from..].find(secret) {
+            let at = from + i;
+            covered.push(at..at + secret.len());
+            from = at + name[at..].chars().next().map_or(1, char::len_utf8);
+        }
+    }
+    if name.ends_with(')') {
+        let end = name.len() - 1;
+        let lasts: Vec<&str> = secrets
+            .iter()
+            .filter_map(|s| s.as_ref().rsplit_once(['/', '\\']).map(|(_, last)| last))
+            .filter(|last| !last.is_empty())
+            .collect();
+        for (open, _) in name.match_indices(" (") {
+            let at = open + 2;
+            let script = &name[at..end];
+            if let Some(len) = lasts
+                .iter()
+                .filter(|last| script.starts_with(**last))
+                .map(|last| last.len())
+                .max()
+            {
+                covered.push(at..at + len);
+            }
+        }
+    }
+    covered.sort_unstable_by_key(|r| r.start);
+    let mut merged: Vec<Range<usize>> = Vec::new();
+    for range in covered {
+        match merged.last_mut() {
+            Some(prev) if range.start <= prev.end => prev.end = prev.end.max(range.end),
+            _ => merged.push(range),
+        }
+    }
+    for range in merged.into_iter().rev() {
+        name.replace_range(range, REDACTED);
+    }
+}
+
 /// A refusal is an answer too: what a method threw or a script said may
 /// hold what a field hides.
 pub(crate) fn mask_error(e: &mut SurfaceError, secrets: &[String]) {
     mask_text(&mut e.message, secrets);
     if let Some(details) = e.details.as_mut() {
         mask_json(details, secrets);
+    }
+}
+
+/// The masks of the inspector's book ([`SecretBook::secrets`]) as the
+/// server's thread reads them. It tells the mailboxes without the UI
+/// thread, and a worker's inbox is named after its owner, which may be
+/// bound to what a hidden field holds: it is masked with what the book
+/// knows, as the UI thread masks its own rows.
+#[derive(Debug, Default)]
+pub(crate) struct SharedMasks(RwLock<Arc<[String]>>);
+
+impl SharedMasks {
+    /// Makes what `book` knows now the masks.
+    pub(crate) fn publish(&self, book: &SecretBook) {
+        *self.0.write().unwrap_or_else(PoisonError::into_inner) = book.secrets().into();
+    }
+
+    /// The masks, longest first.
+    pub(crate) fn get(&self) -> Arc<[String]> {
+        self.0
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 }
 
@@ -203,6 +285,59 @@ impl SecretBook {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_inbox_names_no_part_of_a_secret_that_was_its_script_path() {
+        let shown = |name: &str, secrets: &[&str]| {
+            let mut name = name.to_owned();
+            mask_inbox_name(&mut name, secrets);
+            name
+        };
+        let path = ["private/secret.js"];
+        assert_eq!(
+            shown("WorkerScript \"keeper\" (secret.js)", &path),
+            "WorkerScript \"keeper\" (<redacted>)"
+        );
+        // Only what the secret covers of the script is masked.
+        assert_eq!(
+            shown("WorkerScript \"keeper\" (secret.js)", &["app\\sec"]),
+            "WorkerScript \"keeper\" (<redacted>ret.js)"
+        );
+        assert_eq!(
+            shown("w hunter2 (rest.js)", &["hunter2"]),
+            "w <redacted> (rest.js)"
+        );
+        // A secret that is no path, or ends in a `/`, covers nothing the
+        // path's last part alone shows.
+        assert_eq!(
+            shown("w (secret.js)", &["secret", "private/"]),
+            "w (<redacted>.js)"
+        );
+        assert_eq!(shown("w (rest.js)", &path), "w (rest.js)");
+        // A shorter secret masked first would cut into the script before
+        // the path's last part is looked for.
+        assert_eq!(
+            shown(
+                "w (account-session42.js)",
+                &["private/account-session42.js", "account-"]
+            ),
+            "w (<redacted>)"
+        );
+        // A script whose name holds ` (` still starts after the owner's.
+        assert_eq!(
+            shown("w (report (final).js)", &["private/report (final).js"]),
+            "w (<redacted>)"
+        );
+        // An owner's name may hold ` (` too: the script's mask must not cut
+        // into a secret that spans it before that secret is looked for.
+        assert_eq!(
+            shown(
+                "w account (token (rest.js)",
+                &["account (token", "private/token"]
+            ),
+            "w <redacted> (rest.js)"
+        );
+    }
 
     #[test]
     fn a_secret_stays_known_after_its_field_lets_it_go() {

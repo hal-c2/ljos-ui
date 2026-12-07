@@ -336,6 +336,7 @@ setter tries to write `depth` and logs the error it gets.
 | `Then the property "p" of "o" is V` | equals; numbers compare numerically, colours are lower-case hex |
 | `Then the property "p" of "o" is not V` | differs |
 | `Then the property "p" of "o" is at least N` / `is at most N` | numeric bound |
+| `Then the property "p" of "o" becomes V within N milliseconds` | equals, looked at every 20 ms of application time until it does or N milliseconds have passed: for what another thread (a worker) answers |
 | `Then the property "p" of "o" is within T of N` | numeric, give or take `T` (values an easing curve computes) |
 | `Then setting the property "p" of "o" to V is rejected` | the application refuses the assignment |
 | `Then loading "X.qml" is rejected` | the file does not load (syntax error, unknown type) |
@@ -452,6 +453,7 @@ into the answer's structured content.
 | `When the agent inspects the reference of the "role" named "name"` | `app_inspect` with the reference a snapshot or a search gave for that item |
 | `When the agent calls the tool "name"` / `Given the agent has called the tool "name"` | any tool, without arguments |
 | `When the agent calls the tool "name" with:` + doc string | any tool, with the arguments in the doc string (labelled `json`) |
+| `When the agent calls the tool "name" until the answer's "/pointer" is V within N milliseconds, with:` + doc string (also `… is at least N within …`) | the tool, called again every 20 ms of application time until its answer holds V or N milliseconds have passed; the last answer is the one the next steps read |
 | `When the agent calls the tool "name" on the reference of the "role" named "name"` (also `… with:` + doc string) | any tool with `target` set to the reference a snapshot or a search gave for that item; the doc string holds the other arguments |
 | `When the agent calls the tool "app_batch" with N steps of "tool"` | a batch of N steps that press a key, for the limit on steps |
 | `When the agent asks for the log since its last request` | `app_logs` from where the last `app_logs` answer ended |
@@ -470,6 +472,7 @@ into the answer's structured content.
 | `Then the answer's "/pointer" has N entries` / `is absent` | a list or an object of N entries; nothing at all |
 | `Then the answer is at most N bytes` | each copy of the answer, the data and the text, is that small |
 | `Then the answer does not contain "text"` | neither its text nor its structured content |
+| `Then the answer's text contains "text"` / `matches "regex"` | the text the tool gave, not its structured content; `matches` tries the pattern on each line, so it passes when one line matches and cannot match across lines |
 | `Then the inspected property "p" is "provenance"` | `"assigned"`, `"bound"`, `"animated"`, `"host"` or `"default"` |
 | `Then the inspected property "p" is assigned by "devtools"` / `is not assigned by "devtools"` | who assigned a property that was assigned: the agent, through `app_set_property` |
 | `Then the inspected property "p" has the value "text"` / `was written at line N` / `is bound at tier T` | the tier is `0`, `1` or `js` |

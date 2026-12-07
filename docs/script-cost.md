@@ -67,7 +67,15 @@ Tried in this order:
 
 The first two need the authoring tools, which `ljos run` links: it reads and compiles the file away from the application, after the UI thread has answered, so asking never holds up a frame. An application that links the inspector but not the authoring tools gives the third form.
 
+## Workers
+
+A `WorkerScript` or `Worker` runs its script on a thread of its own (ARCHITECTURE.md §3.2), so its time costs the UI no frame: it delays the worker's answers. The same recording times it. While `bindings` or `script` records, each worker counts the time its handler takes per message on its own thread: from the call to the end of the promise jobs it made, less any wait for room in the UI's inbox. Turning the recording on starts the counts again, and a message open when the recording starts or stops is not counted, as a binding's run open then is not. A worker that ends while the recording runs (one of an earlier source, one stopped, one whose owner is destroyed) keeps its row until the recording ends; a message a stop cuts off is counted as the worker's thread unwinds, so one stopped in its first message is still listed. Off a recording `workers` is empty, as the hints are.
+
+`app_frames` with `script` lists them in `workers`, apart from the hints, the most script time first. Each row has the owner (`object`, `type`, `name`, masked as a log is when the name holds what a field that hides its text holds), its script (`source`), its thread, `script_runs`, `script_us`, `mean_script_us` and `longest_script_us`. The row is `late` when one message took 100 ms or more, about where a person notices an answer come after what asked for it. The frame thresholds above do not apply to a worker. The text says each worker's time and, for a late one, to split the work so each message answers sooner, or to move it into Rust.
+
+The counts are atomics the worker's thread keeps. The inspector reads them without asking the thread or the UI's inbox, so measuring never wakes the UI thread for each message. While nobody records, the only cost is one flag load a message. What a worker's answer costs on the UI thread is the owner's `onMessage` handler, which is a handler of the UI like any other and is hinted as one.
+
 ## Not yet
 
-- **Workers.** Script off the UI thread (`WorkerScript`, which has no runtime in Ljós yet) is not measured. A hint for it needs the worker's own JavaScript host to count its script time per handler as this engine does, switched on and off by the same recording, and to send its rows to the inspector over the bounded message path a worker talks to the engine by (`UiHandle`), so that measuring a worker never blocks the UI thread and nothing is measured while nobody records. Its cheaper form differs too: work already off the UI thread costs a frame only through the messages it posts, so the hint would weigh the time to the result rather than the frame.
+- **A worker's own advice.** A worker's row says its script time and, when late, to split the work or move it into Rust; no rewrite or declaration is looked for in its script, which runs outside the engine's tiers.
 - **The observer page.** The Bindings page can show the hints beside the profile; it asks `app_frames` with `script` as it asks `bindings`.

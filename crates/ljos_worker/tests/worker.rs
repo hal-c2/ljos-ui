@@ -306,6 +306,8 @@ fn a_value_that_cannot_be_copied_is_a_warning_and_the_worker_goes_on() {
 
 #[test]
 fn answers_come_back_in_the_order_sent() {
+    // Refusals, wakes, faults and the heap are counted only while observed.
+    let _observed = ljos_runtime::observe::enable();
     let (mut owner, ui) = Owner::new(512);
     let worker = start(ui, script("echo.js", ECHO), WorkerConfig::default());
     for i in 0..200 {
@@ -321,6 +323,8 @@ fn answers_come_back_in_the_order_sent() {
 
 #[test]
 fn an_exception_is_a_warning_and_the_next_message_is_answered() {
+    // Refusals, wakes, faults and the heap are counted only while observed.
+    let _observed = ljos_runtime::observe::enable();
     let (mut owner, ui) = Owner::new(64);
     let text = "WorkerScript.onMessage = function (message) {
     if (message === \"boom\") throw new Error(\"boom\")
@@ -371,6 +375,8 @@ fn a_missing_file_warns_and_the_worker_is_ready() {
 
 #[test]
 fn running_out_of_heap_is_a_fault_and_the_worker_answers_the_next_message() {
+    // Refusals, wakes, faults and the heap are counted only while observed.
+    let _observed = ljos_runtime::observe::enable();
     let (mut owner, ui) = Owner::new(64);
     let text = "WorkerScript.onMessage = function (m) {
     if (m === 'hog') { var a = []; while (true) a.push(new Array(100000).fill(m)) }
@@ -508,6 +514,8 @@ fn a_worker_retired_with_grace_answers_what_runs_and_cuts_what_outlasts_it() {
 
 #[test]
 fn a_panic_ends_the_worker_and_what_is_sent_after_is_refused() {
+    // Refusals, wakes, faults and the heap are counted only while observed.
+    let _observed = ljos_runtime::observe::enable();
     let (mut owner, ui) = Owner::new(64);
     let worker = start(ui, script("echo.js", ECHO), WorkerConfig::default());
     owner.ready();
@@ -527,6 +535,8 @@ fn a_panic_ends_the_worker_and_what_is_sent_after_is_refused() {
 
 #[test]
 fn a_full_inbox_refuses_and_says_so_once() {
+    // Refusals, wakes, faults and the heap are counted only while observed.
+    let _observed = ljos_runtime::observe::enable();
     // The UI inbox holds one delivery, and `Ready` fills it: the worker's
     // answer to the first message waits for room the owner does not make
     // until every message is sent, so the worker takes nothing meanwhile.
@@ -604,6 +614,8 @@ fn dropping_a_worker_that_waits_for_room_in_the_ui_inbox_does_not_hang() {
 #[cfg(target_os = "linux")]
 #[test]
 fn an_idle_worker_thread_does_not_wake() {
+    // Refusals, wakes, faults and the heap are counted only while observed.
+    let _observed = ljos_runtime::observe::enable();
     let (mut owner, ui) = Owner::new(64);
     let worker = start(ui, script("echo.js", ECHO), WorkerConfig::default());
     worker.send(s("one")).expect("room");
@@ -946,6 +958,8 @@ fn the_script_logs_through_its_owner() {
 
 #[test]
 fn the_heap_is_measured_once_the_worker_is_idle() {
+    // Refusals, wakes, faults and the heap are counted only while observed.
+    let _observed = ljos_runtime::observe::enable();
     let (mut owner, ui) = Owner::new(64);
     let worker = start(ui, script("echo.js", ECHO), WorkerConfig::default());
     let probe = worker.probe();
@@ -1104,6 +1118,8 @@ WorkerScript.onMessage = function (m) { sent = false; down(); WorkerScript.sendM
 
 #[test]
 fn promise_jobs_a_timed_out_message_left_are_not_a_second_fault() {
+    // A worker counts its faults only while it is observed.
+    let _observed = ljos_runtime::observe::enable();
     let (mut owner, ui) = Owner::new(64);
     let text = "WorkerScript.onMessage = function (m) {
     if (m === 'spin') { Promise.resolve().then(function () { while (true) {} }); while (true) {} }
@@ -1132,6 +1148,8 @@ fn promise_jobs_a_timed_out_message_left_are_not_a_second_fault() {
 fn a_module_answer_out_of_heap_is_collected_after() {
     // Garbage that holds itself is freed only by a collection: after the
     // fault the heap is back to what the script keeps.
+    // The heap is measured only while the worker is observed.
+    let _observed = ljos_runtime::observe::enable();
     let (mut owner, ui) = Owner::new(64);
     let limit = 16 * 1024 * 1024;
     let text = "export async function onMessage(m) {
@@ -1157,6 +1175,7 @@ fn a_module_answer_out_of_heap_is_collected_after() {
     assert_eq!(owner.faults()[0].kind(), "JsOutOfMemory");
     asleep(worker.thread_name());
     let heap = worker.stats().heap_bytes;
+    assert!(heap > 0, "the heap was not measured after the fault");
     assert!(heap < (limit / 2) as u64, "{heap} bytes after the fault");
 }
 
@@ -1570,4 +1589,148 @@ WorkerScript.onMessage = function (m) { WorkerScript.sendMessage('\\ud800') }";
     assert_eq!(owner.replies(), vec![s("\u{FFFD}")]);
     assert!(owner.warnings().is_empty(), "{:?}", owner.warnings());
     assert!(owner.faults().is_empty(), "{:?}", owner.faults());
+}
+
+#[test]
+fn a_worker_is_listed_among_the_mailboxes_by_its_name() {
+    let _observed = ljos_runtime::observe::enable();
+    let (mut owner, ui) = Owner::new(64);
+    let name = "Owner#listed (echo.js)";
+    let config = WorkerConfig {
+        name: Some(name.to_owned()),
+        ..WorkerConfig::default()
+    };
+    let worker = start(ui, script("echo.js", ECHO), config);
+    owner.ready();
+    worker.send(s("one")).expect("room");
+    owner.until("the answer", |got| count_replies(got) == 1);
+    let sample = |name: &str| {
+        ljos_runtime::observe::mailboxes(4)
+            .into_iter()
+            .find(|m| m.name == name)
+    };
+    let listed = sample(name).expect("the worker's inbox is listed");
+    assert_eq!(listed.kind, ljos_runtime::MailboxKind::Inbox);
+    assert_eq!(listed.capacity, 256);
+    assert_eq!(listed.sent, 1);
+    assert_eq!(listed.senders, 1);
+    assert_eq!(listed.thread.as_deref(), Some(worker.thread_name()));
+    assert_eq!(worker.probe().mailbox(), name);
+    drop(worker);
+    assert!(
+        sample(name).is_none(),
+        "an ended worker's inbox is not listed"
+    );
+}
+
+#[test]
+fn a_recorded_worker_counts_the_time_its_script_takes() {
+    let (mut owner, ui) = Owner::new(64);
+    let text = "WorkerScript.onMessage = function (m) {
+    var end = Date.now() + m; while (Date.now() < end) {}
+    WorkerScript.sendMessage(m)
+}";
+    let worker = start(ui, script("busy.js", text), WorkerConfig::default());
+    owner.ready();
+    let probe = worker.probe();
+    worker.send(n(5.0)).expect("room");
+    owner.until("the first answer", |got| count_replies(got) == 1);
+    let unrecorded = probe.stats();
+    assert!(!unrecorded.profiled);
+    assert_eq!(unrecorded.script_runs, 0, "counted while nobody recorded");
+    probe.set_profiled(true);
+    worker.send(n(30.0)).expect("room");
+    worker.send(n(5.0)).expect("room");
+    owner.until("the answers", |got| count_replies(got) == 3);
+    let give_up = Instant::now() + PATIENCE;
+    while !probe.at_rest() {
+        assert!(Instant::now() < give_up, "never at rest");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let recorded = probe.stats();
+    assert_eq!(recorded.script_runs, 2);
+    // `Date.now()` counts whole milliseconds, so a loop that starts just
+    // before a tick ends up to a millisecond short of what it was sent.
+    assert!(
+        recorded.longest_script >= Duration::from_millis(29),
+        "the 30 ms message took {:?} in script",
+        recorded.longest_script
+    );
+    assert!(
+        recorded.script >= Duration::from_millis(33),
+        "the 30 ms and 5 ms messages took {:?} in script",
+        recorded.script
+    );
+    // Recording again starts afresh.
+    probe.set_profiled(false);
+    probe.set_profiled(true);
+    assert_eq!(probe.stats().script_runs, 0);
+}
+
+/// Waits until `probe` says `what`, failing with its counters if it never does.
+fn until_probe(
+    probe: &ljos_worker::WorkerProbe,
+    what: &str,
+    ok: impl Fn(&ljos_worker::WorkerProbe) -> bool,
+) {
+    let give_up = Instant::now() + PATIENCE;
+    while !ok(probe) {
+        assert!(
+            Instant::now() < give_up,
+            "never {what}: {:?}",
+            probe.stats()
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+#[test]
+fn a_message_open_when_the_recording_changes_is_not_counted() {
+    // As the engine's own recording: a run open when it starts or stops
+    // ends unseen, so a window holds only what ran inside it.
+    let (mut owner, ui) = Owner::new(64);
+    let text = "WorkerScript.onMessage = function (m) {
+    var end = Date.now() + m; while (Date.now() < end) {}
+    WorkerScript.sendMessage(m)
+}";
+    let worker = start(ui, script("busy.js", text), WorkerConfig::default());
+    owner.ready();
+    let probe = worker.probe();
+    probe.set_profiled(true);
+    worker.send(n(1.0)).expect("room");
+    owner.until("the first answer", |got| count_replies(got) == 1);
+    until_probe(&probe, "at rest", ljos_worker::WorkerProbe::at_rest);
+    assert_eq!(probe.stats().script_runs, 1);
+
+    // Stopped while a message runs: what was counted stays, the open
+    // message is not added after the stop.
+    worker.send(n(300.0)).expect("room");
+    until_probe(&probe, "running", |p| p.stats().running);
+    probe.set_profiled(false);
+    owner.until("the second answer", |got| count_replies(got) == 2);
+    until_probe(&probe, "at rest", ljos_worker::WorkerProbe::at_rest);
+    assert_eq!(
+        probe.stats().script_runs,
+        1,
+        "a message open at the stop was counted after it"
+    );
+
+    // Restarted while a message runs: the new window does not take a
+    // message that began before it. This sees only the outcome: the
+    // recording is read long before this thread sees the message running.
+    // That it is read before the message is said to run is held in place
+    // by `thread::tests::a_message_reads_the_recording_before_it_is_said_to_run`.
+    probe.set_profiled(true);
+    worker.send(n(300.0)).expect("room");
+    until_probe(&probe, "running", |p| p.stats().running);
+    probe.set_profiled(false);
+    probe.set_profiled(true);
+    owner.until("the third answer", |got| count_replies(got) == 3);
+    until_probe(&probe, "at rest", ljos_worker::WorkerProbe::at_rest);
+    let s = probe.stats();
+    assert_eq!(
+        (s.script_runs, s.script),
+        (0, Duration::ZERO),
+        "a message begun before the recording restarted was counted in it"
+    );
 }
