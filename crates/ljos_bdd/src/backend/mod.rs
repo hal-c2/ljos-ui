@@ -1380,6 +1380,29 @@ pub trait Platform: Backend {
         Err(BackendError::NotImplemented("a microphone the system has"))
     }
 
+    /// The system has Ljós's fake cameras and microphones, the ones
+    /// `--fake-media-devices` puts in, and none other. Said before the QML.
+    fn use_fake_media_devices(&mut self) -> Result<()> {
+        Err(BackendError::NotImplemented("Ljós's fake media devices"))
+    }
+
+    /// The system has a speaker the scenario listens to. Said before the
+    /// QML.
+    fn add_speaker(&mut self) -> Result<()> {
+        Err(BackendError::NotImplemented(
+            "a speaker the scenario listens to",
+        ))
+    }
+
+    /// Lets `ms` milliseconds pass and says what the speaker played in
+    /// them: its frames a second and its first channel. What it played
+    /// before is not heard.
+    fn speaker_plays(&mut self, _ms: u64) -> Result<(u32, Vec<f32>)> {
+        Err(BackendError::NotImplemented(
+            "a speaker the scenario listens to",
+        ))
+    }
+
     /// The names of the microphones capturing now, once for each capture.
     fn microphones_capturing(&mut self) -> Result<Vec<String>> {
         Err(BackendError::NotImplemented("a microphone the system has"))

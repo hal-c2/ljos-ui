@@ -13,10 +13,11 @@
 
 @ljos-only
 Feature: WebRTC audio and video between two connections
-  A camera's pictures and a tone go from one connection to the other: the
-  pictures as H.264, the tone as Opus. A received track is muted until
-  its first picture or sound is decoded. The receiving track shows its
-  pictures in a `VideoOutput` and says how loud its sound is in its
+  A camera's pictures and a tone or a microphone's sound go from one
+  connection to the other: the pictures as H.264, the sound as Opus. A
+  received track is muted until its first picture or sound is decoded.
+  The receiving track shows its pictures in a `VideoOutput`, plays its
+  sound on an `AudioOutput`, and says how loud its sound is in its
   receiver's `audioLevel`. Encoding and decoding happen away from the
   application's thread, which only hands packets on.
 
@@ -133,6 +134,87 @@ Feature: WebRTC audio and video between two connections
       When the application's wakes are counted
       And 60 seconds pass
       Then the application woke at most 0 times since its wakes were counted
+
+  Rule: A call carries a microphone, and what is received plays on an output
+
+    Background:
+      Given the system has a microphone named "Desk microphone" that hears a 440 Hz tone at level 0.5
+      And the scenario listens to the system's speaker
+      And the file "Peer.qml":
+        """ljos
+        import Ljos.Core
+        import Ljos.WebRtc
+        PeerConnection {
+          property PeerConnection other
+          property int offer: -1
+          property int answer: -1
+          property RtpReceiver heard: null
+          property RtpSender spoke: null
+          property var speaker: null
+          function call(tracks) {
+            for (const t of tracks) spoke = addTrack(t, ["call"])
+            offer = createOffer({})
+          }
+          onIceCandidate: (candidate) => other.addIceCandidate(candidate)
+          onTrack: (receiver, track) => { track.audioOutput = speaker; heard = receiver }
+          onResolved: (request, value) => {
+            if (request === offer) { setLocalDescription(value); other.setRemoteDescription(value); other.answer = other.createAnswer({}) }
+            if (request === answer) { setLocalDescription(value); other.setRemoteDescription(value) }
+          }
+        }
+        """
+      And the QML:
+        """ljos
+        import Ljos.Ui
+        import Ljos.WebRtc
+        import QtMultimedia
+        Item {
+          objectName: "root"
+          AudioInput { id: mic }
+          MediaTrack { id: voice; objectName: "voice"; microphone: mic }
+          AudioOutput { id: out; objectName: "out" }
+          function start() { alice.call([voice]) }
+          function unplug() { bob.heard.track.audioOutput = undefined }
+          Peer { id: alice; objectName: "alice"; other: bob }
+          Peer { id: bob; objectName: "bob"; other: alice; speaker: out }
+        }
+        """
+
+    # A sine peaking at half of full scale has an RMS of 0.354.
+    Scenario: The microphone is heard at the other end at its level
+      When the method "start" of "root" is called
+      And 3 seconds pass
+      Then the property "kind" of "voice" is "audio"
+      And the microphone "Desk microphone" is capturing
+      And the property "spoke.packetsSent" of "alice" is at least 40
+      And the property "heard.framesDecoded" of "bob" is at least 40
+      And the property "heard.audioLevel" of "bob" is within 0.05 of 0.354
+
+    Scenario: What is received plays on the track's audio output
+      When the method "start" of "root" is called
+      And 3 seconds pass
+      Then the speaker is playing sound at a level within 0.05 of 0.354
+      And the speaker is playing a 440 Hz tone
+
+    Scenario: A muted output plays silence
+      When the method "start" of "root" is called
+      And the property "muted" of "out" is set to true
+      And 3 seconds pass
+      Then the speaker is playing sound at a level within 0.01 of 0
+
+    Scenario: A track taken from its output plays there no more
+      When the method "start" of "root" is called
+      And 3 seconds pass
+      And the method "unplug" of "root" is called
+      Then the speaker is playing nothing
+
+    Scenario: A track that is no longer sent leaves the microphone alone
+      When the method "start" of "root" is called
+      And 1 second passes
+      And the method "close" of "alice" is called
+      And the method "close" of "bob" is called
+      And 100 milliseconds pass
+      Then the microphone "Desk microphone" is not capturing
 
   Rule: A track costs nothing until it is sent
 

@@ -48,7 +48,7 @@ Item {
 }
 ```
 
-In a `.qml` file, a single- or double-quoted string literal may span multiple lines; the line break (`\n`) and any leading spaces on the next line become part of the string. Imported `.js` files are parsed as standard JavaScript, where an unescaped line break inside a single- or double-quoted string is a syntax error.
+In a `.ljos` or `.qml` file, a single- or double-quoted string literal may span multiple lines; the line break (`\n`) and any leading spaces on the next line become part of the string. Imported `.js` files are parsed as standard JavaScript, where an unescaped line break inside a single- or double-quoted string is a syntax error.
 
 ## Imported `.js` files and `.pragma library`
 
@@ -79,7 +79,7 @@ Item {
 
 A script file that begins with `.pragma library` is shared across all QML components that import it; a script without `.pragma library` is instantiated per importing component instance. In both cases:
 
-- Relative paths passed to `Qt.resolvedUrl(...)` or `Qt.createComponent(...)` inside a `.js` file are resolved against the `.js` file's own path, regardless of which `.qml` file called the function.
+- Relative paths passed to `Qt.resolvedUrl(...)` or `Qt.createComponent(...)` inside a `.js` file are resolved against the `.js` file's own path, regardless of which file called the function.
 - `Error` objects created or thrown in a binding, handler, or `.js` file carry `fileName` and `lineNumber` properties pointing to the file and line where the error was created.
 
 ## Value types and QML objects in JavaScript

@@ -1,13 +1,13 @@
 ---
 title: QML in Ljós
-description: How Ljós reads a QML file as a tree of objects, resolves names and types ahead of time, and compiles bindings into its intermediate representation.
+description: How Ljós reads a Ljós file as a tree of objects, resolves names and types ahead of time, and compiles bindings into its intermediate representation.
 section: language
 order: 1
 ---
 
 # QML in Ljós
 
-After reading this page, you will understand how a `.qml` file forms a tree of objects in Ljós, how `id` and `parent` names are resolved, where semicolons belong, and what the compiler does with your files before your application runs.
+After reading this page, you will understand how a `.ljos` file forms a tree of objects in Ljós, how `id` and `parent` names are resolved, where semicolons belong, and what the compiler does with your files before your application runs.
 
 ## Declarative files, typed scripts
 
@@ -49,7 +49,7 @@ Files that import `QtQuick` and the other modules existing QML uses run too, wit
 
 ## Objects and the tree
 
-A QML file defines a single root object and the tree of child objects nested inside it. Every file begins with its `import` statements, followed by the root object declaration. Inside an object's braces, you write property assignments, property declarations, signals, JavaScript functions, and child objects.
+A file defines at most one root object and the tree of child objects nested inside it; a file holding only `export component` declarations has none. Every file begins with its `import` statements, followed by its declarations. Inside an object's braces, you write property assignments, property declarations, signals, JavaScript functions, and child objects.
 
 ```qml
 import Ljos.Ui

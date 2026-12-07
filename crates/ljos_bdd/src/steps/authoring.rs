@@ -496,6 +496,86 @@ fn static_stands_alone(_w: &mut LjosWorld) -> StepResult {
     crate::author::static_program_stands_alone()
 }
 
+// A program of a set that loads a module the first time a file imports it
+// (features/tooling/runtime-modules.feature, step D2 of
+// docs/research/15-runtime-modules.md): laid out from the scenario's own
+// files with every module library the bundle makes, and run headless.
+
+#[given(regex = r#"^a program built with "([^"]+)"$"#)]
+fn program_built(w: &mut LjosWorld, flags: String) -> StepResult {
+    w.author().0.build_program(&flags)
+}
+
+#[given(regex = r#"^a program built with "([^"]+)" that has loaded "([^"]+)"$"#)]
+fn program_that_loaded(w: &mut LjosWorld, flags: String, uri: String) -> StepResult {
+    w.author().0.program_that_loaded(&flags, &uri)
+}
+
+#[given(regex = r#"^the file "(lib/[^"]+)" is removed$"#)]
+fn set_file_removed(w: &mut LjosWorld, file: String) -> StepResult {
+    w.author().0.program()?.remove(&file)
+}
+
+#[given(regex = r#"^"(lib/[^"]+)" is replaced by the same module from another build$"#)]
+fn set_file_of_another_build(w: &mut LjosWorld, file: String) -> StepResult {
+    w.author().0.program()?.from_other_build(&file)
+}
+
+#[when(regex = r#"^the program loads "([^"]+)"$"#)]
+fn program_loads(w: &mut LjosWorld, file: String) -> StepResult {
+    let (author, files) = w.author_acts();
+    author.program_loads(files, &file)
+}
+
+#[when("the item that imported it is destroyed")]
+fn module_item_destroyed(w: &mut LjosWorld) -> StepResult {
+    w.author().0.program()?.item_gone()
+}
+
+#[when(regex = r"^the program is idle for (\d+) seconds?$")]
+fn program_idle(w: &mut LjosWorld, seconds: u64) -> StepResult {
+    w.author()
+        .0
+        .program()?
+        .leave_idle(std::time::Duration::from_secs(seconds))
+}
+
+#[then(regex = r#"^the log says "(.*)"$"#)]
+fn program_log_says(w: &mut LjosWorld, text: String) -> StepResult {
+    w.author().0.program()?.log_says(&unquoted(&text))
+}
+
+#[then(regex = r#"^the program's loaded modules are ((?:"[^"]+"(?:, | and )?)+)$"#)]
+fn program_loaded_modules(w: &mut LjosWorld, list: String) -> StepResult {
+    let uris: Vec<String> = list
+        .split('"')
+        .skip(1)
+        .step_by(2)
+        .map(str::to_owned)
+        .collect();
+    w.author().0.program()?.loaded_modules_are(&uris)
+}
+
+#[then("the program's loaded modules are empty")]
+fn program_loaded_no_modules(w: &mut LjosWorld) -> StepResult {
+    w.author().0.program()?.loaded_modules_are(&[])
+}
+
+#[then(regex = r#"^no file under "([^"]+)" is mapped by the program$"#)]
+fn program_maps_nothing_under(w: &mut LjosWorld, dir: String) -> StepResult {
+    w.author().0.program()?.maps_nothing_under(&dir)
+}
+
+#[then(regex = r#"^loading fails with "(.*)"$"#)]
+fn program_loading_fails(w: &mut LjosWorld, text: String) -> StepResult {
+    w.author().0.program()?.failed_with(&unquoted(&text))
+}
+
+#[then("the program used no CPU time while idle")]
+fn program_used_no_cpu(w: &mut LjosWorld) -> StepResult {
+    w.author().0.program()?.used_no_cpu()
+}
+
 // A packed application (features/tooling/packed-log.feature): the project
 // compiled into a pack and run by a program on the `ljos` facade.
 

@@ -1,4 +1,4 @@
-//! `ljos fmt`: lay QML files out.
+//! `ljos fmt`: lay `.ljos` and `.qml` files out.
 //!
 //! The layout is `ljos_fmt`'s, the same one the authoring server's
 //! `qml_format` gives, so a file an agent formatted is one this command
@@ -27,8 +27,8 @@ use crate::walk::{files_below, is_qml};
 
 #[derive(Args)]
 pub struct Fmt {
-    /// The files to lay out, or directories for every `.qml` file below
-    /// them; `-` reads standard input and writes the result to standard
+    /// The files to lay out, or directories for every `.ljos` and `.qml`
+    /// file below them; `-` reads standard input and writes the result to standard
     /// output.
     #[arg(required = true)]
     paths: Vec<PathBuf>,

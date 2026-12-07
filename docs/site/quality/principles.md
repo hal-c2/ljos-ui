@@ -59,7 +59,7 @@ Some modules and features are outside Ljós's scope for now:
 
 - **3D, web, location, and graphing modules:** `Qt3D`, `QtLocation`, `QtGraphs`, and `Qt.labs` modules are not supported. `QtQuick3D` is being built, drawn with wgpu. `QtWebEngine` is an opt-in build feature (`webengine`) that shows pages with the Chromium Embedded Framework. `QtQuick.Particles` supports systems, emitters, image particles, and seeded simulations, while affectors, trails, and sprite particles are not included. `ShaderEffect` with custom GLSL shaders is supported on the GL painter only.
 - **C++ `QObject` source compatibility:** Native types are written in Rust rather than C++.
-- **A JavaScript debugger:** Because `quickjs-ng` has no debugger API, Ljós focuses on logging, stack traces with QML file and line numbers, and development overlays instead.
+- **A JavaScript debugger:** Because `quickjs-ng` has no debugger API, Ljós focuses on logging, stack traces with file and line numbers, and development overlays instead.
 - **Non-QtQuick QML dialects:** Terminal UI dialects or other non-QtQuick QML vocabularies are out of scope.
 
 ## Engineering principles

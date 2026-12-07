@@ -233,12 +233,13 @@ pub mod reload {
 pub mod media {
     pub use ljos_media::{
         AudioFrame, CameraFrames, CameraInfo, CameraPosition, CameraService, CameraTap,
-        CameraTapError, Capture, DecodeError, Decoder, FakeCameras, FakeMicrophones, FrameError,
-        MediaStream, MicrophoneInfo, MicrophoneSamples, MicrophoneService, MicrophoneTap,
-        MicrophoneTapError, NoCameras, NoMicrophones, PixelFormat, Plane, StreamError,
-        StreamFormat, StreamOptions, StridedPlane, VideoFrame, VideoFrameInput, VideoSink,
-        YuvColour, YuvMatrix, cameras, microphones, set_cameras, set_microphones, tap_camera,
-        tap_microphone,
+        CameraTapError, Capture, DecodeError, Decoder, FakeCameras, FakeMicrophones, FakeSpeaker,
+        FrameError, LIVE_AHEAD, LiveFeed, LiveSound, LiveSoundError, MOVING_SIZE, MediaStream,
+        MicrophoneInfo, MicrophoneSamples, MicrophoneService, MicrophoneTap, MicrophoneTapError,
+        NoCameras, NoMicrophones, PixelFormat, Plane, StreamError, StreamFormat, StreamOptions,
+        StridedPlane, VideoFrame, VideoFrameInput, VideoSink, YuvColour, YuvMatrix, cameras,
+        microphones, moving_picture, play_live, set_cameras, set_microphones, tap_camera,
+        tap_microphone, use_fake_devices, use_fake_speaker,
     };
 }
 #[cfg(feature = "render")]
@@ -366,6 +367,18 @@ pub use ljos_engine::log_to_stderr;
 pub use ljos_engine::module;
 #[cfg(not(target_arch = "wasm32"))]
 pub use ljos_engine::{ComponentSource, Engine, MapSource, ObjectId, ReloadError};
+/// The headers the shared runtime and its module libraries export for
+/// each other (docs/research/15-runtime-modules.md §3.2): what
+/// `ljos_dylib::export_module!` writes into a module, and what the loader
+/// checks before any of the module's code runs.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod modules {
+    pub use ljos_engine::{
+        HEADER_VERSION, LoadedModule, MODULE_MAGIC, MODULE_SYMBOL, MODULES_LOG_CATEGORY,
+        ModuleHeader, ModuleStr, RUNTIME_MAGIC, RUNTIME_SYMBOL, RuntimeHeader, RuntimeLibrary,
+        SetId, UriList, set_id_hex,
+    };
+}
 /// Waits until every line [`log_to_stderr`] queued so far is written, at
 /// most two seconds: what a host that opened the application with
 /// [`App::build`] and writes its log to stderr calls before it ends, so

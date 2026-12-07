@@ -337,6 +337,10 @@ pub struct Options {
     styles: Vec<String>,
     /// The crates the program registers whole, which `modules.rs` names.
     crates: Vec<Crate>,
+    /// The crates the QML is compiled against that `modules.rs` leaves
+    /// out: the shared runtime loads each from the set when a file
+    /// imports it (docs/research/15-runtime-modules.md §4).
+    loaded: Vec<Crate>,
 }
 
 /// The file that claims an address in a pack ([`Options::pack`]).
@@ -368,6 +372,7 @@ impl Default for Options {
             keep: Vec::new(),
             styles: Vec::new(),
             crates: Vec::new(),
+            loaded: Vec::new(),
         }
     }
 }
@@ -469,6 +474,21 @@ impl Options {
     pub fn registering(mut self, crates: &[Crate]) -> Self {
         self.crates.extend_from_slice(crates);
         self
+    }
+
+    /// The QML is also compiled against `crates`, which the program does
+    /// not register: a program on the shared runtime loads each as a
+    /// module library of its set the first time a file imports it, so
+    /// `modules.rs` names none of them and the program links none.
+    #[must_use]
+    pub fn loading(mut self, crates: &[Crate]) -> Self {
+        self.loaded.extend_from_slice(crates);
+        self
+    }
+
+    /// Every crate the QML is compiled against.
+    fn compiled_against(&self) -> Vec<Crate> {
+        self.crates.iter().chain(&self.loaded).copied().collect()
     }
 
     /// How this build shakes: not at all when the pack carries its sources.
@@ -696,8 +716,12 @@ impl Options {
         register: impl Fn(&Engine),
         out: &Path,
     ) -> Result<(), BuildError> {
-        let (source, oracle, engine) =
-            registered_source(dirs, &self.crates, register, self.controls_style(dirs))?;
+        let (source, oracle, engine) = registered_source(
+            dirs,
+            &self.compiled_against(),
+            register,
+            self.controls_style(dirs),
+        )?;
         self.write_pack(&source, dirs, &engine, &oracle, out)
             .map(drop)
     }
@@ -709,8 +733,12 @@ impl Options {
         register: impl Fn(&Engine),
         out: &Path,
     ) -> Result<Vec<CompiledFile>, BuildError> {
-        let (source, oracle, engine) =
-            registered_source(dirs, &self.crates, register, self.controls_style(dirs))?;
+        let (source, oracle, engine) = registered_source(
+            dirs,
+            &self.compiled_against(),
+            register,
+            self.controls_style(dirs),
+        )?;
         let pack = self.write_pack(&source, dirs, &engine, &oracle, out)?;
         write_rust(&pack, &oracle, &out.with_extension("rs"))
     }
@@ -722,8 +750,12 @@ impl Options {
         types: &Path,
         out: &Path,
     ) -> Result<(), BuildError> {
-        let (source, oracle, engine) =
-            typed_source(dirs, types, &self.crates, self.controls_style(dirs))?;
+        let (source, oracle, engine) = typed_source(
+            dirs,
+            types,
+            &self.compiled_against(),
+            self.controls_style(dirs),
+        )?;
         self.write_pack(&source, dirs, &engine, &oracle, out)
             .map(drop)
     }
@@ -735,8 +767,12 @@ impl Options {
         types: &Path,
         out: &Path,
     ) -> Result<Vec<CompiledFile>, BuildError> {
-        let (source, oracle, engine) =
-            typed_source(dirs, types, &self.crates, self.controls_style(dirs))?;
+        let (source, oracle, engine) = typed_source(
+            dirs,
+            types,
+            &self.compiled_against(),
+            self.controls_style(dirs),
+        )?;
         let pack = self.write_pack(&source, dirs, &engine, &oracle, out)?;
         write_rust(&pack, &oracle, &out.with_extension("rs"))
     }

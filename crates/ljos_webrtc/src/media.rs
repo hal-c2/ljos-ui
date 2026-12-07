@@ -32,7 +32,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use ljos_engine::{Atom, Engine, LjosList, ObjectId, Prop, Value};
-use ljos_media::{CameraTap, VideoFrame, VideoFrameInput, tap_camera};
+use ljos_media::{
+    CameraTap, LiveFeed, LiveSound, MicrophoneTap, VideoFrame, VideoFrameInput, play_live,
+    tap_camera, tap_microphone,
+};
 use ljos_platform::{Platform, Reply};
 use ljos_runtime::{Time, TimerId};
 use rtc::media_stream::MediaStreamTrack;
@@ -47,7 +50,7 @@ use rtc::rtp_transceiver::{
     RTCRtpReceiverId, RTCRtpSenderId, RTCRtpTransceiverDirection, RTCRtpTransceiverInit,
 };
 
-use crate::audio::{AudioSource, Tone};
+use crate::audio::{AudioSource, Heard, MicrophoneSource, RATE, Tone};
 use crate::codec::{
     AudioDecode, AudioEncode, AudioTap, Encoded, VIDEO_KBPS, VideoDecode, VideoEncode, Worker,
 };
@@ -190,6 +193,9 @@ struct Tx {
     inbound: VecDeque<rtc::rtp::Packet>,
     /// Where the received pictures are shown.
     out: Option<VideoFrameInput>,
+    /// Where the received sound plays: the Engine's side, and the feed
+    /// the receiver's worker hands it to.
+    speaker: Option<(LiveSound, LiveFeed)>,
     /// Taps waiting for the receiver's worker.
     taps: Vec<Tap>,
     stats: Stats,
@@ -229,6 +235,10 @@ enum How {
         worker: Worker<VideoEncode>,
     },
     Audio {
+        /// The `AudioInput` sent, if any: another is another start.
+        microphone: Option<ObjectId>,
+        /// Dropped with the sender: the microphone stops capturing.
+        _tap: Option<MicrophoneTap>,
         worker: Worker<Option<AudioEncode>>,
         timer: Option<TimerId>,
         /// When the source was last read.
@@ -369,7 +379,13 @@ pub(crate) fn uuid() -> String {
 /// Sends `source` from `track` (an audio `MediaTrack`) instead of its
 /// `tone`, from the next time a connection starts sending it. It is taken
 /// by that connection: a track sent again, or on a second connection,
-/// needs another.
+/// needs another. A track with a `microphone` sends that instead, and
+/// makes its source afresh each time it starts.
+///
+/// DECISION: one connection, one start. An `AudioSource` is read by one
+/// encoder's thread and keeps where it is; two readers would each hear
+/// half of it, and a source the sender let go may have been read to its
+/// end. What a program wants sent more than once it hands over again.
 pub fn set_audio_source(engine: &Engine, track: ObjectId, source: Box<dyn AudioSource>) {
     engine
         .extension::<Sources>()
@@ -499,6 +515,9 @@ fn ensure(e: &Engine, pc: ObjectId) {
         let _ = e.watch(remote, MediaTrack::VIDEO_OUTPUT.index, move |e, _| {
             output_set(e, pc, i);
         });
+        let _ = e.watch(remote, MediaTrack::AUDIO_OUTPUT.index, move |e, _| {
+            audio_output_set(e, pc, i);
+        });
         if let Some(track) = local {
             watch_local(e, pc, track);
         }
@@ -546,6 +565,7 @@ fn make(e: &Engine, pc: ObjectId, kind: Kind, local: Option<ObjectId>) -> Option
         recv: None,
         inbound: VecDeque::new(),
         out: None,
+        speaker: None,
         taps: Vec::new(),
         stats: Stats::default(),
         warned: false,
@@ -560,6 +580,7 @@ fn watch_local(e: &Engine, pc: ObjectId, track: ObjectId) {
         MediaTrack::ENABLED.index,
         MediaTrack::READY_STATE.index,
         MediaTrack::CAMERA.index,
+        MediaTrack::MICROPHONE.index,
         MediaTrack::TONE.index,
         MediaTrack::PATTERN.index,
     ] {
@@ -621,6 +642,37 @@ fn output_set(e: &Engine, pc: ObjectId, idx: usize) {
             tx.out = input;
         }
     });
+}
+
+/// A received track's `audioOutput` changed: play its sound there.
+fn audio_output_set(e: &Engine, pc: ObjectId, idx: usize) {
+    let remote = driver::media_of(e, pc, |a| {
+        a.media
+            .txs
+            .get(idx)
+            .filter(|t| t.kind == Kind::Audio)
+            .map(|t| t.remote)
+    })
+    .flatten();
+    let Some(remote) = remote else {
+        return;
+    };
+    let target = e
+        .untrack(|| e.get(remote, MediaTrack::AUDIO_OUTPUT))
+        .ok()
+        .flatten();
+    let speaker = target.and_then(|t| {
+        play_live(e, t, RATE)
+            .inspect_err(|err| eprintln!("Ljos.WebRtc: audioOutput: {err}"))
+            .ok()
+    });
+    // The old one stops once it is out of the connection's state.
+    let old = driver::media_of(e, pc, |a| {
+        let tx = a.media.txs.get_mut(idx)?;
+        std::mem::replace(&mut tx.speaker, speaker)
+    })
+    .flatten();
+    drop(old);
 }
 
 // ------------------------------------------------------------ the calls
@@ -985,6 +1037,7 @@ struct View {
 struct Local {
     live: bool,
     camera: Option<ObjectId>,
+    microphone: Option<ObjectId>,
     tone: f64,
     pattern: bool,
 }
@@ -994,6 +1047,7 @@ fn local_state(e: &Engine, track: ObjectId) -> Local {
         e.with::<MediaTrack, _>(track, |t| Local {
             live: t.enabled && t.ready_state.as_str() == "live",
             camera: t.camera,
+            microphone: t.microphone,
             tone: t.tone,
             pattern: t.pattern.as_str() == "bars",
         })
@@ -1001,6 +1055,7 @@ fn local_state(e: &Engine, track: ObjectId) -> Local {
     .unwrap_or(Local {
         live: false,
         camera: None,
+        microphone: None,
         tone: 0.0,
         pattern: false,
     })
@@ -1107,11 +1162,11 @@ pub(crate) fn sync(e: &Engine, pc: ObjectId) {
                 ) => l.camera.is_none(),
                 (
                     Some(Sending {
-                        how: How::Audio { .. },
+                        how: How::Audio { microphone, .. },
                         ..
                     }),
-                    Some(_),
-                ) => true,
+                    Some(l),
+                ) => *microphone == l.microphone,
                 (None, None) => true,
                 _ => false,
             };
@@ -1119,9 +1174,9 @@ pub(crate) fn sync(e: &Engine, pc: ObjectId) {
                 if let Some(s) = tx.send.take() {
                     stops.push(s);
                 }
-                if let Some(l) = want {
+                if want.is_some() {
                     a.media.next += 1;
-                    starts.push((i, tx.kind, tx.local, l, a.media.next));
+                    starts.push((i, tx.kind, tx.local, a.media.next));
                 }
             }
         }
@@ -1170,13 +1225,17 @@ pub(crate) fn sync(e: &Engine, pc: ObjectId) {
         );
     }
     let (starts, now) = starts;
-    for (idx, kind, track, local, id) in starts {
+    for (idx, kind, track, id) in starts {
+        // The `track` handlers above may have changed what is sent.
+        let Some(local) = still_wanted(e, pc, idx, kind, track) else {
+            continue;
+        };
         let how = match kind {
             Kind::Video => match local.camera {
                 Some(c) => start_video(e, pc, idx, id, c, now),
                 None => start_pattern(e, pc, idx, id, now),
             },
-            Kind::Audio => start_audio(e, pc, idx, id, track, local.tone, now),
+            Kind::Audio => start_audio(e, pc, idx, id, track, local, now),
         };
         let how = match how {
             Ok(Some(how)) => how,
@@ -1204,9 +1263,16 @@ pub(crate) fn sync(e: &Engine, pc: ObjectId) {
             }
         };
         let extra = driver::media_of(e, pc, |a| {
-            let tx = a.media.txs.get_mut(idx)?;
-            if tx.send.is_some() {
-                // Started meanwhile, by a handler that called back in.
+            let Some(tx) = a.media.txs.get_mut(idx) else {
+                return Some(Sending {
+                    id,
+                    busy: false,
+                    how,
+                });
+            };
+            if tx.send.is_some() || a.closed || tx.stopped {
+                // Started meanwhile, by a handler that called back in, or
+                // closed or stopped while it was being started.
                 return Some(Sending {
                     id,
                     busy: false,
@@ -1225,6 +1291,39 @@ pub(crate) fn sync(e: &Engine, pc: ObjectId) {
             e.cancel_call(t);
         }
     }
+}
+
+/// What a start that was decided before the `track` handlers ran should
+/// send now, read again: a handler may have closed the connection, stopped
+/// the transceiver, started it from a sync of its own, or given the track
+/// another camera or microphone. `None` when nothing should start; any
+/// change a handler made to the track marks the connection for another
+/// sync, which starts what is wanted then.
+fn still_wanted(
+    e: &Engine,
+    pc: ObjectId,
+    idx: usize,
+    kind: Kind,
+    track: Option<ObjectId>,
+) -> Option<Local> {
+    let local = local_state(e, track?);
+    driver::media_of(e, pc, |a| {
+        let tx = a.media.txs.get(idx)?;
+        let sends =
+            a.pc.rtp_transceiver(idx)
+                .is_some_and(|t| t.current_direction().has_send());
+        (a.media.connected
+            && !a.closed
+            && tx.local == track
+            && !tx.stopped
+            && !tx.send_failed
+            && tx.send.is_none()
+            && sends
+            && local.live
+            && (kind == Kind::Audio || local.camera.is_some() || local.pattern))
+            .then_some(local)
+    })
+    .flatten()
 }
 
 fn set_value(e: &Engine, obj: ObjectId, p: Prop<Value>, v: Value) {
@@ -1282,11 +1381,17 @@ fn start_audio(
     idx: usize,
     id: u64,
     track: Option<ObjectId>,
-    tone: f64,
+    local: Local,
     now: Instant,
 ) -> std::io::Result<Option<How>> {
-    let given = track.and_then(|t| e.extension::<Sources>().of.borrow_mut().remove(&t));
-    let source = given.unwrap_or_else(|| Box::new(Tone::new(tone)));
+    let (source, tap) = match local.microphone {
+        Some(input) => microphone_source(e, pc, idx, input),
+        None => {
+            let given = track.and_then(|t| e.extension::<Sources>().of.borrow_mut().remove(&t));
+            let source = given.unwrap_or_else(|| Box::new(Tone::new(local.tone)));
+            (source, None)
+        }
+    };
     let worker = Worker::spawn("ljos-webrtc-opus", move || {
         AudioEncode::new(now, source)
             .inspect_err(|err| eprintln!("Ljos.WebRtc: no Opus encoder: {err}"))
@@ -1297,10 +1402,39 @@ fn start_audio(
         audio_tick(e, pc, idx, id);
     });
     Ok(Some(How::Audio {
+        microphone: local.microphone,
+        _tap: tap,
         worker,
         timer: Some(timer),
         last: at,
     }))
+}
+
+/// What `input`'s microphone hears, as a sender's source; silence, said
+/// once, when the program may not hear it.
+fn microphone_source(
+    e: &Engine,
+    pc: ObjectId,
+    idx: usize,
+    input: ObjectId,
+) -> (Box<dyn AudioSource>, Option<MicrophoneTap>) {
+    let heard = Heard::default();
+    let keep = heard.clone();
+    match tap_microphone(e, input, move |f| {
+        keep.hear(f.sample_rate(), usize::from(f.channels()), f.samples());
+    }) {
+        Ok(tap) => (Box::new(MicrophoneSource::new(heard)), Some(tap)),
+        Err(err) => {
+            driver::media_of(e, pc, |a| {
+                if let Some(tx) = a.media.txs.get_mut(idx)
+                    && !std::mem::replace(&mut tx.warned, true)
+                {
+                    eprintln!("Ljos.WebRtc: the microphone is not sent: {err}; silence is");
+                }
+            });
+            (Box::new(Tone::new(0.0)), None)
+        }
+    }
 }
 
 fn start_pattern(
@@ -1438,6 +1572,7 @@ fn audio_tick(e: &Engine, pc: ObjectId, idx: usize, id: u64) {
             worker,
             timer,
             last,
+            ..
         } = &mut s.how
         else {
             return;
@@ -1639,6 +1774,7 @@ pub(crate) fn dispatch(e: &Engine, pc: ObjectId, media: &mut Media) {
         };
         let batch: Vec<rtc::rtp::Packet> = tx.inbound.drain(..).collect();
         let out = tx.out.clone();
+        let speaker = tx.speaker.as_ref().map(|(_, feed)| feed.clone());
         let id = r.id;
         let answer = Answer::new(
             Platform::of(e).expect_for("WebRTC decode", Some(pc)),
@@ -1669,6 +1805,9 @@ pub(crate) fn dispatch(e: &Engine, pc: ObjectId, media: &mut Media) {
                     for p in &batch {
                         match a.push(p) {
                             Ok(pcm) => {
+                                if let Some(speaker) = &speaker {
+                                    speaker.push(pcm);
+                                }
                                 got.frames += 1;
                                 got.squares +=
                                     pcm.iter().map(|s| f64::from(*s).powi(2)).sum::<f64>();
@@ -1767,6 +1906,7 @@ pub(crate) fn halt(e: &Engine, media: &mut Media) {
         if let Some(out) = tx.out.take() {
             out.close();
         }
+        tx.speaker = None;
     }
 }
 

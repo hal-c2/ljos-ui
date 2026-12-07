@@ -1,5 +1,5 @@
-//! `ljos test`: runs the `TestCase`s of `tst_*.qml` files and prints what
-//! Qt's runner for QML tests prints, and the tests of `*.test.ts` files
+//! `ljos test`: runs the `TestCase`s of `tst_*.ljos` and `tst_*.qml` files
+//! and prints what Qt's runner for QML tests prints, and the tests of `*.test.ts` files
 //! (Ljos.Test, docs/adr/0005-ljos-test.md), which it reports as TAP.
 //!
 //! The runner itself is `ljos_test::qttest`, which is given compiled files
@@ -48,8 +48,8 @@ const MAX_IMPORT_DIRS: usize = 20_000;
 
 #[derive(Args)]
 pub struct Test {
-    /// Test files (`tst_*.qml`, `*.test.ts`), or directories searched for
-    /// them. The current directory when none is given.
+    /// Test files (`tst_*.ljos`, `tst_*.qml`, `*.test.ts`), or directories
+    /// searched for them. The current directory when none is given.
     paths: Vec<PathBuf>,
     /// A directory of modules only the tests import. May be given more
     /// than once; `-import`, as Qt's runner spells it, is read too.
@@ -71,6 +71,8 @@ pub struct Test {
     /// `__pictures__/`, rather than compare it.
     #[arg(long)]
     update_pictures: bool,
+    #[command(flatten)]
+    fake_media: crate::fake_media::FakeMedia,
 }
 
 /// The `*.test.ts` results of the run so far, reported as they come.
@@ -154,7 +156,7 @@ impl Test {
         };
         let mut found = 0;
         for suite in &suites {
-            found += suite.run(&mut session, &mut scripts, &imports)?;
+            found += suite.run(&mut session, &mut scripts, &imports, self.fake_media)?;
         }
         if found == 0 {
             anyhow::bail!("no {TEST_PREFIX}*.qml, {TEST_PREFIX}*.ljos or *{SUFFIX} file to run");
@@ -238,6 +240,7 @@ impl Suite {
         session: &mut Session,
         scripts: &mut Scripts,
         imports: &[PathBuf],
+        fake_media: crate::fake_media::FakeMedia,
     ) -> anyhow::Result<usize> {
         let root = &self.root;
         let project = project(root, imports)?;
@@ -318,6 +321,7 @@ impl Suite {
             // An engine a file: a test file starts from nothing.
             let engine = Engine::new();
             crate::render::register_offscreen(&engine);
+            fake_media.install(&engine);
             // The network, as qmltestrunner has it: a test may fetch.
             ljos_platform::Platform::of(&engine)
                 .set_fetcher(std::sync::Arc::new(ljos_platform::HttpFetcher::new()));
@@ -362,6 +366,7 @@ impl Suite {
             source,
             project,
             Rc::new(move |key: &str| why.get(key).cloned()),
+            fake_media,
         )));
         for key in &typescript {
             let options = scripts.options.clone();

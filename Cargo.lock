@@ -4717,6 +4717,7 @@ dependencies = [
 name = "ljos_dylib"
 version = "0.0.0"
 dependencies = [
+ "blake3",
  "ljos",
 ]
 
@@ -5096,6 +5097,14 @@ dependencies = [
  "ljos",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ljos_lottie_module"
+version = "0.0.0"
+dependencies = [
+ "ljos_dylib",
+ "ljos_lottie",
 ]
 
 [[package]]

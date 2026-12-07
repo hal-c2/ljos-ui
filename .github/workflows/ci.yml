@@ -266,6 +266,16 @@ jobs:
           # weighs 2.5 times as much in the artifact every shard downloads.
           mise-tasks/bundle examples/packed-app/qml --dylib --out "$RUNNER_TEMP/bin/set/packed-app"
           ls -la "$RUNNER_TEMP/bin"
+      # Its module scenarios build a program from each scenario's own files, which a shard
+      # with no Rust cannot: they run here first, and keep their programs for the shard.
+      - if: contains(needs.changes.outputs.features, 'runtime-modules.feature')
+        run: bash mise-tasks/features/run --backend ljos features/tooling/runtime-modules.feature
+        env:
+          LJOS_BDD_FEATURES_BIN: ${{ runner.temp }}/bin/features
+          LJOS_BIN: ${{ runner.temp }}/bin/ljos
+          LJOS_PACKED_LOG_BIN: ${{ runner.temp }}/bin/packed_log
+          LJOS_DYLIB_SET: ${{ runner.temp }}/bin/set/packed-app
+          LJOS_DYLIB_PROGRAMS_OUT: ${{ runner.temp }}/bin/programs
       - uses: actions/upload-artifact@v4
         with:
           name: features-bin
@@ -327,6 +337,7 @@ jobs:
           LJOS_FUZZ_BIN: ${{ runner.temp }}/bin/ljos-fuzz
           LJOS_PACKED_LOG_BIN: ${{ runner.temp }}/bin/packed_log
           LJOS_DYLIB_SET: ${{ runner.temp }}/bin/set/packed-app
+          LJOS_DYLIB_PROGRAMS: ${{ runner.temp }}/bin/programs
 
   # External acceptance suites (acceptance/README.md): the in-repo example proves the
   # mechanism; both tasks read a fixture in this repository and need no Qt.
