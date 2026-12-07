@@ -56,7 +56,7 @@ mod worker;
 
 pub use counters::{WorkerProbe, WorkerStats};
 pub use fault::{Delivery, LogLevel, WorkerFault, WorkerId};
-pub use limits::{Api, OnRest, Source, Transform, WorkerConfig, WorkerLimits};
+pub use limits::{Api, LoweredScript, OnRest, Source, Transform, WorkerConfig, WorkerLimits};
 pub use value::{CopyError, HostHook, MAX_DEPTH, WorkerValue};
 pub use worker::{INBOX_CAPACITY, Refused, Retired, Worker, WorkerError};
 

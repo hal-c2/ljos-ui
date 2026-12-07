@@ -951,6 +951,14 @@ pub trait Environment: Backend {
         Err(BackendError::NotImplemented("a controls variable"))
     }
 
+    /// The program starts with `QML_COMPAT_RESOLVE_URLS_ON_ASSIGNMENT` set
+    /// to `value`.
+    fn resolve_urls_on_assignment(&mut self, _value: &str) -> Result<()> {
+        Err(BackendError::NotImplemented(
+            "QML_COMPAT_RESOLVE_URLS_ON_ASSIGNMENT",
+        ))
+    }
+
     /// The program starts with these locale variables (`LANG`, `LC_ALL`,
     /// `LC_NUMERIC`, …) in its environment and no others.
     fn locale_environment(&mut self, _vars: &[(String, String)]) -> Result<()> {

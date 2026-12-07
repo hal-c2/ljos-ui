@@ -292,6 +292,29 @@ pub enum Code {
     DynamicReach,
     /// A hint: a component file nothing reaches from the program's root.
     UnreachedFile,
+    // Doc comments (docs/DIALECT.md §4.26).
+    /// A warning: a `///` comment a blank line keeps from the declaration
+    /// after it, so it describes nothing.
+    DocDetached,
+    /// A warning: a JSDoc tag in a doc comment other than `@param`,
+    /// `@deprecated` and `@example`.
+    DocTag,
+    /// A warning: a `/** … */` comment before a declaration of a `.ljos`
+    /// file, which describes with `///` lines.
+    DocStyle,
+    // `Worker` and the module it runs (docs/DIALECT.md §4.28).
+    /// A message a worker sends or answers with that cannot be copied
+    /// to another thread: a function, a Promise, a QML object, a `Map`
+    /// or bytes, which come out empty.
+    WorkerMessage,
+    /// A `Worker`'s `module` the checker cannot read: not a relative
+    /// path written in place on an object written `Worker`, no module
+    /// there, or one with no `onMessage`.
+    WorkerModule,
+    /// What only the file's thread has, in a worker module: `Qt`,
+    /// `fetch` and the page's classes, `@ljos/core`'s values, and a
+    /// JavaScript file imported.
+    WorkerScope,
 }
 
 impl Code {
@@ -357,6 +380,12 @@ impl Code {
             Code::LjosImportNames => "ljos-import-names",
             Code::DynamicReach => "dynamic-reach",
             Code::UnreachedFile => "unreached-file",
+            Code::DocDetached => "doc-detached",
+            Code::DocTag => "doc-tag",
+            Code::DocStyle => "doc-style",
+            Code::WorkerMessage => "worker-message",
+            Code::WorkerModule => "worker-module",
+            Code::WorkerScope => "worker-scope",
         }
     }
 }

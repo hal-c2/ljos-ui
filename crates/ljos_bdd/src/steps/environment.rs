@@ -234,6 +234,13 @@ fn controls_variable(w: &mut LjosWorld, name: String, value: String) -> StepResu
     w.each(|b| b.environment()?.controls_variable(&name, &value))
 }
 
+#[given(
+    regex = r#"^the application starts with "QML_COMPAT_RESOLVE_URLS_ON_ASSIGNMENT" set to "([^"]*)"$"#
+)]
+fn resolve_urls_on_assignment(w: &mut LjosWorld, value: String) -> StepResult {
+    w.each(|b| b.environment()?.resolve_urls_on_assignment(&value))
+}
+
 #[given(regex = r#"^the application starts with the controls style "([^"]+)"$"#)]
 fn controls_style(w: &mut LjosWorld, name: String) -> StepResult {
     w.each(|b| b.environment()?.controls_style(&name))

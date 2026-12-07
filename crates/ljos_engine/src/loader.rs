@@ -253,11 +253,22 @@ fn plain_key(url: &str) -> String {
     ljos_ir::files::stem(s).to_owned()
 }
 
-/// `rel` as a document at `base` means it (RFC 3986 section 5.2, without
-/// queries and fragments, which QML file URLs do not carry).
+/// `rel` as a document at `base` means it (RFC 3986 section 5.2), a query
+/// or a fragment of its own included.
 pub(crate) fn join_url(base: &str, rel: &str) -> String {
     if has_scheme(rel) {
         return rel.to_owned();
+    }
+    // A query or a fragment alone is the document's own, not its directory's
+    // (RFC 3986, 5.2.2): `?v=1` at `a/Page.qml` is `a/Page.qml?v=1`.
+    if let Some(first) = rel.bytes().next().filter(|b| matches!(b, b'?' | b'#')) {
+        let ends = if first == b'?' {
+            &['?', '#'][..]
+        } else {
+            &['#'][..]
+        };
+        let doc = base.find(ends).map_or(base, |i| &base[..i]);
+        return format!("{doc}{rel}");
     }
     // `file:///a/b.qml` is (`file://`, `/a/b.qml`); `qrc:/a/b.qml` is
     // (`qrc:`, `/a/b.qml`); a bare key has no root at all.
@@ -1295,6 +1306,73 @@ impl Engine {
         Some(source.key(&url))
     }
 
+    /// A module the file that declares `obj` was compiled with, by `path`
+    /// as that file writes it, then every module it imports, however deep:
+    /// each erased to JavaScript by the compiler, with the URL it is named
+    /// by. What a `Worker` runs on a thread of its own, which has no
+    /// parser. `None` when the file is not loaded or shipped no module by
+    /// that path.
+    pub fn shipped_module(
+        &self,
+        obj: ObjectId,
+        path: &str,
+    ) -> Option<Vec<(String, ljos_ir::Script)>> {
+        let file = self.shipping_file(obj, path)?;
+        let all = &file.ir.scripts;
+        let entry = all.iter().find(|s| s.path == path)?;
+        let mut out = vec![(self.join_from(&file.url, path), entry.clone())];
+        let mut next = 0;
+        while next < out.len() {
+            let (url, imports) = (out[next].0.clone(), out[next].1.imports.clone());
+            next += 1;
+            for import in imports {
+                if out.iter().any(|(_, s)| s.key == import.key) {
+                    continue;
+                }
+                if let Some(found) = all.iter().find(|s| s.key == import.key) {
+                    // Named as the entry is: a step up the source refuses
+                    // stays refused in what a fault and a stack say.
+                    out.push((self.join_from(&url, &import.path), found.clone()));
+                }
+            }
+        }
+        Some(out)
+    }
+
+    /// The loaded file that writes the module `path` of the Worker `obj`,
+    /// which ships it: the file of a component `obj` is the root of,
+    /// nearest first, since the root of one is declared where it is used
+    /// ([`Engine::resolve_url`]) and its `module` is written in the
+    /// component's own file. Else the file that declares `obj`.
+    fn shipping_file(&self, obj: ObjectId, path: &str) -> Option<Rc<LoadedFile>> {
+        let loader = self.inner.loader.borrow();
+        let mut meta = self.meta_of(obj);
+        while let Some(m) = meta {
+            if matches!(
+                m.declared,
+                Some(crate::meta::Declared::File | crate::meta::Declared::Inline)
+            ) && let Some(file) = loader.files.values().find(|file| {
+                // Only the file `m` roots a component in: an instance that
+                // declares nothing is kept in its user's file under the same
+                // type, and that file need not ship `path`.
+                file.ir.scripts.iter().any(|s| s.path == path)
+                    && file.metas.borrow().iter().any(|(&(comp, obj), declared)| {
+                        obj == 0
+                            && matches!(
+                                file.ir.component(CompIdx(comp)).kind,
+                                ComponentKind::File | ComponentKind::Inline
+                            )
+                            && MetaRef::ptr_eq(declared, &m)
+                    })
+            }) {
+                return Some(file.clone());
+            }
+            meta = m.base.clone();
+        }
+        let key = self.document_key(obj)?;
+        loader.files.get(key.as_str()).cloned()
+    }
+
     /// Whether the file `key` is loaded: an object of it was made since the
     /// files were last given. What a program reaches, for a development
     /// host that tells what the compiler says of those files only.
@@ -1947,6 +2025,25 @@ mod tests {
     }
 
     #[test]
+    fn a_query_or_a_fragment_alone_stays_on_the_document() {
+        for (base, rel, want) in [
+            ("file:///a/Page.qml", "?v=1", "file:///a/Page.qml?v=1"),
+            ("file:///a/Page.qml", "#top", "file:///a/Page.qml#top"),
+            ("file:///a/Page.qml", "?v=1#f", "file:///a/Page.qml?v=1#f"),
+            ("file:///a/Page.qml?old#x", "?v=1", "file:///a/Page.qml?v=1"),
+            (
+                "file:///a/Page.qml?old#x",
+                "#top",
+                "file:///a/Page.qml?old#top",
+            ),
+            ("qrc:/app/Main.qml", "#top", "qrc:/app/Main.qml#top"),
+            ("Main.qml", "?v=1", "Main.qml?v=1"),
+        ] {
+            assert_eq!(join_url(base, rel), want, "{rel} at {base}");
+        }
+    }
+
+    #[test]
     fn an_address_naming_a_directory_keeps_its_slash() {
         for (base, rel, want) in [
             ("file:///a/Main.qml", "sub/", "file:///a/sub/"),
@@ -2102,6 +2199,7 @@ mod tests {
             js: ljos_ir::JsModule::default(),
             invocable: Vec::new(),
             scripts: Vec::new(),
+            docs: ljos_ir::Docs::default(),
         }
     }
 

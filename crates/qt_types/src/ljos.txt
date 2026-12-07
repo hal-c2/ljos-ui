@@ -3375,6 +3375,7 @@ module Ljos.Core
 	Object Ljos.Core.Object
 	Task Ljos.Core.Task
 	Timer QtQml.Timer
+	Worker Ljos.Core.Worker
 	type Ljos.Core.Clock Clock
 		is uncreatable
 		enum Resolution Second=0 Minute=1 Hour=2 Day=3
@@ -3413,6 +3414,17 @@ module Ljos.Core
 		signal failed error:var
 		method start
 		method abort
+	type Ljos.Core.Worker Worker
+		prototype QtQml.QtObject named
+		prop module QtQml.string named
+		prop ready QtQml.bool named readonly
+		prop error QtQml.string named readonly
+		signal moduleChanged
+		signal readyChanged
+		signal errorChanged
+		signal message message:var
+		method postMessage
+		method terminate
 
 module Ljos.Design
 	Colors Ljos/Design/Colors.qml

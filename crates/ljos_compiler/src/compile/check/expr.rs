@@ -570,6 +570,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             }
             _ => {}
         }
+        if let Some(ty) = self.worker_name(name, id.span) {
+            return ty;
+        }
         // Qt's translation functions, which `ljos migrate` writes as
         // `Ljos.Core`'s; a file of the project or the context may still
         // have one.
@@ -1698,6 +1701,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     // Calls.
 
     fn call(&mut self, call: &CallExpression<'a>, short: &mut bool) -> Ty {
+        if let Some(ty) = self.worker_post(call) {
+            return ty;
+        }
         if self.is_controller(call) {
             return self.controller(call);
         }
@@ -1730,7 +1736,13 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         if let Some((object, name)) = receiver {
             self.task_call(object, name, call);
         }
+        let sends = receiver.is_some_and(|(object, name)| self.worker_sends(object, name));
         match self.arena.kind(callee).clone() {
+            Kind::Function(_) if sends => {
+                let (ty, given) = self.apply_with(callee, &call.arguments, call.span);
+                self.worker_sent(&given, &call.arguments);
+                ty
+            }
             Kind::Function(_) => self.apply(callee, &call.arguments, call.span),
             Kind::Method(receiver, Method::Array("map")) => self.map(receiver, call),
             Kind::Method(receiver, Method::Array("reduce")) => self.reduce(receiver, call),
@@ -2888,6 +2900,11 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         {
                             return self.expr(&assignment.right, None);
                         }
+                        if assignment.operator == AssignmentOperator::Assign
+                            && self.worker_module_write(object, name, &assignment.right)
+                        {
+                            return self.expr(&assignment.right, None);
+                        }
                         let key = self
                             .root_local(&m.object)
                             .map(|local| (self.text(m.span), local));
@@ -3146,6 +3163,16 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         guard: None,
                     });
                     return self.apply(f, &new.arguments, new.span);
+                }
+                // A worker's thread has none of the page's classes, which
+                // `new` reads past `name`.
+                if let Expression::Identifier(id) = &new.callee
+                    && self.local(id.name.as_str()).is_none()
+                    && Web::named(id.name.as_str()).is_some()
+                    && let Some(ty) = self.worker_name(id.name.as_str(), id.span)
+                {
+                    self.loose_args(&new.arguments);
+                    return ty;
                 }
                 if let Expression::Identifier(id) = &new.callee
                     && self.local(id.name.as_str()).is_none()

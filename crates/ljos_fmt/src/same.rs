@@ -5,7 +5,10 @@
 //! compared with oxc's `ContentEq`, which looks at every node and value and
 //! at no span, so a change of spacing is equal and a change of a token is
 //! not. Comments are compared as text, a line at a time without the white
-//! space around it (a block comment moves with the member it is in).
+//! space around it (a block comment moves with the member it is in), and
+//! a `///` comment must still describe what it described (docs/DIALECT.md
+//! §4.26): a line that came or went between them would change what the
+//! tools show without changing a comment's text.
 
 use ljos_syntax::{
     Comment, Parsed,
@@ -13,6 +16,7 @@ use ljos_syntax::{
         LjosBindingValue, LjosDocument, LjosImportSource, LjosMember, LjosObject,
         LjosQualifiedName, LjosTypeName,
     },
+    docs::{DocFinding, DocTarget, doc_comments},
 };
 use oxc_span::ContentEq;
 
@@ -34,7 +38,8 @@ pub(crate) fn documents(sa: &str, a: &Parsed<'_>, sb: &str, b: &Parsed<'_>) -> S
         b.document.rootless,
     )?;
     object(&a.document.root, &b.document.root, "the root object")?;
-    comments(sa, &a.comments, sb, &b.comments)
+    comments(sa, &a.comments, sb, &b.comments)?;
+    descriptions(sa, a, sb, b)
 }
 
 /// One line of the header: what it is and what it says.
@@ -226,4 +231,34 @@ fn comments(sa: &str, a: &[Comment], sb: &str, b: &[Comment]) -> Same {
         }
     }
     Ok(())
+}
+
+/// What each `///` run describes, and the runs that describe nothing or
+/// have another form, without where they are.
+fn descriptions(sa: &str, a: &Parsed<'_>, sb: &str, b: &Parsed<'_>) -> Same {
+    type Described = (Vec<(DocTarget, Vec<String>)>, Vec<String>);
+    let say = |source: &str, parsed: &Parsed<'_>| -> Described {
+        let found = doc_comments(source, &parsed.document, &parsed.comments);
+        let described = found
+            .comments
+            .iter()
+            .map(|c| {
+                let lines = c.texts(source).into_iter().map(|l| l.trim().to_string());
+                (c.target.clone(), lines.collect())
+            })
+            .collect();
+        let findings = found
+            .findings
+            .iter()
+            .map(|f| match f {
+                DocFinding::Detached { declaration, .. } => format!("detached from {declaration}"),
+                DocFinding::Style { .. } => "a `/**` description".to_string(),
+                DocFinding::Reference { .. } => "a `/// <reference`".to_string(),
+            })
+            .collect();
+        (described, findings)
+    };
+    let (da, db) = (say(sa, a), say(sb, b));
+    check("what the `///` comments describe", da.0, db.0)?;
+    check("the comments that describe nothing", da.1, db.1)
 }

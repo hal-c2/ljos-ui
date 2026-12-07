@@ -1,5 +1,5 @@
 ---
-source: crates/ljos_compiler/tests/golden.rs
+source: crates/ljos_compiler/tests/it/golden.rs
 expression: "compile(&[(\"Main\",\nr##\"\nimport QtQuick\n\nItem {\n    enum Mode { Off, On = 5, Auto }\n    property int mode: Main.On\n    property int other: Main.Mode.Auto\n    Text {\n        horizontalAlignment: Text.AlignHCenter\n        property int scoped: Text.HAlignment.AlignRight\n        property int qt: Qt.AlignLeft\n        property int picked: parent.width > 10 ? Text.AlignLeft : Text.AlignRight\n        property int theirs: Panel.Wide\n    }\n}\n\"##,),\n(\"Panel\",\nr##\"\nimport QtQuick\nItem {\n    enum Layout { Narrow, Wide }\n}\n\"##,),])"
 ---
 file Main

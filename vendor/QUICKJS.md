@@ -58,8 +58,8 @@ The fork keeps only what `build.rs` reads, plus QuickJS's `LICENSE`: in `quickjs
 
 ## Checking it
 
-- `crates/ljos_engine/tests/number_text.rs` compares QuickJS with `number_to_string` and with the digit count of Rust's shortest form over every power of two (±, subnormals included), every power of ten from 1e-323 to 1e308, and 20,000 random doubles.
-- `crates/ljos_engine/tests/tier1.rs` pins `2 ** 378`, `2 ** 89`, `2 ** -24` and `-(2 ** -1017)` among the expressions both tiers must agree on.
+- `crates/ljos_engine/tests/it/number_text.rs` compares QuickJS with `number_to_string` and with the digit count of Rust's shortest form over every power of two (±, subnormals included), every power of ten from 1e-323 to 1e308, and 20,000 random doubles.
+- `crates/ljos_engine/tests/it/tier1.rs` pins `2 ** 378`, `2 ** 89`, `2 ** -24` and `-(2 ** -1017)` among the expressions both tiers must agree on.
 - `features/language/number-text.feature` (`@qt-parity`) shows the numbers from a binding and from a function, on qml6 and on Ljós.
 
 Measured when the fork was made, with a probe over the same sets and 3,000,000 random doubles: QuickJS 0.14.0 differed from the shortest at 54 of the 2,098 powers of two (108 of 4,092 counting signs), and at none of 632 powers of ten or 3,000,000 random doubles. With the fix: none.
