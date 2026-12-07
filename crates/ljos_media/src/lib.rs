@@ -211,7 +211,8 @@ pub fn use_fake_devices(engine: &Engine) -> (FakeCameras, FakeMicrophones) {
 /// Puts a speaker the test listens to where the system's output is, in
 /// place of the null sink or the device: what plays is mixed for it,
 /// `rate` frames a second in `channels` channels, and handed to the test
-/// when it asks ([`FakeSpeaker::drain`]). Call it before anything plays.
+/// when it asks ([`FakeSpeaker::drain`]); clips such as a `SoundEffect`'s
+/// are not heard (see [`FakeSpeaker`]). Call it before anything plays.
 pub fn use_fake_speaker(engine: &Engine, rate: u32, channels: usize) -> FakeSpeaker {
     let channels = u16::try_from(channels.clamp(1, 8)).unwrap_or(1);
     sink::Audio::of(engine).force_fake(sink::Format {
