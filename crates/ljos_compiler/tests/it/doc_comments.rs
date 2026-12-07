@@ -1,11 +1,11 @@
 //! A `.ljos` file's `///` comments (docs/DIALECT.md §4.26): the IR's
 //! section of descriptions, and the warnings about a comment's form.
 
-mod oracle;
-
 use ljos_compiler::{Code, Compiled, Diagnostic, Project, Severity, compile_file};
 use ljos_ir::docs::MemberKind;
 use oracle::Runtime;
+
+use crate::oracle;
 
 fn compiled(project: &Project<Runtime>, key: &str) -> Compiled {
     compile_file(project, key).unwrap_or_else(|diagnostics| panic!("{diagnostics:#?}"))
