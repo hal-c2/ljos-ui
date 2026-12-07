@@ -32,6 +32,11 @@ use crate::{
     value::{Pending, WeakRef},
 };
 
+unsafe extern "C" {
+    // Ljós's patch to the vendored quickjs.c (vendor/QUICKJS.md).
+    fn JS_PollInterruptSoon(ctx: *mut rquickjs::qjs::JSContext);
+}
+
 /// A Rust function callable from JS as a global (see
 /// [`JsHost::set_global_function`]).
 pub type HostFn = Rc<dyn for<'js> Fn(&Scope<'js>, &[JsValue]) -> Result<JsValue, HostError>>;
@@ -59,6 +64,15 @@ struct FnEntry {
 /// native work included. Runs nested in native work (the bindings of the
 /// objects it makes) are that work's, and given back to `cap` with it.
 ///
+/// `cap` and `ceiling` are the dispatch's script's to meet: one passed while
+/// a nested run polls is held (`held`) until control comes back to the
+/// script, which then polls at once and is stopped, so the fault names the
+/// run that overran and the nested run, within its own slice, finishes
+/// (#1072). QuickJS counts polls across all runs, so a script that only
+/// sets nested runs off, or waits on native work making many objects, may
+/// hardly poll itself: nested work is let run one more slice past the limit
+/// at most, then stopped where it polls.
+///
 /// The deadlines are on the wall clock, which costs almost nothing to read,
 /// and time the thread did not have the processor is excused from all of
 /// them. The thread's own clock can be a system call, and most runs end
@@ -84,6 +98,16 @@ struct InterruptState {
     /// How deep in native work the dispatch is: a run that ends in it gives
     /// its time back to `cap` as it ends, before the work around it does.
     in_native: Cell<u32>,
+    /// How many runs deep the dispatch is, past its own.
+    nested: Cell<u32>,
+    /// Set once `cap` or `ceiling` passed while a nested run polled: until
+    /// when the nested work may go on before it is stopped instead.
+    held: Cell<Option<Instant>>,
+    /// The dispatch's hard slice: how long `held` lets nested work go on.
+    hard: Cell<Duration>,
+    /// A poll was asked for ([`JsHost::poll_soon_if_held`]), which is not 10k
+    /// jumps and calls of work.
+    asked: Cell<bool>,
     /// The native work in this dispatch, for the warning of an interrupt.
     native: Cell<Duration>,
     fired: Cell<bool>,
@@ -125,18 +149,18 @@ pub enum Timing {
     Thread,
 }
 
-/// Counts a [`JsHost::native`] call as under way until it returns or
-/// unwinds.
-struct InNative<'a>(&'a Cell<u32>);
+/// Counts a [`JsHost::native`] call, or a nested run, as under way until
+/// it returns or unwinds.
+struct Within<'a>(&'a Cell<u32>);
 
-impl<'a> InNative<'a> {
+impl<'a> Within<'a> {
     fn enter(depth: &'a Cell<u32>) -> Self {
         depth.set(depth.get() + 1);
         Self(depth)
     }
 }
 
-impl Drop for InNative<'_> {
+impl Drop for Within<'_> {
     fn drop(&mut self) {
         self.0.set(self.0.get().saturating_sub(1));
     }
@@ -186,7 +210,34 @@ impl InterruptState {
             let off = (now - wall).saturating_sub(thread_now - thread);
             self.excuse(off.saturating_sub(self.excused.replace(off)));
         }
-        self.due.get().is_some_and(|due| now >= due)
+        let passed = |d: Option<Instant>| d.is_some_and(|d| now >= d);
+        if passed(self.deadline.get()) {
+            return true;
+        }
+        if !passed(self.cap.get()) && !passed(self.ceiling.get()) {
+            // Given back or excused since it was held.
+            if self.held.take().is_some() {
+                self.settle();
+            }
+            return false;
+        }
+        if self.outermost() {
+            return true;
+        }
+        match self.held.get() {
+            Some(until) => now >= until,
+            None => {
+                self.held.set(Some(now + self.hard.get()));
+                self.settle();
+                false
+            }
+        }
+    }
+
+    /// Whether the dispatch's own script is what runs now, not a run nested
+    /// in it or native work it waits on.
+    fn outermost(&self) -> bool {
+        self.nested.get() == 0 && self.in_native.get() == 0
     }
 
     /// Moves every limit on by time that was nobody's work.
@@ -198,12 +249,20 @@ impl InterruptState {
         }
         self.cap.set(on(self.cap.get()));
         self.ceiling.set(on(self.ceiling.get()));
+        self.held.set(on(self.held.get()));
         self.settle();
     }
 
     fn settle(&self) {
-        let due = [self.deadline.get(), self.cap.get(), self.ceiling.get()]
+        // Once held, the limits have passed: only the end of the hold, or
+        // the innermost run's own deadline, is still to come.
+        let limits = match self.held.get() {
+            Some(until) => [Some(until), None],
+            None => [self.cap.get(), self.ceiling.get()],
+        };
+        let due = [self.deadline.get()]
             .into_iter()
+            .chain(limits)
             .flatten()
             .min();
         self.due.set(due);
@@ -215,6 +274,10 @@ impl InterruptState {
         self.given.set(Duration::ZERO);
         self.capped.set(Duration::ZERO);
         self.in_native.set(0);
+        self.nested.set(0);
+        self.held.set(None);
+        self.asked.set(false);
+        self.hard.set(slice.map_or(Duration::ZERO, |s| s.hard));
         self.native.set(Duration::ZERO);
         self.deadline.set(slice.map(|s| start + s.hard));
         self.cap.set(slice.map(|s| start + s.hard * CAP));
@@ -1901,7 +1964,9 @@ impl JsHost {
             // QuickJS calls this about every 10k opcodes (roughly 266 us), so
             // one clock read per call costs well under 0.5 %.
             rt.set_interrupt_handler(Some(Box::new(move || {
-                st.polls.set(st.polls.get().wrapping_add(1));
+                if !st.asked.replace(false) {
+                    st.polls.set(st.polls.get().wrapping_add(1));
+                }
                 let overdue = st.overdue();
                 if overdue {
                     st.fired.set(true);
@@ -2232,6 +2297,7 @@ impl JsHost {
         }
         st.deadline.set(Some(start + slice.hard));
         st.settle();
+        let within = Within::enter(&st.nested);
         // A nested run judges an unworded `InternalError` against its own peak: the
         // outer one may have filled the heap long before and been
         // collected since.
@@ -2241,12 +2307,14 @@ impl JsHost {
         let outer_refused = self.peak.over_share();
         self.peak.clear_over_share();
         let r = f(&scope);
+        drop(within);
         let took = st.now(Timing::Leave) - start;
         st.deadline.set(st.outer.borrow_mut().pop());
         st.give_back(took, before, false);
         if st.in_native.get() > 0 {
             st.give_back_cap(took, capped);
         }
+        self.poll_soon_if_held();
         let fault = r.map_err(|e| self.classify(&scope, e, label, took));
         self.peak.resume(outer_peak);
         self.peak.resume_over_share(outer_refused);
@@ -2870,7 +2938,7 @@ impl JsHost {
         let before = st.given.get();
         let capped = st.capped.get();
         let r = {
-            let _in = InNative::enter(&st.in_native);
+            let _in = Within::enter(&st.in_native);
             f()
         };
         let mut took = st.now(Timing::NativeEnd) - start;
@@ -2879,7 +2947,21 @@ impl JsHost {
         }
         st.give_back(took, before, true);
         st.give_back_cap(took, capped);
+        self.poll_soon_if_held();
         r
+    }
+
+    /// Control comes back to the dispatch's script with `cap` or `ceiling`
+    /// held for a nested run: its next jump or call polls, and the
+    /// interrupt stops it there if the limit has not been given back since.
+    fn poll_soon_if_held(&self) {
+        let st = &self.interrupt;
+        if st.held.get().is_some() && st.outermost() {
+            st.asked.set(true);
+            // SAFETY: `raw` is this host's context, alive as long as
+            // `self.ctx`; the call only sets a counter on it.
+            unsafe { JS_PollInterruptSoon(self.raw.as_ptr()) };
+        }
     }
 
     /// Sets the clock the limits on a run read; `None` is the system's
