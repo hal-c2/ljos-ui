@@ -405,3 +405,31 @@ Feature: The Binding element
     Scenario: A property that never changes after creation keeps its value
       Then the property "same" of "root" is false
       And the log has a warning matching "Binding: Property 'accessibility' on \w+ is read-only"
+
+  # Qt's `property` is a dotted name, as a property is named where it is
+  # written: an attached one is the attaching type's name, then its own.
+  Rule: A Binding may name an attached property
+
+    Background:
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root; objectName: "root"; width: 200; height: 100
+          property bool on: true
+          Rectangle {
+            id: box; objectName: "box"; width: 50; height: 50
+            Binding { target: box; property: "Accessible.name"; value: "Box"; when: root.on }
+          }
+        }
+        """
+
+    @api-QtQml.Binding.property
+    Scenario: The attached property takes the value, with nothing said
+      Then the property "Accessible.name" of "box" is "Box"
+      And the log has no warning matching "does not exist"
+
+    @api-QtQml.Binding.when
+    Scenario: When the condition no longer holds the attached property has what it had
+      When the property "on" of "root" is set to false
+      Then the property "Accessible.name" of "box" is ""
