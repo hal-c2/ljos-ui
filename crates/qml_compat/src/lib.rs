@@ -483,6 +483,7 @@ fn lower_unaliased(
         read: HashSet::new(),
         fonts: Vec::new(),
         ints: Vec::new(),
+        typed: Vec::new(),
         changes: Vec::new(),
         listed: Vec::new(),
         given: None,
@@ -692,6 +693,49 @@ fn kept(cause: Cause, at: usize) -> Outcome {
     Outcome::Kept(Kept { cause, at })
 }
 
+/// What a property the file declares holds, as far as a script reads
+/// members off it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Declared {
+    /// A `font`, whose members [`FONT_RENAMES`] says.
+    Font,
+    /// A value of one of QML's value types other than `font`, whose members
+    /// the pass renames none of.
+    Value,
+    /// Anything else: an object, a `var`, an `alias`, a list.
+    Other,
+}
+
+impl Declared {
+    /// QML's value types, which a declaration names in lower case.
+    const VALUES: &'static [&'static str] = &[
+        "bool",
+        "int",
+        "real",
+        "double",
+        "string",
+        "url",
+        "date",
+        "color",
+        "point",
+        "size",
+        "rect",
+        "vector2d",
+        "vector3d",
+        "vector4d",
+        "quaternion",
+        "matrix4x4",
+    ];
+
+    fn of(type_name: Option<&str>) -> Declared {
+        match type_name {
+            Some("font") => Declared::Font,
+            Some(name) if Declared::VALUES.contains(&name) => Declared::Value,
+            _ => Declared::Other,
+        }
+    }
+}
+
 /// What the pass knows of what a name or an expression is.
 #[derive(Clone, Copy, Debug)]
 enum Ty {
@@ -736,6 +780,9 @@ struct Pass<'s> {
     /// The properties the file declares, and whether each is an `int`: a
     /// count `plural` reads as Qt does (docs/DIALECT.md §4.13).
     ints: Vec<(String, bool)>,
+    /// The properties the file declares, and what each holds: what a script
+    /// reads off one whose type no type of Qt's in sight has.
+    typed: Vec<(String, Declared)>,
     changes: Vec<Change>,
     /// The `ListModel`s with ids, and the rows they give.
     listed: Vec<(String, Rows)>,
@@ -1087,6 +1134,10 @@ impl<'s> Pass<'s> {
                         self.fonts.push(property.name.name.to_string());
                     }
                     if let Some(type_name) = &property.type_name {
+                        self.typed.push((
+                            property.name.name.to_string(),
+                            Declared::of(type_name.name.as_simple()),
+                        ));
                         self.ints.push((
                             property.name.name.to_string(),
                             type_name.name.as_simple() == Some("int"),
@@ -2621,7 +2672,22 @@ impl Script<'_, '_> {
             Expression::Identifier(id) => self.name(&id.name, id.span.start),
             Expression::StaticMemberExpression(member) => {
                 let on = self.ty(&member.object);
-                self.member_ty(on, &member.property.name)
+                let name = member.property.name.as_str();
+                match self.member_ty(on, name) {
+                    // A property the file declares on an object it names
+                    // by its id, which no type of Qt's has.
+                    Ty::Unknown
+                        if matches!(on, Ty::Exact(_) | Ty::Derived(_))
+                            && matches!(
+                                member.object.without_parentheses(),
+                                Expression::Identifier(id)
+                                    if matches!(self.meaning(&id.name, id.span.start), Meaning::Id(_))
+                            ) =>
+                    {
+                        self.declared(name)
+                    }
+                    known => known,
+                }
             }
             Expression::NumericLiteral(_)
             | Expression::StringLiteral(_)
@@ -2697,8 +2763,34 @@ impl Script<'_, '_> {
             return Ty::Native(ty, true);
         }
         match self.member_ty(self.scope, name) {
-            Ty::Unknown => self.member_ty(self.root, name),
+            Ty::Unknown => match self.member_ty(self.root, name) {
+                Ty::Unknown => self.declared(name),
+                known => known,
+            },
             known => known,
+        }
+    }
+
+    /// What a property the file declares as `name` holds, when every
+    /// declaration of the name says the same value type. The declarations
+    /// are known by name, not by object, as [`Self::whole`]'s are.
+    fn declared(&self, name: &str) -> Ty {
+        let mut found = self
+            .pass
+            .typed
+            .iter()
+            .filter(|(n, _)| n == name)
+            .map(|(_, d)| *d);
+        let Some(first) = found.next() else {
+            return Ty::Unknown;
+        };
+        if !found.all(|d| d == first) {
+            return Ty::Unknown;
+        }
+        match first {
+            Declared::Font => Ty::Font,
+            Declared::Value => Ty::Plain,
+            Declared::Other => Ty::Unknown,
         }
     }
 
@@ -2983,7 +3075,9 @@ impl Script<'_, '_> {
             Some(Holds::Toolkit { module, name }) => qt_types::module(&module)
                 .and_then(|m| m.type_named(&name))
                 .map_or(Ty::Unknown, |held| {
-                    if held.is_value {
+                    if held.is_value && held.name == "font" {
+                        Ty::Font
+                    } else if held.is_value {
                         Ty::Plain
                     } else {
                         Ty::Derived(held)
