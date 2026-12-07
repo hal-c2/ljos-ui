@@ -304,6 +304,48 @@ Feature: Checking files that use the modules Ljós adds
         1 files, 0 errors, 1 warnings
         """
 
+  Rule: A style Qt does not describe has what Basic has where it draws nothing of its own
+
+    Qt builds each style on Basic, and a style's qmldir says so with an
+    import of Basic. Where Qt's table has no row of a style (macOS off a
+    Mac), Ljós's own table gives the style its own controls and an import
+    of Basic, so the style has what the table that describes Basic has:
+    Qt's where the build has it, with controls Ljós's Basic has not yet.
+
+    Scenario: A control a style has of its own and ones it takes from Basic have nothing to report
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Controls.macOS
+        Item {
+          Button { text: "Go" }
+          CheckBox { checked: true }
+          ScrollView { width: 100; height: 100 }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        1 files, 0 errors, 0 warnings
+        """
+
+    @qt-table
+    Scenario: A control only Qt's Basic has is the style's where Qt's table describes Basic
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Controls.macOS
+        Item {
+          SearchField { }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Main.qml:4:11: warning: `SearchField` of QtQuick.Controls.macOS is a QML file of Qt's that Ljós's own table of types does not list: what it has is not known, so a name written bare in it is looked up around it, and Ljós cannot make it [unlisted-type]
+        1 files, 0 errors, 1 warnings
+        """
+
   Rule: Ljos.Controls' Overlay is known, by its name and through a namespace
 
     A popup of Ljós's controls is put on its window's overlay and given its
