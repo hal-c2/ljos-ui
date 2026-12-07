@@ -121,13 +121,13 @@ dhat-heap = ["dep:dhat"]
 
 [dev-dependencies]
 tempfile.workspace = true
-# `tests/own_types.rs` asks which table of types the build has.
+# `tests/it/own_types.rs` asks which table of types the build has.
 qt_types = { path = "../qt_types" }
-# `tests/tsc_accepts.rs` reads the scenarios' files, and asks which of them
+# `tests/it/tsc_accepts.rs` reads the scenarios' files, and asks which of them
 # Ljós's syntax is desugared in.
 gherkin.workspace = true
 ljos_syntax = { path = "../ljos_syntax" }
-# `tests/own_types.rs` describes `Ljos.WebRtc` with the rest, so QML that
+# `tests/it/own_types.rs` describes `Ljos.WebRtc` with the rest, so QML that
 # uses it is checked whether or not this build has the `webrtc` feature.
 ljos_webrtc = { path = "../ljos_webrtc" }
 

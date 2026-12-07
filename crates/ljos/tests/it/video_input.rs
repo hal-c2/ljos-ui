@@ -1,7 +1,7 @@
 //! Frames a program makes itself, handed to a `VideoOutput` or a
 //! `VideoSink` from any thread: the newest is shown, one job a frame.
 
-mod common;
+use crate::common;
 
 use ljos::media::{FrameError, VideoFrame, VideoFrameInput, YuvColour};
 use ljos::prelude::*;

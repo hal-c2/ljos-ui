@@ -14,7 +14,7 @@
 //! - **Ljós's of its own types**, `src/ljos.txt`, which is committed. It is
 //!   what the native types of the runtime and the QML files of its style
 //!   declare of themselves, written out by
-//!   `crates/ljos_cli/tests/own_types.rs`. Nothing in it comes from Qt.
+//!   `crates/ljos_cli/tests/it/own_types.rs`. Nothing in it comes from Qt.
 //!
 //! # Which one is read
 //!
@@ -41,7 +41,7 @@
 //!
 //! So the two never describe one type at once, and a build without Qt's
 //! table is held to the other by tests that compare the two where both
-//! exist (`crates/ljos_cli/tests/own_types.rs`), not by mixing them.
+//! exist (`crates/ljos_cli/tests/it/own_types.rs`), not by mixing them.
 //! Two things of a passed-over module are kept. One is the names of the
 //! members Ljós adds to a type Qt's table has (`font.scaleWithSystem`, the
 //! actions of `Accessible.`), which [`Type::adds`] answers for. The other
@@ -133,7 +133,7 @@
 //! 2. `ljos_controls`' build script compiles the Basic style's QML with the
 //!    compiler, which reads it against that text (or against Qt's table,
 //!    where there is one).
-//! 3. `LJOS_OWN_TYPES=write cargo test -p ljos_cli --test own_types` links
+//! 3. `LJOS_OWN_TYPES=write cargo test -p ljos_cli --test it -- own_types::` links
 //!    the runtime, asks every registered type what it declares and writes
 //!    `src/ljos.txt`; without `write` it fails when the file is not what
 //!    would be written.
@@ -940,7 +940,7 @@ fn table() -> &'static Table {
 /// Every module Ljós implements, in the table's format. Committed, and
 /// nothing in it comes from Qt: it is what Ljós's native types and the QML
 /// files of its style declare, kept so by
-/// `crates/ljos_cli/tests/own_types.rs` (see the crate's documentation).
+/// `crates/ljos_cli/tests/it/own_types.rs` (see the crate's documentation).
 const OWN: &str = include_str!("ljos.txt");
 
 /// Ljós's own description of its types, as committed, whatever Qt's table

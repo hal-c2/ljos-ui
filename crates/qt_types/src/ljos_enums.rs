@@ -4,7 +4,7 @@
 //!
 //! The engine makes the table and registers the types; the text is what the
 //! crates that read QML, which do not link the engine, know of it. It is
-//! committed, and `crates/ljos_cli/tests/own_types.rs` writes it beside
+//! committed, and `crates/ljos_cli/tests/it/own_types.rs` writes it beside
 //! `ljos.txt` and fails when it is not what the engine has.
 //!
 //! The format: a line per enum, `<type> flags|enum <Qt's enum>`, then a line

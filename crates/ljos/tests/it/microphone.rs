@@ -1,7 +1,7 @@
 //! What a microphone captures reaches Rust through a tap, as samples, and
 //! `MediaDevices` lists the system's microphones.
 
-mod common;
+use crate::common;
 
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};

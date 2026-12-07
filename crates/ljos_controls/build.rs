@@ -9,7 +9,7 @@
 //! Qt anywhere.
 //!
 //! That committed text is written by a test that links this crate
-//! (`LJOS_OWN_TYPES=write cargo test -p ljos_cli --test own_types`), and
+//! (`LJOS_OWN_TYPES=write cargo test -p ljos_cli --test it -- own_types::`), and
 //! this script reads it: not a circle, because the text as committed is
 //! what is read. It only shows when a style file uses a native member added
 //! since the text was written, in a build without Qt's table: the style
@@ -30,7 +30,7 @@ const WRITE: &str = "LJOS_OWN_TYPES";
 /// reads it against Ljós's own table.
 const STALE: &str = ". This build reads QML against crates/qt_types/src/ljos.txt: if a native \
                      member was added since that was written, write it again with \
-                     `LJOS_OWN_TYPES=write cargo test -p ljos_cli --test own_types`";
+                     `LJOS_OWN_TYPES=write cargo test -p ljos_cli --test it -- own_types::`";
 
 fn main() {
     let qml = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("cargo sets it")).join("qml");
