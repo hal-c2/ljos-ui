@@ -66,7 +66,7 @@ qt_types = { path = "../qt_types" }
 ljos_compiler = { path = "../ljos_compiler" }
 ljos_front = { path = "../ljos_front" }
 tempfile.workspace = true
-# tests/drawn_dialogs.rs audits the drawn dialogs in a scene of the Basic
+# tests/it/drawn_dialogs.rs audits the drawn dialogs in a scene of the Basic
 # style. Only the integration tests use these: the unit tests would link a
 # second copy of this crate through ljos_quick.
 ljos_a11y = { path = "../ljos_a11y" }

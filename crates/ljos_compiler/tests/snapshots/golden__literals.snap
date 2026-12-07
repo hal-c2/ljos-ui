@@ -1,5 +1,5 @@
 ---
-source: crates/ljos_compiler/tests/golden.rs
+source: crates/ljos_compiler/tests/it/golden.rs
 expression: "compile(&[(\"Main\",\nr##\"\nimport QtQuick\n\nRectangle {\n    objectName: \"main\"\n    width: 100\n    height: -2.5\n    opacity: (0.5)\n    visible: true\n    color: \"#ff0000\"\n    state: `idle`\n    property var nothing: null\n    property var missing: undefined\n    property var list: [1, \"two\", false]\n    property var record: ({ name: \"x\", size: 3, nested: [ { a: 1 } ] })\n    property color tint: \"steelblue\"\n    property int sum: 1 + 2\n    property var shorthand: ({ width })\n}\n\"##,)])"
 ---
 file Main

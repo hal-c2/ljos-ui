@@ -6,7 +6,9 @@
 //! scheme (Qt 6.11.2); see `features/controls/control-palette.feature` and
 //! `control-palette-dark.feature`. `accent` and `alternateBase` are the
 //! platform's on Qt and not the style's: the values here are the ones the
-//! offscreen platform gave.
+//! offscreen platform gave. Where the system names an accent
+//! (`Qt.styleHints.accentColor`) a control's is that instead
+//! (`ljos_controls::inherit`, `palette-system-accent.feature`).
 //!
 //! Every item has the group, and an item that sets none of its colours
 //! has no palette of its own, only a pointer ([`crate::Item::palette`]).

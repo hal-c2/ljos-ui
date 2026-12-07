@@ -4873,7 +4873,7 @@ kept qml/Main.qml:12:5: `Column` is not in Ljos.Ui yet
 - **Unit tests.**
   - `qml_compat` checks each edit, keeping, grouping and the corpus files.
     The corpus is read at run time and skipped when absent, never copied.
-  - `ljos_compiler/tests/compat.rs` checks a project lowered, kept by
+  - `ljos_compiler/tests/it/compat.rs` checks a project lowered, kept by
     group, and lowered again on reload.
   - `ljos_quick::ljos_ui` checks that a face is the native under its names.
 - **Corpus sweep.** Render every runnable example kept and lowered, and
