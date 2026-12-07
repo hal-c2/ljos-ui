@@ -560,6 +560,53 @@ mod tests {
         got
     }
 
+    /// A worker's inbox, named after an owner whose name holds what a
+    /// field hides.
+    struct OwnedInbox;
+
+    impl ljos_runtime::observe::MailboxProbe for OwnedInbox {
+        fn sample(self: Arc<Self>, _peek: usize) -> Option<ljos_runtime::observe::MailboxSample> {
+            Some(ljos_runtime::observe::MailboxSample {
+                name: "surface-test w unlearned-secret (rest.js)"
+                    .to_owned()
+                    .into(),
+                thread: Some("ljos-worker-surface-test".into()),
+                capacity: 4,
+                ..Default::default()
+            })
+        }
+    }
+
+    /// A UI thread that does not answer has not looked at the fields, so
+    /// the masks cannot know what an owner's name holds: a worker's inbox
+    /// is withheld, and the UI thread's own are still told.
+    #[tokio::test]
+    async fn a_worker_inbox_is_withheld_when_the_ui_thread_does_not_answer() {
+        let probe: Arc<dyn ljos_runtime::observe::MailboxProbe> = Arc::new(OwnedInbox);
+        ljos_runtime::observe::register(Arc::downgrade(&probe));
+        let (_inbox, handle) = UiInbox::channel(INBOX_CAPACITY);
+        let _ui = handle.batch::<()>("surface-test.ui", 2, ljos_runtime::BatchPolicy::DropOldest);
+        let surface = InspectorSurface::new(
+            handle,
+            Duration::from_millis(50),
+            ReloadFeed::new(),
+            ChangeFeed::new(),
+            Arc::new(OnceLock::new()),
+            Arc::new(SharedMasks::default()),
+        );
+        let ctx = CallCtx::new(CapSet::of([Cap::Inspect]));
+        for args in [json!({ "kind": "mailbox" }), json!({})] {
+            let reply = surface
+                .run("app_processes", &ctx, args.clone(), 64 * 1024)
+                .await
+                .unwrap();
+            let all = format!("{} {}", reply.structured, reply.text.unwrap_or_default());
+            assert!(!all.contains("unlearned-secret"), "{args}: {all}");
+            assert!(all.contains("surface-test.ui"), "{args}: {all}");
+        }
+        drop(probe);
+    }
+
     #[tokio::test]
     async fn a_holder_is_released_in_one_request() {
         let (inbox, handle) = UiInbox::channel(INBOX_CAPACITY);
