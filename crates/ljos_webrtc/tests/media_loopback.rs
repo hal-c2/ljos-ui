@@ -198,6 +198,24 @@ fn snr_at(got: &[f32], hertz: f64, rate: u32) -> f64 {
     10.0 * (signal / noise.max(f64::MIN_POSITIVE)).log10()
 }
 
+/// [`snr_at`] over windows of 2048 samples, the median of them. Live
+/// sound drops what is more than `LIVE_AHEAD` behind its speaker, and a
+/// fake speaker is behind whenever the test drains it late (a loaded CI
+/// runner drained it every half second); each drop shifts the tone's
+/// phase, which one fit over the whole would count as noise although
+/// every window is the tone.
+fn snr_in_windows(got: &[f32], hertz: f64, rate: u32) -> f64 {
+    let mut each: Vec<f64> = got
+        .as_chunks::<2048>()
+        .0
+        .iter()
+        .map(|w| snr_at(w, hertz, rate))
+        .collect();
+    assert!(!each.is_empty(), "too little sound to judge");
+    each.sort_by(f64::total_cmp);
+    each[each.len() / 2]
+}
+
 // Measured on this machine (2026-12-06, debug build): 33 pictures, the
 // worst 46.1 dB PSNR; the tone at 18.1 dB SNR and level 0.356 (sent at
 // 0.354). The bounds are
@@ -519,10 +537,12 @@ fn the_fake_camera_and_microphone_are_seen_and_heard_at_the_other_end() {
     );
     // What starts playing is the decoder settling, from rest.
     let heard = &played[44_100 / 2..];
-    let snr = snr_at(heard, 440.0, 44_100);
+    let snr = snr_in_windows(heard, 440.0, 44_100);
+    let whole = snr_at(heard, 440.0, 44_100);
     let level = ljos_webrtc::audio::rms(heard);
     eprintln!(
-        "fake devices: pictures {numbers:?}; {} samples played, SNR {snr:.1} dB, level {level:.3}",
+        "fake devices: pictures {numbers:?}; {} samples played, median SNR {snr:.1} dB \
+         (over the whole {whole:.1} dB), level {level:.3}",
         played.len()
     );
     assert!(snr > 15.0, "{snr} dB");
