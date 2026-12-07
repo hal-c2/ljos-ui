@@ -398,10 +398,12 @@ impl InspectorSurface {
         if let Some((a, before)) = processes {
             return match answer {
                 // Masked with what the UI thread found when it looked at
-                // the fields.
+                // the fields. A worker whose owner went before it looked
+                // has ended by now, and is not told: its owner's name may
+                // hold what a field that went with it held.
                 Ok(reply) => Ok(super::observe::with_mailboxes(
                     reply,
-                    before,
+                    before.still_running(),
                     &a,
                     Owners::Told,
                     per_copy,
@@ -579,14 +581,15 @@ mod tests {
     }
 
     /// A worker's inbox, named after an owner whose name holds what a
-    /// field hides.
-    struct OwnedInbox(&'static str);
+    /// field hides, and the worker's thread: each test's own, as tests
+    /// share the mailboxes listed.
+    struct OwnedInbox(&'static str, &'static str);
 
     impl ljos_runtime::observe::MailboxProbe for OwnedInbox {
         fn sample(self: Arc<Self>, _peek: usize) -> Option<ljos_runtime::observe::MailboxSample> {
             Some(ljos_runtime::observe::MailboxSample {
                 name: self.0.to_owned().into(),
-                thread: Some("ljos-worker-surface-test".into()),
+                thread: Some(self.1.into()),
                 capacity: 4,
                 ..Default::default()
             })
@@ -598,8 +601,10 @@ mod tests {
     /// is withheld, and the UI thread's own are still told.
     #[tokio::test]
     async fn a_worker_inbox_is_withheld_when_the_ui_thread_does_not_answer() {
-        let probe: Arc<dyn ljos_runtime::observe::MailboxProbe> =
-            Arc::new(OwnedInbox("surface-test w unlearned-secret (rest.js)"));
+        let probe: Arc<dyn ljos_runtime::observe::MailboxProbe> = Arc::new(OwnedInbox(
+            "surface-test w unlearned-secret (rest.js)",
+            "ljos-worker-surface-test-unanswered",
+        ));
         ljos_runtime::observe::register(Arc::downgrade(&probe));
         let (_inbox, handle) = UiInbox::channel(INBOX_CAPACITY);
         let _ui = handle.batch::<()>("surface-test.ui", 2, ljos_runtime::BatchPolicy::DropOldest);
@@ -641,8 +646,10 @@ mod tests {
             let mut started = Vec::new();
             while started.is_empty() && wakes.recv().is_ok() {
                 inbox.drain(DrainBudget::UNLIMITED, &SystemClock::new(), |r: DevReq| {
-                    let probe: Arc<dyn ljos_runtime::observe::MailboxProbe> =
-                        Arc::new(OwnedInbox("surface-test w late-secret (late.js)"));
+                    let probe: Arc<dyn ljos_runtime::observe::MailboxProbe> = Arc::new(OwnedInbox(
+                        "surface-test w late-secret (late.js)",
+                        "ljos-worker-surface-test-late",
+                    ));
                     ljos_runtime::observe::register(Arc::downgrade(&probe));
                     started.push(probe);
                     let _ = r
@@ -669,6 +676,68 @@ mod tests {
         let all = format!("{} {}", reply.structured, reply.text.unwrap_or_default());
         assert!(!all.contains("late-secret"), "{all}");
         drop(started);
+    }
+
+    /// A worker whose owner is destroyed while the UI thread answers ends
+    /// with it, and the field its owner's name was bound to may have gone
+    /// before the UI thread looked: what the masks learned cannot cover
+    /// its name, so it is not told. It is asked for by name, which the
+    /// mailboxes other tests make cannot crowd out of the answer.
+    #[tokio::test]
+    async fn a_worker_whose_owner_goes_while_the_ui_thread_answers_is_not_told() {
+        let probe: Arc<dyn ljos_runtime::observe::MailboxProbe> = Arc::new(OwnedInbox(
+            "surface-test w gone-secret (gone.js)",
+            "ljos-worker-surface-test-gone",
+        ));
+        ljos_runtime::observe::register(Arc::downgrade(&probe));
+        let (woken, wakes) = std::sync::mpsc::channel::<()>();
+        let woken = std::sync::Mutex::new(woken);
+        let (inbox, handle) = UiInbox::channel_with_wake(
+            INBOX_CAPACITY,
+            Arc::new(move || {
+                let _ = woken.lock().unwrap().send(());
+            }),
+        );
+        let ui = std::thread::spawn(move || {
+            let mut owner = Some(probe);
+            while owner.is_some() && wakes.recv().is_ok() {
+                inbox.drain(DrainBudget::UNLIMITED, &SystemClock::new(), |r: DevReq| {
+                    // The owner, and the worker with it, go before the
+                    // fields are looked at.
+                    drop(owner.take());
+                    let _ = r
+                        .reply
+                        .send(Ok(ToolReply::from(json!({ "processes": [] }))));
+                });
+            }
+        });
+        let surface = InspectorSurface::new(
+            handle,
+            Duration::from_secs(30),
+            ReloadFeed::new(),
+            ChangeFeed::new(),
+            Arc::new(OnceLock::new()),
+            Arc::new(SharedMasks::default()),
+        );
+        let ctx = CallCtx::new(CapSet::of([Cap::Inspect]));
+        let args = json!({
+            "kind": "mailbox",
+            "mailbox": "surface-test w gone-secret (gone.js)",
+        });
+        let reply = surface
+            .run("app_processes", &ctx, args, 64 * 1024)
+            .await
+            .unwrap();
+        ui.join().unwrap();
+        assert_eq!(
+            reply.structured["mailboxes"],
+            json!([]),
+            "{}",
+            reply.structured
+        );
+        let text = reply.text.unwrap_or_default();
+        assert!(text.contains("no mailbox by that name"), "{text}");
+        assert!(!text.contains("gone-secret"), "{text}");
     }
 
     #[tokio::test]

@@ -12,6 +12,7 @@
 //! UI thread that is stuck still shows its inbox filling up.
 
 use std::borrow::Cow;
+use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::time::Instant;
 
@@ -174,6 +175,25 @@ impl Mailboxes {
     /// looked at the fields, so that the mask knows what they hold.
     pub(crate) fn name_an_owner(&self) -> bool {
         self.all.iter().any(|m| m.thread.is_some())
+    }
+
+    /// This sample without the workers' inboxes whose workers have ended
+    /// since it was taken. Destroying an owner stops its workers before it
+    /// returns, so a worker whose owner went before the UI thread looked at
+    /// the fields has ended once the UI thread answers, and its owner's
+    /// name may hold what a field that went with it held, which the masks
+    /// never learned. A worker's thread is its own, so it tells them apart.
+    pub(crate) fn still_running(mut self) -> Self {
+        if !self.name_an_owner() {
+            return self;
+        }
+        let running: HashSet<Cow<'static, str>> = observe::mailboxes(0)
+            .into_iter()
+            .filter_map(|m| m.thread)
+            .collect();
+        self.all
+            .retain(|m| m.thread.as_ref().is_none_or(|t| running.contains(t)));
+        self
     }
 }
 
