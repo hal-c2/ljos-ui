@@ -354,7 +354,7 @@ fn picture_file_is(w: &mut LjosWorld, name: String, width: u32, height: u32) -> 
 }
 
 #[then(
-    regex = r##"^the pixel at (\d+), (\d+) of the picture "([^"]+\.png)" is (transparent|"#[0-9a-fA-F]{6}")$"##
+    regex = r#"^the pixel at (\d+), (\d+) of the picture "([^"]+\.png)" is (transparent|"[#][0-9a-fA-F]{6}")$"#
 )]
 fn picture_file_pixel(w: &mut LjosWorld, x: u32, y: u32, name: String, want: String) -> StepResult {
     let (author, files) = w.author();

@@ -67,11 +67,8 @@ Feature: WebRTC tracks and transceivers
           Peer { id: alice; objectName: "alice"; other: bob }
           Peer {
             id: bob; objectName: "bob"; other: alice
-            property string heard: ""
-            property string out: ""
-            property string streamsHeard: ""
-            property string states: ""
-            property string firstIce: ""
+            property string heard: ""; property string out: ""
+            property string streamsHeard: ""; property string states: ""; property string firstIce: ""
             onConnectionStateChanged: states += `${states === "" ? "" : "; "}${connectionState} ${signalingState}`
             onIceConnectionStateChanged: if (firstIce === "") firstIce = `${iceConnectionState} ${signalingState}`
             function list() { out = getTransceivers().map(t => `${t.receiver.track.kind} ${t.sender.track}`).join("; ") }
