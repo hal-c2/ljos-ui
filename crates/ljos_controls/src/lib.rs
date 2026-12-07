@@ -118,7 +118,7 @@ pub use style::is_style_url;
 pub use swipe_delegate::{SwipeDelegate, SwipeDelegateAttached, SwipeDelegateSwipe};
 pub use swipe_view::{SwipeView, SwipeViewAttached};
 pub use tab_bar::{TabBar, TabBarAttached, TabButton};
-pub use text_area::TextArea;
+pub use text_area::{TextArea, TextAreaAttached};
 pub use text_field::TextField;
 pub use tooltip::{ToolTip, ToolTipAttached};
 pub use tumbler::{Tumbler, TumblerAttached};
@@ -261,6 +261,7 @@ fn register_natives(engine: &Engine) {
     }
     scroll_bar::register(engine);
     scroll_view::register(engine);
+    text_area::register(engine);
     for meta in [
         TextField::static_meta(),
         TextArea::static_meta(),
