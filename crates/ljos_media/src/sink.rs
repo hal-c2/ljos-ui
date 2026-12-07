@@ -683,6 +683,25 @@ mod tests {
         assert_eq!(audio.format(), None);
     }
 
+    /// A clip has no clock here to say how much of it has played, so the
+    /// fake speaker leaves it out rather than hand it all over at once.
+    #[test]
+    fn the_fake_speaker_hears_streams_and_leaves_clips_out() {
+        let engine = ljos_engine::Engine::new();
+        crate::register(&engine);
+        let speaker = crate::use_fake_speaker(&engine, 48_000, 1);
+        let audio = Audio::of(&engine);
+        let clip = Voice::clip(Arc::new(vec![0.5; 4800]), -1, 1.0);
+        audio.play(&clip);
+        assert!(speaker.drain().is_empty());
+        let stream = Voice::stream(1.0);
+        audio.play(&stream);
+        stream.push_live(&[0.25; 480], 48_000);
+        let heard = speaker.drain();
+        assert_eq!(heard.len(), 480);
+        assert!(heard.iter().all(|s| (s - 0.25).abs() < 1e-6), "{heard:?}");
+    }
+
     #[test]
     fn one_sound_decoded_twice_is_held_once() {
         let audio = Audio::default();
