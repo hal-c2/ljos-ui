@@ -187,7 +187,7 @@ Rectangle {
 
 ## Where you can write it
 
-A pipe goes in the scripts of a QML file of Ljós's own API (bindings, handlers and functions), and in an `.lts` module. A `.ts` module stays plain TypeScript, so that stock TypeScript tools read it as they read any other; a pipe in one is the error `ts-lts-syntax`, and `ljos migrate --write` renames the file to `.lts` and rewrites every import that names it:
+A pipe goes in the scripts of a `.ljos` file (bindings, handlers and functions), and in an `.lts` module. A `.ts` module stays plain TypeScript, so that stock TypeScript tools read it as they read any other; a pipe in one is the error `ts-lts-syntax`, and `ljos migrate --write` renames the file to `.lts` and rewrites every import that names it:
 
 ```text
 size.ts:2:12: error: `|>` is Ljós syntax, which stock TypeScript tools cannot read in a `.ts` file; rename `size.ts` to `size.lts` [ts-lts-syntax]

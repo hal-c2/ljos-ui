@@ -11,7 +11,7 @@ This page shows you how to connect your editor to `ljos lsp`, how a `.ts` module
 
 ## How the tools read Ljós
 
-A QML file's scripts and an `.lts` module can use syntax that TypeScript does not have: [`match` and `is`](../language/match.md). Every tool that reads a script reads it with that syntax compiled away into plain TypeScript, line for line, and reports what it finds at its place in the file you wrote:
+A `.ljos` file's scripts and an `.lts` module can use syntax that TypeScript does not have: [`match` and `is`](../language/match.md). Every tool that reads a script reads it with that syntax compiled away into plain TypeScript, line for line, and reports what it finds at its place in the file you wrote:
 
 - `ljos check`, and `ljos check --tsc`, which gives the compiled text to TypeScript too;
 - `ljos lsp`, the language server your editor talks to;
@@ -21,7 +21,7 @@ A `.ts` module stays plain TypeScript, so that `tsc`, `tsserver` and every edito
 
 ## The language server
 
-`ljos lsp` speaks the language server protocol over standard input and output. Point your editor at it for QML files and for `.ts` and `.lts` modules:
+`ljos lsp` speaks the language server protocol over standard input and output. Point your editor at it for `.ljos` and `.qml` files and for `.ts` and `.lts` modules:
 
 ```sh
 ljos lsp
@@ -32,6 +32,7 @@ It takes the project from the editor's workspace folder. For each open file it p
 In Neovim, with the built-in client:
 
 ```text
+vim.filetype.add({ extension = { ljos = "qml" } })
 vim.lsp.config("ljos", {
   cmd = { "ljos", "lsp" },
   filetypes = { "qml", "typescript" },
@@ -49,6 +50,7 @@ args = ["lsp"]
 
 [[language]]
 name = "qml"
+file-types = ["qml", "ljos"]
 language-servers = ["ljos"]
 
 [[language]]
@@ -71,7 +73,7 @@ Lints and `--tsc` stay with `ljos check`, so a keystroke never waits on TypeScri
 
 ## `.lts` modules and stock TypeScript
 
-An `.lts` module is imported as a `.ts` one is, from QML and from other modules, and values and types cross both ways:
+An `.lts` module is imported as a `.ts` one is, from a `.ljos` file and from other modules, and values and types cross both ways:
 
 ```ts file=width.lts group=width
 export type Width = 1 | 3
