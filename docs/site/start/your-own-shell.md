@@ -327,7 +327,7 @@ A block is a type in a module, written in QML or in Rust. Its contract is its ow
 # block Player 1.0 Player.ljos Media "Plays one source"
 ```
 
-The grammar is `# block <Name> <major.minor> <File.ljos> [<Category>] ["<summary>"]`. A block written in Rust says the same with `#[ljos(block, …)]`.
+The grammar is `# block <Name> <major.minor> <File.ljos | File.qml> [<Category>] ["<summary>"]`. A block written in Rust says the same with `#[ljos(block, …)]`.
 
 ## See also
 

@@ -49,7 +49,7 @@ Files that import `QtQuick` and the other modules existing QML uses run too, wit
 
 ## Objects and the tree
 
-A file defines a single root object and the tree of child objects nested inside it. Every file begins with its `import` statements, followed by the root object declaration. Inside an object's braces, you write property assignments, property declarations, signals, JavaScript functions, and child objects.
+A file defines at most one root object and the tree of child objects nested inside it; a file holding only `export component` declarations has none. Every file begins with its `import` statements, followed by its declarations. Inside an object's braces, you write property assignments, property declarations, signals, JavaScript functions, and child objects.
 
 ```qml
 import Ljos.Ui
