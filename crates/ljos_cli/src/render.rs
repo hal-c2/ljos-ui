@@ -78,6 +78,14 @@ pub struct Render {
     /// takes its pictures.
     #[arg(long)]
     network: bool,
+    /// Leaves a root `Window`'s own colour out of the picture: its items
+    /// on nothing, transparent where none paints, as Qt's `grabToImage`
+    /// of the window's content item takes it. Without it, the window's
+    /// colour is behind its items, as the window shows it on the desktop.
+    /// `mise run gallery` passes it: its qml6 pictures are taken that way
+    /// (`corpus/harness/reference.qml`).
+    #[arg(long)]
+    without_window_colour: bool,
     /// `lower`: each file in Qt's QML is lowered to Ljós's API
     /// (`Ljos.Ui`) as it loads, as `ljos migrate` would write it; a file
     /// the pass cannot lower whole is compiled as it is written.
@@ -231,9 +239,6 @@ impl Render {
         ljos_design_qml::theme::apply(&engine, theme.as_ref())
             .map_err(crate::run::theme_refused)?;
         let said = Said::default();
-        // The reference picture of a window is of its items: the window's
-        // own colour is not in it, and where no item paints the picture is
-        // transparent (corpus/harness/reference.qml).
         let (width, height) = self.size.unwrap_or(DEFAULT_SIZE);
         let picture = ljos::render::Picture::new(width, height);
         let picture = if self.size.is_none() {
@@ -241,8 +246,12 @@ impl Render {
         } else {
             picture
         }
-        .settle(self.settle)
-        .without_window_colour();
+        .settle(self.settle);
+        let picture = if self.without_window_colour {
+            picture.without_window_colour()
+        } else {
+            picture
+        };
         picture.install(&engine);
         engine.set_wall_clock_origin(self.now);
         let sink = said.clone();
@@ -628,6 +637,7 @@ mod tests {
             now: None,
             system_fonts: false,
             network: false,
+            without_window_colour: false,
             theme: None,
             compat: Compat::Keep,
             language: None,
@@ -688,6 +698,7 @@ mod tests {
             now: None,
             system_fonts: false,
             network: true,
+            without_window_colour: false,
             theme: None,
             compat: Compat::Keep,
             language: None,
@@ -740,7 +751,7 @@ mod tests {
     }
 
     #[test]
-    fn a_window_is_pictured_without_its_colour() {
+    fn a_window_is_pictured_on_its_colour_unless_asked_for_its_items_alone() {
         let dir = project(&[(
             "Main.qml",
             "import QtQuick\nWindow {\n  visible: true\n  color: \"blue\"\n  Rectangle { width: 20; height: 10; color: \"red\" }\n}\n",
@@ -748,7 +759,22 @@ mod tests {
         let (result, _, out) = render(dir.path(), "Main.qml");
         result.unwrap();
         let image = ljos_render::RgbaImage::from_png(&std::fs::read(out).unwrap()).unwrap();
-        let at = |x: usize, y: usize| &image.data[(y * 40 + x) * 4..(y * 40 + x) * 4 + 4];
+        let at = |x: usize, y: usize| image.data[(y * 40 + x) * 4..(y * 40 + x) * 4 + 4].to_vec();
+        assert_eq!(at(5, 5), [255, 0, 0, 255]);
+        assert_eq!(at(30, 20), [0, 0, 255, 255]);
+
+        let mut r = line(&[
+            dir.path().to_str().unwrap(),
+            "--out",
+            "items.png",
+            "--without-window-colour",
+        ]);
+        r.size = Some((40, 30));
+        r.settle = 100;
+        r.out = dir.path().join("items.png");
+        r.render(&mut Notes::default()).unwrap();
+        let image = ljos_render::RgbaImage::from_png(&std::fs::read(&r.out).unwrap()).unwrap();
+        let at = |x: usize, y: usize| image.data[(y * 40 + x) * 4..(y * 40 + x) * 4 + 4].to_vec();
         assert_eq!(at(5, 5), [255, 0, 0, 255]);
         assert_eq!(at(30, 20)[3], 0);
     }
@@ -848,6 +874,7 @@ mod tests {
             now: Some(1_791_741_429_000.0),
             system_fonts: false,
             network: false,
+            without_window_colour: false,
             theme: None,
             compat: Compat::Keep,
             language: None,
@@ -875,6 +902,7 @@ mod tests {
             now: None,
             system_fonts: false,
             network: false,
+            without_window_colour: false,
             theme: None,
             compat: Compat::Keep,
             language: None,
