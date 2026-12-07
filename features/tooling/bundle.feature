@@ -1,7 +1,7 @@
 # Sources:
 #   docs/ARCHITECTURE.md principle 5 (the parser is the app's choice)
 #   docs/BENCHMARKS.md, "Cross-compiling for a small board"
-#   docs/research/15-runtime-modules.md (the set --dylib lays out, step D1)
+#   docs/research/15-runtime-modules.md (the set --dylib lays out, steps D1 and D2)
 #   https://doc.qt.io/qt-6/qml-qtquick-application.html (arguments)
 
 @ljos-only @headless
@@ -115,6 +115,14 @@ Feature: A directory of QML built into a small program of its own
       When the author runs "mise-tasks/bundle . --dry --dylib --target aarch64-unknown-linux-gnu --with media"
       Then the command exits with status 0
       And the command's output mentions "--features media,dylib"
+
+    Scenario: A module asked for is a library of the set, which the runtime loads when a file imports it
+      When the author runs "mise-tasks/bundle . --dry --dylib --target aarch64-unknown-linux-gnu --with lottie --out app"
+      Then the command exits with status 0
+      And the command's output mentions "-p ljos_lottie_module"
+      And the command's output mentions "ljos_example_packed_app/lottie"
+      And the command's output mentions "lib/ljos/libljos_lottie.so"
+      And the command's output mentions "lib/ljos/modules.json"
 
     Scenario: A profile named is the one a set is built with
       When the author runs "mise-tasks/bundle . --dry --dylib --target aarch64-unknown-linux-gnu --profile release"

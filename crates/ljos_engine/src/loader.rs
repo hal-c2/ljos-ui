@@ -1716,6 +1716,10 @@ impl Engine {
                 && !import.stands_in
                 && !ir.from_prelude(import)
                 && !self.has_module(uri)
+                // A module of the program's set is loaded now, the first
+                // time a file imports it; one no manifest names is not
+                // installed, as it was before modules.
+                && !self.load_module_for(url, uri)?
             {
                 let hint = self.missing_module_hint(uri);
                 return Err(EngineError::Load(format!(

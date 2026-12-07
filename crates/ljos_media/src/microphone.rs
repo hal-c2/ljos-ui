@@ -737,11 +737,17 @@ impl FakeMicrophones {
     /// `hertz` at `level` (its peak, from 0 to 1); the first is the
     /// default.
     pub fn add(&self, name: &str, hertz: f64, level: f32) {
+        self.add_with_id(name, name, hertz, level);
+    }
+
+    /// As [`FakeMicrophones::add`], with an id other than its name: the
+    /// id a test names it by, the name (description) it is listed with.
+    pub fn add_with_id(&self, id: &str, name: &str, hertz: f64, level: f32) {
         let mut microphones = self.0.microphones.borrow_mut();
         let is_default = microphones.is_empty();
         microphones.push(FakeMicrophone {
             info: MicrophoneInfo {
-                id: name.to_owned(),
+                id: id.to_owned(),
                 description: name.to_owned(),
                 is_default,
             },

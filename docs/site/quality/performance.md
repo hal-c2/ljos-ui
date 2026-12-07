@@ -226,7 +226,7 @@ To inspect where Rust heap memory goes inside Ljós, build `ljos_cli` with the `
 
 ```sh
 cargo build --release -p ljos_cli --features dhat-heap
-LJOS_DHAT_FILE=heap.json LJOS_DHAT_SECONDS=8 target/release/ljos run app.qml
+LJOS_DHAT_FILE=heap.json LJOS_DHAT_SECONDS=8 target/release/ljos run app.ljos
 scripts/dhat-subsystems.py heap.json 25
 ```
 

@@ -15,13 +15,13 @@ ljos <COMMAND>
 
 ## `ljos run`
 
-Opens a window on a QML file. With `--watch`, every save to the project's QML, JavaScript, `qmldir`, `CMakeLists.txt` or image files is applied to the running application in place.
+Opens a window on a `.ljos` or `.qml` file. With `--watch`, every save to the project's `.ljos`, `.qml`, script, `qmldir`, `CMakeLists.txt` or image files is applied to the running application in place.
 
 ```sh
 ljos run [OPTIONS] <FILE> [-- <ARGS>...]
 ```
 
-Arguments placed after `--` are passed to the QML application in `Application.arguments` (with the program and entry file first). Passing `-style NAME` after `--` selects the `QtQuick.Controls` style before `QT_QUICK_CONTROLS_STYLE` and the configuration file.
+Arguments placed after `--` are passed to the application in `Application.arguments` (with the program and entry file first). Passing `-style NAME` after `--` selects the `QtQuick.Controls` style before `QT_QUICK_CONTROLS_STYLE` and the configuration file.
 
 ### Important options
 
@@ -49,7 +49,7 @@ ljos run --watch --mcp=inspect,input,mutate Main.ljos -- -style Basic
 
 ## `ljos check`
 
-Compiles QML projects without opening a window and reports compiler errors, warnings, accessibility lints, internationalisation lints and design rule findings. Every diagnostic line ends with its rule code in brackets (such as `[invalid-assignment]` or `[a11y-unnamed-interactive]`).
+Compiles projects without opening a window and reports compiler errors, warnings, accessibility lints, internationalisation lints and design rule findings. Every diagnostic line ends with its rule code in brackets (such as `[invalid-assignment]` or `[a11y-unnamed-interactive]`).
 
 ```sh
 ljos check [OPTIONS] <DIRS>...
@@ -67,7 +67,7 @@ ljos check [OPTIONS] <DIRS>...
 - `--json`: Emit the `--port` report as JSON.
 - `--deny-missing`: Exit with status `1` if `--port` finds any unsupported or dropped APIs.
 - `--ledger <FILE>`: Path to `ledger/qtquick.toml` (auto-detected from the working directory by default).
-- `--limit <N>`: Stop after `<N>` QML files.
+- `--limit <N>`: Stop after `<N>` `.ljos` or `.qml` files.
 - `--tsc`: Give the scripts to TypeScript as well, with Ljós's syntax compiled away, and report its findings at their place in your files. Runs `deno check`, or the `tsc` that `LJOS_TSC` names. See [Editor setup](./editors.md#checking-with-typescript-itself).
 - `--project <DIR>`: The project root, under which `.ljos/` holds the declarations of its `.lts` modules (default: the nearest directory upward with a `tsconfig.json`).
 - `--reaches`: Instead of checking, print the modules a build of the one directory reaches from its root, as `reaches QtQuick, QtQuick.Controls`: the ones `mise run bundle` builds in. A `needs` line follows, as `needs network, regex` or `needs nothing`: the features of `ljos` (`network`, `regex`, `markdown`) the program needs for what it reaches, which `mise run bundle` turns on. `--root <NAME>` names the root (default: `Main`), and each `--keep <PATTERN>` a file the build keeps whatever reaches it, whose own reach counts too.
@@ -86,7 +86,7 @@ ljos: 1 errors
 
 ## `ljos fmt`
 
-Formats QML files in place to the canonical layout: one member per line, four spaces per indentation level, preserving comments and JavaScript expressions. A file with a syntax error is never modified. Pass `-` to format from standard input to standard output.
+Formats `.ljos` and `.qml` files in place to the canonical layout: one member per line, four spaces per indentation level, preserving comments and JavaScript expressions. A file with a syntax error is never modified. Pass `-` to format from standard input to standard output.
 
 ```sh
 ljos fmt [OPTIONS] <PATHS>...
@@ -110,13 +110,13 @@ formatted Main.ljos
 
 ## `ljos test`
 
-Runs `TestCase` items in `tst_*.qml` files headlessly on a virtual clock and prints the report in `qmltestrunner`'s text format. The exit status is the number of failed tests (clamped to `254`).
+Runs `TestCase` items in `tst_*.ljos` and `tst_*.qml` files headlessly on a virtual clock and prints the report in `qmltestrunner`'s text format. The exit status is the number of failed tests (clamped to `254`).
 
 ```sh
 ljos test [OPTIONS] [PATHS]...
 ```
 
-Each path may be a `tst_*.qml` file or a directory (searched recursively for `tst_*.qml` in path order; defaults to `.`).
+Each path may be a `tst_*.ljos` or `tst_*.qml` file or a directory (searched recursively for both in path order; defaults to `.`).
 
 ### Important options
 
@@ -139,7 +139,7 @@ Totals: 3 passed, 0 failed, 0 skipped
 
 ## `ljos render`
 
-Draws a QML project to a PNG file headlessly without opening a window, after advancing a virtual clock by a settle duration.
+Draws a project to a PNG file headlessly without opening a window, after advancing a virtual clock by a settle duration.
 
 ```sh
 ljos render [OPTIONS] --out <OUT> <DIR>
@@ -148,7 +148,7 @@ ljos render [OPTIONS] --out <OUT> <DIR>
 ### Important options
 
 - `--out <OUT>`: Output PNG path (required).
-- `--entry <ENTRY>`: Entry QML file relative to `<DIR>` (default: `Main.qml`).
+- `--entry <ENTRY>`: Entry file relative to `<DIR>` (default: `Main.qml`, which also finds `Main.ljos`).
 - `--size <WxH>`: Render size in logical pixels. Without `--size`, uses the root item's size (`800x600` for any side left at `0`).
 - `--settle <MS>`: Virtual milliseconds to advance before capturing (default: `1500`).
 - `--now <RFC3339>`: Pin the wall clock that JavaScript `Date` sees (for example, `2026-03-30T14:00:00Z`), which then advances with `--settle`.
@@ -164,7 +164,7 @@ ljos render . --entry Main.ljos --settle 500 --now 2026-03-30T14:00:00Z --out sh
 
 ## `ljos shaders`
 
-Compiles GLSL 440 vertex and fragment shaders referenced by `ShaderEffect` items in QML files (or standalone `.vert` and `.frag` files) into pre-compiled `.ljsh` files beside them, so a shipped application does not need to compile shaders at run time.
+Compiles GLSL 440 vertex and fragment shaders referenced by `ShaderEffect` items in `.ljos` and `.qml` files (or standalone `.vert` and `.frag` files) into pre-compiled `.ljsh` files beside them, so a shipped application does not need to compile shaders at run time.
 
 ```sh
 ljos shaders [OPTIONS] <PATHS>...
@@ -202,7 +202,7 @@ ljos i18n extract --output i18n/is.po src/
 
 ## `ljos mcp`
 
-Serves the authoring Model Context Protocol (MCP) server over standard input and output. Used by coding agents to check, lint, format and query QML projects without running a GUI window.
+Serves the authoring Model Context Protocol (MCP) server over standard input and output. Used by coding agents to check, lint, format and query projects without running a GUI window.
 
 ```sh
 ljos mcp [OPTIONS]
@@ -222,7 +222,7 @@ ljos mcp --project . --caps fs,run
 
 ## `ljos lsp`
 
-Serves the language server protocol over standard input and output, for an editor: what the compiler finds in an open QML file, `.ts` or `.lts` module, at its place in the text, and the rename of a `.ts` module that uses Ljós's syntax to `.lts`. See [Editor setup](./editors.md).
+Serves the language server protocol over standard input and output, for an editor: what the compiler finds in an open `.ljos` or `.qml` file, `.ts` or `.lts` module, at its place in the text, and the rename of a `.ts` module that uses Ljós's syntax to `.lts`. See [Editor setup](./editors.md).
 
 ```sh
 ljos lsp

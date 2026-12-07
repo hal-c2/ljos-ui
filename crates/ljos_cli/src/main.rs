@@ -16,6 +16,7 @@ mod bench;
 mod check;
 mod demand;
 mod design;
+mod fake_media;
 mod fmt;
 mod generated;
 #[cfg(feature = "dhat-heap")]
@@ -73,32 +74,35 @@ enum Command {
         #[command(subcommand)]
         command: i18n::I18nCommand,
     },
-    /// Compile QML projects and report what the compiler says; with
-    /// `--stats`, how many expressions run in the tier-1 binding VM.
+    /// Compile projects of `.ljos` and `.qml` files and report what the
+    /// compiler says; with `--stats`, how many expressions run in the
+    /// tier-1 binding VM.
     Check(check::Check),
     /// The table of types Ljós's API is checked against, for another
     /// tool: `--dts` writes it as TypeScript declarations.
     Types(types::Types),
     /// Serve the language server protocol on stdio, for an editor: what
-    /// `ljos check` finds in an open QML file, `.ts` or `.lts` module, at
-    /// its place in the text, and the rename of a `.ts` module to `.lts`.
+    /// `ljos check` finds in an open `.ljos` or `.qml` file, `.ts` or
+    /// `.lts` module, at its place in the text, and the rename of a `.ts`
+    /// module to `.lts`.
     Lsp,
-    /// Run the design audit on what a QML file shows, under a matrix of
-    /// settings (colour scheme, contrast, text size, window size); exits
-    /// with 1 when it finds an error.
+    /// Run the design audit on what a `.ljos` or `.qml` file shows, under
+    /// a matrix of settings (colour scheme, contrast, text size, window
+    /// size); exits with 1 when it finds an error.
     Audit(audit::Audit),
-    /// Open a window on a QML file; with `--watch`, apply every save to
-    /// the running application.
+    /// Open a window on a `.ljos` or `.qml` file; with `--watch`, apply
+    /// every save to the running application.
     Run(run::Run),
     /// Draw a project to a PNG without a window, after letting a stated
     /// time pass; what `mise run gallery` renders with.
     Render(render::Render),
-    /// Run the `TestCase`s of `tst_*.qml` files on a virtual clock and
-    /// print the results as Qt's runner for QML tests does; the exit
-    /// status is the number of failed tests.
+    /// Run the `TestCase`s of `tst_*.ljos` and `tst_*.qml` files on a
+    /// virtual clock and print the results as Qt's runner for QML tests
+    /// does; the exit status is the number of failed tests.
     Test(test::Test),
-    /// Lay QML files out the one way the formatter knows: `--check` says
-    /// which files are not laid out, `--diff` shows what would change.
+    /// Lay `.ljos` and `.qml` files out the one way the formatter knows:
+    /// `--check` says which files are not laid out, `--diff` shows what
+    /// would change.
     Fmt(fmt::Fmt),
     /// Rewrite files in Qt's QML in Ljós's own API (`Ljos.Ui`), with the
     /// edits `ljos render --compat=lower` makes as a file loads; without
