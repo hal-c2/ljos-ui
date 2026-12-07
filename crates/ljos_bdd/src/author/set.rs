@@ -1140,7 +1140,9 @@ impl Threads {
         let mut ran = Vec::new();
         for (tid, now) in &later.0 {
             match self.0.get(tid) {
-                Some(then) if then.runs == now.runs => {}
+                // Both, since a kernel that does not keep `sched_info` leaves
+                // the run count where it is; the time on a CPU always moves.
+                Some(then) if then.ran_ns == now.ran_ns && then.runs == now.runs => {}
                 Some(then) => ran.push(format!(
                     "thread {tid} \"{}\" ran {} times for {} µs",
                     now.name,
@@ -1340,6 +1342,13 @@ info: module loaded from nowhere
             "a thread that is gone is named; the others ran no more"
         );
         assert!(after.ran_until(&after).is_empty());
+        // A kernel that keeps no run counts: the time on a CPU still tells.
+        let uncounted = threads(&[(10, "packed-app", "500000000 2000 0\n")]);
+        let later = threads(&[(10, "packed-app", "500004000 2000 0\n")]);
+        assert_eq!(
+            uncounted.ran_until(&later),
+            ["thread 10 \"packed-app\" ran 0 times for 4 µs"]
+        );
         assert!(Thread::parse("x", "1 2").is_err());
     }
 }
