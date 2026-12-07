@@ -424,6 +424,51 @@ fn a_markdown_file_a_build_left_out_is_told_of_before_the_editor_takes_it_in() {
     std::fs::remove_dir(&dir).unwrap();
 }
 
+/// A load that what hears the warning cancels, by clearing the document's
+/// source, does not put its file in the editor after all.
+#[cfg(not(feature = "markdown"))]
+#[test]
+fn a_load_cancelled_while_its_markdown_is_told_of_leaves_the_editor_alone() {
+    if ljos_text::rich::MARKDOWN {
+        eprintln!("ljos_text reads Markdown in this run: nothing left out to check");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("ljos-markdown-cancelled-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("notes.md");
+    std::fs::write(&file, "**bold**").unwrap();
+    let e = engine();
+    let edit = load(
+        &e,
+        "import QtQuick\nTextEdit { textFormat: TextEdit.AutoText }\n",
+    );
+    let doc = get(&e, edit, "textDocument")
+        .as_object()
+        .expect("its document");
+    let weak = e.downgrade();
+    e.add_log_listener(move |entry| {
+        if entry.category != "ljos.build" {
+            return;
+        }
+        if let Some(e) = weak.upgrade() {
+            // As a view that closes the file on the warning might.
+            set(&e, doc, "source", Value::from(""));
+        }
+    });
+    set(
+        &e,
+        doc,
+        "source",
+        Value::from(format!("file://{}", file.display()).as_str()),
+    );
+    ljos_platform::Platform::of(&e).finish(&e);
+    // Null: the source cleared, not the cancelled load's Loaded.
+    assert_eq!(num(&e, doc, "status"), 0.0);
+    assert_eq!(num(&e, edit, "length"), 0.0, "the cancelled file's text");
+    std::fs::remove_file(&file).unwrap();
+    std::fs::remove_dir(&dir).unwrap();
+}
+
 #[test]
 fn a_style_paints_a_background_behind_its_part_of_the_line() {
     let e = engine();
