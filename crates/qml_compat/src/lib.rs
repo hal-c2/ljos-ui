@@ -2859,6 +2859,9 @@ impl Script<'_, '_> {
             };
         }
         match self.member_ty(self.scope, name) {
+            // The scope object's own, by the project's file of its type,
+            // which says not what it holds: not the root's.
+            Ty::Unknown if self.pass.built.iter().any(|n| n == name) => Ty::Unknown,
             Ty::Unknown => match self.member_ty(self.root, name) {
                 Ty::Unknown => declared(&self.pass.root_typed),
                 known => known,
