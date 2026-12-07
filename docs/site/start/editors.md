@@ -63,6 +63,8 @@ Helix takes each key you give a language in place of its own, so the `typescript
 
 Any other editor that runs a language server as a command takes the same `ljos lsp`. An `.lts` file is TypeScript to an editor's highlighter: map the `lts` extension to TypeScript.
 
+The Neovim and Helix configs above map `.ljos` to the `qml` filetype, so an editor without the tree-sitter grammar highlights a `.ljos` file as QML. If you want Ljós highlighting, `editors/` in the Ljós repository holds a tree-sitter grammar with a highlights query for `.ljos` in `editors/tree-sitter-ljos` (Neovim, Helix, Zed, Emacs), TextMate grammars `source.ljos` and `source.lts` in `editors/textmate` (VS Code, GitHub, Sublime), and a VS Code extension with the languages, the grammars, and `ljos lsp` in `editors/vscode` (not published on the Marketplace or Open VSX yet).
+
 What the server does for you:
 
 - **Findings where you type.** A type error after a `match` is shown on its own line and column, not on the line the compiled text would put it.
