@@ -28,46 +28,9 @@ use crate::{
     watch::{DevMsg, WatchError, Watcher, lock},
 };
 
-/// Properties that hold what the user did rather than what the file says
-/// although no script wrote them: a type's own code did, for the user. A
-/// reload carries them ([`Engine::register_reload_state`]); a type with
-/// state that is not one property implements [`ljos_engine::Migrate`]
-/// instead.
-///
-/// (type or a type it derives from, property); an empty type is any type
-/// with a property of that name. A name no registered type has costs
-/// nothing.
-pub const STATE_PROPERTIES: &[(&str, &str)] = &[
-    // `setSource()` and a host's choice of page.
-    ("Loader", "source"),
-    // A click on a check box, a switch, a radio button.
-    ("AbstractButton", "checked"),
-    // What was typed and where the cursor stands.
-    ("TextInput", "text"),
-    ("TextInput", "cursorPosition"),
-    ("TextEdit", "text"),
-    ("TextEdit", "cursorPosition"),
-    // How far the user scrolled.
-    ("Flickable", "contentX"),
-    ("Flickable", "contentY"),
-    // The row, tab or page the user chose.
-    ("", "currentIndex"),
-    // A popup, dialog or menu the user opened.
-    ("Popup", "visible"),
-    // An animation `start()` set going, as a timer's running is kept.
-    ("Animation", "running"),
-];
-
-/// Turns reload tracking on and names the state a reload carries. Before
-/// any object is made: what was made earlier is unknown to a reload.
-pub fn prepare(engine: &Engine) {
-    engine.set_reload_tracking(true);
-    // So that a saved picture is shown again by the images that show it.
-    ljos_quick::ImageStore::of(engine).set_watching(true);
-    for (ty, property) in STATE_PROPERTIES {
-        engine.register_reload_state(ty, property);
-    }
-}
+// In the runtime: a program that loads its compiler late made its first
+// objects with them (docs/research/15-runtime-modules.md, step D4).
+pub use ljos_quick::reload_state::{STATE_PROPERTIES, prepare};
 
 /// A compiler's fault as the engine holds the last reload error.
 #[must_use]
@@ -321,17 +284,10 @@ pub fn apply(
     Ok(done)
 }
 
-/// What a [`DevSession`] needs of whoever shows the application.
-pub trait Host {
-    /// The root item of the window, where the keyboard focus is looked
-    /// up before a reload. None when nothing is shown.
-    fn window(&self) -> Option<ObjectId>;
-
-    /// `new` stands and takes the place of `old`, which is destroyed
-    /// when this returns. `old` is None for the first root of a project
-    /// that did not compile when it was opened.
-    fn show(&mut self, engine: &Engine, old: Option<ObjectId>, new: ObjectId);
-}
+/// What a reload needs of the application's window: the runtime's, so
+/// that a host linked without the compiler shows a reload the compiler
+/// it loaded later applies.
+pub use ljos_engine::ReloadHost as Host;
 
 /// One reload that was applied.
 #[derive(Debug, Clone, PartialEq)]

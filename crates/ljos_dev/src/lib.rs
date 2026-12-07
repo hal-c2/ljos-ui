@@ -54,5 +54,5 @@ pub use overlay::Overlay;
 pub use reloader::{Build, Reloader, ThemeChange, Touch, classify};
 pub use text::{ProjectTexts, text_compiler};
 pub use top::{FrameStats, Top, TopRow, TopView};
-pub use user::{UserQml, UserSession};
+pub use user::{LayerRun, UserQml, UserSession, install_layer};
 pub use watch::{DevMsg, Follower, WatchError, Watcher};
