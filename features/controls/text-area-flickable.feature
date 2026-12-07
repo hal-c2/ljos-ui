@@ -108,8 +108,7 @@ Feature: A TextArea attached to a Flickable keeps its background in place
         import QtQuick
         import QtQuick.Controls.Basic
         Item {
-          id: root
-          objectName: "root"
+          id: root; objectName: "root"
           width: 300; height: 300
           property bool oldGone: false
           function longer() { area.text = "line\n".repeat(20) }
@@ -120,12 +119,10 @@ Feature: A TextArea attached to a Flickable keeps its background in place
           }
           Rectangle { id: other; objectName: "other"; color: "#00ff00" }
           Flickable {
-            id: flick
-            objectName: "flick"
+            id: flick; objectName: "flick"
             width: 200; height: 100
             TextArea.flickable: TextArea {
-              id: area
-              objectName: "area"
+              id: area; objectName: "area"
               font.family: "Liberation Sans"; font.pixelSize: 14
               text: "one"
               leftInset: 3; topInset: 5
