@@ -5,7 +5,7 @@ use std::fmt;
 use serde_json::Value;
 
 pub mod android;
-mod attached;
+pub(crate) mod attached;
 #[cfg(target_os = "linux")]
 pub mod desktop;
 pub mod fake_platform;

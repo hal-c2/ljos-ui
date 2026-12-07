@@ -24,7 +24,9 @@ use std::{
 };
 
 use ljos_child::Reaped;
+use serde_json::{Value, json};
 
+use crate::backend::attached::{Reached, Running as Attached};
 use crate::backend::testrun;
 
 /// The variable naming a set laid out already.
@@ -429,13 +431,15 @@ pub struct Program {
     running: Option<Running>,
     /// The program's CPU time before and after it was left alone.
     idle: Option<(u64, u64)>,
+    /// What its inspector last answered.
+    answer: Option<Value>,
 }
 
 #[derive(Debug)]
 struct Running {
-    /// Where the set is laid out and the program runs; gone with the
-    /// scenario.
-    _dir: tempfile::TempDir,
+    /// Where the set is laid out and the program runs, and its
+    /// inspector's token is written; gone with the scenario.
+    dir: tempfile::TempDir,
     set: PathBuf,
     child: Reaped,
     errors: PathBuf,
@@ -538,11 +542,21 @@ impl Program {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(file);
+        // A program built with the inspector serves it only when asked,
+        // and the token goes where `inspect` looks for it, not into the
+        // directory the author ran the scenarios from.
+        if self.flags.iter().any(|f| f == INSPECTOR) {
+            command
+                .env("LJOS_MCP", "inspect")
+                .env("LJOS_MCP_DIR", dir.path());
+        } else {
+            command.env_remove("LJOS_MCP");
+        }
         let mut child = Reaped::spawn(&mut command)
             .map_err(|e| format!("cannot start the set's program: {e}"))?;
         let ended = settle_or_end("program", &mut child)?;
         self.running = Some(Running {
-            _dir: dir,
+            dir,
             set,
             child,
             errors,
@@ -696,6 +710,114 @@ impl Program {
         settle("program", &mut running.child, &errors)
     }
 
+    /// Calls `tool` of the running program's inspector with no arguments,
+    /// as an agent would through `ljos attach`, and keeps the answer.
+    ///
+    /// # Errors
+    /// The program was not built with `--inspector`, has ended, serves no
+    /// inspector, or the tool refused.
+    pub fn inspect(&mut self, tool: &str) -> Result<(), String> {
+        if !self.flags.iter().any(|f| f == INSPECTOR) {
+            return Err(format!(
+                "a set's program serves an inspector only when built with {INSPECTOR}; \
+                 the scenario gave {:?}",
+                self.flags
+            ));
+        }
+        let running = self.still_running()?;
+        let pid = running.child.id();
+        let token = running
+            .dir
+            .path()
+            .join(format!("target/ljos/mcp-{pid}.json"));
+        let started = Instant::now();
+        while !token.is_file() {
+            self.still_running()?;
+            if started.elapsed() >= SETTLE {
+                return Err(format!(
+                    "the program wrote no inspector token to {} within {SETTLE:?}:\n{}",
+                    token.display(),
+                    self.said()?
+                ));
+            }
+            std::thread::sleep(SAMPLE);
+        }
+        let ljos = testrun::ljos_bin().map_err(|e| e.to_string())?;
+        // Attached for the one call: the program is this scenario's to
+        // end, not the way in's.
+        let mut way_in =
+            Attached::attach(&ljos, &token, Pid(pid), (0, 0, 0, 0)).map_err(|e| e.to_string())?;
+        let answer = way_in.ask(tool, json!({})).map_err(|e| e.to_string())?;
+        self.answer = Some(answer);
+        Ok(())
+    }
+
+    fn answer(&self) -> Result<&Value, String> {
+        self.answer.as_ref().ok_or_else(|| {
+            "no inspector tool was called; use `When an agent calls the inspector tool \"app_modules\"`"
+                .to_owned()
+        })
+    }
+
+    /// Whether the last answer lists the module `uri` with the library it
+    /// was loaded from under `lib/ljos/`, the runtime's set id and its
+    /// load time.
+    ///
+    /// # Errors
+    /// It does not, or no tool was called.
+    pub fn answer_lists_module(&self, uri: &str) -> Result<(), String> {
+        let answer = self.answer()?;
+        let runtime_id = answer["runtime"]["set_id"].as_str().unwrap_or_default();
+        let Some(module) = answer["modules"].as_array().and_then(|modules| {
+            modules
+                .iter()
+                .find(|m| m["uris"].as_array().is_some_and(|uris| uris.iter().any(|u| u == uri)))
+        }) else {
+            return Err(format!("the answer lists no module of {uri:?}:\n{answer:#}"));
+        };
+        let path = module["path"].as_str().unwrap_or_default();
+        if !path.starts_with(&format!("{MODULES_DIR}/")) {
+            return Err(format!(
+                "{uri:?} is listed from {path:?}, not a library under {MODULES_DIR}/:\n{answer:#}"
+            ));
+        }
+        let set_id = module["set_id"].as_str().unwrap_or_default();
+        if set_id.is_empty() || set_id != runtime_id {
+            return Err(format!(
+                "{uri:?} is listed with the build {set_id:?}, the runtime with {runtime_id:?}:\n{answer:#}"
+            ));
+        }
+        match module["load_ms"].as_f64() {
+            Some(ms) if ms >= 0.0 => Ok(()),
+            _ => Err(format!(
+                "{uri:?} is listed with no time it took to load:\n{answer:#}"
+            )),
+        }
+    }
+
+    /// Whether the last answer lists the runtime the program loaded, with
+    /// its library under `lib/` and the id of its build.
+    ///
+    /// # Errors
+    /// It does not, or no tool was called.
+    pub fn answer_lists_runtime(&self) -> Result<(), String> {
+        let answer = self.answer()?;
+        let runtime = &answer["runtime"];
+        let path = runtime["path"].as_str().unwrap_or_default();
+        let set_id = runtime["set_id"].as_str().unwrap_or_default();
+        if path.starts_with("lib/")
+            && path.contains(RUNTIME)
+            && !set_id.is_empty()
+            && set_id.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            Ok(())
+        } else {
+            Err(format!(
+                "the answer lists no runtime under lib/ with a build id:\n{answer:#}"
+            ))
+        }
+    }
+
     /// Leaves the idle program alone for `time`, and keeps how much CPU
     /// time it had before and after.
     ///
@@ -728,6 +850,26 @@ impl Program {
             )),
         }
     }
+}
+
+/// The flag a program serves its inspector with.
+const INSPECTOR: &str = "--inspector";
+
+/// The set's program as the way in to its inspector sees it: the scenario
+/// started it and ends it, so the way in only says how it is.
+#[derive(Debug)]
+struct Pid(u32);
+
+impl Reached for Pid {
+    fn state(&mut self) -> String {
+        if Path::new(&format!("/proc/{}", self.0)).exists() {
+            "still running".to_owned()
+        } else {
+            "ended".to_owned()
+        }
+    }
+
+    fn end(&mut self) {}
 }
 
 /// The variable naming programs laid out already, for a runner with no

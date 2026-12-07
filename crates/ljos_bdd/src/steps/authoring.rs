@@ -512,6 +512,26 @@ fn program_used_no_cpu(w: &mut LjosWorld) -> StepResult {
     w.author().0.program()?.used_no_cpu()
 }
 
+// What an agent sees of the program's modules through its inspector (step
+// D3): the program is built with --inspector, and the call goes through
+// `ljos attach` as an agent's would.
+
+#[when(regex = r#"^an agent calls the inspector tool "([^"]+)"$"#)]
+fn agent_calls_inspector(w: &mut LjosWorld, tool: String) -> StepResult {
+    w.author().0.program()?.inspect(&tool)
+}
+
+#[rustfmt::skip]
+#[then(regex = r#"^the answer lists "([^"]+)" with its library path, its runtime build and how long it took to load$"#)]
+fn answer_lists_module(w: &mut LjosWorld, uri: String) -> StepResult {
+    w.author().0.program()?.answer_lists_module(&uri)
+}
+
+#[then("the answer lists the runtime itself with its build")]
+fn answer_lists_runtime(w: &mut LjosWorld) -> StepResult {
+    w.author().0.program()?.answer_lists_runtime()
+}
+
 // A packed application (features/tooling/packed-log.feature): the project
 // compiled into a pack and run by a program on the `ljos` facade.
 
