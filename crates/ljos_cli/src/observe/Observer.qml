@@ -625,7 +625,21 @@ ApplicationWindow {
                     id: tabs
                     // The tab with focus; -1 while the list has none.
                     property int at: -1
+                    // Beside the page the list takes the room left between
+                    // the name above it and the state below it, and its
+                    // rows share that room: a window too short for a
+                    // comfortable row still shows every tab, and the state
+                    // and its buttons stay in sight. A row reads the height
+                    // the list is given, never the list's own, which the
+                    // rows would then decide.
+                    readonly property int rowHeight: window.compact ? 28 : Math.max(22, Math.min(34, Math.floor(tabs.height / window.pages.length) - spacing))
                     Layout.fillWidth: true
+                    Layout.fillHeight: !window.compact
+                    Layout.preferredHeight: window.compact ? -1 : 0
+                    // Beside the page the rows share what they are given,
+                    // so the list asks for nothing; above it the list is as
+                    // tall as its rows, as any other item of the column.
+                    Layout.minimumHeight: window.compact ? -1 : 0
                     spacing: window.compact ? 4 : 2
                     Repeater {
                         id: tabList
@@ -638,7 +652,7 @@ ApplicationWindow {
                             width: window.compact
                                    ? label.implicitWidth + 20 + (unread.visible ? unread.implicitWidth + 6 : 0)
                                    : tabs.width
-                            height: window.compact ? 28 : 34
+                            height: tabs.rowHeight
                             radius: 7
                             color: shown ? Colors.surfaceSelected
                                  : hover.containsMouse ? Colors.surfaceHover
@@ -719,11 +733,6 @@ ApplicationWindow {
                             }
                         }
                     }
-                }
-
-                Item {
-                    visible: !window.compact
-                    Layout.fillHeight: true
                 }
 
                 // Whom the window follows, and how: below the list, or in
@@ -7373,6 +7382,8 @@ ApplicationWindow {
                         visible: modules.known && modules.runtime === null
                         Layout.fillWidth: true
                         wrapMode: Text.Wrap
+                        Accessible.role: Accessible.StaticText
+                        Accessible.name: text
                         text: "The application is linked statically: everything it has, it was linked with"
                         color: Colors.textMuted
                     }
@@ -7381,6 +7392,8 @@ ApplicationWindow {
                         visible: modules.runtime !== null
                         Layout.fillWidth: true
                         wrapMode: Text.Wrap
+                        Accessible.role: Accessible.StaticText
+                        Accessible.name: text
                         text: modules.runtime === null ? ""
                             : "runtime " + modules.runtime.path + " · set " + modules.runtime.set_id.substring(0, 12)
                               + modules.mapped(modules.runtime.mapped)
@@ -7391,6 +7404,8 @@ ApplicationWindow {
                         visible: modules.runtime !== null && modules.list.length === 0
                         Layout.fillWidth: true
                         wrapMode: Text.Wrap
+                        Accessible.role: Accessible.StaticText
+                        Accessible.name: text
                         text: "No module loaded yet"
                         color: Colors.textMuted
                     }
@@ -7421,13 +7436,24 @@ ApplicationWindow {
                                         Text {
                                             width: parent.width
                                             wrapMode: Text.Wrap
+                                            Accessible.role: Accessible.StaticText
+                                            Accessible.name: text
                                             text: library.modelData.name + " (" + library.modelData.uris.join(", ") + ")"
                                             color: Colors.text; font.bold: true; font.pixelSize: Typography.subtitleSize
                                         }
-                                        Text { width: parent.width; wrapMode: Text.Wrap; text: library.modelData.path; color: Colors.text; font.family: window.mono }
                                         Text {
                                             width: parent.width
                                             wrapMode: Text.Wrap
+                                            Accessible.role: Accessible.StaticText
+                                            Accessible.name: text
+                                            text: library.modelData.path
+                                            color: Colors.text; font.family: window.mono
+                                        }
+                                        Text {
+                                            width: parent.width
+                                            wrapMode: Text.Wrap
+                                            Accessible.role: Accessible.StaticText
+                                            Accessible.name: text
                                             text: "loaded in " + library.modelData.load_ms.toFixed(1) + " ms (open "
                                                 + library.modelData.open_ms.toFixed(1) + ", check "
                                                 + library.modelData.check_ms.toFixed(1) + ", register "
@@ -7442,6 +7468,8 @@ ApplicationWindow {
                                 visible: modules.loadable.length > 0
                                 width: parent.width
                                 wrapMode: Text.Wrap
+                                Accessible.role: Accessible.StaticText
+                                Accessible.name: text
                                 text: "Not loaded yet: " + modules.loadable.join(", ")
                                 color: Colors.textMuted
                             }

@@ -36,10 +36,7 @@ pub(crate) fn modules(engine: &Engine) -> ToolReply {
         let mapped = r.mapped_size();
         (r, mapped)
     });
-    let loaded: Vec<_> = loaded
-        .iter()
-        .map(|m| (m, m.mapped_size()))
-        .collect();
+    let loaded: Vec<_> = loaded.iter().map(|m| (m, m.mapped_size())).collect();
     let mut lines = Vec::new();
     match &runtime {
         Some((r, mapped)) => lines.push(format!(
