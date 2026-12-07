@@ -33,6 +33,11 @@ shell = ["ljos/shell"]
 # registers only its own (examples/packed-app's modules.rs) whatever the
 # runtime carries.
 standard = ["ljos/standard"]
+# The runtime's optional dependencies, which `standard` turns on: a
+# program built from its QML that needs one turns it on here too.
+network = ["ljos/network"]
+regex = ["ljos/regex"]
+markdown = ["ljos/markdown"]
 collation = ["ljos/collation"]
 woff = ["ljos/woff"]
 monospace = ["ljos/monospace"]

@@ -232,6 +232,16 @@ pub trait Fetcher: Send + Sync {
         }
         self.request(request)
     }
+
+    /// Whether what this fetcher fails is for the program's log as well as
+    /// for its caller: a mistake of the build the developer fixes
+    /// ([`NetworkLeftOut`]'s `--with network`), not a failure a program
+    /// meets in use (offline, a refused method). A caller that hands its
+    /// script no error text (XMLHttpRequest, whose `onerror` gets none)
+    /// logs these. The default: none.
+    fn logs_failures(&self) -> bool {
+        false
+    }
 }
 
 /// The fetcher of an application without network access.
@@ -249,6 +259,40 @@ impl Fetcher for NoNetwork {
         Err(FetchError::NoNetwork(ljos_engine::diagnostic_url(
             &request.url,
         )))
+    }
+}
+
+/// The fetcher of a program built without the network client (a shaken
+/// build whose QML reaches no address on the network,
+/// docs/research/14-tree-shaking.md S5): a request that gets here was
+/// made by a value the build could not read, so the error says how to
+/// build the client in. A program that is offline by design installs
+/// [`NoNetwork`].
+#[derive(Clone, Copy, Debug, Default)]
+pub struct NetworkLeftOut;
+
+impl NetworkLeftOut {
+    fn error(url: &str) -> FetchError {
+        // `Failed`, not a variant of its own: the error is matched by
+        // hosts outside this crate, and this is a fetch that failed.
+        FetchError::Failed(format!(
+            "this application cannot fetch {}: its network client was left out of this build, as none of its QML reached it. Build it in with --with network (the feature `network` of `ljos`)",
+            ljos_engine::diagnostic_url(url)
+        ))
+    }
+}
+
+impl Fetcher for NetworkLeftOut {
+    fn fetch(&self, url: &str) -> Result<Vec<u8>, FetchError> {
+        Err(Self::error(url))
+    }
+
+    fn request(&self, request: &Request) -> Result<Response, FetchError> {
+        Err(Self::error(&request.url))
+    }
+
+    fn logs_failures(&self) -> bool {
+        true
     }
 }
 
@@ -463,6 +507,19 @@ mod tests {
                 .request(&Request::new(method, "http://x/"))
                 .unwrap_err();
             assert_eq!(err, FetchError::NoNetwork("http://x/".to_owned()));
+        }
+    }
+
+    #[test]
+    fn a_client_left_out_says_how_to_build_it_in() {
+        let fetched = NetworkLeftOut.fetch("https://x.test/a.png").unwrap_err();
+        let sent = NetworkLeftOut
+            .request(&Request::new(Method::Post, "https://x.test/a"))
+            .unwrap_err();
+        for err in [fetched, sent] {
+            let text = err.to_string();
+            assert!(text.contains("https://x.test/"), "{text}");
+            assert!(text.contains("--with network"), "{text}");
         }
     }
 }

@@ -24,7 +24,9 @@ use std::sync::Arc;
 
 use ljos_render::kurbo::Rect;
 
-use super::{Block, BlockKind, InlineImage, ParseOptions, TextFormat, markdown, parse};
+#[cfg(feature = "markdown")]
+use super::markdown;
+use super::{Block, BlockKind, InlineImage, ParseOptions, TextFormat, parse};
 use crate::engine::TextEngine;
 use crate::layout::{Line, TextLayout};
 use crate::style::{InlineObject, LayoutParams, Ranged, StyleSpan, TextStyle, WrapMode};
@@ -280,8 +282,21 @@ impl RichDoc {
         true
     }
 
+    /// Without the Markdown reader Markdown is plain text, which is read
+    /// whole like the other formats.
+    #[cfg(not(feature = "markdown"))]
+    fn appended_tail(
+        &self,
+        _source: &str,
+        _format: TextFormat,
+        _options: &ParseOptions,
+    ) -> Option<(usize, Vec<Block>)> {
+        None
+    }
+
     /// When `source` is the old Markdown with more at its end: how many
     /// blocks stay, and the blocks of the rest.
+    #[cfg(feature = "markdown")]
     fn appended_tail(
         &self,
         source: &str,
@@ -346,9 +361,11 @@ impl RichDoc {
         self.metrics
     }
 
-    /// One block laid out as plain text is, not a stack of blocks.
+    /// One block laid out as plain text is, not a stack of blocks. So is
+    /// Markdown in a build without the reader: it is read as plain text.
     pub fn is_flat(&self) -> bool {
         matches!(self.format, TextFormat::Plain | TextFormat::Styled)
+            || (self.format == TextFormat::Markdown && !super::MARKDOWN)
     }
 
     /// Whether any text of the document is a link.
@@ -852,6 +869,7 @@ impl RichDoc {
 }
 
 /// Whether the line before the one starting at `start` holds nothing.
+#[cfg(feature = "markdown")]
 fn follows_an_empty_line(source: &str, start: usize) -> bool {
     let Some(before) = source.get(..start) else {
         return false;

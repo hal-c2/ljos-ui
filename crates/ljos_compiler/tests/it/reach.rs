@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use ljos_compiler::reach::{self, Analysis, DynamicKind, InlineReach, ReachFile};
+use ljos_compiler::reach::{self, Analysis, DynamicKind, InlineReach, Need, ReachFile};
 use ljos_compiler::{Code, Severity, compile_project};
 use ljos_front::QtTypeOracle;
 
@@ -222,6 +222,283 @@ fn a_native_type_made_by_its_module_and_name_is_reached() {
         "{}",
         warnings[0].diagnostic.message
     );
+}
+
+fn needs(analysis: &Analysis) -> Vec<Need> {
+    analysis.reach.needs.iter().copied().collect()
+}
+
+#[test]
+fn a_program_that_reaches_no_dependency_needs_none() {
+    let (analysis, _) = analyse(&[(
+        "Main.qml",
+        "import QtQuick\n\nColumn {\n    Image { source: \"icons/logo.png\" }\n    \
+         Text { text: \"Hello\"; textFormat: Text.RichText }\n    \
+         TextInput { validator: IntValidator { bottom: 0 } }\n}\n",
+    )]);
+    assert!(
+        analysis.reach.needs.is_empty(),
+        "{:?}",
+        analysis.reach.needs
+    );
+}
+
+#[test]
+fn a_picture_from_the_network_needs_the_client() {
+    let (analysis, _) = analyse(&[(
+        "Main.qml",
+        "import QtQuick\n\nImage {\n    source: \"https://example.org/logo.png\"\n}\n",
+    )]);
+    assert_eq!(needs(&analysis), [Need::Network]);
+    // An address on the network is no file of the project's.
+    assert!(
+        analysis.reach.assets.is_empty(),
+        "{:?}",
+        analysis.reach.assets
+    );
+}
+
+#[test]
+fn a_picture_at_an_address_put_together_needs_the_client() {
+    let (analysis, _) = analyse(&[(
+        "Main.qml",
+        "import QtQuick\n\nImage {\n    source: \"https\" + \"://example.org/logo.png\"\n}\n",
+    )]);
+    assert_eq!(needs(&analysis), [Need::Network]);
+    let (analysis, _) = analyse(&[(
+        "Main.qml",
+        "import QtQuick\n\nImage {\n    property string host\n    \
+         source: \"https\" + \"://\" + host + \"/logo.png\"\n}\n",
+    )]);
+    assert_eq!(needs(&analysis), [Need::Network]);
+}
+
+#[test]
+fn a_request_a_handler_sends_needs_the_client() {
+    let (analysis, _) = analyse(&[(
+        "Main.qml",
+        "import QtQuick\n\nItem {\n    property string address\n    \
+         Component.onCompleted: {\n        const request = new XMLHttpRequest()\n        \
+         request.open(\"GET\", address)\n        request.send()\n    }\n}\n",
+    )]);
+    assert_eq!(needs(&analysis), [Need::Network]);
+}
+
+#[test]
+fn a_script_module_that_fetches_needs_the_client() {
+    let (analysis, _) = analyse(&[
+        (
+            "feed.js",
+            "function load(address) {\n    return fetch(address)\n}\n",
+        ),
+        (
+            "Main.qml",
+            "import QtQuick\nimport \"feed.js\" as Feed\n\n\
+             Item {\n    Component.onCompleted: Feed.load(\"feed.json\")\n}\n",
+        ),
+    ]);
+    assert_eq!(needs(&analysis), [Need::Network]);
+}
+
+#[test]
+fn a_pattern_validator_needs_the_regular_expressions() {
+    let (analysis, _) = analyse(&[(
+        "Main.qml",
+        "import QtQuick\n\nTextInput {\n    \
+         validator: RegularExpressionValidator { regularExpression: /[0-9]+/ }\n}\n",
+    )]);
+    assert_eq!(needs(&analysis), [Need::Regex]);
+}
+
+#[test]
+fn markdown_text_needs_the_markdown_reader() {
+    let (analysis, _) = analyse(&[(
+        "Main.qml",
+        "import QtQuick\n\nText {\n    text: \"# Hello\"\n    textFormat: Text.MarkdownText\n}\n",
+    )]);
+    assert_eq!(needs(&analysis), [Need::Markdown]);
+    assert!(analysis.findings.is_empty(), "{:?}", analysis.findings);
+}
+
+#[test]
+fn a_format_chosen_between_written_ones_is_seen() {
+    let (analysis, _) = analyse(&[(
+        "Main.qml",
+        "import QtQuick\n\nText {\n    property bool rich\n    \
+         textFormat: rich ? Text.MarkdownText : Text.PlainText\n}\n",
+    )]);
+    assert_eq!(needs(&analysis), [Need::Markdown]);
+    assert!(
+        analysis.reach.dynamic.is_empty(),
+        "{:?}",
+        analysis.reach.dynamic
+    );
+    assert!(analysis.findings.is_empty(), "{:?}", analysis.findings);
+}
+
+#[test]
+fn a_computed_format_is_a_warning_that_names_markdown() {
+    let (analysis, _) = analyse(&[(
+        "Main.qml",
+        "import QtQuick\n\nItem {\n    property int format: Text.PlainText\n    \
+         Text { text: \"Hello\"; textFormat: format }\n}\n",
+    )]);
+    assert!(
+        analysis.reach.needs.is_empty(),
+        "{:?}",
+        analysis.reach.needs
+    );
+    let formats: Vec<_> = analysis
+        .reach
+        .dynamic
+        .iter()
+        .filter(|dynamic| dynamic.kind == DynamicKind::TextFormat)
+        .collect();
+    assert_eq!(formats.len(), 1, "{:?}", analysis.reach.dynamic);
+    assert!(formats[0].keep.is_empty(), "{:?}", formats[0].keep);
+    let warnings: Vec<_> = analysis
+        .findings
+        .iter()
+        .filter(|finding| finding.diagnostic.code == Code::DynamicReach)
+        .collect();
+    assert_eq!(warnings.len(), 1, "{:?}", analysis.findings);
+    assert!(
+        warnings[0].diagnostic.message.contains("--with markdown"),
+        "{}",
+        warnings[0].diagnostic.message
+    );
+}
+
+#[test]
+fn a_format_set_through_an_alias_is_the_texts() {
+    let label = (
+        "Label.qml",
+        "import QtQuick\n\nItem {\n    property alias format: text.textFormat\n    \
+         Text {\n        id: text\n    }\n}\n",
+    );
+    let (analysis, _) = analyse(&[
+        ("Main.qml", "import QtQuick\n\nLabel {\n    format: 3\n}\n"),
+        label,
+    ]);
+    assert_eq!(needs(&analysis), [Need::Markdown]);
+    let (analysis, _) = analyse(&[
+        (
+            "Main.qml",
+            "import QtQuick\n\nLabel {\n    property int chosen\n    format: chosen\n}\n",
+        ),
+        label,
+    ]);
+    assert!(
+        analysis.reach.needs.is_empty(),
+        "{:?}",
+        analysis.reach.needs
+    );
+    assert_eq!(
+        keeps(&analysis, DynamicKind::TextFormat),
+        [Vec::<String>::new()]
+    );
+    // One the author declares as a number of their own is no format.
+    let (analysis, _) = analyse(&[
+        ("Main.qml", "import QtQuick\n\nNote {\n    format: 3\n}\n"),
+        (
+            "Note.qml",
+            "import QtQuick\n\nText {\n    property int format\n}\n",
+        ),
+    ]);
+    assert!(
+        analysis.reach.needs.is_empty(),
+        "{:?}",
+        analysis.reach.needs
+    );
+}
+
+#[test]
+fn a_format_a_binding_object_sets_is_its_targets() {
+    let main = |binding: &str| {
+        let text = format!(
+            "import QtQuick\n\nItem {{\n    property int chosen\n    \
+             Text {{\n        id: label\n    }}\n    {binding}\n}}\n"
+        );
+        analyse(&[("Main.qml", text.as_str())]).0
+    };
+    let markdown = main("Binding { target: label; property: \"textFormat\"; value: 3 }");
+    assert_eq!(needs(&markdown), [Need::Markdown]);
+    let on = main("Text {\n        Binding on textFormat { value: 3 }\n    }");
+    assert_eq!(needs(&on), [Need::Markdown]);
+    let computed = main("Binding { target: label; property: \"textFormat\"; value: chosen }");
+    assert!(
+        computed.reach.needs.is_empty(),
+        "{:?}",
+        computed.reach.needs
+    );
+    assert_eq!(
+        keeps(&computed, DynamicKind::TextFormat),
+        [Vec::<String>::new()]
+    );
+    // What a binding sets on a property that is no format says nothing.
+    let width = main("Binding { target: label; property: \"width\"; value: 3 }");
+    assert!(width.reach.needs.is_empty(), "{:?}", width.reach.needs);
+    assert!(width.reach.dynamic.is_empty(), "{:?}", width.reach.dynamic);
+}
+
+#[test]
+fn a_format_a_state_sets_on_a_target_not_known_may_be_markdown() {
+    let main = |changes: &str| {
+        let text = format!(
+            "import QtQuick\n\nItem {{\n    property int chosen\n    \
+             Loader {{\n        id: loader\n    }}\n    \
+             states: State {{\n        name: \"on\"\n        \
+             PropertyChanges {{\n            target: loader.item\n            \
+             {changes}\n        }}\n    }}\n}}\n"
+        );
+        analyse(&[("Main.qml", text.as_str())]).0
+    };
+    assert_eq!(needs(&main("textFormat: 3")), [Need::Markdown]);
+    let computed = main("textFormat: chosen");
+    assert!(
+        computed.reach.needs.is_empty(),
+        "{:?}",
+        computed.reach.needs
+    );
+    assert_eq!(
+        keeps(&computed, DynamicKind::TextFormat),
+        [Vec::<String>::new()]
+    );
+    // The PropertyChanges's own, and what is no format, say nothing.
+    let other = main("explicit: true; width: 3");
+    assert!(other.reach.needs.is_empty(), "{:?}", other.reach.needs);
+    assert!(other.reach.dynamic.is_empty(), "{:?}", other.reach.dynamic);
+}
+
+#[test]
+fn a_computed_address_of_a_markdown_file_needs_the_reader() {
+    let (written, _) = analyse(&[(
+        "Main.qml",
+        "import QtQuick\n\nTextEdit {\n    textDocument.source: \"docs/intro.md\"\n}\n",
+    )]);
+    assert_eq!(needs(&written), [Need::Markdown]);
+    let (analysis, _) = analyse(&[(
+        "Main.qml",
+        "import QtQuick\n\nTextEdit {\n    property string page: \"intro\"\n    \
+         textDocument.source: \"docs/\" + page + \".md\"\n}\n",
+    )]);
+    assert_eq!(needs(&analysis), [Need::Markdown]);
+}
+
+#[test]
+fn a_computed_format_says_nothing_where_markdown_is_linked_anyway() {
+    let (analysis, _) = analyse(&[(
+        "Main.qml",
+        "import QtQuick\n\nColumn {\n    property int format: Text.PlainText\n    \
+         Text { textFormat: format }\n    Text { textFormat: Text.MarkdownText }\n}\n",
+    )]);
+    assert_eq!(needs(&analysis), [Need::Markdown]);
+    assert!(
+        analysis.reach.dynamic.is_empty(),
+        "{:?}",
+        analysis.reach.dynamic
+    );
+    assert!(analysis.findings.is_empty(), "{:?}", analysis.findings);
 }
 
 #[test]

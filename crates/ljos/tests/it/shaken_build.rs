@@ -1,11 +1,11 @@
 //! A build that shakes (`build::Options::with_shake`): what it packs, the
 //! `modules.rs` it writes beside the pack, and what it refuses
-//! (docs/research/14-tree-shaking.md §4 and §6.2,
+//! (docs/research/14-tree-shaking.md §4, §5 and §6.2,
 //! features/tooling/tree-shaking.feature).
 
 use std::path::Path;
 
-use ljos::build::{BuildError, Crate, Options, Shake};
+use ljos::build::{BuildError, Crate, Need, Options, Reach, Shake};
 use ljos::prelude::*;
 
 fn write(root: &Path, name: &str, text: &str) {
@@ -106,6 +106,74 @@ fn a_name_a_shaken_build_cannot_find_stops_it() {
     );
     // Not shaken, it builds: the run says the file is not there.
     built(Options::new().without_sources(), dir.path(), out.path()).unwrap();
+}
+
+#[test]
+fn a_shaken_build_without_a_dependency_its_qml_needs_stops_and_names_it() {
+    let (dir, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    write(
+        dir.path(),
+        "Main.qml",
+        "import QtQuick\nColumn {\n  Image { source: \"https://example.org/logo.png\" }\n  \
+         TextInput { validator: RegularExpressionValidator { regularExpression: /[a-z]+/ } }\n}\n",
+    );
+    let shaken = || Options::new().without_sources().with_shake(Shake::Types);
+
+    let Err(BuildError::Needs { needs }) =
+        built(shaken().linking(Vec::<Need>::new()), dir.path(), out.path())
+    else {
+        panic!("a shaken build without the network client or the patterns built");
+    };
+    assert_eq!(needs, ["network", "regex"]);
+    let message = BuildError::Needs { needs }.to_string();
+    assert!(message.contains("--with network,regex"), "{message}");
+
+    // With what it needs it builds, and so does one whose script does not
+    // say what the program links.
+    built(
+        shaken().linking([Need::Network, Need::Regex]),
+        dir.path(),
+        out.path(),
+    )
+    .unwrap();
+    built(shaken(), dir.path(), out.path()).unwrap();
+    // Not shaken, it builds: the program carries every type and is built
+    // with what its package chose.
+    built(
+        Options::new().without_sources().linking(Vec::<Need>::new()),
+        dir.path(),
+        out.path(),
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_type_kept_by_any_name_it_is_registered_under_keeps_what_it_needs() {
+    let kept = |pattern: &str| {
+        Options::new()
+            .without_sources()
+            .with_shake(Shake::Types)
+            .keeping(pattern)
+            .needs(&Reach::default())
+    };
+    for pattern in [
+        "QtQuick.RegularExpressionValidator",
+        "Ljos.Ui.RegularExpressionValidator",
+        "*.RegularExpressionValidator",
+    ] {
+        assert!(kept(pattern).contains(&Need::Regex), "{pattern}");
+    }
+    assert!(kept("Ljos.Ui.TextInput").is_empty());
+    // A build that keeps whole modules keeps it with Ljos.Ui.
+    let mut reach = Reach::default();
+    reach
+        .modules
+        .insert("Ljos.Ui".to_owned(), Default::default());
+    let whole = Options::new()
+        .without_sources()
+        .with_shake(Shake::Modules)
+        .needs(&reach);
+    assert!(whole.contains(&Need::Regex), "{whole:?}");
 }
 
 /// A type of a crate of its own, as a module library of a set is.

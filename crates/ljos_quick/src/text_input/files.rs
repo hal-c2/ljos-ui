@@ -233,10 +233,18 @@ fn loaded(
         .unwrap_or(Kind::Plain);
     let multi = st.borrow().multi;
     let options = super::rich::parse_options(engine, edit);
+    let format = if multi { kind.format() } else { None };
+    // Said before the editor is borrowed: what hears it may read the editor.
+    if format == Some(TextFormat::Markdown) {
+        crate::text::markdown_left_out(engine);
+        // What heard it may have cleared or changed the source.
+        if !is_current(engine, doc, generation) {
+            return;
+        }
+    }
     {
         let mut s = st.borrow_mut();
         let s = &mut *s;
-        let format = if multi { kind.format() } else { None };
         super::rich::assign(s, format, &text, &options);
         s.model.move_to(0, false);
         s.model.set_modified(false);

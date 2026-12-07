@@ -8456,7 +8456,7 @@ module QtQuick
 		prop selectByKeyboard QtQml.bool named
 		prop hoveredLink QtQml.string named readonly
 		prop baseUrl QtQml.url named reset
-		prop textDocument QtQml.QtObject named pointer readonly
+		prop textDocument QtQuick.TextDocument named pointer readonly
 		prop cursorSelection QtQuick.TextSelection named pointer readonly
 		signal lineCountChanged
 		signal paintedWidthChanged
