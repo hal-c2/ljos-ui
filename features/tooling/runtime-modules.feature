@@ -19,8 +19,8 @@ Feature: A program shares one runtime and loads a module when a file imports it
 
   Rule: A program built against the shared runtime is laid out as a set
 
-    # The set is laid out once for the run from examples/packed-app/qml,
-    # or named by LJOS_DYLIB_SET for a runner with no Rust to build it.
+    # The set is laid out from examples/packed-app/qml by features:run
+    # before the scenarios start, or named by LJOS_DYLIB_SET.
     Scenario: A dylib bundle is an executable, the runtime, Rust's standard library and the list of modules
       Given a set laid out by the bundle with "--dylib"
       Then the set holds "bin/<set>", "lib/libljos_dylib<hash>.so", "lib/libstd<hash>.so" and "lib/ljos/modules.json", and nothing else
