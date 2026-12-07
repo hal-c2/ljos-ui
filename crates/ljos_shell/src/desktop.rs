@@ -1119,7 +1119,11 @@ impl<M: Send + 'static> Desktop<M> {
             if let Some(side) = slot.painter.as_ref().and_then(Painter::max_texture_side) {
                 ljos_render::b0::set_max_texture_side(&slot.ctx, side);
             }
+            // The processor took every texture egui sent and dropped it;
+            // the renderer's own, made in passes before the window was
+            // drawn here, are made and sent again too.
             resend_font_atlas(&slot.ctx);
+            view_of_mut(&mut slot.view, &mut self.app).forget_uploads();
             slot.shown.forget();
             #[cfg(feature = "mcp")]
             if slot.is_root()
