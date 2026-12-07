@@ -760,6 +760,29 @@ pub struct Fit {
     pub smallest: f64,
 }
 
+/// Says, once per engine, that Markdown is shown as the plain text it is
+/// written in because this build left the Markdown reader out: a shaken
+/// build whose QML reached no Markdown, given some anyway (a format computed
+/// at run time, say; docs/research/14-tree-shaking.md S5). Free where the
+/// reader is linked.
+pub(crate) fn markdown_left_out(engine: &Engine) {
+    if ljos_text::rich::MARKDOWN {
+        return;
+    }
+    #[derive(Default)]
+    struct Told(std::cell::Cell<bool>);
+    if !engine.extension::<Told>().0.replace(true) {
+        engine.log(
+            ljos_engine::LogLevel::Warning,
+            // Not one of Qt's categories: a Qt build always reads Markdown.
+            "ljos.build",
+            "Markdown is shown as plain text: this build left out the Markdown reader, as none \
+             of its QML reached Markdown. Build it in with --with markdown (the feature \
+             `markdown` of `ljos`)",
+        );
+    }
+}
+
 /// How `text` is read under a `textFormat` (measured on qml6: `AutoText`
 /// never takes text for Markdown or for the HTML subset).
 fn resolve_format(format: i32, text: &str) -> TextFormat {
@@ -911,6 +934,9 @@ impl TextInputs {
             _ => or,
         };
         let format = resolve_format(int(&format_v), written.as_str());
+        if format == TextFormat::Markdown {
+            markdown_left_out(engine);
+        }
         let font = match font {
             Value::Font(f) => Some(f),
             _ => None,

@@ -13,7 +13,8 @@
 //! * [`TextFormat::Rich`]: Qt's `RichText`, a tolerant tokenizer over the
 //!   documented HTML subset;
 //! * [`TextFormat::Markdown`]: CommonMark with tables, strike-through and
-//!   task lists, through pulldown-cmark.
+//!   task lists, through pulldown-cmark (the `markdown` feature; without it
+//!   Markdown is plain text, see [`MARKDOWN`]).
 //!
 //! Rich text is untrusted input: it often comes from the network. Nothing in
 //! a document is ever run, fetched or included by this module. A link is a
@@ -33,6 +34,7 @@ mod editing;
 mod entity;
 mod flow;
 mod html;
+#[cfg(feature = "markdown")]
 mod markdown;
 mod plain;
 mod select;
@@ -622,6 +624,11 @@ impl InlineBuf {
     }
 }
 
+/// Whether this build reads Markdown (the `markdown` feature). Without it
+/// [`TextFormat::Markdown`] is read as [`TextFormat::Plain`], so a caller
+/// that shows it can say why its marks are left in.
+pub const MARKDOWN: bool = cfg!(feature = "markdown");
+
 /// Parse `source` in a format. Plain text and styled text cannot fail, and
 /// neither can the others: what they do not understand is text.
 pub(crate) fn parse(format: TextFormat, source: &str, options: &ParseOptions) -> Parsed {
@@ -629,7 +636,13 @@ pub(crate) fn parse(format: TextFormat, source: &str, options: &ParseOptions) ->
         TextFormat::Plain => Parsed::of(plain::parse(source)),
         TextFormat::Styled => Parsed::of(styled::parse(source)),
         TextFormat::Rich => Parsed::of(html::parse(source)),
+        #[cfg(feature = "markdown")]
         TextFormat::Markdown => markdown::parse(source, 0, options),
+        #[cfg(not(feature = "markdown"))]
+        TextFormat::Markdown => {
+            let _ = options;
+            Parsed::of(plain::parse(source))
+        }
     }
 }
 
@@ -646,5 +659,53 @@ impl Parsed {
             blocks,
             references: false,
         }
+    }
+}
+
+#[cfg(all(test, not(feature = "markdown")))]
+mod without_markdown {
+    use super::*;
+
+    /// Without the reader, Markdown is the plain text it is written in,
+    /// marks and all: what a shaken build whose QML reached no Markdown
+    /// shows when given some anyway (docs/research/14-tree-shaking.md S5).
+    #[test]
+    fn markdown_a_build_left_out_is_read_as_plain_text() {
+        const { assert!(!MARKDOWN) };
+        let source = "# Title\n\nsome **bold** and [a link](https://example.com)\n\n- [ ] a task";
+        let options = ParseOptions {
+            paragraph_spacing: 8.0,
+            link_color: Some([0, 0, 255, 255]),
+        };
+        let markdown = parse(TextFormat::Markdown, source, &options);
+        let plain = parse(TextFormat::Plain, source, &options);
+        assert!(!markdown.references);
+        assert_eq!(
+            format!("{:?}", markdown.blocks),
+            format!("{:?}", plain.blocks)
+        );
+        let shown: Vec<&str> = markdown.blocks.iter().map(|b| b.text.as_str()).collect();
+        let shown = shown.join("\n");
+        for marks in [
+            "# Title",
+            "**bold**",
+            "[a link](https://example.com)",
+            "- [ ] a task",
+        ] {
+            assert!(shown.contains(marks), "{marks:?} in {shown:?}");
+        }
+    }
+
+    /// Read as plain text, it is laid out as plain text is: one block, not
+    /// a stack of paragraphs.
+    #[test]
+    fn markdown_a_build_left_out_is_laid_out_flat() {
+        let source = "# Title\n\nsome **bold**";
+        let mut markdown = RichDoc::new();
+        markdown.update(source, TextFormat::Markdown, &ParseOptions::default());
+        assert!(markdown.is_flat());
+        let mut plain = RichDoc::new();
+        plain.update(source, TextFormat::Plain, &ParseOptions::default());
+        assert!(plain.is_flat());
     }
 }

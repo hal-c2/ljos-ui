@@ -36,6 +36,13 @@ user-qml = ["ljos/user-qml", "ljos_dylib?/user-qml"]
 # part above turns on its name in the runtime too, so the runtime a program
 # loads has every part the program was built to call.
 dylib = ["dep:ljos_dylib"]
+# The runtime's optional dependencies, turned on when the QML reaches them
+# (the `needs` line of `ljos check --reaches`, which mise run bundle reads)
+# or asked for (--with <name>). The build script fails a shaken build whose
+# QML needs one that is off, naming it.
+network = ["ljos/network", "ljos_dylib?/network"]
+regex = ["ljos/regex", "ljos_dylib?/regex"]
+markdown = ["ljos/markdown", "ljos_dylib?/markdown"]
 # The opt-in modules, each its own crate, registered when the QML reaches
 # them (mise run bundle reads the reach) or asked for (--with <name>).
 folderlistmodel = ["dep:ljos_folderlistmodel"]

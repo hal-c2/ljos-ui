@@ -18,7 +18,8 @@
 //! sources to find that out.
 //!
 //! `--reaches` checks nothing: it prints the modules a build of the
-//! directory reaches from its root (`reaches`), for the bundle to build in.
+//! directory reaches from its root (`reaches`) and the dependencies of the
+//! runtime they need (`needs`), for the bundle to build in.
 
 use std::{
     collections::HashMap,
