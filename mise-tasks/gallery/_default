@@ -63,7 +63,9 @@ done
 # family such as Helvetica is the face fontconfig substitutes), so Ljós sets
 # text in the same ones. --network: qml6 fetched what an example asks the
 # network for (a feed, its pictures), so Ljós does too.
-renderer="timeout -k 5 120 '$ljos' render --system-fonts --network \"\$QML_COMPARE_DIR\" --entry \"\$QML_COMPARE_ENTRY\" --size \"\${QML_COMPARE_WIDTH}x\${QML_COMPARE_HEIGHT}\" --settle \"\$QML_COMPARE_SETTLE_MS\" --out {out} --example \"\$QML_COMPARE_ID\" \${QML_COMPARE_CAPTURED_AT:+--now \"\$QML_COMPARE_CAPTURED_AT\"}"
+# --without-window-colour: qml6's picture of a window is grabToImage of its
+# content item, which leaves the window's colour out (corpus/harness/reference.qml).
+renderer="timeout -k 5 120 '$ljos' render --system-fonts --network --without-window-colour \"\$QML_COMPARE_DIR\" --entry \"\$QML_COMPARE_ENTRY\" --size \"\${QML_COMPARE_WIDTH}x\${QML_COMPARE_HEIGHT}\" --settle \"\$QML_COMPARE_SETTLE_MS\" --out {out} --example \"\$QML_COMPARE_ID\" \${QML_COMPARE_CAPTURED_AT:+--now \"\$QML_COMPARE_CAPTURED_AT\"}"
 
 exec "$compare" run \
   --manifest "$root/corpus/examples.json" \
