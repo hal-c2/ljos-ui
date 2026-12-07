@@ -23,6 +23,8 @@ pub static NETWORK: Part = Part::new("platform::NETWORK", super::network::regist
 /// `QtQml`'s `WorkerScript`, and `QtQml.WorkerScript`'s.
 pub static WORKER_SCRIPT: Part =
     Part::new("platform::WORKER_SCRIPT", super::worker_script::register);
+/// `Ljos.Core`'s `Worker`, which runs on `WorkerScript`'s machinery.
+pub static WORKER: Part = Part::new("platform::WORKER", super::worker::register);
 /// What a script has whatever its file imports: `Qt.platform`,
 /// `Qt.openUrlExternally`, `XMLHttpRequest` and `fetch`.
 pub static GLOBALS: Part = Part::new("platform::GLOBALS", super::register_globals).always();
@@ -34,6 +36,7 @@ pub static ALL: &[&Part] = &[
     &SENSORS,
     &NETWORK,
     &WORKER_SCRIPT,
+    &WORKER,
     &GLOBALS,
 ];
 

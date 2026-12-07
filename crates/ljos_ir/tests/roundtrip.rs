@@ -420,6 +420,28 @@ fn sample() -> CompiledFile {
                 key: "app/util.js".into(),
             }],
         }],
+        docs: Docs {
+            entries: vec![
+                docs::Doc {
+                    component: None,
+                    member: None,
+                    text: docs::DocText::parse(&["A dial."]).0,
+                },
+                docs::Doc {
+                    component: Some("Cell".into()),
+                    member: Some(docs::DocMember {
+                        kind: docs::MemberKind::Signal,
+                        name: "picked".into(),
+                    }),
+                    text: docs::DocText::parse(&[
+                        "Picked.",
+                        "@param index which one",
+                        "@deprecated use `chosen`",
+                    ])
+                    .0,
+                },
+            ],
+        },
     }
 }
 
@@ -431,6 +453,24 @@ fn postcard_round_trip() {
     assert_eq!(back, file);
     // Twice gives the same bytes: a cache can compare them.
     assert_eq!(back.to_bytes().unwrap(), bytes);
+}
+
+#[test]
+fn stripping_the_descriptions_keeps_the_content_key() {
+    let file = sample();
+    assert!(!file.docs.is_empty());
+    let mut stripped = file.clone();
+    stripped.strip_docs();
+    assert!(stripped.docs.is_empty());
+    // Code compiled for the file still runs for it once a build has
+    // dropped what its comments said (`--strip-docs`).
+    assert_eq!(aot::content_key(&stripped), aot::content_key(&file));
+    // What runs is still in the key.
+    let mut other = stripped.clone();
+    other.js.source.push_str("\n// changed\n");
+    assert_ne!(aot::content_key(&other), aot::content_key(&stripped));
+    let back = CompiledFile::from_bytes(&stripped.to_bytes().unwrap()).unwrap();
+    assert_eq!(back, stripped);
 }
 
 #[test]

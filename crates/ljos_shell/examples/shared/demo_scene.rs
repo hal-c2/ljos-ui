@@ -1,5 +1,5 @@
 //! The `demo` example's scene, built natively through the Engine API.
-//! Shared by `examples/demo.rs` and `tests/demos.rs` through `#[path]`, so
+//! Shared by `examples/demo.rs` and `tests/it/demos.rs` through `#[path]`, so
 //! the window and its offscreen render are the same scene.
 
 use std::rc::Rc;
@@ -64,7 +64,7 @@ pub struct Built {
     /// The status line under the swatches, for messages to write to.
     pub status: ObjectId,
     /// The bottom-right button, so a test can find where to click.
-    #[allow(dead_code, reason = "only tests/demos.rs reads it")]
+    #[allow(dead_code, reason = "only tests/it/demos.rs reads it")]
     pub button: ObjectId,
 }
 

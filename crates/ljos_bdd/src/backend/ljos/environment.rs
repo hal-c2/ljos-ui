@@ -219,6 +219,16 @@ impl Environment for LjosBackend {
         Ok(())
     }
 
+    fn resolve_urls_on_assignment(&mut self, value: &str) -> Result<()> {
+        // The engine reads the variable as it starts; a file loaded already
+        // has had its addresses written.
+        if self.live.is_some() {
+            return Err(failed("a variable is given before anything is loaded"));
+        }
+        let on = ljos_engine::resolve_urls_on_assignment_asked(Some(value));
+        self.apply_or_queue(HostSetting::ResolveUrlsOnAssignment(on))
+    }
+
     fn system_setting(&mut self, setting: crate::backend::SystemSetting) -> Result<()> {
         self.apply_or_queue(HostSetting::System(setting))
     }

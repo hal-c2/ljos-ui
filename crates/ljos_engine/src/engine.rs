@@ -118,6 +118,9 @@ pub(crate) struct Inner {
     /// installed so far. They first run when the creation is whole, in
     /// Qt's order, as a binding does not run in Qt before then either.
     pub(crate) eager_hold: RefCell<Option<Vec<Held>>>,
+    /// Whether a relative address written in a file to a url property is
+    /// resolved there, as it is written ([`Engine::set_resolve_urls_on_assignment`]).
+    pub(crate) resolve_urls_on_assignment: Cell<bool>,
     /// The application font this engine set for its thread.
     pub(crate) default_font: crate::value::EngineFont,
     /// The value types modules registered (value_custom.rs).
@@ -334,6 +337,11 @@ impl Engine {
             timers: RefCell::new(crate::qtqml::TimerState::default()),
             eager_bindings: Cell::new(false),
             eager_hold: RefCell::new(None),
+            resolve_urls_on_assignment: Cell::new(resolve_urls_on_assignment_asked(
+                std::env::var("QML_COMPAT_RESOLVE_URLS_ON_ASSIGNMENT")
+                    .ok()
+                    .as_deref(),
+            )),
             translation: Cell::new(None),
             default_font: Default::default(),
             value_types: RefCell::new(Vec::new()),
@@ -2966,6 +2974,24 @@ impl Engine {
         self.inner.eager_bindings.set(eager);
     }
 
+    /// Resolves a relative address a file writes to a url property against
+    /// that file as it is written, the way Qt 5 did, instead of leaving it
+    /// for what uses it to resolve against its own file. A literal is
+    /// resolved, also when an alias, or a chain of them, takes it to a
+    /// property declared in another directory; an expression's value and
+    /// a script's write are not. Off by default, as in Qt 6; an engine
+    /// starts with what `QML_COMPAT_RESOLVE_URLS_ON_ASSIGNMENT` says, which
+    /// the applications that need it set when they start.
+    pub fn set_resolve_urls_on_assignment(&self, on: bool) {
+        self.inner.resolve_urls_on_assignment.set(on);
+    }
+
+    /// Whether written addresses are resolved where they are written
+    /// ([`Engine::set_resolve_urls_on_assignment`]).
+    pub fn resolves_urls_on_assignment(&self) -> bool {
+        self.inner.resolve_urls_on_assignment.get()
+    }
+
     /// Wraps a user binding for the graph: runs it tracked, coerces the
     /// result, keeps the last good value on failure and writes the field
     /// cache. What it keeps between runs is [`Wrapped`], which is not
@@ -4599,6 +4625,16 @@ impl Wrapped {
     }
 }
 
+/// Whether `QML_COMPAT_RESOLVE_URLS_ON_ASSIGNMENT`, set to `value`, turns
+/// resolving on assignment on ([`Engine::set_resolve_urls_on_assignment`]):
+/// for a host that hands an engine the variable of another environment
+/// than its own.
+// Qt 6.11: any value but an empty one, `0` and `false` (exactly; `FALSE`
+// and `00` turn it on) turns it on (qml6).
+pub fn resolve_urls_on_assignment_asked(value: Option<&str>) -> bool {
+    value.is_some_and(|v| !matches!(v, "" | "0" | "false"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -4616,5 +4652,15 @@ mod tests {
         assert!(engine.context_id(made, &file, "label").is_none());
         engine.set_context_id(made, "label", host);
         assert!(engine.context_id(made, &file, "label").is_some());
+    }
+
+    #[test]
+    fn only_an_empty_zero_or_false_variable_leaves_urls_unresolved() {
+        for off in [None, Some(""), Some("0"), Some("false")] {
+            assert!(!resolve_urls_on_assignment_asked(off), "{off:?}");
+        }
+        for on in ["1", "true", "FALSE", "False", "00", " 0", "yes"] {
+            assert!(resolve_urls_on_assignment_asked(Some(on)), "{on}");
+        }
     }
 }

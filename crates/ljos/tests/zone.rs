@@ -1,3 +1,4 @@
+// Kept out of tests/it: the time zone it sets is the whole process's.
 //! The local time zone's names, from Rust. This file has one test, so the
 //! zone it sets is the only one the process reads.
 
