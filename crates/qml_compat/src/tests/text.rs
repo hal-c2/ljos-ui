@@ -374,12 +374,43 @@ fn a_member_of_a_declared_font_is_renamed() {
     );
 }
 
-/// A name declared a font in one place and something else in another is
-/// not known as either, so a member of it keeps the file.
+/// A name the scope object declares as something else is its own, though
+/// the root declares a font of the name, so a member of it keeps the file.
 #[test]
-fn a_name_declared_as_two_types_is_not_known() {
+fn a_name_its_own_object_declares_otherwise_is_not_known() {
     let reason = kept_for(
         "import QtQuick\nItem {\n    property font face\n    Item { property var face; property real size: face.pixelSize }\n}\n",
     );
     assert!(reason.contains("not known"), "{reason}");
+}
+
+/// A font declared on one object is not what a member of the same name on
+/// another object holds.
+#[test]
+fn a_font_declared_on_one_object_does_not_type_another() {
+    let reason = kept_for(
+        "import QtQuick\nItem {\n    property font face\n    Item { id: box }\n    property real size: box.face.pixelSize\n}\n",
+    );
+    assert!(reason.contains("not known"), "{reason}");
+}
+
+/// A binding on a member of a declared font is lowered as its reads are,
+/// written dotted or as a group.
+#[test]
+fn a_size_set_on_a_declared_font_is_renamed() {
+    let text = lowered(
+        "import QtQuick\nItem {\n    id: lines\n    property font textFont\n    textFont.pixelSize: 20\n    \
+         property real observed: textFont.pixelSize\n    \
+         Item { property font face; face { pixelSize: lines.textFont.pixelSize } }\n}\n",
+    );
+    assert!(text.contains("textFont.size: 20"), "{text}");
+    assert!(
+        text.contains("property real observed: textFont.size"),
+        "{text}"
+    );
+    assert!(
+        text.contains("face { size: lines.textFont.size }"),
+        "{text}"
+    );
+    assert!(!text.contains("pixelSize"), "{text}");
 }
