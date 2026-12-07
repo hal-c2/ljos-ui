@@ -428,6 +428,12 @@ fn a_member_of_a_declared_value_type_is_known() {
         "import QtQuick\nItem {\n    property var area\n    Text { text: \"Size\"; font.pixelSize: area.pixelSize }\n}\n",
     );
     assert!(reason.contains("not known"), "{reason}");
+    // A name a font renames, read off a value type, is not a font's: it is
+    // left as written, and the file is lowered, not kept as unknown.
+    let text = lowered(
+        "import QtQuick\nItem {\n    property size area\n    property real s: area.pixelSize\n}\n",
+    );
+    assert!(text.contains("property real s: area.pixelSize"), "{text}");
 }
 
 /// A binding on a member of a declared font is lowered as its reads are,

@@ -2504,6 +2504,8 @@ fn declared_ty(mut found: impl Iterator<Item = Declared>) -> Ty {
     }
     match first {
         Declared::Font => Ty::Font,
+        // No value type has a member a font or a Text renames, so a read
+        // off one is known and left as written, whatever its name.
         Declared::Value => Ty::Plain,
         Declared::Other => Ty::Unknown,
     }
