@@ -812,22 +812,30 @@ pub(crate) fn add_transceiver(
                     }),
                 )?
             }
-            None => {
-                let init = direction.has_send().then(|| RTCRtpTransceiverInit {
-                    direction,
-                    streams: streams.clone(),
-                    send_encodings: encoding(),
-                });
-                match a.pc.add_transceiver_from_kind(kind.rtc(), init) {
-                    Ok(i) => i,
-                    // One that sends with no track yet: made receiving,
-                    // then turned.
-                    Err(_) if direction.has_send() => {
-                        a.pc.add_transceiver_from_kind(kind.rtc(), None)?
-                    }
-                    Err(err) => return Err(err.into()),
-                }
+            // One that sends with no track yet. `rtc` would make its
+            // sender a track of its own, in a stream of a random id, and
+            // the offer's `a=msid` would name that stream: the other end
+            // would hear of a stream the page never gave (JSEP §5.2.1:
+            // the page's streams, or `-` for none). So it is made with a
+            // track that stands in, in the page's first stream.
+            None if direction.has_send() => {
+                let id = uuid();
+                a.pc.add_transceiver_from_track(
+                    MediaStreamTrack::new(
+                        streams.first().cloned().unwrap_or_else(|| "-".to_owned()),
+                        id.clone(),
+                        id,
+                        kind.rtc(),
+                        encoding(),
+                    ),
+                    Some(RTCRtpTransceiverInit {
+                        direction,
+                        streams: streams.clone(),
+                        send_encodings: encoding(),
+                    }),
+                )?
             }
+            None => a.pc.add_transceiver_from_kind(kind.rtc(), None)?,
         };
         if let Some(mut t) = a.pc.rtp_transceiver(idx)
             && t.direction() != direction
