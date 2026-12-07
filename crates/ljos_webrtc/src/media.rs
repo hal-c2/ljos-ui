@@ -1174,9 +1174,9 @@ pub(crate) fn sync(e: &Engine, pc: ObjectId) {
                 if let Some(s) = tx.send.take() {
                     stops.push(s);
                 }
-                if let Some(l) = want {
+                if want.is_some() {
                     a.media.next += 1;
-                    starts.push((i, tx.kind, tx.local, l, a.media.next));
+                    starts.push((i, tx.kind, tx.local, a.media.next));
                 }
             }
         }
@@ -1225,7 +1225,11 @@ pub(crate) fn sync(e: &Engine, pc: ObjectId) {
         );
     }
     let (starts, now) = starts;
-    for (idx, kind, track, local, id) in starts {
+    for (idx, kind, track, id) in starts {
+        // The `track` handlers above may have changed what is sent.
+        let Some(local) = still_wanted(e, pc, idx, kind, track) else {
+            continue;
+        };
         let how = match kind {
             Kind::Video => match local.camera {
                 Some(c) => start_video(e, pc, idx, id, c, now),
@@ -1259,9 +1263,16 @@ pub(crate) fn sync(e: &Engine, pc: ObjectId) {
             }
         };
         let extra = driver::media_of(e, pc, |a| {
-            let tx = a.media.txs.get_mut(idx)?;
-            if tx.send.is_some() {
-                // Started meanwhile, by a handler that called back in.
+            let Some(tx) = a.media.txs.get_mut(idx) else {
+                return Some(Sending {
+                    id,
+                    busy: false,
+                    how,
+                });
+            };
+            if tx.send.is_some() || a.closed || tx.stopped {
+                // Started meanwhile, by a handler that called back in, or
+                // closed or stopped while it was being started.
                 return Some(Sending {
                     id,
                     busy: false,
@@ -1280,6 +1291,39 @@ pub(crate) fn sync(e: &Engine, pc: ObjectId) {
             e.cancel_call(t);
         }
     }
+}
+
+/// What a start that was decided before the `track` handlers ran should
+/// send now, read again: a handler may have closed the connection, stopped
+/// the transceiver, started it from a sync of its own, or given the track
+/// another camera or microphone. `None` when nothing should start; any
+/// change a handler made to the track marks the connection for another
+/// sync, which starts what is wanted then.
+fn still_wanted(
+    e: &Engine,
+    pc: ObjectId,
+    idx: usize,
+    kind: Kind,
+    track: Option<ObjectId>,
+) -> Option<Local> {
+    let local = local_state(e, track?);
+    driver::media_of(e, pc, |a| {
+        let tx = a.media.txs.get(idx)?;
+        let sends =
+            a.pc.rtp_transceiver(idx)
+                .is_some_and(|t| t.current_direction().has_send());
+        (a.media.connected
+            && !a.closed
+            && tx.local == track
+            && !tx.stopped
+            && !tx.send_failed
+            && tx.send.is_none()
+            && sends
+            && local.live
+            && (kind == Kind::Audio || local.camera.is_some() || local.pattern))
+            .then_some(local)
+    })
+    .flatten()
 }
 
 fn set_value(e: &Engine, obj: ObjectId, p: Prop<Value>, v: Value) {
