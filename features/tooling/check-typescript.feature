@@ -233,6 +233,36 @@ Feature: Ljós's API as TypeScript declarations, and its scripts checked by Type
       When the files are checked with TypeScript
       Then TypeScript reports nothing
 
+    # TypeScript's declarations know nothing of a component of the project's own beyond what
+    # the file writes: an item written in one still reads an Item's members through `parent`.
+    Scenario: An item written in a component of the project reads an Item's members through its parent, for TypeScript too
+      Given the file "Shelf.ljos":
+        """ljos
+        import Ljos.Ui
+        import Ljos.Layout
+        Column {
+          readonly property string why: "kept"
+        }
+        """
+      And the file "Page.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          id: root
+          Shelf {
+            Rectangle { id: mark; width: parent.width; height: 4 }
+          }
+          function move(): void { mark.parent = root }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        2 files, 0 errors, 0 warnings
+        """
+      When the files are checked with TypeScript
+      Then TypeScript reports nothing
+
     # What a view attaches to its delegate is read through the view's name, and through
     # the name of the object it is attached to.
     Scenario: What a type attaches is read through its name, for TypeScript too

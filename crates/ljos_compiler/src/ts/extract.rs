@@ -813,6 +813,9 @@ impl<'a> Writer<'_, 'a, '_> {
         // An item written in one that keeps its children reads that one as
         // its `parent`, and a script still sets any Item there, as the
         // checker reads it: TypeScript's accessors may differ in type.
+        // The getter is that object and an Item too: an object whose type the
+        // declarations lack (one of the project's components, say) is open,
+        // every member but its own `unknown`, and is still an Item there.
         let parent = match (self.kept.get(&index), self.native(index)) {
             (Some(parent), Some(native))
                 if !open
@@ -844,7 +847,7 @@ impl<'a> Writer<'_, 'a, '_> {
         }
         if let Some((parent, set)) = parent {
             self.out
-                .line(&format!("    get parent(): __O{parent};"), origin);
+                .line(&format!("    get parent(): __O{parent} & {set};"), origin);
             self.out
                 .line(&format!("    set parent(value: {set});"), origin);
         }
