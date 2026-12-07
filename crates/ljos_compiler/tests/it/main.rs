@@ -4,6 +4,7 @@
 mod alias;
 mod compat;
 mod corpus;
+mod doc_comments;
 mod golden;
 mod handlers;
 mod keys;

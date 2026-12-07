@@ -53,7 +53,7 @@ Displays the live QML object tree (`app_objects`), including non-visual objects 
 
 ### Logs and Trace
 
-- **Logs** displays `console.log`, warnings and JavaScript errors with their QML file and line number.
+- **Logs** displays `console.log`, warnings and JavaScript errors with their file and line number.
 - **Trace** lets you pick one or more objects from the Objects page and record a live timeline (`app_trace`) of every signal they emit, every property change with its new value, when the object is destroyed, and (optionally) every binding evaluation with its cause, duration and whether the evaluation produced the same value it already had.
 
 ### Supervision

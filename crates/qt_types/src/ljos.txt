@@ -2,10 +2,10 @@
 # style declare them, in the format of `qt_types` (see that crate's
 # documentation). Nothing in it comes from Qt's description of its types.
 #
-# Do not edit: `crates/ljos_cli/tests/own_types.rs` writes this file from a
+# Do not edit: `crates/ljos_cli/tests/it/own_types.rs` writes this file from a
 # running engine, and fails when it is not what the types declare now.
 #
-#     LJOS_OWN_TYPES=write cargo test -p ljos_cli --test own_types
+#     LJOS_OWN_TYPES=write cargo test -p ljos_cli --test it -- own_types::
 #
 # The order things are built in, which is not a circle because this text is
 # committed: `qt_types` compiles this file in; `ljos_controls`' build script
@@ -2286,10 +2286,12 @@ module Ljos.WebRtc
 		prop enabled QtQml.bool named
 		prop muted QtQml.bool named readonly
 		prop readyState QtQml.string named readonly
-		prop camera QtQml.QtObject named pointer
+		prop camera QtQml.QtObject named pointer reset
+		prop microphone QtQml.QtObject named pointer reset
 		prop tone QtQml.real named
 		prop pattern QtQml.string named
-		prop videoOutput QtQml.QtObject named pointer
+		prop videoOutput QtQml.QtObject named pointer reset
+		prop audioOutput QtQml.QtObject named pointer reset
 		prop remote QtQml.bool named readonly
 		signal kindChanged
 		signal labelChanged
@@ -2298,9 +2300,11 @@ module Ljos.WebRtc
 		signal mutedChanged
 		signal readyStateChanged
 		signal cameraChanged
+		signal microphoneChanged
 		signal toneChanged
 		signal patternChanged
 		signal videoOutputChanged
+		signal audioOutputChanged
 		signal remoteChanged
 		signal ended
 		method stop

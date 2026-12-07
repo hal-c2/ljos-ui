@@ -66,6 +66,8 @@ pub struct Audit {
     /// The report as JSON on standard output.
     #[arg(long)]
     json: bool,
+    #[command(flatten)]
+    fake_media: crate::fake_media::FakeMedia,
 }
 
 fn parse_matrix(text: &str) -> Result<Matrix, String> {
@@ -105,6 +107,7 @@ impl Audit {
         // every machine.
         ljos::render::set_fonts(ljos::render::Fonts::Bundled);
         render::register_offscreen(&engine);
+        self.fake_media.install(&engine);
         // `Settings` reads and writes the user's configuration: a home of
         // the run's own, so that what one audit's points wrote (a theme
         // that followed the scheme) is not what the next one starts from,

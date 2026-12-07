@@ -940,6 +940,14 @@ pub trait Environment: Backend {
         Err(BackendError::NotImplemented("a controls variable"))
     }
 
+    /// The program starts with `QML_COMPAT_RESOLVE_URLS_ON_ASSIGNMENT` set
+    /// to `value`.
+    fn resolve_urls_on_assignment(&mut self, _value: &str) -> Result<()> {
+        Err(BackendError::NotImplemented(
+            "QML_COMPAT_RESOLVE_URLS_ON_ASSIGNMENT",
+        ))
+    }
+
     /// The program starts with these locale variables (`LANG`, `LC_ALL`,
     /// `LC_NUMERIC`, …) in its environment and no others.
     fn locale_environment(&mut self, _vars: &[(String, String)]) -> Result<()> {
@@ -1359,6 +1367,29 @@ pub trait Platform: Backend {
     /// The microphone `name` is taken away.
     fn microphone_disconnected(&mut self, _name: &str) -> Result<()> {
         Err(BackendError::NotImplemented("a microphone the system has"))
+    }
+
+    /// The system has Ljós's fake cameras and microphones, the ones
+    /// `--fake-media-devices` puts in, and none other. Said before the QML.
+    fn use_fake_media_devices(&mut self) -> Result<()> {
+        Err(BackendError::NotImplemented("Ljós's fake media devices"))
+    }
+
+    /// The system has a speaker the scenario listens to. Said before the
+    /// QML.
+    fn add_speaker(&mut self) -> Result<()> {
+        Err(BackendError::NotImplemented(
+            "a speaker the scenario listens to",
+        ))
+    }
+
+    /// Lets `ms` milliseconds pass and says what the speaker played in
+    /// them: its frames a second and its first channel. What it played
+    /// before is not heard.
+    fn speaker_plays(&mut self, _ms: u64) -> Result<(u32, Vec<f32>)> {
+        Err(BackendError::NotImplemented(
+            "a speaker the scenario listens to",
+        ))
     }
 
     /// The names of the microphones capturing now, once for each capture.

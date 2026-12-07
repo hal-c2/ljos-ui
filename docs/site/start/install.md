@@ -44,31 +44,58 @@ ljos --help
 ```
 
 ```text
-Ljós — the QML toolchain
+Ljós UI toolkit
 
 Usage: ljos <COMMAND>
 
 Commands:
   mcp      Serve the authoring MCP server on stdio
   i18n     Translation catalogues
-  check    Compile QML projects and report what the compiler says; with `--stats`, how many expressions run in the tier-1 binding VM
+  check    Compile QML projects and report what the compiler says; with `--stats`, how many
+           expressions run in the tier-1 binding VM
+  types    The table of types Ljós's API is checked against, for another tool: `--dts` writes it as
+           TypeScript declarations
+  lsp      Serve the language server protocol on stdio, for an editor: what `ljos check` finds in an
+           open QML file, `.ts` or `.lts` module, at its place in the text, and the rename of a
+           `.ts` module to `.lts`
+  audit    Run the design audit on what a QML file shows, under a matrix of settings (colour scheme,
+           contrast, text size, window size); exits with 1 when it finds an error
   run      Open a window on a QML file; with `--watch`, apply every save to the running application
-  render   Draw a project to a PNG without a window, after letting a stated time pass
-  test     Run `TestCase`s of `tst_*.qml` files on a virtual clock and print results as Qt's runner does; exit status is number of failed tests
-  fmt      Lay QML files out the one way the formatter knows (`-` for stdin/stdout)
-  shaders  Compile GLSL 440 shaders of `ShaderEffect`s to `.ljsh` files beside them, for an application that compiles none at run time
-  bench    Measure QML apps on Ljós and on Qt inside a memory/CPU limit
-  observe  Open a window on a running application, like Erlang's observer
-  attach   Serve a running application's inspector on stdio for an MCP client that starts servers as programs
+  render   Draw a project to a PNG without a window, after letting a stated time pass; what `mise
+           run gallery` renders with
+  test     Run the `TestCase`s of `tst_*.qml` files on a virtual clock and print the results as Qt's
+           runner for QML tests does; the exit status is the number of failed tests
+  fmt      Lay QML files out the one way the formatter knows: `--check` says which files are not
+           laid out, `--diff` shows what would change
+  migrate  Rewrite files in Qt's QML in Ljós's own API (`Ljos.Ui`), with the edits `ljos render
+           --compat=lower` makes as a file loads; without `--write`, say what would change
+  shaders  Compile the GLSL 440 shaders of `ShaderEffect`s to `.ljsh` files beside them, for an
+           application that compiles none at run time: `--check` says which are missing or out of
+           date
+  bench    Measure QML applications on Ljós and on Qt inside a limit on memory and CPU (a systemd
+           scope); writes `report.json` and `report.md`. Exits with 2 when an application was not
+           inside the limit asked for
+  observe  Open a window on a running application, as Erlang's observer opens one on a node: its
+           processes, its mailboxes, its objects with their properties for editing and a picture of
+           the one picked, and its supervision tree with the faults it took. The application is one
+           started with `ljos run --mcp`
+  attach   Serve a running application's inspector on stdio, for an MCP client that starts its
+           servers as programs: each line is one JSON-RPC message, posted to the inspector's port or
+           Unix socket. The application is one started with `ljos run --mcp`
+  android  An application on Android: `bundle` builds its package, `run` installs and starts it on a
+           phone or emulator
+  design   The module Ljos.Design: `export` writes it as QML files, `tokens` takes a theme file to
+           Design Tokens for a design tool and back
   help     Print this message or the help of the given subcommand(s)
 
 Options:
-  -h, --help  Print help
+  -h, --help     Print help
+  -V, --version  Print version
 ```
 
 ## Use the `ljos` crate in a Rust project
 
-If you are building a pure QML application, you only need the `ljos` command-line tool. If you want to register native Rust types with `#[derive(LjosObject)]` and `#[ljos_impl]`, add the `ljos` crate to your `Cargo.toml`:
+If you are building a pure Ljós application, you only need the `ljos` command-line tool. If you want to register native Rust types with `#[derive(LjosObject)]` and `#[ljos_impl]`, add the `ljos` crate to your `Cargo.toml`:
 
 ```toml
 [package]

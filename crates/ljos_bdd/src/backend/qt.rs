@@ -958,6 +958,10 @@ impl Environment for QtBackend {
         Ok(())
     }
 
+    fn resolve_urls_on_assignment(&mut self, value: &str) -> Result<()> {
+        self.controls_variable("QML_COMPAT_RESOLVE_URLS_ON_ASSIGNMENT", value)
+    }
+
     fn locale_environment(&mut self, vars: &[(String, String)]) -> Result<()> {
         self.locale_env = Some(vars.to_vec());
         self.cache = None;

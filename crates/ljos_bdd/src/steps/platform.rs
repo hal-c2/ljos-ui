@@ -788,6 +788,88 @@ fn microphone_capturing(w: &mut LjosWorld, name: String, not: String) -> StepRes
     })
 }
 
+// ------------------------------------------------- fake devices, a speaker
+
+#[given("the system has Ljós's fake media devices")]
+fn system_has_fake_devices(w: &mut LjosWorld) -> StepResult {
+    w.each(|b| b.platform()?.use_fake_media_devices())
+}
+
+#[given("the scenario listens to the system's speaker")]
+fn system_has_speaker(w: &mut LjosWorld) -> StepResult {
+    w.each(|b| b.platform()?.add_speaker())
+}
+
+/// How long a speaker step listens: five of a call's 20 ms packets.
+const LISTEN_MS: u64 = 100;
+
+#[then(regex = r#"^the speaker is playing sound at a level within ([0-9.]+) of ([0-9.]+)$"#)]
+fn speaker_level(w: &mut LjosWorld, within: f64, level: f64) -> StepResult {
+    w.each(|b| {
+        let (rate, played) = b.platform()?.speaker_plays(LISTEN_MS)?;
+        let heard = speaker_rms(&played);
+        // Most of what was listened for: a call's sound comes in packets,
+        // and one may still be on its way.
+        let short = played.len() < (u64::from(rate) * LISTEN_MS / 1000 / 2) as usize;
+        if !short && (heard - level).abs() <= within {
+            Ok(())
+        } else {
+            Err(BackendError::Failed(format!(
+                "the speaker played {} ms at a level of {heard:.3}, not {LISTEN_MS} ms at {level} give or take {within}",
+                played.len() as u64 * 1000 / u64::from(rate.max(1))
+            )))
+        }
+    })
+}
+
+#[then(regex = r#"^the speaker is playing a ([0-9.]+) Hz tone$"#)]
+fn speaker_tone(w: &mut LjosWorld, hertz: f64) -> StepResult {
+    w.each(|b| {
+        let (rate, played) = b.platform()?.speaker_plays(LISTEN_MS)?;
+        if played.is_empty() {
+            return Err(BackendError::Failed("the speaker played nothing".into()));
+        }
+        let seconds = played.len() as f64 / f64::from(rate);
+        let cycles = played
+            .windows(2)
+            .filter(|p| p[0] < 0.0 && p[1] >= 0.0)
+            .count();
+        let pitch = cycles as f64 / seconds;
+        // A cycle that has begun but not ended is counted or not.
+        if (pitch - hertz).abs() <= 1.0 / seconds + 0.5 {
+            Ok(())
+        } else {
+            Err(BackendError::Failed(format!(
+                "the speaker played about {pitch:.1} Hz, not {hertz} Hz"
+            )))
+        }
+    })
+}
+
+#[then("the speaker is playing nothing")]
+fn speaker_silent(w: &mut LjosWorld) -> StepResult {
+    w.each(|b| {
+        let (rate, played) = b.platform()?.speaker_plays(LISTEN_MS)?;
+        if played.is_empty() {
+            Ok(())
+        } else {
+            Err(BackendError::Failed(format!(
+                "the speaker played {} ms at a level of {:.3}",
+                played.len() as u64 * 1000 / u64::from(rate.max(1)),
+                speaker_rms(&played)
+            )))
+        }
+    })
+}
+
+/// The root mean square of `samples`; 0 for none.
+fn speaker_rms(samples: &[f32]) -> f64 {
+    if samples.is_empty() {
+        return 0.0;
+    }
+    (samples.iter().map(|s| f64::from(*s).powi(2)).sum::<f64>() / samples.len() as f64).sqrt()
+}
+
 #[then(
     regex = r#"^the program cannot tap the microphone of "([^"]+)" without the microphone permission$"#
 )]

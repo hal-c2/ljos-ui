@@ -1,15 +1,15 @@
 ---
 title: Your First App
-description: Write a QML file, check it from the command line, open it in a window with ljos run and update it live with --watch.
+description: Write a Ljós file, check it from the command line, open it in a window with ljos run and update it live with --watch.
 section: start
 order: 4
 ---
 
 # Your First App
 
-In this guide you will write a small QML application, check and format it from the command line, open it in a window with `ljos run`, and edit it while it runs with `--watch`.
+In this guide you will write a small Ljós application, check and format it from the command line, open it in a window with `ljos run`, and edit it while it runs with `--watch`.
 
-## Write a QML file
+## Write a Ljós file
 
 Create a new directory for your project and save the following file as `Main.ljos`:
 
@@ -49,7 +49,7 @@ Rectangle {
 
 ## Check and format the file
 
-Before opening a window, run `ljos check` on the directory to verify that your QML compiles cleanly and passes the accessibility and design lints:
+Before opening a window, run `ljos check` on the directory to verify that your file compiles cleanly and passes the accessibility and design lints:
 
 ```sh
 ljos check .
@@ -65,7 +65,7 @@ You can also format the file in place using `ljos fmt`:
 ljos fmt Main.ljos
 ```
 
-`ljos fmt` lays out QML files with one member per line and four spaces per indentation level while keeping your comments and JavaScript expressions intact.
+`ljos fmt` lays out `.ljos` and `.qml` files with one member per line and four spaces per indentation level while keeping your comments and JavaScript expressions intact.
 
 ## Run the application
 
@@ -141,7 +141,7 @@ As soon as you save `Main.ljos`:
 - `label.text` re-evaluates its new binding and shows `"Total clicks: 3"` in bold.
 - The new **Reset** button appears below **Increment**.
 
-If you make a syntax mistake while editing and save the file, the running application stays alive and shows an error banner with the file, line and column. When you fix the mistake and save again, the banner clears and the new QML applies in place.
+If you make a syntax mistake while editing and save the file, the running application stays alive and shows an error banner with the file, line and column. When you fix the mistake and save again, the banner clears and the new code applies in place.
 
 ## Render a picture without a window
 

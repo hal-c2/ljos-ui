@@ -7,7 +7,7 @@ use ljos_runtime::Clock as _;
 use std::sync::{Arc, Mutex};
 
 use super::{HostSetting, LjosBackend, drop_action, failed};
-use crate::backend::{BackendError, HeardSound, Platform, Result};
+use crate::backend::{Backend as _, BackendError, HeardSound, Platform, Result};
 
 /// The program's tap on a microphone, kept while the scenario's program
 /// listens, and what it heard.
@@ -368,6 +368,29 @@ impl Platform for LjosBackend {
 
     fn microphones_capturing(&mut self) -> Result<Vec<String>> {
         Ok(self.platform.microphones_capturing())
+    }
+
+    fn use_fake_media_devices(&mut self) -> Result<()> {
+        if self.live.is_some() {
+            return Err(failed("say what devices the system has before the QML"));
+        }
+        self.platform.use_fake_devices();
+        Ok(())
+    }
+
+    fn add_speaker(&mut self) -> Result<()> {
+        if self.live.is_some() {
+            return Err(failed("say what speaker the system has before the QML"));
+        }
+        self.platform.add_speaker();
+        Ok(())
+    }
+
+    fn speaker_plays(&mut self, ms: u64) -> Result<(u32, Vec<f32>)> {
+        // What came before is another step's.
+        self.platform.speaker_played()?;
+        self.advance(ms)?;
+        self.platform.speaker_played()
     }
 
     fn tap_microphone(&mut self, path: &str) -> Result<()> {

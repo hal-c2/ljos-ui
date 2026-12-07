@@ -1,6 +1,6 @@
 //! The formatter is a tool: it parses QML, and a shipped application has no
 //! parser (ARCHITECTURE.md §5). This asks cargo which crates of the
-//! workspace reach `ljos_fmt`, as `ljos_shell/tests/no_mcp.rs` asks what the
+//! workspace reach `ljos_fmt`, as `ljos_shell/tests/it/no_mcp.rs` asks what the
 //! shell links.
 
 use std::process::Command;

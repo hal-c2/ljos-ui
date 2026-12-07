@@ -1,13 +1,13 @@
 ---
 title: Controllers
-description: Give an item behaviour by declaring a Controller in it, written as a QML file or as a TypeScript module, and act on its host when it is attached, detached and updated.
+description: Give an item behaviour by declaring a Controller in it, written as a Ljós file or as a TypeScript module, and act on its host when it is attached, detached and updated.
 section: language
 order: 9
 ---
 
 # Controllers
 
-After reading this page, you will be able to write a `Controller` as a QML file or as a TypeScript module, declare it inside the item it acts on, and use its lifecycle: `attached`, `detached` and `updated`.
+After reading this page, you will be able to write a `Controller` as a Ljós file or as a TypeScript module, declare it inside the item it acts on, and use its lifecycle: `attached`, `detached` and `updated`.
 
 ## An item's behaviour, declared in it
 
@@ -20,7 +20,7 @@ Some behaviour belongs to an item without being drawn: it follows the pointer, o
 
 Everything else is what any object has: properties, functions, signals and children. A Controller's state is its properties, read and bound through its id, so there are no rules about the order of calls as React's hooks have.
 
-## A Controller in a QML file
+## A Controller in a Ljós file
 
 A file whose root is `Controller` is a type, named after the file. This one says whether its host is narrower than a width it is given:
 

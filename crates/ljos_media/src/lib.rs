@@ -59,6 +59,16 @@
 //!   while it is tapped; a `CaptureSession` holds it (`audioInput`) and
 //!   does nothing with it.
 //!
+//! - **Live sound**: what comes as it happens (a call's received audio)
+//!   plays on an `AudioOutput` through [`play_live`], at its volume, with
+//!   what is late dropped rather than waited for.
+//!
+//! - **Fake devices**, for tests and CI on a machine with none:
+//!   [`use_fake_devices`] puts a camera whose picture moves and three
+//!   microphones that hear tones where the system's are, named as
+//!   Chromium's `--use-fake-device-for-media-stream` names them, and
+//!   [`use_fake_speaker`] a speaker the test listens to.
+//!
 //! MediaRecorder, ImageCapture, ScreenCapture, WindowCapture, a session's
 //! `audioOutput` (hearing the input as it is captured) and subtitles are
 //! not built.
@@ -71,6 +81,7 @@ mod camera;
 mod container_bytes;
 mod devices;
 mod frame_input;
+mod live;
 mod meta;
 mod microphone;
 mod open;
@@ -99,19 +110,21 @@ use ljos_engine::Engine;
 
 pub use camera::{
     Camera, CameraDevice, CameraFrames, CameraInfo, CameraPosition, CameraService, CameraTap,
-    CameraTapError, Capture, CaptureSession, FakeCameras, NoCameras, cameras, set_cameras,
-    tap_camera,
+    CameraTapError, Capture, CaptureSession, FakeCameras, MOVING_SIZE, NoCameras, cameras,
+    moving_picture, set_cameras, tap_camera,
 };
 pub use devices::{AudioDevice, AudioOutput, MediaDevices};
 pub use frame_input::{
     FrameError, PixelFormat, Plane, StridedPlane, VideoFrame, VideoFrameInput, YuvColour, YuvMatrix,
 };
+pub use live::{LIVE_AHEAD, LiveFeed, LiveSound, LiveSoundError, play_live};
 pub use meta::MediaMetaData;
 pub use microphone::{
     AudioFrame, AudioInput, FakeMicrophones, MicrophoneInfo, MicrophoneSamples, MicrophoneService,
     MicrophoneTap, MicrophoneTapError, NoMicrophones, microphones, set_microphones, tap_microphone,
 };
 pub use player::MediaPlayer;
+pub use sink::FakeSpeaker;
 pub use sound::SoundEffect;
 pub use stream::{MediaStream, StreamError, StreamFormat, StreamOptions};
 pub use stream_decoder::{DecodeError, Decoder};
@@ -173,6 +186,39 @@ fn decoded_media() -> ljos_engine::OwnerMemory {
 /// then the media clock. Call it before anything plays.
 pub fn use_null_audio(engine: &Engine) {
     sink::Audio::of(engine).force_null();
+}
+
+/// Puts fake devices where the system's cameras and microphones are, as
+/// Chromium's `--use-fake-device-for-media-stream` does: one camera,
+/// `fake_device_0`, whose picture moves ([`FakeCameras::add_moving`]),
+/// and three microphones, `Fake Default Audio Input` (id `default`,
+/// 440 Hz), `Fake Audio Input 1` (id `1`, 660 Hz) and `Fake Audio Input 2`
+/// (id `2`, 880 Hz), each at half of full scale. For tests and CI on a
+/// machine with no camera and no microphone; a host calls it only when
+/// asked to, before anything captures. The outputs stay the system's.
+pub fn use_fake_devices(engine: &Engine) -> (FakeCameras, FakeMicrophones) {
+    let cameras = FakeCameras::default();
+    cameras.add_moving(engine, "fake_device_0");
+    let microphones = FakeMicrophones::default();
+    microphones.add_with_id("default", "Fake Default Audio Input", 440.0, 0.5);
+    microphones.add_with_id("1", "Fake Audio Input 1", 660.0, 0.5);
+    microphones.add_with_id("2", "Fake Audio Input 2", 880.0, 0.5);
+    set_cameras(engine, std::rc::Rc::new(cameras.clone()));
+    set_microphones(engine, std::rc::Rc::new(microphones.clone()));
+    (cameras, microphones)
+}
+
+/// Puts a speaker the test listens to where the system's output is, in
+/// place of the null sink or the device: what plays is mixed for it,
+/// `rate` frames a second in `channels` channels, and handed to the test
+/// when it asks ([`FakeSpeaker::drain`]); clips such as a `SoundEffect`'s
+/// are not heard (see [`FakeSpeaker`]). Call it before anything plays.
+pub fn use_fake_speaker(engine: &Engine, rate: u32, channels: usize) -> FakeSpeaker {
+    let channels = u16::try_from(channels.clamp(1, 8)).unwrap_or(1);
+    sink::Audio::of(engine).force_fake(sink::Format {
+        rate: rate.max(1),
+        channels,
+    })
 }
 
 /// A lock that a thread which panicked holding it does not poison: what

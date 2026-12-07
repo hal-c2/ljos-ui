@@ -6,7 +6,7 @@
 //!
 //! This is the one place where the shell links the compiler, and so the
 //! parser. A shipped application builds without the feature and links
-//! neither (`tests/no_parser.rs`).
+//! neither (`tests/it/no_parser.rs`).
 
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
