@@ -413,6 +413,23 @@ fn a_name_the_scope_object_s_project_type_declares_is_not_the_root_s() {
     assert!(kept.to_string().contains("not known"), "{kept}");
 }
 
+/// A member read off a declared value type other than `font` is known, and
+/// none of its members is renamed: the file is lowered as written. Declared
+/// `var`, the same reads keep it.
+#[test]
+fn a_member_of_a_declared_value_type_is_known() {
+    let text = lowered(
+        "import QtQuick\nItem {\n    id: box\n    property size area\n    property real wide: area.width\n    \
+         Text { text: \"Size\"; font.pixelSize: box.area.height }\n}\n",
+    );
+    assert!(text.contains("property real wide: area.width"), "{text}");
+    assert!(text.contains("font.size: box.area.height"), "{text}");
+    let reason = kept_for(
+        "import QtQuick\nItem {\n    property var area\n    Text { text: \"Size\"; font.pixelSize: area.pixelSize }\n}\n",
+    );
+    assert!(reason.contains("not known"), "{reason}");
+}
+
 /// A binding on a member of a declared font is lowered as its reads are,
 /// written dotted or as a group.
 #[test]

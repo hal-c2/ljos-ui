@@ -612,6 +612,31 @@ Feature: A Text in Ljós's API
         """
 
     @ljos-only @headless
+    Scenario: A member of a declared value type is known, and keeps its name
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          id: box
+          property size area
+          property real wide: area.width
+          Text { text: "Size"; font.pixelSize: box.area.height }
+        }
+        """
+      When the author runs "ljos migrate --write ."
+      Then the command's output mentions "1 files, 1 lowered, 0 kept"
+      And the file "Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        Item {
+          id: box
+          property size area
+          property real wide: area.width
+          Text { text: "Size"; font.size: box.area.height }
+        }
+        """
+
+    @ljos-only @headless
     Scenario: A member of a name its own object declares as something else keeps the file
       Given the file "Main.qml":
         """qml
