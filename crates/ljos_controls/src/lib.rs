@@ -148,6 +148,9 @@ const CONTROLS: [&str; 6] = [
     "QtQuick.Controls.macOS",
 ];
 
+/// The module every style of [`CONTROLS`] but Basic is built on.
+const BASIC_MODULE: &str = "QtQuick.Controls.Basic";
+
 /// Registers `QtQuick.Templates`, `QtQuick.Controls` and
 /// `QtQuick.Controls.Basic`, and `Window` in `QtQuick`. Call it after
 /// `ljos_quick::register`; calling it again does nothing.
@@ -321,6 +324,15 @@ fn register_styles(
             "QtQuick.Controls.macOS" => MACOS,
             _ => BASIC,
         };
+        // A style is Basic where it draws nothing of its own, as Qt's
+        // qmldir of each says with an import of Basic. Said as an import,
+        // not only as Basic's files under the style's name, a table of the
+        // types (`qt_types`) gives the style what the table that describes
+        // Basic has: Qt's, where it is there, which has controls Ljós's
+        // Basic has not yet.
+        if directory != BASIC {
+            engine.register_import(uri, BASIC_MODULE);
+        }
         // Types that have no look of their own are the templates.
         for meta in style_kit::LOOKLESS {
             engine.register_type(uri, Version::new(2, 15), MetaRef::Static(meta()));

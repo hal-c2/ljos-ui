@@ -76,6 +76,10 @@ struct Conn {
     settles: VecDeque<Settle>,
     /// Each channel `rtc` has, and its object.
     channels: HashMap<RTCDataChannelId, ObjectId>,
+    /// ICE and connection states `rtc` reported before both descriptions
+    /// were applied, told once they are ([`hold`]).
+    held_ice: Option<String>,
+    held_connection: Option<RTCPeerConnectionState>,
     /// The host candidates are to be gathered at the next drive.
     gather: bool,
     gathered: bool,
@@ -218,6 +222,8 @@ impl State {
                     channels: HashMap::new(),
                     gather: false,
                     gathered: false,
+                    held_ice: None,
+                    held_connection: None,
                     endpoints: None,
                     inbox: VecDeque::new(),
                     sctp: Sctp::None,
@@ -912,9 +918,48 @@ fn pump(conn: &mut Conn, tells: &mut Vec<Tell>, sends: &mut Vec<TaggedBytesMut>)
             sends.push(w);
         }
         if !any {
+            tell_held(conn, tells);
             return;
         }
     }
+}
+
+/// Whether a state `rtc` reports now waits until both descriptions are
+/// applied. `rtc`'s answerer starts its ICE checks as the offer is
+/// applied, so it would read `checking` and `connecting` before it has
+/// answered; Chromium's leaves `new` only once both descriptions are,
+/// as an answerer has nothing to check with before its answer (W3C
+/// WebRTC §4.3.3, `features/webrtc/media-tracks.feature`). An end is
+/// told at once.
+fn hold(conn: &Conn, ends: bool) -> bool {
+    !ends && (conn.pc.local_description().is_none() || conn.pc.remote_description().is_none())
+}
+
+/// Tells the states held back, once both descriptions are applied.
+fn tell_held(conn: &mut Conn, tells: &mut Vec<Tell>) {
+    if hold(conn, false) {
+        return;
+    }
+    if let Some(s) = conn.held_ice.take() {
+        tells.push(Tell::State(PeerConnection::ICE_CONNECTION_STATE, s));
+    }
+    if let Some(s) = conn.held_connection.take() {
+        tell_connection(conn, s, tells);
+    }
+}
+
+fn tell_connection(conn: &mut Conn, s: RTCPeerConnectionState, tells: &mut Vec<Tell>) {
+    conn.media.connected = s == RTCPeerConnectionState::Connected;
+    conn.media.dirty = true;
+    let sctp = conn.sctp.with_connection(s);
+    if sctp != conn.sctp {
+        conn.sctp = sctp;
+        tells.push(Tell::State(
+            PeerConnection::SCTP_STATE,
+            sctp.as_str().into(),
+        ));
+    }
+    tells.push(Tell::State(PeerConnection::CONNECTION_STATE, s.to_string()));
 }
 
 fn event(conn: &mut Conn, ev: RTCPeerConnectionEvent, tells: &mut Vec<Tell>) {
@@ -945,10 +990,15 @@ fn event(conn: &mut Conn, ev: RTCPeerConnectionEvent, tells: &mut Vec<Tell>) {
             tells.push(Tell::State(PeerConnection::SIGNALING_STATE, s.to_string()));
         }
         E::OnIceConnectionStateChangeEvent(s) => {
-            tells.push(Tell::State(
-                PeerConnection::ICE_CONNECTION_STATE,
-                s.to_string(),
-            ));
+            let s = s.to_string();
+            if hold(conn, matches!(s.as_str(), "failed" | "closed")) {
+                conn.held_ice = Some(s);
+            } else {
+                // A newer state follows the ones held, never comes first.
+                tell_held(conn, tells);
+                conn.held_ice = None;
+                tells.push(Tell::State(PeerConnection::ICE_CONNECTION_STATE, s));
+            }
         }
         E::OnIceGatheringStateChangeEvent(s) => {
             let s = s.to_string();
@@ -959,17 +1009,17 @@ fn event(conn: &mut Conn, ev: RTCPeerConnectionEvent, tells: &mut Vec<Tell>) {
             }
         }
         E::OnConnectionStateChangeEvent(s) => {
-            conn.media.connected = s == RTCPeerConnectionState::Connected;
-            conn.media.dirty = true;
-            let sctp = conn.sctp.with_connection(s);
-            if sctp != conn.sctp {
-                conn.sctp = sctp;
-                tells.push(Tell::State(
-                    PeerConnection::SCTP_STATE,
-                    sctp.as_str().into(),
-                ));
+            let ends = matches!(
+                s,
+                RTCPeerConnectionState::Failed | RTCPeerConnectionState::Closed
+            );
+            if hold(conn, ends) {
+                conn.held_connection = Some(s);
+            } else {
+                tell_held(conn, tells);
+                conn.held_connection = None;
+                tell_connection(conn, s, tells);
             }
-            tells.push(Tell::State(PeerConnection::CONNECTION_STATE, s.to_string()));
         }
         E::OnDataChannel(dc) => match dc {
             RTCDataChannelEvent::OnOpen(id) => {

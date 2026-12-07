@@ -139,6 +139,13 @@ fn register_compat(
     // too, borrowed when there is no file of it.
     all.extend(style.controls.iter().map(|c| c.name));
     let fallback_style = format!("QtQuick/Controls/{}", style.fallback_style);
+    // What the style has no file of is its fallback style's, as an import
+    // of that style says: over `ljos_controls`' partial style of the same
+    // name, which stands on Basic, this one stands on its fallback.
+    engine.register_imports_over(
+        uri,
+        &[&format!("QtQuick.Controls.{}", style.fallback_style)],
+    );
     for name in all {
         let drawn_here = own.iter().any(|n| n == name);
         let has_partial = partial.iter().any(|n| n == name);

@@ -43,6 +43,7 @@ Feature: WebRTC tracks and transceivers
             log += `${log === "" ? "" : "; "}${step}: ${seen}`
           }
           function call(tracks) { for (const t of tracks) addTrack(t, ["call"]); note("added"); offer = createOffer({}) }
+          function callTrackless() { addTransceiver("video", { streams: ["call"] }); addTransceiver("audio", { direction: "sendonly" }); offer = createOffer({}) }
           function take(description) { remoteSet = setRemoteDescription(description) }
           onIceCandidate: (candidate) => other.addIceCandidate(candidate)
           onResolved: (request, value) => {
@@ -62,16 +63,20 @@ Feature: WebRTC tracks and transceivers
           MediaTrack { id: voice; kind: "audio" }
           MediaTrack { id: picture; kind: "video" }
           function start() { alice.call([voice, picture]) }
+          function startTrackless() { alice.callTrackless() }
           Peer { id: alice; objectName: "alice"; other: bob }
           Peer {
             id: bob; objectName: "bob"; other: alice
-            property string heard: ""
-            property string out: ""
+            property string heard: ""; property string out: ""
+            property string streamsHeard: ""; property string states: ""; property string firstIce: ""
+            onConnectionStateChanged: states += `${states === "" ? "" : "; "}${connectionState} ${signalingState}`
+            onIceConnectionStateChanged: if (firstIce === "") firstIce = `${iceConnectionState} ${signalingState}`
             function list() { out = getTransceivers().map(t => `${t.receiver.track.kind} ${t.sender.track}`).join("; ") }
             onTrack: (receiver, track, transceiver, streams) => {
               const sent = track.kind === "audio" ? voice : picture
               heard += `${heard === "" ? "" : "; "}${track.kind} ${track.trackId === sent.trackId} ${streams.join(",")} ${transceiver.mid} ${receiver.track === track} ${track.muted} ${signalingState}`
               log += `${log === "" ? "" : "; "}track ${track.kind}`
+              streamsHeard += `${streamsHeard === "" ? "" : "; "}${track.kind}:[${streams.join(",")}]`
             }
           }
         }
@@ -98,6 +103,24 @@ Feature: WebRTC tracks and transceivers
       And the method "list" of "bob" is called
       Then the property "connectionState" of "bob" is "connected"
       And the property "out" of "bob" is "audio null; video null"
+
+    # JSEP §5.2.1 (RFC 8829): a sending section's `a=msid` names the
+    # streams the transceiver was given, or `-` for none, whether or not
+    # it has a track yet. Chromium: the video track's one stream is the
+    # page's, the audio track has none.
+    Scenario: A transceiver added without a track sends the streams it was given, and none when given none
+      When the method "startTrackless" of "root" is called
+      And 1 second passes
+      Then the property "streamsHeard" of "bob" is "video:[call]; audio:[]"
+
+    # W3C WebRTC §4.3.3: `connecting` is an ICE transport checking, and an
+    # answerer has nothing to check with before its answer is applied.
+    # Chromium's answerer leaves `new` only once both descriptions are.
+    Scenario: The answerer's connection leaves new only once its answer is applied
+      When the method "start" of "root" is called
+      And 1 second passes
+      Then the property "states" of "bob" is "connecting stable; connected stable"
+      And the property "firstIce" of "bob" is "checking stable"
 
   Rule: A track is given to a connection once
 

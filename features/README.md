@@ -534,6 +534,7 @@ inspector above (`When the agent calls the tool …`, `When the agent reads the 
 | `Then the project has no "X"` | no file, directory or link at that path of the project |
 | `Then the JSON file "X" has "/pointer" equal to V` | a value of a JSON file of the project, written as JSON (`null`, `true`, `"text"`, a number) |
 | `Then the picture "X.png" is W by H pixels` | the size of a PNG of the project, as a command wrote it |
+| `Then the pixel at X, Y of the picture "X.png" is "#rrggbb"` / `is transparent` | one pixel of a PNG of the project, as a command wrote it: an opaque colour, or alpha 0 |
 | `Then the pictures "a.png" and "b.png" have the same pixels` | two PNGs of the project, as commands wrote them, are one picture: the same size and every pixel alike |
 | `Then a desktop with the system files under "root" keeps up to N MiB of decoded pictures` | the image budget (ARCHITECTURE §8.5) the files under a directory of the project give, read as `/`: `proc/meminfo`, `proc/self/cgroup` and `sys/fs/cgroup/…/memory.max`; or `a phone` (`@ljos-only`: Qt has no such budget) |
 | `Then the command prints:` + doc string | everything the command wrote to its output |

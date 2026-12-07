@@ -5773,7 +5773,6 @@ module QtQml
 	Binding QtQml.Binding
 	Component QtQml.Component
 	Connections QtQml.Connections
-	Instantiator QtQml.Instantiator
 	Locale QtQml.Locale
 	Qt QtQml.Qt
 	QtObject QtQml.QtObject
@@ -9786,29 +9785,21 @@ module QtQuick.Controls.Basic.impl
 		signal runningChanged
 
 module QtQuick.Controls.FluentWinUI3
-	AbstractButton QtQuick.Templates.AbstractButton
-	Action QtQuick.Templates.Action
+	import QtQuick.Controls.Fusion
 	ApplicationWindow QtQuick/Controls/FluentWinUI3/ApplicationWindow.qml
 	BusyIndicator QtQuick/Controls/FluentWinUI3/BusyIndicator.qml
 	Button QtQuick/Controls/FluentWinUI3/Button.qml
-	ButtonGroup QtQuick.Templates.ButtonGroup
-	Calendar QtQuick.Controls.Calendar
-	CalendarModel QtQuick.Controls.CalendarModel
 	CheckBox QtQuick/Controls/FluentWinUI3/CheckBox.qml
 	CheckDelegate QtQuick/Controls/FluentWinUI3/CheckDelegate.qml
 	ComboBox QtQuick/Controls/FluentWinUI3/ComboBox.qml
-	ContextMenu QtQuick.Controls.ContextMenu
 	Control QtQuick/Controls/FluentWinUI3/Control.qml
 	DayOfWeekRow QtQuick/Controls/FluentWinUI3/DayOfWeekRow.qml
 	DelayButton QtQuick/Controls/FluentWinUI3/DelayButton.qml
-	Dial QtQuick/Controls/Fusion/Dial.qml
 	Dialog QtQuick/Controls/FluentWinUI3/Dialog.qml
 	DialogButtonBox QtQuick/Controls/FluentWinUI3/DialogButtonBox.qml
 	DoubleSpinBox QtQuick/Controls/FluentWinUI3/DoubleSpinBox.qml
-	Drawer QtQuick/Controls/Fusion/Drawer.qml
 	Frame QtQuick/Controls/FluentWinUI3/Frame.qml
 	GroupBox QtQuick/Controls/FluentWinUI3/GroupBox.qml
-	HorizontalHeaderView QtQuick/Controls/Basic/HorizontalHeaderView.qml
 	HorizontalHeaderViewDelegate QtQuick/Controls/FluentWinUI3/HorizontalHeaderViewDelegate.qml
 	ItemDelegate QtQuick/Controls/FluentWinUI3/ItemDelegate.qml
 	Label QtQuick/Controls/FluentWinUI3/Label.qml
@@ -9818,7 +9809,6 @@ module QtQuick.Controls.FluentWinUI3
 	MenuItem QtQuick/Controls/FluentWinUI3/MenuItem.qml
 	MenuSeparator QtQuick/Controls/FluentWinUI3/MenuSeparator.qml
 	MonthGrid QtQuick/Controls/FluentWinUI3/MonthGrid.qml
-	Overlay QtQuick.Templates.Overlay
 	Page QtQuick/Controls/FluentWinUI3/Page.qml
 	PageIndicator QtQuick/Controls/FluentWinUI3/PageIndicator.qml
 	Pane QtQuick/Controls/FluentWinUI3/Pane.qml
@@ -9834,10 +9824,6 @@ module QtQuick.Controls.FluentWinUI3
 	SelectionRectangle QtQuick/Controls/FluentWinUI3/SelectionRectangle.qml
 	Slider QtQuick/Controls/FluentWinUI3/Slider.qml
 	SpinBox QtQuick/Controls/FluentWinUI3/SpinBox.qml
-	SplitView QtQuick/Controls/Basic/SplitView.qml
-	StackView QtQuick/Controls/Basic/StackView.qml
-	SwipeDelegate QtQuick/Controls/Basic/SwipeDelegate.qml
-	SwipeView QtQuick/Controls/Basic/SwipeView.qml
 	Switch QtQuick/Controls/FluentWinUI3/Switch.qml
 	SwitchDelegate QtQuick/Controls/FluentWinUI3/SwitchDelegate.qml
 	TabBar QtQuick/Controls/FluentWinUI3/TabBar.qml
@@ -9849,9 +9835,6 @@ module QtQuick.Controls.FluentWinUI3
 	ToolButton QtQuick/Controls/FluentWinUI3/ToolButton.qml
 	ToolSeparator QtQuick/Controls/FluentWinUI3/ToolSeparator.qml
 	ToolTip QtQuick/Controls/FluentWinUI3/ToolTip.qml
-	TreeViewDelegate QtQuick/Controls/Basic/TreeViewDelegate.qml
-	Tumbler QtQuick/Controls/Basic/Tumbler.qml
-	VerticalHeaderView QtQuick/Controls/Basic/VerticalHeaderView.qml
 	VerticalHeaderViewDelegate QtQuick/Controls/FluentWinUI3/VerticalHeaderViewDelegate.qml
 	WeekNumberColumn QtQuick/Controls/FluentWinUI3/WeekNumberColumn.qml
 	type QtQuick/Controls/FluentWinUI3/ApplicationWindow.qml ApplicationWindow
@@ -10255,43 +10238,26 @@ module QtQuick.Controls.FluentWinUI3.impl
 		method of
 
 module QtQuick.Controls.Fusion
-	AbstractButton QtQuick.Templates.AbstractButton
-	Action QtQuick.Templates.Action
-	ActionGroup QtQuick.Templates.ActionGroup
-	ApplicationWindow QtQuick/Controls/Basic/ApplicationWindow.qml
+	import QtQuick.Controls.Basic
 	BusyIndicator QtQuick/Controls/Fusion/BusyIndicator.qml
 	Button QtQuick/Controls/Fusion/Button.qml
-	ButtonGroup QtQuick.Templates.ButtonGroup
-	Calendar QtQuick.Controls.Calendar
-	CalendarModel QtQuick.Controls.CalendarModel
 	CheckBox QtQuick/Controls/Fusion/CheckBox.qml
 	CheckDelegate QtQuick/Controls/Fusion/CheckDelegate.qml
 	ComboBox QtQuick/Controls/Fusion/ComboBox.qml
-	Container QtQuick.Templates.Container
-	ContextMenu QtQuick.Controls.ContextMenu
-	Control QtQuick/Controls/Basic/Control.qml
-	DayOfWeekRow QtQuick/Controls/Basic/DayOfWeekRow.qml
 	DelayButton QtQuick/Controls/Fusion/DelayButton.qml
 	Dial QtQuick/Controls/Fusion/Dial.qml
 	Dialog QtQuick/Controls/Fusion/Dialog.qml
 	DialogButtonBox QtQuick/Controls/Fusion/DialogButtonBox.qml
-	DoubleSpinBox QtQuick/Controls/Basic/DoubleSpinBox.qml
 	Drawer QtQuick/Controls/Fusion/Drawer.qml
 	Frame QtQuick/Controls/Fusion/Frame.qml
 	Fusion QtQuick.Controls.Fusion.Fusion
 	GroupBox QtQuick/Controls/Fusion/GroupBox.qml
-	HorizontalHeaderView QtQuick/Controls/Basic/HorizontalHeaderView.qml
-	HorizontalHeaderViewDelegate QtQuick/Controls/Basic/HorizontalHeaderViewDelegate.qml
 	ItemDelegate QtQuick/Controls/Fusion/ItemDelegate.qml
-	Label QtQuick/Controls/Basic/Label.qml
 	Menu QtQuick/Controls/Fusion/Menu.qml
 	MenuBar QtQuick/Controls/Fusion/MenuBar.qml
 	MenuBarItem QtQuick/Controls/Fusion/MenuBarItem.qml
 	MenuItem QtQuick/Controls/Fusion/MenuItem.qml
 	MenuSeparator QtQuick/Controls/Fusion/MenuSeparator.qml
-	MonthGrid QtQuick/Controls/Basic/MonthGrid.qml
-	Overlay QtQuick.Templates.Overlay
-	Page QtQuick/Controls/Basic/Page.qml
 	PageIndicator QtQuick/Controls/Fusion/PageIndicator.qml
 	Pane QtQuick/Controls/Fusion/Pane.qml
 	Popup QtQuick/Controls/Fusion/Popup.qml
@@ -10300,33 +10266,18 @@ module QtQuick.Controls.Fusion
 	RadioDelegate QtQuick/Controls/Fusion/RadioDelegate.qml
 	RangeSlider QtQuick/Controls/Fusion/RangeSlider.qml
 	RoundButton QtQuick/Controls/Fusion/RoundButton.qml
-	ScrollBar QtQuick/Controls/Basic/ScrollBar.qml
-	ScrollIndicator QtQuick/Controls/Basic/ScrollIndicator.qml
-	ScrollView QtQuick/Controls/Basic/ScrollView.qml
-	SelectionRectangle QtQuick/Controls/Basic/SelectionRectangle.qml
 	Slider QtQuick/Controls/Fusion/Slider.qml
 	SpinBox QtQuick/Controls/Fusion/SpinBox.qml
-	SplitHandle QtQuick.Templates.SplitHandle
-	SplitView QtQuick/Controls/Basic/SplitView.qml
-	StackView QtQuick/Controls/Basic/StackView.qml
-	SwipeDelegate QtQuick/Controls/Basic/SwipeDelegate.qml
-	SwipeView QtQuick/Controls/Basic/SwipeView.qml
 	Switch QtQuick/Controls/Fusion/Switch.qml
 	SwitchDelegate QtQuick/Controls/Fusion/SwitchDelegate.qml
 	TabBar QtQuick/Controls/Fusion/TabBar.qml
 	TabButton QtQuick/Controls/Fusion/TabButton.qml
-	TableViewDelegate QtQuick/Controls/Basic/TableViewDelegate.qml
 	TextArea QtQuick/Controls/Fusion/TextArea.qml
 	TextField QtQuick/Controls/Fusion/TextField.qml
 	ToolBar QtQuick/Controls/Fusion/ToolBar.qml
 	ToolButton QtQuick/Controls/Fusion/ToolButton.qml
 	ToolSeparator QtQuick/Controls/Fusion/ToolSeparator.qml
 	ToolTip QtQuick/Controls/Fusion/ToolTip.qml
-	TreeViewDelegate QtQuick/Controls/Basic/TreeViewDelegate.qml
-	Tumbler QtQuick/Controls/Basic/Tumbler.qml
-	VerticalHeaderView QtQuick/Controls/Basic/VerticalHeaderView.qml
-	VerticalHeaderViewDelegate QtQuick/Controls/Basic/VerticalHeaderViewDelegate.qml
-	WeekNumberColumn QtQuick/Controls/Basic/WeekNumberColumn.qml
 	type QtQuick/Controls/Fusion/BusyIndicator.qml BusyIndicator
 		prototype QtQuick.Templates.BusyIndicator named
 	type QtQuick/Controls/Fusion/Button.qml Button
@@ -10509,22 +10460,13 @@ module QtQuick.Controls.Fusion.impl
 		signal focusColorChanged
 
 module QtQuick.Controls.Material
-	AbstractButton QtQuick.Templates.AbstractButton
-	Action QtQuick.Templates.Action
-	ActionGroup QtQuick.Templates.ActionGroup
+	import QtQuick.Controls.Basic
 	ApplicationWindow QtQuick/Controls/Material/ApplicationWindow.qml
 	BusyIndicator QtQuick/Controls/Material/BusyIndicator.qml
 	Button QtQuick/Controls/Material/Button.qml
-	ButtonGroup QtQuick.Templates.ButtonGroup
-	Calendar QtQuick.Controls.Calendar
-	CalendarModel QtQuick.Controls.CalendarModel
 	CheckBox QtQuick/Controls/Material/CheckBox.qml
 	CheckDelegate QtQuick/Controls/Material/CheckDelegate.qml
 	ComboBox QtQuick/Controls/Material/ComboBox.qml
-	Container QtQuick.Templates.Container
-	ContextMenu QtQuick.Controls.ContextMenu
-	Control QtQuick/Controls/Basic/Control.qml
-	DayOfWeekRow QtQuick/Controls/Basic/DayOfWeekRow.qml
 	DelayButton QtQuick/Controls/Material/DelayButton.qml
 	Dial QtQuick/Controls/Material/Dial.qml
 	Dialog QtQuick/Controls/Material/Dialog.qml
@@ -10543,8 +10485,6 @@ module QtQuick.Controls.Material
 	MenuBarItem QtQuick/Controls/Material/MenuBarItem.qml
 	MenuItem QtQuick/Controls/Material/MenuItem.qml
 	MenuSeparator QtQuick/Controls/Material/MenuSeparator.qml
-	MonthGrid QtQuick/Controls/Basic/MonthGrid.qml
-	Overlay QtQuick.Templates.Overlay
 	Page QtQuick/Controls/Material/Page.qml
 	PageIndicator QtQuick/Controls/Material/PageIndicator.qml
 	Pane QtQuick/Controls/Material/Pane.qml
@@ -10560,7 +10500,6 @@ module QtQuick.Controls.Material
 	SelectionRectangle QtQuick/Controls/Material/SelectionRectangle.qml
 	Slider QtQuick/Controls/Material/Slider.qml
 	SpinBox QtQuick/Controls/Material/SpinBox.qml
-	SplitHandle QtQuick.Templates.SplitHandle
 	SplitView QtQuick/Controls/Material/SplitView.qml
 	StackView QtQuick/Controls/Material/StackView.qml
 	SwipeDelegate QtQuick/Controls/Material/SwipeDelegate.qml
@@ -10569,7 +10508,6 @@ module QtQuick.Controls.Material
 	SwitchDelegate QtQuick/Controls/Material/SwitchDelegate.qml
 	TabBar QtQuick/Controls/Material/TabBar.qml
 	TabButton QtQuick/Controls/Material/TabButton.qml
-	TableViewDelegate QtQuick/Controls/Basic/TableViewDelegate.qml
 	TextArea QtQuick/Controls/Material/TextArea.qml
 	TextField QtQuick/Controls/Material/TextField.qml
 	ToolBar QtQuick/Controls/Material/ToolBar.qml
@@ -10580,7 +10518,6 @@ module QtQuick.Controls.Material
 	Tumbler QtQuick/Controls/Material/Tumbler.qml
 	VerticalHeaderView QtQuick/Controls/Material/VerticalHeaderView.qml
 	VerticalHeaderViewDelegate QtQuick/Controls/Material/VerticalHeaderViewDelegate.qml
-	WeekNumberColumn QtQuick/Controls/Basic/WeekNumberColumn.qml
 	type QtQuick/Controls/Material/ApplicationWindow.qml ApplicationWindow
 		prototype QtQuick.Templates.ApplicationWindow named
 	type QtQuick/Controls/Material/BusyIndicator.qml BusyIndicator
@@ -11157,78 +11094,21 @@ module QtQuick.Controls.Material.impl
 		signal lineWidthChanged
 
 module QtQuick.Controls.Universal
-	AbstractButton QtQuick.Templates.AbstractButton
-	Action QtQuick.Templates.Action
-	ActionGroup QtQuick.Templates.ActionGroup
+	import QtQuick.Controls.Basic
 	ApplicationWindow QtQuick/Controls/Universal/ApplicationWindow.qml
-	BusyIndicator QtQuick/Controls/Basic/BusyIndicator.qml
 	Button QtQuick/Controls/Universal/Button.qml
-	ButtonGroup QtQuick.Templates.ButtonGroup
-	Calendar QtQuick.Controls.Calendar
-	CalendarModel QtQuick.Controls.CalendarModel
 	CheckBox QtQuick/Controls/Universal/CheckBox.qml
-	CheckDelegate QtQuick/Controls/Basic/CheckDelegate.qml
-	ComboBox QtQuick/Controls/Basic/ComboBox.qml
-	Container QtQuick.Templates.Container
-	ContextMenu QtQuick.Controls.ContextMenu
-	Control QtQuick/Controls/Basic/Control.qml
-	DayOfWeekRow QtQuick/Controls/Basic/DayOfWeekRow.qml
-	DelayButton QtQuick/Controls/Basic/DelayButton.qml
-	Dial QtQuick/Controls/Basic/Dial.qml
 	Dialog QtQuick/Controls/Universal/Dialog.qml
-	DialogButtonBox QtQuick/Controls/Basic/DialogButtonBox.qml
-	DoubleSpinBox QtQuick/Controls/Basic/DoubleSpinBox.qml
 	Drawer QtQuick/Controls/Universal/Drawer.qml
-	Frame QtQuick/Controls/Basic/Frame.qml
-	GroupBox QtQuick/Controls/Basic/GroupBox.qml
-	HorizontalHeaderView QtQuick/Controls/Basic/HorizontalHeaderView.qml
-	HorizontalHeaderViewDelegate QtQuick/Controls/Basic/HorizontalHeaderViewDelegate.qml
-	ItemDelegate QtQuick/Controls/Basic/ItemDelegate.qml
 	Label QtQuick/Controls/Universal/Label.qml
 	Menu QtQuick/Controls/Universal/Menu.qml
-	MenuBar QtQuick/Controls/Basic/MenuBar.qml
-	MenuBarItem QtQuick/Controls/Basic/MenuBarItem.qml
-	MenuItem QtQuick/Controls/Basic/MenuItem.qml
-	MenuSeparator QtQuick/Controls/Basic/MenuSeparator.qml
-	MonthGrid QtQuick/Controls/Basic/MonthGrid.qml
-	Overlay QtQuick.Templates.Overlay
-	Page QtQuick/Controls/Basic/Page.qml
-	PageIndicator QtQuick/Controls/Basic/PageIndicator.qml
 	Pane QtQuick/Controls/Universal/Pane.qml
 	Popup QtQuick/Controls/Universal/Popup.qml
-	ProgressBar QtQuick/Controls/Basic/ProgressBar.qml
-	RadioButton QtQuick/Controls/Basic/RadioButton.qml
-	RadioDelegate QtQuick/Controls/Basic/RadioDelegate.qml
-	RangeSlider QtQuick/Controls/Basic/RangeSlider.qml
 	RoundButton QtQuick/Controls/Universal/RoundButton.qml
-	ScrollBar QtQuick/Controls/Basic/ScrollBar.qml
-	ScrollIndicator QtQuick/Controls/Basic/ScrollIndicator.qml
-	ScrollView QtQuick/Controls/Basic/ScrollView.qml
-	SelectionRectangle QtQuick/Controls/Basic/SelectionRectangle.qml
 	Slider QtQuick/Controls/Universal/Slider.qml
-	SpinBox QtQuick/Controls/Basic/SpinBox.qml
-	SplitHandle QtQuick.Templates.SplitHandle
-	SplitView QtQuick/Controls/Basic/SplitView.qml
-	StackView QtQuick/Controls/Basic/StackView.qml
-	SwipeDelegate QtQuick/Controls/Basic/SwipeDelegate.qml
-	SwipeView QtQuick/Controls/Basic/SwipeView.qml
 	Switch QtQuick/Controls/Universal/Switch.qml
-	SwitchDelegate QtQuick/Controls/Basic/SwitchDelegate.qml
-	TabBar QtQuick/Controls/Basic/TabBar.qml
-	TabButton QtQuick/Controls/Basic/TabButton.qml
-	TableViewDelegate QtQuick/Controls/Basic/TableViewDelegate.qml
-	TextArea QtQuick/Controls/Basic/TextArea.qml
 	TextField QtQuick/Controls/Universal/TextField.qml
-	ToolBar QtQuick/Controls/Basic/ToolBar.qml
-	ToolButton QtQuick/Controls/Basic/ToolButton.qml
-	ToolSeparator QtQuick/Controls/Basic/ToolSeparator.qml
-	ToolTip QtQuick/Controls/Basic/ToolTip.qml
-	TreeViewDelegate QtQuick/Controls/Basic/TreeViewDelegate.qml
-	Tumbler QtQuick/Controls/Basic/Tumbler.qml
 	Universal QtQuick.Controls.Universal.Universal
-	VerticalHeaderView QtQuick/Controls/Basic/VerticalHeaderView.qml
-	VerticalHeaderViewDelegate QtQuick/Controls/Basic/VerticalHeaderViewDelegate.qml
-	WeekNumberColumn QtQuick/Controls/Basic/WeekNumberColumn.qml
 	type QtQuick/Controls/Universal/ApplicationWindow.qml ApplicationWindow
 		prototype QtQuick.Templates.ApplicationWindow named
 	type QtQuick/Controls/Universal/Button.qml Button
@@ -11323,18 +11203,12 @@ module QtQuick.Controls.Universal
 		method color
 
 module QtQuick.Controls.Windows
-	AbstractButton QtQuick.Templates.AbstractButton
-	Action QtQuick.Templates.Action
+	import QtQuick.Controls.Fusion
 	ApplicationWindow QtQuick/Controls/Windows/ApplicationWindow.qml
-	BusyIndicator QtQuick/Controls/Fusion/BusyIndicator.qml
 	Button QtQuick/Controls/Windows/Button.qml
-	ButtonGroup QtQuick.Templates.ButtonGroup
-	Calendar QtQuick.Controls.Calendar
-	CalendarModel QtQuick.Controls.CalendarModel
 	CheckBox QtQuick/Controls/Windows/CheckBox.qml
 	CheckDelegate QtQuick/Controls/Windows/CheckDelegate.qml
 	ComboBox QtQuick/Controls/Windows/ComboBox.qml
-	ContextMenu QtQuick.Controls.ContextMenu
 	Control QtQuick/Controls/Windows/Control.qml
 	DayOfWeekRow QtQuick/Controls/Windows/DayOfWeekRow.qml
 	DelayButton QtQuick/Controls/Windows/DelayButton.qml
@@ -11355,9 +11229,7 @@ module QtQuick.Controls.Windows
 	MenuItem QtQuick/Controls/Windows/MenuItem.qml
 	MenuSeparator QtQuick/Controls/Windows/MenuSeparator.qml
 	MonthGrid QtQuick/Controls/Windows/MonthGrid.qml
-	Overlay QtQuick.Templates.Overlay
 	Page QtQuick/Controls/Windows/Page.qml
-	PageIndicator QtQuick/Controls/Fusion/PageIndicator.qml
 	Pane QtQuick/Controls/Windows/Pane.qml
 	Popup QtQuick/Controls/Windows/Popup.qml
 	ProgressBar QtQuick/Controls/Windows/ProgressBar.qml
@@ -11377,7 +11249,6 @@ module QtQuick.Controls.Windows
 	SwipeView QtQuick/Controls/Windows/SwipeView.qml
 	Switch QtQuick/Controls/Windows/Switch.qml
 	SwitchDelegate QtQuick/Controls/Windows/SwitchDelegate.qml
-	TabBar QtQuick/Controls/Fusion/TabBar.qml
 	TabButton QtQuick/Controls/Windows/TabButton.qml
 	TableViewDelegate QtQuick/Controls/Windows/TableViewDelegate.qml
 	TextArea QtQuick/Controls/Windows/TextArea.qml
@@ -11387,7 +11258,6 @@ module QtQuick.Controls.Windows
 	ToolSeparator QtQuick/Controls/Windows/ToolSeparator.qml
 	ToolTip QtQuick/Controls/Windows/ToolTip.qml
 	TreeViewDelegate QtQuick/Controls/Windows/TreeViewDelegate.qml
-	Tumbler QtQuick/Controls/Basic/Tumbler.qml
 	VerticalHeaderView QtQuick/Controls/Windows/VerticalHeaderView.qml
 	VerticalHeaderViewDelegate QtQuick/Controls/Windows/VerticalHeaderViewDelegate.qml
 	WeekNumberColumn QtQuick/Controls/Windows/WeekNumberColumn.qml
@@ -11750,18 +11620,13 @@ module QtQuick.Controls.Windows.impl
 		method luminance
 
 module QtQuick.Controls.iOS
-	AbstractButton QtQuick.Templates.AbstractButton
-	Action QtQuick.Templates.Action
+	import QtQuick.Controls.Basic
 	ApplicationWindow QtQuick/Controls/iOS/ApplicationWindow.qml
 	BusyIndicator QtQuick/Controls/iOS/BusyIndicator.qml
 	Button QtQuick/Controls/iOS/Button.qml
-	ButtonGroup QtQuick.Templates.ButtonGroup
-	Calendar QtQuick.Controls.Calendar
-	CalendarModel QtQuick.Controls.CalendarModel
 	CheckBox QtQuick/Controls/iOS/CheckBox.qml
 	CheckDelegate QtQuick/Controls/iOS/CheckDelegate.qml
 	ComboBox QtQuick/Controls/iOS/ComboBox.qml
-	ContextMenu QtQuick.Controls.ContextMenu
 	Control QtQuick/Controls/iOS/Control.qml
 	DayOfWeekRow QtQuick/Controls/iOS/DayOfWeekRow.qml
 	DelayButton QtQuick/Controls/iOS/DelayButton.qml
@@ -11782,7 +11647,6 @@ module QtQuick.Controls.iOS
 	MenuItem QtQuick/Controls/iOS/MenuItem.qml
 	MenuSeparator QtQuick/Controls/iOS/MenuSeparator.qml
 	MonthGrid QtQuick/Controls/iOS/MonthGrid.qml
-	Overlay QtQuick.Templates.Overlay
 	Page QtQuick/Controls/iOS/Page.qml
 	PageIndicator QtQuick/Controls/iOS/PageIndicator.qml
 	Pane QtQuick/Controls/iOS/Pane.qml
@@ -11814,7 +11678,6 @@ module QtQuick.Controls.iOS
 	ToolSeparator QtQuick/Controls/iOS/ToolSeparator.qml
 	ToolTip QtQuick/Controls/iOS/ToolTip.qml
 	TreeViewDelegate QtQuick/Controls/iOS/TreeViewDelegate.qml
-	Tumbler QtQuick/Controls/Basic/Tumbler.qml
 	VerticalHeaderView QtQuick/Controls/iOS/VerticalHeaderView.qml
 	VerticalHeaderViewDelegate QtQuick/Controls/iOS/VerticalHeaderViewDelegate.qml
 	WeekNumberColumn QtQuick/Controls/iOS/WeekNumberColumn.qml
@@ -12457,20 +12320,13 @@ module QtQuick.Controls.impl
 		signal cacheChanged
 
 module QtQuick.Controls.macOS
-	AbstractButton QtQuick.Templates.AbstractButton
-	Action QtQuick.Templates.Action
-	ActionGroup QtQuick.Templates.ActionGroup
+	import QtQuick.Controls.Fusion
 	ApplicationWindow QtQuick/Controls/macOS/ApplicationWindow.qml
 	BusyIndicator QtQuick/Controls/macOS/BusyIndicator.qml
 	Button QtQuick/Controls/macOS/Button.qml
-	ButtonGroup QtQuick.Templates.ButtonGroup
-	Calendar QtQuick.Controls.Calendar
-	CalendarModel QtQuick.Controls.CalendarModel
 	CheckBox QtQuick/Controls/macOS/CheckBox.qml
 	CheckDelegate QtQuick/Controls/macOS/CheckDelegate.qml
 	ComboBox QtQuick/Controls/macOS/ComboBox.qml
-	Container QtQuick.Templates.Container
-	ContextMenu QtQuick.Controls.ContextMenu
 	Control QtQuick/Controls/macOS/Control.qml
 	DayOfWeekRow QtQuick/Controls/macOS/DayOfWeekRow.qml
 	DelayButton QtQuick/Controls/macOS/DelayButton.qml
@@ -12491,9 +12347,7 @@ module QtQuick.Controls.macOS
 	MenuItem QtQuick/Controls/macOS/MenuItem.qml
 	MenuSeparator QtQuick/Controls/macOS/MenuSeparator.qml
 	MonthGrid QtQuick/Controls/macOS/MonthGrid.qml
-	Overlay QtQuick.Templates.Overlay
 	Page QtQuick/Controls/macOS/Page.qml
-	PageIndicator QtQuick/Controls/Fusion/PageIndicator.qml
 	Pane QtQuick/Controls/macOS/Pane.qml
 	Popup QtQuick/Controls/macOS/Popup.qml
 	ProgressBar QtQuick/Controls/macOS/ProgressBar.qml
@@ -12507,7 +12361,6 @@ module QtQuick.Controls.macOS
 	SelectionRectangle QtQuick/Controls/macOS/SelectionRectangle.qml
 	Slider QtQuick/Controls/macOS/Slider.qml
 	SpinBox QtQuick/Controls/macOS/SpinBox.qml
-	SplitHandle QtQuick.Templates.SplitHandle
 	SplitView QtQuick/Controls/macOS/SplitView.qml
 	StackView QtQuick/Controls/macOS/StackView.qml
 	SwipeDelegate QtQuick/Controls/macOS/SwipeDelegate.qml
@@ -12524,7 +12377,6 @@ module QtQuick.Controls.macOS
 	ToolSeparator QtQuick/Controls/macOS/ToolSeparator.qml
 	ToolTip QtQuick/Controls/macOS/ToolTip.qml
 	TreeViewDelegate QtQuick/Controls/macOS/TreeViewDelegate.qml
-	Tumbler QtQuick/Controls/Basic/Tumbler.qml
 	VerticalHeaderView QtQuick/Controls/macOS/VerticalHeaderView.qml
 	VerticalHeaderViewDelegate QtQuick/Controls/macOS/VerticalHeaderViewDelegate.qml
 	WeekNumberColumn QtQuick/Controls/macOS/WeekNumberColumn.qml
@@ -15852,7 +15704,6 @@ module QtQuick.VectorImage
 
 module QtQuick.Window
 	import QtQuick
-	Window QtQuick.Window
 
 module QtQuick3D
 	Buffer QtQuick3D.Buffer

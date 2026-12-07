@@ -784,8 +784,17 @@ fn the_own_table_alone_has_the_modules_ljos_implements() {
         "QtTest",
     ] {
         let module = own.modules.get(uri).unwrap_or_else(|| panic!("{uri}"));
-        assert!(module.is_own && !module.exports.is_empty(), "{uri}");
+        // A module may have all its types through an import, as Qt's
+        // QtQuick.Window has QtQuick's.
+        assert!(
+            module.is_own && !(module.exports.is_empty() && module.imports.is_empty()),
+            "{uri}"
+        );
     }
+    assert!(
+        own.type_named("QtQuick.Window", "Window", &mut Vec::new())
+            .is_some()
+    );
     assert!(own.types.iter().all(|ty| ty.is_own));
 }
 
@@ -901,6 +910,50 @@ fn the_own_table_alone_has_the_style_s_files() {
         button.class,
         "one type in both modules"
     );
+}
+
+/// Basic as Qt's table describes it where it is there, with a control
+/// Ljós's own Basic has not.
+const QT_BASIC: &str = "\
+module QtQuick.Controls.Basic
+\tSearchField QtQuick/Controls/Basic/SearchField.qml
+\ttype QtQuick/Controls/Basic/SearchField.qml SearchField
+";
+
+/// A style of Ljós's own table imports Basic, as Qt's qmldir of it does,
+/// so beside a table that describes Basic it has that table's Basic, not
+/// a copy of Ljós's: a control only Qt's Basic has is the style's too.
+#[test]
+fn a_style_has_basic_from_the_table_that_describes_it() {
+    let beside: &'static Table = Box::leak(Box::new(read(QT_BASIC, OWN)));
+    // Each with a control it leaves to Basic; which those are moves as
+    // the native styles draw more of their own.
+    for (style, undrawn) in [
+        ("QtQuick.Controls.Fusion", "ScrollView"),
+        ("QtQuick.Controls.Material", "WeekNumberColumn"),
+        ("QtQuick.Controls.Universal", "ScrollView"),
+        ("QtQuick.Controls.macOS", "Tumbler"),
+    ] {
+        let find = |table: &Table, name: &str| {
+            class_of(table, table.type_named(style, name, &mut Vec::new()))
+        };
+        assert_eq!(
+            find(beside, "SearchField"),
+            Some("QtQuick/Controls/Basic/SearchField.qml"),
+            "{style}"
+        );
+        assert_eq!(
+            find(own(), "Button").map(|class| class.starts_with(&style.replace('.', "/"))),
+            Some(true),
+            "{style} draws its own button"
+        );
+        assert_eq!(
+            find(own(), undrawn),
+            Some(format!("QtQuick/Controls/Basic/{undrawn}.qml").as_str()),
+            "{style} has Basic's {undrawn} where it draws none of its own"
+        );
+        assert!(find(own(), "SearchField").is_none(), "{style}");
+    }
 }
 
 #[test]

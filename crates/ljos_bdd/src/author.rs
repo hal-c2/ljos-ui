@@ -2167,6 +2167,58 @@ impl Slot {
         }
     }
 
+    /// Checks one pixel of a PNG of the project, as a command wrote it:
+    /// `want` is `#rrggbb`, opaque, or `transparent`, alpha 0.
+    ///
+    /// # Errors
+    /// The file is not an RGBA PNG, the pixel is outside it, or it is
+    /// another colour; says which.
+    pub fn picture_pixel_is(
+        &mut self,
+        files: &Files,
+        name: &str,
+        x: u32,
+        y: u32,
+        want: &str,
+    ) -> Result<(), String> {
+        let path = self.rig(files)?.path(name)?;
+        let file = fs::File::open(&path).map_err(|e| format!("cannot read {name:?}: {e}"))?;
+        let mut reader = png::Decoder::new(std::io::BufReader::new(file))
+            .read_info()
+            .map_err(|e| format!("{name:?} is not a PNG: {e}"))?;
+        let mut buf = vec![0; reader.output_buffer_size().unwrap_or(0)];
+        let info = reader
+            .next_frame(&mut buf)
+            .map_err(|e| format!("{name:?} is not a PNG: {e}"))?;
+        if (info.color_type, info.bit_depth) != (png::ColorType::Rgba, png::BitDepth::Eight) {
+            return Err(format!(
+                "{name:?} is {:?} {:?}, not 8-bit RGBA",
+                info.color_type, info.bit_depth
+            ));
+        }
+        if x >= info.width || y >= info.height {
+            return Err(format!(
+                "{x}, {y} is outside {name:?}, {} by {} pixels",
+                info.width, info.height
+            ));
+        }
+        let at = (y as usize * info.line_size) + x as usize * 4;
+        let [r, g, b, a] = [buf[at], buf[at + 1], buf[at + 2], buf[at + 3]];
+        let seen = format!("#{r:02x}{g:02x}{b:02x} at alpha {a}");
+        let matches = if want == "transparent" {
+            a == 0
+        } else {
+            a == 255 && format!("#{r:02x}{g:02x}{b:02x}").eq_ignore_ascii_case(want)
+        };
+        if matches {
+            Ok(())
+        } else {
+            Err(format!(
+                "the pixel at {x}, {y} of {name:?} is {seen}, not {want}"
+            ))
+        }
+    }
+
     /// Checks that two PNGs of the project, as commands wrote them, are the
     /// same picture: the same size and every pixel alike.
     ///
