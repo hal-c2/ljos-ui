@@ -471,6 +471,29 @@ fn program_loads(w: &mut LjosWorld, file: String) -> StepResult {
     author.program_loads(files, &file)
 }
 
+// A program its users change, with the compiler a module of the set
+// (step D4): given a directory of its user's files, empty when it starts.
+
+#[given("the user's directory is empty")]
+fn users_directory_empty(w: &mut LjosWorld) -> StepResult {
+    w.author().0.program()?.with_user_dir()
+}
+
+#[when("the program starts")]
+fn program_starts(w: &mut LjosWorld) -> StepResult {
+    w.author().0.program()?.start()
+}
+
+#[when(regex = r#"^the user writes "([^"]+)" in their directory$"#)]
+fn user_writes(w: &mut LjosWorld, name: String) -> StepResult {
+    w.author().0.program()?.user_writes(&name)
+}
+
+#[then(regex = r#"^the program shows the user's "([^"]+)"$"#)]
+fn program_shows_users(w: &mut LjosWorld, name: String) -> StepResult {
+    w.author().0.program()?.shows_users(&name)
+}
+
 #[when("the item that imported it is destroyed")]
 fn module_item_destroyed(w: &mut LjosWorld) -> StepResult {
     w.author().0.program()?.item_gone()

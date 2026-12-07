@@ -223,11 +223,13 @@ for a in ${args[@]+"${args[@]}"}; do
   case "$a" in -t | --tags | -n | --name) filtered=1 ;; esac
 done
 if [ "${LJOS_BDD_BACKEND:-ljos}" != qt ] && [ -z "$filtered" ]; then
-  wants_set='' wants_programs=''
+  wants_set='' programs=''
   while IFS= read -r f; do
     [ -n "$f" ] || continue
     if grep -qsF 'a set laid out by the bundle with "--dylib"' "$f"; then wants_set=1; fi
-    if grep -qsF 'a program built with "--dylib"' "$f"; then wants_programs=1; fi
+    # Each set of flags a scenario builds its own program with, once.
+    # (A file without one leaves grep's status 1, which must not end the run.)
+    programs+="$({ grep -ohsE 'a program built with "[^"]+"' "$f" || true; } | sed -E 's/.*"([^"]+)"/\1/')"$'\n'
   done < <(selected)
   sets="$(checkout_dir features)/sets"
   if [ -n "$wants_set" ] && [ -z "${LJOS_DYLIB_SET:-}" ]; then
@@ -237,12 +239,26 @@ if [ "${LJOS_BDD_BACKEND:-ljos}" != qt ] && [ -z "$filtered" ]; then
       die "features: the bundle could not lay out the set (mise-tasks/bundle examples/packed-app/qml --dylib)"
     export LJOS_DYLIB_SET="$sets/packed-app"
   fi
-  if [ -n "$wants_programs" ] && [ -z "${LJOS_DYLIB_PROGRAMS:-}" ]; then
-    echo "features: building the runtime and the module libraries the scenarios' programs link, before they start"
-    # As each scenario builds its program (crates/ljos_bdd/src/author/set.rs, MODULE_LIBRARIES):
-    # the same flags make the same runtime and module libraries, which the scenario reuses.
-    mise-tasks/bundle examples/packed-app/qml --dylib --with lottie --out "$sets/packed-app-modules" ||
-      die "features: the bundle could not build the module libraries (mise-tasks/bundle examples/packed-app/qml --dylib --with lottie)"
+  if [ -z "${LJOS_DYLIB_PROGRAMS:-}" ]; then
+    n=0
+    while IFS= read -r flags; do
+      [ -n "$flags" ] || continue
+      # The flags each scenario's program is built with (crates/ljos_bdd/src/author/set.rs,
+      # lay_out): a program on the shared runtime with every module library of
+      # MODULE_LIBRARIES, a static one in STATIC_PROFILE unless its flags name a profile.
+      # The same flags make the same runtime, module and compiler libraries, which the
+      # scenario reuses, relinking only its program.
+      read -ra with <<<"$flags"
+      case " $flags " in
+        *" --dylib "*) with+=(--with lottie) ;;
+        *" --profile "* | *" --profile="*) ;;
+        *) with+=(--profile dev) ;;
+      esac
+      n=$((n + 1))
+      echo "features: building what the scenarios' programs built with \"$flags\" link, before they start"
+      mise-tasks/bundle examples/packed-app/qml "${with[@]}" --out "$sets/programs-$n" ||
+        die "features: the bundle could not build it (mise-tasks/bundle examples/packed-app/qml ${with[*]})"
+    done < <(printf '%s' "$programs" | sort -u)
   fi
 fi
 
