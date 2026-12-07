@@ -54,17 +54,33 @@ fn a_binding_interrupted_before_it_read_b_runs_again_when_b_changes() {
     );
 }
 
-// Each kid's `v` is lazy: the handler's read of it is a run nested in the
-// handler's. The work before `root.a` stands for a cheap binding that
-// happens to be running when the dispatch as a whole runs out of time. On
-// the poll clock below one run of it alone takes 2 ms.
+// Each kid's bindings are lazy: the handler's read of `v` is a run nested
+// in the handler's, and `v`'s reads of the eight parts are runs nested in
+// that. Each part fits its own slice, and the parts' time is given back to
+// `v`, so `v` is never stopped by its own slice: only by the dispatch around
+// it, when the dispatch passes its cap while `v` keeps the handler from
+// getting control back for longer than the slice it is held for. `root.a`
+// is read last, so a `v` cut off before it holds its type's default. On the
+// poll clock below 5000 turns of a part's loop take 1 ms.
 const KIDS: &str = r#"import QtQuick
 Item {
   id: root
   property int a: 7
+  property int cost: 0
+  function part() { var n = 0; for (var i = 0; i < cost; i++) n += i; return 0 }
   Component {
     id: kid
-    Item { property int v: { var n = 0; for (var i = 0; i < 10000; i++) n += i; return root.a } }
+    Item {
+      property int p0: root.part()
+      property int p1: root.part()
+      property int p2: root.part()
+      property int p3: root.part()
+      property int p4: root.part()
+      property int p5: root.part()
+      property int p6: root.part()
+      property int p7: root.part()
+      property int v: p0 + p1 + p2 + p3 + p4 + p5 + p6 + p7 + root.a
+    }
   }
   function make(count) {
     var total = 0
@@ -74,15 +90,30 @@ Item {
 }
 "#;
 
-/// A dispatch whose nested runs together pass its cap is interrupted in
-/// whichever nested binding runs then: a binding on its first run that read
-/// nothing yet. It has no value of its own to keep and nothing that would
-/// wake it, so it is run again after a wait, and then follows what it reads.
+/// Gives a kid's `v` three slices of `hard` on the poll clock, three eighths
+/// of one in each part: a dispatch reading kids passes its cap, four slices,
+/// a slice into the second kid, and the slice it is held for then runs out
+/// with that kid's `v` still running. A rerun of `v`, a dispatch of its own,
+/// fits within its cap.
+fn cost_for(h: &support::Harness, root: ObjectId, hard: u64) {
+    h.set(
+        root,
+        "cost",
+        Value::Int(i32::try_from(hard * 1875).unwrap()),
+    );
+}
+
+/// A dispatch that passes its cap while a nested run keeps its script from
+/// getting control back is held for one more slice, and then interrupted
+/// in the nested run: here a binding on its first run that read nothing
+/// yet. It has no value of its own to keep and nothing that would wake it,
+/// so it is run again after a wait, and then follows what it reads.
 #[test]
 fn a_first_run_the_dispatch_around_it_cut_off_runs_again() {
     let h = engine();
     let e = &h.engine;
     let root = h.load(KIDS);
+    cost_for(&h, root, 20);
     e.set_js_dispatch_budget(Duration::from_millis(5), Duration::from_millis(20))
         .unwrap();
     poll_clock(e);
@@ -180,17 +211,18 @@ proptest! {
     /// run was cut off proves nothing here, and is not counted.
     #[test]
     fn cut_off_bindings_always_catch_up(
-        // The slice. One kid's binding alone takes 2 ms on the poll clock
-        // (measured: 2 polls, alike on a first run and a rerun), a tenth of
-        // the least slice: only the dispatch around a binding, its cap four
-        // slices of nested runs (40 to 120 kids), cuts it off, and a rerun
-        // after the wait, a dispatch of its own, fits ten times over.
+        // The slice. A kid's `v` takes three of them with its parts
+        // (`cost_for`), each part three eighths of one: only the dispatch
+        // around `v` cuts it off, a slice after its cap, four slices, has
+        // passed, and a rerun after the wait, a dispatch of its own, fits
+        // in its cap.
         hard in 20..60u64,
         steps in proptest::collection::vec(step(), 1..8),
     ) {
         let h = engine();
         let e = &h.engine;
         let root = h.load(KIDS);
+        cost_for(&h, root, hard);
         e.set_js_dispatch_budget(Duration::from_millis(1), Duration::from_millis(hard))
             .unwrap();
         poll_clock(e);
