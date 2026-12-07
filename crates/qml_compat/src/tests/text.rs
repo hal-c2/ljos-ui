@@ -394,6 +394,25 @@ fn a_font_declared_on_one_object_does_not_type_another() {
     assert!(reason.contains("not known"), "{reason}");
 }
 
+/// A member of the scope object's project type is its own, though the root
+/// declares a font of the name, so a member of it keeps the file.
+#[test]
+fn a_name_the_scope_object_s_project_type_declares_is_not_the_root_s() {
+    let face = |name: &str| {
+        (name == "Face").then(|| Root {
+            declares: vec!["face".into()],
+            ..root_of("Item", &[])
+        })
+    };
+    let Outcome::Kept(kept) = lower(
+        "import QtQuick\nItem {\n    property font face\n    Face { property real size: face.pixelSize }\n}\n",
+        &face,
+    ) else {
+        panic!("lowered");
+    };
+    assert!(kept.to_string().contains("not known"), "{kept}");
+}
+
 /// A binding on a member of a declared font is lowered as its reads are,
 /// written dotted or as a group.
 #[test]
