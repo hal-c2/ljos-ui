@@ -232,6 +232,16 @@ pub trait Fetcher: Send + Sync {
         }
         self.request(request)
     }
+
+    /// Whether what this fetcher fails is for the program's log as well as
+    /// for its caller: a mistake of the build the developer fixes
+    /// ([`NetworkLeftOut`]'s `--with network`), not a failure a program
+    /// meets in use (offline, a refused method). A caller that hands its
+    /// script no error text (XMLHttpRequest, whose `onerror` gets none)
+    /// logs these. The default: none.
+    fn logs_failures(&self) -> bool {
+        false
+    }
 }
 
 /// The fetcher of an application without network access.
@@ -279,6 +289,10 @@ impl Fetcher for NetworkLeftOut {
 
     fn request(&self, request: &Request) -> Result<Response, FetchError> {
         Err(Self::error(&request.url))
+    }
+
+    fn logs_failures(&self) -> bool {
+        true
     }
 }
 

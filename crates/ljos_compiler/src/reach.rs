@@ -56,12 +56,15 @@ const NESTING: usize = 256;
 /// `text_format::MARKDOWN_TEXT`, which this crate does not link.
 const MARKDOWN_TEXT: f64 = 3.0;
 
-/// The runtime's types that need a dependency of their own, with the
-/// module that has them. The pass takes them by name: the module a file
-/// imports one by does not change what it links. A build that keeps a
-/// type by `--keep` reads the module to know it keeps the need too.
-pub const TYPE_NEEDS: &[(&str, &str, Need)] =
-    &[("QtQuick", "RegularExpressionValidator", Need::Regex)];
+/// The runtime's types that need a dependency of their own, once for each
+/// module that registers one. The pass takes them by name: the module a
+/// file imports one by does not change what it links. A build that keeps
+/// a type by `--keep` reads the module to know it keeps the need too, so
+/// `Ljos.Ui.RegularExpressionValidator` keeps it as `QtQuick.…` does.
+pub const TYPE_NEEDS: &[(&str, &str, Need)] = &[
+    ("QtQuick", "RegularExpressionValidator", Need::Regex),
+    ("Ljos.Ui", "RegularExpressionValidator", Need::Regex),
+];
 
 /// What a script calls to send a request over the network.
 const NETWORK_GLOBALS: &[&str] = &["XMLHttpRequest", "fetch"];
@@ -800,6 +803,21 @@ impl<'r, O: TypeOracle> Project<'r, O> {
             };
             self.members(here, set, Some(path), placed, &group.members, watched, w);
         }
+        // A Binding's `value` is what it sets on its target's property.
+        if self.is_native(&object.ty, "Binding")
+            && let Some(format) = self.bound_format(here, at, object)
+        {
+            let members = &object.members;
+            if members.assignments.iter().any(|assignment| {
+                assignment.name == "value"
+                    && matches!(assignment.value, Literal::Number(number) if number == MARKDOWN_TEXT)
+            }) {
+                w.need(Need::Markdown);
+            }
+            if let Some(binding) = members.bindings.iter().find(|b| b.name == "value") {
+                watched.formats.insert(binding.expr.index(), format);
+            }
+        }
     }
 
     /// `path` is the group the members are in, none for what a type
@@ -830,8 +848,7 @@ impl<'r, O: TypeOracle> Project<'r, O> {
             if let Literal::Number(number) = &assignment.value
                 && *number == MARKDOWN_TEXT
                 && path.is_some_and(<[String]>::is_empty)
-                && let Set::Object(object) = set
-                && self.is_text_format(object, &assignment.name)
+                && self.format_property(here, set, &assignment.name).is_some()
             {
                 w.need(Need::Markdown);
             }
@@ -845,19 +862,74 @@ impl<'r, O: TypeOracle> Project<'r, O> {
             if let Some(url) = url_member(&binding.name) {
                 watched.urls.insert(binding.expr.index(), url);
             }
-            if let Set::Object(object) = set
-                && path.is_some_and(<[String]>::is_empty)
-                && self.is_text_format(object, &binding.name)
+            if path.is_some_and(<[String]>::is_empty)
+                && let Some(format) = self.format_property(here, set, &binding.name)
             {
-                watched.formats.insert(
-                    binding.expr.index(),
-                    FormatProperty {
-                        owner: type_name(&object.ty).to_owned(),
-                        property: binding.name.clone(),
-                    },
-                );
+                watched.formats.insert(binding.expr.index(), format);
             }
         }
+    }
+
+    /// `name` of what the members set, where it is a property that says
+    /// how text is read.
+    fn format_property(&self, here: &Here<'r>, set: Set<'r>, name: &str) -> Option<FormatProperty> {
+        match set {
+            Set::Object(object) => {
+                self.is_text_format(here.compiled(), object, name)
+                    .then(|| FormatProperty {
+                        owner: type_name(&object.ty).to_owned(),
+                        property: name.to_owned(),
+                    })
+            }
+            // A PropertyChanges's own (`explicit`) is no format.
+            Set::Unknown(changes)
+                if self
+                    .native_of(&changes.ty, 0)
+                    .is_some_and(|ty| self.oracle.property(ty, name).is_some()) =>
+            {
+                None
+            }
+            Set::Unknown(changes) => may_be_format(name).then(|| FormatProperty {
+                owner: format!("{}'s target", type_name(&changes.ty)),
+                property: name.to_owned(),
+            }),
+        }
+    }
+
+    /// What a Binding object's `value` sets, where that says how text is
+    /// read: `Binding { target: label; property: "textFormat"; value: 3 }`,
+    /// or `Binding on textFormat { value: 3 }` in the Text.
+    fn bound_format(
+        &self,
+        here: &Here<'r>,
+        at: CompIdx,
+        binding: &ObjectDef,
+    ) -> Option<FormatProperty> {
+        let file = here.compiled();
+        if let Some(on) = &binding.on {
+            let [name] = on.as_slice() else {
+                return None;
+            };
+            let parent = file
+                .components
+                .get(at.index())?
+                .objects
+                .get(binding.parent?.index())?;
+            return self.format_property(here, Set::Object(parent), name);
+        }
+        // DECISION: a property computed by name (`property: which`) is
+        // not followed: which one it is is the program's.
+        let name = binding
+            .members
+            .assignments
+            .iter()
+            .find(|assignment| assignment.name == "property")
+            .and_then(|assignment| match &assignment.value {
+                Literal::String(name) => Some(name),
+                _ => None,
+            })?;
+        let set = target(here, binding).map_or(Set::Unknown(binding), Set::Object);
+        self.format_property(here, set, name)
     }
 
     /// Whether `name`, in the group `path`, of what the members set, is a
@@ -902,14 +974,49 @@ impl<'r, O: TypeOracle> Project<'r, O> {
 
     /// Whether `name` is the property of the runtime's that says how the
     /// object's text is read: `textFormat`, or one whose type is a text
-    /// format (Ljós's `format`). One the object declares is the author's.
-    fn is_text_format(&self, object: &ObjectDef, name: &str) -> bool {
-        if object
-            .properties
-            .iter()
-            .any(|declared| declared.name == name)
-        {
+    /// format (Ljós's `format`). One the object of `file` declares is the
+    /// author's, unless it aliases one that is; a component's is found on
+    /// its root, then on what that is built on.
+    fn is_text_format(&self, file: &CompiledFile, object: &ObjectDef, name: &str) -> bool {
+        self.text_format_of(file, object, name, 0)
+    }
+
+    fn text_format_of(
+        &self,
+        file: &CompiledFile,
+        object: &ObjectDef,
+        name: &str,
+        depth: usize,
+    ) -> bool {
+        if depth >= DEPTH {
             return false;
+        }
+        if let Some(declared) = object.properties.iter().find(|p| p.name == name) {
+            // `property alias format: t.textFormat` is the Text's.
+            let Some(alias) = &declared.alias else {
+                return false;
+            };
+            let [aliased] = alias.path.as_slice() else {
+                return false;
+            };
+            let target = alias.object.and_then(|at| {
+                file.components
+                    .get(at.component.index())?
+                    .objects
+                    .get(at.object.index())
+            });
+            return target
+                .is_some_and(|target| self.text_format_of(file, target, aliased, depth + 1));
+        }
+        if let TypeRef::Component {
+            file: other,
+            inline,
+        } = &object.ty
+        {
+            return self.files.get(other.as_str()).is_some_and(|other| {
+                component_root(other.compiled, inline.as_deref())
+                    .is_some_and(|root| self.text_format_of(other.compiled, root, name, depth + 1))
+            });
         }
         let Some(ty) = self.native_of(&object.ty, 0) else {
             return false;
@@ -968,6 +1075,10 @@ impl<'r, O: TypeOracle> Project<'r, O> {
 
     /// A url written out: a component file, or a file to keep as it is.
     fn url_value(&self, here: &Here<'r>, text: &str, w: &mut Walk) {
+        // One computed (`"https" + "://…"`) has no string that says so.
+        if is_network_address(text) {
+            w.need(Need::Network);
+        }
         // A document the runtime reads by its name (`textDocument.source`)
         // is Markdown by its extension, wherever it is.
         if is_markdown_file(text) {
@@ -1523,7 +1634,17 @@ impl<'r, O: TypeOracle> Project<'r, O> {
                     }
                     continue;
                 }
-                Value::Pattern(pattern) => pattern,
+                Value::Pattern(pattern) => {
+                    if is_network_address(&pattern) {
+                        w.need(Need::Network);
+                    }
+                    // `"docs/" + page + ".md"`: Markdown by its
+                    // extension, as a written one is.
+                    if is_markdown_file(&pattern) {
+                        w.need(Need::Markdown);
+                    }
+                    pattern
+                }
             };
             // A `qrc:` or `file:` address is from the project's root
             // wherever it is read.
@@ -2003,6 +2124,14 @@ fn is_markdown(value: &ljos_ir::EnumRef) -> bool {
     value.key == "MarkdownText" || (value.key == "Markdown" && type_name(&value.ty) == "TextFormat")
 }
 
+/// Whether `name`, of an object the pass cannot find (`loader.item`), may
+/// say how its text is read.
+// DECISION: with no type to ask, the runtime's format properties are
+// known by their names: `textFormat`, and Ljós's `format`.
+fn may_be_format(name: &str) -> bool {
+    name == "textFormat" || name == "format"
+}
+
 /// A document named by a url that the runtime reads as Markdown.
 fn is_markdown_file(path: &str) -> bool {
     let path = path.split(['?', '#']).next().unwrap_or(path);
@@ -2189,26 +2318,48 @@ fn written_format(expression: &Expression<'_>) -> Option<bool> {
                 }
                 _ => false,
             };
-            named.then(|| {
-                let key = member.property.name.as_str();
-                key == "MarkdownText" || key == "Markdown"
-            })
+            if !named {
+                return None;
+            }
+            // Only the format keys are known: `Settings.format` is a
+            // property read, and `Settings.Md` may be a program's own enum
+            // with Markdown's value. Either is computed.
+            match member.property.name.as_str() {
+                "MarkdownText" | "Markdown" => Some(true),
+                "PlainText" | "StyledText" | "AutoText" | "RichText" | "Plain" | "Styled"
+                | "Auto" | "Rich" => Some(false),
+                _ => None,
+            }
         }
-        Expression::ConditionalExpression(conditional) => {
-            Some(written_format(&conditional.consequent)? | written_format(&conditional.alternate)?)
-        }
+        Expression::ConditionalExpression(conditional) => markdown_either(
+            written_format(&conditional.consequent),
+            written_format(&conditional.alternate),
+        ),
         Expression::LogicalExpression(logical)
             if matches!(
                 logical.operator,
                 LogicalOperator::Or | LogicalOperator::Coalesce
             ) =>
         {
-            Some(written_format(&logical.left)? | written_format(&logical.right)?)
+            markdown_either(
+                written_format(&logical.left),
+                written_format(&logical.right),
+            )
         }
         Expression::ParenthesizedExpression(inner) => written_format(&inner.expression),
         Expression::TSAsExpression(inner) => written_format(&inner.expression),
         Expression::TSSatisfiesExpression(inner) => written_format(&inner.expression),
         Expression::TSNonNullExpression(inner) => written_format(&inner.expression),
+        _ => None,
+    }
+}
+
+/// Of two formats one may be: Markdown where either may be, whatever the
+/// other; plain only where both are written out as plain.
+fn markdown_either(a: Option<bool>, b: Option<bool>) -> Option<bool> {
+    match (a, b) {
+        (Some(true), _) | (_, Some(true)) => Some(true),
+        (Some(false), Some(false)) => Some(false),
         _ => None,
     }
 }
@@ -3049,6 +3200,41 @@ mod tests {
         assert_eq!(format("rich ? format : Text.PlainText"), None);
         assert_eq!(format("format"), None);
         assert_eq!(format("root.format"), None);
+    }
+
+    #[test]
+    fn a_format_read_from_a_types_property_is_computed() {
+        let format = |text| scan(text, &HashMap::new()).unwrap().format;
+        assert_eq!(format("Settings.format"), None);
+        assert_eq!(format("Theme.Text.textFormat"), None);
+        assert_eq!(
+            format("Settings.textFormat ? 3 : Text.PlainText"),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn a_key_of_a_programs_own_enum_is_computed() {
+        let format = |text| scan(text, &HashMap::new()).unwrap().format;
+        // `enum Fmt { Plain, Rich, Md = 3 }` in a singleton: Markdown's value.
+        assert_eq!(format("Settings.Md"), None);
+        assert_eq!(format("Text.PlainText"), Some(false));
+        assert_eq!(format("Text.TextFormat.RichText"), Some(false));
+        assert_eq!(format("TextEdit.MarkdownText"), Some(true));
+    }
+
+    #[test]
+    fn markdown_on_either_side_is_markdown_whatever_the_other_is() {
+        let format = |text| scan(text, &HashMap::new()).unwrap().format;
+        assert_eq!(format("rich ? 3 : selectedFormat"), Some(true));
+        assert_eq!(
+            format("rich ? selectedFormat : Text.MarkdownText"),
+            Some(true)
+        );
+        assert_eq!(format("selected || Text.MarkdownText"), Some(true));
+        assert_eq!(format("selected ?? 3"), Some(true));
+        assert_eq!(format("rich ? Text.PlainText : selected"), None);
+        assert_eq!(format("selected || Text.PlainText"), None);
     }
 
     #[test]

@@ -1,9 +1,9 @@
-//! Writes the lit cube of `tests/spike_scene.rs` to a PNG:
+//! Writes the lit cube of `tests/it/spike_scene.rs` to a PNG:
 //! `cargo run -p ljos_3d --example lit_cube -- cube.png [width height]`.
 //! The size is there so a host drawing the same scene at its own size,
 //! such as a `<canvas>` through `SurfaceView`, has a reference to compare.
 
-#[path = "../tests/spike_scene.rs"]
+#[path = "../tests/it/spike_scene.rs"]
 // The tests share the scene; the example draws it but checks nothing.
 #[allow(dead_code)]
 mod spike_scene;

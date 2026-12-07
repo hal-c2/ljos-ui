@@ -90,6 +90,13 @@ mod member_aliases;
 mod memory;
 mod meta;
 mod model;
+mod module_header;
+pub use module_header::{
+    HEADER_VERSION, MODULE_MAGIC, MODULE_SYMBOL, ModuleHeader, ModuleStr, RUNTIME_MAGIC,
+    RUNTIME_SYMBOL, RuntimeHeader, SetId, UriList, hex as set_id_hex,
+};
+mod module_loader;
+pub use module_loader::{LOG_CATEGORY as MODULES_LOG_CATEGORY, LoadedModule, RuntimeLibrary};
 mod number;
 mod number_slot;
 mod object;
@@ -145,6 +152,7 @@ pub use describe::{QtNamespaceEnum, VALUE_TYPES, ValueType, qt_namespace};
 pub use devtools::{BindingGraph, DependencyReport, EvalJson, MAX_EVAL_TIME};
 pub use engine::{
     DestroyListener, Engine, IncubatedListener, OverrideContent, ParentListener, WeakEngine,
+    resolve_urls_on_assignment_asked,
 };
 pub use error::{EngineError, JsError};
 pub use fault::{FaultReport, StackFrame, TakenBy, fault_kind};
@@ -342,11 +350,15 @@ pub mod __private {
     }
 
     /// `#[ljos(object = "T")]`: an object the member takes or gives is a `T`,
-    /// so the checker types what a script reads from it.
+    /// and a list of objects a `list<T>`, so the checker types what a
+    /// script reads from it.
     pub fn narrow(tag: crate::TypeTag, object: Option<&str>) -> crate::TypeTag {
         match (tag, object) {
             (crate::TypeTag::Object(None), Some(t)) => {
                 crate::TypeTag::Object(Some(crate::Atom::intern(t)))
+            }
+            (crate::TypeTag::List(None), Some(t)) => {
+                crate::TypeTag::List(Some(crate::Atom::intern(t)))
             }
             (tag, _) => tag,
         }

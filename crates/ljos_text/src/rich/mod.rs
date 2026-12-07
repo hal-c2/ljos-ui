@@ -25,7 +25,7 @@
 //!
 //! [`RichText`] is the other side: a rich text a user edits, character by
 //! character with the format of each, written back out as HTML or Markdown.
-//! Malformed input never panics (see `tests/rich_fuzz.rs`).
+//! Malformed input never panics (see `tests/it/rich_fuzz.rs`).
 
 mod auto;
 mod css;
@@ -659,5 +659,53 @@ impl Parsed {
             blocks,
             references: false,
         }
+    }
+}
+
+#[cfg(all(test, not(feature = "markdown")))]
+mod without_markdown {
+    use super::*;
+
+    /// Without the reader, Markdown is the plain text it is written in,
+    /// marks and all: what a shaken build whose QML reached no Markdown
+    /// shows when given some anyway (docs/research/14-tree-shaking.md S5).
+    #[test]
+    fn markdown_a_build_left_out_is_read_as_plain_text() {
+        const { assert!(!MARKDOWN) };
+        let source = "# Title\n\nsome **bold** and [a link](https://example.com)\n\n- [ ] a task";
+        let options = ParseOptions {
+            paragraph_spacing: 8.0,
+            link_color: Some([0, 0, 255, 255]),
+        };
+        let markdown = parse(TextFormat::Markdown, source, &options);
+        let plain = parse(TextFormat::Plain, source, &options);
+        assert!(!markdown.references);
+        assert_eq!(
+            format!("{:?}", markdown.blocks),
+            format!("{:?}", plain.blocks)
+        );
+        let shown: Vec<&str> = markdown.blocks.iter().map(|b| b.text.as_str()).collect();
+        let shown = shown.join("\n");
+        for marks in [
+            "# Title",
+            "**bold**",
+            "[a link](https://example.com)",
+            "- [ ] a task",
+        ] {
+            assert!(shown.contains(marks), "{marks:?} in {shown:?}");
+        }
+    }
+
+    /// Read as plain text, it is laid out as plain text is: one block, not
+    /// a stack of paragraphs.
+    #[test]
+    fn markdown_a_build_left_out_is_laid_out_flat() {
+        let source = "# Title\n\nsome **bold**";
+        let mut markdown = RichDoc::new();
+        markdown.update(source, TextFormat::Markdown, &ParseOptions::default());
+        assert!(markdown.is_flat());
+        let mut plain = RichDoc::new();
+        plain.update(source, TextFormat::Plain, &ParseOptions::default());
+        assert!(plain.is_flat());
     }
 }

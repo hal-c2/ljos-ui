@@ -11,7 +11,7 @@ This page shows you how to test an application with Ljos.Test: TypeScript files 
 
 ## Tests in TypeScript with `ljos test`
 
-A test file is a TypeScript module whose name ends in `.test.ts`. It imports `test` and `expect` from `ljos:test`, names the QML file it tests, and acts on it through locators: the same way of naming an item that the MCP inspector, an agent and `ljos observe` use. Every test gets a fresh application, headless, on a virtual clock.
+A test file is a TypeScript module whose name ends in `.test.ts`. It imports `test` and `expect` from `ljos:test`, names the file it tests, and acts on it through locators: the same way of naming an item that the MCP inspector, an agent and `ljos observe` use. Every test gets a fresh application, headless, on a virtual clock.
 
 Given this `Main.ljos`:
 

@@ -20,11 +20,13 @@ use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use ljos_engine::{
-    Atom, Cx, Engine, EngineError, LjosObject, ObjectId, QtObject, Value, ljos_impl,
+    Atom, Cx, Engine, EngineError, LjosObject, ObjectId, QtObject, Value, WeakEngine, ljos_impl,
 };
 use ljos_platform::{Permission, PermissionStatus, Platform, Post};
+use ljos_runtime::{Time, TimerId};
 
 use crate::frame_input::{VideoFrame, VideoFrameInput};
 use crate::lock;
@@ -602,12 +604,16 @@ fn clear_error(e: &Engine, me: ObjectId) {
 // ------------------------------------------------------------ CaptureSession
 
 /// `CaptureSession` (QtMultimedia): joins a camera to the output that
-/// shows what it captures.
+/// shows what it captures. Its `audioInput` is held for what records it,
+/// which is not built: a program hears the input through
+/// [`crate::tap_microphone`].
 #[derive(Debug, Default, LjosObject)]
 #[ljos(module = "QtMultimedia", name = "CaptureSession", extends = QtObject)]
 pub struct CaptureSession {
     #[ljos(base)]
     pub object: QtObject,
+    #[ljos(notify, object = "AudioInput")]
+    pub audio_input: Option<ObjectId>,
     #[ljos(notify, object = "Camera")]
     pub camera: Option<ObjectId>,
     #[ljos(notify)]
@@ -741,17 +747,29 @@ fn wait_for_sink(e: &Engine, me: ObjectId, output: ObjectId) {
 // ------------------------------------------------------------ FakeCameras
 
 /// Cameras a test gives the system, whose pictures it captures itself
-/// ([`FakeCameras::capture`]) on the Engine thread. Clones are the same
-/// cameras.
+/// ([`FakeCameras::capture`]) on the Engine thread, or which capture a
+/// moving picture by themselves ([`FakeCameras::add_moving`]). Clones are
+/// the same cameras.
 #[derive(Clone, Default)]
 pub struct FakeCameras(Rc<FakeState>);
 
 #[derive(Default)]
 struct FakeState {
     cameras: RefCell<Vec<CameraInfo>>,
+    /// The cameras that capture by themselves, by id, and the engine
+    /// whose clock paces each.
+    moving: RefCell<Vec<(String, WeakEngine)>>,
     open: RefCell<Vec<(u64, String, CameraFrames)>>,
+    /// A moving camera's captures: when each began, its next picture,
+    /// and the engine that wakes it.
+    pacing: RefCell<HashMap<u64, (Time, TimerId, WeakEngine)>>,
     next: Cell<u64>,
 }
+
+/// The picture of a camera that captures by itself, and how often it
+/// comes: what Chromium's fake camera gives.
+pub const MOVING_SIZE: (u32, u32) = (640, 480);
+const MOVING_EVERY: Duration = Duration::from_millis(50);
 
 impl std::fmt::Debug for FakeCameras {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -768,6 +786,12 @@ impl Drop for FakeCapture {
     fn drop(&mut self) {
         if let Some(state) = self.0.upgrade() {
             state.open.borrow_mut().retain(|(n, ..)| *n != self.1);
+            let paced = state.pacing.borrow_mut().remove(&self.1);
+            if let Some((_, timer, engine)) = paced
+                && let Some(engine) = engine.upgrade()
+            {
+                engine.cancel_call(timer);
+            }
         }
     }
 }
@@ -783,6 +807,54 @@ impl FakeCameras {
             position: CameraPosition::Unspecified,
             is_default,
         });
+    }
+
+    /// The system has a camera called `name` that captures by itself while
+    /// it is open: [`MOVING_SIZE`] pictures, 20 a second of `engine`'s
+    /// clock, on the Engine thread. Colour bars at three quarters, a white
+    /// band a tenth as wide as the picture that crosses them every four
+    /// seconds, and the picture's number in binary along the bottom (white
+    /// for a one, the highest bit leftmost): a picture that is stuck is
+    /// told from one that moves. The first added is the default.
+    pub fn add_moving(&self, engine: &Engine, name: &str) {
+        self.add(name);
+        self.0
+            .moving
+            .borrow_mut()
+            .push((name.to_owned(), engine.downgrade()));
+    }
+
+    /// Gives capture `n` its picture of now, and wakes it again for the
+    /// next. A late wake skips the pictures it missed, as a camera does.
+    fn show(state: &Rc<FakeState>, n: u64, e: &Engine) {
+        let now = e.now();
+        let Some(started) = state.pacing.borrow().get(&n).map(|(at, ..)| *at) else {
+            return;
+        };
+        let Some(frames) = state
+            .open
+            .borrow()
+            .iter()
+            .find(|(m, ..)| *m == n)
+            .map(|(.., f)| f.clone())
+        else {
+            return;
+        };
+        let every = MOVING_EVERY.as_micros();
+        let shown = now.saturating_since(started).as_micros() / every;
+        let next = started.saturating_add(Duration::from_micros(((shown + 1) * every) as u64));
+        let weak = Rc::downgrade(state);
+        let timer = e.call_at(next, move |e| {
+            if let Some(state) = weak.upgrade() {
+                FakeCameras::show(&state, n, e);
+            }
+        });
+        state
+            .pacing
+            .borrow_mut()
+            .insert(n, (started, timer, e.downgrade()));
+        // Handed over with nothing borrowed: a tap may look at the cameras.
+        frames.frame(moving_picture(shown as u64));
     }
 
     /// The camera `name` captures `frame`; a camera nobody captures from
@@ -805,8 +877,11 @@ impl FakeCameras {
 
     /// The camera `name` is unplugged: it is no longer listed, and its
     /// captures stop; the first left is the default, as a system makes
-    /// one. Whether there was such a camera.
+    /// one. A camera added again by that name captures by itself only if
+    /// it is added with [`FakeCameras::add_moving`]. Whether there was
+    /// such a camera.
     pub fn disconnect(&self, name: &str) -> bool {
+        self.0.moving.borrow_mut().retain(|(id, _)| id != name);
         let mut cameras = self.0.cameras.borrow_mut();
         let before = cameras.len();
         cameras.retain(|c| c.id != name);
@@ -852,6 +927,190 @@ impl CameraService for FakeCameras {
             .open
             .borrow_mut()
             .push((n, camera.id.clone(), frames));
+        let engine = self
+            .0
+            .moving
+            .borrow()
+            .iter()
+            .find(|(id, _)| *id == camera.id)
+            .and_then(|(_, e)| e.upgrade());
+        if let Some(engine) = engine {
+            let started = engine.now();
+            let weak = Rc::downgrade(&self.0);
+            // Its first picture as soon as the Engine is free: `open` is
+            // called while the camera is still being started.
+            let timer = engine.call_at(started, move |e| {
+                if let Some(state) = weak.upgrade() {
+                    FakeCameras::show(&state, n, e);
+                }
+            });
+            self.0
+                .pacing
+                .borrow_mut()
+                .insert(n, (started, timer, engine.downgrade()));
+        }
         Ok(Capture::new(FakeCapture(Rc::downgrade(&self.0), n)))
+    }
+}
+
+/// Picture `n` of a camera that captures by itself
+/// ([`FakeCameras::add_moving`]).
+pub fn moving_picture(n: u64) -> VideoFrame {
+    const BARS: [[u8; 3]; 7] = [
+        [191, 191, 191],
+        [191, 191, 0],
+        [0, 191, 191],
+        [0, 191, 0],
+        [191, 0, 191],
+        [191, 0, 0],
+        [0, 0, 191],
+    ];
+    const BITS: u32 = 16;
+    let (w, h) = MOVING_SIZE;
+    let band = w / 10;
+    // Across in 80 pictures: four seconds at 20 a second.
+    let left = (n % 80) as u32 * w / 80;
+    let strip = h - h / 10;
+    let mut px = Vec::with_capacity((w * h * 4) as usize);
+    for y in 0..h {
+        for x in 0..w {
+            let [r, g, b] = if y >= strip {
+                let bit = BITS - 1 - x * BITS / w;
+                if (n >> bit) & 1 == 1 {
+                    [255, 255, 255]
+                } else {
+                    [0, 0, 0]
+                }
+            } else if (left..left + band).contains(&x) {
+                [255, 255, 255]
+            } else {
+                BARS[(x * 7 / w) as usize]
+            };
+            px.extend([r, g, b, 255]);
+        }
+    }
+    VideoFrame::rgba(w, h, px).unwrap_or_else(|_| unreachable!("the size and the pixels agree"))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::rc::Rc;
+    use std::sync::{Arc, Mutex};
+
+    use ljos_runtime::VirtualClock;
+
+    use super::*;
+
+    fn pixel(frame: &VideoFrame, x: u32, y: u32) -> [u8; 3] {
+        let plane = &frame.planes()[0];
+        let at = y as usize * plane.stride + x as usize * 4;
+        [plane.data[at], plane.data[at + 1], plane.data[at + 2]]
+    }
+
+    /// The number a moving picture shows along its bottom.
+    fn number(frame: &VideoFrame) -> u64 {
+        let (w, h) = MOVING_SIZE;
+        (0..16).fold(0, |n, cell| {
+            let x = cell * w / 16 + w / 32;
+            (n << 1) | u64::from(pixel(frame, x, h - 2)[0] > 128)
+        })
+    }
+
+    #[test]
+    fn a_moving_picture_says_its_number_and_moves_its_band() {
+        let (first, later) = (moving_picture(0), moving_picture(41));
+        assert_eq!((first.width(), first.height()), MOVING_SIZE);
+        assert_eq!((number(&first), number(&later)), (0, 41));
+        // The band starts at the left and is half way across 40 later.
+        assert_eq!(pixel(&first, 10, 100), [255, 255, 255]);
+        assert_eq!(pixel(&later, 10, 100), [191, 191, 191]);
+        assert_eq!(pixel(&later, 330, 100), [255, 255, 255]);
+        // The last bar is blue at three quarters.
+        assert_eq!(pixel(&first, 639, 100), [0, 0, 191]);
+    }
+
+    /// A capture's frames, whose pictures' numbers go to `seen`.
+    fn numbered(engine: &Engine, seen: &Arc<Mutex<Vec<u64>>>) -> CameraFrames {
+        let record = Arc::clone(seen);
+        let tap: Tap = (
+            1,
+            Box::new(move |f: &VideoFrame| lock(&record).push(number(f))),
+        );
+        CameraFrames {
+            shared: Arc::new(Shared {
+                current: AtomicU64::new(1),
+                taps: Mutex::new(vec![tap]),
+                preview: Mutex::new(None),
+            }),
+            capture: 1,
+            camera: ObjectId::default(),
+            post: Platform::of(engine).poster(),
+        }
+    }
+
+    fn virtual_engine() -> (Engine, VirtualClock) {
+        let engine = Engine::new();
+        let clock = VirtualClock::new();
+        engine.set_clock(Rc::new(clock.clone()));
+        (engine, clock)
+    }
+
+    #[test]
+    fn a_moving_camera_captures_twenty_pictures_a_second_until_it_stops() {
+        let (engine, clock) = virtual_engine();
+        let cameras = FakeCameras::default();
+        cameras.add_moving(&engine, "fake_device_0");
+        let seen: Arc<Mutex<Vec<u64>>> = Arc::default();
+        let frames = numbered(&engine, &seen);
+        let info = cameras.cameras().remove(0);
+        assert!(info.is_default);
+        let capture = cameras.open(&info, frames).unwrap();
+        for _ in 0..100 {
+            clock.advance_ms(10);
+            engine.advance_timers(engine.now());
+        }
+        // One at the start and one every 50 ms of the second after it.
+        assert_eq!(*lock(&seen), (0..=20).collect::<Vec<_>>());
+        drop(capture);
+        assert_eq!(engine.next_timer_deadline(), None);
+        clock.advance_ms(200);
+        engine.advance_timers(engine.now());
+        assert_eq!(lock(&seen).len(), 21);
+    }
+
+    #[test]
+    fn each_moving_camera_keeps_the_engine_it_was_added_with() {
+        let (a, clock) = virtual_engine();
+        let (b, _) = virtual_engine();
+        let cameras = FakeCameras::default();
+        cameras.add_moving(&a, "a");
+        cameras.add_moving(&b, "b");
+        let seen: Arc<Mutex<Vec<u64>>> = Arc::default();
+        let info = cameras.cameras().remove(0);
+        let capture = cameras.open(&info, numbered(&a, &seen)).unwrap();
+        assert_eq!(b.next_timer_deadline(), None);
+        for _ in 0..10 {
+            clock.advance_ms(10);
+            a.advance_timers(a.now());
+        }
+        assert_eq!(*lock(&seen), [0, 1, 2]);
+        drop(capture);
+        assert_eq!(a.next_timer_deadline(), None);
+    }
+
+    #[test]
+    fn a_camera_unplugged_and_added_again_by_hand_captures_only_what_it_is_given() {
+        let (engine, clock) = virtual_engine();
+        let cameras = FakeCameras::default();
+        cameras.add_moving(&engine, "cam");
+        assert!(cameras.disconnect("cam"));
+        cameras.add("cam");
+        let seen: Arc<Mutex<Vec<u64>>> = Arc::default();
+        let info = cameras.cameras().remove(0);
+        let _capture = cameras.open(&info, numbered(&engine, &seen)).unwrap();
+        assert_eq!(engine.next_timer_deadline(), None);
+        clock.advance_ms(200);
+        engine.advance_timers(engine.now());
+        assert!(lock(&seen).is_empty());
     }
 }

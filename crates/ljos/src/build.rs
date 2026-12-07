@@ -367,6 +367,10 @@ pub struct Options {
     /// ([`stripping_docs`](Self::stripping_docs)), or none when the build
     /// script did not say: then a shaken pack does.
     strip_docs: Option<bool>,
+    /// The crates the QML is compiled against that `modules.rs` leaves
+    /// out: the shared runtime loads each from the set when a file
+    /// imports it (docs/research/15-runtime-modules.md §4).
+    loaded: Vec<Crate>,
 }
 
 /// What a shaken build leaves out of the files it carries
@@ -501,6 +505,7 @@ impl Default for Options {
             crates: Vec::new(),
             linked: None,
             strip_docs: None,
+            loaded: Vec::new(),
         }
     }
 }
@@ -687,6 +692,21 @@ impl Options {
         needs
     }
 
+    /// The QML is also compiled against `crates`, which the program does
+    /// not register: a program on the shared runtime loads each as a
+    /// module library of its set the first time a file imports it, so
+    /// `modules.rs` names none of them and the program links none.
+    #[must_use]
+    pub fn loading(mut self, crates: &[Crate]) -> Self {
+        self.loaded.extend_from_slice(crates);
+        self
+    }
+
+    /// Every crate the QML is compiled against.
+    fn compiled_against(&self) -> Vec<Crate> {
+        self.crates.iter().chain(&self.loaded).copied().collect()
+    }
+
     /// How this build shakes: not at all when the pack carries its sources.
     pub fn shake(&self) -> Shake {
         if self.sources {
@@ -706,7 +726,10 @@ impl Options {
     /// `qrc:` address, which loads that file even where an earlier
     /// directory's file holds its path. Where two files have one address,
     /// it is the one a build lists, then the one of the module with the
-    /// longest address, then the first directory's. Prints nothing for Cargo.
+    /// longest address, then the first directory's. The program's own
+    /// `qtquickcontrols2.conf` ([`ljos_compiler::app_conf`]) is also at
+    /// [`ljos_controls::BUILT_CONF`], where its controls read it as it
+    /// starts. Prints nothing for Cargo.
     pub fn pack(&self, source: &MapSource, dirs: &[&Path]) -> Result<Vec<u8>, BuildError> {
         self.pack_with(source, dirs, None, false)
     }
@@ -990,6 +1013,16 @@ impl Options {
                 source.insert_resource_address(address, key);
             }
         }
+        // The program's own `qtquickcontrols2.conf`, the one its style was
+        // compiled for ([`controls_style`](Self::controls_style)), where a
+        // Qt build compiles it in: its controls read each style's settings
+        // from it as the program starts (`ljos::App`), unless
+        // `QT_QUICK_CONTROLS_CONF` names another file then. A build that
+        // shakes carries it too, as no QML names it.
+        if let Some(path) = ljos_compiler::app_conf(dirs, &self.root) {
+            let bytes = std::fs::read(&path).map_err(unread(&path))?;
+            source.insert_resource(ljos_controls::BUILT_CONF, bytes);
+        }
         Ok(())
     }
 
@@ -1166,8 +1199,12 @@ impl Options {
         register: impl Fn(&Engine),
         out: &Path,
     ) -> Result<(), BuildError> {
-        let (source, oracle, engine) =
-            registered_source(dirs, &self.crates, register, self.controls_style(dirs))?;
+        let (source, oracle, engine) = registered_source(
+            dirs,
+            &self.compiled_against(),
+            register,
+            self.controls_style(dirs),
+        )?;
         self.write_pack(&source, dirs, &engine, &oracle, out)
             .map(drop)
     }
@@ -1179,8 +1216,12 @@ impl Options {
         register: impl Fn(&Engine),
         out: &Path,
     ) -> Result<Vec<CompiledFile>, BuildError> {
-        let (source, oracle, engine) =
-            registered_source(dirs, &self.crates, register, self.controls_style(dirs))?;
+        let (source, oracle, engine) = registered_source(
+            dirs,
+            &self.compiled_against(),
+            register,
+            self.controls_style(dirs),
+        )?;
         let (pack, dead) = self.write_pack(&source, dirs, &engine, &oracle, out)?;
         write_rust(&pack, &dead, &oracle, &out.with_extension("rs"))
     }
@@ -1192,8 +1233,12 @@ impl Options {
         types: &Path,
         out: &Path,
     ) -> Result<(), BuildError> {
-        let (source, oracle, engine) =
-            typed_source(dirs, types, &self.crates, self.controls_style(dirs))?;
+        let (source, oracle, engine) = typed_source(
+            dirs,
+            types,
+            &self.compiled_against(),
+            self.controls_style(dirs),
+        )?;
         self.write_pack(&source, dirs, &engine, &oracle, out)
             .map(drop)
     }
@@ -1205,8 +1250,12 @@ impl Options {
         types: &Path,
         out: &Path,
     ) -> Result<Vec<CompiledFile>, BuildError> {
-        let (source, oracle, engine) =
-            typed_source(dirs, types, &self.crates, self.controls_style(dirs))?;
+        let (source, oracle, engine) = typed_source(
+            dirs,
+            types,
+            &self.compiled_against(),
+            self.controls_style(dirs),
+        )?;
         let (pack, dead) = self.write_pack(&source, dirs, &engine, &oracle, out)?;
         write_rust(&pack, &dead, &oracle, &out.with_extension("rs"))
     }

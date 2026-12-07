@@ -3,7 +3,10 @@
 //! `PeerConnection` is `RTCPeerConnection` and `DataChannel` is
 //! `RTCDataChannel`, with a request id and a `resolved`/`rejected` signal
 //! where a browser returns a promise, so a script shim can make the
-//! browser's API of them. No media yet: tracks and transceivers come later.
+//! browser's API of them. `MediaTrack`, `RtpTransceiver`, `RtpSender` and
+//! `RtpReceiver` are their W3C namesakes: a connection sends and receives
+//! H.264 video (Constrained Baseline) and Opus audio, encoded and decoded
+//! on threads of their own (see `media`).
 //!
 //! The protocols are webrtc-rs's sans-IO `rtc` crate. It owns no thread,
 //! clock or socket: the Engine thread drives each connection (see
@@ -16,21 +19,31 @@
 //! An application links this crate through the `webrtc` feature of `ljos`
 //! and calls [`register`].
 
+pub mod audio;
+pub mod codec;
 mod driver;
 mod errors;
+mod media;
 mod net;
 mod types;
 
 use ljos_engine::{Engine, Version};
 
+pub use media::{VideoTap, set_audio_source, tap_audio, tap_video};
 pub use net::Network;
-pub use types::{DataChannel, PeerConnection, WebRtc};
+pub use types::{
+    DataChannel, MediaTrack, PeerConnection, RtpReceiver, RtpSender, RtpTransceiver, WebRtc,
+};
 
 /// Registers `Ljos.WebRtc 1.0` with `engine`.
 pub fn register(engine: &Engine) {
     engine.register_module(ljos_engine::module!("Ljos.WebRtc" 1.0 => [
         PeerConnection,
         DataChannel,
+        MediaTrack,
+        RtpTransceiver,
+        RtpSender,
+        RtpReceiver,
     ]));
     engine.register_singleton::<WebRtc>("Ljos.WebRtc", Version::new(1, 0));
     engine.on_destroyed(driver::destroyed);

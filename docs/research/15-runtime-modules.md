@@ -19,7 +19,7 @@ with the commands in the appendix. Cited facts name their source.
 
 | Question | Answer |
 |---|---|
-| What a program is | A small executable, the shared runtime `libljos_dylib-<hash>.so`, the Rust standard library `libstd-<hash>.so`, and, under `lib/ljos/`, one library per module and a manifest. A static build (`bundle` without `--dylib`) is still one file. |
+| What a program is | A small executable, the shared runtime `libljos_dylib<hash>.so`, the Rust standard library `libstd<hash>.so`, and, under `lib/ljos/`, one library per module and a manifest. A static build (`bundle` without `--dylib`) is still one file. |
 | What the runtime holds | The `ljos` facade with a minimal program's features (`shell`): the engine, QuickJS, Quick, Controls with the Basic style, text, accessibility, the shell with egui, wgpu and the window system. Measured as one `dylib`: 96.32 MB stripped, 35.6 MB under gzip -9, with 38,576 exported symbols (§1.3). |
 | What a module is | A crate that registers a QML module, or a subsystem behind one, built as a Rust `dylib` against the runtime. The first are Lottie, the compiler and the small import modules. Then come media, PDF and the web engine, and then Quick3D with physics and the inspector. |
 | The seam inside a set | A Rust `dylib`, built by one toolchain in one build as one versioned set. A `#[repr(C)]` header in each module carries the set's id. The loader reads the header before it calls any Rust function. |
@@ -218,6 +218,16 @@ process, warm unless noted:
 - `RTLD_NOW` measured the same as `RTLD_LAZY` within the noise.
 - A module is a fraction of the runtime's size, so its open costs a fraction
   of the 9–10 ms. D2 measures the Lottie module, and D4 the compiler.
+  As built (D2, x86_64 Linux, the `dylib` profile, stripped), the Lottie
+  module (`lib/ljos/libljos_lottie.so`) is 0.44 MB, 0.19 MB under gzip -9.
+  Its open, header check and `register` take 0.2–0.8 ms (the
+  `ljos.modules` log line). A program importing it has about 0.8 MB more
+  RSS than one that does not (0.1–1.5 MB over six runs), 180–330 kB of
+  it the module's own pages. The runtime is 97.15 MB with or without the
+  module beside it, and so is the program, 1.11 MB: Lottie was
+  never in the runtime, it was linked into each program that named it,
+  and now none links it. `mise run bundle <dir> --dylib --with lottie
+  --report` weighs it again.
 
 ### 1.7 What the numbers say
 
@@ -326,7 +336,7 @@ Why a Rust `dylib` and not a C seam inside the set:
 
 What it costs, all measured in §1:
 
-- `libstd-<hash>.so`, 1.21 MB, ships beside the runtime, and each
+- `libstd<hash>.so`, 1.21 MB, ships beside the runtime, and each
   executable and module links against it dynamically;
 - there is no LTO across the runtime boundary, which measured as no loss
   against thin LTO (58.38 against 58.68 MB);
@@ -376,10 +386,40 @@ pub static LJOS_MODULE: ModuleHeader = …;
   - the digests of the runtime crates' sources.
 
   A build script computes it and reruns when any of them changes.
+  As built (D2), `ljos_dylib`'s `build.rs` hashes every crate of the
+  workspace, the vendored crates, the manifest and the lockfile, not
+  only the runtime's crates. Which crates the runtime is built from is
+  cargo's resolve, and a build script cannot read it without running
+  cargo again. A change to a tool crate then costs a relink of the set,
+  and never a stale id. Cargo gives a build script neither the profile's
+  name nor its `lto` and `codegen-units`, so the hash also takes the name
+  of the directory cargo runs the script in, which is a hash of those.
+- **The runtime exports the id too,** as `LJOS_RUNTIME` (a
+  `RuntimeHeader`: magic `LJOSRUN\0`, version, id). The loader finds the
+  runtime library it runs in with `dladdr` and reads that symbol. A
+  program linked statically has no `LJOS_RUNTIME`, and so loads no
+  modules: everything it can import is linked in.
+- **`ljos_dylib::export_module!(register, "Qt.labs.lottieqt")`** writes a
+  module's header. The header types live in `ljos_engine`
+  (`module_header.rs`), so the engine reads them without depending on
+  `ljos_dylib`.
 - **A mismatch is an error, not undefined behaviour.** The message is
   "module "…" was built for another runtime" (`runtime-modules.feature`).
   Undefined symbols, the dynamic linker's own check, are a second line and
   are reported with `dlerror`'s text.
+- **The header is checked after the library's initialisers have run.**
+  `dlopen` runs a library's `.init_array` before it returns, so the
+  header can only be read once that code of the other build has run. Two
+  checks come before it. The manifest's `set` must be the runtime's id,
+  so a whole `lib/ljos/` of another build is refused before anything is
+  opened. And a module built with other features than the runtime
+  `NEEDED`s a `libljos_dylib-<hash>.so` of another hash, so the dynamic
+  linker refuses it, and the loader reports that as "was built for
+  another runtime" with `dlerror`'s text. The header catches the case
+  left: the same features and another build, where the names match and
+  the code does not. Closing that gap would need the header outside
+  the library (in the manifest alone), which a copied file would not
+  keep honest.
 
 `register` is a Rust-ABI function pointer in a `repr(C)` struct. That is
 sound only once `set_id` matched, and the loader never calls it before
@@ -429,6 +469,9 @@ The build writes `lib/ljos/modules.json` beside the modules:
 - **The runtime reads the manifest once,** when a program first imports a
   module it does not have. It is a few hundred bytes. A program that
   imports nothing beyond the runtime never opens it.
+- **Every set has one,** even one with no modules (`"modules": []`).
+  `bundle --dylib` writes it, and a set with a manifest says what it
+  carries whether or not a file ever asks.
 - **The search order is fixed:**
   1. `lib/ljos/` beside the runtime library. The runtime finds it from its
      own path (`dladdr`, `GetModuleFileNameW`, the bundle on Apple).
@@ -438,7 +481,7 @@ The build writes `lib/ljos/modules.json` beside the modules:
   search includes the current folder. Ljós passes full paths and
   `LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS`.
 - **The executable finds the runtime by a path relative to itself:**
-  `RUNPATH=$ORIGIN/../lib` on Linux, `@rpath` with
+  an `RPATH` of `$ORIGIN/../lib` on Linux, `@rpath` with
   `@executable_path/../Frameworks` on macOS, and the executable's own
   folder on Windows.
 
@@ -446,11 +489,16 @@ The build writes `lib/ljos/modules.json` beside the modules:
 
 The loader is a small part of `ljos_engine` (`ModuleLoader`, an
 `Engine::extension`), with one platform function (`open(path)`) per OS.
-The steps:
+The steps, as built in D2 (`crates/ljos_engine/src/module_loader.rs`):
 
 1. **Find the URI in the manifest.** If it is not there, the old error
    stands: "module "X" is not installed", with a hint if one is
-   registered.
+   registered. The manifest's `set` must be the runtime's id, or the
+   module "was built for another runtime" before its library is opened
+   (§3.2). A library the manifest names that is not on disk is "is not
+   installed: its library lib/ljos/… is missing", also before any open.
+   What a module `needs` is loaded first, by the same steps, so the
+   order is step 4 before step 2.
 2. **Open the library.** On Linux this is `dlopen(path, RTLD_NOW |
    RTLD_LOCAL)`. A load that fails is an error carrying `dlerror`'s text,
    and the file it looked for: "is not installed: its library … is
@@ -502,12 +550,26 @@ does no work while idle (below).
 
 ### 4.5 Reporting
 
-- **The log.** One line per load:
-  `module "Qt.labs.lottieqt" loaded from …/libljos_lottie.so in 1.8 ms`.
-  The category is `ljos.modules`.
-- **API.** `Engine::loaded_modules() -> Vec<LoadedModule>` lists the runtime
-  itself first, with its set id and path, then each module. This is what
-  tests read.
+- **The log.** One line per load, at the info level:
+  `module "Qt.labs.lottieqt" loaded from lib/ljos/libljos_lottie.so in 1.8 ms`.
+  The category is `ljos.modules`. A library that registers several URIs
+  says `modules "A", "B" loaded from …`. The path is relative to the set
+  (the directory above `lib/`), which is where a person looks and what
+  stays the same wherever the set is installed. A library from
+  `LJOS_MODULE_PATH`, outside the set, is named whole.
+- **API.** `Engine::loaded_modules() -> Vec<LoadedModule>` lists the
+  module libraries, first loaded first. Each has its name, URIs, path,
+  set id, and the time spent opening, checking and registering. The
+  runtime itself is not in the list: it is `Engine::runtime_library() ->
+  Option<RuntimeLibrary>` (path and set id), `None` for a program linked
+  statically. A list of only modules is what a test compares, and the
+  runtime is not loaded the way a module is. `Engine::loadable_modules()`
+  gives the URIs the set's manifests name, for the compiler (below).
+- **The compiler's oracle** treats a URI the manifests name as installed,
+  so a file that imports it compiles before the module is loaded. Until
+  D4, the types of such a module come from Qt's table, as for any module
+  the engine has not registered. A compiler that asks the module itself
+  needs the module loaded, which is D4's lazy oracle.
 - **MCP.** An inspector tool, `modules`, returns the same list. Every
   capability is an MCP tool first, and `ljos observe` shows it as a tab of
   its own. Each row has the mapped size, from `/proc/self/smaps` on Linux.
@@ -519,10 +581,10 @@ does no work while idle (below).
 
 | Platform | Layout | Loading | Signing and policy | Sharing between programs |
 |---|---|---|---|---|
-| **Linux** | `bin/<app>`, `lib/libljos_dylib-<hash>.so`, `lib/libstd-<hash>.so`, `lib/ljos/*.so` | `dlopen`, full path, `RTLD_NOW` | none | **Yes.** Programs installed against one set, one package per set (`ljos-runtime-<set>`), map the same files. Measured in §1. |
-| **macOS** | `<App>.app/Contents/Frameworks/libljos_dylib-<hash>.dylib` and `…/Frameworks/ljos/*.dylib`, with `@rpath` | `dlopen`, full path | Every `.dylib` is signed with the app's Team ID and goes into the notarised bundle. With the Hardened Runtime, library validation accepts libraries signed by the same team. No `disable-library-validation` entitlement is needed for a set that ships inside the bundle. This is from Apple's documentation as generally known. The pages could not be fetched for this note, so step D9 verifies it on the Mac. | Inside one bundle, a main app and its helpers or extensions share one copy. Between bundles, no, unless a set is installed once as a framework, which is not the default. |
+| **Linux** | `bin/<app>`, `lib/libljos_dylib<hash>.so`, `lib/libstd<hash>.so`, `lib/ljos/*.so` | `dlopen`, full path, `RTLD_NOW` | none | **Yes.** Programs installed against one set, one package per set (`ljos-runtime-<set>`), map the same files. Measured in §1. |
+| **macOS** | `<App>.app/Contents/Frameworks/libljos_dylib<hash>.dylib` and `…/Frameworks/ljos/*.dylib`, with `@rpath` | `dlopen`, full path | Every `.dylib` is signed with the app's Team ID and goes into the notarised bundle. With the Hardened Runtime, library validation accepts libraries signed by the same team. No `disable-library-validation` entitlement is needed for a set that ships inside the bundle. This is from Apple's documentation as generally known. The pages could not be fetched for this note, so step D9 verifies it on the Mac. | Inside one bundle, a main app and its helpers or extensions share one copy. Between bundles, no, unless a set is installed once as a framework, which is not the default. |
 | **Windows** | `<app>.exe`, `ljos_dylib-<hash>.dll`, `std-<hash>.dll` and `ljos\*.dll` beside it | `LoadLibraryExW(full path, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR \| LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)` after `SetDefaultDllDirectories`. Microsoft's docs say this eliminates "the most vulnerable directories" from the search. | Smart App Control refuses apps and binaries that are not "signed with a trusted certificate" or known to Microsoft, so every DLL is signed. **Risk to measure in D9:** a PE export table is limited to 65,535 ordinals, and a Rust `dylib` exports every public monomorphisation. The Linux runtime with `shell` features exports 38,576 symbols (§1.3), so a runtime with more features may pass the limit. It may need a `.def` file or a smaller export surface. | Beside one exe only, unless installed into one shared folder. |
-| **Android** | `lib/<abi>/libljos_dylib-<hash>.so`, `libstd-<hash>.so` and module `.so`s in the APK, stored uncompressed and mapped in place | `System.loadLibrary` for the runtime. `dlopen` of modules from `nativeLibraryDir`. | Google Play forbids code downloaded from outside Play. Play Feature Delivery splits are allowed, and Flutter already ships deferred components that way ("split AOT shared libraries as separate SO files", Flutter's docs). Code run by an interpreter is exempt, which is how IR updates work (ARCHITECTURE §12.2). | No, one APK per app. The win is size on install, with feature modules, and memory, because untouched modules are never mapped. |
+| **Android** | `lib/<abi>/libljos_dylib<hash>.so`, `libstd<hash>.so` and module `.so`s in the APK, stored uncompressed and mapped in place | `System.loadLibrary` for the runtime. `dlopen` of modules from `nativeLibraryDir`. | Google Play forbids code downloaded from outside Play. Play Feature Delivery splits are allowed, and Flutter already ships deferred components that way ("split AOT shared libraries as separate SO files", Flutter's docs). Code run by an interpreter is exempt, which is how IR updates work (ARCHITECTURE §12.2). | No, one APK per app. The win is size on install, with feature modules, and memory, because untouched modules are never mapped. |
 | **iOS** | **Static by default.** The option is the same set as embedded frameworks in `<App>.app/Frameworks`, signed with the app. | Embedded frameworks load at launch or by `dlopen` of a path inside the bundle. | Native code may not be downloaded (App Review 2.5.2; DPLA §3.3.1(B)). A user's changes run as IR, interpreted, as they do today (goal 1). | Between an app and its extensions (a widget, a share sheet), through one embedded framework. That is the one iOS case dynamic linking pays for. |
 | **Web** | ljos-web's wasm files: the runtime's wasm, and per-module chunks. The compiler is `ljos_web_compiler.wasm`, 4.86 MB, 1.38 MB under gzip -9. | `WebAssembly.compileStreaming` on first import. In node, the 4.86 MB compiler compiles in 5.4–6.8 ms and instantiates in 0.5 ms. | The browser's | **Yes**, through the HTTP cache, between pages of one origin. |
 
@@ -587,9 +649,9 @@ Each step is one PR. Its scenarios leave `@backlog` as its code lands.
 
 | # | Step | What it gives | Depends on |
 |---|---|---|---|
-| D1 | **The runtime as a shared library on Linux.** A `ljos_dylib` crate (`crate-type = ["dylib"]`, the `ljos` facade's `shell` features re-exported). A `dylib` profile, `release` with no LTO. `mise run bundle --dylib` lays out `bin/`, `lib/libljos_dylib-<hash>.so` and `lib/libstd-<hash>.so`, with `RUNPATH=$ORIGIN/../lib`. `bundle --report` weighs each file. packed-app's `--with` list gains `user-qml`, `media` and `pdf`. Three scenarios: the layout, two programs sharing pages, and the static build unchanged. | Measured sharing. The layout that tests and tools move onto. | — |
+| D1 | **The runtime as a shared library on Linux.** A `ljos_dylib` crate (`crate-type = ["dylib"]`, the `ljos` facade's `shell` features re-exported). A `dylib` profile, `release` with no LTO. `mise run bundle --dylib` lays out `bin/`, `lib/libljos_dylib<hash>.so` and `lib/libstd<hash>.so`, with an `RPATH` of `$ORIGIN/../lib` (not a `RUNPATH`, which is searched only for the program's own needs, not for what the runtime and its modules load in turn, and comes after `LD_LIBRARY_PATH`). `bundle --report` weighs each file. packed-app's `--with` list gains `user-qml`, `media` and `pdf`. Three scenarios: the layout, two programs sharing pages, and the static build unchanged. | Measured sharing. The layout that tests and tools move onto. | — |
 | D1b | **A smaller export surface.** Measure, then take what pays: a version script that exports only what the set's modules and the facade's public API reach, so `--gc-sections` can drop the rest; `#[inline]` and generic instances that need not cross the boundary; `pub` items of inner crates made `pub(crate)`. The target is a runtime whose file and touched pages are close to a static program's. | A lone program on the runtime close to a static one in memory | D1 |
-| D2 | **The loader and the first module: Lottie.** `ModuleLoader`, the header and set id, `modules.json`. `check_imports` and the oracle ask the loader. `Engine::loaded_modules`, the log line, and the error messages. `ljos_lottie` built as `lib/ljos/libljos_lottie.so`. | A module loaded on import, refused when from another build, and reported | D1 |
+| D2 | **The loader and the first module: Lottie.** `ModuleLoader`, the header and set id, `modules.json`. `check_imports` and the oracle ask the loader. `Engine::loaded_modules`, the log line, and the error messages. `ljos_lottie` built as `lib/ljos/libljos_lottie.so`. As built: the crate `ljos_lottie_module` wraps `ljos_lottie` in `export_module!`, and `bundle --dylib --with lottie` builds it in the program's cargo run. The scenarios build their set with `--with lottie`, since a set carries only the modules asked for. | A module loaded on import, refused when from another build, and reported | D1 |
 | D3 | **The inspector tool and Observer tab.** `modules` in the inspector's tools, with mapped size. A tab in `ljos observe`. | What is loaded is visible to agents and people | D2 |
 | D4 | **The compiler as a module.** `UserQml`'s configuration moves to the runtime, and the `UserLayer` hook goes to the shell. The `compiler` module (compiler, front end, parser, user host) loads on the user's first file. | Programs users may change stop mapping the parser until they do | D2 |
 | D5 | **The small import modules and PDF.** XML, JSON model, local storage, folder list, timeline, positioning and PDF, each a module. `register_module_hint` gives way to the manifest. | Each program maps only what it imports | D2 |
@@ -676,13 +738,18 @@ first job in D1, because packed-app's `--with` list lacks them today.
 - packed-app's feature `dylib = ["dep:ljos_dylib"]`, and in `main.rs`
   `#[cfg(feature = "dylib")] use ljos_dylib as _;`;
 - a profile `[profile.spike] inherits = "release"`, `lto = false`;
-- the build `mise run bundle … --profile spike --with dylib`. No
-  `prefer-dynamic` flag was needed: an executable with a `dylib` among its
-  dependencies links `libstd` dynamically too, as its `NEEDED` list shows.
+- the build `mise run bundle … --profile spike --with dylib`. The spike
+  linked with no `prefer-dynamic` flag, but D1's build under rustc 1.98.1
+  did not: a `dylib` built without it carries `std` inside, and the
+  executable then meets `std` twice (rustc: "cannot satisfy dependencies so
+  `std` only shows up once"), even for a one-function `dylib` and the
+  program calling it. So `bundle --dylib` passes `-C prefer-dynamic` to the
+  target's crates, naming `--target` so that build scripts and proc-macros
+  do not get it, and the program and the runtime both need `libstd`.
 
 The bundle has no `--dylib` layout yet, so the runtime and `libstd` were
 copied out of `target/spike/deps` by hand, and the programs ran with
-`LD_LIBRARY_PATH` pointing at them (D1 gives them a `RUNPATH`).
+`LD_LIBRARY_PATH` pointing at them (D1 gives them an `RPATH`).
 
 **Start-up and memory.** A small Python script started each program
 headless, sampled `/proc/<pid>/stat` every 10 ms, and called the program

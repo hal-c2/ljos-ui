@@ -54,7 +54,8 @@ pub use script::module::is_declarations;
 pub use script::{ModuleFault, StandaloneModule, standalone_module};
 pub use style::{
     CONF_FILE, add_linked_styles, app_conf, built_controls_style, built_controls_style_on,
-    controls_style, controls_style_on, platform_style, platform_style_among, qt_platform_style,
+    conf_file, controls_style, controls_style_on, platform_style, platform_style_among,
+    qt_platform_style,
 };
 
 /// A file's compiled form, with what was wrong with it. A file with errors
@@ -302,6 +303,19 @@ pub enum Code {
     /// A warning: a `/** … */` comment before a declaration of a `.ljos`
     /// file, which describes with `///` lines.
     DocStyle,
+    // `Worker` and the module it runs (docs/DIALECT.md §4.28).
+    /// A message a worker sends or answers with that cannot be copied
+    /// to another thread: a function, a Promise, a QML object, a `Map`
+    /// or bytes, which come out empty.
+    WorkerMessage,
+    /// A `Worker`'s `module` the checker cannot read: not a relative
+    /// path written in place on an object written `Worker`, no module
+    /// there, or one with no `onMessage`.
+    WorkerModule,
+    /// What only the file's thread has, in a worker module: `Qt`,
+    /// `fetch` and the page's classes, `@ljos/core`'s values, and a
+    /// JavaScript file imported.
+    WorkerScope,
 }
 
 impl Code {
@@ -370,6 +384,9 @@ impl Code {
             Code::DocDetached => "doc-detached",
             Code::DocTag => "doc-tag",
             Code::DocStyle => "doc-style",
+            Code::WorkerMessage => "worker-message",
+            Code::WorkerModule => "worker-module",
+            Code::WorkerScope => "worker-scope",
         }
     }
 }

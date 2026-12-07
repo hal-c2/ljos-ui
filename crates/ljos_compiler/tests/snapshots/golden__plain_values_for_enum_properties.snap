@@ -1,5 +1,5 @@
 ---
-source: crates/ljos_compiler/tests/golden.rs
+source: crates/ljos_compiler/tests/it/golden.rs
 expression: "compile(&[(\"Main\",\nr##\"\nimport QtQuick\n\nItem {\n    transformOrigin: \"Center\"\n    Text { horizontalAlignment: \"AlignRight\"; transformOrigin: \"TopLeft\" }\n    MouseArea { acceptedButtons: \"RightButton\" }\n    MouseArea { acceptedButtons: \"LeftButton | MiddleButton\" }\n    Item { transformOrigin: +1 }\n    Item { transformOrigin: (1) }\n    Item { transformOrigin: Text.AlignRight }\n    Item { transformOrigin: `Center` }\n}\n\"##,)])"
 ---
 file Main

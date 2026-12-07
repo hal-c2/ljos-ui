@@ -1,0 +1,1220 @@
+//! A set as `mise run bundle --dylib` lays it out (steps D1 and D2 of
+//! docs/research/15-runtime-modules.md): a program in `bin/`, in `lib/`
+//! the shared runtime and Rust's standard library it loads, and in
+//! `lib/ljos/` the module libraries it may load and the manifest naming
+//! them. The scenarios read what is in the set, what the program's dynamic
+//! section asks the loader for, what two of its programs share once they
+//! run, and which modules a program loads when its files import them.
+//!
+//! The set the layout scenarios read is built once for the whole run, or
+//! named by `LJOS_DYLIB_SET` for a runner with no Rust to build it with, as
+//! `LJOS_BIN` names `ljos`. A [`Program`] is laid out from a scenario's
+//! own files, so each is a build of its own; the runtime and the module
+//! libraries are the same build every time, and only the program relinks.
+//! A runner with no Rust copies each program from `LJOS_DYLIB_PROGRAMS`,
+//! where a run that built them kept them.
+
+use std::{
+    collections::BTreeSet,
+    fs,
+    path::{Path, PathBuf},
+    process::{Command, ExitStatus, Stdio},
+    sync::OnceLock,
+    time::{Duration, Instant},
+};
+
+use ljos_child::Reaped;
+
+use crate::backend::testrun;
+
+/// The variable naming a set laid out already.
+const SET_VAR: &str = "LJOS_DYLIB_SET";
+/// What the set is built from when none is named: the QML of the example
+/// the bundle builds every program from.
+const APP: &str = "examples/packed-app/qml";
+/// The runtime's file, as cargo names a path package's dylib: without a
+/// hash, unless `__CARGO_DEFAULT_LIB_METADATA` asked for one
+/// (`libljos_dylib-<hex>.so`), as a build sharing its target directory may.
+const RUNTIME: &str = "libljos_dylib";
+/// Rust's standard library, as the toolchain names it.
+const STD: &str = "libstd";
+/// Where the program looks for both, from its own directory.
+const BESIDE: &str = "$ORIGIN/../lib";
+
+/// How long a program may take to start and go idle.
+const SETTLE: Duration = Duration::from_secs(20);
+/// CPU time that has not moved for this long is a program gone idle.
+const QUIET: Duration = Duration::from_millis(400);
+/// How often the CPU time is read while waiting for that.
+const SAMPLE: Duration = Duration::from_millis(10);
+
+/// The set, its directory and the one program in its `bin/`.
+#[derive(Debug, Clone)]
+pub struct Set {
+    dir: PathBuf,
+    program: PathBuf,
+}
+
+impl Set {
+    /// `LJOS_DYLIB_SET`, or the set this run lays out the first time a
+    /// scenario asks for one.
+    ///
+    /// # Errors
+    /// The set cannot be built, or is not laid out as a set.
+    pub fn find() -> Result<Self, String> {
+        static DIR: OnceLock<Result<PathBuf, String>> = OnceLock::new();
+        let dir = DIR
+            .get_or_init(|| match std::env::var_os(SET_VAR) {
+                Some(dir) => Ok(PathBuf::from(dir)),
+                None => laid_out(),
+            })
+            .clone()?;
+        let bin = dir.join("bin");
+        let mut programs = fs::read_dir(&bin)
+            .map_err(|e| format!("the set {} has no bin/: {e}", dir.display()))?
+            .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+            .filter(|path| path.is_file());
+        let program = programs
+            .next()
+            .ok_or_else(|| format!("the set {} has no program in bin/", dir.display()))?;
+        if programs.next().is_some() {
+            return Err(format!(
+                "the set {} has more than one program in bin/",
+                dir.display()
+            ));
+        }
+        Ok(Self { dir, program })
+    }
+
+    /// Whether the set holds the files `wanted` names and no others: each
+    /// a path below the set, with `<set>` for the set's own name and
+    /// `<hash>` for the hash cargo or the toolchain put in a library's name
+    /// (a `-` and hex digits), when the name has one.
+    ///
+    /// # Errors
+    /// A name has no file, or one file more than one, or a file no name.
+    pub fn holds_only(&self, wanted: &[String]) -> Result<(), String> {
+        let name = self
+            .dir
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or_else(|| format!("the set {} has no name", self.dir.display()))?;
+        let mut files = Vec::new();
+        files_below(&self.dir, "", &mut files)?;
+        let mut unclaimed = files.clone();
+        for want in wanted {
+            let pattern = pattern_of(&want.replace("<set>", name))?;
+            let matched: Vec<&String> = files.iter().filter(|f| pattern.is_match(f)).collect();
+            match matched.as_slice() {
+                [one] => unclaimed.retain(|f| f != *one),
+                [] => return Err(format!("the set has no {want:?}; it holds {files:?}")),
+                many => return Err(format!("the set has more than one {want:?}: {many:?}")),
+            }
+        }
+        if unclaimed.is_empty() {
+            Ok(())
+        } else {
+            Err(format!("the set holds more than was named: {unclaimed:?}"))
+        }
+    }
+
+    /// Whether the program asks the loader for the runtime and the standard
+    /// library by the names the set gives them, and looks for them in
+    /// `../lib` from its own directory and nowhere the system says first.
+    ///
+    /// # Errors
+    /// The dynamic section cannot be read, or says something else.
+    pub fn finds_runtime_beside(&self) -> Result<(), String> {
+        let dynamic = Dynamic::of(&self.program)?;
+        // DT_RPATH, not DT_RUNPATH: a runpath is only searched for the
+        // program's own needs, not for what the runtime and its modules
+        // load in turn; and LD_LIBRARY_PATH comes before a runpath but
+        // after an rpath.
+        if !dynamic.runpath.is_empty() {
+            return Err(format!(
+                "the program has a runpath {:?}, which LD_LIBRARY_PATH comes before and the runtime's own needs do not use",
+                dynamic.runpath
+            ));
+        }
+        if dynamic.rpath != [BESIDE] {
+            return Err(format!(
+                "the program's rpath is {:?}, not [{BESIDE:?}]",
+                dynamic.rpath
+            ));
+        }
+        for library in [RUNTIME, STD] {
+            let Some(needed) = dynamic.needed.iter().find(|n| is_library(n, library)) else {
+                return Err(format!(
+                    "the program does not need {library}<hash>.so; it needs {:?}",
+                    dynamic.needed
+                ));
+            };
+            if !self.dir.join("lib").join(needed).is_file() {
+                return Err(format!(
+                    "the program needs {needed}, which the set's lib/ lacks"
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Starts two copies of the program with no window, waits until both
+    /// are idle, and reads how much of the runtime each maps and is counted.
+    ///
+    /// # Errors
+    /// A copy cannot start, ends, does not go idle, or maps no runtime.
+    pub fn run_twice(&self) -> Result<Vec<Mapped>, String> {
+        let outside =
+            tempfile::tempdir().map_err(|e| format!("cannot make a directory to run in: {e}"))?;
+        let mut running = Vec::new();
+        for copy in ["first", "second"] {
+            let errors = outside.path().join(format!("{copy}.err"));
+            let file = fs::File::create(&errors)
+                .map_err(|e| format!("cannot make a file for the {copy} copy's errors: {e}"))?;
+            // As the author's commands run: no display and a session bus
+            // that is not there. Nor a library path, so the loader finds
+            // the runtime only where the program says to look.
+            let mut command = Command::new(&self.program);
+            command
+                .arg("--headless")
+                .current_dir(outside.path())
+                .env(
+                    "DBUS_SESSION_BUS_ADDRESS",
+                    format!(
+                        "unix:path={}",
+                        outside.path().join("no-session-bus").display()
+                    ),
+                )
+                .env_remove("WAYLAND_DISPLAY")
+                .env_remove("DISPLAY")
+                .env_remove("LD_LIBRARY_PATH")
+                .env_remove("LD_PRELOAD")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(file);
+            let child = Reaped::spawn(&mut command)
+                .map_err(|e| format!("cannot start the {copy} copy of the set's program: {e}"))?;
+            running.push((copy, child, errors));
+        }
+        // Both run before either is read: a page is shared once a second
+        // process maps it, so the first copy's count is only right then.
+        for (copy, child, errors) in &mut running {
+            settle(copy, child, errors.as_path())?;
+        }
+        let lib = fs::canonicalize(self.dir.join("lib"))
+            .map_err(|e| format!("cannot find the set's lib/: {e}"))?;
+        let mut mapped = Vec::new();
+        for &(copy, ref child, _) in &running {
+            mapped.push(Mapped::runtime_of(copy, child.id(), &lib)?);
+        }
+        for (copy, child, _) in &mut running {
+            child
+                .stop()
+                .map_err(|e| format!("cannot stop the {copy} copy: {e}"))?;
+        }
+        Ok(mapped)
+    }
+}
+
+/// How much of the runtime's file a process maps (Rss) and how much of
+/// that it is counted, each shared page split between the processes that
+/// map it (Pss), in kB as `/proc/<pid>/smaps` says them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Mapped {
+    pub copy: &'static str,
+    pub rss: u64,
+    pub pss: u64,
+}
+
+impl Mapped {
+    fn runtime_of(copy: &'static str, pid: u32, lib: &Path) -> Result<Self, String> {
+        let smaps = fs::read_to_string(format!("/proc/{pid}/smaps"))
+            .map_err(|e| format!("cannot read the {copy} copy's memory map: {e}"))?;
+        let (mut rss, mut pss) = (0, 0);
+        let mut outside = Vec::new();
+        let mut current = false;
+        for line in smaps.lines() {
+            let words: Vec<&str> = line.split_whitespace().collect();
+            let Some(first) = words.first() else { continue };
+            if !first.ends_with(':') && first.contains('-') {
+                // A mapping's first line: range, mode, offset, device,
+                // inode, and the file, which may have spaces in its name.
+                let path = words.get(5..).map(|w| w.join(" ")).unwrap_or_default();
+                let file = Path::new(&path);
+                current = file
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| is_library(name, RUNTIME));
+                if current && file.parent() != Some(lib) {
+                    outside.push(path);
+                    current = false;
+                }
+                continue;
+            }
+            if current {
+                let kb = words.get(1).and_then(|n| n.parse::<u64>().ok());
+                match (*first, kb) {
+                    ("Rss:", Some(kb)) => rss += kb,
+                    ("Pss:", Some(kb)) => pss += kb,
+                    _ => {}
+                }
+            }
+        }
+        if !outside.is_empty() {
+            return Err(format!(
+                "the {copy} copy maps a runtime from outside the set's {}: {outside:?}",
+                lib.display()
+            ));
+        }
+        if rss == 0 {
+            return Err(format!("the {copy} copy maps no page of the set's runtime"));
+        }
+        Ok(Self { copy, rss, pss })
+    }
+}
+
+/// What a program's dynamic section asks of the loader.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Dynamic {
+    pub needed: Vec<String>,
+    pub rpath: Vec<String>,
+    pub runpath: Vec<String>,
+}
+
+impl Dynamic {
+    /// Read with `readelf -d`, else `objdump -p`, whichever this machine
+    /// has (binutils', or LLVM's under the same names).
+    ///
+    /// # Errors
+    /// Neither tool can read the program.
+    pub fn of(program: &Path) -> Result<Self, String> {
+        let mut tried = Vec::new();
+        for (tool, args) in [
+            ("readelf", ["-d"]),
+            ("llvm-readelf", ["-d"]),
+            ("objdump", ["-p"]),
+        ] {
+            match Command::new(tool)
+                .args(args)
+                .arg(program)
+                .stdin(Stdio::null())
+                .output()
+            {
+                Ok(out) if out.status.success() => {
+                    let text = String::from_utf8_lossy(&out.stdout);
+                    return Ok(if tool == "objdump" {
+                        Self::from_objdump(&text)
+                    } else {
+                        Self::from_readelf(&text)
+                    });
+                }
+                Ok(out) => tried.push(format!(
+                    "{tool}: {}",
+                    String::from_utf8_lossy(&out.stderr).trim()
+                )),
+                Err(e) => tried.push(format!("{tool}: {e}")),
+            }
+        }
+        Err(format!(
+            "cannot read the dynamic section of {}: {}",
+            program.display(),
+            tried.join("; ")
+        ))
+    }
+
+    /// ` 0x…0001 (NEEDED)  Shared library: [libstd-….so]`
+    fn from_readelf(text: &str) -> Self {
+        let mut dynamic = Self::default();
+        for line in text.lines() {
+            let value = || {
+                let open = line.rfind('[')?;
+                let close = line.rfind(']')?;
+                line.get(open + 1..close).map(str::to_owned)
+            };
+            if line.contains("(NEEDED)") {
+                dynamic.needed.extend(value());
+            } else if line.contains("(RPATH)") {
+                dynamic
+                    .rpath
+                    .extend(value().as_deref().map(paths).unwrap_or_default());
+            } else if line.contains("(RUNPATH)") {
+                dynamic
+                    .runpath
+                    .extend(value().as_deref().map(paths).unwrap_or_default());
+            }
+        }
+        dynamic
+    }
+
+    /// `  NEEDED               libstd-….so`
+    fn from_objdump(text: &str) -> Self {
+        let mut dynamic = Self::default();
+        for line in text.lines() {
+            let mut words = line.split_whitespace();
+            let (Some(key), Some(value)) = (words.next(), words.next()) else {
+                continue;
+            };
+            match key {
+                "NEEDED" => dynamic.needed.push(value.to_owned()),
+                "RPATH" => dynamic.rpath.extend(paths(value)),
+                "RUNPATH" => dynamic.runpath.extend(paths(value)),
+                _ => {}
+            }
+        }
+        dynamic
+    }
+
+    /// Whether the program loads a library of Ljós's or Rust's own, so
+    /// cannot start from its one file.
+    #[must_use]
+    pub fn needs_rust_libraries(&self) -> Vec<&str> {
+        self.needed
+            .iter()
+            .map(String::as_str)
+            .filter(|n| n.starts_with("libljos") || is_library(n, STD))
+            .collect()
+    }
+}
+
+/// Whether a program built on the facade without `--dylib` starts from its
+/// one file: `packed_log`, the program the packed-application scenarios
+/// run, linked as the bundle links a static program.
+///
+/// # Errors
+/// The program cannot be built or read, or needs a library of Ljós's or of
+/// Rust's.
+pub fn static_program_stands_alone() -> Result<(), String> {
+    let program = testrun::example_bin("LJOS_PACKED_LOG_BIN", "ljos", "packed_log")
+        .map_err(|e| e.to_string())?;
+    let dynamic = Dynamic::of(&program)?;
+    match dynamic.needs_rust_libraries().as_slice() {
+        [] => Ok(()),
+        needs => Err(format!(
+            "{} needs {needs:?} to start, so is not one file",
+            program.display()
+        )),
+    }
+}
+
+fn paths(list: &str) -> Vec<String> {
+    list.split(':')
+        .filter(|p| !p.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The module libraries every set a scenario builds carries, by the
+/// bundle's `--with` name: a set holds a library per module, and which of
+/// them a program loads is up to the files it imports.
+const MODULE_LIBRARIES: &str = "lottie";
+/// Where a set keeps its module libraries, from the set.
+const MODULES_DIR: &str = "lib/ljos";
+/// What a module's header starts with: its magic, then header version 1
+/// in the target's byte order, little-endian on every target the bundle
+/// lays a set out for. The set id comes next
+/// (crates/ljos_engine/src/module_header.rs).
+const MODULE_HEADER: &[u8] = b"LJOSMOD\0\x01\0\0\0";
+/// What the steps' own QML writes once the item that imported a module is
+/// gone.
+const GONE: &str = "the item that imported the module is gone";
+
+/// A program of a set the scenario lays out from its own files: the flags
+/// it is built with, what the scenario does to the set before it runs,
+/// and the run.
+#[derive(Debug, Default)]
+pub struct Program {
+    flags: Vec<String>,
+    removed: Vec<String>,
+    other_build: Vec<String>,
+    running: Option<Running>,
+    /// The program's CPU time before and after it was left alone.
+    idle: Option<(u64, u64)>,
+}
+
+#[derive(Debug)]
+struct Running {
+    /// Where the set is laid out and the program runs; gone with the
+    /// scenario.
+    _dir: tempfile::TempDir,
+    set: PathBuf,
+    child: Reaped,
+    errors: PathBuf,
+    /// How the program ended, when it did before it went idle.
+    ended: Option<ExitStatus>,
+}
+
+impl Program {
+    /// A program built with `flags`, which name `--dylib`, into a set that
+    /// carries every module library the bundle makes.
+    ///
+    /// # Errors
+    /// The flags do not name `--dylib`: a static program loads no module.
+    pub fn built_with(flags: &str) -> Result<Self, String> {
+        let flags: Vec<String> = flags.split_whitespace().map(str::to_owned).collect();
+        if !flags.iter().any(|f| f == "--dylib") {
+            return Err(format!(
+                "a program that loads modules is built with --dylib; the scenario gave {flags:?}"
+            ));
+        }
+        Ok(Self {
+            flags,
+            ..Self::default()
+        })
+    }
+
+    /// Removes `file` (a path from the set) once the set is laid out.
+    ///
+    /// # Errors
+    /// The program has run already.
+    pub fn remove(&mut self, file: &str) -> Result<(), String> {
+        self.not_yet_run()?;
+        self.removed.push(file.to_owned());
+        Ok(())
+    }
+
+    /// Makes the module library `file` one of another build once the set is
+    /// laid out: the same library with another set id in its header, which
+    /// is what a module built from other sources, flags or compiler
+    /// carries. A real second build would take as long as the first, and
+    /// the loader can tell them apart by nothing but the id.
+    ///
+    /// # Errors
+    /// The program has run already.
+    pub fn from_other_build(&mut self, file: &str) -> Result<(), String> {
+        self.not_yet_run()?;
+        self.other_build.push(file.to_owned());
+        Ok(())
+    }
+
+    fn not_yet_run(&self) -> Result<(), String> {
+        if self.running.is_some() {
+            return Err("the program has run already; change the set before it loads".to_owned());
+        }
+        Ok(())
+    }
+
+    /// Lays the set out from the project `project`, with the component
+    /// `root` its root, does to it what the scenario said, and runs the
+    /// program with no window until it is idle or has ended.
+    ///
+    /// # Errors
+    /// The set cannot be laid out or changed, or the program cannot start
+    /// or stays busy.
+    pub fn load(&mut self, project: &Path, root: &str) -> Result<(), String> {
+        self.not_yet_run()?;
+        let dir =
+            tempfile::tempdir().map_err(|e| format!("cannot make a directory for the set: {e}"))?;
+        let set = dir.path().join("set");
+        provide(project, root, &self.flags, &set)?;
+        for file in &self.removed {
+            fs::remove_file(set.join(file))
+                .map_err(|e| format!("cannot remove {file} from the set: {e}"))?;
+        }
+        for file in &self.other_build {
+            let path = set.join(file);
+            let bytes = fs::read(&path).map_err(|e| format!("cannot read {file}: {e}"))?;
+            let other = of_another_build(&bytes).map_err(|e| format!("{file}: {e}"))?;
+            fs::write(&path, other).map_err(|e| format!("cannot write {file}: {e}"))?;
+        }
+        let errors = dir.path().join("program.err");
+        let file = fs::File::create(&errors)
+            .map_err(|e| format!("cannot make a file for the program's errors: {e}"))?;
+        // As `Set::run_twice` runs its copies: no display, no session bus,
+        // and no library path, so the program finds the runtime and the
+        // runtime its modules only where the set puts them.
+        let mut command = Command::new(set.join("bin").join("set"));
+        command
+            .arg("--headless")
+            .current_dir(dir.path())
+            .env(
+                "DBUS_SESSION_BUS_ADDRESS",
+                format!("unix:path={}", dir.path().join("no-session-bus").display()),
+            )
+            .env_remove("WAYLAND_DISPLAY")
+            .env_remove("DISPLAY")
+            .env_remove("LD_LIBRARY_PATH")
+            .env_remove("LD_PRELOAD")
+            .env_remove("LJOS_MODULE_PATH")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(file);
+        let mut child = Reaped::spawn(&mut command)
+            .map_err(|e| format!("cannot start the set's program: {e}"))?;
+        let ended = settle_or_end("program", &mut child)?;
+        self.running = Some(Running {
+            _dir: dir,
+            set,
+            child,
+            errors,
+            ended,
+        });
+        Ok(())
+    }
+
+    /// Loads QML of the steps' own that imports `uri` in an item it lets go
+    /// a moment after it starts, and waits until the program has loaded the
+    /// module and is idle.
+    ///
+    /// # Errors
+    /// As [`Program::load`], or the steps have no QML for `uri`, or the
+    /// program did not load it.
+    pub fn load_one(&mut self, uri: &str) -> Result<(), String> {
+        let project =
+            tempfile::tempdir().map_err(|e| format!("cannot make a project directory: {e}"))?;
+        fs::write(project.path().join("Main.qml"), importing(uri)?)
+            .map_err(|e| format!("cannot write the program's Main.qml: {e}"))?;
+        self.load(project.path(), "Main")?;
+        self.loaded_modules_are(&[uri.to_owned()])
+    }
+
+    fn running(&self) -> Result<&Running, String> {
+        self.running.as_ref().ok_or_else(|| {
+            "the program has not run; use `When the program loads \"Main.qml\"`".to_owned()
+        })
+    }
+
+    /// What the program has written to its errors, which its log goes to.
+    fn said(&self) -> Result<String, String> {
+        let running = self.running()?;
+        fs::read_to_string(&running.errors)
+            .map_err(|e| format!("cannot read what the program wrote: {e}"))
+    }
+
+    /// The running program, or why it is not.
+    fn still_running(&self) -> Result<&Running, String> {
+        let running = self.running()?;
+        match running.ended {
+            None => Ok(running),
+            Some(status) => Err(format!(
+                "the program ended ({status}) before it went idle:\n{}",
+                self.said()?
+            )),
+        }
+    }
+
+    /// Whether the program's log has `text` in it.
+    ///
+    /// # Errors
+    /// It has not, or the program has not run.
+    pub fn log_says(&self, text: &str) -> Result<(), String> {
+        let said = self.said()?;
+        if said.contains(text) {
+            Ok(())
+        } else {
+            Err(format!(
+                "the program's log does not say {text:?}; it says:\n{said}"
+            ))
+        }
+    }
+
+    /// Whether the modules the program's log says it loaded are `wanted`,
+    /// and the libraries it maps under `lib/ljos` are those it loaded
+    /// them from, no fewer and no more: a library the program let go would
+    /// be unmapped, one it opened without saying so would be mapped.
+    ///
+    /// # Errors
+    /// The program ended, or loaded others, or maps others.
+    pub fn loaded_modules_are(&self, wanted: &[String]) -> Result<(), String> {
+        let running = self.still_running()?;
+        let said = self.said()?;
+        let logged = loaded_in_log(&said);
+        let uris: BTreeSet<&str> = logged
+            .iter()
+            .flat_map(|(uris, _)| uris.iter().map(String::as_str))
+            .collect();
+        let want: BTreeSet<&str> = wanted.iter().map(String::as_str).collect();
+        if uris != want {
+            return Err(format!(
+                "the program's log says it loaded {uris:?}, not {want:?}:\n{said}"
+            ));
+        }
+        let from: BTreeSet<String> = logged.into_iter().map(|(_, file)| file).collect();
+        let mapped = mapped_under(running.child.id(), &running.set, MODULES_DIR)?;
+        if mapped != from {
+            return Err(format!(
+                "the program maps {mapped:?} under {MODULES_DIR}, and its log says it loaded modules from {from:?}"
+            ));
+        }
+        Ok(())
+    }
+
+    /// Whether the program maps no file under `dir`, a directory of the set.
+    ///
+    /// # Errors
+    /// It maps one, or has ended.
+    pub fn maps_nothing_under(&self, dir: &str) -> Result<(), String> {
+        let running = self.still_running()?;
+        let mapped = mapped_under(running.child.id(), &running.set, dir)?;
+        if mapped.is_empty() {
+            Ok(())
+        } else {
+            Err(format!("the program maps {mapped:?}"))
+        }
+    }
+
+    /// Whether the program refused to start, saying `text`.
+    ///
+    /// # Errors
+    /// It is running, or ended saying something else, or ended well.
+    pub fn failed_with(&self, text: &str) -> Result<(), String> {
+        let running = self.running()?;
+        let said = self.said()?;
+        match running.ended {
+            None => Err(format!(
+                "the program loaded and went idle; it says:\n{said}"
+            )),
+            Some(status) if status.success() => Err(format!(
+                "the program ended well ({status}); it says:\n{said}"
+            )),
+            Some(_) if said.contains(text) => Ok(()),
+            Some(status) => Err(format!(
+                "the program ended ({status}) without saying {text:?}; it says:\n{said}"
+            )),
+        }
+    }
+
+    /// Waits until the program's own QML says the item that imported the
+    /// module is gone, and the program is idle again. The QML lets the
+    /// item go itself: a set's program takes no orders from outside.
+    ///
+    /// # Errors
+    /// It never says so, or ends.
+    pub fn item_gone(&mut self) -> Result<(), String> {
+        let started = Instant::now();
+        while !self.said()?.contains(GONE) {
+            self.still_running()?;
+            if started.elapsed() >= SETTLE {
+                return Err(format!(
+                    "the program did not let the module's item go within {SETTLE:?}:\n{}",
+                    self.said()?
+                ));
+            }
+            std::thread::sleep(SAMPLE);
+        }
+        let running = self.running.as_mut().ok_or("the program has not run")?;
+        let errors = running.errors.clone();
+        settle("program", &mut running.child, &errors)
+    }
+
+    /// Leaves the idle program alone for `time`, and keeps how much CPU
+    /// time it had before and after.
+    ///
+    /// # Errors
+    /// The program has ended, or its CPU time cannot be read.
+    pub fn leave_idle(&mut self, time: Duration) -> Result<(), String> {
+        let pid = self.still_running()?.child.id();
+        let before = cpu_ticks(pid)?;
+        std::thread::sleep(time);
+        let after = cpu_ticks(pid)?;
+        self.still_running()?;
+        self.idle = Some((before, after));
+        Ok(())
+    }
+
+    /// Whether the program used no CPU time while it was left alone.
+    ///
+    /// # Errors
+    /// It used some, or was not left alone.
+    pub fn used_no_cpu(&self) -> Result<(), String> {
+        match self.idle {
+            None => Err(
+                "the program was not left idle; use `When the program is idle for 2 seconds`"
+                    .to_owned(),
+            ),
+            Some((before, after)) if before == after => Ok(()),
+            Some((before, after)) => Err(format!(
+                "the program used {} ticks of CPU time while it was idle",
+                after.saturating_sub(before)
+            )),
+        }
+    }
+}
+
+/// The variable naming programs laid out already, for a runner with no
+/// Rust to build them with: `<dir>/<flags>/lib/` holds the libraries of
+/// the sets built with those flags, and `<dir>/<flags>/bin/<files>` the
+/// program built from those files, each name a [`key`].
+const PROGRAMS_VAR: &str = "LJOS_DYLIB_PROGRAMS";
+/// The variable naming where a run that builds its programs keeps each
+/// as [`PROGRAMS_VAR`] reads them, before the scenario changes its set.
+const PROGRAMS_OUT_VAR: &str = "LJOS_DYLIB_PROGRAMS_OUT";
+
+/// Lays the set out at `set` from `project`, built with `flags` and with
+/// `root` its root: copied from [`PROGRAMS_VAR`] when that names
+/// programs, else built, and kept in [`PROGRAMS_OUT_VAR`] when that is
+/// set.
+fn provide(project: &Path, root: &str, flags: &[String], set: &Path) -> Result<(), String> {
+    let flags_key = key(&[flags.join(" ").as_bytes(), MODULE_LIBRARIES.as_bytes()]);
+    let mut files = Vec::new();
+    files_below(project, "", &mut files)?;
+    files.sort();
+    let mut parts: Vec<Vec<u8>> = vec![root.as_bytes().to_vec()];
+    for file in &files {
+        parts.push(file.as_bytes().to_vec());
+        parts.push(fs::read(project.join(file)).map_err(|e| format!("cannot read {file}: {e}"))?);
+    }
+    let files_key = key(&parts.iter().map(Vec::as_slice).collect::<Vec<_>>());
+    if let Some(programs) = std::env::var_os(PROGRAMS_VAR) {
+        let built = PathBuf::from(programs).join(&flags_key);
+        let program = built.join("bin").join(&files_key);
+        if !program.is_file() {
+            return Err(format!(
+                "{PROGRAMS_VAR} has no program built with {flags:?} from these files ({}); \
+                 the run that lays them out sets {PROGRAMS_OUT_VAR} and runs this scenario",
+                program.display()
+            ));
+        }
+        copy_tree(&built.join("lib"), &set.join("lib"))?;
+        fs::create_dir_all(set.join("bin")).map_err(|e| format!("cannot make bin/: {e}"))?;
+        copy_runnable(&program, &set.join("bin").join("set"))?;
+        return Ok(());
+    }
+    lay_out(project, root, flags, set)?;
+    if let Some(out) = std::env::var_os(PROGRAMS_OUT_VAR) {
+        let built = PathBuf::from(out).join(&flags_key);
+        // The libraries are the same build for every program with these
+        // flags: the first keeps them.
+        if !built.join("lib").exists() {
+            copy_tree(&set.join("lib"), &built.join("lib"))?;
+        }
+        fs::create_dir_all(built.join("bin")).map_err(|e| format!("cannot make bin/: {e}"))?;
+        copy_runnable(
+            &set.join("bin").join("set"),
+            &built.join("bin").join(&files_key),
+        )?;
+    }
+    Ok(())
+}
+
+/// A name for `parts` that changes when any of them does: FNV-1a over
+/// each part's length and bytes, so the same parts name the same program
+/// in the run that builds it and in the one that copies it.
+fn key(parts: &[&[u8]]) -> String {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut eat = |bytes: &[u8]| {
+        for byte in bytes {
+            hash ^= u64::from(*byte);
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    };
+    for part in parts {
+        eat(&(part.len() as u64).to_le_bytes());
+        eat(part);
+    }
+    format!("{hash:016x}")
+}
+
+/// Copies the directory `from` to `to`, every file runnable: an artifact
+/// a runner downloads has lost its files' modes.
+fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
+    fs::create_dir_all(to).map_err(|e| format!("cannot make {}: {e}", to.display()))?;
+    let entries = fs::read_dir(from).map_err(|e| format!("cannot read {}: {e}", from.display()))?;
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("cannot read {}: {e}", from.display()))?;
+        let path = entry.path();
+        if path.is_dir() {
+            copy_tree(&path, &to.join(entry.file_name()))?;
+        } else {
+            copy_runnable(&path, &to.join(entry.file_name()))?;
+        }
+    }
+    Ok(())
+}
+
+/// Copies the file `from` to `to` and makes it runnable.
+fn copy_runnable(from: &Path, to: &Path) -> Result<(), String> {
+    fs::copy(from, to)
+        .map_err(|e| format!("cannot copy {} to {}: {e}", from.display(), to.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(to, fs::Permissions::from_mode(0o755))
+            .map_err(|e| format!("cannot make {} runnable: {e}", to.display()))?;
+    }
+    Ok(())
+}
+
+/// Lays a set out from `project` with the bundle: the program built with
+/// `flags`, and every module library of [`MODULE_LIBRARIES`].
+fn lay_out(project: &Path, root: &str, flags: &[String], set: &Path) -> Result<(), String> {
+    let workspace = testrun::workspace_root();
+    let out = Command::new(workspace.join("mise-tasks/bundle"))
+        .arg(project)
+        .args(flags)
+        .args(["--with", MODULE_LIBRARIES, "--root", root, "--out"])
+        .arg(set)
+        .current_dir(&workspace)
+        .env_remove("MISE_ORIGINAL_CWD")
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("cannot run the bundle: {e}"))?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "`mise-tasks/bundle {} {} --with {MODULE_LIBRARIES}` failed ({}):\n{}{}",
+            project.display(),
+            flags.join(" "),
+            out.status,
+            String::from_utf8_lossy(&out.stderr),
+            String::from_utf8_lossy(&out.stdout)
+        ))
+    }
+}
+
+/// QML that imports `uri`, makes one item of it in a `Loader`, and lets
+/// the item go a moment later, writing [`GONE`] as it goes.
+fn importing(uri: &str) -> Result<String, String> {
+    let item = match uri {
+        "Qt.labs.lottieqt" => "LottieAnimation",
+        other => {
+            return Err(format!(
+                "the steps have no QML that imports {other:?}; they know \"Qt.labs.lottieqt\""
+            ));
+        }
+    };
+    Ok(format!(
+        r#"import QtQuick
+import {uri}
+
+Item {{
+    Loader {{
+        id: holder
+        sourceComponent: Component {{
+            {item} {{
+                Component.onDestruction: console.log("{GONE}")
+            }}
+        }}
+    }}
+    // Once the program has started: the module's last item goes.
+    Timer {{
+        interval: 200
+        running: true
+        onTriggered: holder.active = false
+    }}
+}}
+"#
+    ))
+}
+
+/// The library bytes `bytes` as another build would have them: each
+/// module header's set id with its first byte changed.
+fn of_another_build(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    let mut other = bytes.to_vec();
+    let mut headers = 0;
+    let mut at = 0;
+    while let Some(found) = other[at..]
+        .windows(MODULE_HEADER.len())
+        .position(|w| w == MODULE_HEADER)
+    {
+        let id = at + found + MODULE_HEADER.len();
+        let Some(byte) = other.get_mut(id) else {
+            break;
+        };
+        *byte ^= 0xff;
+        headers += 1;
+        at = id;
+    }
+    if headers == 0 {
+        return Err("has no module header".to_owned());
+    }
+    Ok(other)
+}
+
+/// The modules each `ljos.modules` line of a log says were loaded, with
+/// the library they were loaded from as the line names it:
+/// `info: module "A" loaded from lib/ljos/liba.so in 1.2 ms`, or
+/// `modules "A", "B" …` for a library of more than one.
+fn loaded_in_log(said: &str) -> Vec<(Vec<String>, String)> {
+    said.lines()
+        .filter_map(|line| {
+            let line = line.trim().strip_prefix("info: ")?;
+            let rest = line
+                .strip_prefix("modules ")
+                .or_else(|| line.strip_prefix("module "))?;
+            let (uris, rest) = rest.split_once(" loaded from ")?;
+            let (file, _) = rest.rsplit_once(" in ")?;
+            let uris: Vec<String> = uris
+                .split(", ")
+                .map(|uri| uri.strip_prefix('"')?.strip_suffix('"').map(str::to_owned))
+                .collect::<Option<_>>()?;
+            Some((uris, file.to_owned()))
+        })
+        .collect()
+}
+
+/// The files under `dir` of the set at `set` that process `pid` maps, by
+/// their path from the set.
+fn mapped_under(pid: u32, set: &Path, dir: &str) -> Result<BTreeSet<String>, String> {
+    let maps = fs::read_to_string(format!("/proc/{pid}/maps"))
+        .map_err(|e| format!("cannot read the program's memory map: {e}"))?;
+    let set = fs::canonicalize(set).map_err(|e| format!("cannot find the set: {e}"))?;
+    let under = set.join(dir);
+    let mut mapped = BTreeSet::new();
+    for line in maps.lines() {
+        // Range, mode, offset, device, inode, then the file, which may have
+        // spaces in its name.
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let Some(path) = words.get(5..).map(|w| w.join(" ")) else {
+            continue;
+        };
+        let file = Path::new(&path);
+        if file.starts_with(&under)
+            && let Ok(from_set) = file.strip_prefix(&set)
+        {
+            mapped.insert(from_set.to_string_lossy().into_owned());
+        }
+    }
+    Ok(mapped)
+}
+
+/// Lays the set out from [`APP`] with the bundle, where the bundle puts a
+/// set when it is given no place, and says where: the last line it prints
+/// is `<set>: <n> bytes in <count> files (…)`.
+fn laid_out() -> Result<PathBuf, String> {
+    let root = testrun::workspace_root();
+    let out = Command::new(root.join("mise-tasks/bundle"))
+        .arg(root.join(APP))
+        .arg("--dylib")
+        .current_dir(&root)
+        // A path is the bundle's own, not one typed where mise was started.
+        .env_remove("MISE_ORIGINAL_CWD")
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("cannot run the bundle: {e}"))?;
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    if !out.status.success() {
+        return Err(format!(
+            "`mise-tasks/bundle {APP} --dylib` failed ({}):\n{}{stdout}",
+            out.status,
+            String::from_utf8_lossy(&out.stderr)
+        ));
+    }
+    stdout
+        .lines()
+        .rev()
+        .find_map(|line| {
+            let (dir, rest) = line.rsplit_once(": ")?;
+            rest.contains(" bytes in ").then(|| PathBuf::from(dir))
+        })
+        .ok_or_else(|| format!("the bundle did not say where it laid the set out:\n{stdout}"))
+}
+
+/// Every file below `dir`, by its path from the set, `/` between parts.
+fn files_below(dir: &Path, prefix: &str, into: &mut Vec<String>) -> Result<(), String> {
+    let entries = fs::read_dir(dir).map_err(|e| format!("cannot read {}: {e}", dir.display()))?;
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("cannot read {}: {e}", dir.display()))?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let path = format!("{prefix}{name}");
+        if entry.path().is_dir() {
+            files_below(&entry.path(), &format!("{path}/"), into)?;
+        } else {
+            into.push(path);
+        }
+    }
+    into.sort();
+    Ok(())
+}
+
+/// A file's name with `<hash>` standing for the `-` and hex digits rustc or
+/// cargo put there, if they put any.
+fn pattern_of(name: &str) -> Result<regex::Regex, String> {
+    let parts: Vec<String> = name.split("<hash>").map(regex::escape).collect();
+    regex::Regex::new(&format!("^{}$", parts.join("(?:-[0-9a-f]+)?")))
+        .map_err(|e| format!("{name:?} is not a name to look for: {e}"))
+}
+
+/// Whether `name` is the shared library `library`, with or without the hash
+/// cargo or rustc may put in its name: `libstd.so` or `libstd-<hex>.so`.
+fn is_library(name: &str, library: &str) -> bool {
+    name.strip_prefix(library)
+        .and_then(|rest| rest.strip_suffix(".so"))
+        .is_some_and(|hash| {
+            hash.is_empty()
+                || hash.strip_prefix('-').is_some_and(|hex| {
+                    !hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit())
+                })
+        })
+}
+
+/// Waits until the copy has used no CPU time for [`QUIET`]: started, its
+/// first frame laid out, and asleep until something happens.
+fn settle(copy: &str, child: &mut Reaped, errors: &Path) -> Result<(), String> {
+    match settle_or_end(copy, child)? {
+        None => Ok(()),
+        Some(status) => {
+            let said = fs::read_to_string(errors).unwrap_or_default();
+            Err(format!(
+                "the {copy} copy of the set's program ended ({status}) before it went idle:\n{said}"
+            ))
+        }
+    }
+}
+
+/// Waits until the copy is idle, as [`settle`] does, or has ended, and
+/// says how if it has: a program that refuses its root ends, and that is
+/// what some scenarios are after.
+fn settle_or_end(copy: &str, child: &mut Reaped) -> Result<Option<ExitStatus>, String> {
+    let started = Instant::now();
+    let mut last = None;
+    let mut since = Instant::now();
+    while started.elapsed() < SETTLE {
+        if let Some(status) = child
+            .try_wait()
+            .map_err(|e| format!("cannot wait for the {copy} copy: {e}"))?
+        {
+            return Ok(Some(status));
+        }
+        let used = cpu_ticks(child.id())?;
+        if last != Some(used) {
+            last = Some(used);
+            since = Instant::now();
+        } else if since.elapsed() >= QUIET {
+            return Ok(None);
+        }
+        std::thread::sleep(SAMPLE);
+    }
+    Err(format!(
+        "the {copy} copy of the set's program was still busy after {SETTLE:?}"
+    ))
+}
+
+/// User and system time, fields 14 and 15 of `/proc/<pid>/stat`, counted
+/// after the name, which may itself hold spaces and parentheses.
+fn cpu_ticks(pid: u32) -> Result<u64, String> {
+    let stat = fs::read_to_string(format!("/proc/{pid}/stat"))
+        .map_err(|e| format!("cannot read how busy process {pid} is: {e}"))?;
+    let after = stat
+        .rsplit_once(')')
+        .map(|(_, after)| after)
+        .ok_or_else(|| format!("/proc/{pid}/stat has no name: {stat}"))?;
+    let fields: Vec<&str> = after.split_whitespace().collect();
+    let tick = |i: usize| fields.get(i).and_then(|f| f.parse::<u64>().ok());
+    match (tick(11), tick(12)) {
+        (Some(user), Some(system)) => Ok(user + system),
+        _ => Err(format!("/proc/{pid}/stat has no CPU times: {stat}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        Dynamic, MODULE_HEADER, RUNTIME, STD, is_library, key, loaded_in_log, of_another_build,
+        pattern_of,
+    };
+
+    #[test]
+    fn readelf_and_objdump_say_the_same_section_the_same() {
+        let readelf = "\
+Dynamic section at offset 0x1d38 contains 30 entries:
+  Tag        Type                         Name/Value
+ 0x0000000000000001 (NEEDED)             Shared library: [libljos_dylib-0a1b2c3d4e5f6789.so]
+ 0x0000000000000001 (NEEDED)             Shared library: [libstd-9f8e7d6c5b4a3210.so]
+ 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]
+ 0x000000000000000f (RPATH)              Library rpath: [$ORIGIN/../lib]
+";
+        let objdump = "\
+Dynamic Section:
+  NEEDED               libljos_dylib-0a1b2c3d4e5f6789.so
+  NEEDED               libstd-9f8e7d6c5b4a3210.so
+  NEEDED               libc.so.6
+  RPATH                $ORIGIN/../lib
+";
+        let want = Dynamic {
+            needed: vec![
+                "libljos_dylib-0a1b2c3d4e5f6789.so".into(),
+                "libstd-9f8e7d6c5b4a3210.so".into(),
+                "libc.so.6".into(),
+            ],
+            rpath: vec!["$ORIGIN/../lib".into()],
+            runpath: vec![],
+        };
+        assert_eq!(Dynamic::from_readelf(readelf), want);
+        assert_eq!(Dynamic::from_objdump(objdump), want);
+        assert_eq!(
+            want.needs_rust_libraries(),
+            [
+                "libljos_dylib-0a1b2c3d4e5f6789.so",
+                "libstd-9f8e7d6c5b4a3210.so"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_runpath_is_told_from_an_rpath() {
+        let readelf =
+            " 0x000000000000001d (RUNPATH)            Library runpath: [$ORIGIN/../lib:/opt/lib]\n";
+        let dynamic = Dynamic::from_readelf(readelf);
+        assert!(dynamic.rpath.is_empty());
+        assert_eq!(dynamic.runpath, ["$ORIGIN/../lib", "/opt/lib"]);
+    }
+
+    #[test]
+    fn a_hash_stands_for_hex_digits_if_any_and_nothing_else_is_loose() {
+        let runtime = pattern_of("lib/libljos_dylib<hash>.so").unwrap();
+        assert!(runtime.is_match("lib/libljos_dylib-0a1b2c3d4e5f6789.so"));
+        assert!(runtime.is_match("lib/libljos_dylib.so"));
+        assert!(!runtime.is_match("lib/libljos_dylib-.so"));
+        assert!(!runtime.is_match("lib/libljos_dylibX0a1b.so"));
+        assert!(!runtime.is_match("lib/libljos_dylib-0a1b.so.old"));
+    }
+
+    #[test]
+    fn a_library_is_told_by_its_name_with_or_without_a_hash() {
+        assert!(is_library("libljos_dylib.so", RUNTIME));
+        assert!(is_library("libljos_dylib-0a1b.so", RUNTIME));
+        assert!(is_library("libstd-64f5f36fb0927694.so", STD));
+        assert!(!is_library("libstd_detect-f99f.so", STD));
+        assert!(!is_library("libljos_dylib-.so", RUNTIME));
+        assert!(!is_library("libljos_dylib.so.1", RUNTIME));
+    }
+
+    #[test]
+    fn a_program_is_named_by_every_part_and_where_each_ends() {
+        let one = key(&[b"Main", b"Main.qml", b"Item {}"]);
+        assert_eq!(one, key(&[b"Main", b"Main.qml", b"Item {}"]));
+        assert_ne!(one, key(&[b"Main", b"Main.qml", b"Item { }"]));
+        // The same bytes split another way are other files.
+        assert_ne!(one, key(&[b"Main", b"Main.qmlItem", b" {}"]));
+        assert_eq!(one.len(), 16);
+    }
+
+    #[test]
+    fn the_log_says_which_modules_came_from_which_library() {
+        let said = "\
+warning: something else
+info: module \"Qt.labs.lottieqt\" loaded from lib/ljos/libljos_lottie.so in 1.4 ms
+info: modules \"A\", \"A.B\" loaded from /opt/mods/liba.so in 0.2 ms
+info: module loaded from nowhere
+";
+        assert_eq!(
+            loaded_in_log(said),
+            [
+                (
+                    vec!["Qt.labs.lottieqt".to_owned()],
+                    "lib/ljos/libljos_lottie.so".to_owned()
+                ),
+                (
+                    vec!["A".to_owned(), "A.B".to_owned()],
+                    "/opt/mods/liba.so".to_owned()
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn another_build_changes_the_set_id_and_nothing_else() {
+        let mut library = b"ELF....".to_vec();
+        library.extend_from_slice(MODULE_HEADER);
+        let start = library.len();
+        library.extend_from_slice(&[0x11; 32]);
+        library.extend_from_slice(b"rest");
+        let other = of_another_build(&library).unwrap();
+        assert_eq!(other.len(), library.len());
+        assert_eq!(other[start], 0x11 ^ 0xff);
+        assert_eq!(other[..start], library[..start]);
+        assert_eq!(other[start + 1..], library[start + 1..]);
+        assert!(of_another_build(b"no header here").is_err());
+    }
+}

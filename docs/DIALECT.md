@@ -18,6 +18,9 @@
   module syntax (§4.25), keeps `///` doc comments as its types'
   descriptions (§4.26), and drops the names it still had from Qt (§4.27);
   M8 in §13. Designed, not built.
+- **Worker (2026-12-05):** `Worker` in `Ljos.Core` runs a typed module on
+  a thread of its own, and the checker types its messages from the
+  module (§4.28). Built.
 - **Decision record:** [ADR 0004](adr/0004-compat-lowering-before-the-ir.md)
   (compat is a lowering pass in front of a Qt-agnostic IR).
 - **Inputs:** [ARCHITECTURE.md](ARCHITECTURE.md) (which wins over this
@@ -1836,7 +1839,7 @@ renames are theirs: they follow when those types are in `Ljos.Ui`.
 | `Screen.pixelDensity` | — | DECISION: kept; it is physical pixels per mm, not the logical DPI `Screen.points` uses, and the corpus has no use of it |
 | `property var` | `property unknown`, or a type | mechanical |
 | `Qt.labs.platform`, `StandardPaths` | `Ljos.Platform` | mechanical |
-| `WorkerScript` | — | DECISION: kept (0 uses); a TS worker module later |
+| `WorkerScript` | `Worker` (`Ljos.Core`, §4.28) | DECISION: kept as Qt's type, which a `.qml` file goes on using; a `.ljos` file writes `Worker`, whose module is typed. Not mechanical: a `.mjs` worker answers through `WorkerScript.sendMessage` and the module through what `onMessage` returns, so the port is by hand |
 | `Canvas`, `Shape` | the same | none; `QtQuick.Shapes` import lowered (§4.2) |
 | `QtQuick.Controls.Basic` | `Ljos.Controls.Basic` | mechanical, for the controls the module has (§4.16) |
 | `QtQuick.Controls` | `Ljos.Controls.Basic`; `Ljos.Controls` by hand | mechanical to `Ljos.Controls.Basic` where the program starts with Basic, so the look stays; kept with another style. A port by hand (docs, examples) takes `Ljos.Controls`, which has every control Basic has (§4.16) |
@@ -3398,10 +3401,10 @@ read it:
     types them, so no line moves. TypeScript's findings are reported at
     the input's spans, through the span map; one in a declaration is
     reported at its module unless the module has findings of its own.
-    `crates/ljos_cli/tests/tsc_accepts.rs` holds M7's exit to this: the
+    `crates/ljos_cli/tests/it/tsc_accepts.rs` holds M7's exit to this: the
     files of every scenario under `features/` with the new syntax in
     them that `ljos check` accepts pass `--tsc` with nothing said, and
-    `tests/docs_site.rs` holds docs/site's examples to the same, where a
+    `tests/it/docs_site.rs` holds docs/site's examples to the same, where a
     TypeScript is installed.
 - **The MCP tools.** `qml_check` and `qml_lint` take `.ts` and `.lts`
   modules as well as QML files, and a directory gives its `.qml` and
@@ -3464,7 +3467,7 @@ desugar, valid TypeScript with the same meaning.**
 - features in `features/` (the scenario first, red, then the code);
 - a page on `docs/site/` in the new dialect, whose `qml` blocks that
   import `Ljos.Ui` pass `ljos check`; S1 adds the test that holds every
-  page to that (`cargo test -p ljos_cli --test site_docs`, run with the
+  page to that (`cargo test -p ljos_cli --test it -- docs_site::`, run with the
   workspace's tests);
 - `ljos migrate` coverage where there is something of Qt's to rewrite:
   every `Qt` member and Qt-named enum (S1) and `XMLHttpRequest`'s shape
@@ -4264,6 +4267,169 @@ DECISION: `Item`, `Rectangle`, `Flickable`, `objectName`, `Loader`,
 `Repeater` and `Component.onCompleted` stay. None says Qt or misleads,
 and every QML reader knows them; renaming them is cost with no gain.
 
+### 4.28 `Worker`: a typed module on a thread of its own
+
+Built 2026-12-05 (#990). Qt's `WorkerScript` runs a `.mjs` file whose
+messages are untyped both ways. A `.ljos` file writes `Worker`
+(`Ljos.Core`) instead. Its `module` names a `.lts` or `.ts` module, and
+the checker types what goes to the worker and what comes back from what
+that module declares.
+
+```ts
+// sort.lts
+export type Request = { readonly items: readonly number[] }
+export type Reply = { readonly sorted: readonly number[]; readonly handled: number }
+let handled = 0
+export function onMessage(message: Request): Reply {
+  handled += 1
+  return { sorted: [...message.items].sort((a, b) => a - b), handled }
+}
+```
+
+```qml
+// Main.ljos
+import Ljos.Core
+Item {
+  property string shown: ""
+  Worker {
+    id: sorter
+    module: "./sort.lts"
+    onMessage: (reply) => shown = `${reply.sorted.join(",")} #${reply.handled}`
+  }
+  function sort(items: number[]) { sorter.postMessage({ items }) }
+}
+```
+
+**The type.** `Worker` has `module` (a string), `postMessage(message)`,
+the signal `message(message)`, `ready` (set once the module's top level
+has run), `terminate()`, and `error`. `error` is empty while the worker
+can run, and says why when it cannot: the module was not shipped with
+the file, or the worker was terminated. A message sent before `ready` is
+answered once it is set. Changing `module` retires the worker and starts
+another; the retired one answers what it was sent before, for a grace.
+`terminate()` stops it at once: what it runs is cut off, and nothing it
+was sent or was answering is delivered, then or after. What is sent
+after is dropped, until a change of `module` starts another. The worker stops when its object goes, as a `WorkerScript` does.
+
+**The module.** It exports `onMessage(message: In): Out | void`, and
+`Out` may be a `Promise`. A value the function returns is posted back,
+and a Promise is settled first; `undefined` posts nothing. The global
+`postMessage(out)` posts more, as many times as the module likes: a
+module that reports progress returns `void` and posts each step. The
+module's own top-level state lives as long as the worker, so `handled`
+above counts every message. It may import other relative modules, which
+run on the worker's thread with it. It has no QML objects and no `Qt`
+global. An exception thrown in `onMessage` is logged as a warning at the
+module's line, and the next message is still answered.
+
+**Typing.** The checker reads the module a `.ljos` file's `Worker` names
+and types the object from it:
+
+- `postMessage` takes `onMessage`'s parameter type. What the file sends
+  is checked against it (`ts-assign-type`).
+- The `message` signal's argument is the union of what `onMessage`
+  returns (its Promise's value for an async one, a Promise in a union
+  too, without `void` and `undefined`) and of every type the module
+  posts with `postMessage`, widened as a variable is. A handler reads it
+  as that type, and a member the module does not give is `ts-no-any`.
+  So `onMessage` writes its return type (`worker-message` when it does
+  not), the worker calls it with the message alone (a parameter after
+  the first is optional or `worker-message`), and the module calls
+  `postMessage` by that name, not through another binding of it.
+- What the file sends is copied as it is, not as the type it is written
+  to: a host object or function passed for an `unknown` parameter is
+  `worker-message` at the argument.
+- Both are copied to the other thread, by the rules `WorkerScript`'s
+  messages follow (`language/worker-script.feature`). A function, a
+  Promise, a QML object, a module, an object of the page's, and a `Map`,
+  an `ArrayBuffer` or a `Uint8Array` (which come out `{}`, `{}` and an
+  object of indexes) in either direction is `worker-message`, said at
+  the type the module writes (`Request.then`), or at what it posts.
+  However the module exports `onMessage` (a function, a `const` bound
+  to an arrow, `export { onMessage }`, or `export { onMessage } from`),
+  a type it does not write is said at its name, as
+  `Parameters<typeof onMessage>[0]` or `ReturnType<typeof onMessage>`.
+- A `list<T>` property the file sends, whole or inside a record, reaches
+  the module as the array it is typed as; its objects come out
+  `undefined`, and the records a script put in it are copied as a
+  script's values are. DECISION: qml6 gives `WorkerScript` an object of the
+  list's indices, which `WorkerScript` keeps, but `Worker`'s module is
+  typed, and a `readonly T[]` with no `length` or `map` would lie.
+
+**The path is written in place.** `module` is a relative path
+(`./sort.lts`, `../work/sort.ts`) written as a string on the object. The
+checker reads the module before the file runs, and the compiler ships it
+with the file, so a path built at run time is `worker-module`. So is a
+path that is not relative or not a `.lts` or `.ts` module, one with no
+module there, and a module that exports no `onMessage`. A script that
+changes `module` writes the new path in place too (`worker.module =
+"./bye.lts"`), names a module the file ships (another `Worker` of the
+file names it), and that module takes and posts the types the object was
+typed with; else it is `worker-module`, since `postMessage` and
+`message` keep the first module's types. At run time, a `module` that
+names nothing the file shipped leaves the worker stopped, with `error`
+set and a warning logged.
+
+**Shipped erased.** The compiler erases the module's types and ships it,
+with the modules it imports, in the file's compiled form (the file's
+`scripts`). The worker's thread runs that JavaScript. No TypeScript is
+parsed at run time (rule 5), so an app that links no compiler still runs
+its workers. Shipping makes nothing on the main thread: the main thread
+makes a script only for an import.
+
+**What runs on the worker is held to it.** A module a Worker names is a
+worker module, and so is every module it imports, however deep. In a
+worker module `Qt` is `worker-scope`, and so are `fetch` and the page's
+classes beside it (`Response`, `Request`, `Headers`, `AbortController`,
+`AbortSignal`, `DOMException`), and an import of a value from
+`@ljos/core`: they are the file's thread's. So is an import of a
+JavaScript file (`.js`, `.mjs`): it ships as a script of the file's
+thread, and the checker does not read it for what the worker lacks; it
+is written as a module beside the one that imports it. The language's own classes
+(`Map`, `ArrayBuffer`, `Uint8Array`, `DisposableStack`) are there. The
+global `postMessage` is known. Elsewhere `postMessage` is an unknown name, as it is in any other
+module.
+
+DECISION: the worker is found by the name the file writes, `Worker`,
+before types are known, so that the module is read and shipped. The
+object is typed only where it is `Ljos.Core`'s `Worker`. A type of
+another module named `Worker` has its module read and shipped, which
+costs a file and changes nothing it does.
+
+DECISION: in a `.qml` file, or one that says `pragma Scripts:
+JavaScript`, the Worker is checked as in the dialect: `worker-module`
+for what its `module` names, and `worker-message` and `worker-scope` in
+the module, whose code runs on a thread with no parser all the same. The
+file's own scripts are not typed, so what it sends and hears is not
+checked against the module.
+
+DECISION: a component built on `Worker` binds its module in its own
+file, which reads, ships and types it. Where the component is used it
+is typed as its table has it: it takes and gives `var`. A `module`
+bound where it is used is `worker-module`, since that file neither reads
+nor ships it.
+
+DECISION: an `onMessage` that declares no parameter is sent `unknown`.
+What it is sent is not read, so anything goes.
+
+DECISION: `worker-scope` is about what only the file's thread has:
+`Qt`, the page's network and `@ljos/core`. A module has no QML scope to
+reach: an id or a property of a file is not a name in any module, and
+`unknown-member` says so already.
+
+DECISION: an `onMessage` whose result or parameter is not written is
+said at its name, as `ReturnType<typeof onMessage>` or
+`Parameters<typeof onMessage>[0]`, when it cannot be copied.
+
+Not built yet:
+
+- a module outside the directories the project reads is not read or
+  shipped, so its Worker is `worker-module`;
+- the editor's check of a worker module alone (the language server, or
+  `ljos check` on the module without its file) does not know it is a
+  worker module, so the global `postMessage` is reported unknown there.
+  A check of the file that names it is right.
+
 ## 5. The checker
 
 ### 5.1 Rules
@@ -4290,6 +4456,9 @@ print. Those the checker builds are marked ✓.
 | ✓ `i18n-concat` (warning) | A translated text is not joined to another value with `+`: the two are one message (§4.13). |
 | ✓ `unknown-route` | A `Link`'s `to` or a `navigate` call's location, written as a string, is matched by a `Route` of the project (ARCHITECTURE.md §10.4). |
 | ✓ `route-params` | A path with parameters (`/users/:id`) is given exactly the parameters it names. |
+| ✓ `worker-module` | A `Worker`'s `module` is a relative path to a `.lts` or `.ts` module, written in place on an object written `Worker`, that exists and exports `onMessage` (§4.28). |
+| ✓ `worker-message` | What goes to a worker and comes back is copied: no function, Promise, QML object, module, object of the page's, `Map`, `ArrayBuffer` or `Uint8Array` in `onMessage`'s parameter, its result, or what the module posts (§4.28). |
+| ✓ `worker-scope` | A worker module, and every module it imports, runs without `Qt`, QML objects, `fetch` and the page's classes, what `@ljos/core` gives, or a JavaScript file it imports; the message says to pass what it needs (§4.28). |
 | ✓ `ts-lts-syntax` | No `match`, `is` or `\|>` in a `.ts` module; the fix renames it to `.lts` and rewrites the imports that name it (§4.21). |
 | ✓ `module-clash` | No `name.ts` and `name.lts` in the same directory: one module name, one file (§4.21). |
 | `qml-ljos-syntax` (error) | No `import Ljos.Ui`, `match`, `is` or `\|>` in a `.qml` file; the fix renames it to `.ljos` and rewrites what names it by its file name (§4.23). |
@@ -4891,7 +5060,7 @@ kept qml/Main.qml:12:5: `Column` is not in Ljos.Ui yet
 - **Unit tests.**
   - `qml_compat` checks each edit, keeping, grouping and the corpus files.
     The corpus is read at run time and skipped when absent, never copied.
-  - `ljos_compiler/tests/compat.rs` checks a project lowered, kept by
+  - `ljos_compiler/tests/it/compat.rs` checks a project lowered, kept by
     group, and lowered again on reload.
   - `ljos_quick::ljos_ui` checks that a face is the native under its names.
 - **Corpus sweep.** Render every runnable example kept and lowered, and
@@ -4935,7 +5104,7 @@ files, so that one merging does not put the others in conflict:
   merges; a lane puts its corpus counts in its PR body.
 - **`crates/qt_types/src/ljos.txt` is generated.** On a conflict, take
   either side and regenerate it with
-  `LJOS_OWN_TYPES=write cargo test -p ljos_cli --test own_types`; never
+  `LJOS_OWN_TYPES=write cargo test -p ljos_cli --test it -- own_types::`; never
   merge it by hand.
 - **A PR is done when it can merge**: `gh pr view N --json
   mergeable,mergeStateStatus` says `MERGEABLE` and `CLEAN`, not when it is

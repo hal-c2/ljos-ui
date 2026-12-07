@@ -29,6 +29,10 @@ use super::{BackendError, Result, SystemDialogAnswer};
 /// The user's home, as the application sees it.
 pub const HOME: &str = "/home/user";
 
+/// The frames a second of the speaker a scenario listens to: not 48 kHz,
+/// so that what is played there is resampled as on most machines.
+const SPEAKER_RATE: u32 = 44_100;
+
 /// The system of one scenario. Each scenario has a new one.
 #[derive(Default)]
 pub struct FakePlatform {
@@ -60,6 +64,15 @@ pub struct FakePlatform {
     /// The system's cameras, which capture what the scenario says; none
     /// unless it says so, and never the machine's own.
     cameras: ljos_media::FakeCameras,
+    /// The system's microphones, each hearing the tone the scenario says;
+    /// none unless it says so, and never the machine's own.
+    microphones: ljos_media::FakeMicrophones,
+    /// The system has Ljós's fake devices (`--fake-media-devices`) in
+    /// place of the scenario's cameras and microphones.
+    fake_devices: bool,
+    /// The system's speaker, which the scenario listens to, when it says
+    /// so; otherwise sound goes nowhere.
+    speaker: Option<Option<ljos_media::FakeSpeaker>>,
 }
 
 /// The system's badge on the application's icon. A system that asks
@@ -126,7 +139,17 @@ impl FakePlatform {
         if let Some(position) = &self.position {
             ljos_positioning::set_service(engine, Rc::new(position.clone()));
         }
-        ljos_media::set_cameras(engine, Rc::new(self.cameras.clone()));
+        if self.fake_devices {
+            // What `ljos run --fake-media-devices` puts in, by the same
+            // call: the scenario's steps then reach the fakes.
+            (self.cameras, self.microphones) = ljos_media::use_fake_devices(engine);
+        } else {
+            ljos_media::set_cameras(engine, Rc::new(self.cameras.clone()));
+            ljos_media::set_microphones(engine, Rc::new(self.microphones.clone()));
+        }
+        if let Some(speaker) = &mut self.speaker {
+            *speaker = Some(ljos_media::use_fake_speaker(engine, SPEAKER_RATE, 2));
+        }
         // A real network, as Qt has: a scenario reaches its own web server
         // on the loopback interface, and nothing else it names answers.
         platform.set_fetcher(Arc::new(HttpFetcher::new()));
@@ -185,6 +208,48 @@ impl FakePlatform {
         } else {
             Err(failed(format!("the system has no camera {name:?}")))
         }
+    }
+
+    /// The system has the microphone `name`, hearing a tone of `hertz`
+    /// peaking at `level`; the first is the default.
+    pub fn add_microphone(&self, name: &str, hertz: f64, level: f32) {
+        self.microphones.add(name, hertz, level);
+    }
+
+    /// The microphone `name` is taken away while the system runs.
+    pub fn microphone_disconnected(&self, name: &str) -> Result<()> {
+        if self.microphones.disconnect(name) {
+            Ok(())
+        } else {
+            Err(failed(format!("the system has no microphone {name:?}")))
+        }
+    }
+
+    /// The system has Ljós's fake cameras and microphones, and none of
+    /// the scenario's.
+    pub fn use_fake_devices(&mut self) {
+        self.fake_devices = true;
+    }
+
+    /// The system has a speaker the scenario listens to.
+    pub fn add_speaker(&mut self) {
+        self.speaker = Some(None);
+    }
+
+    /// What the speaker has played since it was last asked: its rate and
+    /// its first channel.
+    pub fn speaker_played(&self) -> Result<(u32, Vec<f32>)> {
+        let Some(Some(speaker)) = &self.speaker else {
+            return Err(failed("the system has no speaker the scenario listens to"));
+        };
+        let channels = speaker.channels();
+        let first = speaker.drain().into_iter().step_by(channels).collect();
+        Ok((speaker.rate(), first))
+    }
+
+    /// The microphones capturing now, once for each capture.
+    pub fn microphones_capturing(&self) -> Vec<String> {
+        self.microphones.capturing()
     }
 
     /// The system is at the position given, and has a position service.

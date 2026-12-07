@@ -1,4 +1,4 @@
-//! `ljos audit`: loads a QML file without a window, as `ljos render`
+//! `ljos audit`: loads a `.ljos` or `.qml` file without a window, as `ljos render`
 //! does, and runs the design audit (`ljos_audit`) on the scene it shows,
 //! at each point of a matrix of settings.
 //!
@@ -18,8 +18,8 @@ use crate::render;
 
 #[derive(Args)]
 pub struct Audit {
-    /// The QML file to audit. Every `.qml` file in its directory and
-    /// below is part of its project.
+    /// The `.ljos` or `.qml` file to audit. Every `.ljos` and `.qml` file
+    /// in its directory and below is part of its project.
     file: PathBuf,
     /// The settings to audit under: `current` (the scene as it opens),
     /// `full` (also light and dark at normal and high contrast, larger
@@ -66,6 +66,8 @@ pub struct Audit {
     /// The report as JSON on standard output.
     #[arg(long)]
     json: bool,
+    #[command(flatten)]
+    fake_media: crate::fake_media::FakeMedia,
 }
 
 fn parse_matrix(text: &str) -> Result<Matrix, String> {
@@ -105,6 +107,7 @@ impl Audit {
         // every machine.
         ljos::render::set_fonts(ljos::render::Fonts::Bundled);
         render::register_offscreen(&engine);
+        self.fake_media.install(&engine);
         // `Settings` reads and writes the user's configuration: a home of
         // the run's own, so that what one audit's points wrote (a theme
         // that followed the scheme) is not what the next one starts from,

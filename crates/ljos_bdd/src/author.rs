@@ -26,8 +26,10 @@ use serde_json::{Value, json};
 mod desktop;
 mod packed;
 pub(crate) mod rate;
+mod set;
 pub use desktop::Setting;
 pub use packed::{Errors, Given, Log, Packing};
+pub use set::{Dynamic, Mapped, Program, Set, static_program_stands_alone};
 
 use crate::backend::{
     inspector::{self, Answer, Ask, Refusal, Seen},
@@ -1142,6 +1144,15 @@ pub struct Slot {
     /// The files of bytes the scenario gave (fonts, pictures), written
     /// into the project once there is one.
     given: BTreeMap<String, Vec<u8>>,
+    /// The set laid out by `mise run bundle --dylib` that the scenario's
+    /// programs come from.
+    set: Option<Set>,
+    /// How much of the set's runtime each copy of its program mapped and
+    /// was counted, once two of them ran.
+    mapped: Vec<Mapped>,
+    /// A program of a set laid out from the scenario's own files, and the
+    /// modules it loads.
+    program: Option<Program>,
 }
 
 impl std::fmt::Debug for Slot {
@@ -1839,6 +1850,119 @@ impl Slot {
             .settings
             .insert((namespace.to_owned(), key.to_owned()), value);
         Ok(())
+    }
+
+    /// Takes the set laid out by `mise run bundle --dylib`, laying it out
+    /// the first time a scenario of the run asks.
+    ///
+    /// # Errors
+    /// The set cannot be built, or is not laid out as one.
+    pub fn take_set(&mut self) -> Result<(), String> {
+        self.set = Some(Set::find()?);
+        Ok(())
+    }
+
+    fn set(&self) -> Result<&Set, String> {
+        self.set.as_ref().ok_or_else(|| {
+            "the scenario has no set; use `Given a set laid out by the bundle with \"--dylib\"`"
+                .to_owned()
+        })
+    }
+
+    /// Whether the set holds the files `wanted` names and nothing else.
+    ///
+    /// # Errors
+    /// It holds others, or lacks one.
+    pub fn set_holds_only(&self, wanted: &[String]) -> Result<(), String> {
+        self.set()?.holds_only(wanted)
+    }
+
+    /// Whether the set's program looks for the runtime beside itself.
+    ///
+    /// # Errors
+    /// It looks elsewhere, or first where the system says.
+    pub fn set_finds_runtime(&self) -> Result<(), String> {
+        self.set()?.finds_runtime_beside()
+    }
+
+    /// Runs two copies of the set's program until both are idle, and keeps
+    /// how much of the runtime each mapped.
+    ///
+    /// # Errors
+    /// A copy does not start, ends, or never goes idle.
+    pub fn run_set_twice(&mut self) -> Result<(), String> {
+        self.mapped = self.set()?.run_twice()?;
+        Ok(())
+    }
+
+    /// Whether each copy was counted less of the runtime than it mapped:
+    /// its pages were shared with the other, not read twice.
+    ///
+    /// # Errors
+    /// No two copies ran, or one was counted every page it mapped.
+    pub fn runtime_shared(&self) -> Result<(), String> {
+        if self.mapped.len() != 2 {
+            return Err(
+                "no two copies of the set's program ran; use `When two copies of the set's program run headless until both are idle`"
+                    .to_owned(),
+            );
+        }
+        for mapped in &self.mapped {
+            if mapped.pss >= mapped.rss {
+                return Err(format!(
+                    "the {} copy maps {} kB of the runtime and is counted {} kB, all of it: the copies share none of its pages ({:?})",
+                    mapped.copy, mapped.rss, mapped.pss, self.mapped
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// A program of a set built with `flags`, which loads the scenario's
+    /// own files once it is told to.
+    ///
+    /// # Errors
+    /// The flags are not those of a program that loads modules.
+    pub fn build_program(&mut self, flags: &str) -> Result<(), String> {
+        self.program = Some(Program::built_with(flags)?);
+        Ok(())
+    }
+
+    /// A program of a set built with `flags` that has loaded the module
+    /// `uri`, from QML of the steps' own, and is idle.
+    ///
+    /// # Errors
+    /// The set cannot be laid out, or the program did not load the module.
+    pub fn program_that_loaded(&mut self, flags: &str, uri: &str) -> Result<(), String> {
+        let mut program = Program::built_with(flags)?;
+        program.load_one(uri)?;
+        self.program = Some(program);
+        Ok(())
+    }
+
+    /// The scenario's program.
+    ///
+    /// # Errors
+    /// The scenario has none.
+    pub fn program(&mut self) -> Result<&mut Program, String> {
+        self.program.as_mut().ok_or_else(|| {
+            "the scenario has no program; use `Given a program built with \"--dylib\"`".to_owned()
+        })
+    }
+
+    /// Lays the program's set out from the project, with `file` its root,
+    /// and runs it until it is idle or has ended.
+    ///
+    /// # Errors
+    /// `file` is not a QML file, or the set cannot be laid out, or the
+    /// program cannot start.
+    pub fn program_loads(&mut self, files: &Files, file: &str) -> Result<(), String> {
+        let root = file
+            .strip_suffix(".qml")
+            .or_else(|| file.strip_suffix(".ljos"))
+            .ok_or_else(|| format!("{file:?} is not a QML file a set's program starts from"))?;
+        let dir = self.rig(files)?.dir.path().to_path_buf();
+        self.program()?.load(&dir, root)
     }
 
     /// What the last command said.

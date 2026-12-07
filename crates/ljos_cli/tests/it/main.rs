@@ -1,0 +1,22 @@
+//! One linked program for this crate's integration tests instead of one
+//! per file: each file is a module here, so its dependencies link once.
+
+mod android_jni;
+mod android_text_input;
+mod broken_pipe;
+mod check;
+mod check_lint;
+mod check_members;
+mod design;
+mod docs_site;
+mod fmt;
+mod i18n;
+mod migrate;
+mod own_types;
+mod reload_after_write;
+mod run;
+mod shaders;
+mod skills_examples;
+mod smoke;
+mod test;
+mod tsc_accepts;

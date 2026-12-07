@@ -31,7 +31,7 @@ const WRITE: &str = "LJOS_OWN_TYPES";
 
 const STALE: &str = ". This build reads QML against crates/qt_types/src/ljos.txt: if a native \
                      member was added since that was written, write it again with \
-                     `LJOS_OWN_TYPES=write cargo test -p ljos_cli --test own_types`";
+                     `LJOS_OWN_TYPES=write cargo test -p ljos_cli --test it -- own_types::`";
 
 /// One style this crate can carry.
 struct Def {
@@ -145,7 +145,10 @@ fn compile(qml: &Path, stage: &Path, enabled: &[&Def]) -> Vec<(String, Vec<u8>)>
             Ok(c) => {
                 for (module, d) in c.all_diagnostics() {
                     let (_, _, message) = ljos_compiler::text_error(module, d);
-                    println!("cargo:warning={name}: {message}");
+                    println!(
+                        "cargo:warning={name}: {}: {message}",
+                        severity_text(d.severity)
+                    );
                 }
                 failed |= c.has_errors();
                 let bytes = c
@@ -156,7 +159,11 @@ fn compile(qml: &Path, stage: &Path, enabled: &[&Def]) -> Vec<(String, Vec<u8>)>
             }
             Err(ds) => {
                 for d in ds {
-                    println!("cargo:warning={name}: {}", d.message);
+                    println!(
+                        "cargo:warning={name}: {}: {}",
+                        severity_text(d.severity),
+                        d.message
+                    );
                 }
                 failed = true;
             }
@@ -430,6 +437,16 @@ fn color(text: &str) -> Option<u32> {
         6 => Some(0xff00_0000 | v),
         8 => Some(v),
         _ => None,
+    }
+}
+
+/// Cargo's log has one line per diagnostic, so each says whether it is
+/// the kind that makes the build panic.
+fn severity_text(severity: ljos_compiler::Severity) -> &'static str {
+    match severity {
+        ljos_compiler::Severity::Error => "error",
+        ljos_compiler::Severity::Warning => "warning",
+        ljos_compiler::Severity::Hint => "hint",
     }
 }
 

@@ -88,6 +88,8 @@ pub struct Render {
     /// translates the text. Without it, `en-US`, the same on every machine.
     #[arg(long, value_name = "LANGUAGE")]
     language: Option<String>,
+    #[command(flatten)]
+    fake_media: crate::fake_media::FakeMedia,
 }
 
 /// What is done with a file written in Qt's QML (docs/DIALECT.md).
@@ -195,6 +197,7 @@ impl Render {
             ljos::render::Fonts::Bundled
         });
         register_offscreen(&engine);
+        self.fake_media.install(&engine);
         // The picture is taken on a virtual clock, which real sockets would
         // not keep: connections go over the network inside the program,
         // which does, and the picture is the same on every run.
@@ -631,6 +634,7 @@ mod tests {
             theme: None,
             compat: Compat::Keep,
             language: None,
+            fake_media: Default::default(),
         };
         let mut notes = Notes::default();
         let result = r.render(&mut notes);
@@ -691,6 +695,7 @@ mod tests {
             theme: None,
             compat: Compat::Keep,
             language: None,
+            fake_media: Default::default(),
         };
         r.render(&mut Notes::default()).unwrap();
         let image = ljos_render::RgbaImage::from_png(&std::fs::read(out).unwrap()).unwrap();
@@ -851,6 +856,7 @@ mod tests {
             theme: None,
             compat: Compat::Keep,
             language: None,
+            fake_media: Default::default(),
         };
         r.render(&mut Notes::default()).unwrap();
         let image = ljos_render::RgbaImage::from_png(&std::fs::read(out).unwrap()).unwrap();
@@ -878,6 +884,7 @@ mod tests {
             theme: None,
             compat: Compat::Keep,
             language: None,
+            fake_media: Default::default(),
         };
         let mut notes = Notes::default();
         r.render(&mut notes).unwrap();

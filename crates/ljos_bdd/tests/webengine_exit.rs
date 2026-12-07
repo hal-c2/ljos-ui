@@ -1,3 +1,4 @@
+// Kept out of tests/it: sets LJOS_WEBENGINE_ROOT and re-runs its own program as the child.
 //! A run whose last scenario left a web page open still ends.
 //!
 //! A view's browser is told to close when its engine drops, but that

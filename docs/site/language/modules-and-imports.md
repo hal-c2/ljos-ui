@@ -11,7 +11,7 @@ After reading this page, you will be able to import built-in modules, local dire
 
 ## Importing modules, directories, and scripts
 
-Every `.qml` file declares the modules, directories, and scripts it uses with `import` statements at the top of the file:
+Every `.ljos` or `.qml` file declares the modules, directories, and scripts it uses with `import` statements at the top of the file:
 
 ```qml group=imports
 import QtQuick
@@ -75,7 +75,7 @@ function label(count) {
 Ljós supports four forms of `import`:
 
 - **Module imports** (`import Ljos.Ui`, `import Ljos.Controls`, `import Ljos.Design`, or the modules existing QML uses, such as `import QtQuick`, `import QtQuick.Controls` and `import QtQuick.Layouts`): bring the types and singletons of a named module into scope. Adding `as <Namespace>` qualifies those types and their enumerations under `<Namespace>` (for example, `T.Control` or `T.ScrollBar.AlwaysOff`).
-- **Directory imports** (`import "parts"` or `import "look"`): bring all `.qml` component files (and any `pragma Singleton` files or `qmldir` declarations) in that relative directory into scope.
+- **Directory imports** (`import "parts"` or `import "look"`): bring all `.ljos` and `.qml` component files (and any `pragma Singleton` files or `qmldir` declarations) in that relative directory into scope.
 - **TypeScript imports** (`import "filter.ts" as Logic`): load a `.ts` module, check it, and expose what it exports under the qualifier `Logic`. Its types are checked against every call the QML makes.
 - **JavaScript imports** (`import "rules.js" as Rules`): load a `.js` file and expose its top-level functions and variables under the qualifier `Rules`.
 
@@ -89,19 +89,19 @@ A `qmldir` file in a module or directory lists the module's types and singletons
 
 ```text
 module MyProject.Style
-singleton Theme 1.0 Theme.qml
-Card 1.0 Card.qml
+singleton Theme 1.0 Theme.ljos
+Card 1.0 Card.ljos
 ```
 
 Note that `qmldir` directives `depends`, `import`, `optional import`, `prefer`, `plugin`, and `typeinfo` are not implemented yet.
 
 When resolving a relative URL with `Qt.resolvedUrl(path)` or loading an asset from a component, Ljós resolves the address against the file where the call or component is written, following RFC 3986 (removing `.` and `..` segments and keeping a trailing slash on directory paths).
 
-A `url` property keeps a relative address as it is written, as in Qt 6. What uses it resolves it from its own file. So `Avatar { source: "red.png" }`, written in `Main.qml` for an `Avatar` of `Ljos/Components/`, makes the component's `Image` look for `Ljos/Components/red.png`. Resolve the address where you write it, with `Qt.resolvedUrl("red.png")` (`url("red.png")` in `Ljos.Core`), so that it names the file beside `Main.qml`. A component that hands a `url` on to its items can say this in its documentation.
+A `url` property keeps a relative address as it is written, as in Qt 6. What uses it resolves it from its own file. So `Avatar { source: "red.png" }`, written in `Main.ljos` for an `Avatar` of `Ljos/Components/`, makes the component's `Image` look for `Ljos/Components/red.png`. Resolve the address where you write it, with `Qt.resolvedUrl("red.png")` (`url("red.png")` in `Ljos.Core`), so that it names the file beside `Main.ljos`. A component that hands a `url` on to its items can say this in its documentation.
 
 ## Singletons
 
-A QML singleton is a `.qml` file that begins with `pragma Singleton` and is registered with a `singleton` line in `qmldir` (or imported from a directory):
+A singleton is a `.ljos` or `.qml` file that begins with `pragma Singleton` and is registered with a `singleton` line in `qmldir` (or imported from a directory):
 
 ```qml file=Theme.ljos group=theme
 // Theme.ljos

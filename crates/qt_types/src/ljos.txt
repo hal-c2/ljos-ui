@@ -2,10 +2,10 @@
 # style declare them, in the format of `qt_types` (see that crate's
 # documentation). Nothing in it comes from Qt's description of its types.
 #
-# Do not edit: `crates/ljos_cli/tests/own_types.rs` writes this file from a
+# Do not edit: `crates/ljos_cli/tests/it/own_types.rs` writes this file from a
 # running engine, and fails when it is not what the types declare now.
 #
-#     LJOS_OWN_TYPES=write cargo test -p ljos_cli --test own_types
+#     LJOS_OWN_TYPES=write cargo test -p ljos_cli --test it -- own_types::
 #
 # The order things are built in, which is not a circle because this text is
 # committed: `qt_types` compiles this file in; `ljos_controls`' build script
@@ -678,6 +678,7 @@ module Ljos.Core
 	Object Ljos.Core.Object
 	Task Ljos.Core.Task
 	Timer QtQml.Timer
+	Worker Ljos.Core.Worker
 	type Ljos.Core.Clock Clock
 		is uncreatable
 		enum Resolution Second=0 Minute=1 Hour=2 Day=3
@@ -716,6 +717,17 @@ module Ljos.Core
 		signal failed error:var
 		method start
 		method abort
+	type Ljos.Core.Worker Worker
+		prototype QtQml.QtObject named
+		prop module QtQml.string named
+		prop ready QtQml.bool named readonly
+		prop error QtQml.string named readonly
+		signal moduleChanged
+		signal readyChanged
+		signal errorChanged
+		signal message message:var
+		method postMessage
+		method terminate
 
 module Ljos.Design
 	Colors Ljos/Design/Colors.qml
@@ -2228,7 +2240,11 @@ module Ljos.Ui
 
 module Ljos.WebRtc
 	DataChannel Ljos.WebRtc.DataChannel
+	MediaTrack Ljos.WebRtc.MediaTrack
 	PeerConnection Ljos.WebRtc.PeerConnection
+	RtpReceiver Ljos.WebRtc.RtpReceiver
+	RtpSender Ljos.WebRtc.RtpSender
+	RtpTransceiver Ljos.WebRtc.RtpTransceiver
 	WebRtc Ljos.WebRtc.WebRtc
 	type Ljos.WebRtc.DataChannel DataChannel
 		prototype QtQml.QtObject named
@@ -2262,6 +2278,36 @@ module Ljos.WebRtc
 		method send
 		method sendBinary
 		method close
+	type Ljos.WebRtc.MediaTrack MediaTrack
+		prototype QtQml.QtObject named
+		prop kind QtQml.string named
+		prop label QtQml.string named
+		prop trackId QtQml.string named readonly
+		prop enabled QtQml.bool named
+		prop muted QtQml.bool named readonly
+		prop readyState QtQml.string named readonly
+		prop camera QtQml.QtObject named pointer reset
+		prop microphone QtQml.QtObject named pointer reset
+		prop tone QtQml.real named
+		prop pattern QtQml.string named
+		prop videoOutput QtQml.QtObject named pointer reset
+		prop audioOutput QtQml.QtObject named pointer reset
+		prop remote QtQml.bool named readonly
+		signal kindChanged
+		signal labelChanged
+		signal trackIdChanged
+		signal enabledChanged
+		signal mutedChanged
+		signal readyStateChanged
+		signal cameraChanged
+		signal microphoneChanged
+		signal toneChanged
+		signal patternChanged
+		signal videoOutputChanged
+		signal audioOutputChanged
+		signal remoteChanged
+		signal ended
+		method stop
 	type Ljos.WebRtc.PeerConnection PeerConnection
 		prototype QtQml.QtObject named
 		prop iceServers QtQml.var named
@@ -2299,13 +2345,57 @@ module Ljos.WebRtc
 		signal negotiationNeeded
 		signal iceCandidate candidate:var
 		signal dataChannel channel:DataChannel
+		signal track receiver:RtpReceiver track:MediaTrack transceiver:RtpTransceiver streams:list<string>
 		method createOffer returns:int
 		method createAnswer returns:int
 		method setLocalDescription returns:int
 		method setRemoteDescription returns:int
 		method addIceCandidate returns:int
 		method createDataChannel returns:DataChannel
+		method addTrack returns:RtpSender
+		method addTransceiver returns:RtpTransceiver
+		method getTransceivers returns:list<RtpTransceiver>
+		method getSenders returns:list<RtpSender>
+		method getReceivers returns:list<RtpReceiver>
 		method close
+	type Ljos.WebRtc.RtpReceiver RtpReceiver
+		prototype QtQml.QtObject named
+		is uncreatable
+		prop track Ljos.WebRtc.MediaTrack named pointer readonly
+		prop packetsReceived QtQml.int named readonly
+		prop bytesReceived QtQml.real named readonly
+		prop framesDecoded QtQml.int named readonly
+		prop audioLevel QtQml.real named readonly
+		signal trackChanged
+		signal packetsReceivedChanged
+		signal bytesReceivedChanged
+		signal framesDecodedChanged
+		signal audioLevelChanged
+	type Ljos.WebRtc.RtpSender RtpSender
+		prototype QtQml.QtObject named
+		is uncreatable
+		prop track Ljos.WebRtc.MediaTrack named pointer readonly
+		prop packetsSent QtQml.int named readonly
+		prop bytesSent QtQml.real named readonly
+		prop framesEncoded QtQml.int named readonly
+		signal trackChanged
+		signal packetsSentChanged
+		signal bytesSentChanged
+		signal framesEncodedChanged
+	type Ljos.WebRtc.RtpTransceiver RtpTransceiver
+		prototype QtQml.QtObject named
+		is uncreatable
+		prop mid QtQml.var named readonly
+		prop direction QtQml.string named
+		prop currentDirection QtQml.var named readonly
+		prop sender Ljos.WebRtc.RtpSender named pointer readonly
+		prop receiver Ljos.WebRtc.RtpReceiver named pointer readonly
+		signal midChanged
+		signal directionChanged
+		signal currentDirectionChanged
+		signal senderChanged
+		signal receiverChanged
+		method stop
 	type Ljos.WebRtc.WebRtc WebRtc
 		is singleton
 		prop available QtQml.bool named readonly
@@ -2603,6 +2693,7 @@ module QtCore
 
 module QtMultimedia
 	AudioDevice QtMultimedia.AudioDevice
+	AudioInput QtMultimedia.AudioInput
 	AudioOutput QtMultimedia.AudioOutput
 	Camera QtMultimedia.Camera
 	CameraDevice QtMultimedia.CameraDevice
@@ -2622,6 +2713,17 @@ module QtMultimedia
 		prop description QtQml.string named readonly
 		prop isDefault QtQml.bool named readonly
 		prop mode Mode readonly
+	type QtMultimedia.AudioInput AudioInput
+		prototype QtQml.QtObject named
+		prop device QtMultimedia.AudioDevice named pointer
+		prop volume QtQml.real named
+		prop muted QtQml.bool named
+		signal deviceChanged
+		signal volumeChanged
+		signal mutedChanged
+		method setVolume
+		method setMuted
+		method setDevice
 	type QtMultimedia.AudioOutput AudioOutput
 		prototype QtQml.QtObject named
 		prop device QtMultimedia.AudioDevice named pointer
@@ -2657,8 +2759,10 @@ module QtMultimedia
 		prop position Position readonly
 	type QtMultimedia.CaptureSession CaptureSession
 		prototype QtQml.QtObject named
+		prop audioInput QtMultimedia.AudioInput named pointer
 		prop camera QtMultimedia.Camera named pointer
 		prop videoOutput QtQml.QtObject named pointer
+		signal audioInputChanged
 		signal cameraChanged
 		signal videoOutputChanged
 	type QtMultimedia.MediaDevices MediaDevices
@@ -2960,6 +3064,7 @@ module QtQml
 	Qt QtQml.Qt
 	QtObject QtQml.QtObject
 	Timer QtQml.Timer
+	WorkerScript QtQml.WorkerScript
 	bool QtQml.bool
 	int QtQml.int
 	point QtQml.point
@@ -3197,6 +3302,14 @@ module QtQml
 		method start
 		method stop
 		method restart
+	type QtQml.WorkerScript WorkerScript
+		prototype QtQml.QtObject named
+		prop source QtQml.url named
+		prop ready QtQml.bool named readonly
+		signal sourceChanged
+		signal readyChanged
+		signal message messageObject:var
+		method sendMessage
 	type QtQml.ComponentAttached ComponentAttached
 		is uncreatable
 		signal completed
@@ -3450,6 +3563,9 @@ module QtQml.Models
 		is uncreatable
 		prop index QtQml.int named readonly
 		signal indexChanged
+
+module QtQml.WorkerScript
+	WorkerScript QtQml.WorkerScript
 
 module QtQml.XmlListModel
 	XmlListModel QtQml.XmlListModel.XmlListModel
@@ -5626,7 +5742,7 @@ module QtQuick
 		prop selectByKeyboard QtQml.bool named
 		prop hoveredLink QtQml.string named readonly
 		prop baseUrl QtQml.url named reset
-		prop textDocument QtQml.QtObject named pointer readonly
+		prop textDocument QtQuick.TextDocument named pointer readonly
 		prop cursorSelection QtQuick.TextSelection named pointer readonly
 		signal lineCountChanged
 		signal paintedWidthChanged
