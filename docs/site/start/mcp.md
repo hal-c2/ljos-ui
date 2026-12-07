@@ -71,8 +71,9 @@ The same workflows ship as [Agent Skills](https://agentskills.io) in the reposit
 | `writing-scenarios` | `write-feature` |
 | `testing-qml-apps` | `test-app` |
 | `embedding-qml-in-rust` | `embed-in-rust` |
+| `building-ljos-apps` | none |
 
-A skill calls the authoring server's tools, so it needs the `ljos` command on `PATH` and the server connected under the name `ljos`. To install the skills for Claude Code in one project, copy the directories into the project's `.claude/skills/`:
+`building-ljos-apps` has no prompt. It is about cargo and the build of a Rust program on Ljós: one target directory with room, fewer test programs, and linking programs to Ljós's shared runtime (`ljos_dylib`). None of the authoring server's tools takes part in that, so the skill needs only Rust and Cargo. Every other skill calls the authoring server's tools, so it needs the `ljos` command on `PATH` and the server connected under the name `ljos`. To install the skills for Claude Code in one project, copy the directories into the project's `.claude/skills/`:
 
 ```sh
 mkdir -p .claude/skills
