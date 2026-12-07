@@ -227,6 +227,8 @@ ApplicationWindow {
             routes.list = s.routers
         else if (route === "navigated")
             routes.navigated(ok)
+        else if (route === "modules" && ok)
+            modules.show(s)
         else if (route.indexOf("sample-") === 0 && ok)
             overview.part(route.substring(7), s)
     }
@@ -306,7 +308,7 @@ ApplicationWindow {
     // The page shown.
     readonly property var pages: ["Overview", "Processes", "Mailboxes", "Objects", "Logs", "Trace",
                                    "Supervision", "Frames", "Memory", "Models", "Wakes", "Components",
-                                   "Bindings", "Growth", "Routes", "Audit"]
+                                   "Bindings", "Growth", "Routes", "Modules", "Audit"]
     property int page: 0
     onPageChanged: {
         // An error is of the page it was met on.
@@ -359,6 +361,10 @@ ApplicationWindow {
         // A navigation shows another page, which is drawn.
         else if (page === 14 && (all || changed.indexOf("paints") >= 0 || changed.indexOf("reloads") >= 0))
             routes.load()
+        // A library loaded stays loaded, and each load is logged: the log
+        // asks again when one is (`logs.add`).
+        else if (page === 15 && all)
+            modules.load()
         if (all || changed.indexOf("logs") >= 0)
             logs.load()
         if (all || changed.indexOf("traces") >= 0)
@@ -3196,6 +3202,8 @@ ApplicationWindow {
                         since = s.next_since
                         if (s.entries.length === 0)
                             return
+                        if (window.page === 15 && s.entries.some(function(e) { return e.category === "ljos.modules" }))
+                            modules.load()
                         var all = entries.concat(s.entries)
                         var over = Math.max(0, all.length - 2000)
                         entries = all.slice(over)
@@ -7322,6 +7330,125 @@ ApplicationWindow {
                     }
                 }
 
+                // ----- Modules -----------------------------------------
+                // The module libraries the application has loaded
+                // (`app_modules`), first loaded first, the shared runtime
+                // they were built for, and what it could load still. Asked
+                // when the page is shown and when a load is logged
+                // (`ljos.modules`): nothing else changes the list. The
+                // sizes are read by the application when asked, so they
+                // are of that moment.
+                ColumnLayout {
+                    id: modules
+                    spacing: Spacing.xs
+                    property var runtime: null
+                    property var list: []
+                    property var loadable: []
+                    // Whether an answer came: until one does, nothing is
+                    // said of how the application is linked.
+                    property bool known: false
+
+                    function load() {
+                        window.ask("app_modules", {}, "modules")
+                    }
+
+                    function show(s) {
+                        runtime = s.runtime
+                        list = s.modules
+                        loadable = s.loadable
+                        known = true
+                    }
+
+                    // A size the platform cannot tell is left out.
+                    function mapped(m) {
+                        return m ? " · " + m.rss_kib + " KiB resident, " + m.pss_kib + " KiB proportional" : ""
+                    }
+
+                    Text {
+                        Accessible.role: Accessible.Heading
+                        text: "Modules"; color: Colors.text; font.pixelSize: Typography.titleSize; font.bold: true
+                    }
+
+                    Text {
+                        visible: modules.known && modules.runtime === null
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        text: "The application is linked statically: everything it has, it was linked with"
+                        color: Colors.textMuted
+                    }
+
+                    Text {
+                        visible: modules.runtime !== null
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        text: modules.runtime === null ? ""
+                            : "runtime " + modules.runtime.path + " · set " + modules.runtime.set_id.substring(0, 12)
+                              + modules.mapped(modules.runtime.mapped)
+                        color: Colors.text; font.family: window.mono
+                    }
+
+                    Text {
+                        visible: modules.runtime !== null && modules.list.length === 0
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        text: "No module loaded yet"
+                        color: Colors.textMuted
+                    }
+
+                    ScrollView {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        clip: true
+                        contentWidth: availableWidth
+                        Column {
+                            width: parent.width
+                            spacing: Spacing.sm
+                            Repeater {
+                                model: window.page === 15 ? modules.list : []
+                                delegate: Rectangle {
+                                    id: library
+                                    required property var modelData
+                                    width: parent.width
+                                    height: libraryColumn.implicitHeight + 2 * Spacing.sm
+                                    radius: 9
+                                    color: Colors.surfaceRaised
+                                    border.color: Colors.separator
+                                    Column {
+                                        id: libraryColumn
+                                        x: Spacing.sm; y: Spacing.sm
+                                        width: parent.width - 2 * Spacing.sm
+                                        spacing: Spacing.xs
+                                        Text {
+                                            width: parent.width
+                                            wrapMode: Text.Wrap
+                                            text: library.modelData.name + " (" + library.modelData.uris.join(", ") + ")"
+                                            color: Colors.text; font.bold: true; font.pixelSize: Typography.subtitleSize
+                                        }
+                                        Text { width: parent.width; wrapMode: Text.Wrap; text: library.modelData.path; color: Colors.text; font.family: window.mono }
+                                        Text {
+                                            width: parent.width
+                                            wrapMode: Text.Wrap
+                                            text: "loaded in " + library.modelData.load_ms.toFixed(1) + " ms (open "
+                                                + library.modelData.open_ms.toFixed(1) + ", check "
+                                                + library.modelData.check_ms.toFixed(1) + ", register "
+                                                + library.modelData.register_ms.toFixed(1) + ")"
+                                                + modules.mapped(library.modelData.mapped)
+                                            color: Colors.textMuted; font.family: window.mono
+                                        }
+                                    }
+                                }
+                            }
+                            Text {
+                                visible: modules.loadable.length > 0
+                                width: parent.width
+                                wrapMode: Text.Wrap
+                                text: "Not loaded yet: " + modules.loadable.join(", ")
+                                color: Colors.textMuted
+                            }
+                        }
+                    }
+                }
+
                 // ----- Audit -------------------------------------------
                 // The design audit of what the application shows
                 // (`app_audit`), run when Run audit is pressed and never
@@ -7535,7 +7662,7 @@ ApplicationWindow {
                                 anchors.margins: Spacing.xs
                                 clip: true
                                 spacing: 2
-                                model: window.page === 15 ? audit.rows : null
+                                model: window.page === 16 ? audit.rows : null
                                 ScrollBar.vertical: ScrollBar { Accessible.name: "Scroll the findings" }
                                 delegate: Item {
                                     id: arow
