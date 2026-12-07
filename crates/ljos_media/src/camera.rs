@@ -756,13 +756,13 @@ pub struct FakeCameras(Rc<FakeState>);
 #[derive(Default)]
 struct FakeState {
     cameras: RefCell<Vec<CameraInfo>>,
-    /// The cameras that capture by themselves, by id.
-    moving: RefCell<Vec<String>>,
-    /// The engine whose clock paces those cameras.
-    engine: RefCell<Option<WeakEngine>>,
+    /// The cameras that capture by themselves, by id, and the engine
+    /// whose clock paces each.
+    moving: RefCell<Vec<(String, WeakEngine)>>,
     open: RefCell<Vec<(u64, String, CameraFrames)>>,
-    /// A moving camera's captures: when each began, and its next picture.
-    pacing: RefCell<HashMap<u64, (Time, TimerId)>>,
+    /// A moving camera's captures: when each began, its next picture,
+    /// and the engine that wakes it.
+    pacing: RefCell<HashMap<u64, (Time, TimerId, WeakEngine)>>,
     next: Cell<u64>,
 }
 
@@ -787,8 +787,9 @@ impl Drop for FakeCapture {
         if let Some(state) = self.0.upgrade() {
             state.open.borrow_mut().retain(|(n, ..)| *n != self.1);
             let paced = state.pacing.borrow_mut().remove(&self.1);
-            let engine = state.engine.borrow().as_ref().and_then(WeakEngine::upgrade);
-            if let (Some((_, timer)), Some(engine)) = (paced, engine) {
+            if let Some((_, timer, engine)) = paced
+                && let Some(engine) = engine.upgrade()
+            {
                 engine.cancel_call(timer);
             }
         }
@@ -817,15 +818,17 @@ impl FakeCameras {
     /// told from one that moves. The first added is the default.
     pub fn add_moving(&self, engine: &Engine, name: &str) {
         self.add(name);
-        self.0.moving.borrow_mut().push(name.to_owned());
-        *self.0.engine.borrow_mut() = Some(engine.downgrade());
+        self.0
+            .moving
+            .borrow_mut()
+            .push((name.to_owned(), engine.downgrade()));
     }
 
     /// Gives capture `n` its picture of now, and wakes it again for the
     /// next. A late wake skips the pictures it missed, as a camera does.
     fn show(state: &Rc<FakeState>, n: u64, e: &Engine) {
         let now = e.now();
-        let Some(started) = state.pacing.borrow().get(&n).map(|(at, _)| *at) else {
+        let Some(started) = state.pacing.borrow().get(&n).map(|(at, ..)| *at) else {
             return;
         };
         let Some(frames) = state
@@ -846,7 +849,10 @@ impl FakeCameras {
                 FakeCameras::show(&state, n, e);
             }
         });
-        state.pacing.borrow_mut().insert(n, (started, timer));
+        state
+            .pacing
+            .borrow_mut()
+            .insert(n, (started, timer, e.downgrade()));
         // Handed over with nothing borrowed: a tap may look at the cameras.
         frames.frame(moving_picture(shown as u64));
     }
@@ -871,8 +877,11 @@ impl FakeCameras {
 
     /// The camera `name` is unplugged: it is no longer listed, and its
     /// captures stop; the first left is the default, as a system makes
-    /// one. Whether there was such a camera.
+    /// one. A camera added again by that name captures by itself only if
+    /// it is added with [`FakeCameras::add_moving`]. Whether there was
+    /// such a camera.
     pub fn disconnect(&self, name: &str) -> bool {
+        self.0.moving.borrow_mut().retain(|(id, _)| id != name);
         let mut cameras = self.0.cameras.borrow_mut();
         let before = cameras.len();
         cameras.retain(|c| c.id != name);
@@ -918,14 +927,14 @@ impl CameraService for FakeCameras {
             .open
             .borrow_mut()
             .push((n, camera.id.clone(), frames));
-        let moving = self.0.moving.borrow().contains(&camera.id);
         let engine = self
             .0
-            .engine
+            .moving
             .borrow()
-            .as_ref()
-            .and_then(WeakEngine::upgrade);
-        if let (true, Some(engine)) = (moving, engine) {
+            .iter()
+            .find(|(id, _)| *id == camera.id)
+            .and_then(|(_, e)| e.upgrade());
+        if let Some(engine) = engine {
             let started = engine.now();
             let weak = Rc::downgrade(&self.0);
             // Its first picture as soon as the Engine is free: `open` is
@@ -935,7 +944,10 @@ impl CameraService for FakeCameras {
                     FakeCameras::show(&state, n, e);
                 }
             });
-            self.0.pacing.borrow_mut().insert(n, (started, timer));
+            self.0
+                .pacing
+                .borrow_mut()
+                .insert(n, (started, timer, engine.downgrade()));
         }
         Ok(Capture::new(FakeCapture(Rc::downgrade(&self.0), n)))
     }
@@ -1017,20 +1029,14 @@ mod tests {
         assert_eq!(pixel(&first, 639, 100), [0, 0, 191]);
     }
 
-    #[test]
-    fn a_moving_camera_captures_twenty_pictures_a_second_until_it_stops() {
-        let engine = Engine::new();
-        let clock = VirtualClock::new();
-        engine.set_clock(Rc::new(clock.clone()));
-        let cameras = FakeCameras::default();
-        cameras.add_moving(&engine, "fake_device_0");
-        let seen: Arc<Mutex<Vec<u64>>> = Arc::default();
-        let record = Arc::clone(&seen);
+    /// A capture's frames, whose pictures' numbers go to `seen`.
+    fn numbered(engine: &Engine, seen: &Arc<Mutex<Vec<u64>>>) -> CameraFrames {
+        let record = Arc::clone(seen);
         let tap: Tap = (
             1,
             Box::new(move |f: &VideoFrame| lock(&record).push(number(f))),
         );
-        let frames = CameraFrames {
+        CameraFrames {
             shared: Arc::new(Shared {
                 current: AtomicU64::new(1),
                 taps: Mutex::new(vec![tap]),
@@ -1038,8 +1044,24 @@ mod tests {
             }),
             capture: 1,
             camera: ObjectId::default(),
-            post: Platform::of(&engine).poster(),
-        };
+            post: Platform::of(engine).poster(),
+        }
+    }
+
+    fn virtual_engine() -> (Engine, VirtualClock) {
+        let engine = Engine::new();
+        let clock = VirtualClock::new();
+        engine.set_clock(Rc::new(clock.clone()));
+        (engine, clock)
+    }
+
+    #[test]
+    fn a_moving_camera_captures_twenty_pictures_a_second_until_it_stops() {
+        let (engine, clock) = virtual_engine();
+        let cameras = FakeCameras::default();
+        cameras.add_moving(&engine, "fake_device_0");
+        let seen: Arc<Mutex<Vec<u64>>> = Arc::default();
+        let frames = numbered(&engine, &seen);
         let info = cameras.cameras().remove(0);
         assert!(info.is_default);
         let capture = cameras.open(&info, frames).unwrap();
@@ -1054,5 +1076,41 @@ mod tests {
         clock.advance_ms(200);
         engine.advance_timers(engine.now());
         assert_eq!(lock(&seen).len(), 21);
+    }
+
+    #[test]
+    fn each_moving_camera_keeps_the_engine_it_was_added_with() {
+        let (a, clock) = virtual_engine();
+        let (b, _) = virtual_engine();
+        let cameras = FakeCameras::default();
+        cameras.add_moving(&a, "a");
+        cameras.add_moving(&b, "b");
+        let seen: Arc<Mutex<Vec<u64>>> = Arc::default();
+        let info = cameras.cameras().remove(0);
+        let capture = cameras.open(&info, numbered(&a, &seen)).unwrap();
+        assert_eq!(b.next_timer_deadline(), None);
+        for _ in 0..10 {
+            clock.advance_ms(10);
+            a.advance_timers(a.now());
+        }
+        assert_eq!(*lock(&seen), [0, 1, 2]);
+        drop(capture);
+        assert_eq!(a.next_timer_deadline(), None);
+    }
+
+    #[test]
+    fn a_camera_unplugged_and_added_again_by_hand_captures_only_what_it_is_given() {
+        let (engine, clock) = virtual_engine();
+        let cameras = FakeCameras::default();
+        cameras.add_moving(&engine, "cam");
+        assert!(cameras.disconnect("cam"));
+        cameras.add("cam");
+        let seen: Arc<Mutex<Vec<u64>>> = Arc::default();
+        let info = cameras.cameras().remove(0);
+        let _capture = cameras.open(&info, numbered(&engine, &seen)).unwrap();
+        assert_eq!(engine.next_timer_deadline(), None);
+        clock.advance_ms(200);
+        engine.advance_timers(engine.now());
+        assert!(lock(&seen).is_empty());
     }
 }
