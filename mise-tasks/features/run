@@ -215,8 +215,15 @@ fi
 # before the ledger starts, as CI's features-build job builds them, so that a
 # scenario that lays out a program of its own only relinks it. A set named
 # by LJOS_DYLIB_SET, or programs by LJOS_DYLIB_PROGRAMS, are built already.
-if [ "${LJOS_BDD_BACKEND:-ljos}" != qt ]; then
-  wants_set= wants_programs=
+# Which scenarios a tag or name filter keeps is the runner's to say, not
+# this script's: a filtered run builds nothing here, and a runtime-modules
+# scenario it keeps builds what it needs itself, as it did before.
+filtered=''
+for a in ${args[@]+"${args[@]}"}; do
+  case "$a" in -t | --tags | -n | --name) filtered=1 ;; esac
+done
+if [ "${LJOS_BDD_BACKEND:-ljos}" != qt ] && [ -z "$filtered" ]; then
+  wants_set='' wants_programs=''
   while IFS= read -r f; do
     [ -n "$f" ] || continue
     if grep -qsF 'a set laid out by the bundle with "--dylib"' "$f"; then wants_set=1; fi
