@@ -1,5 +1,5 @@
-//! `ljos run`: opens a window on a QML file. With `--watch` the project's
-//! files are watched and every save is applied to the running application
+//! `ljos run`: opens a window on a `.ljos` or `.qml` file. With `--watch`
+//! the project's files are watched and every save is applied to the running application
 //! with its state kept (ARCHITECTURE.md §12.1); what each reload did goes
 //! to stderr. `--mcp` serves the inspector of the running application to
 //! MCP clients on this machine (§19.4, §19.7), with the capabilities it is
@@ -32,11 +32,12 @@ const TYPES_FILE: &str = "ljostypes.json";
 
 #[derive(Args)]
 pub struct Run {
-    /// The entry file, such as `ui/Main.qml`. Its directory is the project,
-    /// unless `--project` names another.
+    /// The entry file, such as `ui/Main.ljos` (or a `.qml` file in Qt's
+    /// QML). Its directory is the project, unless `--project` names
+    /// another.
     file: PathBuf,
     /// The project's directory, when the entry is below it rather than in
-    /// it: a project whose entry is `MediaPlayer/Main.qml` and whose other
+    /// it: a project whose entry is `MediaPlayer/Main.ljos` and whose other
     /// modules are directories beside it (`MediaControls/`), as Qt's
     /// launcher adds the application's directory to the import path.
     #[arg(long, value_name = "DIR")]
