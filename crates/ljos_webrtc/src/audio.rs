@@ -198,8 +198,14 @@ impl Heard {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// Keeps a block of `channels` interleaved at `rate`.
+    /// Keeps a block of `channels` interleaved at `rate`: its newest
+    /// [`HEARD_MOST`] when it is longer, as a late microphone hands over
+    /// every block it missed at once.
     pub fn hear(&self, rate: u32, channels: usize, samples: &[f32]) {
+        let channels = channels.max(1);
+        let most = (u128::from(rate) * HEARD_MOST.as_nanos() / 1_000_000_000) as usize;
+        let skip = (samples.len() / channels).saturating_sub(most) * channels;
+        let samples = &samples[skip..];
         if samples.is_empty() {
             return;
         }
@@ -410,6 +416,20 @@ mod tests {
         let mut out = Vec::new();
         mic.read(FRAME, &mut out);
         assert_eq!(out.len(), 25 * FRAME);
+    }
+
+    #[test]
+    fn a_block_longer_than_half_a_second_keeps_its_newest_half_second() {
+        let heard = Heard::default();
+        let mut mic = MicrophoneSource::new(heard.clone());
+        // Two seconds at once: silence, then the newest half second loud.
+        let mut block = vec![0.0; 3 * RATE as usize / 2];
+        block.extend(std::iter::repeat_n(0.25, RATE as usize / 2));
+        heard.hear(RATE, 1, &block);
+        let mut out = Vec::new();
+        mic.read(FRAME, &mut out);
+        assert_eq!(out.len(), 25 * FRAME);
+        assert!(out.iter().all(|s| (s - 0.25).abs() < 1e-6));
     }
 
     #[test]
