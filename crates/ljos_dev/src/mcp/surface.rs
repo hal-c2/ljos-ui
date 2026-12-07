@@ -379,8 +379,12 @@ impl InspectorSurface {
         {
             waited = Some(self.wait_for_reload(after, a.wait_ms.unwrap_or(0)).await);
         }
+        // Sampled before the UI thread is asked: workers start on the UI
+        // thread, so every worker's inbox in it has an owner whose fields
+        // the UI thread looks at when it answers. One that starts while it
+        // answers is not in it, and is told by the next call.
         let processes = match &kind {
-            Kind::Processes(a) if a.wants_mailboxes() => Some(a.clone()),
+            Kind::Processes(a) if a.wants_mailboxes() => Some((a.clone(), Mailboxes::sample(a))),
             _ => None,
         };
         let holds = match &kind {
@@ -391,13 +395,13 @@ impl InspectorSurface {
         };
         let advises = matches!(&kind, Kind::Frames(a) if a.script);
         let answer = self.ask(kind, per_copy, ctx).await;
-        if let Some(a) = processes {
+        if let Some((a, before)) = processes {
             return match answer {
-                // Sampled after the UI thread looked at the fields, and
-                // masked with what it found.
+                // Masked with what the UI thread found when it looked at
+                // the fields.
                 Ok(reply) => Ok(super::observe::with_mailboxes(
                     reply,
-                    Mailboxes::sample(&a),
+                    before,
                     &a,
                     Owners::Told,
                     per_copy,

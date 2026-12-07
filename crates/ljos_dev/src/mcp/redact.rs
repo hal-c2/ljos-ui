@@ -101,23 +101,39 @@ pub(crate) fn mask_text<S: AsRef<str>>(s: &mut String, secrets: &[S]) {
 /// part of the path, cut when the worker started, before any mask saw the
 /// whole path: a secret that spans the path's last `/` no longer matches
 /// what is left, so the part of the script it covers, the secret's own
-/// last part, is masked too.
+/// last part, is masked too. A script's name may hold ` (` itself, so the
+/// script may start after any of them, and it is masked before the other
+/// secrets are: a shorter one masked first would cut into it.
 pub(crate) fn mask_inbox_name<S: AsRef<str>>(name: &mut String, secrets: &[S]) {
-    mask_text(name, secrets);
-    let Some(open) = name.rfind(" (").filter(|_| name.ends_with(')')) else {
-        return;
-    };
-    let at = open + 2;
-    let script = &name[at..name.len() - 1];
-    let covered = secrets
-        .iter()
-        .filter_map(|s| s.as_ref().rsplit_once(['/', '\\']).map(|(_, last)| last))
-        .filter(|last| !last.is_empty() && script.starts_with(last))
-        .map(str::len)
-        .max();
-    if let Some(len) = covered {
-        name.replace_range(at..at + len, REDACTED);
+    if name.ends_with(')') {
+        let end = name.len() - 1;
+        let lasts: Vec<&str> = secrets
+            .iter()
+            .filter_map(|s| s.as_ref().rsplit_once(['/', '\\']).map(|(_, last)| last))
+            .filter(|last| !last.is_empty())
+            .collect();
+        let mut covered: Vec<std::ops::Range<usize>> = Vec::new();
+        for (open, _) in name.match_indices(" (") {
+            let at = open + 2;
+            let script = &name[at..end];
+            let Some(len) = lasts
+                .iter()
+                .filter(|last| script.starts_with(**last))
+                .map(|last| last.len())
+                .max()
+            else {
+                continue;
+            };
+            match covered.last_mut() {
+                Some(prev) if at <= prev.end => prev.end = prev.end.max(at + len),
+                _ => covered.push(at..at + len),
+            }
+        }
+        for range in covered.into_iter().rev() {
+            name.replace_range(range, REDACTED);
+        }
     }
+    mask_text(name, secrets);
 }
 
 /// A refusal is an answer too: what a method threw or a script said may
