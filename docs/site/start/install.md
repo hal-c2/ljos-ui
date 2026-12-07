@@ -51,22 +51,24 @@ Usage: ljos <COMMAND>
 Commands:
   mcp      Serve the authoring MCP server on stdio
   i18n     Translation catalogues
-  check    Compile QML projects and report what the compiler says; with `--stats`, how many
-           expressions run in the tier-1 binding VM
+  check    Compile projects of `.ljos` and `.qml` files and report what the compiler says; with
+           `--stats`, how many expressions run in the tier-1 binding VM
   types    The table of types Ljós's API is checked against, for another tool: `--dts` writes it as
            TypeScript declarations
   lsp      Serve the language server protocol on stdio, for an editor: what `ljos check` finds in an
-           open QML file, `.ts` or `.lts` module, at its place in the text, and the rename of a
-           `.ts` module to `.lts`
-  audit    Run the design audit on what a QML file shows, under a matrix of settings (colour scheme,
-           contrast, text size, window size); exits with 1 when it finds an error
-  run      Open a window on a QML file; with `--watch`, apply every save to the running application
+           open `.ljos` or `.qml` file, `.ts` or `.lts` module, at its place in the text, and the
+           rename of a `.ts` module to `.lts`
+  audit    Run the design audit on what a `.ljos` or `.qml` file shows, under a matrix of settings
+           (colour scheme, contrast, text size, window size); exits with 1 when it finds an error
+  run      Open a window on a `.ljos` or `.qml` file; with `--watch`, apply every save to the
+           running application
   render   Draw a project to a PNG without a window, after letting a stated time pass; what `mise
            run gallery` renders with
-  test     Run the `TestCase`s of `tst_*.qml` files on a virtual clock and print the results as Qt's
-           runner for QML tests does; the exit status is the number of failed tests
-  fmt      Lay QML files out the one way the formatter knows: `--check` says which files are not
-           laid out, `--diff` shows what would change
+  test     Run the `TestCase`s of `tst_*.ljos` and `tst_*.qml` files on a virtual clock and print
+           the results as Qt's runner for QML tests does; the exit status is the number of failed
+           tests
+  fmt      Lay `.ljos` and `.qml` files out the one way the formatter knows: `--check` says which
+           files are not laid out, `--diff` shows what would change
   migrate  Rewrite files in Qt's QML in Ljós's own API (`Ljos.Ui`), with the edits `ljos render
            --compat=lower` makes as a file loads; without `--write`, say what would change
   shaders  Compile the GLSL 440 shaders of `ShaderEffect`s to `.ljsh` files beside them, for an

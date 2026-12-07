@@ -1,5 +1,5 @@
-//! `ljos test`: runs the `TestCase`s of `tst_*.qml` files and prints what
-//! Qt's runner for QML tests prints, and the tests of `*.test.ts` files
+//! `ljos test`: runs the `TestCase`s of `tst_*.ljos` and `tst_*.qml` files
+//! and prints what Qt's runner for QML tests prints, and the tests of `*.test.ts` files
 //! (Ljos.Test, docs/adr/0005-ljos-test.md), which it reports as TAP.
 //!
 //! The runner itself is `ljos_test::qttest`, which is given compiled files
@@ -48,8 +48,8 @@ const MAX_IMPORT_DIRS: usize = 20_000;
 
 #[derive(Args)]
 pub struct Test {
-    /// Test files (`tst_*.qml`, `*.test.ts`), or directories searched for
-    /// them. The current directory when none is given.
+    /// Test files (`tst_*.ljos`, `tst_*.qml`, `*.test.ts`), or directories
+    /// searched for them. The current directory when none is given.
     paths: Vec<PathBuf>,
     /// A directory of modules only the tests import. May be given more
     /// than once; `-import`, as Qt's runner spells it, is read too.

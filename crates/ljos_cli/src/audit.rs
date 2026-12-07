@@ -1,4 +1,4 @@
-//! `ljos audit`: loads a QML file without a window, as `ljos render`
+//! `ljos audit`: loads a `.ljos` or `.qml` file without a window, as `ljos render`
 //! does, and runs the design audit (`ljos_audit`) on the scene it shows,
 //! at each point of a matrix of settings.
 //!
@@ -18,8 +18,8 @@ use crate::render;
 
 #[derive(Args)]
 pub struct Audit {
-    /// The QML file to audit. Every `.qml` file in its directory and
-    /// below is part of its project.
+    /// The `.ljos` or `.qml` file to audit. Every `.ljos` and `.qml` file
+    /// in its directory and below is part of its project.
     file: PathBuf,
     /// The settings to audit under: `current` (the scene as it opens),
     /// `full` (also light and dark at normal and high contrast, larger
