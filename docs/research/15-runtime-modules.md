@@ -573,6 +573,19 @@ does no work while idle (below).
 - **MCP.** An inspector tool, `modules`, returns the same list. Every
   capability is an MCP tool first, and `ljos observe` shows it as a tab of
   its own. Each row has the mapped size, from `/proc/self/smaps` on Linux.
+  As built (D3): the tool is `app_modules`, named as every inspector tool
+  is. It answers `runtime` (path from the set's root, set id and mapped
+  size, or `null` when linked statically), `modules` (name, URIs, path,
+  set id, `load_ms` with `open_ms`, `check_ms` and `register_ms` beside
+  it, mapped size) and `loadable`, the URIs the manifests name that are
+  not loaded yet. The mapped size is `{rss_kib, pss_kib}`, the sums of
+  `Rss` and `Pss` over the library's mappings, read from
+  `/proc/self/smaps` only when the tool is called; elsewhere it is `null`
+  until D9. The Observer's Modules page sits before Audit, which stays
+  the last; it asks when shown and when an `ljos.modules` line comes in
+  on the logs `app_watch` already delivers, with no timer. A set's
+  program serves the inspector only when built with `--inspector`, so the
+  scenario's program is built with `--dylib --inspector`.
 - **Errors** are ordinary load errors, `EngineError::Load`. They reach the
   same places as a compile error today: the reload error, the ShellLoader's
   `error`, and the fault sink.
@@ -652,7 +665,7 @@ Each step is one PR. Its scenarios leave `@backlog` as its code lands.
 | D1 | **The runtime as a shared library on Linux.** A `ljos_dylib` crate (`crate-type = ["dylib"]`, the `ljos` facade's `shell` features re-exported). A `dylib` profile, `release` with no LTO. `mise run bundle --dylib` lays out `bin/`, `lib/libljos_dylib<hash>.so` and `lib/libstd<hash>.so`, with an `RPATH` of `$ORIGIN/../lib` (not a `RUNPATH`, which is searched only for the program's own needs, not for what the runtime and its modules load in turn, and comes after `LD_LIBRARY_PATH`). `bundle --report` weighs each file. packed-app's `--with` list gains `user-qml`, `media` and `pdf`. Three scenarios: the layout, two programs sharing pages, and the static build unchanged. | Measured sharing. The layout that tests and tools move onto. | — |
 | D1b | **A smaller export surface.** Measure, then take what pays: a version script that exports only what the set's modules and the facade's public API reach, so `--gc-sections` can drop the rest; `#[inline]` and generic instances that need not cross the boundary; `pub` items of inner crates made `pub(crate)`. The target is a runtime whose file and touched pages are close to a static program's. | A lone program on the runtime close to a static one in memory | D1 |
 | D2 | **The loader and the first module: Lottie.** `ModuleLoader`, the header and set id, `modules.json`. `check_imports` and the oracle ask the loader. `Engine::loaded_modules`, the log line, and the error messages. `ljos_lottie` built as `lib/ljos/libljos_lottie.so`. As built: the crate `ljos_lottie_module` wraps `ljos_lottie` in `export_module!`, and `bundle --dylib --with lottie` builds it in the program's cargo run. The scenarios build their set with `--with lottie`, since a set carries only the modules asked for. | A module loaded on import, refused when from another build, and reported | D1 |
-| D3 | **The inspector tool and Observer tab.** `modules` in the inspector's tools, with mapped size. A tab in `ljos observe`. | What is loaded is visible to agents and people | D2 |
+| D3 | **The inspector tool and Observer tab.** `modules` in the inspector's tools, with mapped size. A tab in `ljos observe`. As built: the tool is `app_modules`, the tab is Modules before Audit, and the scenario's program is built with `--dylib --inspector` (§4.5). | What is loaded is visible to agents and people | D2 |
 | D4 | **The compiler as a module.** `UserQml`'s configuration moves to the runtime, and the `UserLayer` hook goes to the shell. The `compiler` module (compiler, front end, parser, user host) loads on the user's first file. | Programs users may change stop mapping the parser until they do | D2 |
 | D5 | **The small import modules and PDF.** XML, JSON model, local storage, folder list, timeline, positioning and PDF, each a module. `register_module_hint` gives way to the manifest. | Each program maps only what it imports | D2 |
 | D6 | **Media and the web engine.** The shell's `media` and `webengine` hooks become registered ones. FilmCraft's codecs live in `media`, and `ljos_webengine` sits beside `libcef.so`. | The two largest optional parts out of programs that do not use them | D2 |
