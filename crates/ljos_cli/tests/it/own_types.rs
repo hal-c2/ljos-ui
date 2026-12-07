@@ -227,6 +227,15 @@ impl<'a> Types<'a> {
         near.iter().find_map(|uri| self.modules.get(uri)?.get(name))
     }
 
+    /// The type `name` is in a file that imports a module `uri` comes with,
+    /// not counting `uri`'s own.
+    fn imported(&self, uri: &str, name: &str) -> Option<&Registered> {
+        let near = self.with_imports(uri);
+        near[1..]
+            .iter()
+            .find_map(|uri| self.modules.get(uri)?.get(name))
+    }
+
     /// The type a property of a type of `module` means by `name`: the one a
     /// file that imports the module has by that name, or else the native
     /// type of that name anywhere, or else any type of that name. A native
@@ -304,7 +313,16 @@ impl<'a, 'c> Module<'a, 'c> {
         }
         for (name, registered) in &all.modules[self.uri] {
             let home = &all.homes[&registered.id];
-            exports.insert(name.clone(), home.class.clone());
+            // What an import gives as the same type is the import's to give.
+            // Copied here, it would stay Ljós's where another table
+            // describes the imported module: a style would miss a control
+            // of Qt's Basic that Ljós's Basic has not.
+            let given = all
+                .imported(self.uri, name)
+                .is_some_and(|imported| imported.id == registered.id);
+            if !given {
+                exports.insert(name.clone(), home.class.clone());
+            }
             if home.module == self.uri {
                 self.claim(&home.class, &registered.meta);
                 self.describe(&registered.meta, &home.class, true);
