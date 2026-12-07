@@ -30,48 +30,58 @@ pub(crate) fn modules(engine: &Engine) -> ToolReply {
         .into_iter()
         .filter(|uri| !loaded.iter().any(|m| m.uris.contains(uri)))
         .collect();
+    // Each library's smaps is read once, so the text and the JSON tell the
+    // same figures.
+    let runtime = runtime.map(|r| {
+        let mapped = r.mapped_size();
+        (r, mapped)
+    });
+    let loaded: Vec<_> = loaded
+        .iter()
+        .map(|m| (m, m.mapped_size()))
+        .collect();
     let mut lines = Vec::new();
     match &runtime {
-        Some(r) => lines.push(format!(
+        Some((r, mapped)) => lines.push(format!(
             "runtime {} (set {}){}",
             r.shown_path(),
             r.set_id,
-            mapped_text(r.mapped_size())
+            mapped_text(*mapped)
         )),
         None => lines.push(
             "The program is linked statically: everything it has, it was linked with.".to_owned(),
         ),
     }
-    for m in &loaded {
+    for (m, mapped) in &loaded {
         lines.push(format!(
             "{} ({}) from {} in {:.1} ms{}",
             m.name,
             m.uris.join(", "),
             m.shown_path(),
             ms(m.load_time()),
-            mapped_text(m.mapped_size())
+            mapped_text(*mapped)
         ));
     }
     if !loadable.is_empty() {
         lines.push(format!("can load: {}", loadable.join(", ")));
     }
     let value = json!({
-        "runtime": runtime.as_ref().map(runtime_json),
-        "modules": loaded.iter().map(module_json).collect::<Vec<_>>(),
+        "runtime": runtime.as_ref().map(|(r, mapped)| runtime_json(r, *mapped)),
+        "modules": loaded.iter().map(|(m, mapped)| module_json(m, *mapped)).collect::<Vec<_>>(),
         "loadable": loadable,
     });
     ToolReply::from(value).with_text(lines.join("\n"))
 }
 
-fn runtime_json(r: &RuntimeLibrary) -> Value {
+fn runtime_json(r: &RuntimeLibrary, mapped: Option<MappedSize>) -> Value {
     json!({
         "path": r.shown_path(),
         "set_id": r.set_id,
-        "mapped": r.mapped_size().map(mapped_json),
+        "mapped": mapped.map(mapped_json),
     })
 }
 
-fn module_json(m: &LoadedModule) -> Value {
+fn module_json(m: &LoadedModule, mapped: Option<MappedSize>) -> Value {
     json!({
         "name": m.name,
         "uris": m.uris,
@@ -81,7 +91,7 @@ fn module_json(m: &LoadedModule) -> Value {
         "open_ms": ms(m.open),
         "check_ms": ms(m.check),
         "register_ms": ms(m.register),
-        "mapped": m.mapped_size().map(mapped_json),
+        "mapped": mapped.map(mapped_json),
     })
 }
 
@@ -97,7 +107,10 @@ fn mapped_json(size: MappedSize) -> Value {
 
 fn mapped_text(size: Option<MappedSize>) -> String {
     size.map_or_else(String::new, |s| {
-        format!(", {} KiB resident, {} KiB proportional", s.rss_kib, s.pss_kib)
+        format!(
+            ", {} KiB resident, {} KiB proportional",
+            s.rss_kib, s.pss_kib
+        )
     })
 }
 
