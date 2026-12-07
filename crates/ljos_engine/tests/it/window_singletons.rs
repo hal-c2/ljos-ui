@@ -4,7 +4,7 @@
 //! QML author sees it is in `features/language/singletons-per-window.feature`;
 //! these tests cover the Rust side: `singleton_in`, the listener and a
 //! reload. Tier 1, which needs a compile that knows the type, is in
-//! `crates/ljos/tests/singletons.rs`.
+//! `crates/ljos/tests/it/singletons.rs`.
 
 use crate::support;
 

@@ -14,7 +14,7 @@
 # 12 pixels and 23.96875 at 24. Seen on Qt 6.11.1 on macOS (cocoa), Qt
 # applies it twice there, CoreText's advances carrying it and its shaper
 # adding it again: 19.1875 at 12 and at 24, 21.59375 at 18 where it is 0.
-# Ljós follows CoreText (#253); crates/ljos_text/tests/system_font_tracking.rs
+# Ljós follows CoreText (#253); crates/ljos_text/tests/it/system_font_tracking.rs
 # holds San Francisco to CoreText's own advances.
 
 Feature: A font's tracking

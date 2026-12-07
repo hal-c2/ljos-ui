@@ -2236,6 +2236,7 @@ impl Engine {
         } else {
             self.literal_value(inst, lit)
         };
+        let v = self.resolved_on_assignment(inst, t, v);
         if let Err(e) = self.write_internal(t.obj, t.prop, v, WriteKind::Initial) {
             if object {
                 // Qt runs an object as a binding, and says so where it is.
@@ -2245,6 +2246,39 @@ impl Engine {
             }
             let at = self.declared_at(t.obj).unwrap_or_default();
             self.warn(format!("{at}{e}"));
+        }
+    }
+
+    /// `v`, written in `inst`'s file to `t`, with a relative address made
+    /// whole against that file when the engine resolves urls on assignment
+    /// and what `t` stands for, through its aliases, holds urls. The file
+    /// that writes the address is the one it was written beside; the file
+    /// of an alias's target, whose `Image` would resolve it otherwise, is
+    /// not.
+    fn resolved_on_assignment(&self, inst: &Rc<Instance>, t: &Target, v: Value) -> Value {
+        if !self.inner.resolve_urls_on_assignment.get() {
+            return v;
+        }
+        let (obj, prop) = self.redirect(t.obj, t.prop);
+        let ty = self.declared_type(&Target { obj, prop });
+        let join = |s: &Atom| match s.as_str() {
+            "" => Value::String(s.clone()),
+            rel => Value::String(Atom::new(&self.join_from(inst.url(), rel))),
+        };
+        match (ty, v) {
+            (Some(TypeTag::Url), Value::String(s)) => join(&s),
+            (Some(TypeTag::List(Some(elem))), Value::List(items)) if elem.as_str() == "url" => {
+                Value::list(
+                    items
+                        .iter()
+                        .map(|item| match item {
+                            Value::String(s) => join(s),
+                            other => other.clone(),
+                        })
+                        .collect(),
+                )
+            }
+            (_, v) => v,
         }
     }
 

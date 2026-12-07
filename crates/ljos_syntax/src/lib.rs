@@ -62,6 +62,13 @@
 //! that walks the tree sees only TypeScript. [`parse_lowered`] keeps the
 //! desugared text and its spans, for the compiler, which reads that text.
 //!
+//! # Doc comments
+//!
+//! A `///` comment before a declaration describes it (docs/DIALECT.md
+//! §4.26). It stays a comment in [`Parsed::comments`]; [`docs::doc_comments`]
+//! says which declaration each describes, reading the comments beside the
+//! tree, so the grammar has no part in it.
+//!
 //! # Trees and arenas
 //!
 //! Every binding value, handler and function in the tree is an ordinary Oxc
@@ -84,6 +91,7 @@ pub use oxc_parser::qml::ast;
 use oxc_diagnostics::OxcDiagnostic;
 use oxc_parser::Parser;
 
+pub mod docs;
 mod imports;
 mod literals;
 mod sugar;
