@@ -372,7 +372,7 @@ fn worker_rows(engine: &Engine) -> Vec<Value> {
 
 /// The text of an answer, from its structured content, so that it says
 /// what the advisor put in.
-fn text(v: &Value) -> String {
+pub(crate) fn text(v: &Value) -> String {
     let mut text = String::new();
     let us_ms = |p: &str| v[p].as_f64().unwrap_or(0.0) / 1000.0;
     if v["window_ms"].is_null() {

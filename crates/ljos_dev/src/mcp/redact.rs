@@ -97,6 +97,29 @@ pub(crate) fn mask_text<S: AsRef<str>>(s: &mut String, secrets: &[S]) {
     }
 }
 
+/// Masks a worker's inbox name, `owner (script)`. Its script is the last
+/// part of the path, cut when the worker started, before any mask saw the
+/// whole path: a secret that spans the path's last `/` no longer matches
+/// what is left, so the part of the script it covers, the secret's own
+/// last part, is masked too.
+pub(crate) fn mask_inbox_name<S: AsRef<str>>(name: &mut String, secrets: &[S]) {
+    mask_text(name, secrets);
+    let Some(open) = name.rfind(" (").filter(|_| name.ends_with(')')) else {
+        return;
+    };
+    let at = open + 2;
+    let script = &name[at..name.len() - 1];
+    let covered = secrets
+        .iter()
+        .filter_map(|s| s.as_ref().rsplit_once(['/', '\\']).map(|(_, last)| last))
+        .filter(|last| !last.is_empty() && script.starts_with(last))
+        .map(str::len)
+        .max();
+    if let Some(len) = covered {
+        name.replace_range(at..at + len, REDACTED);
+    }
+}
+
 /// A refusal is an answer too: what a method threw or a script said may
 /// hold what a field hides.
 pub(crate) fn mask_error(e: &mut SurfaceError, secrets: &[String]) {
@@ -227,6 +250,36 @@ impl SecretBook {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_inbox_names_no_part_of_a_secret_that_was_its_script_path() {
+        let shown = |name: &str, secrets: &[&str]| {
+            let mut name = name.to_owned();
+            mask_inbox_name(&mut name, secrets);
+            name
+        };
+        let path = ["private/secret.js"];
+        assert_eq!(
+            shown("WorkerScript \"keeper\" (secret.js)", &path),
+            "WorkerScript \"keeper\" (<redacted>)"
+        );
+        // Only what the secret covers of the script is masked.
+        assert_eq!(
+            shown("WorkerScript \"keeper\" (secret.js)", &["app\\sec"]),
+            "WorkerScript \"keeper\" (<redacted>ret.js)"
+        );
+        assert_eq!(
+            shown("w hunter2 (rest.js)", &["hunter2"]),
+            "w <redacted> (rest.js)"
+        );
+        // A secret that is no path, or ends in a `/`, covers nothing the
+        // path's last part alone shows.
+        assert_eq!(
+            shown("w (secret.js)", &["secret", "private/"]),
+            "w (<redacted>.js)"
+        );
+        assert_eq!(shown("w (rest.js)", &path), "w (rest.js)");
+    }
 
     #[test]
     fn a_secret_stays_known_after_its_field_lets_it_go() {

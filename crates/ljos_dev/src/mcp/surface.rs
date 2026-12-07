@@ -23,6 +23,7 @@ use tokio::sync::oneshot;
 
 use super::args::{self, Act, INSTRUCTIONS, Kind, Resource, SERVER_NAME};
 use super::holders::Holders;
+use super::observe::{Mailboxes, Owners};
 use super::redact::SharedMasks;
 use super::reload::{ReloadFeed, ReloadState};
 use super::watch::ChangeFeed;
@@ -314,18 +315,23 @@ impl InspectorSurface {
         }
         if let Kind::Processes(a) = &kind
             && !a.wants_the_ui_thread()
-            && !super::observe::names_an_owner()
         {
             // Read here, so a UI thread that is stuck still shows its
             // inbox filling up. A worker's inbox, named after its owner,
             // waits for the UI thread to look at what the fields hold,
-            // and is told without it when it does not answer.
-            return Ok(super::observe::with_mailboxes(
-                ToolReply::from(json!({})),
-                a,
-                per_copy,
-                &self.masks.get(),
-            ));
+            // and is withheld when it does not answer. What is told is
+            // the sample that was asked whether it names an owner.
+            let mailboxes = Mailboxes::sample(a);
+            if !mailboxes.name_an_owner() {
+                return Ok(super::observe::with_mailboxes(
+                    ToolReply::from(json!({})),
+                    mailboxes,
+                    a,
+                    Owners::Told,
+                    per_copy,
+                    &self.masks.get(),
+                ));
+            }
         }
         if let Kind::Watch(a) = &kind {
             let wait = a.wait_ms.unwrap_or(super::watch::DEFAULT_WAIT_MS);
@@ -387,20 +393,28 @@ impl InspectorSurface {
         let answer = self.ask(kind, per_copy, ctx).await;
         if let Some(a) = processes {
             return match answer {
+                // Sampled after the UI thread looked at the fields, and
+                // masked with what it found.
                 Ok(reply) => Ok(super::observe::with_mailboxes(
                     reply,
+                    Mailboxes::sample(&a),
                     &a,
+                    Owners::Told,
                     per_copy,
                     &self.masks.get(),
                 )),
                 // A UI thread that does not answer is what the
-                // mailboxes are looked at for: they are still told.
+                // mailboxes are looked at for: they are still told. A
+                // worker's inbox is not: its owner's name may hold what a
+                // field the UI thread never looked at holds.
                 Err(e) if matches!(e.code, ErrorCode::Timeout | ErrorCode::Busy) => {
                     let reply = ToolReply::from(json!({ "ui_thread": e.message.clone() }))
                         .with_text(e.message);
                     Ok(super::observe::with_mailboxes(
                         reply,
+                        Mailboxes::sample(&a),
                         &a,
+                        Owners::Withheld,
                         per_copy,
                         &self.masks.get(),
                     ))

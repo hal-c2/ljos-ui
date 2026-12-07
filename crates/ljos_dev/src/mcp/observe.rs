@@ -150,33 +150,75 @@ fn micros(d: std::time::Duration) -> u64 {
     u64::try_from(d.as_micros()).unwrap_or(u64::MAX)
 }
 
-/// Whether a mailbox is named by the application: a worker's inbox is
-/// named after its owner, and an owner's name may be bound to what a
-/// hidden field holds. Such a mailbox is told once the UI thread has
-/// looked at the fields, so that the mask knows what they hold.
-pub(crate) fn names_an_owner() -> bool {
-    observe::mailboxes(0).iter().any(|m| m.thread.is_some())
+/// The mailboxes as one sample took them: whether one is named after an
+/// owner is asked of the same sample that is told, so that a worker
+/// started in between is not told unasked.
+pub(crate) struct Mailboxes {
+    all: Vec<MailboxSample>,
+    peek: usize,
 }
 
-/// The mailboxes `args` asks for, each with its line, read on the
-/// server's thread and masked with `masks`, the secret book's
-/// ([`SharedMasks`](redact::SharedMasks)). A mailbox is asked for by the name it is told by:
-/// one that names a secret finds nothing.
-fn mailbox_rows(args: &ProcessesArgs, masks: &[String]) -> Vec<(Value, String)> {
-    let peek = args.peek.unwrap_or(0).min(MAX_PEEK);
-    let all: Vec<MailboxSample> = observe::mailboxes(peek)
+impl Mailboxes {
+    /// Every mailbox alive, with as many front messages as `args` peeks at.
+    pub(crate) fn sample(args: &ProcessesArgs) -> Self {
+        let peek = args.peek.unwrap_or(0).min(MAX_PEEK);
+        Mailboxes {
+            all: observe::mailboxes(peek),
+            peek,
+        }
+    }
+
+    /// Whether a mailbox is named by the application: a worker's inbox is
+    /// named after its owner, and an owner's name may be bound to what a
+    /// hidden field holds. Such a mailbox is told once the UI thread has
+    /// looked at the fields, so that the mask knows what they hold.
+    pub(crate) fn name_an_owner(&self) -> bool {
+        self.all.iter().any(|m| m.thread.is_some())
+    }
+}
+
+/// Whether the inboxes named after their owners are told.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Owners {
+    /// Told, masked with what the UI thread has just looked at.
+    Told,
+    /// Counted, not told: the UI thread did not answer, so the masks may
+    /// not know what a field an owner's name is bound to holds.
+    Withheld,
+}
+
+/// The mailboxes `args` asks for, each with its line, masked with `masks`,
+/// the secret book's ([`SharedMasks`](redact::SharedMasks)), and how many
+/// inboxes named after owners were withheld. A mailbox is asked for by the
+/// name it is told by: one that names a secret finds nothing.
+fn mailbox_rows(
+    sample: Mailboxes,
+    args: &ProcessesArgs,
+    owners: Owners,
+    masks: &[String],
+) -> (Vec<(Value, String)>, usize) {
+    let Mailboxes { all, peek } = sample;
+    let (all, withheld): (Vec<MailboxSample>, Vec<MailboxSample>) = all
+        .into_iter()
+        .partition(|m| owners == Owners::Told || m.thread.is_none());
+    let all: Vec<MailboxSample> = all
         .into_iter()
         .map(|mut m| {
             // A name made at run time may be an owner's; one the code
             // spelled out holds nothing a field does.
             if let Cow::Owned(name) = &mut m.name {
-                redact::mask_text(name, masks);
+                if m.thread.is_some() {
+                    redact::mask_inbox_name(name, masks);
+                } else {
+                    redact::mask_text(name, masks);
+                }
             }
             m
         })
         .filter(|m| args.mailbox.as_deref().is_none_or(|n| n == m.name))
         .collect();
-    all.iter()
+    let rows = all
+        .iter()
         .map(|m| {
             let mut row = json!({
                 "name": m.name,
@@ -205,7 +247,8 @@ fn mailbox_rows(args: &ProcessesArgs, masks: &[String]) -> Vec<(Value, String)> 
             redact::mask_text(&mut line, masks);
             (row, line)
         })
-        .collect()
+        .collect();
+    (rows, withheld.len())
 }
 
 fn mailbox_line(m: &MailboxSample) -> String {
@@ -239,24 +282,37 @@ fn mailbox_line(m: &MailboxSample) -> String {
     text
 }
 
-/// Adds the mailboxes `args` asks for to `reply`, the answer of the UI
-/// thread (or, when it gave none, an empty one), masked with `masks` as
-/// the UI thread masked its rows.
+/// Adds the mailboxes of `sample` that `args` asks for to `reply`, the
+/// answer of the UI thread (or, when it gave none, an empty one), masked
+/// with `masks` as the UI thread masked its rows.
 pub(crate) fn with_mailboxes(
     mut reply: ToolReply,
+    sample: Mailboxes,
     args: &ProcessesArgs,
+    owners: Owners,
     per_copy: usize,
     masks: &[String],
 ) -> ToolReply {
     if !args.wants_mailboxes() {
         return reply;
     }
-    let rows = mailbox_rows(args, masks);
+    let (rows, withheld) = mailbox_rows(sample, args, owners, masks);
     if reply.structured.get("processes").is_none() {
         reply.structured["processes"] = json!([]);
     }
     reply.structured["counted_since"] = json!("inspector attached");
     let mut text = reply.text.take().unwrap_or_default();
+    if withheld > 0 {
+        reply.structured["mailboxes_withheld"] = json!(withheld);
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        let _ = write!(
+            text,
+            "{withheld} worker inboxes withheld: each is named after its owner, whose name may \
+             hold what a field hides, and is told once the UI thread answers"
+        );
+    }
     fit_mailboxes(&mut reply.structured, &mut text, rows, per_copy);
     // The UI thread fitted its rows before the mailboxes came.
     fit_rows(&mut reply.structured, &mut text, per_copy);
@@ -557,7 +613,12 @@ fn owner_text(row: &Value) -> String {
 /// posted) and rows that listen for news that may never come (a file
 /// watcher, a screen reader that may ask). A resting application has
 /// none of the first.
-fn waker_rows(engine: &Engine, activity: &ProcessActivity, text: &mut String) -> Vec<Value> {
+fn waker_rows(
+    engine: &Engine,
+    secrets: &SecretBook,
+    activity: &ProcessActivity,
+    text: &mut String,
+) -> Vec<Value> {
     let mut rows = Vec::new();
     let now = engine.now();
     for t in engine.running_timers() {
@@ -656,7 +717,7 @@ fn waker_rows(engine: &Engine, activity: &ProcessActivity, text: &mut String) ->
         let _ = writeln!(
             text,
             "works {}: may answer, {} queued{}, for {}",
-            file_name(&w.source),
+            file_shown(&w.source, secrets),
             s.depth,
             if s.running { ", running" } else { "" },
             owner_text(&row)
@@ -744,7 +805,7 @@ pub(crate) fn processes(
 ) -> ToolReply {
     if args.kind == Some(ProcessKind::Waker) {
         let mut text = String::new();
-        let rows = waker_rows(engine, &activity, &mut text);
+        let rows = waker_rows(engine, secrets, &activity, &mut text);
         let scheduled = rows.iter().filter(|r| r["scheduled"] == true).count();
         // An animation that asks for nothing listens for nothing either: it
         // is under way, at rest.
@@ -899,7 +960,7 @@ pub(crate) fn processes(
     }
     if wants(ProcessKind::Worker) {
         for w in &workers {
-            let (row, line) = worker_row(engine, w);
+            let (row, line) = worker_row(engine, secrets, w);
             text.push_str(&line);
             text.push('\n');
             rows.push(row);
@@ -988,16 +1049,22 @@ fn worker_state(alive: bool, ready: bool, running: bool) -> &'static str {
 
 /// A worker as `app_processes` lists it, and its line. Its counters are
 /// read from what its thread keeps, without asking the thread.
-fn worker_row(engine: &Engine, w: &ljos_platform::WorkerInfo) -> (Value, String) {
+fn worker_row(
+    engine: &Engine,
+    secrets: &SecretBook,
+    w: &ljos_platform::WorkerInfo,
+) -> (Value, String) {
     let s = w.probe.stats();
     let state = worker_state(s.alive, s.ready, s.running);
+    let mut inbox = w.probe.mailbox().to_owned();
+    redact::mask_inbox_name(&mut inbox, secrets.secrets());
     let mut row = json!({
         "kind": "worker",
         "name": w.owner_type,
         "owner_type": w.owner_type,
         "source": w.source,
         "thread": w.probe.thread_name(),
-        "mailbox": w.probe.mailbox(),
+        "mailbox": inbox,
         "generation": w.generation,
         "current": w.current,
         "state": state,
@@ -1029,7 +1096,7 @@ fn worker_row(engine: &Engine, w: &ljos_platform::WorkerInfo) -> (Value, String)
     let mut line = format!(
         "worker {}: {state}, {}",
         owner_text(&row),
-        file_name(&w.source)
+        file_shown(&w.source, secrets)
     );
     if !w.current {
         line.push_str(" (an earlier source, finishing)");
@@ -1159,17 +1226,15 @@ fn fault_rows(engine: &Engine, secrets: &SecretBook, text: &mut String) -> Vec<V
     rows
 }
 
-/// A fault's file as its line shows it: the last part of the path. A
-/// secret may be the whole path, or span a `/`, and the part after the
-/// last `/` alone would no longer match it; so the whole path is masked
-/// first and the part is taken from what is left.
+/// A file as a line shows it, a fault's or a worker's script: the last
+/// part of the path ([`file_name`]). A secret may be the whole path, or
+/// span a `/`, and the part after the last `/` alone would no longer match
+/// it; so the whole path is masked first and the part is taken from what
+/// is left.
 fn file_shown(file: &str, secrets: &SecretBook) -> String {
     let mut whole = file.to_owned();
     secrets.mask_text(&mut whole);
-    match whole.rsplit_once('/') {
-        Some((_, last)) => last.to_owned(),
-        None => whole,
-    }
+    file_name(&whole).to_owned()
 }
 
 #[cfg(test)]
@@ -1193,6 +1258,7 @@ mod tests {
         // A file that holds no secret is shown as before.
         assert_eq!(shown("/app/qml/Main.qml"), "Main.qml");
         assert_eq!(shown("Main.qml"), "Main.qml");
+        assert_eq!(shown("C:\\app\\keep.js"), "keep.js");
     }
 
     #[test]
@@ -1219,7 +1285,9 @@ mod tests {
         let per_copy = ljos_mcp_core::DEFAULT_RESULT_BYTES / 2;
         let reply = with_mailboxes(
             ToolReply::from(json!({ "processes": rows })).with_text("the processes"),
+            Mailboxes::sample(&args),
             &args,
+            Owners::Told,
             per_copy,
             &[],
         );
@@ -1296,7 +1364,12 @@ mod tests {
         };
         let mut text = String::new();
         let due = Instant::now() + std::time::Duration::from_millis(100);
-        let rows = waker_rows(&engine, &activity(Some(due)), &mut text);
+        let rows = waker_rows(
+            &engine,
+            &SecretBook::default(),
+            &activity(Some(due)),
+            &mut text,
+        );
         let found = collectors(&rows);
         assert_eq!(found.len(), 1, "{rows:?}");
         assert_eq!(found[0]["kind"], "waker");
@@ -1308,7 +1381,7 @@ mod tests {
             "{text}"
         );
         let mut text = String::new();
-        let rows = waker_rows(&engine, &activity(None), &mut text);
+        let rows = waker_rows(&engine, &SecretBook::default(), &activity(None), &mut text);
         assert!(collectors(&rows).is_empty(), "{rows:?}");
     }
 

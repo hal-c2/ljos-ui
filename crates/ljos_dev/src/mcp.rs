@@ -1399,9 +1399,13 @@ impl Inspector {
                     let book = self.logs.borrow();
                     let book = book.book();
                     book.mask_json(&mut r.structured);
-                    if let Some(text) = r.text.as_mut() {
-                        book.mask_text(text);
-                    }
+                    // The text names a worker's script by the last part of
+                    // its path, which a secret spanning a `/` no longer
+                    // matches once cut: it is said again from the masked
+                    // paths, and masked as the rest is.
+                    let mut text = script::text(&r.structured);
+                    book.mask_text(&mut text);
+                    r.text = Some(text);
                     Ok(r)
                 }
                 answer => answer,
