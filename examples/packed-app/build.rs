@@ -1,8 +1,9 @@
 //! Compiles the application's QML ahead of time into the pack the
 //! program embeds: the directory `LJOS_APP_DIR` names, or `qml/` beside
 //! this file when it names none (so that the workspace builds and checks
-//! this crate like any other). The pack carries no sources: the program
-//! links no parser and never reads them. `reach.json` beside it says what
+//! this crate like any other). The pack carries no sources, unless the
+//! program's users may change it (`user-qml-module`): their files are
+//! compiled with the application's. `reach.json` beside it says what
 //! the program reaches from its root, and `modules.rs` registers what the
 //! program keeps of the toolkit (docs/research/14-tree-shaking.md §6.2).
 //!
@@ -106,7 +107,13 @@ fn main() {
     };
     // The inspector links the compiler, and what it is asked to make may
     // name anything (ARCHITECTURE.md goal 1).
-    if std::env::var_os("CARGO_FEATURE_INSPECTOR").is_some() && shake != Shake::None {
+    // So may a user's file. Read from the environment, not `cfg!`: the
+    // build script's own `ljos` is a build-dependency, whose features the
+    // program's do not turn on.
+    let users_change_it = std::env::var_os("CARGO_FEATURE_USER_QML_MODULE").is_some();
+    if (std::env::var_os("CARGO_FEATURE_INSPECTOR").is_some() || users_change_it)
+        && shake != Shake::None
+    {
         println!("cargo:warning=malleable: keeps every standard module");
         shake = Shake::None;
     }
@@ -124,8 +131,12 @@ fn main() {
         println!("cargo:rustc-link-arg-bins=-Wl,-rpath,$ORIGIN/../lib");
         println!("cargo:rustc-link-arg-bins=-Wl,--disable-new-dtags");
     }
-    let mut options = Options::new()
-        .without_sources()
+    let options = if users_change_it {
+        Options::new().with_sources()
+    } else {
+        Options::new().without_sources()
+    };
+    let mut options = options
         .with_root(root.as_str())
         .with_shake(shake)
         .registering(CRATES)

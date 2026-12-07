@@ -7,12 +7,12 @@
 #USAGE flag "--3d" help="With QtQuick3D's views (wgpu)"
 #USAGE flag "--inspector" help="With the MCP inspector `ljos observe` attaches to (LJOS_MCP=inspect turns it on); links the compiler"
 #USAGE flag "--with <parts>" help="What else to build in, comma-separated: the facade's optional parts (collation, woff, monospace, media, pdf, user-qml), the dependencies a value computed while the program runs may need (network, regex, markdown) and opt-in modules the QML does not reach (folderlistmodel, localstorage, xml, jsonmodel, lottie, timeline, positioning); see examples/packed-app/Cargo.toml"
-#USAGE flag "--shake <mode>" help="How much of the toolkit the program keeps: types (the default) the parts that register the types its QML reaches, modules every type of each module it reaches, none everything; --inspector keeps everything whatever this says"
+#USAGE flag "--shake <mode>" help="How much of the toolkit the program keeps: types (the default) the parts that register the types its QML reaches, modules every type of each module it reaches, none everything; --inspector and user-qml keep everything whatever this says"
 #USAGE flag "--keep <pattern>" help="A file (pages/*.qml, img/*.png) or type (QtQuick.Canvas) to keep whatever reaches it, * standing for anything: what a computed address names; may be given again"
 #USAGE flag "--keep-style <style>" help="Carry every file of this style (Universal) besides the one the QML was compiled for (QT_QUICK_CONTROLS_STYLE), so the program started with it is not told its build left it out; may be given again"
 #USAGE flag "--list-styles" help="Also list the style files the build carries"
 #USAGE flag "--list-files" help="Also list the files beside the QML the build leaves out (without it, they are counted)"
-#USAGE flag "--dylib" help="Link the toolkit from the shared runtime and lay out a set: <out>/bin/<out's name>, and the runtime and Rust's standard library it needs in <out>/lib under the names it was linked against (lib/libljos_dylib<hash>.so, lib/libstd<hash>.so, where <hash> is the -<hex> cargo or rustc put in a name, if any), each stripped; the program finds them through its own directory. A module that is a library of its own (lottie) goes into lib/ljos/ (lib/ljos/libljos_lottie.so), named in lib/ljos/modules.json, and is loaded the first time a file imports it. Linux only (macOS and Windows are step D9 of docs/research/15-runtime-modules.md); needs readelf or objdump, and strip"
+#USAGE flag "--dylib" help="Link the toolkit from the shared runtime and lay out a set: <out>/bin/<out's name>, and the runtime and Rust's standard library it needs in <out>/lib under the names it was linked against (lib/libljos_dylib<hash>.so, lib/libstd<hash>.so, where <hash> is the -<hex> cargo or rustc put in a name, if any), each stripped; the program finds them through its own directory. A module that is a library of its own (lottie) goes into lib/ljos/ (lib/ljos/libljos_lottie.so), named in lib/ljos/modules.json, and is loaded the first time a file imports it; with user-qml, so does the compiler (lib/ljos/libljos_compiler.so), loaded when the user's directory first has a file, and the program and the runtime link no parser. Linux only (macOS and Windows are step D9 of docs/research/15-runtime-modules.md); needs readelf or objdump, and strip"
 #USAGE flag "--profile <name>" help="Cargo's profile (default: small, for size; release builds quicker and larger; with --dylib, dylib, which is release without LTO)"
 #USAGE flag "--out <file>" help="Where the program goes (default: bundle/<directory's name> under this checkout's corner of the target directory; with --dylib, the set's directory, default bundle/sets/<directory's name>)"
 #USAGE flag "--report" help="Say what the program weighs: its stripped size, its size under gzip -9, its sections and its symbols by crate and by family of crates (scripts/size_report.py), also written as <out>.size.json; with --dylib, each file of the set into <out>.size/<file>.size.json and their total into <out>.size.json; needs python3, and nm and strip (binutils, or LLVM's)"
@@ -97,10 +97,12 @@ fi
 # file: `--out app` makes app/bin/app.
 program="$(basename "$out")"
 
-# A program that links the compiler may be given QML that names anything
-# (ARCHITECTURE.md goal 1), so it keeps everything; the build script says
-# the same of a build with the inspector.
-if [ "$inspector" = true ]; then
+# A program that links the compiler, or loads it for its user's files,
+# may be given QML that names anything (ARCHITECTURE.md goal 1), so it
+# keeps everything; the build script says the same of a build with the
+# inspector or user-qml.
+case " ${features[*]-} " in *" user-qml "*) user_qml=true ;; *) user_qml=false ;; esac
+if [ "$inspector" = true ] || [ "$user_qml" = true ]; then
   shake=none
   echo "malleable: keeps every standard module; opt-in modules (localstorage, xml, …) only when reached or named with --with"
 elif [ "$shake" = none ]; then
@@ -214,9 +216,13 @@ kept_styles="$(printf '%s\n' ${keep_styles[@]+"${keep_styles[@]}"})"
 # URIs it registers (docs/research/15-runtime-modules.md §4.1). The program
 # leaves each out (packed-app's build.rs, LOADED) and the runtime loads it the
 # first time a file imports one of the URIs.
-module_crate() { case "$1" in lottie) echo ljos_lottie_module ;; *) return 1 ;; esac; }
-module_file() { case "$1" in lottie) echo libljos_lottie.so ;; esac; }
+# The compiler a program its users change needs (user-qml) is one too: it
+# registers no URI, and the manifest names what it provides, which the
+# runtime loads by name when the user's first file comes (step D4).
+module_crate() { case "$1" in lottie) echo ljos_lottie_module ;; user-qml) echo ljos_compiler_module ;; *) return 1 ;; esac; }
+module_file() { case "$1" in lottie) echo libljos_lottie.so ;; user-qml) echo libljos_compiler.so ;; esac; }
 module_uris() { case "$1" in lottie) echo '"Qt.labs.lottieqt"' ;; esac; }
+module_provides() { case "$1" in user-qml) echo '"compiler"' ;; esac; }
 modules=()
 if [ "$dylib" = true ]; then
   for part in ${features[@]+"${features[@]}"}; do
@@ -242,7 +248,12 @@ else
   done
   qualified=()
   for part in "${features[@]}"; do
-    qualified+=("ljos_example_packed_app/$part")
+    case "$part" in
+      # The program and the runtime read a user's directory with no
+      # compiler of their own: the module brings it.
+      user-qml) qualified+=("ljos_example_packed_app/user-qml-module") ;;
+      *) qualified+=("ljos_example_packed_app/$part") ;;
+    esac
   done
   args+=(--profile "$profile" --features "$(IFS=,; printf '%s' "${qualified[*]}")")
 fi
@@ -563,7 +574,7 @@ lib/$std	$std_file$module_files"
   printf '{ "set": "%s",\n  "modules": [' "$set_id"
   sep=""
   for part in ${modules[@]+"${modules[@]}"}; do
-    printf '%s\n    { "name": "%s", "file": "%s", "uris": [%s], "needs": [] }' "$sep" "$part" "$(module_file "$part")" "$(module_uris "$part")"
+    printf '%s\n    { "name": "%s", "file": "%s", "uris": [%s], "provides": [%s], "needs": [] }' "$sep" "$part" "$(module_file "$part")" "$(module_uris "$part")" "$(module_provides "$part")"
     sep=","
   done
   printf ' ] }\n'

@@ -3,12 +3,14 @@
 //! carries, and only the parts of the toolkit its QML reaches.
 //!
 //! ```text
-//! packed-app [--allow-read=DIR]… [--allow-write=DIR]… [--headless] [--] [ARGUMENT]…
+//! packed-app [--allow-read=DIR]… [--allow-write=DIR]… [--user-dir=DIR] [--headless] [--] [ARGUMENT]…
 //! ```
 //!
 //! `--allow-read` and `--allow-write` let the application's scripts read
 //! or write the files under a directory with `fetch`, as `ljos run`'s
-//! options of the same names do. `--headless` runs it with no window. The
+//! options of the same names do. `--user-dir` lays the files of a
+//! directory over the application's while it runs (`App::user_qml`), in a
+//! program built with `user-qml`. `--headless` runs it with no window. The
 //! arguments after them, or after `--`, are the application's own:
 //! `Application.arguments` holds the program and then those.
 
@@ -43,6 +45,21 @@ fn main() -> ExitCode {
     for dir in options.write {
         app = app.allow_write(dir);
     }
+    if let Some(dir) = options.user {
+        #[cfg(feature = "user-qml-module")]
+        {
+            app = app.user_qml(
+                ljos::UserQml::dir(dir).on_fault(|fault| eprintln!("packed-app: {fault}")),
+            );
+        }
+        #[cfg(not(feature = "user-qml-module"))]
+        {
+            eprintln!(
+                "packed-app: --user-dir={dir}: built without user-qml (mise run bundle --with user-qml)"
+            );
+            return ExitCode::from(2);
+        }
+    }
     let app = app.arguments(options.own);
     let ran = if options.headless {
         app.run_headless()
@@ -65,6 +82,8 @@ struct Options {
     headless: bool,
     read: Vec<String>,
     write: Vec<String>,
+    /// The directory whose files the user changes the application with.
+    user: Option<String>,
     /// The program, then the application's arguments: what
     /// `Application.arguments` holds.
     own: Vec<String>,
@@ -92,6 +111,12 @@ impl Options {
             match name.as_str() {
                 "--" => ours = false,
                 "--headless" if value.is_none() => options.headless = true,
+                "--user-dir" => {
+                    let Some(dir) = value.or_else(|| rest.next()) else {
+                        return Err(format!("{name} needs a directory"));
+                    };
+                    options.user = Some(dir);
+                }
                 "--allow-read" | "--allow-write" => {
                     let Some(dir) = value.or_else(|| rest.next()) else {
                         return Err(format!("{name} needs a directory"));
@@ -139,6 +164,28 @@ mod tests {
         assert_eq!(
             parse(&["app", "--allow-write"]).unwrap_err(),
             "--allow-write needs a directory"
+        );
+    }
+
+    #[test]
+    fn the_users_directory_is_given_like_an_access_directory() {
+        assert_eq!(
+            parse(&["app", "--user-dir=/home/me/app"])
+                .unwrap()
+                .user
+                .as_deref(),
+            Some("/home/me/app")
+        );
+        assert_eq!(
+            parse(&["app", "--user-dir", "/x", "--headless"])
+                .unwrap()
+                .user
+                .as_deref(),
+            Some("/x")
+        );
+        assert_eq!(
+            parse(&["app", "--user-dir"]).unwrap_err(),
+            "--user-dir needs a directory"
         );
     }
 
