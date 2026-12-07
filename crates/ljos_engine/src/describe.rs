@@ -216,6 +216,20 @@ impl Engine {
         }
     }
 
+    /// Says that a file which imports `uri` has the types of `imported`, in
+    /// place of what was said of `uri` before: a crate of further styles
+    /// registers a style over a partial one of the same name that another
+    /// style stands behind.
+    pub fn register_imports_over(&self, uri: &str, imported: &[&str]) {
+        self.extension::<Imports>()
+            .0
+            .borrow_mut()
+            .retain(|(module, _)| module != uri);
+        for imported in imported {
+            self.register_import(uri, imported);
+        }
+    }
+
     /// The modules that come with `uri` ([`Engine::register_import`]), in
     /// the order they were named.
     pub fn imports_of(&self, uri: &str) -> Vec<String> {

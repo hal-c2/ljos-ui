@@ -8969,6 +8969,15 @@ static no_inline __exception int __js_poll_interrupts(JSContext *ctx)
     return 0;
 }
 
+/* Ljós: the next jump or call polls the interrupt handler, not the
+   10,000th. The host asks for it when control comes back to a script that
+   a limit it held for a nested run now stops (crates/ljos_js/src/host.rs,
+   which declares it). */
+void JS_PollInterruptSoon(JSContext *ctx)
+{
+    ctx->interrupt_counter = 1;
+}
+
 static inline __exception int js_poll_interrupts(JSContext *ctx)
 {
     if (unlikely(--ctx->interrupt_counter <= 0)) {

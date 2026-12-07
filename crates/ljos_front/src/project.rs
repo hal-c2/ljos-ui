@@ -199,6 +199,10 @@ pub struct Shape {
     /// The properties its root binds, as written (`wrapMode`,
     /// `anchors.left`): what an instance has without writing it.
     pub bound: HashSet<String>,
+    /// The properties its root binds to a string written in place, as
+    /// written (`module: "./work.lts"`): what a file that uses it can read
+    /// of its value without running it.
+    pub strings: HashMap<String, String>,
 }
 
 /// One key of an enum a component declares.
@@ -763,9 +767,20 @@ fn shape(summary: &mut Summary, inline: Option<&str>, root: &LjosObject<'_>) {
         ids: HashSet::new(),
         mentions: HashSet::new(),
         bound: HashSet::new(),
+        strings: HashMap::new(),
         exported: false,
     };
     bound_names(root, "", &mut shape.bound);
+    for member in &root.members {
+        if let LjosMember::Binding(binding) = member
+            && let Some(name) = binding.name.as_simple()
+            && let LjosBindingValue::Expression(Expression::StringLiteral(text)) = &binding.value
+        {
+            shape
+                .strings
+                .insert(name.to_string(), text.value.to_string());
+        }
+    }
     shape.mentions = names
         .mentions
         .into_iter()

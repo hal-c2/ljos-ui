@@ -356,6 +356,51 @@ fn a_module_bound_on_a_component_built_on_worker_says_where_it_goes() {
     assert!(!found[0].1.contains("no module at"), "{found:?}");
 }
 
+/// Every error found in `main` where it uses `Sorter`, a component in
+/// `parts/` whose root is a Worker running `parts/sort.lts`.
+fn sorter_errors(main: &str) -> Vec<(Option<String>, Code, String)> {
+    let mut project = project(main, &[("parts/sort.lts", SORT)]);
+    project.add_ljos(
+        "parts/Sorter",
+        "import Ljos.Core\nWorker { module: \"./sort.lts\" }\n",
+    );
+    match compile_file(&project, "Main") {
+        Ok(compiled) => compiled
+            .all_diagnostics()
+            .filter(|(_, d)| d.severity == Severity::Error)
+            .map(|(module, d)| (module.map(str::to_owned), d.code, d.message.clone()))
+            .collect(),
+        Err(diagnostics) => diagnostics
+            .into_iter()
+            .filter(|d| d.severity == Severity::Error)
+            .map(|d| (None, d.code, d.message))
+            .collect(),
+    }
+}
+
+#[test]
+fn a_component_built_on_a_worker_is_typed_from_its_module_where_it_is_used() {
+    // #1043: what the component's own file binds on its Worker types what
+    // a file that uses the component sends it and hears from it.
+    let main = "import Ljos.Core\nimport Ljos.Ui\nimport \"parts\"\nItem {\n    property string shown: \"\"\n    property Sorter spare: Sorter { }\n    Sorter {\n        id: sorter\n        onMessage: (reply) => shown = `${reply.sorted.join(\",\")} #${reply.handled}`\n    }\n    function sort(items: number[]) { sorter.postMessage({ items }) }\n    function sortSpare(items: number[]) { spare.postMessage({ items }) }\n}\n";
+    assert_eq!(sorter_errors(main), []);
+}
+
+#[test]
+fn a_component_built_on_a_worker_holds_its_users_to_its_module() {
+    let main = "import Ljos.Core\nimport Ljos.Ui\nimport \"parts\"\nItem {\n    property string shown: \"\"\n    property Sorter spare: Sorter { }\n    Sorter {\n        id: sorter\n        onMessage: (reply) => shown = reply.total\n    }\n    function sort() { sorter.postMessage({ items: [\"b\", \"a\"] }) }\n    function sortSpare() { spare.postMessage({ items: [true] }) }\n}\n";
+    let found = sorter_errors(main);
+    assert_eq!(
+        codes(&found),
+        [Code::TsNoAny, Code::TsAssignType, Code::TsAssignType],
+        "{found:?}"
+    );
+    assert!(
+        found.iter().all(|(module, _, _)| module.is_none()),
+        "{found:?}"
+    );
+}
+
 #[test]
 fn a_javascript_import_in_a_worker_module_is_a_worker_scope_error() {
     // A `.js` file ships as a script of the file's thread, which the

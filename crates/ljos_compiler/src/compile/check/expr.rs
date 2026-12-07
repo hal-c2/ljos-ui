@@ -620,7 +620,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 name: property,
             }) => {
                 let base = self
-                    .instance_member(object, &property)
+                    .read_instance(object, &property)
                     .map_or(Ty::ERROR, |own| own.ty);
                 self.fact(name, None).unwrap_or(base)
             }
@@ -1495,7 +1495,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         use builtins::Primitive as P;
         match self.arena.kind(part).clone() {
             Kind::Object(o) => self
-                .object_member(o, name)
+                .read_member(o, name)
                 .map(|own| own.ty)
                 .or_else(|| self.singleton_key(o, name))
                 .or_else(|| self.attached_off(name)),

@@ -37,6 +37,7 @@ mod check;
 pub(crate) use check::scripts_are_javascript;
 mod doc_comments;
 mod expressions;
+pub(crate) mod parents;
 pub(crate) mod routes;
 mod statics;
 

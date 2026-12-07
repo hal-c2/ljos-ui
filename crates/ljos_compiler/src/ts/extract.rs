@@ -201,6 +201,7 @@ pub fn extract(
         signals: HashMap::new(),
         namespaces: Vec::new(),
         tasks: HashMap::new(),
+        kept: crate::compile::parents::kept_children(&parsed.document.root, &tree, &types),
     };
     // A module the file imports is imported as it is named, so that its
     // values and its types are TypeScript's to check. The names are known
@@ -302,6 +303,9 @@ struct Writer<'w, 'a, 'p> {
     /// The constant each Task's `run` is, by object (docs/DIALECT.md
     /// §4.19): the Task is typed from it.
     tasks: HashMap<usize, String>,
+    /// The objects written straight inside an item that keeps its
+    /// children, with that item: what their `parent` reads as.
+    kept: HashMap<usize, usize>,
 }
 
 impl<'a> Writer<'_, 'a, '_> {
@@ -794,7 +798,7 @@ impl<'a> Writer<'_, 'a, '_> {
         // A member the object declares again shadows the one its type has,
         // whatever that one holds (`property Card top` beside Qt's table,
         // whose `Item.top` is an anchor line): its type is the object's.
-        let shadowed: Vec<String> = match self.native_type(index) {
+        let mut shadowed: Vec<String> = match self.native_type(index) {
             Some(native) if !open => declared
                 .properties
                 .iter()
@@ -805,6 +809,25 @@ impl<'a> Writer<'_, 'a, '_> {
                 .map(|name| format!("{name:?}"))
                 .collect(),
             _ => Vec::new(),
+        };
+        // An item written in one that keeps its children reads that one as
+        // its `parent`, and a script still sets any Item there, as the
+        // checker reads it: TypeScript's accessors may differ in type.
+        // The getter is that object and an Item too: an object whose type the
+        // declarations lack (one of the project's components, say) is open,
+        // every member but its own `unknown`, and is still an Item there.
+        let parent = match (self.kept.get(&index), self.native(index)) {
+            (Some(parent), Some(native))
+                if !open
+                    && !declared
+                        .properties
+                        .iter()
+                        .any(|(name, ..)| name == "parent") =>
+            {
+                shadowed.push(format!("{:?}", "parent"));
+                Some((*parent, format!("{native}[\"parent\"]")))
+            }
+            _ => None,
         };
         let extends = if shadowed.is_empty() {
             extends
@@ -821,6 +844,12 @@ impl<'a> Writer<'_, 'a, '_> {
             // Another file's type, or one the declarations lack: whatever
             // it has, nothing is known of it.
             self.out.line("    [member: string]: unknown;", origin);
+        }
+        if let Some((parent, set)) = parent {
+            self.out
+                .line(&format!("    get parent(): __O{parent} & {set};"), origin);
+            self.out
+                .line(&format!("    set parent(value: {set});"), origin);
         }
         for (name, ty, readonly, at) in &declared.properties {
             let readonly = if *readonly { "readonly " } else { "" };

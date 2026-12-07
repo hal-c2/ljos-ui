@@ -154,6 +154,7 @@ ljos render [OPTIONS] --out <OUT> <DIR>
 - `--now <RFC3339>`: Pin the wall clock that JavaScript `Date` sees (for example, `2026-03-30T14:00:00Z`), which then advances with `--settle`.
 - `--system-fonts`: Load host system fonts. Without this flag, only the bundled font is used so renders are deterministic across machines.
 - `--network`: Allow `http:` and `https:` fetches. Without this flag, network requests fail immediately as offline.
+- `--without-window-colour`: Leave a root `Window`'s own colour out, so the picture is transparent where no item paints (as Qt's `grabToImage` of the window's content item). Without this flag, the window's colour (white by default) is behind its items, as on the desktop.
 - `--example <ID>`: Look `<ID>` up in `corpus/examples.json` and use its entry, imports and size.
 
 ### Example

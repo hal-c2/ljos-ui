@@ -13,6 +13,7 @@ use ljos_front::{
     TypeOracle,
     names::Target,
     project::{self, Source},
+    types::Types,
 };
 use ljos_syntax::{
     Allocator, GetSpan, Span,
@@ -166,6 +167,19 @@ pub(in crate::compile) fn modules<'a, O: TypeOracle>(
         }
         if !workers.contains(&at) {
             workers.push(at);
+        }
+    }
+    // What the Worker a component used here is built on runs is read for
+    // its types, as its own file reads it to run it.
+    if dialect {
+        let types = Types::new(project.front(), &project.oracle, key);
+        for at in super::worker::component_modules(project, &types, document) {
+            if !keys.contains(&at) {
+                keys.push(at.clone());
+            }
+            if !workers.contains(&at) {
+                workers.push(at);
+            }
         }
     }
     let mut next = 0;

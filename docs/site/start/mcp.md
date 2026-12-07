@@ -71,8 +71,9 @@ The same workflows ship as [Agent Skills](https://agentskills.io) in the reposit
 | `writing-scenarios` | `write-feature` |
 | `testing-qml-apps` | `test-app` |
 | `embedding-qml-in-rust` | `embed-in-rust` |
+| `building-ljos-apps` | none |
 
-A skill calls the authoring server's tools, so it needs the `ljos` command on `PATH` and the server connected under the name `ljos`. To install the skills for Claude Code in one project, copy the directories into the project's `.claude/skills/`:
+`building-ljos-apps` has no prompt. It is about cargo and the build of a Rust program on Ljós: one target directory with room, fewer test programs, and linking programs to Ljós's shared runtime (`ljos_dylib`). None of the authoring server's tools takes part in that, so the skill needs only Rust and Cargo. Every other skill calls the authoring server's tools, so it needs the `ljos` command on `PATH` and the server connected under the name `ljos`. To install the skills for Claude Code in one project, copy the directories into the project's `.claude/skills/`:
 
 ```sh
 mkdir -p .claude/skills
@@ -136,7 +137,7 @@ ljos attach .
 | `app_reload` | Force a recompile and hot reload; returns the outcome, the compiler's error when it failed and its warnings on what runs | `mutate` |
 | `app_alias` | Import a module from another directory inside the project (`{module, dir}`), or go back to its own (`dir: null`), reloading and keeping state; returns the reload `generation` | `mutate` |
 | `app_logs` / `app_metrics` | Read console logs, JS errors with file and line, frame and paint timings, and memory breakdowns (`memory: {}`, `owners`, `mappings`) | `inspect` |
-| `app_processes` | List threads, running `Timer`s (`kind: "timer"`), animations, supervisors (`kind: "supervisor"`), recent faults (`kind: "fault"`), scheduled UI wakers (`kind: "waker"`) and bounded mailboxes, the `UiInbox`es and side streams (`kind: "mailbox"`) | `inspect` |
+| `app_processes` | List threads, running `Timer`s (`kind: "timer"`), animations, workers (`kind: "worker"`), supervisors (`kind: "supervisor"`), recent faults (`kind: "fault"`), scheduled UI wakers (`kind: "waker"`) and bounded mailboxes, the `UiInbox`es and side streams (`kind: "mailbox"`) | `inspect` |
 | `app_objects` | Walk every object below a root with `@handle`, type and approximate bytes; list `models` or read rows of a `model`; list loaded `components` and their instances; or `mark` live objects and check `since_mark` to find leaks after an undone action | `inspect` |
 | `app_trace` | Record a bounded ring of an object's emitted signals, property changes, destruction and (with `bindings: true`) binding evaluations with their cause, cost and whether the value changed | `inspect` |
 | `app_frames` | Record up to 600 frames, UI thread `wakes` (or inspect `last_input` / a single `wake` in order), profile hot `bindings` and binding loops, hint where `script` time costs and what is cheaper, sample component `growth`, or `export` a Chrome/Perfetto trace file to `~/.local/state/<app>/traces/` | `inspect` |

@@ -374,6 +374,9 @@ pub struct Inspector {
     /// book's, and once they made it forget one, [`told`](Self::told) is
     /// what keeps a warning masked.
     quoted: RefCell<redact::SecretBook>,
+    /// What the log's book knows, for the server's thread: the mailboxes
+    /// it tells may be named after what a field holds.
+    masks: Arc<redact::SharedMasks>,
     /// Every warning told, as it was told: one that comes back is told
     /// from this, not masked anew from the compiler's text.
     told: RefCell<told::ToldWarnings>,
@@ -473,12 +476,14 @@ impl Inspector {
         let feed = ReloadFeed::new();
         let changes = ChangeFeed::new();
         let marker = Arc::new(OnceLock::new());
+        let masks = Arc::new(redact::SharedMasks::default());
         let surface = Arc::new(InspectorSurface::new(
             handle,
             cfg.timeout,
             feed.clone(),
             changes.clone(),
             marker.clone(),
+            masks.clone(),
         ));
         let traces = trace::TraceLog::new(changes.clone(), cfg.redact_all);
         let changes_for_models = changes.clone();
@@ -500,6 +505,7 @@ impl Inspector {
             feed,
             warnings: RefCell::new(None),
             quoted: RefCell::new(redact::SecretBook::default()),
+            masks,
             told: RefCell::new(told::ToldWarnings::default()),
             route_masks: RefCell::new(routes::RouteMasks::default()),
             withheld: 0,
@@ -648,6 +654,7 @@ impl Inspector {
         if new.is_empty() {
             return;
         }
+        self.masks.publish(self.logs.borrow().book());
         let mut told = self.told.borrow_mut();
         if let Some(warnings) = self.warnings.borrow_mut().as_mut() {
             self.quoted
@@ -1350,6 +1357,12 @@ impl Inspector {
             return;
         }
         if let Kind::Frames(args) = &kind {
+            let script = matches!(args.mode(), Ok(timeline::Mode::Script));
+            if script && capture.is_none() {
+                // A worker's name may be bound to what a field holds.
+                let now = capture::secrets(engine, scene, self.cfg.redact_all);
+                self.learn(engine, &now);
+            }
             let answer = args.mode().and_then(|mode| match mode {
                 timeline::Mode::Frames => {
                     let keeps = self.wakes.recording();
@@ -1381,6 +1394,22 @@ impl Inspector {
                     export::export(engine, &self.cfg.exports, name, &self.timeline, &self.wakes)
                 }
             });
+            let answer = match answer {
+                Ok(mut r) if script => {
+                    let book = self.logs.borrow();
+                    let book = book.book();
+                    book.mask_json(&mut r.structured);
+                    // The text names a worker's script by the last part of
+                    // its path, which a secret spanning a `/` no longer
+                    // matches once cut: it is said again from the masked
+                    // paths, and masked as the rest is.
+                    let mut text = script::text(&r.structured);
+                    book.mask_text(&mut text);
+                    r.text = Some(text);
+                    Ok(r)
+                }
+                answer => answer,
+            };
             let _ = reply.send(answer);
             return;
         }

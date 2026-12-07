@@ -145,6 +145,24 @@ pub(crate) fn aim(engine: &Engine, binding: ObjectId, target: ObjectId, prop: Pr
     true
 }
 
+/// The object and property `name` names on `target`: one of its own,
+/// dotted for one of a group (`border.width`), or one a type attaches to
+/// it (`Accessible.name`), made on first use as QML makes it where it is
+/// written. A type's name is capitalised; a group's is not.
+fn property_of(engine: &Engine, target: ObjectId, name: &str) -> Option<(ObjectId, PropIndex)> {
+    if let Ok(p) = engine.property_index(target, name) {
+        return Some((target, p));
+    }
+    let (ty, rest) = name.split_once('.')?;
+    if !ty.starts_with(|c: char| c.is_ascii_uppercase()) {
+        return None;
+    }
+    let attacher = engine.lookup_type_any(ty)?;
+    let attached = engine.attached_object(target, &attacher).ok()?;
+    let p = engine.property_index(attached, rest).ok()?;
+    Some((attached, p))
+}
+
 fn held(engine: &Engine, me: ObjectId) -> Option<(ObjectId, PropIndex, OverrideId)> {
     engine.with::<Binding, _>(me, |b| b.held).ok().flatten()
 }
@@ -159,16 +177,16 @@ fn sync(engine: &Engine, me: ObjectId) {
         .filter(|t| engine.is_alive(*t));
     let name = read(Binding::PROPERTY.index).to_js_string();
     let aim = match target {
-        Some(t) if !name.is_empty() => match engine.property_index(t, &name) {
+        Some(t) if !name.is_empty() => match property_of(engine, t, &name) {
             // What QML cannot write a Binding does not take either: a
             // property that never changes after creation is read without
             // a dependency, so a layer on it would go unseen.
-            Ok(p) if read_only(engine, t, p) => {
+            Some((o, p)) if read_only(engine, o, p) => {
                 warn_once(engine, me, t, &name, Wrong::ReadOnly);
                 None
             }
-            Ok(p) => Some((t, p)),
-            Err(_) => {
+            Some(aim) => Some(aim),
+            None => {
                 warn_once(engine, me, t, &name, Wrong::Missing);
                 None
             }

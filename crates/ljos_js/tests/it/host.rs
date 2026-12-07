@@ -2320,6 +2320,146 @@ fn a_dispatch_of_native_work_is_stopped_at_its_ceiling() {
     assert!(now.get() - start < Duration::from_secs(100));
 }
 
+/// Short runs nested in a script (the handlers its writes set off), each
+/// within its slice, that together pass the dispatch's cap: the one polling
+/// when it passes finishes, and the script around them is stopped when it
+/// goes on. The fault names the script, not a nested run (#1072).
+#[test]
+fn the_cap_stops_the_script_that_overran_not_the_nested_run_polling() {
+    let host = plain();
+    let _now = fake_clock(&host);
+    let finished = Cell::new(0);
+    let out: Result<(), _> = host.enter("outer", TENTH, |s| {
+        // Twenty runs of about 30 polls: six slices, over the cap of four.
+        for _ in 0..20 {
+            let inner = host.enter("handler", TENTH, |s| s.eval::<bool, _>(SHORT));
+            assert_eq!(inner, Ok(true), "a nested run within its slice was stopped");
+            finished.set(finished.get() + 1);
+            s.eval::<f64, _>("1 + 1")?;
+        }
+        Ok(())
+    });
+    let Err(fault) = out else { panic!("{out:?}") };
+    assert!(matches!(fault, JsFault::JsInterrupted { .. }), "{fault:?}");
+    assert!(!fault.to_string().contains("in `handler`"), "{fault}");
+    assert!(finished.get() < 20, "the script was never stopped");
+}
+
+/// The same with the runs nested in native work (the bindings of the
+/// objects a script makes, one at a time), which pass the ceiling.
+#[test]
+fn the_ceiling_stops_the_script_that_overran_not_the_binding_polling() {
+    let host = plain();
+    let _now = fake_clock(&host);
+    let finished = Cell::new(0);
+    let out: Result<(), _> = host.enter("outer", TENTH, |s| {
+        // Two hundred runs of about 30 polls: sixty slices, over the
+        // ceiling of fifty.
+        for _ in 0..200 {
+            let inner = host.native(|| host.enter("binding", TENTH, |s| s.eval::<bool, _>(SHORT)));
+            assert_eq!(inner, Ok(true), "a nested run within its slice was stopped");
+            finished.set(finished.get() + 1);
+            s.eval::<f64, _>("1 + 1")?;
+        }
+        Ok(())
+    });
+    let Err(fault) = out else { panic!("{out:?}") };
+    assert!(matches!(fault, JsFault::JsInterrupted { .. }), "{fault:?}");
+    assert!(!fault.to_string().contains("in `binding`"), "{fault}");
+    assert!(finished.get() < 200, "the script was never stopped");
+}
+
+/// Native work that makes many objects without giving control back to the
+/// script is not let run on past the ceiling: a slice later the interrupt
+/// lands in the nested run polling then.
+#[test]
+fn nested_work_that_never_gives_control_back_is_stopped_a_slice_past_the_ceiling() {
+    let host = plain();
+    let now = fake_clock(&host);
+    let start = now.get();
+    let out: Result<(), _> = host.enter("outer", TENTH, |_| {
+        let made = host.native(|| {
+            (0..400).all(|_| host.enter("binding", TENTH, |s| s.eval::<bool, _>(SHORT)) == Ok(true))
+        });
+        assert!(!made, "the making was never stopped");
+        assert!(host.interrupted());
+        Err(ljos_js::rquickjs::Error::Exception)
+    });
+    let Err(fault) = out else { panic!("{out:?}") };
+    assert!(matches!(fault, JsFault::JsInterrupted { .. }), "{fault:?}");
+    assert!(fault.to_string().contains("in `binding`"), "{fault}");
+    // The ceiling is five seconds; a slice past it, and the run polling.
+    let took = now.get() - start;
+    assert!(took < Duration::from_millis(5200), "{took:?}");
+}
+
+/// A run of about `polls` polls on [`fake_clock`]: each turn of the loop
+/// jumps twice, and QuickJS polls every 10 000 jumps.
+fn polls(polls: u32) -> String {
+    let turns = polls * 5000;
+    format!("(() => {{ let s = 0; for (let i = 0; i < {turns}; i++) s += i; return s > 0 }})()")
+}
+
+/// A hold on a cap that native work then gives back is over: a binding
+/// that passes the cap again later is held anew, not stopped by the hold
+/// that was. On the cap of 400 ms: nested runs take the dispatch to about
+/// 370, the first binding passes the cap and is held to 500, and its making
+/// gives the cap back to about 480. The second making works 40 ms of its
+/// own (no polls) before its binding first polls, past the cap again but
+/// before the end of the old hold, then runs on past that end.
+#[test]
+fn a_hold_ends_when_native_work_gives_the_cap_back() {
+    let host = plain();
+    let now = fake_clock(&host);
+    let out: Result<(), _> = host.enter("outer", TENTH, |_| {
+        for n in [80, 80, 80, 80, 50] {
+            let inner = host.enter("handler", TENTH, |s| s.eval::<bool, _>(polls(n)));
+            assert_eq!(inner, Ok(true));
+        }
+        let first = host.native(|| host.enter("binding", TENTH, |s| s.eval::<bool, _>(polls(80))));
+        assert_eq!(first, Ok(true), "the first binding is held, not stopped");
+        let second = host.native(|| {
+            now.set(now.get() + Duration::from_millis(40));
+            host.enter("binding", TENTH, |s| s.eval::<bool, _>(polls(80)))
+        });
+        assert_eq!(
+            second,
+            Ok(true),
+            "the second binding was stopped by a hold that was over"
+        );
+        Ok(())
+    });
+    assert_eq!(out, Ok(()));
+}
+
+/// A nested run that throws while the dispatch's cap is held: describing
+/// what it threw runs its `toString`, and the interrupt that lands there
+/// is told as the stop it is, not as the throw.
+#[test]
+fn an_interrupt_while_a_throw_is_described_is_told_as_one() {
+    let host = plain();
+    let _now = fake_clock(&host);
+    let out: Result<(), _> = host.enter("outer", TENTH, |s| {
+        for n in [80, 80, 80, 80, 50] {
+            let inner = host.enter("handler", TENTH, |s| s.eval::<bool, _>(polls(n)));
+            assert_eq!(inner, Ok(true));
+        }
+        // Passes the cap at 400 ms, 30 polls in, and throws 30 polls later.
+        let thrown = host.enter("handler", TENTH, |s| {
+            s.eval::<(), _>(
+                "(() => { let s = 0; for (let i = 0; i < 300000; i++) s += i; \
+                 throw { toString() { let t = 0; for (let i = 0; i < 300000; i++) t += i; return 'x' } } })()",
+            )
+        });
+        let Err(fault) = thrown else { panic!("{thrown:?}") };
+        assert!(matches!(fault, JsFault::JsInterrupted { .. }), "{fault:?}");
+        assert!(host.interrupted());
+        s.eval::<f64, _>("1 + 1")?;
+        Ok(())
+    });
+    assert!(matches!(out, Err(JsFault::JsInterrupted { .. })), "{out:?}");
+}
+
 #[test]
 fn module_exports_become_callable_handles() {
     let host = plain();
