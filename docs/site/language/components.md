@@ -9,11 +9,11 @@ order: 4
 
 After reading this page, you will be able to define file components and inline components, mark properties as `required`, load and swap components with `Loader`, and create or destroy objects dynamically from JavaScript.
 
-## File components and `.ui.qml` forms
+## File components and `.ui.ljos` forms
 
-Every `.qml` file whose name starts with an upper-case letter defines a QML component type named after the file. Other QML files in the same directory—or in a directory that imports it—can instantiate that type by name. When an instance of a file component logs a warning about itself, the message names the file's component type (`QML MyCol: ...`).
+Every `.ljos` or `.qml` file whose name starts with an upper-case letter defines a QML component type named after the file. Other files in the same directory—or in a directory that imports it—can instantiate that type by name. When an instance of a file component logs a warning about itself, the message names the file's component type (`QML MyCol: ...`).
 
-Form files ending in `.ui.qml`, as visual design tools write them, such as `PanelForm.ui.qml`, define a component named by the part before `.ui.qml` (`PanelForm`). A companion `Panel.qml` file can use `PanelForm` as its root element and attach bindings and signal handlers to the objects exposed through aliases on the form:
+Form files ending in `.ui.ljos`, such as `PanelForm.ui.ljos`, define a component named by the part before `.ui.ljos` (`PanelForm`), as the `.ui.qml` files visual design tools write do. A companion `Panel.ljos` file can use `PanelForm` as its root element and attach bindings and signal handlers to the objects exposed through aliases on the form:
 
 ```qml file=PanelForm.ui.ljos group=panel
 // PanelForm.ui.ljos
@@ -44,7 +44,7 @@ PanelForm {
 
 ## Inline components
 
-You can declare reusable components inside a `.qml` file using the `component <Name>: <BaseType> { ... }` syntax. Inline components can extend built-in types or file components, declare their own properties and default aliases, and be instantiated anywhere in the file or tested with `instanceof`:
+You can declare reusable components inside a `.ljos` file using the `component <Name>: <BaseType> { ... }` syntax. Inline components can extend built-in types or file components, declare their own properties and default aliases, and be instantiated anywhere in the file or tested with `instanceof`:
 
 ```qml
 import Ljos.Ui

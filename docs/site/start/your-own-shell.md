@@ -14,7 +14,7 @@ After reading this page, you will be able to let the people who use your app rep
 This is what malleable means in Ljós: the person using an app decides how it looks and how it is laid out, alone or with a coding agent, and does not have to take the layout they were given. To make that possible, an app keeps two things apart:
 
 - **What it does.** The app and its plugins keep the state, do the work and hand their pieces (a button, a list, a status line) to named places.
-- **How it is laid out.** A *shell* is one QML file that lays those named places out. The app ships its own shell. The user may write another.
+- **How it is laid out.** A *shell* is one Ljós file that lays those named places out. The app ships its own shell. The user may write another.
 
 `ShellLoader` from `Ljos.Blocks` shows the user's shell and falls back to the app's own when theirs does not work. Its `error` says what broke and where, so a broken edit never leaves the user without an app. A `Slot` is a named place in a shell, and a `Contribution` is a piece the app or a plugin puts into the slot of that name, wherever the shell has placed it. The pieces a shell is built from are *blocks*: types whose properties, functions, signals and slots are their contract.
 
@@ -293,7 +293,7 @@ fn main() {
 }
 ```
 
-- Until the directory holds a QML file, nothing is parsed or compiled: the app runs from its pack, and one watch on the directory is all it adds.
+- Until the directory holds a `.ljos` or `.qml` file, nothing is parsed or compiled: the app runs from its pack, and one watch on the directory is all it adds.
 - A user's file with the name of one of the app's replaces it; a new name is a new type, such as the `Shell.ljos` a `ShellLoader` names. A `theme.json` there is followed as under `ljos run`.
 - Each save is applied between two frames with the app's state kept, as [hot reload](./hot-reload.md) applies one.
 - A file that does not compile leaves what runs as it was. Ljós draws nothing over the window: the fault goes to `on_fault`, for the app to tell its user in its own way.
@@ -324,10 +324,10 @@ The showcase on ljos.dev is a whole app built this way.
 A block is a type in a module, written in QML or in Rust. Its contract is its own members: readonly properties for the state it publishes, functions for the actions it takes, signals for what it reports, and `list<Contribution>` properties for the slots it offers. A line in the module's `qmldir` lists it for `blocks_list`:
 
 ```text
-# block Player 1.0 Player.qml Media "Plays one source"
+# block Player 1.0 Player.ljos Media "Plays one source"
 ```
 
-The grammar is `# block <Name> <major.minor> <File.qml> [<Category>] ["<summary>"]`. A block written in Rust says the same with `#[ljos(block, …)]`.
+The grammar is `# block <Name> <major.minor> <File.ljos> [<Category>] ["<summary>"]`. A block written in Rust says the same with `#[ljos(block, …)]`.
 
 ## See also
 

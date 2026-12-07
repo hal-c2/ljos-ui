@@ -50,7 +50,7 @@ fn main() {
 }
 ```
 
-Once registered on the `Engine` with `ljos::module!`, QML files can import the module and instantiate `Counter`:
+Once registered on the `Engine` with `ljos::module!`, Ljós files can import the module and instantiate `Counter`:
 
 ```qml
 import QtQuick

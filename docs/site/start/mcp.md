@@ -38,10 +38,10 @@ ljos mcp --project . --caps fs,run
 
 | Tool | What an agent can do | Capability needed |
 |---|---|---|
-| `qml_check` | Parse and compile QML files and `.ts` and `.lts` modules, with Ljós's syntax compiled away; returns structured diagnostics with file, line, column, severity, code and optional fixes | — |
+| `qml_check` | Parse and compile `.ljos` and `.qml` files and `.ts` and `.lts` modules, with Ljós's syntax compiled away; returns structured diagnostics with file, line, column, severity, code and optional fixes | — |
 | `qml_lint` | Run accessibility, internationalisation and design lints (`a11y-unnamed-interactive`, `motion-bounce`, `i18n-qstr-non-literal` and so on) with fix guidance | — |
-| `qml_format` | Lay out QML files; returns a unified diff by default or writes files in place when `write: true` is passed | `fs` to write |
-| `qml_edit_apply` | Make one structured edit of a QML file (set or remove a binding; insert, move or remove an object, named by `id` or path), leaving every other byte as written; answers the splices, or writes the file when `write: true` is passed | `fs` to write |
+| `qml_format` | Lay out `.ljos` and `.qml` files; returns a unified diff by default or writes files in place when `write: true` is passed | `fs` to write |
+| `qml_edit_apply` | Make one structured edit of a `.ljos` or `.qml` file (set or remove a binding; insert, move or remove an object, named by `id` or path), leaving every other byte as written; answers the splices, or writes the file when `write: true` is passed | `fs` to write |
 | `module_rename_lts` | Rename a `.ts` module that uses Ljós's syntax, such as `match`, to `.lts`, with every import that names it; answers the rename, or makes it when `write: true` is passed | `fs` to write |
 | `blocks_list` | List the project's functional blocks and their contracts (state, inputs, actions, events, slots), read from `# block` qmldir comments and `ljostypes.json` without running the app | — |
 | `qml_apply_fix` | Apply a diagnostic's suggested fix (dry-run by default) | `fs` |
@@ -139,7 +139,7 @@ ljos attach .
 | `app_resize` / `app_set_appearance` | Resize the window or switch between light/dark appearance, high contrast, reduced motion and font scale | `input` |
 | `app_reload` | Force a recompile and hot reload; returns the outcome, the compiler's error when it failed and its warnings on what runs | `mutate` |
 | `app_alias` | Import a module from another directory inside the project (`{module, dir}`), or go back to its own (`dir: null`), reloading and keeping state; returns the reload `generation` | `mutate` |
-| `app_logs` / `app_metrics` | Read console logs, JS errors with QML file and line, frame and paint timings, and memory breakdowns (`memory: {}`, `owners`, `mappings`) | `inspect` |
+| `app_logs` / `app_metrics` | Read console logs, JS errors with file and line, frame and paint timings, and memory breakdowns (`memory: {}`, `owners`, `mappings`) | `inspect` |
 | `app_processes` | List threads, running `Timer`s (`kind: "timer"`), animations, supervisors (`kind: "supervisor"`), recent faults (`kind: "fault"`), scheduled UI wakers (`kind: "waker"`) and bounded mailboxes, the `UiInbox`es and side streams (`kind: "mailbox"`) | `inspect` |
 | `app_objects` | Walk every object below a root with `@handle`, type and approximate bytes; list `models` or read rows of a `model`; list loaded `components` and their instances; or `mark` live objects and check `since_mark` to find leaks after an undone action | `inspect` |
 | `app_trace` | Record a bounded ring of an object's emitted signals, property changes, destruction and (with `bindings: true`) binding evaluations with their cause, cost and whether the value changed | `inspect` |

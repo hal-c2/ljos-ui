@@ -252,7 +252,7 @@ Be aware of how `XmlListModel` handles missing data, bad queries, and document l
 
 ## JsonListModel
 
-`JsonListModel` requires `import Ljos.Models`. It is Ljós's own type. It is a read-only model of a JSON array of objects, read from the text of `json` or from the file or URL of `source`, relative to the QML file. If both are set, `source` wins. It works wherever a model does: `ListView`, `GridView`, `Repeater` and `TableView`.
+`JsonListModel` requires `import Ljos.Models`. It is Ljós's own type. It is a read-only model of a JSON array of objects, read from the text of `json` or from the file or URL of `source`, relative to its file. If both are set, `source` wins. It works wherever a model does: `ListView`, `GridView`, `Repeater` and `TableView`.
 
 `JsonListModel` provides `json`, `source`, `count`, `roles`, `status` (`JsonListModel.Null`, `Ready`, `Loading`, or `Error`), `error`, `get(i)`, and `reload()`.
 

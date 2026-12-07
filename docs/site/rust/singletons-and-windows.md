@@ -37,7 +37,7 @@ pub fn register(engine: &Engine) {
 }
 ```
 
-QML files that import the module can call methods or bind to properties on the singleton by its type name:
+Ljós files that import the module can call methods or bind to properties on the singleton by its type name:
 
 ```qml
 import QtQuick
@@ -52,7 +52,7 @@ How singleton creation and context state work:
 
 - **Default versus closure construction.** `engine.register_singleton::<T>("Module", Version::new(1, 0))` constructs the singleton with `T::default()` when first read (even if the type is marked `uncreatable`, which only stops QML from writing `FileNameProvider {}`). When your singleton does not implement `Default` or needs dependencies from the `Engine`, register it with `engine.register_singleton_with("Module", Version::new(1, 0), |engine| T { .. })`.
 - **Reading a singleton from Rust.** Call `engine.singleton::<T>()` to access an engine-wide singleton from Rust. For example, `engine.singleton::<Application>()` returns the `Application` singleton behind `Qt.application`, whose `active` and `state` properties report whether the application has focus.
-- **QML `pragma Singleton` files.** A QML file with `pragma Singleton` (listed on a `singleton` line in `qmldir` or found via a directory import) is also created lazily once per `Engine`, unless its scripts read a window-scoped singleton.
+- **QML `pragma Singleton` files.** A file with `pragma Singleton` (listed on a `singleton` line in `qmldir` or found via a directory import) is also created lazily once per `Engine`, unless its scripts read a window-scoped singleton.
 - **Context properties and initial properties.** When you prefer to pass an object into QML by name (the counterpart of `setContextProperty`), use `App::context_property` or `engine.set_context_property(engine.root_context(), name, value)`. When creating a root with required properties, pass them as initial `(String, Value)` pairs to `engine.create_from_url("Main", None, initial_properties)`.
 
 ```rust
