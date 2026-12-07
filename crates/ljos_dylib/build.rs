@@ -2,17 +2,19 @@
 //! BLAKE3 digest of everything that decides whether a module library and
 //! the runtime it is loaded into agree on the Rust interface between
 //! them. The compiler (`rustc -vV`), the target, the profile's settings,
-//! the flags, the runtime's features, and the sources of the workspace's
-//! crates, the vendored ones, the manifest and the lockfile. The runtime
-//! exports the id (`LJOS_RUNTIME`) and every module copies it at compile
-//! time (`export_module!`), so a module of another build is told before
-//! any of its code runs.
+//! the flags, the runtime's features, and the sources of the crates under
+//! `crates/`, the vendored ones under `vendor/`, the manifest and the
+//! lockfile. The runtime exports the id (`LJOS_RUNTIME`) and every module
+//! copies it at compile time (`export_module!`), so a module of another
+//! build is told before any of its code runs.
 //!
-//! Every crate of the workspace is hashed, not only those the runtime
-//! is built from: which those are is cargo's resolve, which a build
-//! script cannot read without running cargo again. A change to a tool
-//! crate then gives the runtime a new id and a relink, which costs a
-//! build of the set; taking a stale id would cost a wrong program.
+//! Every crate under `crates/` is hashed, not only those the runtime is
+//! built from: which those are is cargo's resolve, which a build script
+//! cannot read without running cargo again. A change to a tool crate then
+//! gives the runtime a new id and a relink, which costs a build of the
+//! set; taking a stale id would cost a wrong program. The workspace's
+//! `examples/` members are not walked: they are programs, and the runtime
+//! and its modules are built from no crate there.
 
 use std::{
     env, fs,
@@ -31,22 +33,28 @@ fn main() {
 
     let mut hasher = blake3::Hasher::new();
     let mut field = |name: &str, value: &[u8]| {
-        // Each field is named and its length given, so no two different
-        // lists of fields hash the same.
+        // The name and the value each go in after their length, so no two
+        // different lists of fields hash the same bytes.
+        hasher.update(&(name.len() as u64).to_le_bytes());
         hasher.update(name.as_bytes());
         hasher.update(&(value.len() as u64).to_le_bytes());
         hasher.update(value);
     };
 
     let rustc = env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
+    let shown = Path::new(&rustc).display();
     let version = Command::new(&rustc)
         .arg("-vV")
         .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .map(|o| o.stdout)
-        .unwrap_or_else(|| panic!("cannot run {} -vV", Path::new(&rustc).display()));
-    field("rustc", &version);
+        .unwrap_or_else(|e| panic!("cannot run {shown} -vV: {e}"));
+    if !version.status.success() {
+        panic!(
+            "{shown} -vV failed ({}): {}",
+            version.status,
+            String::from_utf8_lossy(&version.stderr).trim()
+        );
+    }
+    field("rustc", &version.stdout);
     for var in [
         "TARGET",
         "PROFILE",
@@ -75,12 +83,12 @@ fn main() {
     features.sort();
     field("features", features.join(",").as_bytes());
 
-    let mut files = Vec::new();
+    let mut walk = Walk::default();
     // Directories cargo watches whole (it compares the newest time below
     // each); a file outside them is named on its own.
     let mut watched: Vec<PathBuf> = Vec::new();
     for top in ["Cargo.toml", "Cargo.lock"] {
-        files.push(root.join(top));
+        walk.files.push(root.join(top));
     }
     let crates = root.join("crates");
     let mut members: Vec<PathBuf> = fs::read_dir(&crates)
@@ -90,25 +98,26 @@ fn main() {
         .collect();
     members.sort();
     for member in &members {
-        files.push(member.join("Cargo.toml"));
+        walk.files.push(member.join("Cargo.toml"));
         let script = member.join("build.rs");
         if script.is_file() {
-            files.push(script);
+            walk.files.push(script);
         }
         let src = member.join("src");
         if src.is_dir() {
-            files_below(&src, &mut files);
+            walk.below(&src, false);
             watched.push(src);
         }
     }
     let vendor = root.join("vendor");
     if vendor.is_dir() {
-        files_below(&vendor, &mut files);
+        walk.below(&vendor, false);
         watched.push(vendor);
     }
-    for dir in &watched {
-        println!("cargo:rerun-if-changed={}", dir.display());
+    for path in watched.iter().chain(&walk.linked) {
+        println!("cargo:rerun-if-changed={}", path.display());
     }
+    let mut files = walk.files;
     files.sort();
     for file in &files {
         if !watched.iter().any(|dir| file.starts_with(dir)) {
@@ -127,20 +136,56 @@ fn main() {
     fs::write(&path, text).unwrap_or_else(|e| panic!("cannot write {}: {e}", path.display()));
 }
 
-/// Every regular file below `dir`.
-fn files_below(dir: &Path, into: &mut Vec<PathBuf>) {
-    let entries =
-        fs::read_dir(dir).unwrap_or_else(|e| panic!("cannot read {}: {e}", dir.display()));
-    for entry in entries {
-        let entry = entry.unwrap_or_else(|e| panic!("cannot read {}: {e}", dir.display()));
-        let path = entry.path();
-        let Ok(kind) = entry.file_type() else {
-            continue;
-        };
-        if kind.is_dir() {
-            files_below(&path, into);
-        } else if kind.is_file() {
-            into.push(path);
+/// The files the set id hashes, gathered by walking directories.
+#[derive(Default)]
+struct Walk {
+    files: Vec<PathBuf>,
+    /// Files and directories reached through a symbolic link, each watched
+    /// on its own: cargo's watch of the directory above may not follow the
+    /// link, and an edit behind one changes the build as much as any.
+    linked: Vec<PathBuf>,
+    /// The directories being walked, canonical and outermost first: a link
+    /// to one of them is a loop.
+    open: Vec<PathBuf>,
+}
+
+impl Walk {
+    /// Every regular file below `dir`, following symbolic links, since a
+    /// source reached through one is compiled like any other. A link that
+    /// leads nowhere is left out: it holds no source for rustc either.
+    fn below(&mut self, dir: &Path, through_link: bool) {
+        let canonical =
+            fs::canonicalize(dir).unwrap_or_else(|e| panic!("cannot read {}: {e}", dir.display()));
+        if let Some(outer) = self.open.iter().find(|open| **open == canonical) {
+            panic!(
+                "{} links back to {}, a directory it is inside, so the set id would hash it forever: \
+                 remove the loop",
+                dir.display(),
+                outer.display()
+            );
         }
+        self.open.push(canonical);
+        let entries =
+            fs::read_dir(dir).unwrap_or_else(|e| panic!("cannot read {}: {e}", dir.display()));
+        for entry in entries {
+            let entry = entry.unwrap_or_else(|e| panic!("cannot read {}: {e}", dir.display()));
+            let path = entry.path();
+            let linked = through_link || entry.file_type().is_ok_and(|kind| kind.is_symlink());
+            let Ok(kind) = fs::metadata(&path) else {
+                continue;
+            };
+            if kind.is_dir() {
+                if linked {
+                    self.linked.push(path.clone());
+                }
+                self.below(&path, linked);
+            } else if kind.is_file() {
+                if linked {
+                    self.linked.push(path.clone());
+                }
+                self.files.push(path);
+            }
+        }
+        self.open.pop();
     }
 }
