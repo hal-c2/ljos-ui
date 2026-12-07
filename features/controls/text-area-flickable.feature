@@ -111,7 +111,14 @@ Feature: A TextArea attached to a Flickable keeps its background in place
           id: root
           objectName: "root"
           width: 300; height: 300
+          property bool oldGone: false
           function longer() { area.text = "line\n".repeat(20) }
+          function swap() {
+            var old = area.background
+            area.background = other
+            root.oldGone = old.parent === null && !old.visible
+          }
+          Rectangle { id: other; objectName: "other"; color: "#00ff00" }
           Flickable {
             id: flick
             objectName: "flick"
@@ -156,3 +163,14 @@ Feature: A TextArea attached to a Flickable keeps its background in place
       And the property "height" of "area" is 120
       And the property "background.width" of "area" is 247
       And the property "background.height" of "area" is 115
+
+    Scenario: A background given later goes into the Flickable too
+      When the method "swap" of "root" is called
+      Then the property "oldGone" of "root" is true
+      And the property "background.objectName" of "area" is "other"
+      And the property "background.parent.objectName" of "area" is "flick"
+      And the property "background.x" of "area" is 3
+      And the property "background.y" of "area" is 5
+      And the property "background.width" of "area" is 197
+      And the property "background.height" of "area" is 95
+      And the property "background.z" of "area" is -1
