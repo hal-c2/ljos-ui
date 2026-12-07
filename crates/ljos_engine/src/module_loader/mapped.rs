@@ -142,7 +142,10 @@ VmFlags: rd wr mr mw me ac sd
 
     #[test]
     fn a_library_not_mapped_has_no_size() {
-        assert_eq!(parse(SMAPS, Path::new("/set/lib/ljos/libljos_pdf.so")), None);
+        assert_eq!(
+            parse(SMAPS, Path::new("/set/lib/ljos/libljos_pdf.so")),
+            None
+        );
     }
 
     #[test]

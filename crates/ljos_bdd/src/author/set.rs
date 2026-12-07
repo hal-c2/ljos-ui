@@ -769,11 +769,15 @@ impl Program {
         let answer = self.answer()?;
         let runtime_id = answer["runtime"]["set_id"].as_str().unwrap_or_default();
         let Some(module) = answer["modules"].as_array().and_then(|modules| {
-            modules
-                .iter()
-                .find(|m| m["uris"].as_array().is_some_and(|uris| uris.iter().any(|u| u == uri)))
+            modules.iter().find(|m| {
+                m["uris"]
+                    .as_array()
+                    .is_some_and(|uris| uris.iter().any(|u| u == uri))
+            })
         }) else {
-            return Err(format!("the answer lists no module of {uri:?}:\n{answer:#}"));
+            return Err(format!(
+                "the answer lists no module of {uri:?}:\n{answer:#}"
+            ));
         };
         let path = module["path"].as_str().unwrap_or_default();
         if !path.starts_with(&format!("{MODULES_DIR}/")) {
