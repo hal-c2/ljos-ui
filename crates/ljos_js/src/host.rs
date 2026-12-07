@@ -308,10 +308,16 @@ impl InterruptState {
     /// was `before`, the runs nested in it included: they are its work (the
     /// bindings of the objects it makes), not the dispatch's script, each
     /// is held to its own slice, and `ceiling` still holds them all.
-    fn give_back_cap(&self, took: Duration, before: Duration) {
+    /// `now` is when the native work ended: a hold on a `cap` that is ahead
+    /// of it again is over, so a `cap` passed later is held anew.
+    fn give_back_cap(&self, took: Duration, before: Duration, now: Instant) {
         let extra = took.saturating_sub(self.capped.get().saturating_sub(before));
         self.capped.set(before + took);
         self.cap.set(self.cap.get().map(|d| d + extra));
+        let ahead = |d: Option<Instant>| d.is_none_or(|d| now < d);
+        if ahead(self.cap.get()) && ahead(self.ceiling.get()) {
+            self.held.set(None);
+        }
         self.settle();
     }
 }
@@ -2308,14 +2314,17 @@ impl JsHost {
         self.peak.clear_over_share();
         let r = f(&scope);
         drop(within);
-        let took = st.now(Timing::Leave) - start;
+        let left = st.now(Timing::Leave);
+        let took = left - start;
         st.deadline.set(st.outer.borrow_mut().pop());
         st.give_back(took, before, false);
         if st.in_native.get() > 0 {
-            st.give_back_cap(took, capped);
+            st.give_back_cap(took, capped, left);
         }
-        self.poll_soon_if_held();
         let fault = r.map_err(|e| self.classify(&scope, e, label, took));
+        // After the throw is described, which can run its `toString`: the
+        // poll asked for is the dispatch script's, not that call's.
+        self.poll_soon_if_held();
         self.peak.resume(outer_peak);
         self.peak.resume_over_share(outer_refused);
         let fault = match fault {
@@ -2370,19 +2379,32 @@ impl JsHost {
         }
         let mapper = self.state.mapper.borrow().clone();
         let text = self.state.text.borrow().clone();
-        classify_error(
+        let fired = self.interrupt.fired.get();
+        let fault = classify_error(
             &scope.ctx,
             Some(scope),
             err,
             label,
-            self.interrupt.fired.get(),
+            fired,
             elapsed,
             Sources {
                 mapper: mapper.as_deref(),
                 text: text.as_deref(),
                 peak: Some(&self.peak),
             },
-        )
+        );
+        // Describing a throw can run script (a thrown object's `toString`),
+        // and the interrupt can land there: the run was stopped, whatever
+        // it threw, and the stop left pending is cleared with it.
+        if !fired && self.interrupt.fired.get() {
+            let _ = scope.ctx.catch();
+            return JsFault::JsInterrupted {
+                label: label.to_owned(),
+                after: elapsed,
+                what: String::new(),
+            };
+        }
+        fault
     }
 
     /// Calls a function held through a [`JsRef`] under the default slice.
@@ -2941,12 +2963,13 @@ impl JsHost {
             let _in = Within::enter(&st.in_native);
             f()
         };
-        let mut took = st.now(Timing::NativeEnd) - start;
+        let ended = st.now(Timing::NativeEnd);
+        let mut took = ended - start;
         if let (Some(thread), Some(thread_now)) = (thread, st.thread_now()) {
             took = took.min(thread_now - thread);
         }
         st.give_back(took, before, true);
-        st.give_back_cap(took, capped);
+        st.give_back_cap(took, capped, ended);
         self.poll_soon_if_held();
         r
     }

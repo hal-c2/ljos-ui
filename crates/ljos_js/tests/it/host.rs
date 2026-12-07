@@ -2393,6 +2393,73 @@ fn nested_work_that_never_gives_control_back_is_stopped_a_slice_past_the_ceiling
     assert!(took < Duration::from_millis(5200), "{took:?}");
 }
 
+/// A run of about `polls` polls on [`fake_clock`]: each turn of the loop
+/// jumps twice, and QuickJS polls every 10 000 jumps.
+fn polls(polls: u32) -> String {
+    let turns = polls * 5000;
+    format!("(() => {{ let s = 0; for (let i = 0; i < {turns}; i++) s += i; return s > 0 }})()")
+}
+
+/// A hold on a cap that native work then gives back is over: a binding
+/// that passes the cap again later is held anew, not stopped by the hold
+/// that was. On the cap of 400 ms: nested runs take the dispatch to about
+/// 370, the first binding passes the cap and is held to 500, and its making
+/// gives the cap back to about 480. The second making works 40 ms of its
+/// own (no polls) before its binding first polls, past the cap again but
+/// before the end of the old hold, then runs on past that end.
+#[test]
+fn a_hold_ends_when_native_work_gives_the_cap_back() {
+    let host = plain();
+    let now = fake_clock(&host);
+    let out: Result<(), _> = host.enter("outer", TENTH, |_| {
+        for n in [80, 80, 80, 80, 50] {
+            let inner = host.enter("handler", TENTH, |s| s.eval::<bool, _>(polls(n)));
+            assert_eq!(inner, Ok(true));
+        }
+        let first = host.native(|| host.enter("binding", TENTH, |s| s.eval::<bool, _>(polls(80))));
+        assert_eq!(first, Ok(true), "the first binding is held, not stopped");
+        let second = host.native(|| {
+            now.set(now.get() + Duration::from_millis(40));
+            host.enter("binding", TENTH, |s| s.eval::<bool, _>(polls(80)))
+        });
+        assert_eq!(
+            second,
+            Ok(true),
+            "the second binding was stopped by a hold that was over"
+        );
+        Ok(())
+    });
+    assert_eq!(out, Ok(()));
+}
+
+/// A nested run that throws while the dispatch's cap is held: describing
+/// what it threw runs its `toString`, and the interrupt that lands there
+/// is told as the stop it is, not as the throw.
+#[test]
+fn an_interrupt_while_a_throw_is_described_is_told_as_one() {
+    let host = plain();
+    let _now = fake_clock(&host);
+    let out: Result<(), _> = host.enter("outer", TENTH, |s| {
+        for n in [80, 80, 80, 80, 50] {
+            let inner = host.enter("handler", TENTH, |s| s.eval::<bool, _>(polls(n)));
+            assert_eq!(inner, Ok(true));
+        }
+        // Passes the cap at 400 ms, 30 polls in, and throws 30 polls later.
+        let thrown = host.enter("handler", TENTH, |s| {
+            s.eval::<(), _>(
+                "(() => { let s = 0; for (let i = 0; i < 300000; i++) s += i; \
+                 throw { toString() { let t = 0; for (let i = 0; i < 300000; i++) t += i; return 'x' } } })()",
+            )
+        });
+        let Err(fault) = thrown else { panic!("{thrown:?}") };
+        assert!(matches!(fault, JsFault::JsInterrupted { .. }), "{fault:?}");
+        assert!(host.interrupted());
+        s.eval::<f64, _>("1 + 1")?;
+        Ok(())
+    });
+    assert!(matches!(out, Err(JsFault::JsInterrupted { .. })), "{out:?}");
+}
+
 #[test]
 fn module_exports_become_callable_handles() {
     let host = plain();
