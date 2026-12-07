@@ -840,8 +840,14 @@ measures both with budget cases.
   `Row` or `Column` rounds it up as `RowLayout` does. In a `ColumnLayout`
   such a child that says no `Layout` gets `Layout.fillWidth: false`, so the
   `Column` is a layout and rounds; in a `RowLayout` the `Layout.alignment`
-  the pass writes does that. An explicit, preferred, least or largest size
-  that is not a whole number keeps the file.
+  the pass writes does that. A preferred, least or largest size that is
+  not a whole number is rounded up, as Qt's layouts round the cell they
+  give it (qml6): a fraction written is written as the whole number above
+  it, and a binding is written `Math.ceil(…)` of itself. Qt leaves the item
+  at its fraction inside the rounded cell, where Ljós's box gives it the
+  cell, less than a pixel more; positions and the layout's size match. An
+  explicit size that is not a whole number, a negative one, and one a
+  file's root binds keep the file.
 - A child that is a file of the project, or an inline component, asks for
   a size as the item of Qt's its roots are built on does, with what those
   roots bind as if the child bound it: `implicitWidth: 40` on a root is
@@ -855,19 +861,20 @@ measures both with budget cases.
   it does not follow, keeps the file; one built on an object that is not
   an item is not laid out. A root that binds `visible: false` fills no room
   in a layout with room to spread, as a child that does.
-- A `RowLayout` nested in a `ColumnLayout` grows across the column where a
-  child of it fills with no maximum, and otherwise keeps its own width; the
-  pass writes `Layout.fillWidth: true` on the lowered `Row` there, and
-  `Layout.fillHeight: true` on a `Column` in a `Row`. A nested layout with
-  a size, an implicit, preferred, least or largest size, anchors, a fill
-  the pass cannot read, a child that fills up to a maximum (Qt's grows to
-  it, a `Row` that fills does not stop there), or a `fill*: true` where
-  nothing in it grows keeps the file, as does a nested `GridLayout` or
-  `StackLayout`. A child with `visible: false` grows nothing, as neither
-  layout gives it room, and one that fills and is shown by a binding keeps
-  the file. So does a delegate that fills, of a `Repeater` whose model the
-  file does not show to have an entry (a number of at least 1, or an array
-  that holds one): with none, Qt's layout does not grow.
+- A `RowLayout`, `ColumnLayout` or `GridLayout` nested in a layout grows
+  across it where a child of it fills with no maximum, and otherwise keeps
+  its own size (qml6); the pass writes `Layout.fillWidth: true` on the
+  lowered `Row` or `Grid` in a column there, and `Layout.fillHeight: true`
+  on a `Column` or `Grid` in a row. A nested layout with a size, an
+  implicit, preferred, least or largest size, anchors, a fill the pass
+  cannot read, a child that fills up to a maximum (Qt's grows to it, a
+  `Row` that fills does not stop there), or a `fill*: true` where nothing
+  in it grows keeps the file, as does a nested `StackLayout`. A child with
+  `visible: false` grows nothing, as neither layout gives it room, and one
+  that fills and is shown by a binding keeps the file. So does a delegate
+  that fills, of a `Repeater` whose model the file does not show to have
+  an entry (a number of at least 1, or an array that holds one): with
+  none, Qt's layout does not grow.
 - `GridLayout` → `Grid`, kept when a child sets an explicit size with no
   `preferred*` and an implicit size not statically 0, as `RowLayout` is.
   The pass writes out Qt's `columnSpacing: 5` and `rowSpacing: 5`, and
@@ -919,14 +926,14 @@ measured, and so does an item alignment the pass cannot read.
 **GridLayout.** Qt's `GridLayout` sizes its cells by the same rules as its
 line layouts, which Ljós's `Grid` follows: qml6 places a two-column grid of
 fill, fixed and fill-height children, two fill children sharing a row, and
-a top-to-bottom grid of two rows, as Ljós does
+a top-to-bottom grid of two rows, as Ljós does, and both put a child in
+the cell its `Layout.row`, `column`, `rowSpan` and `columnSpan` name
 (features/layouts/ljos-grid-pages.feature). It differs where:
 
 | Qt's `GridLayout` | Lowering |
 |---|---|
 | `rows` along a left-to-right flow is ignored: `rows: 2` puts three children in one row | keeps the file |
 | `columns` along a top-to-bottom flow is ignored: `columns: 2` puts three children in one column (qml6) | keeps the file |
-| `Layout.row`, `column`, `rowSpan`, `columnSpan` place a child in a cell the pass does not follow yet | keeps the file |
 | `layoutDirection`, `uniformCellSizes`, `uniformCellWidths`, `uniformCellHeights` | keeps the file |
 | a `flow` the pass cannot read | keeps the file |
 

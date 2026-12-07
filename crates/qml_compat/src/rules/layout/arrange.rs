@@ -15,7 +15,11 @@
 //! - a child with a width and an implicit width: `RowLayout` takes the
 //!   implicit one, Ljós's `Row` the one the file gives;
 //! - a size the file gives that is not a whole number: `RowLayout` rounds
-//!   it up, Ljós's `Row` does not;
+//!   the child's cell up, Ljós's `Row` does not. The pass writes the
+//!   rounding out where the file binds the size through `Layout.` (a
+//!   fraction it writes rounded up, anything else as `Math.ceil(…)`), which
+//!   makes the child as large as its cell where Qt's leaves it the fraction
+//!   smaller; a size a file's root binds, or a child's `width`, keeps it;
 //! - a layout with nothing to fill it that may be sized along its line:
 //!   `RowLayout` spreads the room, Ljós's `Row` leaves it at the end. The
 //!   file may size it, or, for the root of the file, of an inline component
@@ -28,8 +32,8 @@
 //! An implicit size that may be a fraction (a `Text`'s) is rounded up by
 //! both, as Ljós's box is a layout when a child has a `Layout`; the pass
 //! gives a child of a `ColumnLayout` one where none says anything through
-//! it. A `RowLayout` or `ColumnLayout` in a layout grows along an axis
-//! where one of its children fills with no maximum, as Ljós's box does
+//! it. A `RowLayout`, `ColumnLayout` or `GridLayout` in a layout grows
+//! along an axis where one of its children fills with no maximum, as Ljós's box does
 //! when it is told to fill, and is held to its children's minimum, as
 //! Ljós's is; the pass writes the fill out.
 //!
@@ -38,10 +42,11 @@
 //! what those roots bind is read as the child's.
 //!
 //! A `GridLayout` is a `Grid` held to the same on both axes, with Qt's
-//! `columnSpacing` and `rowSpacing` of 5 written out. It is kept where Qt's
-//! reads it otherwise: a count across its flow (Qt's ignores it), a child
-//! placed in a cell of its own (`Layout.row`, `column`, `rowSpan`,
-//! `columnSpan`), `layoutDirection`, or uniform cells.
+//! `columnSpacing` and `rowSpacing` of 5 written out. A child placed in a
+//! cell of its own (`Layout.row`, `column`, `rowSpan`, `columnSpan`) is
+//! placed by Ljós's `Grid` as by Qt's, one rule for both. It is kept where
+//! Qt's reads it otherwise: a count across its flow (Qt's ignores it),
+//! `layoutDirection`, or uniform cells.
 //!
 //! A `Row` positioner is lowered unless a child says something through
 //! `Layout.` (Qt's ignores it, Ljós's would not), a child sets its own
@@ -77,7 +82,7 @@ use ljos_edit::Change;
 use ljos_syntax::ast::{LjosBinding, LjosBindingValue, LjosMember, LjosObject};
 use oxc_ast::ast::Expression;
 use oxc_span::GetSpan;
-use oxc_syntax::operator::BinaryOperator;
+use oxc_syntax::operator::{BinaryOperator, UnaryOperator};
 use qt_types::Type;
 
 use crate::cause::{Differs, Layout};
@@ -779,7 +784,7 @@ impl Arrange<'_, '_> {
             }
             let some = !maybe_none.iter().any(|d| std::ptr::eq(*d, *child));
             let name = child.type_name.to_string();
-            let mut told = match self.line_layout(&name) {
+            let mut told = match self.nested_layout(&name) {
                 Some(line) => Some(Some(self.nested_fills(child, line, axis)?)),
                 None => self.said(child, FILL[axis]).map(|s| s.boolean()),
             };
@@ -829,27 +834,11 @@ impl Arrange<'_, '_> {
         if let Some((n, at)) = said.iter().find(|(n, _)| n.starts_with("anchors.")) {
             return Err(self.anchored(n, *at));
         }
-        if self.shape == Shape::GridLayout {
-            let cells = [
-                "Layout.row",
-                "Layout.column",
-                "Layout.rowSpan",
-                "Layout.columnSpan",
-            ];
-            if let Some((n, at)) = said.iter().find(|(n, _)| cells.contains(n)) {
-                return Err(self.keep(
-                    Layout::Cell {
-                        name: (*n).to_owned(),
-                    },
-                    *at,
-                ));
-            }
-        }
         let says_layout = said.iter().any(|(n, _)| n.starts_with("Layout."));
         // Whether Ljós's box may leave the child out, or keep a size from its
         // content as it is: one whose children have no `Layout` does both.
         let mut needs_layout = false;
-        if let Some(line) = self.line_layout(&name) {
+        if let Some(line) = self.nested_layout(&name) {
             for axis in [W, H] {
                 if self.nested_fills(child, line, axis)?
                     && bound(child, FILL[axis]).is_none()
@@ -863,8 +852,8 @@ impl Arrange<'_, '_> {
             .qt_type(&name)
             .is_some_and(|t| t.module == "QtQuick.Layouts" && t.name != "Layout")
         {
-            // A `GridLayout` or `StackLayout` fills its cell and is bounded by
-            // its children otherwise.
+            // A `StackLayout` fills its cell and is bounded by its children
+            // otherwise.
             return Err(self.keep(Layout::Fills { name, qt, ljos }, at));
         } else {
             // A file's root is the item of Qt's its roots end at.
@@ -911,8 +900,10 @@ impl Arrange<'_, '_> {
         Ok(())
     }
 
-    /// Whether `name` is a `RowLayout` or `ColumnLayout`, and which.
-    fn line_layout(&self, name: &str) -> Option<Shape> {
+    /// Whether `name` is a `RowLayout`, `ColumnLayout` or `GridLayout`, and
+    /// which: a layout that, in a layout, grows as [`Self::nested_fills`]
+    /// says.
+    fn nested_layout(&self, name: &str) -> Option<Shape> {
         let t = self.types.qt_type(name)?;
         if t.module != "QtQuick.Layouts" {
             return None;
@@ -920,13 +911,16 @@ impl Arrange<'_, '_> {
         match t.name {
             "RowLayout" => Some(Shape::Layout { vertical: false }),
             "ColumnLayout" => Some(Shape::Layout { vertical: true }),
+            "GridLayout" => Some(Shape::GridLayout),
             _ => None,
         }
     }
 
-    /// Whether a `RowLayout` or `ColumnLayout` (`shape`) in a layout grows
-    /// along `axis` in Qt's: where one of its children fills with no
-    /// maximum. Keeps the file where Ljós's box would read it otherwise:
+    /// Whether a `RowLayout`, `ColumnLayout` or `GridLayout` (`shape`) in a
+    /// layout grows along `axis` in Qt's: where one of its children fills
+    /// with no maximum, whichever cell it is in (qml6: a `GridLayout` told
+    /// to fill a `RowLayout` 200 wide takes all 200 where one child of it
+    /// fills). Keeps the file where Ljós's box would read it otherwise:
     /// one sized or bounded by the file, with a child that fills up to a
     /// maximum, or told to fill where none of its children can grow.
     fn nested_fills(
@@ -984,7 +978,7 @@ impl Arrange<'_, '_> {
             // A delegate grows it only while its model has an entry.
             let some = !maybe_none.iter().any(|d| std::ptr::eq(*d, child));
             let child_name = child.type_name.to_string();
-            let can = match inner.line_layout(&child_name) {
+            let can = match inner.nested_layout(&child_name) {
                 Some(line) => inner.nested_fills(child, line, axis)?,
                 // One that fills up to a maximum lets Qt's layout grow
                 // only that far, which a Ljós box that fills does not
@@ -1018,7 +1012,7 @@ impl Arrange<'_, '_> {
 
     /// The size `child` asks for along `axis`, or why the file is kept.
     fn request(
-        &self,
+        &mut self,
         child: &LjosObject<'_>,
         name: &str,
         zero: bool,
@@ -1027,28 +1021,15 @@ impl Arrange<'_, '_> {
         let qt = self.shape.qt();
         let ljos = self.shape.ljos();
         let at = child.type_name.span.start as usize;
-        let whole = |s: &Said<'_, '_>, what: &str| -> Result<f64, Kept> {
-            match s.number() {
-                Some(n) if n >= 0.0 && n.fract() == 0.0 => Ok(n),
-                _ => Err(self.keep(
-                    Layout::NotWhole {
-                        what: what.to_owned(),
-                        qt,
-                        ljos,
-                    },
-                    s.at(at),
-                )),
-            }
-        };
-        let find = |n: &str| self.said(child, n);
         for bound in [MINIMUM[axis], MAXIMUM[axis]] {
-            if let Some(b) = find(bound) {
-                whole(&b, bound)?;
+            if let Some(b) = self.said(child, bound) {
+                self.rounded(&b, bound, at)?;
             }
         }
-        if let Some(b) = find(PREFERRED[axis]) {
-            return whole(&b, PREFERRED[axis]).map(|_| Ask::Given);
+        if let Some(b) = self.said(child, PREFERRED[axis]) {
+            return self.rounded(&b, PREFERRED[axis], at).map(|()| Ask::Given);
         }
+        let find = |n: &str| self.said(child, n);
         let implicit = find(IMPLICIT[axis]);
         if let Some(b) = find(SIZE[axis]) {
             let zero_implicit = match &implicit {
@@ -1067,7 +1048,19 @@ impl Arrange<'_, '_> {
                     b.at(at),
                 ));
             }
-            return whole(&b, SIZE[axis]).map(Ask::Size);
+            // The child's own size, which Qt's layout reads as it is and
+            // the pass cannot round without changing the child.
+            return match b.number() {
+                Some(n) if n >= 0.0 && n.fract() == 0.0 => Ok(Ask::Size(n)),
+                _ => Err(self.keep(
+                    Layout::NotWhole {
+                        what: SIZE[axis].to_owned(),
+                        qt,
+                        ljos,
+                    },
+                    b.at(at),
+                )),
+            };
         }
         // Both round a size from the content up.
         Ok(match implicit.as_ref().and_then(Said::number) {
@@ -1076,6 +1069,61 @@ impl Arrange<'_, '_> {
             None if implicit.is_none() && zero => Ask::Size(0.0),
             None => Ask::Content,
         })
+    }
+
+    /// A size a child binds through `Layout.` (`what`), with the rounding up
+    /// Qt's layout gives the child's cell written out where it is not a
+    /// whole number: a fraction written rounded up, anything else the file
+    /// writes as `Math.ceil(…)` (qml6: a `ColumnLayout`'s child with a
+    /// `Layout.preferredHeight` of 20.3 has a cell 21 high, on both axes).
+    /// Qt's leaves the child itself the fraction, which Ljós's box, sizing
+    /// a child to its cell, does not. Kept where the file cannot write it:
+    /// a size a file's root binds, a negative one (Qt's unset), or one that
+    /// is no expression.
+    fn rounded(&mut self, said: &Said<'_, '_>, what: &str, child: usize) -> Result<(), Kept> {
+        if said.number().is_some_and(|n| n >= 0.0 && n.fract() == 0.0) {
+            return Ok(());
+        }
+        let not_whole = |kept: &Self| {
+            kept.keep(
+                Layout::NotWhole {
+                    what: what.to_owned(),
+                    qt: kept.shape.qt(),
+                    ljos: kept.shape.ljos(),
+                },
+                said.at(child),
+            )
+        };
+        let Said::Written(binding) = said else {
+            return Err(not_whole(self));
+        };
+        let LjosBindingValue::Expression(e) = &binding.value else {
+            return Err(not_whole(self));
+        };
+        let span = e.span();
+        match said.number() {
+            Some(n) if n > 0.0 => self.changes.push(Change {
+                range: span.start as usize..span.end as usize,
+                replacement: n.ceil().to_string(),
+            }),
+            Some(_) => return Err(not_whole(self)),
+            // A negative number written is Qt's "not set", which a rounding
+            // would not keep.
+            None if matches!(
+                e.without_parentheses(),
+                Expression::UnaryExpression(u)
+                    if u.operator == UnaryOperator::UnaryNegation
+                        && matches!(u.argument.without_parentheses(), Expression::NumericLiteral(_))
+            ) =>
+            {
+                return Err(not_whole(self));
+            }
+            None => {
+                self.insert(span.start as usize, "Math.ceil(");
+                self.insert(span.end as usize, ")");
+            }
+        }
+        Ok(())
     }
 
     /// A `RowLayout` child's own `Layout.alignment`, made to say it is
