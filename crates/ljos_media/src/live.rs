@@ -9,7 +9,8 @@
 //! device is dropped, oldest first, so a call's delay stays bounded
 //! however its sender's clock and the device's drift apart.
 
-use std::sync::{Arc, Mutex};
+use std::cell::{Cell, RefCell};
+use std::sync::{Arc, Mutex, Weak};
 
 use ljos_engine::{Engine, NodeId, ObjectId, WeakEngine};
 
@@ -52,6 +53,31 @@ impl Drop for LiveSound {
             Audio::of(&engine).remove(&self.voice);
         }
     }
+}
+
+/// The live voices playing on each output. The effect that follows an
+/// output's volume dies with it, and a voice left playing would go on at
+/// its last volume on an output that is gone, so a destroyed output's
+/// voices stop.
+#[derive(Default)]
+struct Playing {
+    on: RefCell<Vec<(ObjectId, Weak<Voice>)>>,
+    listening: Cell<bool>,
+}
+
+fn outputs_destroyed(e: &Engine, gone: &[ObjectId]) {
+    e.extension::<Playing>()
+        .on
+        .borrow_mut()
+        .retain(|(output, voice)| {
+            if !gone.contains(output) {
+                return voice.strong_count() > 0;
+            }
+            if let Some(v) = voice.upgrade() {
+                v.stop();
+            }
+            false
+        });
 }
 
 /// Where live sound is handed in, from any thread. Clones feed the same
@@ -100,6 +126,14 @@ pub fn play_live(
     let voice = Voice::stream(engine.untrack(|| gain_of(engine, Some(output))));
     let soon = audio.soon();
     audio.play(&voice);
+    let playing = engine.extension::<Playing>();
+    if !playing.listening.replace(true) {
+        engine.on_destroyed(outputs_destroyed);
+    }
+    let mut on = playing.on.borrow_mut();
+    on.retain(|(_, v)| v.strong_count() > 0);
+    on.push((output, Arc::downgrade(&voice)));
+    drop(on);
     let weak = Arc::downgrade(&voice);
     let gain = engine
         .effect_in(output, move |e| {
@@ -257,6 +291,18 @@ mod tests {
         let (sound, feed) = play_live(&engine, out, 48_000).unwrap();
         drop(sound);
         feed.push(&tone(440.0, 48_000, 0, 960));
+        assert!(speaker.drain().is_empty());
+    }
+
+    #[test]
+    fn an_output_that_is_destroyed_plays_no_more() {
+        let (engine, speaker) = engine_with_speaker(48_000, 1);
+        let out = output(&engine);
+        let (_sound, feed) = play_live(&engine, out, 48_000).unwrap();
+        feed.push(&tone(440.0, 48_000, 0, 960));
+        assert_eq!(speaker.drain().len(), 960);
+        assert!(engine.destroy_now(out));
+        feed.push(&tone(440.0, 48_000, 960, 960));
         assert!(speaker.drain().is_empty());
     }
 
