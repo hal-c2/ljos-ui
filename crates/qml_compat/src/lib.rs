@@ -483,7 +483,9 @@ fn lower_unaliased(
         read: HashSet::new(),
         fonts: Vec::new(),
         ints: Vec::new(),
-        typed: Vec::new(),
+        id_typed: Vec::new(),
+        here_typed: Vec::new(),
+        root_typed: Vec::new(),
         changes: Vec::new(),
         listed: Vec::new(),
         given: None,
@@ -778,9 +780,16 @@ struct Pass<'s> {
     /// The properties the file declares, and whether each is an `int`: a
     /// count `plural` reads as Qt does (docs/DIALECT.md §4.13).
     ints: Vec<(String, bool)>,
-    /// The properties the file declares, and what each holds: what a script
-    /// reads off one whose type no type of Qt's in sight has.
-    typed: Vec<(String, Declared)>,
+    /// The properties declared on an object with an id, by that id, and
+    /// what each holds: what a script reads off `id.name` when no type of
+    /// Qt's in sight has the member.
+    id_typed: Vec<(String, String, Declared)>,
+    /// What the scope object declares, and what each holds, as
+    /// [`Self::declared`] names them.
+    here_typed: Vec<(String, Declared)>,
+    /// What the root object of the file or of its inline component
+    /// declares, and what each holds.
+    root_typed: Vec<(String, Declared)>,
     changes: Vec<Change>,
     /// The `ListModel`s with ids, and the rows they give.
     listed: Vec<(String, Rows)>,
@@ -960,6 +969,7 @@ impl<'s> Pass<'s> {
         self.by_id = by_id;
         let root = self.object_type(&document.root)?;
         self.root_owns = self.owns(&document.root, root);
+        self.root_typed = typed(&document.root);
         self.object(&document.root, root, root, true)?;
         let members = std::mem::take(&mut self.members);
         self.messages(&members)?;
@@ -1132,10 +1142,13 @@ impl<'s> Pass<'s> {
                         self.fonts.push(property.name.name.to_string());
                     }
                     if let Some(type_name) = &property.type_name {
-                        self.typed.push((
-                            property.name.name.to_string(),
-                            Declared::of(type_name.name.as_simple()),
-                        ));
+                        if let Some(id) = object_id(object) {
+                            self.id_typed.push((
+                                id.to_owned(),
+                                property.name.name.to_string(),
+                                Declared::of(type_name.name.as_simple()),
+                            ));
+                        }
                         self.ints.push((
                             property.name.name.to_string(),
                             type_name.name.as_simple() == Some("int"),
@@ -1383,8 +1396,12 @@ impl<'s> Pass<'s> {
             other => other,
         };
         // A group's names are the object's it is a group of.
-        let outer = (!matches!(ty, Ty::Plain))
-            .then(|| std::mem::replace(&mut self.declared, declared(object)));
+        let outer = (!matches!(ty, Ty::Plain)).then(|| {
+            (
+                std::mem::replace(&mut self.declared, declared(object)),
+                std::mem::replace(&mut self.here_typed, typed(object)),
+            )
+        });
         let built = match (ty, object.type_name.as_simple()) {
             (Ty::Derived(_) | Ty::Native(_, false), Some(name)) => self.scope.declared_by(name),
             _ => Vec::new(),
@@ -1428,7 +1445,12 @@ impl<'s> Pass<'s> {
                     if let Some(group) = child.type_name.as_simple()
                         && group.starts_with(|c: char| c.is_ascii_lowercase())
                     {
-                        let group_ty = member_ty(on, group);
+                        let group_ty = match &aim {
+                            Some(aim) if matches!(aim.aimed, rules::Aimed::All { .. }) => {
+                                member_ty(on, group)
+                            }
+                            _ => self.member_or_declared(on, group),
+                        };
                         if matches!(group_ty, Ty::Font) || group == "font" {
                             self.font_group(child, group, group_ty, scope, root, &names)?;
                             continue;
@@ -1533,8 +1555,12 @@ impl<'s> Pass<'s> {
                     let (delegate, root_owns) = (self.delegate.take(), self.root_owns);
                     let loose = std::mem::take(&mut self.loose);
                     self.root_owns = self.owns(&component.object, ty);
-                    self.object(&component.object, ty, ty, true)?;
+                    let root_typed =
+                        std::mem::replace(&mut self.root_typed, typed(&component.object));
+                    let done = self.object(&component.object, ty, ty, true);
                     (self.delegate, self.root_owns, self.loose) = (delegate, root_owns, loose);
+                    self.root_typed = root_typed;
+                    done?;
                 }
                 LjosMember::Signal(signal) => {
                     for param in &signal.params {
@@ -1546,8 +1572,8 @@ impl<'s> Pass<'s> {
                 LjosMember::Enum(_) => {}
             }
         }
-        if let Some(outer) = outer {
-            self.declared = outer;
+        if let Some((declared, typed)) = outer {
+            (self.declared, self.here_typed) = (declared, typed);
         }
         self.built = built;
         Ok(())
@@ -1703,16 +1729,25 @@ impl<'s> Pass<'s> {
             // `PropertyChanges { rect.color: ... }`, `{ label.font.bold: ... }`.
             self.part(name, 1, id)?;
             if name.parts.len() > 2 {
-                self.font_part(binding, 2, member_ty(id, name.parts[1]), names)?;
+                let group = match member_ty(id, name.parts[1]) {
+                    Ty::Unknown => declared_ty(
+                        self.id_typed
+                            .iter()
+                            .filter(|(i, n, _)| i == first && n == name.parts[1])
+                            .map(|(_, _, d)| *d),
+                    ),
+                    known => known,
+                };
+                self.font_part(binding, 2, group, names)?;
             }
         } else {
             // A group's member: `font.pixelSize`, on the object or on the
             // target of a `PropertyChanges`.
-            let on = match aim {
-                Some(aim) if aims_all => aim.at,
-                _ => ty,
+            let group = match aim {
+                Some(aim) if aims_all => member_ty(aim.at, first),
+                _ => self.member_or_declared(ty, first),
             };
-            self.font_part(binding, 1, member_ty(on, first), names)?;
+            self.font_part(binding, 1, group, names)?;
         }
         if name.parts.len() == 1
             && first == "delegate"
@@ -1744,6 +1779,21 @@ impl<'s> Pass<'s> {
             self.members.colour(span.start as usize..span.end as usize);
         }
         self.value(&binding.value, scope, root)
+    }
+
+    /// What the member `name` of the scope object, of type `on`, holds: by
+    /// its type, or else by what the object declares it as, so that a
+    /// binding on `textFont.pixelSize` is lowered as its reads are.
+    fn member_or_declared(&self, on: Ty, name: &str) -> Ty {
+        match member_ty(on, name) {
+            Ty::Unknown if !matches!(on, Ty::Plain) => declared_ty(
+                self.here_typed
+                    .iter()
+                    .filter(|(n, _)| n == name)
+                    .map(|(_, d)| *d),
+            ),
+            known => known,
+        }
     }
 
     /// `font { pixelSize: 14; bold: true }`, a group of `font` called
@@ -2424,6 +2474,39 @@ fn declared(object: &LjosObject<'_>) -> Vec<String> {
         .collect()
 }
 
+/// The typed properties `object` declares, and what each holds.
+fn typed(object: &LjosObject<'_>) -> Vec<(String, Declared)> {
+    object
+        .members
+        .iter()
+        .filter_map(|member| match member {
+            LjosMember::Property(property) => property.type_name.as_ref().map(|type_name| {
+                (
+                    property.name.name.to_string(),
+                    Declared::of(type_name.name.as_simple()),
+                )
+            }),
+            _ => None,
+        })
+        .collect()
+}
+
+/// What a declared property holds, when every declaration found says the
+/// same value type.
+fn declared_ty(mut found: impl Iterator<Item = Declared>) -> Ty {
+    let Some(first) = found.next() else {
+        return Ty::Unknown;
+    };
+    if !found.all(|d| d == first) {
+        return Ty::Unknown;
+    }
+    match first {
+        Declared::Font => Ty::Font,
+        Declared::Value => Ty::Plain,
+        Declared::Other => Ty::Unknown,
+    }
+}
+
 /// Whether `on`'s Qt type has a member `name`. A type the pass does not
 /// know, or one derived from a known one, may have it or not: the root is
 /// asked about it then too.
@@ -2674,15 +2757,18 @@ impl Script<'_, '_> {
                 match self.member_ty(on, name) {
                     // A property the file declares on an object it names
                     // by its id, which no type of Qt's has.
-                    Ty::Unknown
-                        if matches!(on, Ty::Exact(_) | Ty::Derived(_))
-                            && matches!(
-                                member.object.without_parentheses(),
-                                Expression::Identifier(id)
-                                    if matches!(self.meaning(&id.name, id.span.start), Meaning::Id(_))
-                            ) =>
-                    {
-                        self.declared(name)
+                    Ty::Unknown if matches!(on, Ty::Exact(_) | Ty::Derived(_)) => {
+                        match member.object.without_parentheses() {
+                            Expression::Identifier(id)
+                                if matches!(
+                                    self.meaning(&id.name, id.span.start),
+                                    Meaning::Id(_)
+                                ) =>
+                            {
+                                self.declared_on(&id.name, name)
+                            }
+                            _ => Ty::Unknown,
+                        }
                     }
                     known => known,
                 }
@@ -2760,36 +2846,34 @@ impl Script<'_, '_> {
         {
             return Ty::Native(ty, true);
         }
+        // What the scope object declares is its own, before the root's.
+        let declared = |on: &[(String, Declared)]| {
+            declared_ty(on.iter().filter(|(n, _)| n == name).map(|(_, d)| *d))
+        };
+        if self.pass.declared.iter().any(|n| n == name) {
+            return match self.member_ty(self.scope, name) {
+                Ty::Unknown => declared(&self.pass.here_typed),
+                known => known,
+            };
+        }
         match self.member_ty(self.scope, name) {
             Ty::Unknown => match self.member_ty(self.root, name) {
-                Ty::Unknown => self.declared(name),
+                Ty::Unknown => declared(&self.pass.root_typed),
                 known => known,
             },
             known => known,
         }
     }
 
-    /// What a property the file declares as `name` holds, when every
-    /// declaration of the name says the same value type. The declarations
-    /// are known by name, not by object, as [`Self::whole`]'s are.
-    fn declared(&self, name: &str) -> Ty {
-        let mut found = self
-            .pass
-            .typed
-            .iter()
-            .filter(|(n, _)| n == name)
-            .map(|(_, d)| *d);
-        let Some(first) = found.next() else {
-            return Ty::Unknown;
-        };
-        if !found.all(|d| d == first) {
-            return Ty::Unknown;
-        }
-        match first {
-            Declared::Font => Ty::Font,
-            Declared::Value => Ty::Plain,
-            Declared::Other => Ty::Unknown,
-        }
+    /// What `name`, declared on the object with the id `id`, holds.
+    fn declared_on(&self, id: &str, name: &str) -> Ty {
+        declared_ty(
+            self.pass
+                .id_typed
+                .iter()
+                .filter(|(i, n, _)| i == id && n == name)
+                .map(|(_, _, d)| *d),
+        )
     }
 
     fn member_ty(&self, on: Ty, name: &str) -> Ty {

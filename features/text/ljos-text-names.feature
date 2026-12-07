@@ -587,22 +587,65 @@ Feature: A Text in Ljós's API
         """
 
     @ljos-only @headless
-    Scenario: A member of a name declared both a font and something else keeps the file
+    Scenario: A size set on a declared font is renamed as its reads are
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          property font textFont
+          textFont.pixelSize: 20
+          textFont { family: "Sans" }
+          Text { text: "Size"; font.pixelSize: textFont.pixelSize }
+        }
+        """
+      When the author runs "ljos migrate --write ."
+      Then the command's output mentions "1 files, 1 lowered, 0 kept"
+      And the file "Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        Item {
+          property font textFont
+          textFont.size: 20
+          textFont { family: "Sans" }
+          Text { text: "Size"; font.size: textFont.size }
+        }
+        """
+
+    @ljos-only @headless
+    Scenario: A member of a name its own object declares as something else keeps the file
       Given the file "Main.qml":
         """qml
         import QtQuick
         Item {
           property font face
-          Item {
+          Text {
             property var face
-            Text { text: "Size"; font.pixelSize: face.pixelSize }
+            text: "Size"; font.pixelSize: face.pixelSize
           }
         }
         """
       When the author runs "ljos migrate ."
       Then the command prints:
         """
-        kept ./Main.qml:6:47: `.pixelSize` is read off something whose type is not known
+        kept ./Main.qml:6:40: `.pixelSize` is read off something whose type is not known
+        1 files, 0 lowered, 1 kept
+        """
+
+    @ljos-only @headless
+    Scenario: A font declared on one object says nothing of a member of the same name on another
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          property font face
+          Item { id: box }
+          Text { text: "Size"; font.pixelSize: box.face.pixelSize }
+        }
+        """
+      When the author runs "ljos migrate ."
+      Then the command prints:
+        """
+        kept ./Main.qml:5:49: `.pixelSize` is read off something whose type is not known
         1 files, 0 lowered, 1 kept
         """
 
