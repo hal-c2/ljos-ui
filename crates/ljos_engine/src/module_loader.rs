@@ -33,6 +33,10 @@ use crate::{
     module_header::{HEADER_VERSION, MODULE_MAGIC, SetId, hex},
 };
 
+mod mapped;
+
+pub use mapped::MappedSize;
+
 /// The log category of the line each load writes.
 pub const LOG_CATEGORY: &str = "ljos.modules";
 
@@ -65,6 +69,21 @@ impl LoadedModule {
     pub fn load_time(&self) -> Duration {
         self.open + self.check + self.register
     }
+
+    /// The library's path as the log line shows it: from the set's root
+    /// (`lib/ljos/libljos_lottie.so`), or whole when it is outside the
+    /// set.
+    #[must_use]
+    pub fn shown_path(&self) -> String {
+        runtime().map_or_else(|| self.path.display().to_string(), |r| r.shown(&self.path))
+    }
+
+    /// How much of the library this process has in memory now, read when
+    /// asked; `None` where that cannot be told ([`MappedSize`]).
+    #[must_use]
+    pub fn mapped_size(&self) -> Option<MappedSize> {
+        mapped::of(&self.path)
+    }
 }
 
 /// The shared runtime this program runs on ([`Engine::runtime_library`]).
@@ -74,6 +93,22 @@ pub struct RuntimeLibrary {
     pub path: PathBuf,
     /// Its set id, in hex.
     pub set_id: String,
+}
+
+impl RuntimeLibrary {
+    /// The library's path from the set's root (`lib/libljos_dylib-….so`),
+    /// as a module's is shown.
+    #[must_use]
+    pub fn shown_path(&self) -> String {
+        shown_in_set(&self.path, &self.path)
+    }
+
+    /// How much of the runtime this process has in memory now, read when
+    /// asked; `None` where that cannot be told ([`MappedSize`]).
+    #[must_use]
+    pub fn mapped_size(&self) -> Option<MappedSize> {
+        mapped::of(&self.path)
+    }
 }
 
 /// `lib/ljos/modules.json`, as `bundle --dylib` writes it.
@@ -140,13 +175,20 @@ impl Runtime {
     /// (`lib/ljos/libljos_lottie.so`), which is where a person looks, or
     /// whole when it is outside the set (`LJOS_MODULE_PATH`).
     fn shown(&self, path: &Path) -> String {
-        self.lib_dir()
-            .and_then(Path::parent)
-            .and_then(|root| path.strip_prefix(root).ok())
-            .unwrap_or(path)
-            .display()
-            .to_string()
+        shown_in_set(&self.path, path)
     }
+}
+
+/// `path` from the root of the set whose runtime is at `runtime`
+/// (`<set>/lib/libljos_dylib-….so`), or whole when it is outside it.
+fn shown_in_set(runtime: &Path, path: &Path) -> String {
+    runtime
+        .parent()
+        .and_then(Path::parent)
+        .and_then(|root| path.strip_prefix(root).ok())
+        .unwrap_or(path)
+        .display()
+        .to_string()
 }
 
 fn runtime() -> Option<&'static Runtime> {
@@ -567,7 +609,7 @@ mod platform {
 mod tests {
     use std::path::PathBuf;
 
-    use super::{Manifest, Runtime, opening_failed};
+    use super::{Manifest, Runtime, RuntimeLibrary, opening_failed};
 
     fn runtime() -> Runtime {
         Runtime {
@@ -587,6 +629,15 @@ mod tests {
             r.shown(&PathBuf::from("/elsewhere/libx.so")),
             "/elsewhere/libx.so"
         );
+    }
+
+    #[test]
+    fn the_runtime_is_shown_from_the_set_root() {
+        let r = RuntimeLibrary {
+            path: PathBuf::from("/set/lib/libljos_dylib-0123.so"),
+            set_id: "01".to_owned(),
+        };
+        assert_eq!(r.shown_path(), "lib/libljos_dylib-0123.so");
     }
 
     #[test]
