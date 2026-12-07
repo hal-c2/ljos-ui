@@ -103,7 +103,7 @@ ListView {
 The type of a row is `Main.rows.ts`, beside `Main.ljos`:
 
 ```ts file=Main.rows.ts group=invoices
-// The rows of the constant ListModels of Main.qml (docs/DIALECT.md §4.8).
+// The rows of the constant ListModels of Main.ljos (docs/DIALECT.md §4.8).
 export interface Row {
   readonly title: string;
 }
@@ -234,7 +234,7 @@ ApplicationWindow {
 The type of a row is `Main.rows.ts`, beside `Main.ljos`:
 
 ```ts file=Main.rows.ts group=files
-// The rows of the constant ListModels of Main.qml (docs/DIALECT.md §4.8).
+// The rows of the constant ListModels of Main.ljos (docs/DIALECT.md §4.8).
 export interface Row {
   readonly name: string;
 }
