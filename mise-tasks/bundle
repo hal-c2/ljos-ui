@@ -244,7 +244,7 @@ if [ "$report" = true ]; then
 fi
 
 if [ "$dry" = true ]; then
-  printf '%s%sLJOS_APP_DIR=%s LJOS_APP_ROOT=%s LJOS_APP_TITLE=%q LJOS_APP_SHAKE=%s LJOS_APP_KEEP=%q LJOS_APP_KEEP_STYLE=%q cargo %s --message-format=json-render-diagnostics\n' "$flags_env" "${keep_symbols:+$keep_symbols=false }" "$dir" "$root" "$title" "$shake" "$kept" "$kept_styles" "${args[*]}"
+  printf '%s%sLJOS_APP_DIR=%q LJOS_APP_ROOT=%q LJOS_APP_TITLE=%q LJOS_APP_SHAKE=%s LJOS_APP_KEEP=%q LJOS_APP_KEEP_STYLE=%q cargo %s --message-format=json-render-diagnostics\n' "$flags_env" "${keep_symbols:+$keep_symbols=false }" "$dir" "$root" "$title" "$shake" "$kept" "$kept_styles" "${args[*]}"
   if [ "$dylib" = true ]; then
     # The libraries' names, with whatever hash cargo or rustc gave them,
     # are known once the program is linked: the dry run names what it
@@ -441,9 +441,18 @@ std_file="$(cd "$ljos_root" && rustc --print sysroot)/lib/rustlib/${triple:-$hos
 # header version, then the 32 bytes (crates/ljos_engine/src/module_header.rs).
 # The manifest names it, so the runtime refuses a manifest of another build
 # before it opens anything the manifest names.
+# The header holds NULs, which only GNU grep's -P finds in a binary file
+# (with -a and -U). grep says 1 for no match, which the case below reports
+# as no header; anything else is grep failing, which it reports as itself,
+# so a grep without -P is not taken for a file without a header. pipefail
+# (set above) gives the pipe grep's status rather than cut's.
 set_id_of() {
-  local file="$1" magic="$2" offsets offset id ids=""
-  offsets="$(LC_ALL=C grep -obUaP "${magic}\\x00\\x01\\x00\\x00\\x00" "$file" | cut -d: -f1)" || true
+  local file="$1" magic="$2" status=0 offsets offset id ids=""
+  offsets="$(LC_ALL=C grep -obUaP "${magic}\\x00\\x01\\x00\\x00\\x00" "$file" | cut -d: -f1)" || status=$?
+  case "$status" in
+    0 | 1) ;;
+    *) die "$(task_name): grep -obUaP (GNU grep's -P) failed with status $status on $file, so its ${magic} header cannot be read" ;;
+  esac
   for offset in $offsets; do
     id="$(od -An -v -tx1 -j "$((offset + 12))" -N 32 "$file" | tr -d ' \n')"
     case " $ids " in *" $id "*) ;; *) ids="${ids:+$ids }$id" ;; esac
