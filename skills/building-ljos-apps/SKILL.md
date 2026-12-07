@@ -40,7 +40,7 @@ export __CARGO_DEFAULT_LIB_METADATA=my-app-feature-x
 
 `ljos_dylib` is the `ljos` facade built as one Rust dylib, `libljos_dylib.so`. A program that depends on it takes `ljos`, and everything under it, from that library instead of linking its own copy, and every program of a set maps the one file and shares its pages. Your code still names `ljos`; nothing in it changes.
 
-It pays when two or more programs ship together. One program alone is larger on the runtime than its static build, in disk and in memory, because a shared library keeps everything any program could call; ship a lone program static.
+It pays when several programs ship together. One program alone is larger on the runtime than its static build, in disk and in memory, because a shared library keeps everything any program could call; ship a lone program static. As a measure (Linux x86-64, `shell` and `standard`, stripped): the static program weighed 48 MB; on the runtime it weighed 0.2 MB, beside 97 MB of runtime and 1.2 MB of `libstd`. Two programs come out about even, and from the third on each one saves nearly its whole static size. Weigh your own set before choosing.
 
 ### Depend on it
 
@@ -105,6 +105,7 @@ RUSTFLAGS="-C prefer-dynamic" cargo build --profile dylib --target "$host" --fea
 - Name `--target`, even this machine's. With a target named, `RUSTFLAGS` reach only the target's crates and stay off build scripts and proc-macros, which build as in any other build.
 - `RUSTFLAGS` sets aside `rustflags` from cargo's configuration. If the project sets some there, put them in `RUSTFLAGS` too.
 - The program lands in `$CARGO_TARGET_DIR/<host>/dylib/`.
+- Test programs built with `--features dylib` link the runtime too, but have no rpath: `rustc-link-arg-bins` reaches only binaries. They need the target's `deps/` and the toolchain's library directory (`$(rustc --print sysroot)/lib/rustlib/<host>/lib`) on the library path. `cargo test` with the same flags gives them both; a test program run by hand needs `LD_LIBRARY_PATH` set to them.
 
 ### Lay out the set
 
