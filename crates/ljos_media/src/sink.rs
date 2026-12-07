@@ -217,6 +217,12 @@ impl Mixer {
 /// A speaker a test listens to ([`crate::use_fake_speaker`]): the
 /// engine's output, which plays what is mixed for it only when the test
 /// takes it.
+///
+/// It hears sound that comes as it happens (a call's, a decoder's
+/// stream), as much as has come since it was last drained. A clip that
+/// is all there from the start (a `SoundEffect`'s) has no such amount:
+/// only a device's clock says how much of it has played, and this
+/// speaker has none, so clips are left out rather than heard all at once.
 #[derive(Clone)]
 pub struct FakeSpeaker {
     mixer: Arc<Mixer>,
