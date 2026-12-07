@@ -9660,6 +9660,7 @@ module QtQuick.Templates
 		signal editingChanged
 	type QtQuick.Templates.TextArea TextArea
 		prototype QtQuick.TextEdit named
+		attached QtQuick.Templates.TextAreaAttached
 		prop background QtQuick.Item named pointer
 		prop topInset QtQml.real named reset
 		prop leftInset QtQml.real named reset
@@ -9974,6 +9975,10 @@ module QtQuick.Templates
 		signal indexChanged
 		signal tabBarChanged
 		signal positionChanged
+	type QtQuick.Templates.TextAreaAttached TextAreaAttached
+		is uncreatable
+		prop flickable QtQuick.Templates.TextArea named pointer
+		signal flickableChanged
 	type QtQuick.Templates.ToolTipAttached ToolTipAttached
 		is uncreatable
 		prop text QtQml.string named
