@@ -2286,10 +2286,12 @@ module Ljos.WebRtc
 		prop enabled QtQml.bool named
 		prop muted QtQml.bool named readonly
 		prop readyState QtQml.string named readonly
-		prop camera QtQml.QtObject named pointer
+		prop camera QtQml.QtObject named pointer reset
+		prop microphone QtQml.QtObject named pointer reset
 		prop tone QtQml.real named
 		prop pattern QtQml.string named
-		prop videoOutput QtQml.QtObject named pointer
+		prop videoOutput QtQml.QtObject named pointer reset
+		prop audioOutput QtQml.QtObject named pointer reset
 		prop remote QtQml.bool named readonly
 		signal kindChanged
 		signal labelChanged
@@ -2298,9 +2300,11 @@ module Ljos.WebRtc
 		signal mutedChanged
 		signal readyStateChanged
 		signal cameraChanged
+		signal microphoneChanged
 		signal toneChanged
 		signal patternChanged
 		signal videoOutputChanged
+		signal audioOutputChanged
 		signal remoteChanged
 		signal ended
 		method stop

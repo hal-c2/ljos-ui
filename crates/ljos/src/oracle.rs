@@ -33,6 +33,11 @@ pub struct EngineOracle {
     /// Shared: a project reloaded for a text clones the oracle, and the
     /// types never change once read.
     natives: Arc<[NativeType]>,
+    /// Module URIs the program's set has a library for and has not
+    /// loaded yet (docs/research/15-runtime-modules.md §4): the engine
+    /// loads one when the compiled file is loaded, so the compiler takes
+    /// the import as installed. Their types are the table's until then.
+    loadable: Arc<[String]>,
 }
 
 /// One native type as the compiler asks about it, its bases' members
@@ -221,6 +226,7 @@ impl std::fmt::Debug for EngineOracle {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("EngineOracle")
             .field("natives", &self.natives.len())
+            .field("loadable", &self.loadable.len())
             .finish()
     }
 }
@@ -239,6 +245,7 @@ impl EngineOracle {
     pub fn table_only() -> Self {
         EngineOracle {
             natives: Arc::default(),
+            loadable: Arc::default(),
         }
     }
 
@@ -263,7 +270,13 @@ impl EngineOracle {
                 }
             }
         }
-        Self::with_reached(natives, &table_reached(engine))
+        let mut oracle = Self::with_reached(natives, &table_reached(engine));
+        oracle.loadable = engine
+            .loadable_modules()
+            .into_iter()
+            .filter(|uri| !engine.has_module(uri))
+            .collect();
+        oracle
     }
 
     /// The native types `dump` describes ([`Engine::type_dump`], written
@@ -317,7 +330,12 @@ impl EngineOracle {
         }
         EngineOracle {
             natives: natives.into(),
+            loadable: Arc::default(),
         }
+    }
+
+    fn is_loadable(&self, uri: &str) -> bool {
+        self.loadable.iter().any(|u| u == uri)
     }
 
     fn native(&self, index: u32) -> &NativeType {
@@ -461,7 +479,9 @@ impl TypeOracle for EngineOracle {
     type Type = EngineType;
 
     fn has_module(&self, uri: &str) -> bool {
-        QtTypeOracle.has_module(uri) || self.natives.iter().any(|n| n.module == uri)
+        QtTypeOracle.has_module(uri)
+            || self.natives.iter().any(|n| n.module == uri)
+            || self.is_loadable(uri)
     }
 
     fn module_type(&self, uri: &str, name: &str) -> Option<EngineType> {
@@ -798,8 +818,9 @@ impl TypeOracle for EngineOracle {
 
     fn stands_in(&self, uri: &str) -> bool {
         // An application that registers types of the module has those
-        // types (`is_built`); the rest still stand in.
-        QtTypeOracle.stands_in(uri)
+        // types (`is_built`); the rest still stand in. One the set has a
+        // library for is the module itself, once loaded.
+        QtTypeOracle.stands_in(uri) && !self.is_loadable(uri)
     }
 
     fn stands_in_as_item(&self, name: &str) -> bool {
@@ -808,7 +829,9 @@ impl TypeOracle for EngineOracle {
 
     fn builds_part_of(&self, uri: &str) -> bool {
         // A module the program registers types of is built that far.
-        QtTypeOracle.builds_part_of(uri) || self.natives.iter().any(|n| n.module == uri)
+        QtTypeOracle.builds_part_of(uri)
+            || self.natives.iter().any(|n| n.module == uri)
+            || self.is_loadable(uri)
     }
 
     fn built_in(&self, uri: &str, name: &str) -> Option<&str> {
@@ -860,6 +883,7 @@ mod tests {
         };
         let oracle = EngineOracle {
             natives: Arc::from(vec![counter]),
+            loadable: Arc::default(),
         };
         let ty = oracle
             .module_type("Example", "Counter")

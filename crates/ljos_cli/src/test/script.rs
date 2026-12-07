@@ -85,6 +85,7 @@ pub(super) struct Host {
     source: Files,
     project: Rc<RefCell<Project<QtTypeOracle>>>,
     broken: Broken,
+    fake_media: crate::fake_media::FakeMedia,
     apps: Vec<Option<App>>,
 }
 
@@ -94,12 +95,14 @@ impl Host {
         source: Files,
         project: Rc<RefCell<Project<QtTypeOracle>>>,
         broken: Broken,
+        fake_media: crate::fake_media::FakeMedia,
     ) -> Self {
         Host {
             root,
             source,
             project,
             broken,
+            fake_media,
             apps: Vec::new(),
         }
     }
@@ -107,6 +110,7 @@ impl Host {
     fn start(&self, key: &str, size: (Option<f64>, Option<f64>)) -> Result<App, String> {
         let engine = Engine::new();
         crate::render::register_offscreen(&engine);
+        self.fake_media.install(&engine);
         engine.set_component_source(self.source.clone());
         engine.set_component_text_compiler(Some(super::text_compiler(self.project.clone())));
         crate::render::stage_resources(&engine, &self.root);

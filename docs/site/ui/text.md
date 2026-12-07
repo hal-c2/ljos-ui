@@ -187,7 +187,7 @@ Pressing and releasing on a link emits `linkActivated(link)` with the address as
 - Links in `RichText` take the palette's colour instead of `linkColor` unless styled on the link element itself.
 - A `MarkdownText` document does not parse embedded HTML; HTML tags inside Markdown are shown as literal text.
 - The margin between blocks in `MarkdownText` is always 7 pixels, however many times `text` is set.
-- An inline image in `RichText` that fits within its line leaves the line height unchanged, and a relative `baseUrl` resolves beside the QML file.
+- An inline image in `RichText` that fits within its line leaves the line height unchanged, and a relative `baseUrl` resolves beside the `Text` object's file.
 
 ## See also
 

@@ -28,7 +28,7 @@ Start the authoring server over standard input and output:
 ljos mcp --project .
 ```
 
-By default, `ljos mcp` is read-only and confined to the `--project` directory (symbolic links pointing outside the project directory are refused with `path_denied`). Grant `--caps fs` to let the agent write formatted files, apply fixes or scaffold components, and `--caps run` to let it execute test targets and feature scenarios:
+By default, `ljos mcp` is read-only and confined to the `--project` directory (symbolic links pointing outside the project directory are refused with `path_denied`). Grant `--caps fs` to let the agent write formatted files, apply structured edits and rename files, and `--caps run` to let it run feature scenarios:
 
 ```sh
 ljos mcp --project . --caps fs,run
@@ -38,24 +38,20 @@ ljos mcp --project . --caps fs,run
 
 | Tool | What an agent can do | Capability needed |
 |---|---|---|
-| `qml_check` | Parse and compile QML files and `.ts` and `.lts` modules, with Ljós's syntax compiled away; returns structured diagnostics with file, line, column, severity, code and optional fixes | — |
+| `qml_check` | Parse and compile `.ljos` and `.qml` files and `.ts` and `.lts` modules, with Ljós's syntax compiled away; returns structured diagnostics with file, line, column, severity, code and optional fixes | — |
 | `qml_lint` | Run accessibility, internationalisation and design lints (`a11y-unnamed-interactive`, `motion-bounce`, `i18n-qstr-non-literal` and so on) with fix guidance | — |
-| `qml_format` | Lay out QML files; returns a unified diff by default or writes files in place when `write: true` is passed | `fs` to write |
-| `qml_edit_apply` | Make one structured edit of a QML file (set or remove a binding; insert, move or remove an object, named by `id` or path), leaving every other byte as written; answers the splices, or writes the file when `write: true` is passed | `fs` to write |
+| `qml_format` | Lay out `.ljos` and `.qml` files; returns a unified diff by default or writes files in place when `write: true` is passed | `fs` to write |
+| `qml_edit_apply` | Make one structured edit of a `.ljos` or `.qml` file (set or remove a binding; insert, move or remove an object, named by `id` or path), leaving every other byte as written; answers the splices, or writes the file when `write: true` is passed | `fs` to write |
 | `module_rename_lts` | Rename a `.ts` module that uses Ljós's syntax, such as `match`, to `.lts`, with every import that names it; answers the rename, or makes it when `write: true` is passed | `fs` to write |
+| `file_rename_ljos` | Rename a `.qml` file in Ljós's API to `.ljos`, with what names it by file name (`qmldir`, `QML_FILES` and whole-string paths such as a `Loader`'s `source`); answers the rename, or makes it when `write: true` is passed | `fs` to write |
 | `blocks_list` | List the project's functional blocks and their contracts (state, inputs, actions, events, slots), read from `# block` qmldir comments and `ljostypes.json` without running the app | — |
-| `qml_apply_fix` | Apply a diagnostic's suggested fix (dry-run by default) | `fs` |
 | `type_lookup` | Inspect a QML type's properties, signals with each argument's name and type, methods, enums, base chain, default property and attached types, including types in the project's `ljostypes.json` | — |
 | `api_status` | Check the support status of `Module.Type[.member]` (`supported`, `partial`, `dropped` or `unsupported`), with the reason and proving `@api-` scenario | — |
 | `docs_search` | Search Ljós documentation and ledger notes (links out go only to published documentation, never source code) | — |
 | `binding_tier_explain` | Show which tier a binding expression runs in (`0` for property paths, `1` for the binding VM, or `JS` for JavaScript), why, and how to rewrite it for a cheaper tier | — |
 | `design_palette`, `design_contrast`, `design_motion`, `design_rules` | Generate a colour palette from a seed, measure contrast ratios, get motion durations/curves and read design rule limits | — |
-| `qt_compare` | Render and compare against a local Qt installation | `run` |
 | `features_list` / `features_run` | List Gherkin scenarios by tag or path, or start a background run job | `run` to execute |
-| `kittest_run` | Run a named Rust test target as a background job | `run` |
-| `run_status` / `run_cancel` | Poll or cancel a background test run started by `features_run` or `kittest_run` | — |
-| `component_scaffold` | Create a new QML component and its `.feature` skeleton | `fs` to write |
-| `i18n_extract` | Report missing and stale translation catalogue entries | — |
+| `run_status` / `run_cancel` | Poll or cancel a background run started by `features_run` | — |
 | `project_info` | Return the Ljós version, available modules, ledger summary and granted capabilities | — |
 
 The authoring server also exposes resources (`ljos://types/{module}/{type}`, `ljos://ledger[/{module}/{type}]`, `ljos://docs/{path}`, `ljos://features/{path}`, `ljos://features/steps`, `ljos://lints`, `ljos://project/qml-files`) and workflow prompts (`write-component`, `write-ljos-dialect`, `port-from-qtquick`, `add-accessibility`, `design-review`, `localise`, `write-feature`, `test-app`, `embed-in-rust`).
@@ -95,8 +91,8 @@ ljos run --mcp=inspect,input,mutate,eval Main.ljos
 
 Passing `--mcp` with no value enables `inspect` only, where every offered tool is read-only. Each capability unlocks a group of actions:
 
-- `inspect`: Read application status, accessibility snapshots, object trees, properties, binding graphs, screenshots, logs, metrics, processes, mailboxes, models, traces, wakes and design audits.
-- `input`: Synthesise clicks, typing, key presses, scrolling, touch gestures, window resizing, appearance changes and virtual clock advances (`app_advance`, on hosts with a virtual clock).
+- `inspect`: Read application status, accessibility snapshots, object trees, properties and their bindings, screenshots, logs, metrics, processes, mailboxes, models, traces, wakes, routes and design audits.
+- `input`: Synthesise clicks, typing, key presses, scrolling, touch gestures, window resizing, appearance changes, navigation (`app_navigate`) and virtual clock advances (`app_advance`, on hosts with a virtual clock).
 - `mutate`: Set property values, edit writable model cells, invoke methods or signals, trigger a hot reload (`app_reload`), and import a module from another directory (`app_alias`).
 - `eval`: Run JavaScript expressions in the context of an object (`app_eval`) or bind a property to a live JavaScript expression (`app_set_property` with `binding`).
 
@@ -130,22 +126,24 @@ ljos attach .
 | `app_snapshot` | Get an indented accessibility-tree outline with short refs (`[e3]`), `id=` and `obj=` labels, virtual list windows and optional `pointer: true` lines for items with a `PointerArea` or `Tap` that have no accessible role | `inspect` |
 | `app_find` | Search for nodes by `role`, `name` (exact, substring or regex), `objectName`, `text` or state | `inspect` |
 | `app_inspect` | Inspect one object in depth: type chain, source location, properties with provenance (`assigned`, `bound` at tier `0`/`1`/`JS`, `animated`, `host`, `default`), geometry, window singletons, and binding `dependencies` or `bindings` | `inspect` |
-| `app_binding_graph` | Read the sources and dependents of a property and why it last evaluated | `inspect` |
-| `app_get_property` / `app_set_property` | Read or write a property, set a live `binding` expression (with `eval`), cover an existing binding with `keep_binding`, `revert` a devtools edit, or write a cell of a model with `row` | `inspect` / `mutate` (+ `eval` for `binding`) |
+| `app_set_property` | Write a property, set a live `binding` expression (with `eval`), cover an existing binding with `keep_binding`, `revert` a devtools edit, or write a cell of a model with `row`; `app_inspect` reads properties | `mutate` (+ `eval` for `binding`) |
 | `app_invoke` | Emit a signal or call an invokable QML/Rust method on an object | `mutate` |
 | `app_click`, `app_type`, `app_press`, `app_scroll`, `app_touch` | Send pointer, keyboard, wheel and touch input through the scene's real input router and focus tree; returns a snapshot delta after the next frame. `app_click` takes an item (`target`, its centre) or a point of the window (`at: [x, y]` in logical pixels). `app_press` and `app_type` are refused with `not_actionable`, before any click, while the window does not have the keyboard | `input` |
+| `app_advance` | Move the virtual clock by `ms` (at most 60000), firing the timers and animation frames it passes in order; only for an application on a virtual clock, such as a test | `input` |
 | `app_batch` | Run a sequence of tool steps in one call, stopping at the first error and returning one combined outline delta at the end | per step |
 | `app_screenshot` | Render the window or a specific node to a PNG (up to 1280 px) using the R backend, even when the window is occluded or headless | `inspect` |
 | `app_resize` / `app_set_appearance` | Resize the window or switch between light/dark appearance, high contrast, reduced motion and font scale | `input` |
 | `app_reload` | Force a recompile and hot reload; returns the outcome, the compiler's error when it failed and its warnings on what runs | `mutate` |
 | `app_alias` | Import a module from another directory inside the project (`{module, dir}`), or go back to its own (`dir: null`), reloading and keeping state; returns the reload `generation` | `mutate` |
-| `app_logs` / `app_metrics` | Read console logs, JS errors with QML file and line, frame and paint timings, and memory breakdowns (`memory: {}`, `owners`, `mappings`) | `inspect` |
+| `app_logs` / `app_metrics` | Read console logs, JS errors with file and line, frame and paint timings, and memory breakdowns (`memory: {}`, `owners`, `mappings`) | `inspect` |
 | `app_processes` | List threads, running `Timer`s (`kind: "timer"`), animations, supervisors (`kind: "supervisor"`), recent faults (`kind: "fault"`), scheduled UI wakers (`kind: "waker"`) and bounded mailboxes, the `UiInbox`es and side streams (`kind: "mailbox"`) | `inspect` |
 | `app_objects` | Walk every object below a root with `@handle`, type and approximate bytes; list `models` or read rows of a `model`; list loaded `components` and their instances; or `mark` live objects and check `since_mark` to find leaks after an undone action | `inspect` |
 | `app_trace` | Record a bounded ring of an object's emitted signals, property changes, destruction and (with `bindings: true`) binding evaluations with their cause, cost and whether the value changed | `inspect` |
 | `app_frames` | Record up to 600 frames, UI thread `wakes` (or inspect `last_input` / a single `wake` in order), profile hot `bindings` and binding loops, hint where `script` time costs and what is cheaper, sample component `growth`, or `export` a Chrome/Perfetto trace file to `~/.local/state/<app>/traces/` | `inspect` |
 | `app_audit` | Run the live design and accessibility audit across the rendered scene (optionally testing across a matrix such as `font-scale=2` or with `act: true` under `input`) | `inspect` (`input` for `act`) |
 | `app_watch` | Park on the server thread until `frames`, `passes`, `logs`, `reloads`, `trace`, `wakes`, `models` or `rests` advance past `since`, or with `until_rest` until `rest.at_rest` says the picture stopped moving, waking nothing in the application | `inspect` |
+| `app_routes` | Read each `Router`: its location, the route it shows, its params and search, whether it is loading, the error of its last navigation, its history and every route it has | `inspect` |
+| `app_navigate` | Send a `Router` to a location (`/users/3?tab=posts`) or a link from outside (`demo://users/3`), through its guards and loaders into its history, as a click on a link does | `input` |
 | `app_eval` | Evaluate JavaScript in the context of a target object (with access to `pragma Singleton` and native singletons) under a time deadline and 64 KB output cap | `eval` |
 
 ### Addressing targets

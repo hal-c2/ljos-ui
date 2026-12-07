@@ -1,6 +1,6 @@
 ---
 title: Hot Reload
-description: Update QML, scripts and images in a running application with ljos run --watch, understand what state is kept across saves, and ship signed production bundles.
+description: Update interface files, scripts and images in a running application with ljos run --watch, understand what state is kept across saves, and ship signed production bundles.
 section: start
 order: 6
 ---
@@ -17,7 +17,7 @@ Start your application with `--watch` to enable hot reload:
 ljos run --watch Main.ljos
 ```
 
-The file watcher monitors `.qml`, `.js`, `.mjs`, `.ts`, `qmldir` and `CMakeLists.txt` files, as well as image files under the project directory. After your editor finishes writing (following a 15 ms quiet window so multi-file saves batch into a single reload), Ljós recompiles the changed files and any files that reference their types, rebuilds the scene roots and transfers state from the old tree to the new one.
+The file watcher monitors `.ljos`, `.qml`, `.js`, `.mjs`, `.ts`, `.lts`, `qmldir` and `CMakeLists.txt` files, as well as image files under the project directory. After your editor finishes writing (following a 15 ms quiet window so multi-file saves batch into a single reload), Ljós recompiles the changed files and any files that reference their types, rebuilds the scene roots and transfers state from the old tree to the new one.
 
 The old roots are destroyed only after all new roots have been created, so a reload applies as a whole or not at all.
 
@@ -61,7 +61,7 @@ If you insert a new sibling of the same type above an existing item that has nei
 
 When an object matches its counterpart from before the save, Ljós carries its live state across:
 
-- **Script-assigned properties:** Any property you assigned from a signal handler, JavaScript function or `Component.onCompleted` keeps its assigned value, even if the literal default in the QML file changed.
+- **Script-assigned properties:** Any property you assigned from a signal handler, JavaScript function or `Component.onCompleted` keeps its assigned value, even if the literal default in the file changed.
 - **Bindings and handlers:** Property bindings and signal handler bodies always come from the newly saved file and re-evaluate against the preserved state.
 - **Focus and text editing:** A focused `TextInput` or `TextField` keeps keyboard focus, its `text`, `cursorPosition` and text selection.
 - **Controls and views:** Checked states, slider values, `SwipeView` and `TabBar` `currentIndex`, `ScrollView` and `Flickable` scroll positions (`contentX`, `contentY`), `StackView` navigation depth and open `Popup` or `Dialog` instances stay in place.
@@ -113,7 +113,7 @@ Item {
 }
 ```
 
-- Adding `pragma LjosReload: reset` at the top of a QML file forces that component to remount from scratch on reload instead of preserving its state:
+- Adding `pragma LjosReload: reset` at the top of a file forces that component to remount from scratch on reload instead of preserving its state:
 
 ```qml
 pragma LjosReload: reset
@@ -127,7 +127,7 @@ Item {
 
 ## What is not kept or forces a restart
 
-- **Removed or re-typed objects:** If you delete an item from a QML file or change its QML type (for example, changing a `Rectangle` with `id: box` into an `Item` with `id: box`), the old object is destroyed (`Component.onDestruction` runs) and the new object is mounted fresh (`Component.onCompleted` runs).
+- **Removed or re-typed objects:** If you delete an item from a file or change its type (for example, changing a `Rectangle` with `id: box` into an `Item` with `id: box`), the old object is destroyed (`Component.onDestruction` runs) and the new object is mounted fresh (`Component.onCompleted` runs).
 - **Syntax and compile errors:** If a save fails to parse or compile, the watcher waits one additional quiet window in case your editor wrote the file in parts. If the file still fails to compile, the running scene is untouched, `Runtime.lastError` is set, and an error banner shows the diagnostic until a valid save clears it.
 - **What forces a full restart:** Changing a singleton's shape, adding a new native Rust module or a failed JavaScript module fallback requires restarting the process. Ordinary JavaScript modules (`.js`, `.mjs`) reload through generation-tagged specifiers.
 
