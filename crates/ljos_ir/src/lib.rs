@@ -25,8 +25,10 @@ use serde::{Deserialize, Serialize};
 
 pub mod aot;
 pub mod color;
+pub mod docs;
 pub mod files;
 
+pub use docs::Docs;
 pub use files::Dialect;
 
 /// The modules a `.ljos` file sees without importing them, in the order
@@ -38,7 +40,7 @@ pub const PRELUDE: &[&str] = &["Ljos.Ui", "Ljos.Layout", "Ljos.Core"];
 /// Bumped whenever the serialised shape changes, or what the compiled
 /// functions ask of the engine, so a cache written by an older compiler is
 /// rebuilt instead of misread.
-pub const IR_VERSION: u32 = 19;
+pub const IR_VERSION: u32 = 20;
 
 macro_rules! index {
     ($(#[$doc:meta])* $name:ident) => {
@@ -96,6 +98,14 @@ pub struct CompiledFile {
     pub invocable: Vec<Invocable>,
     /// The script files the file imports by path (`import "calc.js" as Calc`).
     pub scripts: Vec<Script>,
+    /// What the file's `///` comments say (docs/DIALECT.md §4.26), for the
+    /// tools: the engine never reads it, and a build may drop it
+    /// ([`CompiledFile::strip_docs`]).
+    ///
+    /// Keep it the last field. [`aot::content_key`] leaves its bytes out by
+    /// cutting them off the end of the serialised file, so a file with its
+    /// descriptions dropped still runs the compiled code made for it.
+    pub docs: Docs,
 }
 
 /// Whether an import's path names a file of script: JavaScript (`.js`,
@@ -215,6 +225,13 @@ impl CompiledFile {
             component: component.id.clone(),
             segments,
         }
+    }
+
+    /// Drops the descriptions: a build that ships none
+    /// (`ljos bundle --strip-docs`). Nothing that runs reads them, and the
+    /// file's [`aot::content_key`] stays what it was.
+    pub fn strip_docs(&mut self) {
+        self.docs = Docs::default();
     }
 
     pub fn to_bytes(&self) -> Result<Vec<u8>, Error> {

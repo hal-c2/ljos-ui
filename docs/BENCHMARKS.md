@@ -2108,7 +2108,7 @@ from the corpus's shader (the corpus has none, so without it qml6 draws no backd
 **DECISIONs.**
 - 50 ms: 100 ms saved no CPU and showed the last picture later.
 - No feature scenario: frames presented are not visible from QML and no step counts them;
-  Rust tests in `ljos_shell` (`gl_shader`) and `ljos_egui` (`tests/image.rs`) cover both.
+  Rust tests in `ljos_shell` (`gl_shader`) and `ljos_egui` (`tests/it/image.rs`) cover both.
 
 **What is left.** Not drawing what opaque pictures above hide (Qt's opaque pass does this).
 
@@ -4159,7 +4159,7 @@ Material object look up its values again. Opening the alarm dialog makes many of
 time, so its cost grew with the square of what it made. A new object now changes nothing for
 the others; what an author gives it still reaches the items below by the write that gives it.
 `features/controls/material-made-later.feature` pins this, and
-`material_items_made_one_by_one_cost_what_each_costs` in `crates/ljos_controls/tests/controls.rs`
+`material_items_made_one_by_one_cost_what_each_costs` in `crates/ljos_controls/tests/it/controls.rs`
 counts the effects for 40 and 80 rows. The dialog's open went from 40 M to 22 M instructions
 (129 M to 110 M for the whole run).
 
@@ -5104,7 +5104,7 @@ The cause was in `ljos_controls`' palette inheritance:
   news to the rest of the scene.
 - **The plain items below are handed only the role that changed.**
 
-`a_bound_colour_that_changes_costs_what_is_below_it` (`crates/ljos_controls/tests/controls.rs`)
+`a_bound_colour_that_changes_costs_what_is_below_it` (`crates/ljos_controls/tests/it/controls.rs`)
 pins this. A switch beside 80 buttons ran 181 effects before, against 41 beside 10. The
 scenario in `features/controls/control-look-later.feature` checks against qml6 that the colours
 still reach the controls and plain items below.
@@ -5154,7 +5154,7 @@ bound colours, 3 `Menu`s of 4 items with 3 bound colours each, 40 `Button`s and 
 - **Frozen values are made once.** A colour or font that comes back across the JS boundary
   reuses one of the last four values made for that kind.
 
-`colours_bound_on_menus_cost_what_each_menu_holds` (`crates/ljos_controls/tests/controls.rs`)
+`colours_bound_on_menus_cost_what_each_menu_holds` (`crates/ljos_controls/tests/it/controls.rs`)
 pins the count. With 8 menus, the first switch went from 1022 effects to 368, and every later
 switch runs 368.
 
@@ -6969,7 +6969,7 @@ DECISIONs:
   entries of a frame one by one. Otherwise a frame that kept 3072 would hold them all
   until they aged out.
 - No Gherkin scenario: nothing a QML application can observe changes. The Rust tests in
-  `crates/ljos_text/tests/cache.rs` cover reuse, identical layouts, bounds, ageing and
+  `crates/ljos_text/tests/it/cache.rs` cover reuse, identical layouts, bounds, ageing and
   font changes.
 
 ### B27 (H2): the scene item record, and anchors only where a line is given (2026-10-26)
@@ -8299,7 +8299,7 @@ nothing new. Two commits:
   the pass came half a frame early, found the frame due, and asked again for what was left,
   so the view ran passes at once until the animation's time.
   `a_host_that_waits_as_long_as_asked_runs_an_animation_at_its_rate`
-  (crates/ljos_egui/tests/view.rs) counted 200 passes in 8.5 ms. The view now asks at the
+  (crates/ljos_egui/tests/it/view.rs) counted 200 passes in 8.5 ms. The view now asks at the
   frame's time, and the shell, which waits for the display after it wakes, wakes early by the
   same half frame itself (`wake_for_display` in crates/ljos_shell/src/desktop/slot.rs, pinned
   by `the_next_frame_is_woken_for_before_the_display_draws_it`). In that test the same host

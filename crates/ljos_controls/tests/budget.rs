@@ -1,3 +1,4 @@
+// Kept out of tests/it: its #[global_allocator] would be every module's allocator.
 //! What a closed popup costs, counted exactly: engine objects, graph
 //! nodes by kind, heap allocations and the bytes they keep, for one
 //! instance that is never opened, and for opening it the first time.

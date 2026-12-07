@@ -1,0 +1,5 @@
+{
+  "car-configurator": { "QML_COMPAT_RESOLVE_URLS_ON_ASSIGNMENT": "1" },
+  "thermostat": { "QML_COMPAT_RESOLVE_URLS_ON_ASSIGNMENT": "1" },
+  "todolist": { "QML_COMPAT_RESOLVE_URLS_ON_ASSIGNMENT": "1" }
+}

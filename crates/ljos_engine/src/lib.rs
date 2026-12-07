@@ -152,6 +152,7 @@ pub use describe::{QtNamespaceEnum, VALUE_TYPES, ValueType, qt_namespace};
 pub use devtools::{BindingGraph, DependencyReport, EvalJson, MAX_EVAL_TIME};
 pub use engine::{
     DestroyListener, Engine, IncubatedListener, OverrideContent, ParentListener, WeakEngine,
+    resolve_urls_on_assignment_asked,
 };
 pub use error::{EngineError, JsError};
 pub use fault::{FaultReport, StackFrame, TakenBy, fault_kind};

@@ -4,6 +4,7 @@
 mod alias;
 mod compat;
 mod corpus;
+mod doc_comments;
 mod golden;
 mod handlers;
 mod keys;
@@ -25,3 +26,4 @@ mod translation_rules;
 mod translator;
 mod tsc_oracle;
 mod tsc_runs;
+mod worker;

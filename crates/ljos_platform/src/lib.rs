@@ -63,6 +63,7 @@ mod sensors;
 mod settings;
 mod web_fetch;
 mod window_handle;
+mod worker;
 mod worker_script;
 mod xhr;
 mod xml_dom;
@@ -121,14 +122,16 @@ pub use sensors::{
 };
 pub use settings::{Settings, flush_writes};
 pub use window_handle::NativeWindow;
+pub use worker::Worker;
 pub use worker_script::{
     WorkerScript, has_workers, let_workers_run, panic_worker, running_workers,
     set_worker_time_limit,
 };
 
 /// Registers `QtQuick.Dialogs`, `QtCore`, `Ljos.Platform`, `QtSensors`, `QtNetwork`'s
-/// `NetworkInformation`, `QtQml`'s `WorkerScript`, `Qt.platform`, `Qt.openUrlExternally` and the
-/// `XMLHttpRequest` global: every part of [`registration`], in its order.
+/// `NetworkInformation`, `QtQml`'s `WorkerScript`, `Ljos.Core`'s `Worker`, `Qt.platform`,
+/// `Qt.openUrlExternally` and the `XMLHttpRequest` global: every part of [`registration`], in
+/// its order.
 /// Calling it again does nothing. The drawn dialogs are QtQuick.Controls,
 /// so a host registers those too.
 pub fn register(engine: &Engine) {
