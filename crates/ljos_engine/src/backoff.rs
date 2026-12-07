@@ -195,6 +195,16 @@ impl Engine {
             }
             recent.push_back((seq, fault.clone(), taker));
         }
+        self.run_binding_again(fault);
+    }
+
+    /// The binding running now, if any, met a resource fault (`fault`):
+    /// it depends on the run-again node, which a timer bumps once its
+    /// [`Backoff`] says, and runs again then. Also for a run nested in a
+    /// dispatch that an interrupt ends, which is not reported on its own:
+    /// the dispatch's report comes once it has unwound, outside the binding.
+    pub(crate) fn run_binding_again(&self, fault: &Fault) {
+        let r = self.extension::<RunAgain>();
         let g = &self.inner.graph;
         // Outside a binding, what met the fault has its own way back (a
         // Loader's, a view's, a singleton's) or is the caller's to retry.

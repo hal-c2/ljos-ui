@@ -1561,6 +1561,10 @@ impl Engine {
             && fault.is_resource()
         {
             self.inner.graph.cut_short();
+            // A run nested in a dispatch an interrupt ends is not reported
+            // on its own: a binding on its first run would keep the type's
+            // default, with nothing read that wakes it.
+            self.run_binding_again(&fault.clone().into());
         }
         let stopped = began_in.and_then(|b| self.swap_js_stopped(b).flatten());
         (r, stopped)
