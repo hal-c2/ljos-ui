@@ -11,7 +11,7 @@ After reading this page, you will be able to define file components and inline c
 
 ## File components and `.ui.ljos` forms
 
-Every `.ljos` or `.qml` file whose name starts with an upper-case letter defines a QML component type named after the file. Other files in the same directory—or in a directory that imports it—can instantiate that type by name. When an instance of a file component logs a warning about itself, the message names the file's component type (`QML MyCol: ...`).
+Every `.ljos` or `.qml` file with a root object whose name starts with an upper-case letter defines a QML component type named after the file. A file holding only `export component` declarations has no root object and defines no type of its own name. Other files in the same directory—or in a directory that imports it—can instantiate that type by name. When an instance of a file component logs a warning about itself, the message names the file's component type (`QML MyCol: ...`).
 
 Form files ending in `.ui.ljos`, such as `PanelForm.ui.ljos`, define a component named by the part before `.ui.ljos` (`PanelForm`), as the `.ui.qml` files visual design tools write do. A companion `Panel.ljos` file can use `PanelForm` as its root element and attach bindings and signal handlers to the objects exposed through aliases on the form:
 
