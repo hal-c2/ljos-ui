@@ -79,6 +79,8 @@ pub(super) fn document<'a, O: TypeOracle>(
 ) {
     let (mut found, in_modules) = {
         let mut checker = Checker::new(compiler, modules);
+        checker.kept =
+            super::parents::kept_children(&document.root, compiler.tree, &compiler.types);
         checker.roots(&document.root, None);
         checker.declare(&document.root, None);
         checker.tasks(&document.root, None);
@@ -385,6 +387,9 @@ pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
     /// Above 0, the walk is in a `ListElement`, whose `qsTr` stays Qt's
     /// with its `ListModel` (docs/DIALECT.md §4.13).
     listed: u32,
+    /// The objects written straight inside an item that keeps its
+    /// children, with that item: what a script reads as their `parent`.
+    kept: HashMap<usize, usize>,
 }
 
 impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
@@ -425,6 +430,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             posted: HashMap::new(),
             summed: Vec::new(),
             listed: 0,
+            kept: HashMap::new(),
         }
     }
 
@@ -740,6 +746,30 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         }
         let kind = self.c.tree.objects[index].kind.clone()?;
         self.kind_member(&kind, name)
+    }
+
+    /// What a script reads as `name` of the object `index`: its member,
+    /// and for `parent` the item the file writes it in, where that one keeps
+    /// its children. What a script writes there is still any Item.
+    fn read_instance(&mut self, index: usize, name: &str) -> Option<Own> {
+        if name == "parent"
+            && !self.own.contains_key(&(index, name))
+            && let Some(&parent) = self.kept.get(&index)
+        {
+            let own = self.instance_member(index, name)?;
+            let o = self.obj(Obj::Instance(parent));
+            let ty = self.arena.intern(Kind::Object(o));
+            return Some(Own { ty, ..own });
+        }
+        self.instance_member(index, name)
+    }
+
+    /// What a script reads as `name` on the object `o`.
+    fn read_member(&mut self, o: u32, name: &str) -> Option<Own> {
+        match self.objs[o as usize] {
+            Obj::Instance(index) => self.read_instance(index, name),
+            _ => self.object_member(o, name),
+        }
     }
 
     fn signal_ty(&mut self, params: Vec<Param>) -> Ty {
