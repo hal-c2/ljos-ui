@@ -16,6 +16,7 @@
    | `var`, `==`, `null`, `any`, a cast with `as` or `!` | `const` or `let`, `===`, an optional value, `unknown` with a type guard |
    | `f(g(h(x)))` | `x \|> h(%) \|> g(%) \|> f(%)` |
    | `try { … } finally { r.close() }` | `using r = open()` |
+   | `WorkerScript { source: "w.mjs" }` and `WorkerScript.sendMessage` in the script | `Worker { module: "./w.lts" }`; the module exports a typed `onMessage(message)`, whose result is posted back |
 
 2. Branch on one value with `match`, not with an `if` chain or a `switch`. Each arm is `when <pattern>: <expression>;`, and `default:` takes the place of a last `else`. A `match` on a number or a string needs `default:`; the checker says so (`ts-match-exhaustive`). Keys are a `match` on `event.key`, whose `default` leaves the keys it does not handle to the item's parent:
 

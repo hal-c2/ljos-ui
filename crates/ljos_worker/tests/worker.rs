@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 
 use ljos_runtime::{DrainBudget, SystemClock, UiHandle, UiInbox};
 use ljos_worker::{
-    Api, Delivery, LogLevel, Refused, Source, Worker, WorkerConfig, WorkerFault, WorkerId,
-    WorkerLimits, WorkerValue,
+    Api, Delivery, LogLevel, LoweredScript, Refused, Source, Worker, WorkerConfig, WorkerFault,
+    WorkerId, WorkerLimits, WorkerValue,
 };
 
 const ID: WorkerId = WorkerId {
@@ -720,6 +720,198 @@ fn a_module_worker_posts_what_on_message_returns() {
         vec![s("posted now"), s("returned now"), s("settled later")]
     );
     assert!(owner.warnings().is_empty(), "{:?}", owner.warnings());
+}
+
+/// A module as the compiler ships it: a function of its URL and what it
+/// imports, that gives back what it exports.
+fn lowered(key: &str, body: &str, exports: &[&str], imports: &[&str]) -> LoweredScript {
+    let members: Vec<String> = exports
+        .iter()
+        .map(|name| format!("get {name}() {{ return {name}; }}"))
+        .collect();
+    LoweredScript {
+        key: key.to_owned(),
+        name: format!("file:///app/{key}"),
+        source: format!(
+            "(function (__ljos_url, __ljos_imports) {{\"use strict\";{body}\n;return {{ {} }};\n}})",
+            members.join(", ")
+        ),
+        imports: imports.iter().map(|k| (*k).to_owned()).collect(),
+    }
+}
+
+#[test]
+fn a_shipped_module_imports_what_was_shipped_with_it_and_answers() {
+    let (mut owner, ui) = Owner::new(64);
+    let maths = lowered(
+        "maths.lts",
+        "function square(n) { return n * n }",
+        &["square"],
+        &[],
+    );
+    let squares = lowered(
+        "squares.lts",
+        "const { square } = __ljos_imports[0];\nfunction onMessage(n) {\n  if (n < 0) throw new RangeError('no negative numbers')\n  postMessage('squaring')\n  return square(n)\n}",
+        &["onMessage"],
+        &["maths.lts"],
+    );
+    let source = Source::Lowered {
+        entry: "squares.lts".to_owned(),
+        scripts: vec![squares, maths],
+    };
+    let config = WorkerConfig {
+        api: Api::Module,
+        ..WorkerConfig::default()
+    };
+    let worker = start(ui, source, config);
+    worker.send(n(-1.0)).expect("room");
+    worker.send(n(7.0)).expect("room");
+    owner.until("two answers", |got| count_replies(got) == 2);
+    assert_eq!(owner.replies(), vec![s("squaring"), n(49.0)]);
+    // The line is the module's own: the wrapper keeps its lines.
+    assert_eq!(
+        owner.warnings(),
+        vec!["file:///app/squares.lts:3: RangeError: no negative numbers".to_owned()]
+    );
+}
+
+#[test]
+fn a_shipped_module_missing_an_import_warns_and_answers_nothing() {
+    let (mut owner, ui) = Owner::new(64);
+    let alone = lowered(
+        "alone.lts",
+        "const { square } = __ljos_imports[0];\nfunction onMessage(n) { return square(n) }",
+        &["onMessage"],
+        &["maths.lts"],
+    );
+    let source = Source::Lowered {
+        entry: "alone.lts".to_owned(),
+        scripts: vec![alone],
+    };
+    let config = WorkerConfig {
+        api: Api::Module,
+        ..WorkerConfig::default()
+    };
+    let worker = start(ui, source, config);
+    owner.until("the warning", |got| {
+        got.iter().any(|d| matches!(d, Delivery::Warning { .. }))
+    });
+    worker.send(n(2.0)).expect("room");
+    assert!(
+        owner.warnings()[0].contains("maths.lts was not shipped"),
+        "{:?}",
+        owner.warnings()
+    );
+}
+
+#[test]
+fn a_module_two_shipped_modules_import_is_made_once() {
+    // Left and right both import base: base is made once and both are
+    // given that one, as an ECMAScript module is.
+    let (mut owner, ui) = Owner::new(64);
+    let base = lowered(
+        "base.lts",
+        "globalThis.made = (globalThis.made ?? 0) + 1;\nconst shared = {}",
+        &["shared"],
+        &[],
+    );
+    let left = lowered(
+        "left.lts",
+        "const { shared } = __ljos_imports[0]",
+        &["shared"],
+        &["base.lts"],
+    );
+    let right = lowered(
+        "right.lts",
+        "const { shared } = __ljos_imports[0]",
+        &["shared"],
+        &["base.lts"],
+    );
+    let entry = lowered(
+        "entry.lts",
+        "const [left, right] = __ljos_imports;\nfunction onMessage() {\n  return `${globalThis.made} ${left.shared === right.shared}`\n}",
+        &["onMessage"],
+        &["left.lts", "right.lts"],
+    );
+    let source = Source::Lowered {
+        entry: "entry.lts".to_owned(),
+        scripts: vec![entry, left, right, base],
+    };
+    let config = WorkerConfig {
+        api: Api::Module,
+        ..WorkerConfig::default()
+    };
+    let worker = start(ui, source, config);
+    worker.send(n(1.0)).expect("room");
+    owner.until("an answer", |got| count_replies(got) == 1);
+    assert_eq!(owner.replies(), vec![s("1 true")]);
+    assert_eq!(owner.warnings(), Vec::<String>::new());
+}
+
+#[test]
+fn shipped_modules_whose_imports_go_round_are_warned_of() {
+    // The compiler refuses such imports; a list made by hand still ends.
+    let (mut owner, ui) = Owner::new(64);
+    let first = lowered(
+        "first.lts",
+        "const { second } = __ljos_imports[0];\nfunction onMessage(n) { return n }",
+        &["onMessage"],
+        &["second.lts"],
+    );
+    let second = lowered(
+        "second.lts",
+        "function second() { return 2 }",
+        &["second"],
+        &["first.lts"],
+    );
+    let source = Source::Lowered {
+        entry: "first.lts".to_owned(),
+        scripts: vec![first, second],
+    };
+    let config = WorkerConfig {
+        api: Api::Module,
+        ..WorkerConfig::default()
+    };
+    let worker = start(ui, source, config);
+    owner.until("the warning", |got| {
+        got.iter().any(|d| matches!(d, Delivery::Warning { .. }))
+    });
+    assert_eq!(
+        owner.warnings(),
+        vec![
+            "file:///app/first.lts: its imports go round: first.lts -> second.lts -> first.lts"
+                .to_owned()
+        ]
+    );
+    drop(worker);
+}
+
+#[test]
+fn a_shipped_module_that_names_a_qt_maker_still_answers() {
+    // The compiler opens a module that writes `resolvedUrl` anywhere, a
+    // string included, with the line that asks for the file's `Qt`. A
+    // worker has no `Qt` (the checker holds the module to that), so the
+    // line gives nothing rather than stopping the module.
+    let (mut owner, ui) = Owner::new(64);
+    let named = lowered(
+        "named.lts",
+        "const Qt = globalThis.__ljos_qt(__ljos_url);function onMessage(n) { return `resolvedUrl ${n}` }",
+        &["onMessage"],
+        &[],
+    );
+    let source = Source::Lowered {
+        entry: "named.lts".to_owned(),
+        scripts: vec![named],
+    };
+    let config = WorkerConfig {
+        api: Api::Module,
+        ..WorkerConfig::default()
+    };
+    let worker = start(ui, source, config);
+    worker.send(n(3.0)).expect("room");
+    owner.until("an answer", |got| count_replies(got) == 1);
+    assert_eq!(owner.replies(), vec![s("resolvedUrl 3")]);
+    assert_eq!(owner.warnings(), Vec::<String>::new());
 }
 
 #[test]

@@ -35,6 +35,7 @@ use crate::{
 
 mod check;
 pub(crate) use check::scripts_are_javascript;
+mod doc_comments;
 mod expressions;
 pub(crate) mod routes;
 mod statics;
@@ -231,6 +232,17 @@ fn compile_alone<O: TypeOracle>(
             |span| lines.at(source, span),
         ));
     }
+    // DECISION: descriptions are read from a `.ljos` file as written; the
+    // compat pass's text and a `.qml` file keep their comments as comments.
+    let docs = if project.dialect(key) == Dialect::Ljos && !project.lowered(key) {
+        let (docs, found) = doc_comments::read(text, &parsed.document, &parsed.comments, |span| {
+            lines.span(source, span)
+        });
+        diagnostics.extend(found);
+        docs
+    } else {
+        Docs::default()
+    };
     let mut errors = Vec::new();
     let mut tree = Tree::analyze(&parsed.document, types, &mut errors);
     if ljos_ui && !tree.named_templates.is_empty() {
@@ -271,10 +283,12 @@ fn compile_alone<O: TypeOracle>(
     if compiler.dialect {
         check::document(&mut compiler, &parsed.document, &modules);
         check::javascript(&mut compiler, &parsed.document);
-    } else if !modules.is_empty() {
-        check::modules_only(&mut compiler, &modules);
+    } else if !modules.is_empty() || check::writes_worker(&parsed.document) {
+        check::modules_only(&mut compiler, Some(&parsed.document), &modules);
     }
-    Ok(compiler.finish(&parsed.document))
+    let mut compiled = compiler.finish(&parsed.document);
+    compiled.file.docs = docs;
+    Ok(compiled)
 }
 
 /// The modules of `project` at `keys`, each checked as the file that
@@ -305,7 +319,7 @@ pub fn check_modules<O: TypeOracle>(
     let lines = Lines::lowered(source, map);
     let mut compiler = Compiler::new(project, key, source, text, lines, types, &tree);
     let modules = check::modules(&allocator, project, key, &parsed.document, false);
-    check::modules_only(&mut compiler, &modules);
+    check::modules_only(&mut compiler, None, &modules);
     compiler
         .modules
         .into_iter()
@@ -2673,6 +2687,28 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             }
             scripts.push(script);
         }
+        // The modules its `Worker`s run, by the path each writes, which is
+        // how the runtime finds one: they run on a thread with no parser,
+        // so they go erased, with the file, or not at all. Shipping one
+        // makes nothing on this thread; only an import is made here.
+        for (path, span) in check::written_modules(document) {
+            if scripts.iter().any(|s| s.path == path) {
+                continue;
+            }
+            let key = self.project.front().import_dir(self.key, path);
+            let Some(text) = self.project.script(&key) else {
+                continue;
+            };
+            let script = crate::script::lower(path, &key, text);
+            if let Some(trouble) = self.unavailable(&script, &mut vec![key.clone()]) {
+                self.diagnostics.push(Diagnostic::error(
+                    Code::ScriptUnavailable,
+                    format!("the worker module \"{path}\" is unavailable: {trouble}"),
+                    self.span(span),
+                ));
+            }
+            scripts.push(script);
+        }
         // Those only scripts import, after the file's own, so a lookup by
         // the path the file writes finds its own first.
         let mut next = 0;
@@ -2910,6 +2946,9 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             js: JsModule { source, functions },
             invocable,
             scripts,
+            // `compile_alone` fills it: what the comments say is read from
+            // the text before anything is compiled.
+            docs: Docs::default(),
         };
         // A template is known by where it is written, which is only known
         // once every key is: templates come after what they are written in.

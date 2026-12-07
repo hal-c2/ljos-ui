@@ -1236,7 +1236,7 @@ mod tests {
             .find(|(p, _)| p.ends_with("LjosActivity.java"))
             .map(|(_, t)| t.split_whitespace().collect())
             .unwrap();
-        // What that connection tells is tests/android_text_input.rs's.
+        // What that connection tells is tests/it/android_text_input.rs's.
         assert!(activity.contains("TextInputOf.surface(this,"));
         // The native side writes through GameActivity_setTextInputState
         // straight to the connection; GameActivity's Java one is not on

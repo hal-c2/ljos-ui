@@ -2,10 +2,10 @@
 # style declare them, in the format of `qt_types` (see that crate's
 # documentation). Nothing in it comes from Qt's description of its types.
 #
-# Do not edit: `crates/ljos_cli/tests/own_types.rs` writes this file from a
+# Do not edit: `crates/ljos_cli/tests/it/own_types.rs` writes this file from a
 # running engine, and fails when it is not what the types declare now.
 #
-#     LJOS_OWN_TYPES=write cargo test -p ljos_cli --test own_types
+#     LJOS_OWN_TYPES=write cargo test -p ljos_cli --test it -- own_types::
 #
 # The order things are built in, which is not a circle because this text is
 # committed: `qt_types` compiles this file in; `ljos_controls`' build script
@@ -678,6 +678,7 @@ module Ljos.Core
 	Object Ljos.Core.Object
 	Task Ljos.Core.Task
 	Timer QtQml.Timer
+	Worker Ljos.Core.Worker
 	type Ljos.Core.Clock Clock
 		is uncreatable
 		enum Resolution Second=0 Minute=1 Hour=2 Day=3
@@ -716,6 +717,17 @@ module Ljos.Core
 		signal failed error:var
 		method start
 		method abort
+	type Ljos.Core.Worker Worker
+		prototype QtQml.QtObject named
+		prop module QtQml.string named
+		prop ready QtQml.bool named readonly
+		prop error QtQml.string named readonly
+		signal moduleChanged
+		signal readyChanged
+		signal errorChanged
+		signal message message:var
+		method postMessage
+		method terminate
 
 module Ljos.Design
 	Colors Ljos/Design/Colors.qml
