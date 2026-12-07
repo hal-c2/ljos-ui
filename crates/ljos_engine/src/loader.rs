@@ -2169,6 +2169,7 @@ mod tests {
             js: ljos_ir::JsModule::default(),
             invocable: Vec::new(),
             scripts: Vec::new(),
+            docs: ljos_ir::Docs::default(),
         }
     }
 

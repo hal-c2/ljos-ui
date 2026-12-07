@@ -4073,7 +4073,18 @@ take the file's own, which is a guess the import line contradicts.
 
 ### 4.26 Doc comments are metadata
 
-Designed 2026-12-02 (M8), not built. A `///` comment directly before a
+Designed 2026-12-02 (M8). Built 2026-12-05: what a `///` comment in a
+`.ljos` file attaches to (`ljos_syntax::docs`), its text, summary and
+three tags (`ljos_ir::docs`), the IR's section (`CompiledFile::docs`, the
+file's last field, which `aot::content_key` leaves out, so dropping it
+changes no build's key), `CompiledFile::strip_docs`, `doc-detached`,
+`doc-tag`, `doc-style`, `ts-forbidden` for `/// <reference …>`, and a
+formatter that keeps each comment on what it describes. Not built yet:
+the fixes of `doc-detached` and `doc-style`, native types' descriptions,
+`qt_types`' `doc` lines and `ljos.txt`, `ljos lsp`'s hover, the MCP tools,
+the Observer, the `.d.ts`, the playground, an alias's and an override's
+inherited description, `doc-missing`, `ljos bundle --strip-docs`, and
+`ljos migrate`'s rewrite of QDoc blocks. A `///` comment directly before a
 property, a signal, a function, an enum, an inline component or a file's
 root object is its description. It is a comment to ECMAScript and to QML,
 so it adds no syntax; Ljós reads it, keeps it with the type, and every
