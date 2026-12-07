@@ -154,6 +154,11 @@ fn setting(value: &Value<'_>) -> Option<SettingValue> {
         Value::I64(n) => SettingValue::Int(*n),
         Value::F64(n) => SettingValue::Double(*n),
         Value::Str(s) => SettingValue::Text(s.as_str().to_owned()),
+        // `accent-color`, `(ddd)`.
+        Value::Structure(fields) => match fields.fields() {
+            [Value::F64(r), Value::F64(g), Value::F64(b)] => SettingValue::Rgb(*r, *g, *b),
+            _ => return None,
+        },
         _ => return None,
     })
 }
@@ -168,7 +173,7 @@ mod tests {
     use zbus::blocking::connection;
     use zbus::zvariant::{OwnedValue, Value};
 
-    use super::{PATH, PORTAL, SETTINGS, watch_with};
+    use super::{PATH, PORTAL, SETTINGS, setting, watch_with};
     use crate::test_bus::Bus;
 
     /// A settings portal with GNOME's animations turned off.
@@ -244,6 +249,31 @@ mod tests {
         change("font-name", Value::from("Noto Serif 14"));
         until(&|| ljos_controls::application_font(&engine).family.as_str() == "Noto Serif");
         assert_eq!(ljos_controls::application_font(&engine).point_size, 14.0);
+        // The accent is a structure of three doubles.
+        portal
+            .emit_signal(
+                None::<&str>,
+                PATH,
+                SETTINGS,
+                "SettingChanged",
+                &(
+                    "org.freedesktop.appearance",
+                    "accent-color",
+                    Value::from((0.6f64, 0.2f64, 0.8f64)),
+                ),
+            )
+            .expect("SettingChanged");
+        until(&|| ljos_quick::system_prefs(&engine).accent.is_some());
         drop(watch);
+    }
+
+    #[test]
+    fn a_colour_is_three_doubles() {
+        assert_eq!(
+            setting(&Value::from((0.6f64, 0.2f64, 0.8f64))),
+            Some(ljos_a11y::SettingValue::Rgb(0.6, 0.2, 0.8))
+        );
+        assert_eq!(setting(&Value::from((1u32, 2u32, 3u32))), None);
+        assert_eq!(setting(&Value::from((0.5f64, 0.5f64))), None);
     }
 }

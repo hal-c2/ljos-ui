@@ -233,6 +233,13 @@ impl Engine {
         let full = self.join_from(base, url);
         let error = match self.file_template(&full) {
             Ok(template) => return self.make_component_object(owner, template),
+            // A file a shaken build left out: Qt has no such case, and a
+            // component's error is read only by a script that asks, so the
+            // log says it too, with how to keep the file.
+            Err(EngineError::Load(m)) if m.ends_with(crate::shaken::LEFT_OUT) => {
+                self.warn(m.clone());
+                format!("{m}\n")
+            }
             // The loader's words for a file that is not there.
             Err(EngineError::Load(m))
                 if m.ends_with(": No such file") || m.ends_with(": No such file or directory") =>
@@ -254,6 +261,14 @@ impl Engine {
         name: &str,
         owner: Option<ObjectId>,
     ) -> Result<ObjectId, EngineError> {
+        // Only when it is not there: a build may have left out every type
+        // of the module, and a type the program has after all (another
+        // crate's registration put it in) is made as any other.
+        if self.lookup_type(uri, name).is_none() && self.left_out(uri, name) {
+            let error = format!("{uri}.{name} {}", crate::shaken::LEFT_OUT);
+            self.warn(error.clone());
+            return self.failed_component("", &format!("{error}\n"), owner);
+        }
         if !self.has_module(uri) {
             let error = format!("<Unknown File>: No module named \"{uri}\" found\n");
             return self.failed_component("", &error, owner);

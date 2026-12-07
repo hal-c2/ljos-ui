@@ -20,6 +20,7 @@ mod a11y;
 mod action;
 mod action_group;
 mod bars;
+mod built;
 mod button;
 mod calendar;
 mod combobox;
@@ -47,6 +48,7 @@ mod page_indicator;
 mod parts;
 mod platform_menu;
 mod popup;
+pub mod registration;
 mod rows;
 mod scroll_bar;
 mod scroll_view;
@@ -72,13 +74,12 @@ mod util;
 mod value_controls;
 mod window;
 
-use std::cell::Cell;
-
 use ljos_engine::{Engine, LjosType, MetaRef, Version};
 
 pub use action::Action;
 pub use action_group::{ActionGroup, ActionGroupAttached};
 pub use bars::{BusyIndicator, ProgressBar, ToolSeparator};
+pub use built::check_style;
 pub use button::display as button_display;
 pub use button::{AbstractButton, Button, CheckBox, Icon, RadioButton, Switch, ToolButton};
 pub use calendar::{Calendar, CalendarModel, DayOfWeekRow, MonthGrid, WeekNumberColumn};
@@ -131,7 +132,7 @@ pub use window::{
 };
 
 use style::{BASIC, FUSION, MACOS, MATERIAL, StyleLibrary, UNIVERSAL};
-pub use style::{MaterialDefaults, set_material_defaults};
+pub use style::{BUILT_CONF, MaterialDefaults, set_material_defaults};
 
 /// The modules the style's types are registered in. Qt picks the style
 /// behind `QtQuick.Controls` when the application starts; here that URI
@@ -147,17 +148,49 @@ const CONTROLS: [&str; 6] = [
     "QtQuick.Controls.macOS",
 ];
 
-/// Set once the modules are in an engine.
-#[derive(Default)]
-struct Registered(Cell<bool>);
-
 /// Registers `QtQuick.Templates`, `QtQuick.Controls` and
 /// `QtQuick.Controls.Basic`, and `Window` in `QtQuick`. Call it after
 /// `ljos_quick::register`; calling it again does nothing.
+///
+/// It is one part, [`registration::CONTROLS`]: a control's template, its
+/// style's file and the popups it opens reach one another through the
+/// style's QML, which a build cannot follow type by type, so a program
+/// that names a control keeps them all. Ljós's design module and Design
+/// Studio's are parts of their own ([`registration::DESIGN`],
+/// [`registration::STUDIO`]) it registers after itself. A shaken build
+/// registers [`registration::BUILT`] in its place, with only the style
+/// files its QML reaches ([`registration::register_built`]).
 pub fn register(engine: &Engine) {
-    if engine.extension::<Registered>().0.replace(true) {
-        return;
-    }
+    engine.register_part(&registration::CONTROLS);
+}
+
+fn register_controls(engine: &Engine) {
+    register_natives(engine);
+    let (libraries, undecoded) = StyleLibrary::embedded();
+    register_styles(engine, libraries, &undecoded, false);
+    // Ljós's design module: its transitions are for these popups, so a
+    // host that has the controls has it too.
+    engine.register_part(&registration::DESIGN);
+    // Design Studio's output is built on the controls' modules as often as
+    // not, and a host with those can run it.
+    engine.register_part(&registration::STUDIO);
+}
+
+/// The controls as a shaken build registers them: the same native types,
+/// and of the styles only the files of `pack`, the ones the program's QML
+/// reaches. Ljós's design module and Design Studio's are registered by
+/// the build's own registration when they are reached, as parts of their
+/// own.
+fn register_built_controls(engine: &Engine, pack: &'static [u8]) {
+    register_natives(engine);
+    let (libraries, undecoded) = StyleLibrary::from_pack(pack, style::URL_PREFIX);
+    register_styles(engine, libraries, &undecoded, true);
+}
+
+/// The types of `QtQuick.Templates` and the controls' hooks, which every
+/// program that names a control has whichever of its style files it
+/// carries.
+fn register_natives(engine: &Engine) {
     engine.register_module(ljos_engine::module!("QtQuick.Templates" 2.15 => [
         Control, AbstractButton, Button, ToolButton, CheckBox, RadioButton, Switch,
         Pane, Frame, GroupBox, ToolBar, Page, Label,
@@ -244,8 +277,19 @@ pub fn register(engine: &Engine) {
     selection_rectangle::register(engine);
     container::register(engine);
     calendar::register_all(engine);
+}
 
-    let (libraries, undecoded) = StyleLibrary::embedded();
+/// The style files of `libraries` and the modules they are registered in.
+/// `built` says they are a shaken build's, which carries only the files
+/// its QML reaches: a style or a module with none of its files is then
+/// what the build left out, not a build script that failed, and is not
+/// warned of.
+fn register_styles(
+    engine: &Engine,
+    libraries: std::collections::BTreeMap<String, StyleLibrary>,
+    undecoded: &[String],
+    built: bool,
+) {
     let mut styles = std::collections::HashMap::new();
     for (directory, library) in libraries {
         styles.insert(directory, library.type_names());
@@ -261,7 +305,7 @@ pub fn register(engine: &Engine) {
     for bad in undecoded {
         util::warn(engine, format!("the built-in styles: {bad}"));
     }
-    if styles.get(BASIC).is_none_or(Vec::is_empty) {
+    if !built && styles.get(BASIC).is_none_or(Vec::is_empty) {
         util::warn(
             engine,
             "QtQuick.Controls has no types: the Basic style was not compiled when ljos_controls \
@@ -291,7 +335,8 @@ pub fn register(engine: &Engine) {
             let key = format!("{from}/{name}");
             match engine.register_file_type(uri, Version::new(2, 15), &key) {
                 Ok(()) => style_font::remember(engine, &key, from),
-                Err(err) => util::warn(engine, format!("{uri}.{name}: {err}")),
+                Err(err) if !built => util::warn(engine, format!("{uri}.{name}: {err}")),
+                Err(_) => {}
             }
         }
     }
@@ -310,6 +355,7 @@ pub fn register(engine: &Engine) {
             .map_or(&[][..], Vec::as_slice),
         styles.get(ljos_style::PARTS).map_or(&[][..], Vec::as_slice),
         basic,
+        built,
     );
     // The parts a style draws with, for controls that customise it.
     for (uri, directory) in [
@@ -333,10 +379,4 @@ pub fn register(engine: &Engine) {
             util::warn(engine, format!("QtQuick.Pdf.{name}: {err}"));
         }
     }
-    // Ljós's design module: its transitions are for these popups, so a
-    // host that has the controls has it too.
-    ljos_design_qml::register(engine);
-    // Design Studio's output is built on the controls' modules as often as
-    // not, and a host with those can run it.
-    ljos_studio::register(engine);
 }

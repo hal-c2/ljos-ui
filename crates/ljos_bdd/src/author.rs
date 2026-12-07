@@ -447,6 +447,12 @@ struct Rig {
     /// What the files of that pack reach from `Main`, as the reach
     /// beside it says (`ljos::build::reach_path`).
     reach: Option<ljos::build::Reach>,
+    /// How the project was last packed: a packed application that runs
+    /// after `When the project is packed shaken` runs that pack.
+    packing: Option<packed::Packing>,
+    /// What a shaken program built for a style logged of the style it was
+    /// started with, a line each.
+    shaken_errors: Option<String>,
 }
 
 /// A real parent, a shell, with `ljos` as its child: killing the shell
@@ -521,6 +527,8 @@ impl Rig {
             written_bytes: BTreeMap::new(),
             pack: None,
             reach: None,
+            packing: None,
+            shaken_errors: None,
         })
     }
 
@@ -742,6 +750,9 @@ impl Rig {
         if task {
             // A task asks git about the checkout it runs in.
             self.git_alone(&mut command)?;
+            // A task that runs `ljos` (the bundle asks it what the files
+            // reach) runs the one under test, and does not build its own.
+            command.env("LJOS_BIN", testrun::ljos_bin().map_err(|e| e.to_string())?);
         }
         let project = self.physical_dir()?;
         for (key, value) in &self.env {
@@ -1585,6 +1596,58 @@ impl Slot {
             .ok_or_else(|| {
                 "the project has not been packed; use `When the project is packed`".to_owned()
             })
+    }
+
+    /// Starts, as far as its style goes, a shaken program built for the
+    /// Controls style `style`, which carries that style alone, with the
+    /// author's environment: the check the program's registration makes of
+    /// the style it is started with (`ljos_controls::check_style`).
+    ///
+    /// # Errors
+    /// The project cannot be made.
+    pub fn start_built_for(&mut self, files: &Files, style: &str) -> Result<(), String> {
+        // In this process: building the program is a build of its own, and
+        // what is checked is its first act, read from the scenario's
+        // variables and nothing of the runner's.
+        let rig = self.rig(files)?;
+        let project = rig.physical_dir()?;
+        let env = rig.env.clone();
+        let var = |name: &str| {
+            env.get(name)
+                .cloned()
+                .flatten()
+                .map(|value| value.replace("{project}", &project))
+        };
+        let read = |path: &str| fs::read_to_string(path).ok();
+        let engine = ljos_engine::Engine::new();
+        ljos_controls::check_style(&engine, style, &[style], var, read);
+        let lines: Vec<String> = engine.take_log().iter().map(|e| e.line()).collect();
+        rig.shaken_errors = Some(lines.join("\n"));
+        Ok(())
+    }
+
+    /// Whether what [`start_built_for`](Self::start_built_for) logged
+    /// mentions `text` as `mentions` says.
+    ///
+    /// # Errors
+    /// No shaken program started, or it does not.
+    pub fn shaken_says(&self, text: &str, mentions: bool) -> Result<(), String> {
+        let said = self
+            .rig
+            .as_ref()
+            .and_then(|rig| rig.shaken_errors.as_deref())
+            .ok_or("no shaken program started; use `When the shaken program built for …`")?;
+        if said.contains(text) == mentions {
+            return Ok(());
+        }
+        Err(format!(
+            "its errors {} {text:?}; they are:\n{said}",
+            if mentions {
+                "do not mention"
+            } else {
+                "mention"
+            }
+        ))
     }
 
     /// Whether the packed application's stderr, or its stdout, mentions

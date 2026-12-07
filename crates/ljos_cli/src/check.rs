@@ -16,6 +16,9 @@
 //! A `.po` catalogue in the project's `i18n` that lacks messages the
 //! sources have is a warning too (`catalogues`): a run does not read the
 //! sources to find that out.
+//!
+//! `--reaches` checks nothing: it prints the modules a build of the
+//! directory reaches from its root (`reaches`), for the bundle to build in.
 
 use std::{
     collections::HashMap,
@@ -37,6 +40,7 @@ mod generated;
 mod lint;
 mod members;
 mod port;
+mod reaches;
 
 #[derive(Args)]
 pub struct Check {
@@ -98,6 +102,35 @@ pub struct Check {
     /// with a `tsconfig.json`, else the deepest one they share.
     #[arg(long, value_name = "DIR")]
     project: Option<PathBuf>,
+    /// Instead of checking: print the modules a build of the one
+    /// directory reaches from its root (`reaches QtQuick,
+    /// QtQuick.Controls`), what `mise run bundle` builds in.
+    #[arg(long, conflicts_with_all = ["tree", "stats", "port", "tsc"])]
+    reaches: bool,
+    /// With `--reaches`: the root component, a file of the directory
+    /// without its extension.
+    #[arg(
+        long,
+        requires = "reaches",
+        default_value = "Main",
+        value_name = "NAME"
+    )]
+    root: String,
+    /// With `--reaches`: a file (`pages/*.qml`) the build keeps whatever
+    /// reaches it, as `--keep` of the bundle; what it reaches counts too.
+    #[arg(long, requires = "reaches", value_name = "PATTERN")]
+    keep: Vec<String>,
+    /// With `--reaches`: how the build shakes (`none`, `modules`, `types`,
+    /// as the bundle's `--shake`; `types` when not given). After the
+    /// modules it prints the style the QML was compiled for and the style
+    /// files the build carries, or `carries every style` for `none`.
+    #[arg(long, requires = "reaches", value_parser = ["none", "modules", "types"], value_name = "HOW")]
+    shake: Option<String>,
+    /// With `--reaches`: a style (`Universal`) whose files the build
+    /// carries whatever the QML was compiled for, as the bundle's
+    /// `--keep-style`.
+    #[arg(long = "keep-style", requires = "reaches", value_name = "STYLE")]
+    keep_style: Vec<String>,
 }
 
 /// How a lint that is certain counts.
@@ -133,6 +166,9 @@ impl Check {
     pub fn run(self) -> anyhow::Result<()> {
         if self.port {
             return port::run(&self);
+        }
+        if self.reaches {
+            return reaches::run(&self);
         }
         let mut checked = Checked {
             lint: !self.no_lint,

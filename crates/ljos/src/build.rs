@@ -70,10 +70,46 @@
 //! `reach.json` beside `qml.pack`): what the files
 //! reach from the program's root (`Main`, [`Options::with_root`]), by
 //! module, file, script and asset, and what a build could not follow
-//! (docs/research/14-tree-shaking.md §3). Nothing is left out of the pack
-//! for it yet; it says what a build that shakes would keep, so the size
-//! that saves can be read first. A program that links the compiler keeps
-//! everything whatever it says (ARCHITECTURE.md goal 1).
+//! (docs/research/14-tree-shaking.md §3). And its registration
+//! ([`modules_path`]: `modules.rs` beside `qml.pack`): the program's
+//! registration of the standard modules, a `register` function it names
+//! in place of the whole of them.
+//!
+//! A build that shakes ([`Options::with_shake`]) registers in it only the
+//! parts of the modules the QML reaches (§3, §6.2), so the code of the
+//! others is not linked in, and leaves out of the pack the files nothing
+//! reaches. What a value computed while the program runs names is kept
+//! with [`Options::keeping`]; anything else it names is told it was left
+//! out. A program that links the compiler keeps everything (ARCHITECTURE.md
+//! goal 1): a pack with its sources is never shaken.
+//!
+//! ```ignore
+//! // main.rs, beside a pack built with `Options::new().with_shake(Shake::Types)`
+//! mod modules {
+//!     include!(concat!(env!("OUT_DIR"), "/modules.rs"));
+//! }
+//! ljos::App::new("Hello")
+//!     .register(modules::register)
+//!     .source(ljos::include_qml!("qml.pack"))
+//!     .root("Main")
+//!     .run()?;
+//! ```
+//!
+//! The program's `ljos` then leaves out the feature `standard`, which
+//! registers every module whatever the program names.
+//!
+//! The style the controls are drawn in is chosen as the QML is compiled
+//! (`QT_QUICK_CONTROLS_STYLE`, `QT_QUICK_CONTROLS_CONF`), so a shaken
+//! build carries that style and its fallback, and of them only the files
+//! its QML reaches (§6.4): it writes them beside the pack as
+//! [`STYLE_PACK`] and [`STYLES_PACK`], which `modules.rs` embeds in place
+//! of every style's files. A style the program may be started with is
+//! kept with [`Options::keeping_style`]; started with another of Ljós's,
+//! the program says, as an error, that its build left it out. A build
+//! that does not shake carries every style.
+
+mod shake;
+mod styles;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -82,9 +118,12 @@ use ljos_compiler::reach::ReachFile;
 pub use ljos_compiler::reach::{self, Reach};
 use ljos_compiler::sources::PackSources;
 use ljos_engine::{Engine, EngineError, MapSource, TypeDump, TypeDumpError};
+use ljos_front::project::ControlsStyle;
 
+pub use self::shake::{Crate, Registration, Shake};
+pub use self::styles::{Carried, STYLE_PACK, STYLES_PACK, Style};
 pub use crate::compile::{CompileError, EngineOracle, EngineType, NativeTypeError};
-use crate::compile::{OnError, compile_dirs as compile_to_source, compile_with_oracle};
+use crate::compile::{OnError, compile_styled_with_oracle};
 use crate::types::WRITE_VAR;
 
 /// Why a build script's compile wrote no pack.
@@ -144,6 +183,15 @@ pub enum BuildError {
         #[source]
         source: std::io::Error,
     },
+    /// A build that shakes met names it could not follow (a type no
+    /// import has, a file that is not there): it cannot tell what they
+    /// need, so it would leave out what they may be. One a line, after the
+    /// file that names it (`Main.qml: Gauge`).
+    #[error(
+        "{}\nnot found, so a build that shakes cannot tell what they need: import the module that has each, or build with --shake none",
+        names.join("\n")
+    )]
+    Unresolved { names: Vec<String> },
 }
 
 /// Compiles every `.qml` file under `dir` into the pack `out`, against
@@ -181,17 +229,26 @@ pub fn compile_dirs_to_rust(
     Options::default().compile_dirs_to_rust(dirs, register, out)
 }
 
+/// The files compiled against the standard modules, `crates` and what
+/// `register` registers, and the Engine they were compiled against: what
+/// a build keeps is read from its registration.
 fn registered_source(
     dirs: &[&Path],
+    crates: &[Crate],
     register: impl Fn(&Engine),
-) -> Result<(MapSource, EngineOracle), BuildError> {
+    style: Option<ControlsStyle>,
+) -> Result<(MapSource, EngineOracle, Engine), BuildError> {
     for dir in dirs {
         rerun_if_changed(dir);
     }
     let engine = crate::engine();
+    for krate in crates {
+        (krate.register)(&engine);
+    }
     register(&engine);
-    let source = compile_to_source(dirs, Some(&engine), OnError::Fail)?;
-    Ok((source, EngineOracle::from_engine(&engine)))
+    let oracle = EngineOracle::from_engine(&engine);
+    let source = compile_styled_with_oracle(dirs, oracle.clone(), style, OnError::Fail)?;
+    Ok((source, oracle, engine))
 }
 
 /// Compiles every `.qml` file under `dir` into the pack `out`, against
@@ -271,6 +328,15 @@ pub struct Options {
     files: Vec<String>,
     /// The key of the file the reach reads the program from.
     root: String,
+    shake: Shake,
+    /// Patterns of the files and types kept whatever reaches them
+    /// (`pages/*.qml`, `QtQuick.Canvas`).
+    keep: Vec<String>,
+    /// The styles kept whatever the QML was compiled for
+    /// ([`keeping_style`](Self::keeping_style)), as Qt names them.
+    styles: Vec<String>,
+    /// The crates the program registers whole, which `modules.rs` names.
+    crates: Vec<Crate>,
 }
 
 /// The file that claims an address in a pack ([`Options::pack`]).
@@ -298,6 +364,10 @@ impl Default for Options {
             sources: cfg!(feature = "user-qml"),
             files: FILE_KINDS.iter().map(|&kind| kind.to_owned()).collect(),
             root: "Main".to_owned(),
+            shake: Shake::None,
+            keep: Vec::new(),
+            styles: Vec::new(),
+            crates: Vec::new(),
         }
     }
 }
@@ -355,6 +425,61 @@ impl Options {
         self
     }
 
+    /// The program registers of the standard modules what `shake` says
+    /// (`modules.rs`), and its pack leaves out the files nothing reaches
+    /// from the root. A pack with its sources is never shaken: what its
+    /// users write may name anything (ARCHITECTURE.md goal 1).
+    #[must_use]
+    pub fn with_shake(mut self, shake: Shake) -> Self {
+        self.shake = shake;
+        self
+    }
+
+    /// A build that shakes keeps the files (`pages/*.qml`) and the types
+    /// (`QtQuick.Canvas`, `QtQuick.*`) `pattern` names, where `*` stands
+    /// for any run of characters, whatever reaches them: what a value
+    /// computed while the program runs names.
+    #[must_use]
+    pub fn keeping(mut self, pattern: impl Into<String>) -> Self {
+        self.keep.push(pattern.into());
+        self
+    }
+
+    /// A build that shakes carries every file of the style `name`
+    /// (`Universal`, as Qt names it) whatever its QML was compiled for,
+    /// so the program started with `QT_QUICK_CONTROLS_STYLE=name` is not
+    /// told its build left the style out. It is
+    /// `keeping("QtQuick/Controls/<name>/*")`, and names the style among
+    /// those the build carries. The program is still drawn in the style
+    /// its QML was compiled for, as every Ljós program is.
+    #[must_use]
+    pub fn keeping_style(mut self, name: impl Into<String>) -> Self {
+        let name = name.into();
+        self.keep.push(format!("QtQuick/Controls/{name}/*"));
+        if !self.styles.iter().any(|s| s.eq_ignore_ascii_case(&name)) {
+            self.styles.push(name);
+        }
+        self
+    }
+
+    /// The program also registers `crates` whole (`ljos_quick3d`): the
+    /// QML is compiled against them, and `modules.rs` registers them after
+    /// the standard modules.
+    #[must_use]
+    pub fn registering(mut self, crates: &[Crate]) -> Self {
+        self.crates.extend_from_slice(crates);
+        self
+    }
+
+    /// How this build shakes: not at all when the pack carries its sources.
+    pub fn shake(&self) -> Shake {
+        if self.sources {
+            Shake::None
+        } else {
+            self.shake
+        }
+    }
+
     /// `source`, compiled from `dirs`, as a pack: what the module's
     /// functions write, for a build that compiled it some other way.
     /// The pack carries the files under `dirs` of the kinds this build
@@ -365,10 +490,13 @@ impl Options {
     /// `qrc:` address, which loads that file even where an earlier
     /// directory's file holds its path. Where two files have one address,
     /// it is the one a build lists, then the one of the module with the
-    /// longest address, then the first directory's. Prints nothing for Cargo.
+    /// longest address, then the first directory's. The program's own
+    /// `qtquickcontrols2.conf` ([`ljos_compiler::app_conf`]) is also at
+    /// [`ljos_controls::BUILT_CONF`], where its controls read it as it
+    /// starts. Prints nothing for Cargo.
     pub fn pack(&self, source: &MapSource, dirs: &[&Path]) -> Result<Vec<u8>, BuildError> {
         let trailer = if self.sources {
-            sources_of(dirs).encode(true)
+            sources_of(dirs, self.controls_style(dirs)).encode(true)
         } else {
             Vec::new()
         };
@@ -377,6 +505,47 @@ impl Options {
         source
             .to_pack_with_trailer(&trailer)
             .map_err(BuildError::Pack)
+    }
+
+    /// [`pack`](Self::pack), leaving out the component files `reach` does
+    /// not reach from the root: each is in the pack as a failure that
+    /// says so, so that a value computed while the program runs that names
+    /// it is told it was left out, not that it is not there. Kept all the
+    /// same are the files a keep pattern names ([`keeping`](Self::keeping)),
+    /// tests (`tst_*`) and the files the compiler writes for a module.
+    /// With no root every file is one, and none is left out.
+    pub fn pack_reached(
+        &self,
+        source: &MapSource,
+        dirs: &[&Path],
+        reach: &Reach,
+    ) -> Result<Vec<u8>, BuildError> {
+        use ljos_engine::ComponentSource as _;
+
+        if reach.root.is_none() {
+            return self.pack(source, dirs);
+        }
+        // Not `reach.unreached`: that leaves out what a computed address
+        // may name, which a build that shakes leaves out unless it is kept.
+        let left_out: Vec<_> = source
+            .keys()
+            .filter_map(|key| {
+                let file = source.load(key)?;
+                let name = file.dialect.file_name(key);
+                let base = name.rsplit('/').next().unwrap_or(&name);
+                let kept = reach.files.contains(&name)
+                    || base.starts_with("tst_")
+                    || ljos_compiler::is_generated(key)
+                    || self.keep.iter().any(|keep| reach::matches(keep, &name));
+                (!kept).then(|| (key.to_owned(), file.dialect))
+            })
+            .collect();
+        let mut source = source.clone();
+        for (key, dialect) in left_out {
+            source.remove(&key);
+            source.insert_failure_as(key, dialect, ljos_engine::LEFT_OUT);
+        }
+        self.pack(&source, dirs)
     }
 
     /// Puts the files under `dirs` this build carries into `source`.
@@ -508,6 +677,15 @@ impl Options {
         for (address, key) in addresses {
             source.insert_resource_address(address, key);
         }
+        // The program's own `qtquickcontrols2.conf`, the one its style was
+        // compiled for ([`controls_style`](Self::controls_style)), where a
+        // Qt build compiles it in: its controls read each style's settings
+        // from it as the program starts (`ljos::App`), unless
+        // `QT_QUICK_CONTROLS_CONF` names another file then.
+        if let Some(path) = ljos_compiler::app_conf(dirs, &self.root) {
+            let bytes = std::fs::read(&path).map_err(unread(&path))?;
+            source.insert_resource(ljos_controls::BUILT_CONF, bytes);
+        }
         Ok(())
     }
 
@@ -518,8 +696,10 @@ impl Options {
         register: impl Fn(&Engine),
         out: &Path,
     ) -> Result<(), BuildError> {
-        let (source, oracle) = registered_source(dirs, register)?;
-        self.write_pack(&source, dirs, &oracle, out).map(drop)
+        let (source, oracle, engine) =
+            registered_source(dirs, &self.crates, register, self.controls_style(dirs))?;
+        self.write_pack(&source, dirs, &engine, &oracle, out)
+            .map(drop)
     }
 
     /// See [`compile_dirs_to_rust`].
@@ -529,8 +709,9 @@ impl Options {
         register: impl Fn(&Engine),
         out: &Path,
     ) -> Result<Vec<CompiledFile>, BuildError> {
-        let (source, oracle) = registered_source(dirs, register)?;
-        let pack = self.write_pack(&source, dirs, &oracle, out)?;
+        let (source, oracle, engine) =
+            registered_source(dirs, &self.crates, register, self.controls_style(dirs))?;
+        let pack = self.write_pack(&source, dirs, &engine, &oracle, out)?;
         write_rust(&pack, &oracle, &out.with_extension("rs"))
     }
 
@@ -541,8 +722,10 @@ impl Options {
         types: &Path,
         out: &Path,
     ) -> Result<(), BuildError> {
-        let (source, oracle) = typed_source(dirs, types)?;
-        self.write_pack(&source, dirs, &oracle, out).map(drop)
+        let (source, oracle, engine) =
+            typed_source(dirs, types, &self.crates, self.controls_style(dirs))?;
+        self.write_pack(&source, dirs, &engine, &oracle, out)
+            .map(drop)
     }
 
     /// See [`compile_dirs_with_types_to_rust`].
@@ -552,49 +735,199 @@ impl Options {
         types: &Path,
         out: &Path,
     ) -> Result<Vec<CompiledFile>, BuildError> {
-        let (source, oracle) = typed_source(dirs, types)?;
-        let pack = self.write_pack(&source, dirs, &oracle, out)?;
+        let (source, oracle, engine) =
+            typed_source(dirs, types, &self.crates, self.controls_style(dirs))?;
+        let pack = self.write_pack(&source, dirs, &engine, &oracle, out)?;
         write_rust(&pack, &oracle, &out.with_extension("rs"))
     }
 
-    /// Writes the pack `out` and its reach ([`reach_path`]).
+    /// Writes the pack `out`, its reach ([`reach_path`]) and its
+    /// registration ([`modules_path`]). `engine` has every module the QML
+    /// was compiled against.
     fn write_pack(
         &self,
         source: &MapSource,
         dirs: &[&Path],
+        engine: &Engine,
         oracle: &EngineOracle,
         out: &Path,
     ) -> Result<MapSource, BuildError> {
-        let packed = write_pack(&self.pack(source, dirs)?, out)?;
-        self.write_reach(source, dirs, oracle, out)?;
+        let reach = self.reach(source, dirs, oracle);
+        let shake = self.shake();
+        let pack = if shake == Shake::None {
+            self.pack(source, dirs)?
+        } else {
+            let names: Vec<String> = reach
+                .unresolved
+                .iter()
+                .flat_map(|(file, names)| names.iter().map(move |name| format!("{file}: {name}")))
+                .collect();
+            if !names.is_empty() {
+                return Err(BuildError::Unresolved { names });
+            }
+            self.pack_reached(source, dirs, &reach)?
+        };
+        let packed = write_pack(&pack, out)?;
+        let path = reach_path(out);
+        let text = reach.to_json().map_err(|e| BuildError::Write {
+            path: path.clone(),
+            source: std::io::Error::other(e),
+        })?;
+        write_file(path, &text)?;
+        let closure = self.closure(engine, &reach, oracle);
+        let packs = if shake != Shake::None && closure.registration.parts.contains(&shake::CONTROLS)
+        {
+            // The style is the one the compile chose: the build runs
+            // again when what chose it changes.
+            for var in STYLE_VARS {
+                println!("cargo:rerun-if-env-changed={var}");
+            }
+            if let Some(conf) = std::env::var_os("QT_QUICK_CONTROLS_CONF") {
+                println!("cargo:rerun-if-changed={}", Path::new(&conf).display());
+            }
+            // The program's own file is under `dirs`, which the build
+            // already watches whole; one added later is found there too.
+            let style = styles::style_of(&reach, self.controls_style(dirs));
+            let carried = styles::with_carried(
+                styles::styles_of(style.as_ref(), &self.styles),
+                &closure.files,
+            );
+            Some(styles::write_packs(out, style, carried, &closure.files)?)
+        } else {
+            None
+        };
+        write_file(
+            modules_path(out),
+            &closure
+                .registration
+                .modules_rs_with(&self.crates, packs.as_ref()),
+        )?;
         Ok(packed)
     }
 
-    /// Writes what `source`'s files reach from the root at
-    /// [`reach_path`] of `out`. What the pass warns of is `ljos check`'s to
-    /// say: a build prints nothing of it, as nothing is left out yet.
-    fn write_reach(
+    /// The QML under `dirs` compiled as this build compiles it, for its
+    /// [`controls_style`](Self::controls_style), against the table of
+    /// types alone: for a tool that reads what a build would reach
+    /// without registering a program's native types. Each diagnostic is
+    /// printed to stderr; an error fails the compile.
+    pub fn compile_source(&self, dirs: &[&Path]) -> Result<MapSource, BuildError> {
+        Ok(compile_styled_with_oracle(
+            dirs,
+            ljos_front::QtTypeOracle,
+            self.controls_style(dirs),
+            OnError::Fail,
+        )?)
+    }
+
+    /// The style this build compiles the QML under `dirs` for, behind
+    /// `import QtQuick.Controls`: this process's `QT_QUICK_CONTROLS_STYLE`,
+    /// else the file its `QT_QUICK_CONTROLS_CONF` names, else the
+    /// program's own `qtquickcontrols2.conf` beside its root file or at the
+    /// top of a directory, which a Qt build compiles in, else the
+    /// platform's ([`ljos_compiler::built_controls_style`]).
+    pub fn controls_style(&self, dirs: &[&Path]) -> Option<ControlsStyle> {
+        // The platform's own style when the program links it. "The
+        // program" here is the build script's own `ljos`: a program that
+        // turns on a platform style turns it on in its
+        // `[build-dependencies]` `ljos` too, or the build carries Fusion
+        // or Basic where an unshaken build would draw the platform's.
+        ljos_compiler::add_linked_styles(ljos_styles::style_names());
+        let conf = ljos_compiler::app_conf(dirs, &self.root);
+        ljos_compiler::built_controls_style(
+            |name| std::env::var(name).ok(),
+            |path| std::fs::read_to_string(path).ok(),
+            conf.as_deref(),
+        )
+    }
+
+    /// What this build keeps of the standard modules and of the style
+    /// files for `reach`. A build that does not shake keeps every part
+    /// and names no file: it registers the whole of each.
+    fn closure<O: ljos_front::TypeOracle>(
         &self,
-        source: &MapSource,
+        engine: &Engine,
+        reach: &Reach,
+        oracle: &O,
+    ) -> shake::Closure {
+        let shake = self.shake();
+        // Only a build that shakes reads the style files: one that does
+        // not keeps them all.
+        let keys = if shake == Shake::None {
+            Vec::new()
+        } else {
+            styles::keys()
+        };
+        shake::closure(
+            engine,
+            reach,
+            shake,
+            &self.keep,
+            crate::registration::FOLLOWS,
+            &keys,
+            oracle,
+        )
+    }
+
+    /// What this build carries of the controls' styles for `reach`, read
+    /// from `dirs`: the style its QML was compiled for
+    /// ([`controls_style`](Self::controls_style)) and the style files its
+    /// QML reaches, or every style when it does not shake. What a build's
+    /// report prints. `engine` has every module the QML was compiled
+    /// against.
+    pub fn carried<O: ljos_front::TypeOracle>(
+        &self,
         dirs: &[&Path],
-        oracle: &EngineOracle,
-        out: &Path,
-    ) -> Result<(), BuildError> {
-        let path = reach_path(out);
-        let text = self
-            .reach(source, dirs, oracle)
-            .to_json()
-            .map_err(|e| BuildError::Write {
-                path: path.clone(),
-                source: std::io::Error::other(e),
-            })?;
-        std::fs::write(&path, text).map_err(|source| BuildError::Write { path, source })
+        engine: &Engine,
+        reach: &Reach,
+        oracle: &O,
+    ) -> Carried {
+        if self.shake() == Shake::None {
+            return Carried::Every;
+        }
+        let closure = self.closure(engine, reach, oracle);
+        if !closure.registration.parts.contains(&shake::CONTROLS) {
+            return Carried::Reached {
+                style: None,
+                styles: Vec::new(),
+                files: Default::default(),
+            };
+        }
+        let style = styles::style_of(reach, self.controls_style(dirs));
+        let styles = styles::with_carried(
+            styles::styles_of(style.as_ref(), &self.styles),
+            &closure.files,
+        );
+        let keys: std::collections::BTreeSet<String> = styles::keys().into_iter().collect();
+        let files = closure
+            .files
+            .into_iter()
+            .filter(|file| keys.contains(file))
+            .collect();
+        Carried::Reached {
+            style,
+            styles,
+            files,
+        }
+    }
+
+    /// What this build registers of the standard modules for `reach`:
+    /// what `modules.rs` names, for a build that compiled its QML some
+    /// other way. `engine` has every module the QML was compiled against.
+    pub fn registration<O: ljos_front::TypeOracle>(
+        &self,
+        engine: &Engine,
+        reach: &Reach,
+        oracle: &O,
+    ) -> Registration {
+        self.closure(engine, reach, oracle).registration
     }
 
     /// What `source`'s files, compiled from `dirs` against `oracle`,
     /// reach from the root ([`with_root`](Self::with_root)): what the
     /// module's functions write beside the pack ([`reach_path`]), for a
-    /// build that compiled it some other way.
+    /// build that compiled it some other way. A file a keep pattern names
+    /// ([`keeping`](Self::keeping)) is a root as well: a build that keeps
+    /// a page a computed address loads keeps what the page reaches too.
     pub fn reach<O: ljos_front::TypeOracle>(
         &self,
         source: &MapSource,
@@ -631,7 +964,31 @@ impl Options {
                 source: text.as_deref(),
             })
             .collect();
-        reach::analyse(&files, Some(self.root.as_str()), oracle).reach
+        let mut found = reach::analyse(&files, Some(self.root.as_str()), oracle).reach;
+        if found.root.is_none() || self.keep.is_empty() {
+            return found;
+        }
+        let kept: Vec<&str> = compiled
+            .iter()
+            .filter(|(key, file)| {
+                let name = file.dialect.file_name(key);
+                !found.files.contains(&name)
+                    && self.keep.iter().any(|keep| reach::matches(keep, &name))
+            })
+            .map(|(key, _)| key.as_str())
+            .collect();
+        for key in kept {
+            // Reached by now from another kept file: nothing new.
+            let name = files
+                .iter()
+                .find(|file| file.key == key)
+                .map(|file| file.compiled.dialect.file_name(key));
+            if name.is_some_and(|name| found.files.contains(&name)) {
+                continue;
+            }
+            merge(&mut found, reach::analyse(&files, Some(key), oracle).reach);
+        }
+        found
     }
 }
 
@@ -648,11 +1005,42 @@ pub fn reach_path(pack: &Path) -> PathBuf {
     pack.with_file_name(name)
 }
 
+/// `into`, with what `from`, the reach of a kept file, reaches besides.
+/// The root stays `into`'s; what either reaches is unreached no more.
+fn merge(into: &mut Reach, from: Reach) {
+    for (module, names) in from.modules {
+        into.modules.entry(module).or_default().extend(names);
+    }
+    into.files.extend(from.files);
+    for (file, inline) in from.inline {
+        into.inline.entry(file).or_insert(inline);
+    }
+    for (script, names) in from.scripts {
+        into.scripts.entry(script).or_default().extend(names);
+    }
+    into.assets.extend(from.assets);
+    for (context, texts) in from.strings {
+        into.strings.entry(context).or_default().extend(texts);
+    }
+    into.stood_in.extend(from.stood_in);
+    for (file, names) in from.unresolved {
+        into.unresolved.entry(file).or_default().extend(names);
+    }
+    for dynamic in from.dynamic {
+        if !into.dynamic.contains(&dynamic) {
+            into.dynamic.push(dynamic);
+        }
+    }
+    into.dynamic.sort();
+    let reached = &into.files;
+    into.unreached.retain(|file| !reached.contains(file));
+}
+
 /// The texts of the files under `dirs` a user's file may be compiled
 /// against, keyed from each directory's root as the compile keys them
-/// (the first directory's file of a path wins), with the style the
+/// (the first directory's file of a path wins), with `style`, the one the
 /// compile chose.
-fn sources_of(dirs: &[&Path]) -> PackSources {
+fn sources_of(dirs: &[&Path], style: Option<ControlsStyle>) -> PackSources {
     fn walk(root: &Path, dir: &Path, files: &mut BTreeMap<String, String>) {
         let Ok(entries) = std::fs::read_dir(dir) else {
             return;
@@ -684,19 +1072,15 @@ fn sources_of(dirs: &[&Path]) -> PackSources {
     for dir in dirs {
         walk(dir, dir, &mut files);
     }
-    // The style a program that chooses none gets is its platform's when
-    // the styles this build links have it.
-    ljos_compiler::add_linked_styles(ljos_styles::style_names());
-    PackSources {
-        files,
-        style: ljos_compiler::controls_style(
-            |name| std::env::var(name).ok(),
-            |path| std::fs::read_to_string(path).ok(),
-        ),
-    }
+    PackSources { files, style }
 }
 
-fn typed_source(dirs: &[&Path], types: &Path) -> Result<(MapSource, EngineOracle), BuildError> {
+fn typed_source(
+    dirs: &[&Path],
+    types: &Path,
+    crates: &[Crate],
+    style: Option<ControlsStyle>,
+) -> Result<(MapSource, EngineOracle, Engine), BuildError> {
     for dir in dirs {
         rerun_if_changed(dir);
     }
@@ -725,31 +1109,66 @@ fn typed_source(dirs: &[&Path], types: &Path) -> Result<(MapSource, EngineOracle
         Err(e) => return Err(e),
     };
     let engine = crate::engine();
+    for krate in crates {
+        (krate.register)(&engine);
+    }
     let oracle =
         EngineOracle::from_dump(&dump, &engine).map_err(|source| BuildError::NativeTypes {
             path: path(),
             source,
         })?;
-    let source = match compile_with_oracle(dirs, oracle.clone(), OnError::Fail) {
-        Ok(source) => source,
-        Err(e) if writing => {
-            for line in e.to_string().lines() {
-                println!("cargo:warning={line}");
+    let source =
+        match compile_styled_with_oracle(dirs, oracle.clone(), style.clone(), OnError::Fail) {
+            Ok(source) => source,
+            Err(e) if writing => {
+                for line in e.to_string().lines() {
+                    println!("cargo:warning={line}");
+                }
+                println!(
+                    "cargo:warning=packed as failing while {} is written; build again once it is",
+                    types.display()
+                );
+                compile_styled_with_oracle(dirs, oracle.clone(), style, OnError::Record)?
             }
-            println!(
-                "cargo:warning=packed as failing while {} is written; build again once it is",
-                types.display()
-            );
-            compile_with_oracle(dirs, oracle.clone(), OnError::Record)?
-        }
-        Err(source) => {
-            return Err(BuildError::AgainstTypes {
-                path: path(),
-                source,
-            });
-        }
-    };
-    Ok((source, oracle))
+            Err(source) => {
+                return Err(BuildError::AgainstTypes {
+                    path: path(),
+                    source,
+                });
+            }
+        };
+    Ok((source, oracle, engine))
+}
+
+/// The registration a build writes beside a `qml.pack`
+/// ([`Registration::modules_rs`], [`modules_path`]).
+pub const MODULES_FILE: &str = "modules.rs";
+
+/// What chooses the style the controls are drawn in as the QML is
+/// compiled ([`Options::controls_style`]), besides the program's own
+/// file under its directories, which the build watches with them.
+const STYLE_VARS: &[&str] = &[
+    "QT_QUICK_CONTROLS_STYLE",
+    "QT_QUICK_CONTROLS_CONF",
+    "QT_QUICK_CONTROLS_FALLBACK_STYLE",
+];
+
+/// Where a build writes the registration of the pack `pack`, named as
+/// its reach is ([`reach_path`]): `modules.rs` beside a `qml.pack`, else
+/// `<pack's stem>.modules.rs` beside it, so two packs in one directory
+/// keep one each.
+pub fn modules_path(pack: &Path) -> PathBuf {
+    if pack.file_name().is_some_and(|name| name == "qml.pack") {
+        return pack.with_file_name(MODULES_FILE);
+    }
+    let mut name = pack.file_stem().unwrap_or_default().to_os_string();
+    name.push(".modules.rs");
+    pack.with_file_name(name)
+}
+
+/// Writes `text` as the file at `path`.
+fn write_file(path: PathBuf, text: &str) -> Result<(), BuildError> {
+    std::fs::write(&path, text).map_err(|source| BuildError::Write { path, source })
 }
 
 /// Writes the pack and hands back the files as the program will read

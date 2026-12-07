@@ -13,11 +13,13 @@ publish.workspace = true
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+# `standard`: the shell registers the standard modules, as a program
+# that is not built shaken has them.
 [dependencies]
-ljos = { path = "../../crates/ljos", default-features = false, features = ["shell"] }
+ljos = { path = "../../crates/ljos", default-features = false, features = ["shell", "standard"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
-ljos = { path = "../../crates/ljos", default-features = false, features = ["android"] }
+ljos = { path = "../../crates/ljos", default-features = false, features = ["android", "standard"] }
 
 [build-dependencies]
 ljos = { path = "../../crates/ljos", default-features = false, features = ["build"] }

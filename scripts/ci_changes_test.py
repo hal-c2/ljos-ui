@@ -3,10 +3,12 @@
 
 from __future__ import annotations
 
+import io
 import json
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -248,6 +250,32 @@ class Plans(unittest.TestCase):
         self.assertTrue(out["full"])
         self.assertEqual(tested(out), set(cc.Workspace.from_metadata(META).dirs))
 
+    def test_none_mode_runs_nothing(self):
+        out = run(mode="none")
+        self.assertEqual(set(out), set(run(mode="full")))
+        self.assertFalse(any(v for k, v in out.items() if k != "clippy_args"))
+        self.assertEqual(out["clippy_args"], "")
+
+    def test_none_mode_reads_nothing(self):
+        # A push to main runs it in a checkout that need not be a workspace.
+        with redirect_stdout(io.StringIO()) as stdout, redirect_stderr(io.StringIO()):
+            self.assertEqual(cc.main(["--mode", "none", "--root", "/nonexistent"]), 0)
+        self.assertEqual(stdout.getvalue(), cc.emit(cc.nothing()) + "\n")
+
+    def test_docs_run_in_every_mode_that_runs(self):
+        self.assertTrue(run("README.md")["docs"])
+        self.assertTrue(run(mode="full")["docs"])
+
+    def test_tasks_smoke_runs_for_the_tasks_or_everything(self):
+        self.assertTrue(run("mise-tasks/bundle")["tasks"])
+        self.assertTrue(run("mise.toml")["tasks"])
+        self.assertTrue(run(mode="full")["tasks"])
+        self.assertFalse(run("crates/ljos_engine/src/model.rs")["tasks"])
+        # Everything else runs for the lockfile; the tasks wait for the main check.
+        out = run("Cargo.lock")
+        self.assertTrue(out["full"])
+        self.assertFalse(out["tasks"])
+
     def test_full_mode_without_metadata_tests_the_workspace(self):
         out, _ = cc.plan("full", [], cc.Workspace.from_metadata({"workspace_root": ROOT, "packages": []}), FEATURES)
         self.assertEqual(out["tests"], [{"name": "1/1", "packages": "--workspace", "doc": "--workspace"}])
@@ -365,7 +393,7 @@ class Shards(unittest.TestCase):
     def test_output_is_one_line_per_key(self):
         text = cc.emit(run("crates/ljos_engine/src/model.rs"))
         keys = [line.split("=", 1)[0] for line in text.splitlines()]
-        self.assertEqual(keys, ["full", "clippy", "clippy_args", "wasm", "android", "tests", "lint", "features", "acceptance", "phone"])
+        self.assertEqual(keys, ["full", "clippy", "clippy_args", "wasm", "android", "tests", "lint", "features", "acceptance", "phone", "docs", "tasks"])
         json.loads(dict(line.split("=", 1) for line in text.splitlines())["tests"])
 
 

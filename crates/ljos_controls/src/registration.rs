@@ -1,0 +1,111 @@
+//! The part the controls are registered in (docs/ARCHITECTURE.md §5.5,
+//! docs/research/14-tree-shaking.md §3).
+
+use ljos_engine::Part;
+
+pub use crate::built::{Built, MADE_IN_STYLE, built, register_built};
+
+/// `QtQuick.Templates`, `QtQuick.Controls`, every style's files and Ljós's
+/// controls, then [`DESIGN`] and [`STUDIO`].
+pub static CONTROLS: Part = Part::new("controls::CONTROLS", super::register_controls);
+
+/// Ljós's design module (`Ljos.Design`): a part of its own, so a build
+/// whose QML reaches none of it neither registers nor carries its files.
+pub static DESIGN: Part = Part::new("controls::DESIGN", ljos_design_qml::register);
+
+/// Design Studio's modules (`QtQuick.Studio.*`), as [`DESIGN`].
+pub static STUDIO: Part = Part::new("controls::STUDIO", ljos_studio::register);
+
+/// What a shaken build registers in place of [`CONTROLS`]: the same native
+/// types, and of the styles' files only those its QML reaches, from the
+/// packs [`register_built`] is given. It is not among the parts a build
+/// chooses from; [`register_built`] registers it.
+pub static BUILT: Part = Part::new("controls::BUILT", crate::built::register_built_part);
+
+#[cfg(test)]
+mod tests {
+    use ljos_engine::Engine;
+
+    use super::*;
+
+    #[test]
+    fn register_is_the_part_and_runs_once() {
+        let engine = Engine::new();
+        ljos_quick::register(&engine);
+        crate::register(&engine);
+        crate::register(&engine);
+        let controls: Vec<&str> = engine
+            .registered_parts()
+            .iter()
+            .map(|p| p.name)
+            .filter(|n| n.starts_with("controls::"))
+            .collect();
+        // Ljós's design module and Design Studio's are parts of their own,
+        // registered by the controls'.
+        assert_eq!(controls, [CONTROLS.name, DESIGN.name, STUDIO.name]);
+        let button = engine
+            .registered_types()
+            .into_iter()
+            .find(|t| t.module == "QtQuick.Controls" && t.name == "Button")
+            .expect("QtQuick.Controls.Button is registered");
+        assert_eq!(button.owners, [CONTROLS.name]);
+    }
+
+    #[test]
+    fn a_built_registration_has_only_the_files_of_its_pack() {
+        let full = crate::style::embedded_pack();
+        let keep = |key: &str| key == "QtQuick/Controls/Basic/Button";
+        let files: Vec<(&str, &[u8])> = crate::style::pack_entries(full)
+            .into_iter()
+            .filter(|(key, _)| keep(key))
+            .collect();
+        assert_eq!(files.len(), 1, "Basic's Button is in the pack");
+        let pack: &'static [u8] = Box::leak(crate::style::write_pack(files).into_boxed_slice());
+        let engine = Engine::new();
+        ljos_quick::register(&engine);
+        register_built(
+            &engine,
+            Built {
+                style: "Basic",
+                styles: &["Basic"],
+                pack,
+                styles_pack: &[],
+            },
+        );
+        let parts: Vec<&str> = engine
+            .registered_parts()
+            .iter()
+            .map(|p| p.name)
+            .filter(|n| n.starts_with("controls::"))
+            .collect();
+        assert_eq!(parts, [BUILT.name]);
+        let types = engine.registered_types();
+        let of = |module: &str, name: &str| {
+            types
+                .iter()
+                .find(|t| t.module == module && t.name == name)
+                .and_then(|t| t.file.clone())
+        };
+        assert_eq!(
+            of("QtQuick.Controls", "Button").as_deref(),
+            Some("QtQuick/Controls/Basic/Button")
+        );
+        assert_eq!(of("QtQuick.Controls", "Slider"), None);
+        // A style the build has no file of draws with Basic's, as one
+        // that has no file of a control does.
+        assert_eq!(
+            of("QtQuick.Controls.Fusion", "Button").as_deref(),
+            Some("QtQuick/Controls/Basic/Button")
+        );
+        // The templates are there whatever the pack has.
+        assert!(
+            types
+                .iter()
+                .any(|t| t.module == "QtQuick.Templates" && t.name == "ComboBox")
+        );
+        // A build that leaves the rest out is not a build script that
+        // failed: nothing is warned of.
+        let log: Vec<String> = engine.take_log().iter().map(|e| e.line()).collect();
+        assert!(!log.iter().any(|l| l.contains("has no types")), "{log:?}");
+    }
+}

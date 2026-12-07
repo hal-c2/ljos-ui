@@ -157,7 +157,7 @@ Feature: PropertyMap
   Rule: A map given to the root context is seen from every context below it
 
     # Measured on Qt 6.12.0 with the map given to the root context as a
-    # context property; crates/ljos_quick/tests/root_context.rs pins the
+    # context property; crates/ljos_quick/tests/it/root_context.rs pins the
     # same tree, with the map declared as an id of the root context and
     # given as a context property (#680).
     @backlog

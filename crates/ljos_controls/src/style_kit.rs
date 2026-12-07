@@ -17,7 +17,8 @@ use ljos_engine::{Engine, LjosType, MetaObject};
 pub use crate::ljos::{DRAWN, TEMPLATES};
 pub use crate::ljos_style::{DIRECTORY as LJOS_DIRECTORY, MODULE as LJOS_MODULE};
 pub use crate::style::{
-    BASIC, FUSION, MACOS, MATERIAL, STYLES_URL_PREFIX, StyleLibrary, UNIVERSAL,
+    BASIC, FUSION, MACOS, MATERIAL, STYLES_URL_PREFIX, StyleLibrary, UNIVERSAL, embedded_pack,
+    pack_entries, write_pack,
 };
 use crate::{AbstractButton, Action, ButtonGroup, Calendar, CalendarModel, ContextMenu, Overlay};
 

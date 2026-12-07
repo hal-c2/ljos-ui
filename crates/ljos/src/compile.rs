@@ -6,10 +6,12 @@
 use std::fmt;
 use std::path::{Component, Path, PathBuf};
 
+use ljos_engine::MapSource;
 #[cfg(feature = "dev-qml")]
-use ljos_engine::ComponentTextCompiler;
-use ljos_engine::{Engine, MapSource};
-use ljos_front::{QtTypeOracle, TypeOracle};
+use ljos_engine::{ComponentTextCompiler, Engine};
+#[cfg(feature = "dev-qml")]
+use ljos_front::QtTypeOracle;
+use ljos_front::TypeOracle;
 
 pub use crate::oracle::{EngineOracle, EngineType, NativeTypeError};
 
@@ -189,6 +191,7 @@ pub fn compile(
 /// Each diagnostic is printed to stderr as one line
 /// (`path:line:column: severity: message`); [`compile_quiet`] hands
 /// them back instead.
+#[cfg(feature = "dev-qml")]
 pub fn compile_dirs(
     dirs: &[&Path],
     engine: Option<&Engine>,
@@ -279,15 +282,38 @@ pub(crate) fn text_compiler_with_oracle<O: TypeOracle + Clone + 'static>(
     })
 }
 
+#[cfg(feature = "dev-qml")]
 pub(crate) fn compile_quiet_with_oracle<O: TypeOracle>(
     dirs: &[&Path],
     oracle: O,
 ) -> Result<Compiled, CompileError> {
+    Ok(compiled_of(ljos_compiler::compile_roots_with(
+        dirs, oracle,
+    )?))
+}
+
+/// [`compile_with_oracle`] with `style` behind `import QtQuick.Controls`
+/// in place of the one the program would choose as it starts: a build's
+/// ([`crate::build::Options::controls_style`]).
+#[cfg(feature = "build")]
+pub(crate) fn compile_styled_with_oracle<O: TypeOracle>(
+    dirs: &[&Path],
+    oracle: O,
+    style: Option<ljos_front::project::ControlsStyle>,
+    on_error: OnError,
+) -> Result<MapSource, CompileError> {
+    let compiled = compiled_of(ljos_compiler::compile_roots_styled(dirs, oracle, style)?);
+    for d in &compiled.diagnostics {
+        eprintln!("{d}");
+    }
+    checked_source(dirs, compiled, on_error)
+}
+
+fn compiled_of(files: Vec<ljos_compiler::FileResult>) -> Compiled {
     let mut source = MapSource::new();
     let mut found = Vec::new();
     // A module many files reach is said once.
     let mut modules: Vec<String> = Vec::new();
-    let files = ljos_compiler::compile_roots_with(dirs, oracle)?;
     let diagnostic = |path: &Path, key: &str, d: &ljos_compiler::Diagnostic| Diagnostic {
         path: path.to_path_buf(),
         key: key.to_owned(),
@@ -338,14 +364,15 @@ pub(crate) fn compile_quiet_with_oracle<O: TypeOracle>(
             }
         }
     }
-    Ok(Compiled {
+    Compiled {
         source,
         diagnostics: found,
-    })
+    }
 }
 
 /// [`compile_quiet_with_oracle`], printing each diagnostic, and with
 /// [`OnError::Fail`] failing on any error.
+#[cfg(feature = "dev-qml")]
 pub(crate) fn compile_with_oracle<O: TypeOracle>(
     dirs: &[&Path],
     oracle: O,

@@ -27,7 +27,7 @@ static PACK: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/style.bin"));
 
 /// Where the style's files say they are, in messages and to
 /// [`is_style_url`].
-const URL_PREFIX: &str = "ljos-controls:/";
+pub(crate) const URL_PREFIX: &str = "ljos-controls:/";
 
 /// Where the files of `ljos_styles`' pack say they are: a crate of its
 /// own, so a message names which crate a style file came from.
@@ -215,6 +215,41 @@ impl ComponentSource for StyleLibrary {
     fn refuse_step_up(&self, _base: &str, _rel: &str) -> Option<String> {
         None
     }
+}
+
+/// This crate's whole pack, every style's files: what a shaken build
+/// takes the files its QML reaches from (`ljos::build`). Only a build
+/// script and a program that is not shaken name it, so a shaken program's
+/// binary does not carry it.
+pub fn embedded_pack() -> &'static [u8] {
+    PACK
+}
+
+/// The files of a pack as `(key, IR)` pairs, in the pack's order.
+pub fn pack_entries(pack: &[u8]) -> Vec<(&str, &[u8])> {
+    entries(pack)
+}
+
+/// A pack of `files` as `build.rs` writes one (a count, then per file its
+/// key and its IR, each behind a little-endian `u32` length), which
+/// [`StyleLibrary::from_pack`] reads: what a shaken build writes of the
+/// files its QML reaches.
+pub fn write_pack<'a>(files: impl IntoIterator<Item = (&'a str, &'a [u8])>) -> Vec<u8> {
+    let len = |n: usize| {
+        u32::try_from(n)
+            .expect("a style file under 4 GiB")
+            .to_le_bytes()
+    };
+    let files: Vec<_> = files.into_iter().collect();
+    let mut out = Vec::new();
+    out.extend_from_slice(&len(files.len()));
+    for (key, bytes) in files {
+        out.extend_from_slice(&len(key.len()));
+        out.extend_from_slice(key.as_bytes());
+        out.extend_from_slice(&len(bytes.len()));
+        out.extend_from_slice(bytes);
+    }
+    out
 }
 
 /// The `(key, IR)` pairs of a pack; stops at the first entry that does not
@@ -1341,6 +1376,13 @@ fn reset_material_background(
     Ok(())
 }
 
+/// Where a program built from its files carries its own
+/// `qtquickcontrols2.conf`, as a Qt build compiles it in at
+/// `:/qtquickcontrols2.conf`: the controls read it as the program starts
+/// unless `QT_QUICK_CONTROLS_CONF` names another file
+/// ([`MaterialDefaults::from_vars_and_own`]).
+pub const BUILT_CONF: &str = "qrc:/qtquickcontrols2.conf";
+
 /// The Material theme, variant and colours an application starts with:
 /// what an item has that neither it nor an item it is in sets. Qt reads
 /// them from the `QT_QUICK_CONTROLS_MATERIAL_` variables (`THEME`,
@@ -1379,6 +1421,31 @@ impl MaterialDefaults {
         read: impl Fn(&str) -> Option<String>,
     ) -> Self {
         let conf = var("QT_QUICK_CONTROLS_CONF").and_then(|path| read(&path));
+        Self::from_conf(var, conf)
+    }
+
+    /// The defaults of a program started with the variables `var` gives
+    /// that carries its own configuration file, whose text is `own`, as a
+    /// program built from its files carries it ([`BUILT_CONF`]): the file
+    /// is read where `QT_QUICK_CONTROLS_CONF` names none, as a Qt program
+    /// reads the one its build compiled in. An empty variable names none;
+    /// a file it names is read with `read` in place of `own`, and each
+    /// `QT_QUICK_CONTROLS_MATERIAL_` variable comes before either file.
+    pub fn from_vars_and_own(
+        var: impl Fn(&str) -> Option<String>,
+        read: impl Fn(&str) -> Option<String>,
+        own: Option<&str>,
+    ) -> Self {
+        let conf = match var("QT_QUICK_CONTROLS_CONF").filter(|path| !path.is_empty()) {
+            Some(path) => read(&path),
+            None => own.map(str::to_owned),
+        };
+        Self::from_conf(var, conf)
+    }
+
+    /// The defaults the variables `var` give over the configuration text
+    /// `conf`.
+    fn from_conf(var: impl Fn(&str) -> Option<String>, conf: Option<String>) -> Self {
         let setting = |key: &str| {
             var(&format!(
                 "QT_QUICK_CONTROLS_MATERIAL_{}",
@@ -2894,6 +2961,40 @@ mod tests {
         assert_eq!(vars(Some("Teal")).accent, RawColor::Enum(8));
         // Without a file, nothing is read.
         let none = MaterialDefaults::from_vars(|_| None, |_| Some(conf.to_owned()));
+        assert_eq!(none, MaterialDefaults::default());
+    }
+
+    /// A program's own file is read where the variable names none; a file
+    /// the variable names is read in its place, and a Material variable
+    /// comes before either.
+    #[test]
+    fn a_programs_own_file_is_read_where_the_variable_names_none() {
+        let own = "[Controls]\nStyle=Material\n\n[Material]\nTheme=Dark\nAccent=Red\n";
+        let other = "[Material]\nTheme=Light\n";
+        let start = |vars: &[(&str, &str)]| {
+            let vars: Vec<(String, String)> = vars
+                .iter()
+                .map(|(n, v)| ((*n).to_owned(), (*v).to_owned()))
+                .collect();
+            MaterialDefaults::from_vars_and_own(
+                move |name| vars.iter().find(|(n, _)| n == name).map(|(_, v)| v.clone()),
+                |path| (path == "other.conf").then(|| other.to_owned()),
+                Some(own),
+            )
+        };
+        let mine = start(&[]);
+        assert_eq!(mine.theme, Some(1));
+        assert_eq!(mine.accent, RawColor::Enum(0));
+        // An empty variable names no file.
+        assert_eq!(start(&[("QT_QUICK_CONTROLS_CONF", "")]), mine);
+        let named = start(&[("QT_QUICK_CONTROLS_CONF", "other.conf")]);
+        assert_eq!(named.theme, Some(0));
+        assert_eq!(named.accent, RawColor::Unset);
+        let light = start(&[("QT_QUICK_CONTROLS_MATERIAL_THEME", "Light")]);
+        assert_eq!(light.theme, Some(0));
+        assert_eq!(light.accent, RawColor::Enum(0));
+        // A program that carries none reads only what the variables say.
+        let none = MaterialDefaults::from_vars_and_own(|_| None, |_| None, None);
         assert_eq!(none, MaterialDefaults::default());
     }
 

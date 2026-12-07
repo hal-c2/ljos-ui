@@ -15,7 +15,6 @@
 //! files have the same keys and are added over them, and its modules are
 //! registered after them, so where it has a file, its file is the type.
 
-use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap};
 
 use ljos_controls::style_kit::{
@@ -25,6 +24,7 @@ use ljos_engine::{Engine, LjosType, MetaRef, Version};
 use ljos_platform::{FileDialog, FolderDialog};
 
 pub mod manifest;
+pub mod registration;
 
 #[cfg(feature = "fluentwinui3")]
 mod fluent;
@@ -38,9 +38,13 @@ pub use manifest::{STYLES, Style};
 /// The enabled styles' compiled QML, as `build.rs` packs it.
 static PACK: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/styles.bin"));
 
-/// Set once the styles are in an engine.
-#[derive(Default)]
-struct Registered(Cell<bool>);
+/// The enabled styles' whole pack: what a shaken build takes the files its
+/// QML reaches from (`ljos::build`). Only a build script and a program
+/// that is not shaken name it, so a shaken program's binary does not
+/// carry it.
+pub fn pack() -> &'static [u8] {
+    PACK
+}
 
 /// The names of the enabled styles, as Qt calls them (`Material`), for a
 /// program that chooses a style at start among those it has.
@@ -59,10 +63,31 @@ pub fn style_names() -> impl Iterator<Item = &'static str> {
 /// are registered over them. Registering twice does nothing.
 pub fn register(engine: &Engine) {
     ljos_controls::register(engine);
-    if engine.extension::<Registered>().0.replace(true) {
-        return;
+    engine.register_part(&registration::STYLES);
+}
+
+fn register_styles(engine: &Engine) {
+    register_pack(engine, PACK, false);
+}
+
+/// The styles as a shaken build registers them: only the files of the
+/// pack `ljos_controls::registration::register_built` was given.
+fn register_built(engine: &Engine) {
+    match ljos_controls::registration::built(engine) {
+        Some(built) => register_pack(engine, built.styles_pack, true),
+        // Registered without what the build carries: no style files, as
+        // `controls::BUILT` then has none. Not the whole pack: naming it
+        // here would link it into every shaken binary.
+        None => register_pack(engine, &[], true),
     }
-    let (libraries, undecoded) = StyleLibrary::from_pack(PACK, STYLES_URL_PREFIX);
+}
+
+/// The styles of `pack`. `built` says it is a shaken build's, which has
+/// only the files its QML reaches: a control no file of which it carries
+/// is then what the build left out, not a style that lacks it, and is not
+/// warned of.
+fn register_pack(engine: &Engine, pack: &'static [u8], built: bool) {
+    let (libraries, undecoded) = StyleLibrary::from_pack(pack, STYLES_URL_PREFIX);
     let mut names: HashMap<String, Vec<String>> = HashMap::new();
     for (directory, library) in libraries {
         names.insert(directory, library.type_names());
@@ -82,14 +107,19 @@ pub fn register(engine: &Engine) {
     #[cfg(feature = "fluentwinui3")]
     fluent::register(engine);
     for style in STYLES {
-        register_compat(engine, style, &names);
-        register_dialect(engine, style, &names);
+        register_compat(engine, style, &names, built);
+        register_dialect(engine, style, &names, built);
         register_parts(engine, style, &names);
     }
 }
 
 /// `QtQuick.Controls.<Style>`: what a file written for Qt imports.
-fn register_compat(engine: &Engine, style: &Style, names: &HashMap<String, Vec<String>>) {
+fn register_compat(
+    engine: &Engine,
+    style: &Style,
+    names: &HashMap<String, Vec<String>>,
+    built: bool,
+) {
     let uri = style.module;
     let version = Version::new(2, 15);
     for meta in LOOKLESS {
@@ -124,7 +154,8 @@ fn register_compat(engine: &Engine, style: &Style, names: &HashMap<String, Vec<S
         from.dedup();
         if !register_first(engine, uri, version, name, &from, |key, dir| {
             style_kit::remember(engine, key, dir)
-        }) {
+        }) && !built
+        {
             style_kit::warn(
                 engine,
                 format!("{uri}.{name}: no style has it (tried {})", from.join(", ")),
@@ -135,7 +166,12 @@ fn register_compat(engine: &Engine, style: &Style, names: &HashMap<String, Vec<S
 
 /// `Ljos.Controls.<Name>`: `Ljos.Controls`' API in the style, so a file
 /// moves between the styles by its import alone.
-fn register_dialect(engine: &Engine, style: &'static Style, names: &HashMap<String, Vec<String>>) {
+fn register_dialect(
+    engine: &Engine,
+    style: &'static Style,
+    names: &HashMap<String, Vec<String>>,
+    built: bool,
+) {
     let uri = style.dialect_module;
     let version = Version::new(1, 0);
     for meta in TEMPLATES {
@@ -173,11 +209,12 @@ fn register_dialect(engine: &Engine, style: &'static Style, names: &HashMap<Stri
         let from = [LJOS_DIRECTORY.to_owned(), BASIC.to_owned()];
         if !register_first(engine, uri, version, name, &from, |key, dir| {
             style_kit::remember(engine, key, dir)
-        }) {
+        }) && !built
+        {
             style_kit::warn(engine, format!("{uri}.{name}: no style has it"));
         }
     }
-    if !own.iter().any(|n| n == style.theme) {
+    if !built && !own.iter().any(|n| n == style.theme) {
         style_kit::warn(
             engine,
             format!(

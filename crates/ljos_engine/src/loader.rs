@@ -520,6 +520,15 @@ impl MapSource {
         self.files.insert(key.into(), file.into());
     }
 
+    /// Takes the file `key` away, compiled or failed, with its bytecode:
+    /// a build that leaves it out puts a failure in its place.
+    pub fn remove(&mut self, key: &str) {
+        self.files.remove(key);
+        self.bytecode.remove(key);
+        self.failures.remove(key);
+        self.failed_ljos.remove(key);
+    }
+
     /// Says the file `key` (compiled or failed) is at `url`, a file
     /// read from disk at its own `file://` URL: `Qt.resolvedUrl` and
     /// every relative address its objects use (an `Image` source, a
@@ -1286,6 +1295,73 @@ impl Engine {
         Some(source.key(&url))
     }
 
+    /// A module the file that declares `obj` was compiled with, by `path`
+    /// as that file writes it, then every module it imports, however deep:
+    /// each erased to JavaScript by the compiler, with the URL it is named
+    /// by. What a `Worker` runs on a thread of its own, which has no
+    /// parser. `None` when the file is not loaded or shipped no module by
+    /// that path.
+    pub fn shipped_module(
+        &self,
+        obj: ObjectId,
+        path: &str,
+    ) -> Option<Vec<(String, ljos_ir::Script)>> {
+        let file = self.shipping_file(obj, path)?;
+        let all = &file.ir.scripts;
+        let entry = all.iter().find(|s| s.path == path)?;
+        let mut out = vec![(self.join_from(&file.url, path), entry.clone())];
+        let mut next = 0;
+        while next < out.len() {
+            let (url, imports) = (out[next].0.clone(), out[next].1.imports.clone());
+            next += 1;
+            for import in imports {
+                if out.iter().any(|(_, s)| s.key == import.key) {
+                    continue;
+                }
+                if let Some(found) = all.iter().find(|s| s.key == import.key) {
+                    // Named as the entry is: a step up the source refuses
+                    // stays refused in what a fault and a stack say.
+                    out.push((self.join_from(&url, &import.path), found.clone()));
+                }
+            }
+        }
+        Some(out)
+    }
+
+    /// The loaded file that writes the module `path` of the Worker `obj`,
+    /// which ships it: the file of a component `obj` is the root of,
+    /// nearest first, since the root of one is declared where it is used
+    /// ([`Engine::resolve_url`]) and its `module` is written in the
+    /// component's own file. Else the file that declares `obj`.
+    fn shipping_file(&self, obj: ObjectId, path: &str) -> Option<Rc<LoadedFile>> {
+        let loader = self.inner.loader.borrow();
+        let mut meta = self.meta_of(obj);
+        while let Some(m) = meta {
+            if matches!(
+                m.declared,
+                Some(crate::meta::Declared::File | crate::meta::Declared::Inline)
+            ) && let Some(file) = loader.files.values().find(|file| {
+                // Only the file `m` roots a component in: an instance that
+                // declares nothing is kept in its user's file under the same
+                // type, and that file need not ship `path`.
+                file.ir.scripts.iter().any(|s| s.path == path)
+                    && file.metas.borrow().iter().any(|(&(comp, obj), declared)| {
+                        obj == 0
+                            && matches!(
+                                file.ir.component(CompIdx(comp)).kind,
+                                ComponentKind::File | ComponentKind::Inline
+                            )
+                            && MetaRef::ptr_eq(declared, &m)
+                    })
+            }) {
+                return Some(file.clone());
+            }
+            meta = m.base.clone();
+        }
+        let key = self.document_key(obj)?;
+        loader.files.get(key.as_str()).cloned()
+    }
+
     /// Whether the file `key` is loaded: an object of it was made since the
     /// files were last given. What a program reaches, for a development
     /// host that tells what the compiler says of those files only.
@@ -1336,6 +1412,11 @@ impl Engine {
             EngineError::Load(match source.failure(key) {
                 Some(why) if why.starts_with(|c: char| c.is_ascii_digit()) => {
                     format!("{}:{why}", source.url(key))
+                }
+                // A file a shaken build left out (`Page.qml was left out of
+                // this build: …`): the name is the sentence's subject.
+                Some(why) if why == crate::shaken::LEFT_OUT => {
+                    format!("{} {why}", source.url(key))
                 }
                 Some(why) => format!("{}: {why}", source.url(key)),
                 None => format!("{}: No such file", source.url(key)),

@@ -259,42 +259,32 @@ fn drag_source() -> &'static MetaObject {
     })
 }
 
+/// The types of `Ljos.Ui` every program has. The others are registered
+/// with the part whose code they are (`crate::registration`), so that a
+/// program in Ljós's API that names no shape links no shape's code, as one
+/// in Qt's does not.
 pub(crate) fn register(engine: &Engine) {
     // The types it keeps: what a file names by them is what `QtQuick` has.
     // What arranges children is `Ljos.Layout`'s (ljos_layout.rs). A view
     // attaches to a delegate what Qt's does (`ListView.isCurrentItem`).
     engine.register_module(ljos_engine::module!("Ljos.Ui" 1.0 => [
-        Item, State, PropertyChanges, FontEnums, Repeater, PointerDevice, DropArea,
-    ]));
-    // Qt's shapes, as they are (docs/DIALECT.md §4.14): `QtQuick.Shapes`'
-    // types, the elements of a `Path` (which Qt has in `QtQuick`), and the
-    // `Gradient` a shape's gradients are, with its stops.
-    engine.register_module(ljos_engine::module!("Ljos.Ui" 1.0 => [
-        Shape, ShapePath, ShapeGradient, LinearGradient, RadialGradient, ConicalGradient,
+        Item, State, PropertyChanges, FontEnums, Repeater, PointerDevice,
         Gradient, GradientStop,
-        Path, PathMove, PathLine, PathQuad, PathCubic, PathArc, PathAngleArc,
-        PathCurve, PathSvg, PathPolyline, PathMultiline, PathRectangle,
-        PathAttribute, PathPercent,
     ]));
     // What says the one thing it says in Qt Quick, under the same name
     // (docs/DIALECT.md §4.14, "none" in its Lowering column). `Window` is
     // attached only here; `ljos_controls` gives the one that is a root,
     // and `Screen` with it. `KeyNavigation` is kept as it is (§4.7), and
-    // so are a `Canvas` and an item's transforms; `PathView` is a view
-    // as Qt's are, with what it attaches to a delegate. The attached
-    // `LayoutMirroring` is how a file mirrors its anchors and reads that
-    // it does. Qt's `QtQuick.Effects` (`RectangularShadow`, `MultiEffect`)
-    // are items and visuals, so they are this module's, not one of their
-    // own. A `FocusScope` is Qt's explicit scope, while whether every root
-    // is one is still open (§18); `StandardKey` names the platform's keys
-    // for a `Shortcut`.
+    // so are an item's transforms. The attached `LayoutMirroring` is how
+    // a file mirrors its anchors and reads that it does. A `FocusScope` is
+    // Qt's explicit scope, while whether every root is one is still open
+    // (§18); `StandardKey` names the platform's keys for a `Shortcut`.
     engine.register_module(ljos_engine::module!("Ljos.Ui" 1.0 => [
-        Image, Flickable, focus::Window,
-        TextInput, TextEdit, IntValidator, DoubleValidator, RegularExpressionValidator,
+        Image, focus::Window,
         TextMetrics, FontMetrics,
         keys::Keys, keys::KeyEventObject, keys::Shortcut, Accessible,
-        keys::KeyNavigation, Canvas, PathView, Rotation, Scale, Translate,
-        LayoutMirroring, RectangularShadow, MultiEffect, focus::FocusScope, keys::StandardKey,
+        keys::KeyNavigation, Rotation, Scale, Translate,
+        LayoutMirroring, focus::FocusScope, keys::StandardKey,
     ]));
     // Qt's animations, as they are (docs/DIALECT.md §4.9, M1): a `Behavior`,
     // a `Transition` and what they run, and the `ViewTransition` a view or
@@ -311,25 +301,61 @@ pub(crate) fn register(engine: &Engine) {
         PauseAnimation, ScriptAction, PropertyAction, Behavior, Transition, ViewTransition,
         Easing, FrameAnimation,
     ]));
-    let version = Version::new(1, 0);
-    for face in [
-        rectangle,
-        text,
-        pointer_area,
-        list_view,
-        grid_view,
-        tap,
-        hover,
-        loader,
-        drag,
-        pointer,
-        wheel,
-        drag_source,
-    ] {
-        engine.register_type(MODULE, version, MetaRef::Static(face()));
-    }
+    faces(engine, &[rectangle, text, pointer_area, loader]);
     for meta in enums() {
-        engine.register_type(MODULE, version, MetaRef::Static(meta));
+        engine.register_type(MODULE, Version::new(1, 0), MetaRef::Static(meta));
+    }
+}
+
+/// Qt's shapes, as they are (docs/DIALECT.md §4.14): `QtQuick.Shapes`'
+/// types and the elements of a `Path` (which Qt has in `QtQuick`).
+pub(crate) fn register_shapes(engine: &Engine) {
+    engine.register_module(ljos_engine::module!("Ljos.Ui" 1.0 => [
+        Shape, ShapePath, ShapeGradient, LinearGradient, RadialGradient, ConicalGradient,
+        Path, PathMove, PathLine, PathQuad, PathCubic, PathArc, PathAngleArc,
+        PathCurve, PathSvg, PathPolyline, PathMultiline, PathRectangle,
+        PathAttribute, PathPercent,
+    ]));
+}
+
+/// A `Flickable`, and the views: `PathView` is a view as Qt's are, with
+/// what it attaches to a delegate.
+pub(crate) fn register_views(engine: &Engine) {
+    engine.register_module(ljos_engine::module!("Ljos.Ui" 1.0 => [Flickable, PathView]));
+    faces(engine, &[list_view, grid_view]);
+}
+
+pub(crate) fn register_text_input(engine: &Engine) {
+    engine.register_module(ljos_engine::module!("Ljos.Ui" 1.0 => [
+        TextInput, TextEdit, IntValidator, DoubleValidator, RegularExpressionValidator,
+    ]));
+}
+
+/// A `Canvas` is kept as it is (§4.7).
+pub(crate) fn register_canvas(engine: &Engine) {
+    engine.register_module(ljos_engine::module!("Ljos.Ui" 1.0 => [Canvas]));
+}
+
+/// Qt's `QtQuick.Effects` (`RectangularShadow`, `MultiEffect`) are items
+/// and visuals, so they are this module's, not one of their own.
+pub(crate) fn register_effects(engine: &Engine) {
+    engine.register_module(ljos_engine::module!("Ljos.Ui" 1.0 => [
+        RectangularShadow, MultiEffect,
+    ]));
+}
+
+/// The gestures, and what carries data to a `DropArea`.
+pub(crate) fn register_handlers(engine: &Engine) {
+    faces(engine, &[tap, hover, drag, pointer, wheel, drag_source]);
+}
+
+pub(crate) fn register_drop_area(engine: &Engine) {
+    engine.register_module(ljos_engine::module!("Ljos.Ui" 1.0 => [DropArea]));
+}
+
+fn faces(engine: &Engine, faces: &[fn() -> &'static MetaObject]) {
+    for face in faces {
+        engine.register_type(MODULE, Version::new(1, 0), MetaRef::Static(face()));
     }
 }
 

@@ -52,7 +52,8 @@ pub use roots::Roots;
 pub use script::module::is_declarations;
 pub use script::{ModuleFault, StandaloneModule, standalone_module};
 pub use style::{
-    add_linked_styles, controls_style, controls_style_on, platform_style, platform_style_among,
+    CONF_FILE, add_linked_styles, app_conf, built_controls_style, built_controls_style_on,
+    conf_file, controls_style, controls_style_on, platform_style, platform_style_among,
     qt_platform_style,
 };
 
@@ -301,6 +302,19 @@ pub enum Code {
     /// A warning: a `/** … */` comment before a declaration of a `.ljos`
     /// file, which describes with `///` lines.
     DocStyle,
+    // `Worker` and the module it runs (docs/DIALECT.md §4.28).
+    /// A message a worker sends or answers with that cannot be copied
+    /// to another thread: a function, a Promise, a QML object, a `Map`
+    /// or bytes, which come out empty.
+    WorkerMessage,
+    /// A `Worker`'s `module` the checker cannot read: not a relative
+    /// path written in place on an object written `Worker`, no module
+    /// there, or one with no `onMessage`.
+    WorkerModule,
+    /// What only the file's thread has, in a worker module: `Qt`,
+    /// `fetch` and the page's classes, `@ljos/core`'s values, and a
+    /// JavaScript file imported.
+    WorkerScope,
 }
 
 impl Code {
@@ -369,6 +383,9 @@ impl Code {
             Code::DocDetached => "doc-detached",
             Code::DocTag => "doc-tag",
             Code::DocStyle => "doc-style",
+            Code::WorkerMessage => "worker-message",
+            Code::WorkerModule => "worker-module",
+            Code::WorkerScope => "worker-scope",
         }
     }
 }
@@ -668,7 +685,26 @@ pub fn compile_roots_compat<O: TypeOracle>(
     oracle: O,
     lower: bool,
 ) -> Result<Vec<FileResult>, Error> {
-    let mut project = Project::load_roots(roots, oracle)?;
+    let project = Project::load_roots(roots, oracle)?;
+    compile_project_files(project, lower)
+}
+
+/// [`compile_roots_with`], with `style` behind `import QtQuick.Controls`
+/// ([`Project::load_roots_styled`]): what a build compiles, whose style
+/// is its own ([`built_controls_style`]).
+pub fn compile_roots_styled<O: TypeOracle>(
+    roots: &[&Path],
+    oracle: O,
+    style: Option<ljos_front::project::ControlsStyle>,
+) -> Result<Vec<FileResult>, Error> {
+    let project = Project::load_roots_styled(roots, style, oracle)?;
+    compile_project_files(project, false)
+}
+
+fn compile_project_files<O: TypeOracle>(
+    mut project: Project<O>,
+    lower: bool,
+) -> Result<Vec<FileResult>, Error> {
     project.set_compat(lower);
     let mut results: Vec<FileResult> = project
         .files()

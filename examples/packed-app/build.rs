@@ -3,14 +3,78 @@
 //! this file when it names none (so that the workspace builds and checks
 //! this crate like any other). The pack carries no sources: the program
 //! links no parser and never reads them. `reach.json` beside it says what
-//! the program reaches from its root.
+//! the program reaches from its root, and `modules.rs` registers what the
+//! program keeps of the toolkit (docs/research/14-tree-shaking.md §6.2).
+//!
+//! `LJOS_APP_SHAKE` says how much it keeps: `types` (what `mise run
+//! bundle` asks for), `modules`, or `none`, every module, which a build
+//! that sets nothing gets. `LJOS_APP_KEEP` names, one a line, the files
+//! and types a shaken build keeps whatever reaches them, and
+//! `LJOS_APP_KEEP_STYLE` the styles whose files it carries besides the one
+//! the QML is compiled for (`QT_QUICK_CONTROLS_STYLE`): a shaken build
+//! writes those it carries beside the pack, which `modules.rs` embeds.
 
 use std::path::PathBuf;
 
+use ljos::build::{Crate, Options, Shake};
+
+/// The modules of their own crates the program was built with, registered
+/// whole: the QML is compiled against their types and the program runs it
+/// with them.
+const CRATES: &[Crate] = &[
+    #[cfg(feature = "quick3d")]
+    Crate {
+        path: "ljos_quick3d::register",
+        register: ljos_quick3d::register,
+    },
+    #[cfg(feature = "folderlistmodel")]
+    Crate {
+        path: "ljos_folderlistmodel::register",
+        register: ljos_folderlistmodel::register,
+    },
+    #[cfg(feature = "localstorage")]
+    Crate {
+        path: "ljos_localstorage::register",
+        register: ljos_localstorage::register,
+    },
+    #[cfg(feature = "xml")]
+    Crate {
+        path: "ljos_xml::register",
+        register: ljos_xml::register,
+    },
+    #[cfg(feature = "jsonmodel")]
+    Crate {
+        path: "ljos_jsonmodel::register",
+        register: ljos_jsonmodel::register,
+    },
+    #[cfg(feature = "lottie")]
+    Crate {
+        path: "ljos_lottie::register",
+        register: ljos_lottie::register,
+    },
+    #[cfg(feature = "timeline")]
+    Crate {
+        path: "ljos_timeline::register",
+        register: ljos_timeline::register,
+    },
+    #[cfg(feature = "positioning")]
+    Crate {
+        path: "ljos_positioning::register",
+        register: ljos_positioning::register,
+    },
+];
+
 fn main() {
-    println!("cargo:rerun-if-env-changed=LJOS_APP_DIR");
-    println!("cargo:rerun-if-env-changed=LJOS_APP_ROOT");
-    println!("cargo:rerun-if-env-changed=LJOS_APP_TITLE");
+    for var in [
+        "LJOS_APP_DIR",
+        "LJOS_APP_ROOT",
+        "LJOS_APP_TITLE",
+        "LJOS_APP_SHAKE",
+        "LJOS_APP_KEEP",
+        "LJOS_APP_KEEP_STYLE",
+    ] {
+        println!("cargo:rerun-if-env-changed={var}");
+    }
     let here = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("cargo sets it"));
     let out = PathBuf::from(std::env::var("OUT_DIR").expect("cargo sets it"));
     let dir = std::env::var_os("LJOS_APP_DIR").map_or_else(|| here.join("qml"), PathBuf::from);
@@ -18,6 +82,18 @@ fn main() {
     let title = std::env::var("LJOS_APP_TITLE").unwrap_or_else(|_| root.clone());
     println!("cargo:rustc-env=LJOS_APP_ROOT={root}");
     println!("cargo:rustc-env=LJOS_APP_TITLE={title}");
+    let asked = std::env::var("LJOS_APP_SHAKE").unwrap_or_default();
+    let mut shake = match asked.as_str() {
+        "" => Shake::None,
+        text => Shake::parse(text)
+            .unwrap_or_else(|| panic!("LJOS_APP_SHAKE={text}: it is none, modules or types")),
+    };
+    // The inspector links the compiler, and what it is asked to make may
+    // name anything (ARCHITECTURE.md goal 1).
+    if std::env::var_os("CARGO_FEATURE_INSPECTOR").is_some() && shake != Shake::None {
+        println!("cargo:warning=malleable: keeps every standard module");
+        shake = Shake::None;
+    }
     // A program on the shared runtime finds it in `lib/` beside its own
     // `bin/` (mise run bundle --dylib), wherever the set is unpacked, and
     // never in the system's directories. DT_RPATH rather than the newer
@@ -32,17 +108,27 @@ fn main() {
         println!("cargo:rustc-link-arg-bins=-Wl,-rpath,$ORIGIN/../lib");
         println!("cargo:rustc-link-arg-bins=-Wl,--disable-new-dtags");
     }
-    // `reach.json` beside the pack reads what the program reaches from the
-    // root it runs.
-    if let Err(e) = ljos::build::Options::new()
+    let mut options = Options::new()
         .without_sources()
         .with_root(root.as_str())
-        .compile_dirs(&[&dir], register, &out.join("qml.pack"))
+        .with_shake(shake)
+        .registering(CRATES);
+    for pattern in std::env::var("LJOS_APP_KEEP").unwrap_or_default().lines() {
+        let pattern = pattern.trim();
+        if !pattern.is_empty() {
+            options = options.keeping(pattern);
+        }
+    }
+    for style in std::env::var("LJOS_APP_KEEP_STYLE")
+        .unwrap_or_default()
+        .lines()
     {
+        let style = style.trim();
+        if !style.is_empty() {
+            options = options.keeping_style(style);
+        }
+    }
+    if let Err(e) = options.compile_dirs(&[&dir], |_| {}, &out.join("qml.pack")) {
         panic!("{}: {e}", dir.display());
     }
 }
-
-#[path = "src/modules.rs"]
-mod modules;
-use modules::register;
