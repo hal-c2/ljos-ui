@@ -222,3 +222,19 @@ fn a_style_is_registered_only_when_enabled() {
         "one style per enabled feature"
     );
 }
+
+/// A style stands on its fallback style as Qt's qmldir of it imports that
+/// style, so what reads the types' table gives the style what the table
+/// that describes its fallback has, not only the files Ljós has of it.
+#[test]
+fn a_style_imports_its_fallback_style() {
+    let engine = engine();
+    for style in STYLES {
+        assert_eq!(
+            engine.imports_of(style.module),
+            [format!("QtQuick.Controls.{}", style.fallback_style)],
+            "{}",
+            style.module
+        );
+    }
+}

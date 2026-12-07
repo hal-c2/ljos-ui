@@ -51,6 +51,24 @@ mod tests {
         assert_eq!(button.owners, [CONTROLS.name]);
     }
 
+    /// Each style but Basic imports Basic, as Qt's qmldir of it does, so a
+    /// table of the types gives the style Basic's controls from whichever
+    /// table describes Basic.
+    #[test]
+    fn a_style_imports_basic() {
+        let engine = Engine::new();
+        ljos_quick::register(&engine);
+        crate::register(&engine);
+        for uri in crate::CONTROLS {
+            let imports = engine.imports_of(uri);
+            if matches!(uri, "QtQuick.Controls" | "QtQuick.Controls.Basic") {
+                assert!(imports.is_empty(), "{uri}: {imports:?}");
+            } else {
+                assert_eq!(imports, ["QtQuick.Controls.Basic"], "{uri}");
+            }
+        }
+    }
+
     #[test]
     fn a_built_registration_has_only_the_files_of_its_pack() {
         let full = crate::style::embedded_pack();
