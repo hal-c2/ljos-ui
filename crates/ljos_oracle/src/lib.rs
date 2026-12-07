@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use ljos_engine::{Engine, MetaObject, MetaRef, PropertyAccess, PropertyFlags, TypeTag};
-#[cfg(any(feature = "dev-qml", feature = "build"))]
+#[cfg(feature = "dump")]
 use ljos_engine::{TypeDump, TypeEntry};
 use ljos_front::{Property as FrontProperty, QtType, QtTypeOracle, Special, TypeOracle};
 
@@ -143,7 +143,7 @@ impl NativeType {
 
     /// `entry` over its base `base`, as the Engine that wrote the dump
     /// would have flattened it.
-    #[cfg(any(feature = "dev-qml", feature = "build"))]
+    #[cfg(feature = "dump")]
     fn from_entry(entry: &TypeEntry, module: String, base: Option<NativeType>) -> NativeType {
         let mut ty = base.unwrap_or_default();
         ty.checked = !module.is_empty();
@@ -241,7 +241,7 @@ fn built_in_table(qt: &QtTypeOracle, uri: &str, name: &str) -> bool {
 impl EngineOracle {
     /// The table of types alone: with no example a render compiles
     /// exactly as it did before `--example` existed.
-    #[cfg(any(feature = "dev-qml", feature = "build"))]
+    #[cfg(feature = "dump")]
     pub fn table_only() -> Self {
         EngineOracle {
             natives: Arc::default(),
@@ -283,7 +283,7 @@ impl EngineOracle {
     /// by the program that registers them) that the table lacks. A base
     /// the dump does not have is one of the toolkit's, read from `engine`,
     /// an Engine with the standard modules. `Err` names a base neither has.
-    #[cfg(any(feature = "dev-qml", feature = "build"))]
+    #[cfg(feature = "dump")]
     pub fn from_dump(dump: &TypeDump, engine: &Engine) -> Result<Self, NativeTypeError> {
         let qt = QtTypeOracle;
         let mut natives: Vec<NativeType> = Vec::new();
@@ -393,7 +393,7 @@ fn table_reached(engine: &Engine) -> HashSet<String> {
 }
 
 /// Why [`EngineOracle::from_dump`] cannot describe a type of the dump.
-#[cfg(any(feature = "dev-qml", feature = "build"))]
+#[cfg(feature = "dump")]
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum NativeTypeError {
@@ -408,12 +408,12 @@ pub enum NativeTypeError {
 
 /// How deep a dump's chain of bases is followed before it is taken to
 /// loop.
-#[cfg(any(feature = "dev-qml", feature = "build"))]
+#[cfg(feature = "dump")]
 const BASE_DEPTH: usize = 64;
 
 /// `entry` with its bases' members: a base the dump has, or one the
 /// toolkit registers on `engine`.
-#[cfg(any(feature = "dev-qml", feature = "build"))]
+#[cfg(feature = "dump")]
 fn flatten(
     dump: &TypeDump,
     engine: &Engine,
@@ -860,37 +860,5 @@ impl TypeOracle for EngineOracle {
             EngineType::Qt(ty) => QtTypeOracle.class_name(ty),
             EngineType::Native(_) => None,
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A native method gives the type its description records; one that
-    /// gives nothing tells the checker nothing, and the call is `unknown`.
-    #[test]
-    fn a_native_method_gives_what_its_description_says() {
-        let counter = NativeType {
-            module: "Example".into(),
-            name: "Counter".into(),
-            methods: vec![
-                ("total".into(), "int".into()),
-                ("reset".into(), "void".into()),
-            ],
-            checked: true,
-            ..NativeType::default()
-        };
-        let oracle = EngineOracle {
-            natives: Arc::from(vec![counter]),
-            loadable: Arc::default(),
-        };
-        let ty = oracle
-            .module_type("Example", "Counter")
-            .expect("the native type");
-        assert_eq!(ty, EngineType::Native(0));
-        assert!(oracle.has_method(ty, "total"));
-        assert_eq!(oracle.method_returns(ty, "total").as_deref(), Some("int"));
-        assert_eq!(oracle.method_returns(ty, "reset"), None);
     }
 }

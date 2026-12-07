@@ -33,8 +33,8 @@ fn put(view: &mut LjosView, engine: &Engine, new: ObjectId) -> bool {
 /// gives way to it before the next frame. False when the view cannot show
 /// it, and its root stays. Only a reload replaces the root, and only an
 /// application that compiles its own files reloads (`dev` brings
-/// `user-qml`).
-#[cfg(feature = "user-qml")]
+/// `user-qml-module`).
+#[cfg(feature = "user-qml-module")]
 pub(crate) fn show_root(view: &mut LjosView, engine: &Engine, new: ObjectId) -> bool {
     let old = view.scene().root();
     if let Some(old) = old {

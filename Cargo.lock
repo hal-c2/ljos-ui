@@ -4315,6 +4315,7 @@ dependencies = [
  "ljos_ir",
  "ljos_js",
  "ljos_media",
+ "ljos_oracle",
  "ljos_platform",
  "ljos_quick",
  "ljos_render",
@@ -4613,6 +4614,16 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "windows-sys 0.52.0",
+]
+
+[[package]]
+name = "ljos_compiler_module"
+version = "0.0.0"
+dependencies = [
+ "ljos_dev",
+ "ljos_dylib",
+ "ljos_oracle",
+ "ljos_styles",
 ]
 
 [[package]]
@@ -5199,6 +5210,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ljos_oracle"
+version = "0.0.0"
+dependencies = [
+ "ljos_engine",
+ "ljos_front",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ljos_oxc_parser"
 version = "0.144.0"
 dependencies = [
@@ -5464,6 +5484,8 @@ dependencies = [
  "ljos_engine",
  "ljos_folderlistmodel",
  "ljos_host",
+ "ljos_ir",
+ "ljos_js",
  "ljos_jsonmodel",
  "ljos_localstorage",
  "ljos_media",
@@ -5479,6 +5501,7 @@ dependencies = [
  "log",
  "ndk",
  "ndk-context",
+ "notify",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-core-graphics",

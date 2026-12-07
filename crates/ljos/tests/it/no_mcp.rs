@@ -93,3 +93,30 @@ fn the_user_qml_feature_brings_the_compiler_without_the_inspector() {
         );
     }
 }
+
+#[test]
+fn the_user_qml_module_feature_links_no_parser() {
+    // A program of a set its users change loads the set's `compiler`
+    // module when the first file comes: the program itself has no parser
+    // (docs/research/15-runtime-modules.md, D4).
+    let crates = linked(&["user-qml-module"]);
+    assert!(
+        crates.iter().any(|c| c == "ljos_shell"),
+        "`user-qml-module` does not link the shell: {crates:?}"
+    );
+    for name in [
+        "ljos_dev",
+        "ljos_compiler",
+        "ljos_front",
+        "ljos_syntax",
+        "ljos_oracle",
+        "oxc_parser",
+        "rmcp",
+        "hyper",
+    ] {
+        assert!(
+            !crates.iter().any(|c| c == name),
+            "the `user-qml-module` feature links {name}"
+        );
+    }
+}

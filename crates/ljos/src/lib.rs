@@ -210,7 +210,11 @@ pub mod mcp;
     all(feature = "user-qml", feature = "shell")
 ))]
 #[cfg(not(target_arch = "wasm32"))]
-mod oracle;
+mod oracle {
+    //! The [`EngineOracle`](ljos_oracle::EngineOracle), in a crate of its
+    //! own so that a set's `compiler` module links it alone.
+    pub use ljos_oracle::*;
+}
 /// Hot reload in a development build (the `dev` feature): what
 /// [`Setup::watch`](crate::Setup) and its kin tell
 /// [`Setup::on_reload`](crate::Setup), and the type oracles
@@ -559,7 +563,7 @@ pub use ljos_runtime::{CoalesceKey, DrainBudget, SendAsync, SendError, UiHandle}
 pub use ljos_shell::{ColorSpace, PainterError, Setup, SetupError, ShellConfig, ShellError};
 /// The files a shipped application's users change it with
 /// ([`App::user_qml`]), and what a fault of theirs is.
-#[cfg(all(feature = "user-qml", feature = "shell"))]
+#[cfg(all(feature = "user-qml-module", feature = "shell"))]
 #[cfg(not(target_arch = "wasm32"))]
 pub use {ljos_engine::ReloadFault, ljos_shell::UserQml};
 
