@@ -5,20 +5,39 @@
 //! Documentation: doc.qt.io/qt-6/qml-qtquick-controls-textarea.html;
 //! pinned by `features/controls/text-area.feature`. What it shares with
 //! `TextField` is in [`crate::text_control`].
+//!
+//! An area is attached to a Flickable (`TextArea.flickable`) by the
+//! Flickable that holds it there, or by a `ScrollView` it is the one item
+//! of. It then fills the Flickable, the Flickable scrolls it and follows
+//! its cursor, and its background moves into the Flickable and fills it,
+//! so the box stays put while the text scrolls (the TextArea
+//! documentation's "Scrollable TextArea";
+//! `features/controls/text-area-flickable.feature`).
 
+use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::OnceLock;
 
-use ljos_engine::{Atom, Color, Cx, EngineError, LjosObject, ObjectId, ljos_impl};
-use ljos_quick::TextEdit;
+use ljos_engine::{
+    Atom, Color, Cx, Engine, EngineError, LjosObject, ObjectId, Rect, Value, ljos_impl,
+};
 use ljos_quick::focus::FocusReason;
+use ljos_quick::{
+    Flickable, Item, TextEdit, TextEditor, flickable, is_item, place, set_parent_item,
+};
 
 use crate::inherit::{InheritState, Kind};
 use crate::text_control::{self, FieldState, Props};
+use crate::util::{check, is_a, is_unset, num, object};
 
 /// `TextArea`.
 #[derive(Debug, LjosObject)]
-#[ljos(module = "QtQuick.Templates", name = "TextArea", extends = TextEdit)]
+#[ljos(
+    module = "QtQuick.Templates",
+    name = "TextArea",
+    extends = TextEdit,
+    attached = TextAreaAttached
+)]
 pub struct TextArea {
     #[ljos(base)]
     pub edit: TextEdit,
@@ -57,6 +76,36 @@ pub struct TextArea {
     pub(crate) inherit: Rc<InheritState>,
     #[ljos(skip)]
     pub(crate) state: Rc<FieldState>,
+    #[ljos(skip)]
+    attach: Rc<Attach>,
+}
+
+/// What `TextArea.flickable` attaches to a Flickable.
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "TextAreaAttached")]
+pub struct TextAreaAttached {
+    /// The area the Flickable scrolls.
+    #[ljos(notify, holds = "TextArea")]
+    pub flickable: Option<ObjectId>,
+}
+
+/// The Flickable an area is attached to, kept until the area is complete:
+/// its background is placed only then.
+#[derive(Debug, Default)]
+struct Attach {
+    complete: Cell<bool>,
+    pending: Cell<Option<(ObjectId, Content)>>,
+    /// The Flickable the area is attached to, which holds its background.
+    flickable: Cell<Option<ObjectId>>,
+}
+
+/// Who says how big the content of the Flickable is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Content {
+    /// The area, through the Flickable's content size.
+    Area,
+    /// A view the Flickable is in, which reads the area itself.
+    View,
 }
 
 impl Default for TextArea {
@@ -81,6 +130,7 @@ impl Default for TextArea {
             focus_policy: crate::control::focus_policy::NONE,
             inherit: Rc::default(),
             state: Rc::default(),
+            attach: Rc::default(),
         }
     }
 }
@@ -125,6 +175,207 @@ impl TextArea {
 
     #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
-        text_control::completed(cx.engine, cx.this, Self::props())
+        let (e, area) = (cx.engine, cx.this);
+        text_control::completed(e, area, Self::props())?;
+        let st = e.with(area, |a: &TextArea| a.attach.clone())?;
+        st.complete.set(true);
+        match st.pending.take() {
+            Some((f, content)) => attach_now(e, f, area, content),
+            None => Ok(()),
+        }
     }
+}
+
+/// Attaches `area` to the Flickable `f`, now or once the area is complete.
+pub(crate) fn attach(
+    e: &Engine,
+    f: ObjectId,
+    area: ObjectId,
+    content: Content,
+) -> Result<(), EngineError> {
+    let st = e.with(area, |a: &TextArea| a.attach.clone())?;
+    if st.complete.get() {
+        attach_now(e, f, area, content)
+    } else {
+        st.pending.set(Some((f, content)));
+        Ok(())
+    }
+}
+
+fn attach_now(
+    e: &Engine,
+    f: ObjectId,
+    area: ObjectId,
+    content: Content,
+) -> Result<(), EngineError> {
+    if content == Content::Area {
+        if let Some(ci) = flickable::content_item(e, f) {
+            set_parent_item(e, area, Some(ci))?;
+        }
+        // The Flickable scrolls what the area asks for, as wide as its
+        // lines and as tall as all of them (checked on qml6).
+        for (size, implicit) in [
+            (Flickable::CONTENT_WIDTH.index, Item::IMPLICIT_WIDTH.index),
+            (Flickable::CONTENT_HEIGHT.index, Item::IMPLICIT_HEIGHT.index),
+        ] {
+            if is_unset(e, f, size) {
+                e.bind_computed(f, size, move |e| Value::Real(num(e, area, implicit)))?;
+            }
+        }
+    }
+    fill(e, f, area)?;
+    // The background moves into the Flickable, so the box stays where the
+    // Flickable is while the text scrolls in it. One given the area later
+    // is put there by the area's part placement, which asks
+    // [`background_parent`], rather than moved after it.
+    st_of(e, area)?.flickable.set(Some(f));
+    match e.untrack(|| object(e, area, TextArea::BACKGROUND.index)) {
+        Some(b) if is_item(e, b) => set_parent_item(e, b, Some(f)),
+        _ => Ok(()),
+    }
+}
+
+fn st_of(e: &Engine, area: ObjectId) -> Result<Rc<Attach>, EngineError> {
+    e.with(area, |a: &TextArea| a.attach.clone())
+}
+
+/// Where the background of `control` goes: the Flickable it is attached
+/// to, for a text area that is, and the control itself otherwise.
+pub(crate) fn background_parent(e: &Engine, control: ObjectId) -> ObjectId {
+    if !is_a::<TextArea>(e, control) {
+        return control;
+    }
+    st_of(e, control)
+        .ok()
+        .and_then(|st| st.flickable.get())
+        .filter(|f| e.is_alive(*f))
+        .unwrap_or(control)
+}
+
+/// Sizes an area to the Flickable it is attached to, and keeps its cursor
+/// in view. The Flickable owns the size of the area it scrolls, as a
+/// layout owns its items' sizes, so a size the area declares or a script
+/// assigns does not take it out of the Flickable's hands.
+fn fill(e: &Engine, f: ObjectId, area: ObjectId) -> Result<(), EngineError> {
+    // Qt 6.11: the Flickable sizes the area again only when its own size
+    // or the size the area asks for changes, so a size given in between
+    // stands until then, and turning wrapping on leaves an area wider
+    // than the Flickable as wide.
+    e.effect_in(area, move |e| {
+        let (width, height) = (num(e, f, Item::WIDTH.index), num(e, f, Item::HEIGHT.index));
+        let (implicit_width, implicit_height) = (
+            num(e, area, Item::IMPLICIT_WIDTH.index),
+            num(e, area, Item::IMPLICIT_HEIGHT.index),
+        );
+        e.untrack(|| {
+            // A wrapping area asks for the width of its wrapped lines,
+            // which would never let them wrap wider.
+            let wraps = num(e, area, TextEditor::WRAP_MODE.index) as i32 != 0;
+            let width = if wraps {
+                width
+            } else {
+                width.max(implicit_width)
+            };
+            // Placed rather than assigned: a binding the author gave the
+            // size stays, as it does in Qt, and gives its value again
+            // when it next runs.
+            for (prop, v) in [
+                (Item::WIDTH.index, width),
+                (Item::HEIGHT.index, height.max(implicit_height)),
+            ] {
+                check(
+                    e,
+                    "the size of a text area",
+                    place(e, area, prop, Value::Real(v)),
+                );
+            }
+        });
+    })?;
+    // Only the cursor moving scrolls: the user scrolling away from it
+    // does not bring it back.
+    e.effect_in(area, move |e| {
+        let Value::Rect(cursor) = e.read(area, TextEditor::CURSOR_RECTANGLE.index) else {
+            return;
+        };
+        e.untrack(|| follow_cursor(e, f, area, &cursor));
+    })?;
+    Ok(())
+}
+
+/// Scrolls `f` the least that shows `cursor` of `area` with the area's
+/// padding around it, as far as the content goes.
+fn follow_cursor(e: &Engine, f: ObjectId, area: ObjectId, cursor: &Rect) {
+    let axes = [
+        (
+            Item::X.index,
+            Flickable::CONTENT_X.index,
+            Item::WIDTH.index,
+            Flickable::CONTENT_WIDTH.index,
+            TextEditor::LEFT_PADDING.index,
+            TextEditor::RIGHT_PADDING.index,
+            cursor.x,
+            cursor.x + cursor.width,
+        ),
+        (
+            Item::Y.index,
+            Flickable::CONTENT_Y.index,
+            Item::HEIGHT.index,
+            Flickable::CONTENT_HEIGHT.index,
+            TextEditor::TOP_PADDING.index,
+            TextEditor::BOTTOM_PADDING.index,
+            cursor.y,
+            cursor.y + cursor.height,
+        ),
+    ];
+    for (horizontal, (at, position, view, content, before, after, lo, hi)) in
+        [true, false].into_iter().zip(axes)
+    {
+        let offset = num(e, area, at);
+        let lo = offset + lo - num(e, area, before);
+        let hi = offset + hi + num(e, area, after);
+        let (now, view) = (num(e, f, position), num(e, f, view));
+        let wanted = if lo < now {
+            lo
+        } else if hi > now + view {
+            hi - view
+        } else {
+            continue;
+        };
+        let end = (num(e, f, content) - view).max(0.0);
+        let to = wanted.clamp(0.0, end);
+        if to != now {
+            flickable::scroll(e, f, horizontal, to);
+        }
+    }
+}
+
+/// The background of an area, when it is in the Flickable the area is
+/// attached to: the Flickable it fills instead of the area.
+pub(crate) fn background_host(e: &Engine, area: ObjectId, background: ObjectId) -> ObjectId {
+    match e.visual_parent(background) {
+        Some(p) if p != area && flickable::is_flickable(e, p) => p,
+        _ => area,
+    }
+}
+
+/// A Flickable that holds an area in `TextArea.flickable` attaches it.
+pub(crate) fn register(engine: &Engine) {
+    engine.on_attached_created_of::<TextAreaAttached>(|e, owner, att| {
+        if !flickable::is_flickable(e, owner) {
+            return true;
+        }
+        let take = move |e: &Engine, area: Option<ObjectId>| match area
+            .filter(|a| e.is_alive(*a) && is_a::<TextArea>(e, *a))
+        {
+            Some(a) => attach(e, owner, a, Content::Area),
+            None => Ok(()),
+        };
+        let now = e.untrack(|| object(e, att, TextAreaAttached::FLICKABLE.index));
+        check(e, "TextArea.flickable", take(e, now));
+        let r = e.watch(att, TextAreaAttached::FLICKABLE.index, move |e, v| {
+            check(e, "TextArea.flickable", take(e, v.as_object()));
+        });
+        check(e, "TextArea.flickable", r.map(|_| ()));
+        true
+    });
 }
