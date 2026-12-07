@@ -557,6 +557,55 @@ Feature: A Text in Ljós's API
       When the author runs "ljos migrate ."
       Then the command's output mentions "kept ./Main.qml:2:29: `font.pointSize` needs `Screen`, which a file beside it has"
 
+    # A property declared `font` is a font wherever its name is read, as a `real` is a number: its
+    # members are renamed as a Text's font's are, read on their own or off the id of what declares it.
+    @ljos-only @headless
+    Scenario: A member of a declared font is renamed
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          id: lines
+          property font textFont
+          property real size: textFont.pixelSize
+          function measure() { return lines.textFont.pixelSize + lines.textFont.family.length }
+          Text { text: "Size"; font.pixelSize: lines.size }
+        }
+        """
+      When the author runs "ljos migrate --write ."
+      Then the command's output mentions "1 files, 1 lowered, 0 kept"
+      And the file "Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        Item {
+          id: lines
+          property font textFont
+          property real size: textFont.size
+          function measure() { return lines.textFont.size + lines.textFont.family.length }
+          Text { text: "Size"; font.size: lines.size }
+        }
+        """
+
+    @ljos-only @headless
+    Scenario: A member of a name declared both a font and something else keeps the file
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          property font face
+          Item {
+            property var face
+            Text { text: "Size"; font.pixelSize: face.pixelSize }
+          }
+        }
+        """
+      When the author runs "ljos migrate ."
+      Then the command prints:
+        """
+        kept ./Main.qml:6:47: `.pixelSize` is read off something whose type is not known
+        1 files, 0 lowered, 1 kept
+        """
+
     @ljos-only @headless
     Scenario: A size read off something whose type is not known keeps the file
       Given the file "Main.qml":

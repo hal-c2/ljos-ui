@@ -357,3 +357,29 @@ fn a_local_named_qs_tr_is_the_script_s() {
     let text = lowered("import QtQuick\nItem {\n    function f(qsTr) { return qsTr(\"x\") }\n}\n");
     assert!(text.contains("return qsTr(\"x\")"), "{text}");
 }
+
+/// A property declared `font` is a font wherever its name is read, as one
+/// declared `real` is a number: a member of it is renamed as a `Text`'s
+/// `font` is, read on its own or off the id of what declares it.
+#[test]
+fn a_member_of_a_declared_font_is_renamed() {
+    let text = lowered(
+        "import QtQuick\nItem {\n    id: lines\n    property font textFont\n    property real size: textFont.pixelSize\n    \
+         function measure() { return lines.textFont.pixelSize + lines.textFont.family.length }\n}\n",
+    );
+    assert!(text.contains("property real size: textFont.size"), "{text}");
+    assert!(
+        text.contains("return lines.textFont.size + lines.textFont.family.length"),
+        "{text}"
+    );
+}
+
+/// A name declared a font in one place and something else in another is
+/// not known as either, so a member of it keeps the file.
+#[test]
+fn a_name_declared_as_two_types_is_not_known() {
+    let reason = kept_for(
+        "import QtQuick\nItem {\n    property font face\n    Item { property var face; property real size: face.pixelSize }\n}\n",
+    );
+    assert!(reason.contains("not known"), "{reason}");
+}
