@@ -9,9 +9,17 @@
 //! on a thread with no QML objects, no `Qt`, no `fetch` and nothing of
 //! `@ljos/core` (`worker-scope`), and the checker reads it only when the
 //! file writes its path in place on a `Worker` (`worker-module`).
+//!
+//! A component whose root is such a Worker is typed so in every file that
+//! uses it, as its other members are: its own file reads and ships the
+//! module, and a file that uses it reads the module for its types alone.
 
-use ljos_front::TypeOracle;
 use ljos_front::scope::is_group;
+use ljos_front::{
+    TypeOracle,
+    project::Key,
+    types::{Kind as QKind, Types},
+};
 use ljos_syntax::{
     GetSpan, Span,
     ast::{LjosBindingValue, LjosDocument, LjosMember, LjosObject},
@@ -45,10 +53,11 @@ pub(super) type Written<'a> = (Span, &'a str);
 type OnMessageAt<'a> = (Option<Written<'a>>, Option<Written<'a>>, Option<Span>);
 
 /// What the file's Worker is typed by: the module named on it, as
-/// written, what it is sent, and what it posts back.
+/// written, what it is sent, and what it posts back. A component's Worker
+/// has no path here: its own file names and ships the module.
 #[derive(Clone, Copy)]
 pub(super) struct Contract<'a> {
-    path: &'a str,
+    path: Option<&'a str>,
     incoming: Ty,
     outgoing: Ty,
 }
@@ -135,6 +144,99 @@ fn written_value<'a>(value: &LjosBindingValue<'a>, found: &mut Vec<(&'a str, Spa
     }
 }
 
+/// The module the component `key` runs, where its root, through the
+/// components it is built on, is an object its own file writes `Worker`
+/// with `module` bound to a relative module path: that path, as written,
+/// and the module's key. A file that uses the component reads the module
+/// for its types; the component's own file ships it.
+fn component_module<O: TypeOracle>(
+    project: &crate::Project<O>,
+    key: &Key,
+) -> Option<(String, String)> {
+    let worker = project.oracle.module_type(MODULE, WORKER)?;
+    let front = project.front();
+    let mut key = key.clone();
+    for _ in 0..64 {
+        let shape = front.shape(&key)?;
+        let types = Types::new(front, &project.oracle, &key.file);
+        let parts: Vec<&str> = shape.root.iter().map(String::as_str).collect();
+        match types.find(&parts)?.kind {
+            QKind::Component(next) => key = next,
+            QKind::Builtin(ty) => {
+                let path = shape.strings.get("module")?;
+                let runs = ty == worker
+                    && parts.last() == Some(&WORKER)
+                    && relative(path)
+                    && erase::is_module(path);
+                return runs.then(|| (path.clone(), front.import_dir(&key.file, path)));
+            }
+        }
+    }
+    None
+}
+
+/// The modules run by the Workers of the components `document` makes or
+/// declares a property of, each once ([`component_module`]): the file
+/// reads them to type what it sends those Workers and hears from them.
+///
+/// DECISION: a component named only in a script's type (`s: Sorter`) is
+/// not looked for; its Worker takes and gives what the table says unless
+/// the file also makes one or declares a property of it.
+pub(super) fn component_modules<O: TypeOracle>(
+    project: &crate::Project<O>,
+    types: &Types<'_, O>,
+    document: &LjosDocument<'_>,
+) -> Vec<String> {
+    fn names<'a>(object: &LjosObject<'a>, found: &mut Vec<Vec<&'a str>>) {
+        let value = |value: &LjosBindingValue<'a>, found: &mut Vec<Vec<&'a str>>| match value {
+            LjosBindingValue::Object(object) => names(object, found),
+            LjosBindingValue::Objects(objects) => {
+                for object in objects {
+                    names(object, found);
+                }
+            }
+            LjosBindingValue::Expression(_) | LjosBindingValue::Statement(_) => {}
+        };
+        found.push(object.type_name.parts.to_vec());
+        for member in &object.members {
+            match member {
+                LjosMember::Object(child) => names(child, found),
+                LjosMember::Binding(binding) => value(&binding.value, found),
+                LjosMember::Property(declaration) => {
+                    if let Some(type_name) = &declaration.type_name {
+                        found.push(type_name.name.parts.to_vec());
+                    }
+                    if let Some(written) = &declaration.value {
+                        value(written, found);
+                    }
+                }
+                LjosMember::InlineComponent(inline) => names(&inline.object, found),
+                LjosMember::Signal(_) | LjosMember::Function(_) | LjosMember::Enum(_) => {}
+            }
+        }
+    }
+    let mut written = Vec::new();
+    names(&document.root, &mut written);
+    let mut keys: Vec<Key> = Vec::new();
+    for parts in &written {
+        if let Some(found) = types.find(parts)
+            && let QKind::Component(key) = found.kind
+            && !keys.contains(&key)
+        {
+            keys.push(key);
+        }
+    }
+    let mut modules = Vec::new();
+    for key in &keys {
+        if let Some((_, module)) = component_module(project, key)
+            && !modules.contains(&module)
+        {
+            modules.push(module);
+        }
+    }
+    modules
+}
+
 impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// Gives each Worker of the file the members its module types. Before
     /// `functions` and the bindings, which call its `postMessage` and
@@ -197,11 +299,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         self.module.is_some_and(|index| self.modules[index].worker)
     }
 
-    /// Types the Worker `index` from the module its `module` names.
-    ///
-    /// DECISION: a Worker whose `module` is not written on it (a component
-    /// built on Worker, which binds its module in its own file) is typed
-    /// as the table has it where it is used: it takes and gives `var`.
+    /// Types the Worker `index` from the module its `module` names. A
+    /// component built on a Worker binds its module in its own file, and
+    /// an instance of it is typed from that module: a Worker with no
+    /// module there is typed as the table has it, taking and giving `var`.
     fn declare_worker(&mut self, object: &LjosObject<'a>, index: usize) {
         let Some(value) = object.members.iter().find_map(|member| match member {
             LjosMember::Binding(binding) if binding.name.as_simple() == Some("module") => {
@@ -209,6 +310,11 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             }
             _ => None,
         }) else {
+            if let Some(QKind::Component(key)) = self.c.tree.objects[index].kind.clone()
+                && let Some(contract) = self.component_contract(&key)
+            {
+                self.type_worker(index, contract);
+            }
             return;
         };
         let (path, span) = match value {
@@ -279,33 +385,93 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         let Some((incoming, outgoing)) = self.contract(module, path, span) else {
             return;
         };
-        self.workers_typed.insert(
-            index,
-            Contract {
-                path,
-                incoming,
-                outgoing,
-            },
-        );
-        let post = self.arena.function(Sig {
-            generics: Box::new([]),
-            params: vec![param("message", incoming)].into_boxed_slice(),
-            rest: None,
-            ret: Ty::VOID,
-            guard: None,
-        });
-        let message = self.signal_ty(vec![param("message", outgoing)]);
-        for (name, ty) in [("postMessage", post), ("message", message)] {
-            self.own.insert(
-                (index, name),
-                Own {
-                    ty,
-                    written: None,
-                    property: false,
-                    resets: false,
-                },
-            );
+        let contract = Contract {
+            path: Some(path),
+            incoming,
+            outgoing,
+        };
+        self.type_worker(index, contract);
+    }
+
+    /// Gives the Worker `index` of the file the members `contract` types.
+    fn type_worker(&mut self, index: usize, contract: Contract<'a>) {
+        self.workers_typed.insert(index, contract);
+        for name in ["postMessage", "message"] {
+            if let Some(ty) = self.worker_member(contract, name) {
+                self.own.insert(
+                    (index, name),
+                    Own {
+                        ty,
+                        written: None,
+                        property: false,
+                        resets: false,
+                    },
+                );
+            }
         }
+    }
+
+    /// The type of the member `name` of a Worker typed by `contract`:
+    /// `postMessage` takes what the module is sent, and `message` gives
+    /// what it posts. None for any other member, which the table types.
+    fn worker_member(&mut self, contract: Contract<'a>, name: &str) -> Option<Ty> {
+        match name {
+            "postMessage" => Some(self.arena.function(Sig {
+                generics: Box::new([]),
+                params: vec![param("message", contract.incoming)].into_boxed_slice(),
+                rest: None,
+                ret: Ty::VOID,
+                guard: None,
+            })),
+            "message" => Some(self.signal_ty(vec![param("message", contract.outgoing)])),
+            _ => None,
+        }
+    }
+
+    /// The member `name` of an object of the component `key` that its
+    /// Worker's module types, where the component is built on one.
+    pub(super) fn component_worker_member(&mut self, key: &Key, name: &str) -> Option<Ty> {
+        if !matches!(name, "postMessage" | "message") {
+            return None;
+        }
+        let contract = self.component_contract(key)?;
+        self.worker_member(contract, name)
+    }
+
+    /// What the Worker the component `key` is built on is typed by: the
+    /// module its own file binds on it, read here for its types. What the
+    /// module's own findings are is said in the module, as from any file
+    /// that reaches it; what the component's file says of its `module`
+    /// is said there.
+    fn component_contract(&mut self, key: &Key) -> Option<Contract<'a>> {
+        if let Some(known) = self.component_workers.get(key) {
+            return *known;
+        }
+        // Noted before the module is read, which may reach the component
+        // again.
+        self.component_workers.insert(key.clone(), None);
+        let contract = self.read_component_contract(key);
+        self.component_workers.insert(key.clone(), contract);
+        contract
+    }
+
+    fn read_component_contract(&mut self, key: &Key) -> Option<Contract<'a>> {
+        let (path, at) = component_module(self.c.project, key)?;
+        let module = self.module_at(&at)?;
+        if self.modules[module].broken {
+            return None;
+        }
+        let saved = self.module.take();
+        self.quiet += 1;
+        let contract = self.contract(module, &path, Span::default());
+        self.quiet -= 1;
+        self.module = saved;
+        let (incoming, outgoing) = contract?;
+        Some(Contract {
+            path: None,
+            incoming,
+            outgoing,
+        })
     }
 
     /// What the module at `index`, which the file names `path` at `span`,
@@ -376,10 +542,11 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         let Kind::Object(o) = *self.arena.kind(object) else {
             return None;
         };
-        let Obj::Instance(index) = self.objs[o as usize] else {
-            return None;
-        };
-        self.workers_typed.get(&index)
+        match &self.objs[o as usize] {
+            Obj::Instance(index) => self.workers_typed.get(index),
+            Obj::Component(key) => self.component_workers.get(key)?.as_ref(),
+            Obj::Native(_) => None,
+        }
     }
 
     /// Whether `object.name(…)` sends to a Worker typed from its module.
@@ -420,8 +587,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         if name != "module" {
             return false;
         }
+        // DECISION: a component's Worker changes its module as the table
+        // has it: the module is its own file's to name and ship.
         let Some(&Contract {
-            path: was,
+            path: Some(was),
             incoming,
             outgoing,
         }) = self.typed_worker(object)
