@@ -45,7 +45,8 @@
 //! loads: pictures, fonts, models, sounds, films and the data a model
 //! reads ([`Options::with_files`] names other kinds, [`Options::without_files`]
 //! carries none of them), and every file a module's CMake `RESOURCES` list
-//! names, whatever its kind and whatever kinds the build takes. A file
+//! names, whatever its kind and whatever kinds the build takes (a build
+//! that shakes leaves out those nothing names, below). A file
 //! whose link leads out of its directory is not carried. The program that runs the pack finds each where the
 //! QML names it, relative to the file that names it or at its module's
 //! `qrc:/qt/qml/<uri>/` address, with no code of its own
@@ -78,10 +79,13 @@
 //! A build that shakes ([`Options::with_shake`]) registers in it only the
 //! parts of the modules the QML reaches (§3, §6.2), so the code of the
 //! others is not linked in, and leaves out of the pack the files nothing
-//! reaches. What a value computed while the program runs names is kept
-//! with [`Options::keeping`]; anything else it names is told it was left
-//! out. A program that links the compiler keeps everything (ARCHITECTURE.md
-//! goal 1): a pack with its sources is never shaken.
+//! reaches: the component files, and the pictures, fonts, models and
+//! other files nothing reached names (§7, S6; [`Options::pack_reached`]).
+//! What a value computed while the program runs names is kept with
+//! [`Options::keeping`] (`pages/*.qml`, `img/*.png`); anything else it
+//! names is told it was left out. A program that links the compiler keeps
+//! everything (ARCHITECTURE.md goal 1): a pack with its sources is never
+//! shaken.
 //!
 //! ```ignore
 //! // main.rs, beside a pack built with `Options::new().with_shake(Shake::Types)`
@@ -108,6 +112,7 @@
 //! the program says, as an error, that its build left it out. A build
 //! that does not shake carries every style.
 
+mod assets;
 mod shake;
 mod styles;
 
@@ -357,6 +362,49 @@ pub struct Options {
     loaded: Vec<Crate>,
 }
 
+/// What a build carries of the files under its QML's directories
+/// ([`Options::carried_files`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum CarriedFiles {
+    /// Every one: a build that does not shake, a malleable one among
+    /// them, whose users may name any file as it runs.
+    Every,
+    /// What a shaken build carries and what it leaves out, each by its
+    /// path from its directory's root (`img/sun.png`), sorted.
+    Reached {
+        carried: BTreeSet<String>,
+        left_out: BTreeSet<String>,
+    },
+}
+
+impl CarriedFiles {
+    /// The line a build's report says it in: `carries every file`,
+    /// `leaves out img/a.png, img/b.png`, or `leaves out no files`.
+    pub fn line(&self) -> String {
+        match self {
+            CarriedFiles::Every => "carries every file".to_owned(),
+            CarriedFiles::Reached { left_out, .. } if left_out.is_empty() => {
+                "leaves out no files".to_owned()
+            }
+            CarriedFiles::Reached { left_out, .. } => {
+                let files: Vec<&str> = left_out.iter().map(String::as_str).collect();
+                format!("leaves out {}", files.join(", "))
+            }
+        }
+    }
+}
+
+/// The files a pack carries before a build that shakes leaves any out
+/// ([`Options::gather`]).
+struct Gathered {
+    /// Each by its key: where it is, and whether a build that shakes may
+    /// leave it out.
+    carried: BTreeMap<String, (PathBuf, bool)>,
+    /// Each `qrc:` address, with the key of the file it names.
+    addresses: BTreeMap<String, String>,
+}
+
 /// The file that claims an address in a pack ([`Options::pack`]).
 struct Claim {
     /// How strongly: the length of the module's address, or the most for
@@ -455,7 +503,8 @@ impl Options {
         self
     }
 
-    /// A build that shakes keeps the files (`pages/*.qml`) and the types
+    /// A build that shakes keeps the files (`pages/*.qml`, `img/*.png`,
+    /// a module's file by its `qrc:` address) and the types
     /// (`QtQuick.Canvas`, `QtQuick.*`) `pattern` names, where `*` stands
     /// for any run of characters, whatever reaches them: what a value
     /// computed while the program runs names.
@@ -588,13 +637,24 @@ impl Options {
     /// [`ljos_controls::BUILT_CONF`], where its controls read it as it
     /// starts. Prints nothing for Cargo.
     pub fn pack(&self, source: &MapSource, dirs: &[&Path]) -> Result<Vec<u8>, BuildError> {
+        self.pack_with(source, dirs, None)
+    }
+
+    /// [`pack`](Self::pack), leaving out of the files it carries those
+    /// nothing `reach` reaches names, when there is a `reach`.
+    fn pack_with(
+        &self,
+        source: &MapSource,
+        dirs: &[&Path],
+        reach: Option<&Reach>,
+    ) -> Result<Vec<u8>, BuildError> {
         let trailer = if self.sources {
             sources_of(dirs, self.controls_style(dirs)).encode(true)
         } else {
             Vec::new()
         };
         let mut source = source.clone();
-        self.carry(&mut source, dirs)?;
+        self.carry(&mut source, dirs, reach)?;
         source
             .to_pack_with_trailer(&trailer)
             .map_err(BuildError::Pack)
@@ -606,7 +666,24 @@ impl Options {
     /// it is told it was left out, not that it is not there. Kept all the
     /// same are the files a keep pattern names ([`keeping`](Self::keeping)),
     /// tests (`tst_*`) and the files the compiler writes for a module.
-    /// With no root every file is one, and none is left out.
+    ///
+    /// It leaves out as well the files it would carry (pictures, fonts,
+    /// models, a module's `RESOURCES`) that nothing reached names
+    /// ([`carried_files`](Self::carried_files) says which): the pack lists
+    /// them, and the program that runs it says a picture of them it is
+    /// asked for was left out. A file is named by a url written in the QML
+    /// or a script reached (`source: "img/sun.png"`, `Qt.resolvedUrl`, a
+    /// url made from `import.meta.url`), which names the file beside the
+    /// one that wrote it, by any string written in them that ends a file's
+    /// path (`icons/sun.png` in a list or a script's variable), by a file
+    /// kept that names it (a model's buffers and textures), or by a keep
+    /// pattern; a picture also by its name without its suffix or at a
+    /// scale (`sun@2x.png`). A path computed while the program runs names
+    /// nothing. A module's `RESOURCES` file of a kind the build does not
+    /// take (a `.conf`) is kept whatever names it.
+    ///
+    /// With no root every file is one, and none is left out; nor is any
+    /// from a pack that carries its sources ([`with_sources`](Self::with_sources)).
     pub fn pack_reached(
         &self,
         source: &MapSource,
@@ -615,7 +692,10 @@ impl Options {
     ) -> Result<Vec<u8>, BuildError> {
         use ljos_engine::ComponentSource as _;
 
-        if reach.root.is_none() {
+        // A pack that carries its sources is a program's that links the
+        // compiler, whose users may give it QML that names any file or
+        // type (ARCHITECTURE.md goal 1): it is never shaken.
+        if reach.root.is_none() || self.sources {
             return self.pack(source, dirs);
         }
         // Not `reach.unreached`: that leaves out what a computed address
@@ -638,11 +718,99 @@ impl Options {
             source.remove(&key);
             source.insert_failure_as(key, dialect, ljos_engine::LEFT_OUT);
         }
-        self.pack(&source, dirs)
+        self.pack_with(&source, dirs, Some(reach))
     }
 
-    /// Puts the files under `dirs` this build carries into `source`.
-    fn carry(&self, source: &mut MapSource, dirs: &[&Path]) -> Result<(), BuildError> {
+    /// What a pack built from `dirs` for `reach` carries of the files
+    /// under them: every one when the build does not shake or `reach` has
+    /// no root, else those [`pack_reached`](Self::pack_reached) keeps, with
+    /// those it leaves out. What a build's report prints.
+    pub fn carried_files(&self, dirs: &[&Path], reach: &Reach) -> Result<CarriedFiles, BuildError> {
+        if self.shake() == Shake::None || reach.root.is_none() {
+            return Ok(CarriedFiles::Every);
+        }
+        let Gathered { carried, addresses } = self.gather(dirs)?;
+        let left_out = self.left_out(&carried, &addresses, reach);
+        let carried = carried
+            .into_keys()
+            .filter(|key| !left_out.contains(key))
+            .collect();
+        Ok(CarriedFiles::Reached { carried, left_out })
+    }
+
+    /// Puts the files under `dirs` this build carries into `source`: of
+    /// them, those `reach` names when there is a `reach`, the others
+    /// listed as left out.
+    fn carry(
+        &self,
+        source: &mut MapSource,
+        dirs: &[&Path],
+        reach: Option<&Reach>,
+    ) -> Result<(), BuildError> {
+        let unread = |path: &Path| {
+            let path = path.to_path_buf();
+            move |source| BuildError::Read { path, source }
+        };
+        let Gathered { carried, addresses } = self.gather(dirs)?;
+        let left_out = match reach {
+            Some(reach) => self.left_out(&carried, &addresses, reach),
+            None => BTreeSet::new(),
+        };
+        for (key, (path, _)) in carried {
+            if left_out.contains(&key) {
+                source.insert_left_out_file(key);
+                continue;
+            }
+            let bytes = std::fs::read(&path).map_err(unread(&path))?;
+            source.insert_resource(key, bytes);
+        }
+        for (address, key) in addresses {
+            // The program is told a file it asks for by its address was
+            // left out, as it is one it asks for by its path.
+            if left_out.contains(&key) {
+                source.insert_left_out_file(address);
+            } else {
+                source.insert_resource_address(address, key);
+            }
+        }
+        // The program's own `qtquickcontrols2.conf`, the one its style was
+        // compiled for ([`controls_style`](Self::controls_style)), where a
+        // Qt build compiles it in: its controls read each style's settings
+        // from it as the program starts (`ljos::App`), unless
+        // `QT_QUICK_CONTROLS_CONF` names another file then. A build that
+        // shakes carries it too, as no QML names it.
+        if let Some(path) = ljos_compiler::app_conf(dirs, &self.root) {
+            let bytes = std::fs::read(&path).map_err(unread(&path))?;
+            source.insert_resource(ljos_controls::BUILT_CONF, bytes);
+        }
+        Ok(())
+    }
+
+    /// Of `carried`, what a build that shakes leaves out for `reach`
+    /// ([`assets::left_out`]).
+    fn left_out(
+        &self,
+        carried: &BTreeMap<String, (PathBuf, bool)>,
+        addresses: &BTreeMap<String, String>,
+        reach: &Reach,
+    ) -> BTreeSet<String> {
+        let may: BTreeMap<String, bool> = carried
+            .iter()
+            .map(|(key, (_, may))| (key.clone(), *may))
+            .collect();
+        // A file that cannot be read names nothing here; carrying it
+        // fails the build with why.
+        let read = |key: &str| {
+            carried
+                .get(key)
+                .and_then(|(path, _)| std::fs::read(path).ok())
+        };
+        assets::left_out(&may, addresses, reach, &self.keep, &read)
+    }
+
+    /// The files under `dirs` this build carries, before a build that
+    /// shakes leaves any out, with the `qrc:` addresses that name them.
+    fn gather(&self, dirs: &[&Path]) -> Result<Gathered, BuildError> {
         let unread = |path: &Path| {
             let path = path.to_path_buf();
             move |source| BuildError::Read { path, source }
@@ -763,23 +931,25 @@ impl Options {
             };
             addresses.insert(address, carried_as);
         }
-        for (key, (path, _)) in carried {
-            let bytes = std::fs::read(&path).map_err(unread(&path))?;
-            source.insert_resource(key, bytes);
-        }
-        for (address, key) in addresses {
-            source.insert_resource_address(address, key);
-        }
-        // The program's own `qtquickcontrols2.conf`, the one its style was
-        // compiled for ([`controls_style`](Self::controls_style)), where a
-        // Qt build compiles it in: its controls read each style's settings
-        // from it as the program starts (`ljos::App`), unless
-        // `QT_QUICK_CONTROLS_CONF` names another file then.
-        if let Some(path) = ljos_compiler::app_conf(dirs, &self.root) {
-            let bytes = std::fs::read(&path).map_err(unread(&path))?;
-            source.insert_resource(ljos_controls::BUILT_CONF, bytes);
-        }
-        Ok(())
+        // A build that shakes may leave out a file of the kinds it takes,
+        // those QML loads: one a module's build lists of another kind (a
+        // `.conf`) is read by what the pass does not read, and one carried
+        // under its address in place of an earlier directory's file of its
+        // path is loaded by an address that file may share.
+        let carried = carried
+            .into_iter()
+            .map(|(key, (path, _))| {
+                let file = key.rsplit('/').next().unwrap_or_default();
+                let may = !key.starts_with("qrc:")
+                    && file.rsplit_once('.').is_some_and(|(_, extension)| {
+                        self.files
+                            .iter()
+                            .any(|kind| extension.eq_ignore_ascii_case(kind))
+                    });
+                (key, (path, may))
+            })
+            .collect();
+        Ok(Gathered { carried, addresses })
     }
 
     /// See [`compile_dirs`].
@@ -1154,6 +1324,7 @@ fn merge(into: &mut Reach, from: Reach) {
         into.scripts.entry(script).or_default().extend(names);
     }
     into.assets.extend(from.assets);
+    into.named.extend(from.named);
     into.needs.extend(from.needs);
     for (context, texts) in from.strings {
         into.strings.entry(context).or_default().extend(texts);

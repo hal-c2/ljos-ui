@@ -640,6 +640,9 @@ fn project_packed_with_sources(w: &mut LjosWorld) -> StepResult {
         w,
         &Packing {
             sources: true,
+            // Through the path a shaken build takes, which must keep
+            // everything for a program its users may change.
+            shaken: true,
             ..Packing::default()
         },
     )
@@ -651,6 +654,18 @@ fn project_packed_shaken(w: &mut LjosWorld) -> StepResult {
         w,
         &Packing {
             shaken: true,
+            ..Packing::default()
+        },
+    )
+}
+
+#[when(regex = r#"^the project is packed shaken keeping "([^"]+)"$"#)]
+fn project_packed_shaken_keeping(w: &mut LjosWorld, pattern: String) -> StepResult {
+    pack_as(
+        w,
+        &Packing {
+            shaken: true,
+            keep: vec![pattern],
             ..Packing::default()
         },
     )

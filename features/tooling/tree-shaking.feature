@@ -475,13 +475,35 @@ Feature: A program built from a directory carries only what its files reach
       And the command's output mentions "needs nothing"
       And the command's output mentions "--features network"
 
-  @backlog
   Rule: A shaken build takes only the pictures its QML reaches
 
-    Scenario: A picture no file names is left out, and a kept one stays
+    A file beside the QML (a picture, a font, a model, a shader) is
+    carried when a file the program reaches names it: a path written out
+    in a property, `Qt.resolvedUrl` or `new URL(…, import.meta.url)`, or
+    one in a string a binding or a script holds, wherever it is read. A
+    path computed while the program runs keeps the files the parts of it
+    written out bound (`"img/" + name + ".png"` keeps `img/*.png`). One
+    with nothing written out names nothing the build can see: the build
+    says where it is, `--keep` keeps the files it may name, and a
+    program that asks for a picture the build left out is told so.
+
+    Background:
       Given a 4 by 4 image file "img/used.png" filled with "#ff0000"
       And a 4 by 4 image file "img/unused.png" filled with "#00ff00"
-      And the file "Main.qml":
+
+    Scenario: A picture no file names is left out
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Image { source: "img/used.png" }
+        """
+      When the project is packed shaken
+      Then the pack carries the files:
+        | file         |
+        | img/used.png |
+
+    Scenario: A picture kept by name stays
+      Given the file "Main.qml":
         """qml
         import QtQuick
         Image { source: "img/used.png" }
@@ -489,8 +511,134 @@ Feature: A program built from a directory carries only what its files reach
       When the project is packed shaken keeping "img/unused.png"
       Then the pack carries the files:
         | file           |
-        | img/used.png   |
         | img/unused.png |
+        | img/used.png   |
+
+    Scenario: A picture named in a string the program holds is carried
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          property var icons: ["img/used.png"]
+          Image { source: icons[0] }
+        }
+        """
+      When the project is packed shaken
+      Then the pack carries the files:
+        | file         |
+        | img/used.png |
+
+    Scenario: A picture named in a script the program imports is carried
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import "icons.js" as Icons
+        Image { source: Icons.used }
+        """
+      And the file "icons.js":
+        """
+        var used = "img/used.png"
+        """
+      When the project is packed shaken
+      Then the pack carries the files:
+        | file         |
+        | img/used.png |
+
+    Scenario: A picture whose path is computed is carried by the pattern its written parts make
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          property string name: "unused"
+          Image { source: "img/" + name + ".png" }
+        }
+        """
+      When the project is packed shaken
+      Then the pack carries the files:
+        | file           |
+        | img/unused.png |
+        | img/used.png   |
+
+    Scenario: A picture whose path is all computed is carried only when kept
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          property string name: ["img", "unused"].join("/") + ".png"
+          Image { source: name }
+        }
+        """
+      When the project is packed shaken
+      Then the pack carries no files besides its QML
+
+    Scenario: A pattern keeps every picture a computed path may name
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          property string name: ["img", "unused"].join("/") + ".png"
+          Image { source: name }
+        }
+        """
+      When the project is packed shaken keeping "img/*.png"
+      Then the pack carries the files:
+        | file           |
+        | img/unused.png |
+        | img/used.png   |
+
+    Scenario: A picture a shaken build left out says how to keep it
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          property string name: ["img", "unused"].join("/") + ".png"
+          Image {
+            source: name
+            onStatusChanged: if (status !== Image.Loading) Qt.quit()
+          }
+        }
+        """
+      When the project is packed shaken
+      And the packed application runs
+      Then the packed application's errors mention "img/unused.png was left out of this build: nothing reached it. Keep it with --keep"
+
+    Scenario: A program its users may change carries every picture
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Image { source: "img/used.png" }
+        """
+      When the project is packed for a program its users may change
+      Then the pack carries the files:
+        | file           |
+        | img/unused.png |
+        | img/used.png   |
+
+    Scenario: The build's report names the files it leaves out
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Image { source: "img/used.png" }
+        """
+      And the author's environment has no "MISE_ORIGINAL_CWD"
+      When the author runs "mise-tasks/bundle . --dry --list-files"
+      Then the command exits with status 0
+      And the command's output mentions "leaves out img/unused.png"
+      And the command's output does not mention "img/used.png"
+
+    Scenario: The build's report says where a path it cannot see is computed
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          property string name: ["img", "unused"].join("/") + ".png"
+          Image { source: name }
+        }
+        """
+      And the author's environment has no "MISE_ORIGINAL_CWD"
+      When the author runs "mise-tasks/bundle . --dry"
+      Then the command exits with status 0
+      And the command's output mentions "computed: Main.qml:4:19 may name a file the build leaves out (--keep keeps it)"
 
   Rule: A program its users may change keeps everything
 
@@ -507,6 +655,7 @@ Feature: A program built from a directory carries only what its files reach
       Then the command exits with status 0
       And the command's output mentions "malleable: keeps every standard module"
       And the command's output mentions "carries every style"
+      And the command's output mentions "carries every file"
       And the command's output mentions "needs markdown, network, regex"
 
     Scenario: Shaking is turned off by name
@@ -514,5 +663,6 @@ Feature: A program built from a directory carries only what its files reach
       Then the command exits with status 0
       And the command's output mentions "--shake none"
       And the command's output mentions "carries every style"
+      And the command's output mentions "carries every file"
       And the command's output mentions "needs markdown, network, regex"
       And the command's output mentions "--features markdown,network,regex"

@@ -8,9 +8,10 @@
 #USAGE flag "--inspector" help="With the MCP inspector `ljos observe` attaches to (LJOS_MCP=inspect turns it on); links the compiler"
 #USAGE flag "--with <parts>" help="What else to build in, comma-separated: the facade's optional parts (collation, woff, monospace, media, pdf, user-qml), the dependencies a value computed while the program runs may need (network, regex, markdown) and opt-in modules the QML does not reach (folderlistmodel, localstorage, xml, jsonmodel, lottie, timeline, positioning); see examples/packed-app/Cargo.toml"
 #USAGE flag "--shake <mode>" help="How much of the toolkit the program keeps: types (the default) the parts that register the types its QML reaches, modules every type of each module it reaches, none everything; --inspector keeps everything whatever this says"
-#USAGE flag "--keep <pattern>" help="A file (pages/*.qml) or type (QtQuick.Canvas) to keep whatever reaches it, * standing for anything: what a computed address names; may be given again"
+#USAGE flag "--keep <pattern>" help="A file (pages/*.qml, img/*.png) or type (QtQuick.Canvas) to keep whatever reaches it, * standing for anything: what a computed address names; may be given again"
 #USAGE flag "--keep-style <style>" help="Carry every file of this style (Universal) besides the one the QML was compiled for (QT_QUICK_CONTROLS_STYLE), so the program started with it is not told its build left it out; may be given again"
 #USAGE flag "--list-styles" help="Also list the style files the build carries"
+#USAGE flag "--list-files" help="Also list the files beside the QML the build leaves out (without it, they are counted)"
 #USAGE flag "--dylib" help="Link the toolkit from the shared runtime and lay out a set: <out>/bin/<out's name>, and the runtime and Rust's standard library it needs in <out>/lib under the names it was linked against (lib/libljos_dylib<hash>.so, lib/libstd<hash>.so, where <hash> is the -<hex> cargo or rustc put in a name, if any), each stripped; the program finds them through its own directory. A module that is a library of its own (lottie) goes into lib/ljos/ (lib/ljos/libljos_lottie.so), named in lib/ljos/modules.json, and is loaded the first time a file imports it. Linux only (macOS and Windows are step D9 of docs/research/15-runtime-modules.md); needs readelf or objdump, and strip"
 #USAGE flag "--profile <name>" help="Cargo's profile (default: small, for size; release builds quicker and larger; with --dylib, dylib, which is release without LTO)"
 #USAGE flag "--out <file>" help="Where the program goes (default: bundle/<directory's name> under this checkout's corner of the target directory; with --dylib, the set's directory, default bundle/sets/<directory's name>)"
@@ -23,7 +24,7 @@ set -euo pipefail
 # the author is. The arguments are read here rather than from mise's usage
 # variables, so that the script runs the same when it is started directly.
 dir=. root=Main title="" triple="" features=() out="" dry=false profile="" report=false dylib=false
-shake=types keep=() keep_styles=() inspector=false list_styles=false
+shake=types keep=() keep_styles=() inspector=false list_styles=false list_files=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --root) root="${2:?--root needs a name}"; shift ;;
@@ -44,6 +45,7 @@ while [ $# -gt 0 ]; do
     --keep-style) keep_styles+=("${2:?--keep-style needs a style}"); shift ;;
     --keep-style=*) keep_styles+=("${1#*=}") ;;
     --list-styles) list_styles=true ;;
+    --list-files) list_files=true ;;
     --profile) profile="${2:?--profile needs a name}"; shift ;;
     --profile=*) profile="${1#*=}" ;;
     --out) out="${2:?--out needs a file}"; shift ;;
@@ -129,22 +131,47 @@ fi
 # Its lines: the modules reached, the dependencies of the runtime they
 # need (`needs network, regex`, `needs nothing`; every one for a build that
 # does not shake), the style the QML is compiled for (`style: Basic`, or
-# `carries every style`), and, for a build that shakes, the style files it
-# carries.
+# `carries every style`), for a build that shakes the style files it
+# carries, the files beside the QML it leaves out (`leaves out
+# img/old.png`, `leaves out no files`, or `carries every file`), and where
+# a path it cannot see is computed (`computed: Main.qml:4:27 …`). Read by
+# what each begins with, as the style files' line is not always there.
 reach_out="$("$ljos" "${reach_args[@]}" "$dir")" || die "$(task_name): cannot tell what $dir reaches"
-{
-  read -r reaches
-  read -r needs || needs=""
-  read -r style || style=""
-  read -r carries || carries=""
-} <<<"$reach_out"
-# A root that reaches nothing prints a bare `reaches`.
-reaches="${reaches#reaches}"
-reaches="${reaches# }"
+reaches="" needs="" style="" carries="" files="" computed=()
+while IFS= read -r line; do
+  case "$line" in
+    # A root that reaches nothing prints a bare `reaches`.
+    "reaches") reaches="" ;;
+    "reaches "*) reaches="${line#reaches }" ;;
+    "needs "*) needs="$line" ;;
+    "style: "* | "carries every style") [ -n "$style" ] || style="$line" ;;
+    "carries every file" | "leaves out "*) files="$line" ;;
+    "computed: "*) computed+=("$line") ;;
+    "carries "*) carries="$line" ;;
+  esac
+done <<<"$reach_out"
 echo "reaches $reaches"
 [ -z "$needs" ] || echo "$needs"
 [ -z "$style" ] || echo "$style"
 if [ "$list_styles" = true ] && [ -n "$carries" ]; then echo "$carries"; fi
+# The files left out are many in a picture-heavy program: counted, and
+# listed when asked.
+case "$files" in
+  "") ;;
+  "carries every file" | "leaves out no files") echo "$files" ;;
+  *)
+    if [ "$list_files" = true ]; then
+      echo "$files"
+    else
+      # A comma ends each path but the last (`leaves out a.png, b.png`).
+      count=$(($(printf '%s' "$files" | tr -cd ',' | wc -c) + 1))
+      if [ "$count" = 1 ]; then noun="file"; else noun="files"; fi
+      echo "leaves out $count $noun beside the QML (--list-files lists them)"
+    fi
+    ;;
+esac
+# Always, as the files such a path names are the ones a program misses.
+for line in ${computed[@]+"${computed[@]}"}; do echo "$line"; done
 IFS=, read -r -a reached <<<"${reaches// /}"
 # Each opt-in module's crate (examples/packed-app/Cargo.toml), by the
 # modules it registers. `Ljos.Models` is the JSON model's and some of

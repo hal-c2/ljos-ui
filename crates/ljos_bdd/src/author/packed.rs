@@ -83,6 +83,9 @@ pub struct Packing {
     /// The pack leaves out the files nothing reaches from `Main`, as a
     /// shaken build does (`Options::pack_reached`).
     pub shaken: bool,
+    /// What the build keeps whatever reaches it (`Options::keeping`):
+    /// files, pictures and types, as `--keep` names them.
+    pub keep: Vec<String>,
 }
 
 /// A packed application that ran to its end.
@@ -108,10 +111,13 @@ impl Rig {
         } else {
             ljos::build::Options::new().without_sources()
         };
-        let options = match &packing.kinds {
+        let mut options = match &packing.kinds {
             Some(kinds) => options.with_files(kinds.iter().map(String::as_str)),
             None => options,
         };
+        for pattern in &packing.keep {
+            options = options.keeping(pattern.as_str());
+        }
         // Beside the pack, as a build writes it, and read back from the
         // file: what the scenario reads is what a reader of the file gets.
         // `ljos::dev::compile` with no Engine compiles against the table.

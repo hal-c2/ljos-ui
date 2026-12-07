@@ -4,8 +4,9 @@
 //! The pass reads compiled files and their sources only, so it runs
 //! wherever the compiler does: `ljos check` and the language server say
 //! what it found, and a build writes it beside the pack as `reach.json`.
-//! Nothing is left out of a build yet: the file says what a shaken one
-//! would keep, so the numbers can be read before anything is cut.
+//! A build that shakes (`ljos::build::Options::with_shake`) leaves out of
+//! its program what this says nothing reaches: the types of the modules,
+//! the component files, the style files and the files beside the QML.
 //!
 //! A program that links the compiler keeps everything whatever this says
 //! (ARCHITECTURE.md goal 1): an edit on the device may reach any of it.
@@ -19,7 +20,7 @@ use ljos_ir::{
 };
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
-    Argument, CallExpression, Expression, IdentifierReference, Program, Statement,
+    Argument, CallExpression, Expression, IdentifierReference, NewExpression, Program, Statement,
     StaticMemberExpression, StringLiteral, TemplateLiteral,
 };
 use oxc_ast_visit::{Visit, walk};
@@ -89,6 +90,14 @@ pub struct Reach {
     pub scripts: BTreeMap<String, BTreeSet<String>>,
     /// The files a url names that are not components: pictures, fonts.
     pub assets: BTreeSet<String>,
+    /// Strings written in the files and scripts reached that may name a
+    /// file the program loads (`icons/sun.png`, `qrc:/icons/sun.png`),
+    /// read wherever they are: a property of the author's own, a list, a
+    /// script's variable. Where such a string is read is not known, so
+    /// neither is the directory it is read from: a build keeps each file
+    /// whose path ends with one. A reach written before they were
+    /// recorded names none.
+    pub named: BTreeSet<String>,
     /// The dependencies of the runtime what is reached needs, of those a
     /// shaken build links only when needed. A reach written before they
     /// were recorded reads as needing none, as `reach.json` of a build
@@ -430,6 +439,13 @@ impl Walk {
             .or_default()
             .insert(name.to_owned());
     }
+
+    /// A string written in what is reached, which may name a file.
+    fn name(&mut self, text: &str) {
+        if let Some(path) = file_named(text) {
+            self.reach.named.insert(path);
+        }
+    }
 }
 
 struct Walked {
@@ -639,8 +655,17 @@ impl<'r, O: TypeOracle> Project<'r, O> {
             for import in &script.imports {
                 w.read(&import.key, "*");
             }
-            if w.scripts.insert(script.key.clone()) && script_network(&script.source) {
-                w.need(Need::Network);
+            if w.scripts.insert(script.key.clone()) {
+                let read = read_script(&script.source);
+                if read.network {
+                    w.need(Need::Network);
+                }
+                // DECISION: a script's strings name the files beside the
+                // QML it loads; a component file a script names is not
+                // followed, as a script's addresses never were.
+                for text in &read.strings {
+                    w.name(text);
+                }
             }
         }
         for text in &compiled.translations {
@@ -1005,7 +1030,10 @@ impl<'r, O: TypeOracle> Project<'r, O> {
         }
         match value {
             Literal::String(text) if is_url => self.url_value(here, text, w),
-            Literal::String(text) => self.named_file(here, text, w),
+            Literal::String(text) => {
+                self.named_file(here, text, w);
+                w.name(text);
+            }
             Literal::Enum(value) => {
                 if is_markdown(value) {
                     w.need(Need::Markdown);
@@ -1044,17 +1072,33 @@ impl<'r, O: TypeOracle> Project<'r, O> {
         if is_markdown_file(text) {
             w.need(Need::Markdown);
         }
-        let Some(path) = locate(here.dir, text).filter(|path| !path.is_empty()) else {
-            return;
-        };
-        if self.file_at(&path, w) {
+        let path = locate(here.dir, text).filter(|path| !path.is_empty());
+        if let Some(path) = &path {
+            if self.file_at(path, w) {
+                return;
+            }
+            if ljos_ir::files::is_component_file(path) {
+                w.unresolved(here, text);
+                return;
+            }
+        }
+        // A program's own file at an address of its module, or one its
+        // build lists (`qrc:/qt/qml/Shapes/icons/dot.png`, or Qt's `:/`
+        // for one): kept by the address the pack has as well as by the
+        // project's file of that path.
+        if is_resource_address(text) {
+            w.name(text);
             return;
         }
-        if ljos_ir::files::is_component_file(&path) {
-            w.unresolved(here, text);
-            return;
+        match path {
+            Some(path) => {
+                w.reach.assets.insert(path);
+            }
+            // It climbs above the project's root: from where, in a build
+            // of several directories, is not known, so it is read as a
+            // string that may name a file (one with a scheme names none).
+            None => w.name(text),
         }
-        w.reach.assets.insert(path);
     }
 
     /// Any string that names a component file of the project reaches it:
@@ -1392,6 +1436,9 @@ impl<'r, O: TypeOracle> Project<'r, O> {
             if text.is_some_and(mentions_network) {
                 w.need(Need::Network);
             }
+            for text in text.map(quoted).unwrap_or_default() {
+                w.name(&text);
+            }
             if let Some(url) = url {
                 self.url_binding(here, binding, url, &[vec![None]], w);
             }
@@ -1410,6 +1457,7 @@ impl<'r, O: TypeOracle> Project<'r, O> {
         }
         for text in &scanned.strings {
             self.named_file(here, text, w);
+            w.name(text);
         }
         for call in &scanned.calls {
             self.call(here, binding, call, w);
@@ -2076,14 +2124,145 @@ fn mentions_network(text: &str) -> bool {
         || lower.contains("https:")
 }
 
-/// Whether a script module sends a request or names an address on the
-/// network. Its text is read as an expression, which is what the compiler
-/// makes of it; one that does not parse is taken from its words.
-fn script_network(source: &str) -> bool {
+/// What the pass reads of a script module's text.
+struct ScriptRead {
+    /// It sends a request or names an address on the network.
+    network: bool,
+    /// Every string written in it, which may name a file.
+    strings: Vec<String>,
+}
+
+/// Reads a script module's text as an expression, which is what the
+/// compiler makes of it; one that does not parse is taken from its words
+/// and its quotes.
+fn read_script(source: &str) -> ScriptRead {
     match scan(source, &HashMap::new()) {
-        Some(scanned) => scanned.network,
-        None => mentions_network(source),
+        Some(scanned) => ScriptRead {
+            network: scanned.network,
+            strings: scanned.strings,
+        },
+        None => ScriptRead {
+            network: mentions_network(source),
+            strings: quoted(source),
+        },
     }
+}
+
+/// The strings quoted in `text` (`'a'`, `"b"`, `` `c` ``), for text the
+/// pass cannot parse (a `.pragma library` script, a module). Comments
+/// are skipped, so an apostrophe in one (`// don't`) does not swallow
+/// the strings after it, and a `'` or `"` string ends with its line, as
+/// JavaScript's do. A template's holes are taken as text: what is read
+/// of it only keeps files, so a string too many keeps too much rather
+/// than too little.
+fn quoted(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '/' if chars.peek() == Some(&'/') => {
+                for next in chars.by_ref() {
+                    if next == '\n' {
+                        break;
+                    }
+                }
+                continue;
+            }
+            '/' if chars.peek() == Some(&'*') => {
+                chars.next();
+                let mut last = ' ';
+                for next in chars.by_ref() {
+                    if last == '*' && next == '/' {
+                        break;
+                    }
+                    last = next;
+                }
+                continue;
+            }
+            '\'' | '"' | '`' => {}
+            _ => continue,
+        }
+        let mut string = String::new();
+        let mut closed = false;
+        while let Some(next) = chars.next() {
+            match next {
+                '\\' => {
+                    if let Some(escaped) = chars.next() {
+                        string.push(escaped);
+                    }
+                }
+                next if next == c => {
+                    closed = true;
+                    break;
+                }
+                '\n' if c != '`' => break,
+                next => string.push(next),
+            }
+        }
+        if closed {
+            out.push(string);
+        }
+    }
+    out
+}
+
+/// The longest string read as a file's name: longer ones are text.
+const LONGEST_NAME: usize = 512;
+
+/// What a string written in a file or script names as a file the
+/// program may load: `icons/sun.png`, `../img/a.png` as `img/a.png`, a
+/// `qrc:/` address as it is. None for a string that names no such file:
+/// words, a component file (the walk follows those), an address on the
+/// network or of another scheme. DECISION: a string names a file when
+/// its name has an extension (`sun.png`) or it has a directory
+/// (`icons/sun`, a picture named without its suffix). What is read of it
+/// only keeps files, so a word that looks like a file's name keeps too
+/// much rather than too little.
+pub fn file_named(text: &str) -> Option<String> {
+    let text = text.split(['?', '#']).next().unwrap_or_default();
+    if text.is_empty()
+        || text.len() > LONGEST_NAME
+        || text.chars().any(char::is_whitespace)
+        || ljos_ir::files::is_component_file(text)
+    {
+        return None;
+    }
+    let (scheme, path) = if let Some(rest) = text.strip_prefix("qrc:") {
+        ("qrc:/", rest.trim_start_matches('/'))
+    } else if let Some(rest) = text.strip_prefix(":/") {
+        ("qrc:/", rest.trim_start_matches('/'))
+    } else if is_outside(text) {
+        return None;
+    } else {
+        // Read from a directory the pass does not know: what it climbs
+        // out of is not known either.
+        let mut rest = text;
+        while let Some(inner) = rest.strip_prefix("./").or_else(|| rest.strip_prefix("../")) {
+            rest = inner;
+        }
+        ("", rest)
+    };
+    let path = resolve("", path)?;
+    let file = path.rsplit('/').next().unwrap_or_default();
+    let (stem, extension) = match file.rsplit_once('.') {
+        Some((stem, extension)) => (stem, Some(extension)),
+        None => (file, None),
+    };
+    if stem.is_empty() || text.ends_with('/') {
+        return None;
+    }
+    let has_extension = extension.is_some_and(|x| {
+        (1..=10).contains(&x.len())
+            && x.chars().all(|c| c.is_ascii_alphanumeric())
+            && x.chars().any(|c| c.is_ascii_alphabetic())
+    });
+    (has_extension || path.contains('/') || !scheme.is_empty()).then(|| format!("{scheme}{path}"))
+}
+
+/// A `qrc:` address, or Qt's `:/` for one: a file the program keeps
+/// inside itself.
+fn is_resource_address(text: &str) -> bool {
+    text.starts_with("qrc:") || text.starts_with(":/")
 }
 
 /// Whether a text format written out may be Markdown, or none where some
@@ -2403,8 +2582,38 @@ fn evaluate_at(expression: &Expression<'_>, depth: usize) -> Vec<Parts> {
             .arguments
             .first()
             .map_or_else(anything, |argument| value_at(argument, depth + 1)),
+        // `new URL("pics/a.png", import.meta.url)`, and its `href`: the
+        // address of a file beside the one that names it, as a relative
+        // url is.
+        Expression::NewExpression(new) if is_meta_url(new) => new
+            .arguments
+            .first()
+            .map_or_else(anything, |argument| value_at(argument, depth + 1)),
+        Expression::StaticMemberExpression(member)
+            if member.property.name.as_str() == "href"
+                && matches!(&member.object, Expression::NewExpression(new) if is_meta_url(new)) =>
+        {
+            evaluate_at(&member.object, depth + 1)
+        }
         _ => anything(),
     }
+}
+
+/// `new URL(x, import.meta.url)`: `x` from the file it is written in.
+fn is_meta_url(new: &NewExpression<'_>) -> bool {
+    let is_url =
+        matches!(&new.callee, Expression::Identifier(callee) if callee.name.as_str() == "URL");
+    let base = new.arguments.get(1).and_then(|base| match base {
+        Argument::SpreadElement(_) => None,
+        base => Some(base.to_expression()),
+    });
+    let from_here = matches!(
+        base,
+        Some(Expression::StaticMemberExpression(member))
+            if member.property.name.as_str() == "url"
+                && matches!(&member.object, Expression::ImportMeta(_))
+    );
+    is_url && new.arguments.len() == 2 && from_here
 }
 
 fn value_of(argument: &Argument<'_>) -> Vec<Parts> {
@@ -3000,5 +3209,91 @@ mod tests {
         assert!(is_markdown_file("notes.Markdown?v=2"));
         assert!(!is_markdown_file("a.mdx"));
         assert!(!is_markdown_file("page.html#a.md"));
+    }
+
+    #[test]
+    fn a_string_names_a_file_when_it_has_an_extension_or_a_directory() {
+        let named = |text| file_named(text);
+        assert_eq!(named("sun.png").as_deref(), Some("sun.png"));
+        assert_eq!(named("icons/sun").as_deref(), Some("icons/sun"));
+        assert_eq!(named("./icons/sun.png").as_deref(), Some("icons/sun.png"));
+        assert_eq!(
+            named("../../icons/sun.png").as_deref(),
+            Some("icons/sun.png")
+        );
+        assert_eq!(named("icons/./sun.png").as_deref(), Some("icons/sun.png"));
+        assert_eq!(named("sun.png?size=2").as_deref(), Some("sun.png"));
+        assert_eq!(
+            named("qrc:///qt/qml/Shapes/dot.png").as_deref(),
+            Some("qrc:/qt/qml/Shapes/dot.png")
+        );
+        assert_eq!(
+            named(":/icons/sun.png").as_deref(),
+            Some("qrc:/icons/sun.png")
+        );
+        // Words, numbers, colours, directories and other files are not.
+        for text in [
+            "",
+            "Hello world",
+            "OK",
+            "3.14",
+            "#ff0000",
+            ".png",
+            "icons/",
+            "Page.qml",
+            "https://example.org/a.png",
+            "file:///a.png",
+            "image://theme/sun",
+            "/usr/share/sun.png",
+        ] {
+            assert_eq!(named(text), None, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn quotes_are_read_where_a_script_does_not_parse() {
+        assert_eq!(
+            quoted(r#"match (x) { "a.png" => 'b\'s.png', _ => `c.png` }"#),
+            ["a.png", "b's.png", "c.png"]
+        );
+        assert_eq!(
+            quoted(r#"no quotes, and one "left open"#),
+            Vec::<String>::new()
+        );
+        // An apostrophe in a comment, or a string left open on its line,
+        // does not swallow what follows.
+        let script = ".pragma library\n// don't\n/* it's */ var a = \"img/a.png\";\nvar b = 'x\nvar c = \"img/c.png\"";
+        assert_eq!(quoted(script), ["img/a.png", "img/c.png"]);
+    }
+
+    #[test]
+    fn a_url_from_the_module_is_the_file_beside_it() {
+        let value = |text| {
+            scan(text, &HashMap::new())
+                .unwrap()
+                .value
+                .unwrap()
+                .iter()
+                .map(|parts| joined(parts).text().to_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            value(r#"new URL("pics/a.png", import.meta.url)"#),
+            ["pics/a.png"]
+        );
+        assert_eq!(
+            value(r#"new URL("pics/a.png", import.meta.url).href"#),
+            ["pics/a.png"]
+        );
+        assert_eq!(value(r#"new URL("pics/a.png", base)"#), ["*"]);
+    }
+
+    #[test]
+    fn a_script_s_strings_are_read_parsed_or_not() {
+        let read = read_script(r#"var used = "img/a.png"; fetch("https://example.org")"#);
+        assert!(read.network);
+        assert!(read.strings.contains(&"img/a.png".to_owned()));
+        let read = read_script(r#"export const used = match (x) { _ => "img/b.png" }"#);
+        assert!(read.strings.contains(&"img/b.png".to_owned()));
     }
 }

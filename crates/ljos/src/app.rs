@@ -1205,7 +1205,8 @@ pub(crate) fn read_own_conf(engine: &Engine, source: &MapSource) {
 /// pictures, [`build::Options::with_files`](crate::build::Options::with_files))
 /// what their URLs load: beside the QML files that name them, and at
 /// each other address the pack gives one (a module's `qrc:` address).
-/// Their bytes stay where the pack has them. [`App::source`] and
+/// Their bytes stay where the pack has them. A picture a build that shakes
+/// left out ([`MapSource::left_out_files`]) fails to load saying so. [`App::source`] and
 /// [`create_root`] call this; a setup that gives the Engine a pack
 /// itself calls it first.
 pub fn register_pack_files(engine: &Engine, source: &MapSource) {
@@ -1226,6 +1227,11 @@ pub fn register_pack_files(engine: &Engine, source: &MapSource) {
         if let Some(bytes) = source.resource(path) {
             register(address, bytes);
         }
+    }
+    // A picture a computed path names that a build that shakes left out
+    // says so, and how to keep it, where it would say it is not there.
+    for path in source.left_out_files() {
+        images.register_left_out(source.resource_url(path), path);
     }
 }
 
