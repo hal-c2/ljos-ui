@@ -101,6 +101,7 @@ Feature: A ListModel of constants is a typed list
     # The table's `id:` line stays, empty: an edit never adds or removes a line, so what is said
     # of a line of the lowered file is said of the same line of the written one. A role the
     # second element sets and the first leaves out is written in the first as Qt reads it there.
+    # The rows module names its file as migrate leaves it, in Ljós's API: `Main.ljos`.
     @ljos-only @headless
     Scenario: A table with an id is a list the views are given, with its row type beside it
       Given the file "Main.qml":
@@ -158,7 +159,7 @@ Feature: A ListModel of constants is a typed list
         """
       And the file "Main.rows.ts" is:
         """ts
-        // The rows of the constant ListModels of Main.qml (docs/DIALECT.md §4.8).
+        // The rows of the constant ListModels of Main.ljos (docs/DIALECT.md §4.8).
         export interface ZonesRow {
           readonly shade: string;
           readonly wide: number;
@@ -188,7 +189,7 @@ Feature: A ListModel of constants is a typed list
         """
       And the file "Main.rows.ts":
         """ts
-        // The rows of the constant ListModels of Main.qml (docs/DIALECT.md §4.8).
+        // The rows of the constant ListModels of Main.ljos (docs/DIALECT.md §4.8).
         export interface ZonesRow {
           readonly city: string;
           readonly shift: number;
@@ -215,7 +216,7 @@ Feature: A ListModel of constants is a typed list
         """
       And the file "Main.rows.ts" is:
         """ts
-        // The rows of the constant ListModels of Main.qml (docs/DIALECT.md §4.8).
+        // The rows of the constant ListModels of Main.ljos (docs/DIALECT.md §4.8).
         export interface ZonesRow {
           readonly city: string;
           readonly shift: number;
@@ -325,7 +326,7 @@ Feature: A ListModel of constants is a typed list
         """
       And the file "Main.rows.ts" is:
         """ts
-        // The rows of the constant ListModels of Main.qml (docs/DIALECT.md §4.8).
+        // The rows of the constant ListModels of Main.ljos (docs/DIALECT.md §4.8).
         export interface Row {
           readonly city: string;
           readonly shift: number;

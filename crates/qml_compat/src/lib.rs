@@ -540,7 +540,9 @@ fn lower_unaliased(
             let modules = match (stem, pass.tables.is_empty()) {
                 (Some(stem), false) => vec![(
                     rows_module(stem),
-                    tables::module(&format!("{stem}.qml"), &pass.tables),
+                    // The lowered file is in Ljós's API, which migrate
+                    // renames to `.ljos` (docs/DIALECT.md §4.23).
+                    tables::module(&format!("{stem}.ljos"), &pass.tables),
                 )],
                 _ => Vec::new(),
             };
