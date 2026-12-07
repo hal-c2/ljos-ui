@@ -377,6 +377,10 @@ pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
     tasks_typed: HashMap<usize, task::TaskSig>,
     /// The file's Workers typed from their modules, by object.
     workers_typed: HashMap<usize, worker::Contract<'a>>,
+    /// The components used here that are built on a Worker, typed from
+    /// the module their own file binds on it, or None where it is not
+    /// read.
+    component_workers: HashMap<Key, Option<worker::Contract<'a>>>,
     /// What each worker module posts with its global `postMessage`, by
     /// module: the type, and where it is written, with its text.
     posted: HashMap<usize, Vec<(Ty, worker::Written<'a>)>>,
@@ -422,6 +426,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             fresh: Vec::new(),
             tasks_typed: HashMap::new(),
             workers_typed: HashMap::new(),
+            component_workers: HashMap::new(),
             posted: HashMap::new(),
             summed: Vec::new(),
             listed: 0,
@@ -821,6 +826,14 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                         && shape.properties.contains_key(property)
                     {
                         let ty = self.signal_ty(Vec::new());
+                        return Some(Own {
+                            ty,
+                            written: None,
+                            property: false,
+                            resets: false,
+                        });
+                    }
+                    if let Some(ty) = self.component_worker_member(&key, name) {
                         return Some(Own {
                             ty,
                             written: None,
