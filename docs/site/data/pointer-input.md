@@ -27,13 +27,15 @@ Item {
         Accessible.name: t`Under`
         activeFocusOnTab: true
         Keys.onSpacePressed: root.under++
+        Keys.onReturnPressed: root.under++
         width: 100
         height: 100
         onClicked: root.under++
         Rectangle {
             anchors.fill: parent
             fill: palette.button
-            border.color: palette.mid
+            border.color: parent.activeFocus ? palette.highlight : palette.mid
+            border.width: parent.activeFocus ? 2 : 1
         }
     }
     PointerArea {
@@ -41,6 +43,7 @@ Item {
         Accessible.name: t`Over`
         activeFocusOnTab: true
         Keys.onSpacePressed: root.over++
+        Keys.onReturnPressed: root.over++
         width: 50
         height: 50
         onClicked: root.over++
@@ -86,6 +89,7 @@ Item {
         Accessible.name: t`Box`
         activeFocusOnTab: true
         Keys.onSpacePressed: box.tapped = "single"
+        Keys.onReturnPressed: box.tapped = "single"
         border.color: palette.windowText
         border.width: activeFocus ? 2 : 0
         id: box
