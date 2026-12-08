@@ -867,3 +867,56 @@ fn a_property_of_a_shared_type_registered_under_another_name_holds_one() {
     );
     assert_eq!(h.get(root, "holds"), Value::Bool(true));
 }
+
+/// A name a directory imported after the module gives is the directory's
+/// component, as the compiler chooses it, though the module registers a
+/// type of its own under the name: a property declared with the name holds
+/// that component.
+#[test]
+fn a_property_of_a_type_a_later_directory_import_gives_holds_its_component() {
+    let h = engine();
+    let card = ljos_engine::MetaBuilder::new("Card")
+        .base(<support::Item as ljos_engine::LjosType>::static_meta())
+        .build_shared();
+    h.engine.register_type_as(
+        "QtQuick",
+        ljos_engine::Version::new(2, 0),
+        "Rectangle",
+        card,
+    );
+    h.files(&[
+        (
+            "Main",
+            "import QtQuick\nimport \"parts\"\nItem {\n  Rectangle { id: local }\n  \
+             property Rectangle held: local\n  property bool holds: held === local\n}\n",
+        ),
+        ("parts/Rectangle", "import QtQuick\nItem {}\n"),
+    ]);
+    let root = h
+        .engine
+        .create_from_url("Main", None, Vec::new())
+        .expect("Main.qml creates");
+    assert_eq!(h.get(root, "holds"), Value::Bool(true), "{:?}", h.log());
+}
+
+/// An inline component comes before every import: a property declared with
+/// its name holds one, though a module the file imports registers a type of
+/// its own under the name.
+#[test]
+fn a_property_of_an_inline_component_named_as_a_module_alias_holds_one() {
+    let h = engine();
+    let card = ljos_engine::MetaBuilder::new("Card")
+        .base(<support::Item as ljos_engine::LjosType>::static_meta())
+        .build_shared();
+    h.engine.register_type_as(
+        "QtQuick",
+        ljos_engine::Version::new(2, 0),
+        "Rectangle",
+        card,
+    );
+    let root = h.load(
+        "import QtQuick\nItem {\n  component Rectangle: Item {}\n  Rectangle { id: local }\n  \
+         property Rectangle held: local\n  property bool holds: held === local\n}\n",
+    );
+    assert_eq!(h.get(root, "holds"), Value::Bool(true), "{:?}", h.log());
+}

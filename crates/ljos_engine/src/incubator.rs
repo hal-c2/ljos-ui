@@ -1092,13 +1092,7 @@ impl Engine {
             Some((alias, bare)) => (Some(alias), bare),
             None => (None, name),
         };
-        let found = file.ir.imports.iter().find_map(|i| match &i.source {
-            ljos_ir::ImportSource::Module(m) if i.alias.as_deref() == alias && !i.in_project => {
-                self.lookup_type(m, bare)
-            }
-            _ => None,
-        });
-        let mut meta = found?;
+        let mut meta = self.selected_native(file, alias, bare)?;
         // A type registered under another name (`AbstractControl` for the
         // templates' `Control`), static or shared, is that type, which
         // objects inherit by its own name. A face resolves to what it is
@@ -1110,6 +1104,83 @@ impl Engine {
             meta = of.clone();
         }
         Some(meta.name.to_string())
+    }
+
+    /// The native type the name `bare`, read through the import named
+    /// `alias`, is in `file`, chosen as the compiler chose it: the file's
+    /// inline components first, then its imports from the last to the
+    /// first, then the files beside it, and a `.ljos` file's prelude after
+    /// everything else. None when what the name is there is a component
+    /// of a file, which is no face and has no other name. A module of the
+    /// project's own is passed by: its types are files the runtime has no
+    /// module of.
+    fn selected_native(
+        &self,
+        file: &LoadedFile,
+        alias: Option<&str>,
+        bare: &str,
+    ) -> Option<MetaRef> {
+        if alias.is_none() && file.find_component(Some(bare)).is_some() {
+            return None;
+        }
+        let ir = &file.ir;
+        let named = |i: &&ljos_ir::Import| i.alias.as_deref() == alias;
+        for i in ir.imports.iter().rev().filter(named) {
+            if ir.from_prelude(i) {
+                continue;
+            }
+            match &i.source {
+                ljos_ir::ImportSource::Module(m) if !i.in_project => {
+                    if let Some(meta) = self.lookup_type(m, bare) {
+                        return Some(meta);
+                    }
+                }
+                ljos_ir::ImportSource::Path(dir)
+                    if self.directory_has_component(file, dir, bare) =>
+                {
+                    return None;
+                }
+                _ => {}
+            }
+        }
+        let prelude = ir
+            .imports
+            .iter()
+            .filter(named)
+            .filter(|i| ir.from_prelude(i))
+            .find_map(|i| match &i.source {
+                ljos_ir::ImportSource::Module(m) => self.lookup_type(m, bare),
+                ljos_ir::ImportSource::Path(_) => None,
+            })?;
+        // Asked only when the prelude has the name: a file beside this one
+        // comes before it.
+        if alias.is_none() && self.directory_has_component(file, ".", bare) {
+            return None;
+        }
+        Some(prelude)
+    }
+
+    /// Whether the directory `file` imports as `dir` (`.` for its own) has
+    /// a component file called `name` other than `file`. A script imported
+    /// by path has no types.
+    fn directory_has_component(&self, file: &LoadedFile, dir: &str, name: &str) -> bool {
+        if ljos_ir::is_script_path(dir) {
+            return false;
+        }
+        let key =
+            crate::loader::join_url(&file.key, &format!("{}/{name}", dir.trim_end_matches('/')));
+        if key == file.key {
+            return false;
+        }
+        let source = {
+            let loader = self.inner.loader.borrow();
+            if loader.files.contains_key(&key) {
+                return true;
+            }
+            loader.source.clone()
+        };
+        // Asked outside the borrow: a source may compile the file to tell.
+        source.is_some_and(|s| s.contains(&key))
     }
 
     /// The type a [`TypeRef`] names, seen from `file`.
