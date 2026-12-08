@@ -2456,7 +2456,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             self.report(
                 Code::TsAssignType,
                 format!(
-                    "this call takes 1 type arguments, and is given {}",
+                    "this call takes 1 type argument, and is given {}",
                     written.params.len()
                 ),
                 written.span,
