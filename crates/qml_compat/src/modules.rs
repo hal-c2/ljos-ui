@@ -307,6 +307,20 @@ pub(crate) fn missing(uri: &str) -> Option<&'static str> {
         .map(|(_, missing)| *missing)
 }
 
+/// Whether `uri` names one of the toolkit's modules, Qt's or Ljós's, as
+/// against one of the program's own. Every module Qt ships is under `Qt`
+/// (`QtQuick`, `QtQuick3D`, `Qt.labs.platform`, `Qt5Compat.…`), so this is
+/// read off the name, not off the type table: it answers the same where the
+/// table is left out (`LJOS_QT_TYPES=none`).
+pub(crate) fn is_toolkit_s(uri: &str) -> bool {
+    let first = uri.split('.').next().unwrap_or(uri);
+    first == "Ljos"
+        || first == "Qt"
+        || first.strip_prefix("Qt").is_some_and(|rest| {
+            rest.starts_with(|c: char| c.is_ascii_uppercase() || c.is_ascii_digit())
+        })
+}
+
 /// The Qt module `uri`, when it is one a style is built from
 /// (`QtQuick.Templates`, `QtQuick.Controls.impl`, a style's `impl`) and the
 /// table describes it. Ljós's API has nothing of it, so a lowered file

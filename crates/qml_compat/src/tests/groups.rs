@@ -603,7 +603,7 @@ fn a_module_the_project_does_not_have_as_files_keeps_the_file() {
     );
     assert_eq!(
         kept("import QtQuick\nimport Elsewhere\nItem { }\n").0,
-        "it imports `Elsewhere`, which is not lowered yet"
+        "it imports `Elsewhere`, a module of the program's own, not one of Qt's: neither a description of its types (`ljostypes.json`) nor the import path has it"
     );
     assert_eq!(
         kept("import QtQuick\nimport Gauges as G\nItem { G.Dial { } }\n").0,

@@ -236,7 +236,11 @@ impl<'s> Scope<'s> {
                         let uri = other.to_owned();
                         let cause = match modules::missing(other) {
                             Some(missing) => Cause::NoLjosApi { uri, missing },
-                            None => Cause::ModuleNotLowered { uri },
+                            None if modules::is_toolkit_s(other) => Cause::ModuleNotLowered { uri },
+                            // Its names may be any type's, a Qt type's
+                            // among them, so the file waits for what
+                            // describes them rather than guess.
+                            None => Cause::ProgramModule { uri },
                         };
                         return Err(no(cause, at));
                     }

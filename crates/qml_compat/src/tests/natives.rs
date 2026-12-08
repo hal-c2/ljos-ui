@@ -133,7 +133,7 @@ fn a_module_of_the_programs_own_types_is_lowered_with_its_import_as_written() {
     ) else {
         panic!("lowered");
     };
-    assert!(kept.to_string().contains("not lowered yet"), "{}", kept);
+    assert!(kept.to_string().contains("the program's own"), "{}", kept);
 }
 
 #[test]
