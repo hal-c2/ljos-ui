@@ -41,6 +41,12 @@ Rectangle {
     id: page
     width: 480
     height: 240
+    Accessible.role: Accessible.Button
+    Accessible.name: "Resize"
+    activeFocusOnTab: true
+    Keys.onSpacePressed: page.width = page.width === 480 ? 320 : 480
+    border.color: palette.highlight
+    border.width: activeFocus ? 2 : 0
     fill: size.compact ? palette.button : palette.base
 
     Breakpoint {
@@ -132,6 +138,12 @@ Rectangle {
     objectName: "page"
     width: 480
     height: 240
+    Accessible.role: Accessible.Button
+    Accessible.name: "Resize"
+    activeFocusOnTab: true
+    Keys.onSpacePressed: page.width = page.width === 480 ? 320 : 480
+    border.color: palette.highlight
+    border.width: activeFocus ? 2 : 0
     fill: breakpoint.compact ? palette.button : palette.base
 
     Size.Breakpoint {
@@ -170,6 +182,12 @@ Rectangle {
     height: 240
     property int turns: 0
     property int taps: 0
+    Accessible.role: Accessible.Button
+    Accessible.name: "Count taps"
+    activeFocusOnTab: true
+    Keys.onSpacePressed: root.taps = root.taps + 1
+    border.color: palette.highlight
+    border.width: activeFocus ? 2 : 0
 
     Controller {
         onUpdated: root.turns = root.turns + 1

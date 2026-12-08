@@ -24,6 +24,8 @@ Item {
     PointerArea {
         Accessible.role: Accessible.Button
         Accessible.name: "Under"
+        activeFocusOnTab: true
+        Keys.onSpacePressed: root.under++
         width: 100
         height: 100
         onClicked: root.under++
@@ -36,12 +38,16 @@ Item {
     PointerArea {
         Accessible.role: Accessible.Button
         Accessible.name: "Over"
+        activeFocusOnTab: true
+        Keys.onSpacePressed: root.over++
         width: 50
         height: 50
         onClicked: root.over++
         Rectangle {
             anchors.fill: parent
             fill: palette.highlight
+            border.color: palette.highlightedText
+            border.width: parent.activeFocus ? 2 : 0
         }
     }
     Text {
@@ -76,6 +82,10 @@ Item {
     Rectangle {
         Accessible.role: Accessible.Button
         Accessible.name: "Box"
+        activeFocusOnTab: true
+        Keys.onSpacePressed: box.tapped = "single"
+        border.color: palette.windowText
+        border.width: activeFocus ? 2 : 0
         id: box
         x: 50; y: 50
         width: 100; height: 100
@@ -161,6 +171,8 @@ Item {
         PointerArea {
             Accessible.role: Accessible.Button
             Accessible.name: "Drag box"
+            // a drag has no key form here: the keyboard passes it by
+            Accessible.focusable: false
             anchors.fill: parent
             onPressed: box.DragSource.active = true
             onReleased: box.DragSource.drop()
