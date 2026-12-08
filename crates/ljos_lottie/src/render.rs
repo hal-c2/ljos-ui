@@ -362,6 +362,7 @@ fn geometry(shape: &Shape, t: f64) -> Option<BezPath> {
             Some(ellipse(point(position, t), size / 2.0))
         }
         Shape::Path(bez) => Some(bez_path(&bez.at(t))),
+        Shape::Reversed(inner) => geometry(inner, t).map(|p| p.reverse_subpaths()),
         Shape::Star {
             star,
             points,
@@ -945,6 +946,57 @@ mod tests {
             panic!("{els:?}")
         };
         assert_eq!(end, Point::new(70.0, 50.0));
+    }
+
+    #[test]
+    fn a_reversed_ellipse_starts_at_its_top_and_goes_anticlockwise() {
+        let c = one_layer(
+            r#"{"ty":"el","d":3,"p":{"a":0,"k":[50,50]},"s":{"a":0,"k":[40,20]}},
+               {"ty":"fl","c":{"a":0,"k":[1,0,0,1]}}"#,
+        );
+        let ops = render(&c, 0.0, Affine::IDENTITY);
+        let els = elements(&ops[0].path);
+        assert_eq!(els[0], PathEl::MoveTo(Point::new(50.0, 40.0)));
+        let PathEl::CurveTo(_, _, end) = els[1] else {
+            panic!("{els:?}")
+        };
+        assert_eq!(end, Point::new(30.0, 50.0));
+    }
+
+    #[test]
+    fn only_direction_three_reverses() {
+        for d in [1, 2] {
+            let c = one_layer(&format!(
+                r#"{{"ty":"el","d":{d},"p":{{"a":0,"k":[50,50]}},"s":{{"a":0,"k":[40,20]}}}},
+                   {{"ty":"fl","c":{{"a":0,"k":[1,0,0,1]}}}}"#
+            ));
+            let ops = render(&c, 0.0, Affine::IDENTITY);
+            let PathEl::CurveTo(_, _, end) = elements(&ops[0].path)[1] else {
+                panic!("d {d}")
+            };
+            assert_eq!(end, Point::new(70.0, 50.0), "d {d}");
+        }
+    }
+
+    #[test]
+    fn a_trim_follows_a_reversed_shape() {
+        // The first quarter of an ellipse drawn the other way round is
+        // its top left, from the top to the left.
+        let c = one_layer(
+            r#"{"ty":"el","d":3,"p":{"a":0,"k":[50,50]},"s":{"a":0,"k":[40,40]}},
+               {"ty":"tm","s":{"a":0,"k":0},"e":{"a":0,"k":25},"o":{"a":0,"k":0},"m":1},
+               {"ty":"st","c":{"a":0,"k":[1,1,1,1]},"o":{"a":0,"k":100},"w":{"a":0,"k":2}}"#,
+        );
+        let ops = render(&c, 0.0, Affine::IDENTITY);
+        let b = ops[0].path.bounding_box();
+        assert!(
+            (b.x0 - 30.0).abs() < 0.1 && (b.y0 - 30.0).abs() < 0.1,
+            "{b:?}"
+        );
+        assert!(
+            (b.x1 - 50.0).abs() < 0.1 && (b.y1 - 50.0).abs() < 0.1,
+            "{b:?}"
+        );
     }
 
     #[test]
