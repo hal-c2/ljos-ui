@@ -32,7 +32,7 @@ Item {
 }
 ```
 
-A property marked `readonly` must be initialised where it is declared and cannot be assigned to later, although `Component.createObject` can pass an initial override for it. A property declared with an object type (including one qualified through an import namespace such as `T.Control`) starts as `null` until an object is assigned to it. Properties declared on native Rust types with `#[derive(LjosObject)]` are `final` and cannot be shadowed in `.ljos` or `.qml` files.
+A property marked `readonly` must be initialised where it is declared and cannot be assigned to later, although `Component.createObject` can pass an initial override for it. A property declared with an object type (including one qualified through an import namespace such as `Controls.AbstractButton`) starts unset until an object is assigned to it (`null` in Qt's QML). Properties declared on native Rust types with `#[derive(LjosObject)]` are `final` and cannot be shadowed in `.ljos` or `.qml` files.
 
 A component can also mark one property as `default property`. Children written inside the component's own definition still go into the default property of the base type it extends; only children written by users of the component are directed into the component's declared `default property`.
 

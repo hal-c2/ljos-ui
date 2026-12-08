@@ -182,7 +182,7 @@ Item {
 }
 ```
 
-Initial property maps passed to `createObject` and `incubateObject` accept top-level properties, dotted value-type members (`"font.pixelSize": 31`), grouped properties (`"border.width": 4`), and attached properties (`"Layout.fillWidth": true`, `"Accessible.name": "Open panel"`). Passing `bind(...)` for a top-level property installs a live binding in `setSource`, `createObject`, and `incubateObject`. For a dotted value-type member such as `"font.pixelSize"`, `createObject` evaluates the `bind` once at creation, whereas `incubateObject` keeps the member bound to the expression.
+Initial property maps passed to `createObject` and `incubateObject` accept top-level properties, dotted value-type members (`"font.size": 20`; `font.pixelSize` in Qt's QML), grouped properties (`"border.width": 4`), and attached properties (`"Layout.fillWidth": true`, `"Accessible.name": "Open panel"`). Passing `bind(...)` for a top-level property installs a live binding in `setSource`, `createObject`, and `incubateObject`. For a dotted value-type member such as `"font.size"`, `createObject` evaluates the `bind` once at creation, whereas `incubateObject` keeps the member bound to the expression.
 
 To remove a dynamically created object, call `object.destroy()` (or `object.destroy(delayMs)`). Destruction runs `Component.onDestruction` handlers on child objects before their parent.
 

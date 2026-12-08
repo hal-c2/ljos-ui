@@ -159,7 +159,7 @@ Window {
 }
 ```
 
-The translated strings carry their number as `%1`, so a translator can put it where the language wants it.
+In `plural`, `#` stands for the number, so a translator gives each plural form its own words and puts the number where the language wants it.
 
 ## Waiting in a step
 
