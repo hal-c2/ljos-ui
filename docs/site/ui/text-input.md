@@ -26,24 +26,19 @@ Watch out for the differences between `TextInput`, `TextEdit` and `readOnly`:
 ```ljos
 import Ljos.Ui
 import Ljos.Core
-import Ljos.Controls
 
-ScrollView {
-    implicitWidth: 320
-    implicitHeight: 160
-    Item {
-        width: 200; height: 80
+Item {
+    width: 200; height: 80
 
-        TextEdit {
-            Accessible.name: t`Notes`
-            activeFocusOnTab: true
-            padding: 5
-            color: palette.windowText
-            width: 180
-            wrapMode: TextEdit.WordWrap
-            text: "one two three four five six seven"
-            selectByMouse: true
-        }
+    TextEdit {
+        Accessible.name: t`Notes`
+        activeFocusOnTab: true
+        padding: 5
+        color: palette.windowText
+        width: 180
+        wrapMode: TextEdit.WordWrap
+        text: "one two three four five six seven"
+        selectByMouse: true
     }
 }
 ```
@@ -53,39 +48,34 @@ The `TextEdit` wraps its text at word boundaries inside 180 pixels, and double-c
 ```ljos
 import Ljos.Ui
 import Ljos.Core
-import Ljos.Controls
 
-ScrollView {
-    implicitWidth: 320
-    implicitHeight: 160
-    Item {
-        width: 200; height: 60
+Item {
+    width: 200; height: 60
 
-        TextInput {
-            id: field
-            Accessible.name: t`Text to copy`
-            activeFocusOnTab: true
-            padding: 5
-            color: palette.windowText
-            width: 180
-            readOnly: true
-            focus: true
-            text: "Copy this text"
-            selectByMouse: true
-            Rectangle {
-                anchors.fill: parent
-                fill: "transparent"
-                border.color: palette.highlight
-                border.width: 2
-                visible: parent.activeFocus
-            }
+    TextInput {
+        id: field
+        Accessible.name: t`Text to copy`
+        activeFocusOnTab: true
+        padding: 5
+        color: palette.windowText
+        width: 180
+        readOnly: true
+        focus: true
+        text: "Copy this text"
+        selectByMouse: true
+        Rectangle {
+            anchors.fill: parent
+            fill: "transparent"
+            border.color: palette.highlight
+            border.width: 2
+            visible: parent.activeFocus
         }
+    }
 
-        Text {
-            y: 30
-            color: palette.windowText
-            text: field.selectedText === "" ? "Nothing selected" : `Selected: ${field.selectedText}`
-        }
+    Text {
+        y: 30
+        color: palette.windowText
+        text: field.selectedText === "" ? "Nothing selected" : `Selected: ${field.selectedText}`
     }
 }
 ```
@@ -119,31 +109,26 @@ Assigning an `IntValidator`, `DoubleValidator` or `RegularExpressionValidator` t
 ```ljos
 import Ljos.Ui
 import Ljos.Core
-import Ljos.Controls
 
-ScrollView {
-    implicitWidth: 320
-    implicitHeight: 160
-    Item {
-        width: 200; height: 60
+Item {
+    width: 200; height: 60
 
-        TextInput {
-            id: field
-            Accessible.name: t`A number from 10 to 99`
-            activeFocusOnTab: true
-            padding: 5
-            color: palette.windowText
-            width: 180
-            focus: true
-            font.size: 14
-            validator: IntValidator { bottom: 10; top: 99 }
-        }
+    TextInput {
+        id: field
+        Accessible.name: t`A number from 10 to 99`
+        activeFocusOnTab: true
+        padding: 5
+        color: palette.windowText
+        width: 180
+        focus: true
+        font.size: 14
+        validator: IntValidator { bottom: 10; top: 99 }
+    }
 
-        // ljos-allow(color-scheme-ignored): this green and red stand 3:1 apart from light and dark alike
-        Rectangle {
-            y: 30; width: 180; height: 4
-            fill: field.acceptableInput ? "#308030" : "#c03030"
-        }
+    // ljos-allow(color-scheme-ignored): this green and red stand 3:1 apart from light and dark alike
+    Rectangle {
+        y: 30; width: 180; height: 4
+        fill: field.acceptableInput ? "#308030" : "#c03030"
     }
 }
 ```
@@ -165,25 +150,20 @@ Use `echoMode` to mask sensitive input while keeping the underlying `text`:
 ```ljos
 import Ljos.Ui
 import Ljos.Core
-import Ljos.Controls
 
-ScrollView {
-    implicitWidth: 320
-    implicitHeight: 160
-    Item {
-        width: 200; height: 40
+Item {
+    width: 200; height: 40
 
-        TextInput {
-            Accessible.name: t`Password`
-            activeFocusOnTab: true
-            padding: 5
-            color: palette.windowText
-            width: 180
-            focus: true
-            echoMode: TextInput.PasswordEchoOnEdit
-            passwordCharacter: "*"
-            maximumLength: 12
-        }
+    TextInput {
+        Accessible.name: t`Password`
+        activeFocusOnTab: true
+        padding: 5
+        color: palette.windowText
+        width: 180
+        focus: true
+        echoMode: TextInput.PasswordEchoOnEdit
+        passwordCharacter: "*"
+        maximumLength: 12
     }
 }
 ```

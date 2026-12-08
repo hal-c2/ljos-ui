@@ -45,21 +45,17 @@ import Ljos.Core
 import Ljos.Layout
 import Ljos.Controls
 
-ScrollView {
-    implicitWidth: 320
-    implicitHeight: 160
-    Column {
-        width: 300
-        TextField {
-            id: path
-            objectName: "path"
-            Accessible.name: t`Path`
-            width: parent.width
-        }
-        Text {
-            objectName: "name"
-            text: path.text.slice(path.text.lastIndexOf("/") + 1)
-        }
+Column {
+    width: 300
+    TextField {
+        id: path
+        objectName: "path"
+        Accessible.name: t`Path`
+        width: parent.width
+    }
+    Text {
+        objectName: "name"
+        text: path.text.slice(path.text.lastIndexOf("/") + 1)
     }
 }
 ```
