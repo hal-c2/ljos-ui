@@ -111,7 +111,7 @@ Window {
 
 Keep in mind that closing a window only hides it—it does not exit the application. Call `App.quit()` when you want the application to terminate.
 
-When an application has multiple windows, only the active window (`App.active`, `App.state`) gives `activeFocus` to its focused item. Declaring a `Window` inside another `Window` makes the inner window transient for the outer one (`transientParent`): it is a separate top-level window and is not shown automatically when the outer window is shown, but while the transient window holds keyboard focus, the parent window remains active. A `Dialog` has no position of its own: centre it by setting `anchors.centerIn: parent` (inside an `ApplicationWindow`, the window's content item) or by giving it `x` and `y`. Open popups stay in the window where they were opened and move with their parent item.
+When an application has multiple windows, only the active window (the one whose `active` is `true`) gives `activeFocus` to its focused item. Declaring a `Window` inside another `Window` makes the inner window transient for the outer one (`transientParent`): it is a separate top-level window and is not shown automatically when the outer window is shown, but while the transient window holds keyboard focus, the parent window remains active. A `Dialog` has no position of its own: centre it by setting `anchors.centerIn: parent` (inside an `ApplicationWindow`, the window's content item) or by giving it `x` and `y`. Open popups stay in the window where they were opened and move with their parent item.
 
 ## Limits
 
