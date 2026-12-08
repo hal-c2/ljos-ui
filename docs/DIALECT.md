@@ -304,8 +304,9 @@ The phase-1 slice (`crates/ljos_quick/src/ljos_ui.rs`):
   and `ViewTransition`, which tells a `Transition` of a view or an
   arrangement the child it moves. DECISION: a `Window`
   keeps `color`: it is what is behind the window's items, not a fill, and
-  Qt's `Window` is no `Rectangle`. `Window` and `Screen` come from
-  `ljos_controls`, which builds them, into the same module.
+  Qt's `Window` is no `Rectangle`. `Window`, `WindowContainer` (another
+  window shown in an item's place, laid out as the item is) and `Screen`
+  come from `ljos_controls`, which builds them, into the same module.
 
 DECISION: `Gradient` and `GradientStop` come with the shapes. A shape's
 gradient is a `Gradient`, and its stops are `GradientStop`s, so a file
@@ -1817,6 +1818,7 @@ renames are theirs: they follow when those types are in `Ljos.Ui`.
 | attached `Drag`, `DropArea` | `DragSource`, `DropArea` | mechanical; built |
 | `Flickable` | `Flickable` | none |
 | `Image`, `Window`, `Screen`, `TextInput`, `TextEdit`, `TextMetrics`, `FontMetrics`, `Shortcut`, `StandardKey`, `FocusScope`, the `Application` singleton, attached `Keys` and `Accessible` | the same | none; a `QtQuick.Window` import leaves its line empty, since its types are `QtQuick`'s. `FocusScope` is Qt's explicit scope while §18's choice is open |
+| `WindowContainer` | the same | none; the window it is given is drawn where the container is, as large as the container, and the container given no size is as large as its window |
 | `ListModel` of constants | `list<T>` | mechanical, with a generated row type in `<File>.rows.ts` (§4.8). Built |
 | `ListModel` edited | `ListModel` | none |
 | `XmlListModel`, `FolderListModel` | `XmlModel` (decoder), `FolderModel` | mechanical |
