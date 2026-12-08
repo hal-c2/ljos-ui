@@ -143,6 +143,6 @@ You can tune virtualisation and transitions with these properties and attached s
 
 ## See also
 
-- [Models in QML](./models.md)
+- [Models](./models.md)
 - [Repeater, Instantiator, and DelegateChooser](./repeater-and-delegates.md)
 - [PathView, TableView, TreeView, and Flickable](./other-views.md)

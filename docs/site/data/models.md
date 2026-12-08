@@ -1,10 +1,10 @@
 ---
-title: Models in QML
+title: Models
 description: Feed rows of data into views and repeaters with ListModel, numbers, arrays, ObjectModel, DelegateModel, XmlListModel, JsonListModel, and FolderListModel.
 section: data
 order: 1
 ---
-# Models in QML
+# Models
 
 Models supply rows of data to views and repeaters. You use `ListModel` when you want a mutable table of rows with named roles, plain numbers or arrays for simple lists, `ObjectModel` when the visual items already exist, `DelegateModel` when you want to bundle a model with its delegate and filter rows by group, `XmlListModel` to read XML documents, `JsonListModel` to read JSON, and `FolderListModel` to list files and folders on disk.
 
@@ -290,7 +290,7 @@ When the data changes, the model says only what differs, so delegates of unchang
 Be aware of how `JsonListModel` handles bad data and reading again:
 
 - JSON that cannot be used, or a file that cannot be read, keeps the rows, sets `status` to `Error` and `error` to the reason with its line and column, and logs it. The next good read clears it.
-- Under `ljos run --watch`, a saved `source` file is read again after the quiet time, with no reload of the QML and no `Loading` status. Elsewhere, call `reload()`: nothing polls a file.
+- Under `ljos run --watch`, a saved `source` file is read again after the quiet time, with no reload of the UI file and no `Loading` status. Elsewhere, call `reload()`: nothing polls a file.
 - A document is capped at 64 MiB.
 
 ## FolderListModel

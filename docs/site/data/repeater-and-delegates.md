@@ -143,6 +143,6 @@ Here `inst.count` is `2`, and `inst.object.shown` reads `"x"` from the first cre
 
 ## See also
 
-- [Models in QML](./models.md)
+- [Models](./models.md)
 - [ListView and GridView](./list-and-grid-views.md)
 - [PathView, TableView, TreeView, and Flickable](./other-views.md)
