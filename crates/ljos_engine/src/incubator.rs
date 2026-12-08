@@ -1013,7 +1013,7 @@ impl Engine {
                     let inner = self.faced_name(file, inner_ty);
                     TypeTag::List(Some(Atom::intern(inner.as_deref().unwrap_or(inner_ty))))
                 } else {
-                    self.faced(file, property_type(&p.ty, &own_enums, &aliases))
+                    self.faced(file, &p.ty, property_type(&p.ty, &own_enums, &aliases))
                 };
                 if p.is_default {
                     flags |= PropertyFlags::DEFAULT;
@@ -1038,7 +1038,7 @@ impl Engine {
                         (
                             Atom::new(&p.name),
                             p.ty.as_deref().map_or(TypeTag::Var, |t| {
-                                self.faced(file, property_type(t, &own_enums, &aliases))
+                                self.faced(file, t, property_type(t, &own_enums, &aliases))
                             }),
                         )
                     })
@@ -1071,9 +1071,11 @@ impl Engine {
     /// A declared object type `tag` names, as the type it holds: a face
     /// (`Object`, Ljos.Core's `QtObject`) holds what the type it faces
     /// holds, so the check of what is assigned asks for that type's name.
-    fn faced(&self, file: &LoadedFile, tag: TypeTag) -> TypeTag {
+    fn faced(&self, file: &LoadedFile, written: &str, tag: TypeTag) -> TypeTag {
         match &tag {
-            TypeTag::Object(Some(name)) => match self.faced_name(file, name) {
+            // As written, so that `Controls.AbstractControl` is looked up
+            // through the import named `Controls`.
+            TypeTag::Object(Some(_)) => match self.faced_name(file, written) {
                 Some(faced) => TypeTag::parse(&faced),
                 None => tag,
             },
@@ -1096,6 +1098,12 @@ impl Engine {
             _ => None,
         });
         let mut meta = found?;
+        // A native type registered under another name (`AbstractControl`
+        // for the templates' `Control`) is that type, which objects
+        // inherit by its own name.
+        if matches!(meta, MetaRef::Static(_)) && *meta.name != *bare {
+            return Some(meta.name.to_string());
+        }
         meta.face_of()?;
         while let Some(of) = meta.face_of() {
             meta = of.clone();

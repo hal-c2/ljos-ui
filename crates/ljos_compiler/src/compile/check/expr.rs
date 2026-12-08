@@ -604,7 +604,8 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 && let Some(ty) = self.context_value(name)
             {
                 self.context_reads.push(id.span);
-                return ty;
+                // What a branch knows of it, as of any other name.
+                return self.fact(name, None).unwrap_or(ty);
             }
             return web_or_untyped(self);
         };
@@ -1244,7 +1245,19 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             optional,
             written: None,
         };
+        // An optional parameter takes `undefined`, as a written
+        // `precision?: number` does, so a later one can be given.
         let sig = |checker: &mut Self, params: Vec<Param>, ret: Ty| {
+            let params: Vec<Param> = params
+                .into_iter()
+                .map(|p| match p.optional {
+                    true => Param {
+                        ty: checker.arena.or(p.ty, Ty::UNDEFINED),
+                        ..p
+                    },
+                    false => p,
+                })
+                .collect();
             checker.arena.function(Sig {
                 generics: Box::new([]),
                 params: params.into_boxed_slice(),
@@ -2466,15 +2479,17 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         }
         if let Some(elem) = written.and_then(|written| written.params.first()) {
             let elem = self.annot(elem);
-            let ret = self.arena.array(elem, false);
-            let f = self.arena.function(Sig {
-                generics: Box::new([]),
-                params: Box::new([]),
-                rest: Some(elem),
-                ret,
-                guard: None,
-            });
-            return self.apply(f, &call.arguments, call.span);
+            for argument in &call.arguments {
+                let ty = match argument {
+                    Argument::SpreadElement(spread) => self.spread_items(spread),
+                    _ => self.argument(argument, Some(elem)),
+                };
+                if !self.takes(elem, ty) {
+                    let wanted = self.word(elem);
+                    self.check_assign("items", elem, &wanted, ty, argument.span());
+                }
+            }
+            return self.arena.array(elem, false);
         }
         if call.arguments.is_empty() {
             return self.untyped(
@@ -2485,7 +2500,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         }
         let mut given = Vec::new();
         for argument in &call.arguments {
-            given.push(self.argument(argument, None));
+            given.push(match argument {
+                Argument::SpreadElement(spread) => self.spread_items(spread),
+                _ => self.argument(argument, None),
+            });
         }
         if given.contains(&Ty::ERROR) {
             return Ty::ERROR;
@@ -2493,6 +2511,16 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         let items = self.arena.union(given);
         let elem = self.arena.widen(items);
         self.arena.array(elem, false)
+    }
+
+    /// What `...items` gives a call one by one: an array's items, as
+    /// `[...items]` reads them.
+    fn spread_items(&mut self, spread: &SpreadElement<'a>) -> Ty {
+        let ty = self.expr(&spread.argument, None);
+        match *self.arena.kind(ty) {
+            Kind::Array { elem, .. } => elem,
+            _ => Ty::ERROR,
+        }
     }
 
     /// `array.reduce(callback, initial)`: what the callback gives, which it
