@@ -1,13 +1,13 @@
 ---
 title: Properties and Bindings
-description: Declare typed, readonly, default, and alias properties in QML, write reactive bindings, and control how values update and convert.
+description: Declare typed, readonly, default, and alias properties in Ljós, write reactive bindings, and control how values update and convert.
 section: language
 order: 2
 ---
 
 # Properties and Bindings
 
-After reading this page, you will be able to declare properties of any QML type, write reactive bindings and aliases, replace or restore bindings from JavaScript, and predict how values convert and update.
+After reading this page, you will be able to declare properties of any type, write reactive bindings and aliases, replace or restore bindings from JavaScript, and predict how values convert and update.
 
 ## Property declarations
 
@@ -31,13 +31,13 @@ Item {
 }
 ```
 
-A property marked `readonly` must be initialised where it is declared and cannot be assigned to later, although `Component.createObject` can pass an initial override for it. A property declared with an object type (including one qualified through an import namespace such as `T.Control`) starts as `null` until an object is assigned to it. Properties declared on native Rust types with `#[derive(LjosObject)]` are `final` and cannot be shadowed in QML.
+A property marked `readonly` must be initialised where it is declared and cannot be assigned to later, although `Component.createObject` can pass an initial override for it. A property declared with an object type (including one qualified through an import namespace such as `T.Control`) starts as `null` until an object is assigned to it. Properties declared on native Rust types with `#[derive(LjosObject)]` are `final` and cannot be shadowed in `.ljos` or `.qml` files.
 
 A component can also mark one property as `default property`. Children written inside the component's own definition still go into the default property of the base type it extends; only children written by users of the component are directed into the component's declared `default property`.
 
 ## Value types, colours, enums, and lists
 
-QML includes structured value types (`point`, `size`, `rect`, `vector2d`, `vector3d`, `vector4d`, `quaternion`, `color`, and `font`). Two value-type instances with the same contents compare equal with both `==` and `===`. Most value-type properties start at zero when declared without a value, except `size`, which starts at `-1` by `-1`, and `color`, which starts as an invalid colour (`unset.valid === false`, while reading as `"#000000"`).
+Ljós includes structured value types (`point`, `size`, `rect`, `vector2d`, `vector3d`, `vector4d`, `quaternion`, `color`, and `font`). Two value-type instances with the same contents compare equal with `===` (and with `==` in Qt's QML). Most value-type properties start at zero when declared without a value, except `size`, which starts at `-1` by `-1`, and `color`, which starts as an invalid colour (`unset.valid === false`, while reading as `"#000000"`).
 
 You can bind or assign individual fields of a value-type property, grouped property, or attached property using either dotted notation or a group block:
 
@@ -79,7 +79,7 @@ Item {
 
 You make a colour from its channels with `rgba`, `hsla` and `hsva`, and `Color.of(c)` reads a colour and shades it with `.lighter(f)`, `.darker(f)`, `.tint(c)`, `.alpha(a)` and `.equals(c)` (see [Colours, the app and enums](values-and-the-app.md)). A font's `size` must be a positive integer (fractions are rounded, zero or negative values are ignored, and `NaN` throws an error from script), and its `weight` is held between `1` and `1000`.
 
-Enumeration properties such as `Text.align` or `ScrollBar.policy` accept enum keys (`Text.AlignHCenter`, `ScrollBar.AlwaysOn`, `ScrollBar.Policy.AlwaysOff`) or key names as strings (`"AlignHCenter"`). Plain numbers written directly in QML source for an enum property are rejected when the file loads, whereas numbers assigned from JavaScript are rounded (or throw an `Error` if `NaN`). Flag properties combine keys with bitwise OR, such as `MouseButton.Left | MouseButton.Right` or `Popup.CloseOnEscape | Popup.CloseOnPressOutside`.
+Enumeration properties such as `Text.align` or `ScrollBar.policy` accept enum keys (`Text.AlignHCenter`, `ScrollBar.AlwaysOn`, `ScrollBar.Policy.AlwaysOff`) or key names as strings (`"AlignHCenter"`). Plain numbers written directly in `.ljos` or `.qml` source for an enum property are rejected when the file loads, whereas numbers assigned from JavaScript are rounded (or throw an `Error` if `NaN`). Flag properties combine keys with bitwise OR, such as `MouseButton.Left | MouseButton.Right` or `Popup.CloseOnEscape | Popup.CloseOnPressOutside`.
 
 For sequences, `unknown` and `list<T>` behave differently:
 
@@ -88,9 +88,9 @@ For sequences, `unknown` and `list<T>` behave differently:
 
 ## Reactive bindings and `bind`
 
-Any JavaScript expression on the right-hand side of `:` in QML sets up a reactive binding. Whenever a property read by the binding changes, the bound property updates automatically.
+Any expression on the right-hand side of `:` sets up a reactive binding. Whenever a property read by the binding changes, the bound property updates automatically.
 
-You can also write a block binding in braces `{ ... }`. In QML, a block binding evaluates to its last expression statement without needing an explicit `return` keyword (unless the braces start with a string or number followed by a colon, such as `{ "k": 1 }`, which is parsed as an object literal).
+You can also write a block binding in braces `{ ... }`. A block binding evaluates to its last expression statement without needing an explicit `return` keyword (unless the braces start with a string or number followed by a colon, such as `{ "k": 1 }`, which is parsed as an object literal).
 
 An imperative assignment (`b = 10`) in a function or handler breaks an existing binding on `b`, even if the assigned value equals the value `b` already held. To install a new reactive binding from JavaScript, assign `bind(fn)` from `Ljos.Core` (Qt writes `Qt.binding(fn)`):
 
@@ -209,7 +209,7 @@ When a `Synchronizer` is created, the source gives its initial value to the targ
 
 ## See also
 
-- [QML in Ljós](overview.md)
+- [The Ljós language](overview.md)
 - [Signals and handlers](signals-and-handlers.md)
 - [TypeScript and JavaScript](javascript.md)
 - [States and transitions](states-and-transitions.md)

@@ -261,6 +261,6 @@ Inside a `Transition`, you can use animations such as `NumberAnimation`, `Rotati
 
 ## See also
 
-- [QML in Ljós](overview.md)
+- [The Ljós language](overview.md)
 - [Properties and bindings](properties-and-bindings.md)
 - [Signals and handlers](signals-and-handlers.md)
