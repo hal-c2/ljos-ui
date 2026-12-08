@@ -15,9 +15,8 @@ lottiefiles/shape-modifiers/offset-path-round.json offset-path: not built, the s
 lottiefiles/shape-modifiers/offset-path.json offset-path: not built, the shape is drawn unchanged
 lottiefiles/shape-modifiers/pucker.json pucker-bloat: not built, the shape is drawn unchanged
 lottiefiles/shape-modifiers/round-corners.json round-corners: not built, corners stay sharp
-lottiefiles/shape-modifiers/trim-group.json trim-paths: a trim after a group does not reach the shapes inside it
-lottiefiles/shape-modifiers/trim-individually.json trim-paths: individually, the second shape's segment starts in the wrong place
-lottiefiles/shape-modifiers/trim-simultaneously.json trim-paths: simultaneously, the segments differ from the picture
+lottiefiles/shape-modifiers/trim-individually.json direction: the reversed ellipse (d 3) is trimmed as if drawn forward; its d: 2 is outside the 1.0.1 schema
+lottiefiles/shape-modifiers/trim-simultaneously.json direction: the reversed ellipse (d 3) is trimmed as if drawn forward; its d: 2 is outside the 1.0.1 schema
 lottiefiles/shape-modifiers/zig-zag-smooth.json zig-zag: not built, the shape is drawn unchanged
 lottiefiles/shape-modifiers/zig-zag.json zig-zag: not built, the shape is drawn unchanged
 lottiefiles/shape-style/fill-blend-darken.json blend-modes: a layer's blend mode is ignored
