@@ -376,13 +376,13 @@ Feature: A file of Ljós's API ends in `.ljos`
 
       Item {
           Rectangle { }
-          Q.ShaderEffect { }
+          Q.AnchorAnimation { }
       }
       """
     When the files are migrated and checked
     Then the check reports:
       """
-      kept Wave.qml:6:5: it names `Q.ShaderEffect`, which is not lowered yet: Ljós's API has no ShaderEffect yet
+      kept Wave.qml:6:5: it names `Q.AnchorAnimation`, which is not lowered yet: Ljós's API has no AnchorAnimation yet
       1 files, 0 lowered, 1 kept
       Wave.qml:1:1: error: `import Ljos.Ui` is Ljós's API, which Qt's tools cannot read in a `.qml` file; rename `Wave.qml` to `Wave.ljos` [qml-ljos-syntax]
       1 files, 1 errors, 0 warnings
