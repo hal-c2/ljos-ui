@@ -73,19 +73,21 @@ import Ljos.Core
 import Ljos.Layout
 import Ljos.Controls
 
-Column {
-    padding: 12
-    spacing: 8
+ScrollView {
+    Column {
+        padding: 12
+        spacing: 8
 
-    ComboBox {
-        id: colours
-        model: ["Red", "Green", "Blue"]
-        currentIndex: 1
-    }
+        ComboBox {
+            id: colours
+            model: ["Red", "Green", "Blue"]
+            currentIndex: 1
+        }
 
-    Text {
-        color: palette.windowText
-        text: t`Current: ${colours.currentText}`
+        Text {
+            color: palette.windowText
+            text: t`Current: ${colours.currentText}`
+        }
     }
 }
 ```
@@ -104,23 +106,25 @@ import Ljos.Core
 import Ljos.Layout
 import Ljos.Controls
 
-Column {
-    padding: 12
-    spacing: 8
+ScrollView {
+    Column {
+        padding: 12
+        spacing: 8
 
-    TextField {
-        width: 200
-        Accessible.name: t`Name`
-        placeholderText: t`Name`
-        text: "Ljós"
-    }
+        TextField {
+            width: 200
+            Accessible.name: t`Name`
+            placeholderText: t`Name`
+            text: "Ljós"
+        }
 
-    SpinBox {
-        Accessible.name: t`Count`
-        from: 0
-        to: 99
-        value: 5
-        editable: true
+        SpinBox {
+            Accessible.name: t`Count`
+            from: 0
+            to: 99
+            value: 5
+            editable: true
+        }
     }
 }
 ```
@@ -133,16 +137,18 @@ import Ljos.Core
 import Ljos.Layout
 import Ljos.Controls
 
-Column {
-    width: 240
-    padding: 12
-    spacing: 8
+ScrollView {
+    Column {
+        width: 240
+        padding: 12
+        spacing: 8
 
-    TextArea {
-        width: parent.width - 24
-        Accessible.name: t`Notes`
-        placeholderText: t`Notes`
-        wrapMode: TextEdit.Wrap
+        TextArea {
+            width: parent.width - 24
+            Accessible.name: t`Notes`
+            placeholderText: t`Notes`
+            wrapMode: TextEdit.Wrap
+        }
     }
 }
 ```
