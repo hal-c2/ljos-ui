@@ -67,7 +67,7 @@ Column {
 | `"done"` | `value` | the last run gave `value` |
 | `"failed"` | `error`, and the last run's `value` | the last run threw, or was aborted |
 
-A `switch` on `state.status` (or an `if` that compares it) narrows `state`, so in the `"done"` case `state.value` is a `string`, with no `undefined` to test for. A pending or failed state keeps the last run's value, so a page can keep showing the old forecast while the new one loads. `match` takes `state` apart the same way: see [Pattern matching](../language/match.md).
+In the `match` above (see [Pattern matching](../language/match.md)), the `when { status: "done", let value }` arm binds `value` already narrowed to `string`, with no `undefined` to test for. A `switch` or `if` on `state.status` narrows `state` the same way. A pending or failed state keeps the last run's value, so a page can keep showing the old forecast while the new one loads.
 
 `status`, `value` (the value or `undefined`) and `error` are the same parts, read one at a time, for a binding that wants only one: `visible: weather.status === "pending"`. The four change together, and each notifies once a step, so a binding that reads two of them is evaluated once.
 
