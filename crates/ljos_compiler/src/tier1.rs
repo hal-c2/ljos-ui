@@ -35,9 +35,9 @@ use oxc_allocator::Allocator;
 use oxc_ast::ast::{
     Argument, ArrayExpressionElement, ArrowFunctionBody, ArrowFunctionExpression, AssignmentTarget,
     BindingPattern, CallExpression, ChainElement, ComputedMemberExpression, Declaration,
-    Expression, FormalParameter, Function, IdentifierReference, Program, SimpleAssignmentTarget,
-    Statement, StaticMemberExpression, TemplateLiteral, VariableDeclaration,
-    VariableDeclarationKind,
+    Expression, FormalParameter, Function, IdentifierReference, Program, PropertyKey,
+    SimpleAssignmentTarget, Statement, StaticMemberExpression, TemplateLiteral,
+    VariableDeclaration, VariableDeclarationKind, VariableDeclarator,
 };
 use oxc_ast_visit::Visit;
 use oxc_parser::Parser;
@@ -134,6 +134,9 @@ pub(crate) struct Module<'p, 'a> {
     pub(crate) functions: HashMap<&'p str, &'p Function<'a>>,
     /// The context of the file's own `qsTr`, when the module binds one.
     pub(crate) context: Option<String>,
+    /// What the module takes from `Ljos.Core`, by the name it binds to:
+    /// `point`, or `__ljos_core_point` for `Core.point`.
+    pub(crate) cores: HashMap<&'p str, &'p str>,
 }
 
 impl<'p, 'a> Module<'p, 'a> {
@@ -141,6 +144,7 @@ impl<'p, 'a> Module<'p, 'a> {
         let mut module = Module {
             functions: HashMap::new(),
             context: None,
+            cores: HashMap::new(),
         };
         for statement in &program.body {
             match statement {
@@ -154,6 +158,7 @@ impl<'p, 'a> Module<'p, 'a> {
                 // `const qsTr = __ljos_qsTr("Context");`
                 Statement::VariableDeclaration(declaration) => {
                     for declarator in &declaration.declarations {
+                        module.core_names(declarator);
                         if let BindingPattern::BindingIdentifier(id) = &declarator.id
                             && id.name == "qsTr"
                             && let Some(Expression::CallExpression(call)) = &declarator.init
@@ -167,6 +172,30 @@ impl<'p, 'a> Module<'p, 'a> {
             }
         }
         module
+    }
+
+    /// `const { point, size: __ljos_core_size } = globalThis.__ljos_core;`,
+    /// which the compiler writes for a file that imports `Ljos.Core`.
+    fn core_names(&mut self, declarator: &'p VariableDeclarator<'a>) {
+        let BindingPattern::ObjectPattern(pattern) = &declarator.id else {
+            return;
+        };
+        let Some(Expression::StaticMemberExpression(init)) = &declarator.init else {
+            return;
+        };
+        let Expression::Identifier(global) = &init.object else {
+            return;
+        };
+        if global.name != "globalThis" || init.property.name != crate::compile::CORE {
+            return;
+        }
+        for property in &pattern.properties {
+            if let (PropertyKey::StaticIdentifier(key), BindingPattern::BindingIdentifier(local)) =
+                (&property.key, &property.value)
+            {
+                self.cores.insert(local.name.as_str(), key.name.as_str());
+            }
+        }
     }
 }
 
@@ -1632,6 +1661,11 @@ impl<'p, 'a> Gen<'p, 'a> {
                 }
                 if name == SINGLETON {
                     return self.singleton(it, dst);
+                }
+                // What `Ljos.Core` gives in place of `Qt`'s members
+                // (docs/DIALECT.md §4.3) is what they are.
+                if let Some(f) = self.module.cores.get(name).and_then(|key| qt(key)) {
+                    return self.builtin(f, Lead::None, it, dst);
                 }
                 let f = match name {
                     "qsTr" => {

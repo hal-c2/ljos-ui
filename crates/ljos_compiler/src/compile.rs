@@ -3161,7 +3161,7 @@ const AT: &str = "__ljos_at";
 const QT_AT: &str = "__ljos_qt";
 
 /// The runtime's object of what `Ljos.Core` gives a file that imports it.
-const CORE: &str = "__ljos_core";
+pub(crate) const CORE: &str = "__ljos_core";
 
 /// The `Qt` a file of Ljós's API resolves its `url(…)` against, under a
 /// name its scripts cannot write.
