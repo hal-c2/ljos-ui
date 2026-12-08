@@ -1119,12 +1119,14 @@ impl Engine {
     }
 
     /// The native type the name `bare`, read through the import named
-    /// `alias`, is in `file`, chosen as the compiler chose it: its imports
-    /// from the last to the first, and a `.ljos` file's prelude after
-    /// everything else. A name the compiler found a component of the
-    /// project's for (`names_component`) is never asked: the runtime has
-    /// no list of what the project's modules export, nor of every file a
-    /// directory holds. A module of the project's own is passed by.
+    /// `alias`, is in `file`, chosen as the compiler chose it: the imports
+    /// the file writes, from the last to the first, an `import Ljos.Ui`
+    /// among them in its place, then the prelude the compiler added to a
+    /// `.ljos` file ([`ljos_ir::Import::implicit`]). A name the compiler
+    /// found a component of the project's for (`names_component`) is never
+    /// asked: the runtime has no list of what the project's modules export,
+    /// nor of every file a directory holds. A module of the project's own
+    /// is passed by.
     fn selected_native(
         &self,
         file: &LoadedFile,
@@ -1141,13 +1143,13 @@ impl Engine {
             .iter()
             .rev()
             .filter(named)
-            .filter(|i| !ir.from_prelude(i))
+            .filter(|i| !i.implicit)
             .find_map(module)
             .or_else(|| {
                 ir.imports
                     .iter()
                     .filter(named)
-                    .filter(|i| ir.from_prelude(i))
+                    .filter(|i| i.implicit)
                     .find_map(module)
             })
     }

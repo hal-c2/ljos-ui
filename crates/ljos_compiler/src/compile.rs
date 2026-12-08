@@ -2658,6 +2658,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                 in_project: self.project.front.has_module(uri),
                 stands_in: false,
                 stood_in: None,
+                implicit: true,
             })
             .collect()
     }
@@ -2945,6 +2946,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                         }
                         _ => None,
                     },
+                    implicit: false,
                 })
                 .chain(prelude)
                 .collect(),

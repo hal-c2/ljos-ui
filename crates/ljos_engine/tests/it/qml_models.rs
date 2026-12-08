@@ -989,3 +989,54 @@ fn a_property_of_a_type_a_later_project_module_exports_holds_its_component() {
         .expect("Main.qml creates");
     assert_eq!(h.get(root, "holds"), Value::Bool(true), "{:?}", h.log());
 }
+
+/// A `.ljos` file's own `import Ljos.Ui` keeps its place among the imports
+/// it writes, as the compiler reads them: written after a module that
+/// registers a type of its own under a name, it gives the name, and a
+/// property declared with the name holds Ljós's type, not the module's.
+#[test]
+fn a_property_of_a_type_a_later_written_ljos_ui_import_gives_holds_it() {
+    let h = engine();
+    h.engine.register_module(ljos_engine::module!(
+        "Ljos.Ui" 1.0 => [support::Item, support::Rectangle]
+    ));
+    let card = ljos_engine::MetaBuilder::new("Card")
+        .base(<support::Item as ljos_engine::LjosType>::static_meta())
+        .build_shared();
+    h.engine.register_type_as(
+        "MyParts",
+        ljos_engine::Version::new(1, 0),
+        "Rectangle",
+        card,
+    );
+    let mut project = ljos_compiler::Project::new(ljos_front::QtTypeOracle);
+    project.add_ljos(
+        "Main",
+        "import Ljos.Ui\nItem {\n  Rectangle { id: local }\n  \
+         property Rectangle held: local\n  property bool holds: held === local\n}\n",
+    );
+    let mut c = ljos_compiler::compile_file(&project, "Main").unwrap_or_else(|d| panic!("{d:?}"));
+    assert!(!c.has_errors(), "{:?}", c.diagnostics);
+    // `import MyParts` written first, as the compiler writes it down: the
+    // type table here has no such module to compile it against.
+    c.file.imports.insert(
+        0,
+        ljos_ir::Import {
+            source: ljos_ir::ImportSource::Module("MyParts".to_owned()),
+            version: None,
+            alias: None,
+            in_project: false,
+            stands_in: false,
+            stood_in: None,
+            implicit: false,
+        },
+    );
+    let mut source = ljos_engine::MapSource::new();
+    source.insert("Main", c.file);
+    h.engine.set_component_source(source);
+    let root = h
+        .engine
+        .create_from_url("Main", None, Vec::new())
+        .expect("Main.ljos creates");
+    assert_eq!(h.get(root, "holds"), Value::Bool(true), "{:?}", h.log());
+}
