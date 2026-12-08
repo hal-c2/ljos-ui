@@ -346,7 +346,13 @@ impl Migrate {
                     continue;
                 };
                 let key = around.place(&file, at);
-                lowering.put_read_only(&key, text);
+                // A `.ljos` file is migrated already: what it imports keeps
+                // none of the files it uses.
+                if file.extension().and_then(|e| e.to_str()) == Some("ljos") {
+                    lowering.put_ljos(&key, text);
+                } else {
+                    lowering.put_read_only(&key, text);
+                }
                 found = true;
             }
             if !found {

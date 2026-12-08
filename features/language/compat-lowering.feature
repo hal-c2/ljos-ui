@@ -231,7 +231,7 @@ Feature: Qt's QML lowered to Ljós's API
       When the author runs "ljos migrate --write app/Gauges/Dial.qml"
       Then the command prints:
         """
-        kept app/Gauges/Dial.qml:1:1: `Main.qml` is left as it is and binds `color` on it, which Ljós's `Rectangle` calls `fill`: rename it there as this file is lowered
+        kept app/Gauges/Dial.qml:1:1: `Main.ljos` is left as it is and binds `color` on it, which Ljós's `Rectangle` calls `fill`: rename it there as this file is lowered
         1 files, 0 lowered, 1 kept
         """
       And the file "app/Gauges/Dial.qml" is:
@@ -699,6 +699,47 @@ Feature: Qt's QML lowered to Ljós's API
       Then the command prints:
         """
         0 files, 0 lowered, 0 kept
+        """
+
+    # A `.ljos` file is migrated already, and may import a module Ljós's API has none for yet
+    # (`QtQuick3D`): what it imports is its own, and keeps none of the `.qml` files it uses.
+    @ljos-only @headless
+    Scenario: A file of Qt's used by a `.ljos` file that imports QtQuick3D is lowered
+      Given the file "app/Toggle.qml":
+        """qml
+        import QtQuick
+
+        Rectangle {
+            width: 40; height: 20
+            color: "steelblue"
+        }
+        """
+      And the file "app/Watch.ljos":
+        """ljos
+        import Ljos.Ui
+        import QtQuick3D
+
+        Item {
+            width: 200; height: 200
+            View3D { anchors.fill: parent }
+            Toggle { }
+        }
+        """
+      When the author runs "ljos migrate --write app"
+      Then the command prints:
+        """
+        lowered app/Toggle.qml (2 edits)
+        renamed app/Toggle.qml to Toggle.ljos; files outside . were not looked in
+        1 files, 1 lowered, 0 kept
+        """
+      And the file "app/Toggle.ljos" is:
+        """ljos
+        import Ljos.Ui
+
+        Rectangle {
+            width: 40; height: 20
+            fill: "steelblue"
+        }
         """
 
     @ljos-only @headless
