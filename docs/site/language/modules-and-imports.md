@@ -14,13 +14,11 @@ After reading this page, you will be able to import built-in modules, local dire
 Every `.ljos` or `.qml` file declares the modules, directories, and scripts it uses with `import` statements at the top of the file:
 
 ```ljos group=imports
-// The pragma lets this file use rules.js, which has no rules.d.ts; a typed module is a .ts file.
-pragma Scripts: JavaScript
 import Ljos.Ui
 import Ljos.Core
 import Ljos.Controls as Controls
 import "parts"
-import "rules.js" as Rules
+import "rules.ts" as Rules
 
 Item {
     id: root
@@ -68,9 +66,11 @@ Rectangle {
 
 `Rules.label` is a function of `rules.js`:
 
-```javascript file=rules.js group=imports
-function label(count) {
-    return count === 0 ? "Not applied yet" : "Applied " + count + " times"
+```ts file=rules.ts group=imports
+import { t, plural } from "@ljos/core";
+
+export function label(count: number): string {
+    return count === 0 ? t`Not applied yet` : plural(count, { one: "Applied # time", other: "Applied # times" });
 }
 ```
 
