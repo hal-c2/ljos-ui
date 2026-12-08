@@ -22,7 +22,9 @@ pub(crate) use module::is_module;
 
 /// `path` is the import's own, `key` where the file is from the root.
 pub(crate) fn lower(path: &str, key: &str, source: &str) -> Script {
-    if is_module(key) {
+    // An `.mjs` says by its name that it is an ECMAScript module: what it
+    // exports, not what it declares, is what its name reaches.
+    if is_module(key) || key.ends_with(".mjs") {
         return lower_module(path, key, source);
     }
     let (text, _) = without_directives(source);
@@ -477,7 +479,20 @@ fn declared(text: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{in_context, syntax_error};
+    use super::{in_context, lower, syntax_error};
+
+    #[test]
+    fn an_mjs_file_is_lowered_as_a_module() {
+        let made = lower(
+            "clock.mjs",
+            "clock.mjs",
+            "export function now() { return 1 }\nconst hidden = 2\n",
+        );
+        assert!(made.library, "{}", made.source);
+        assert!(!made.source.contains("export "), "{}", made.source);
+        assert!(made.source.contains("get now()"), "{}", made.source);
+        assert!(!made.source.contains("get hidden()"), "{}", made.source);
+    }
 
     #[test]
     fn a_value_type_read_into_a_variable_is_written_back() {
