@@ -98,8 +98,11 @@ fn u32_at(bytes: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
 }
 
+/// A font table: its tag and its bytes.
+type Table<'a> = ([u8; 4], &'a [u8]);
+
 /// The font's tables, by tag, in the order its directory lists them.
-fn tables(font: &[u8]) -> Result<Vec<([u8; 4], &[u8])>, Whole> {
+fn tables(font: &[u8]) -> Result<Vec<Table<'_>>, Whole> {
     match font.get(..4) {
         Some(b"ttcf") => return Err(Whole::Collection),
         Some(b"wOFF" | b"wOF2") => return Err(Whole::Packed),
@@ -441,7 +444,7 @@ fn checksum(data: &[u8]) -> u32 {
 /// sorted by tag, each table on four bytes, and the checksums the format
 /// asks for. `head`'s `checkSumAdjustment` must be zero when handed in.
 fn write(version: [u8; 4], mut tables: Vec<([u8; 4], Vec<u8>)>) -> Vec<u8> {
-    tables.sort_by(|a, b| a.0.cmp(&b.0));
+    tables.sort_by_key(|table| table.0);
     let count = u16::try_from(tables.len()).unwrap_or(u16::MAX);
     let power = if count == 0 {
         0
