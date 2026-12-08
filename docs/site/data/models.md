@@ -42,7 +42,7 @@ Item {
                 required property string name
                 required property real cost
                 color: palette.windowText
-                text: name + " " + cost
+                text: t`${name} ${cost}`
             }
         }
     }
@@ -75,24 +75,25 @@ You do not always need a `ListModel`. You can pass simpler values directly as a 
 
 ```ljos
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Layout
 
 Column {
     Repeater {
         model: 2
-        Text { text: "number " + modelData; color: palette.windowText }
+        Text { text: t`number ${modelData}`; color: palette.windowText }
     }
     Repeater {
         model: ["x", "y"]
-        Text { text: "array " + modelData; color: palette.windowText }
+        Text { text: t`array ${modelData}`; color: palette.windowText }
     }
     Repeater {
         model: "abc"
-        Text { text: "letter " + modelData; color: palette.windowText }
+        Text { text: t`letter ${modelData}`; color: palette.windowText }
     }
     Repeater {
         model: [{ n: "u" }, { n: "v" }]
-        Text { text: "object " + modelData.n; color: palette.windowText }
+        Text { text: t`object ${modelData.n}`; color: palette.windowText }
     }
 }
 ```
@@ -101,6 +102,7 @@ When a delegate of an array of objects uses `required property` declarations, th
 
 ```ljos
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Layout
 
 Column {
@@ -111,7 +113,7 @@ Column {
             required property int day
             required property bool on
             color: palette.windowText
-            text: "day " + day + (on ? " on" : " off")
+            text: on ? t`day ${day} on` : t`day ${day} off`
         }
     }
 }
@@ -160,6 +162,7 @@ A `DelegateModel` packages a `model` together with the `delegate` for its rows. 
 Each `DelegateModelGroup` has `name`, `includeByDefault`, `count`, `addGroups`, `removeGroups`, `setGroups`, `remove`, `move`, and `insert`. Inside a delegate, you can read the attached properties `DelegateModel.model`, `DelegateModel.groups`, `DelegateModel.isUnresolved`, `DelegateModel.inItems`, `DelegateModel.inPersistedItems`, `DelegateModel.itemsIndex`, and `DelegateModel.persistedItemsIndex`.
 
 ```ljos
+// The pragma stays until `ljos check` types a `DelegateModelGroup`'s methods.
 pragma Scripts: JavaScript
 import Ljos.Ui
 import Ljos.Core
