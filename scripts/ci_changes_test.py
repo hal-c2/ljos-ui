@@ -122,6 +122,17 @@ class Plans(unittest.TestCase):
         out = run("features/quick/text.feature", features=features)
         self.assertEqual(feature_files(out), {"features/quick/text.feature"})
 
+    def test_a_file_running_a_static_program_runs_the_file_that_builds_them(self):
+        features = dict(FEATURES)
+        features[cc.SET_PROGRAMS] = 'Feature: r\n  Scenario: a\n    Given a program built with "--dylib"\n'
+        features["features/tooling/user-files.feature"] = (
+            'Feature: u\n  Scenario: a\n    Given a program built with "--with user-qml"\n'
+        )
+        out = run("features/tooling/user-files.feature", features=features)
+        self.assertEqual(
+            feature_files(out), {"features/tooling/user-files.feature", cc.SET_PROGRAMS}
+        )
+
     def test_a_deleted_feature_file_runs_only_the_lint(self):
         out = run("features/quick/gone.feature")
         self.assertEqual(out["features"], [])
