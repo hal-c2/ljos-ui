@@ -26,7 +26,7 @@ You can override the defaults on any item using `Accessible` attached properties
 
 Write this as `Main.ljos` and run `ljos check` on its directory:
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Layout
 import Ljos.Controls
@@ -54,7 +54,7 @@ Here the slider reports its name as `"Volume"`, its value as `4` in the range `0
 
 Watch out for icon-only buttons: a control with no `text` has no accessible name at all, regardless of the icon it displays. Always set `Accessible.name` on icon-only buttons:
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Layout
 import Ljos.Controls
@@ -82,7 +82,7 @@ Value and state controls keep the accessibility tree updated as the user interac
 - **Sliders, dials, and progress bars**: `Slider`, `Dial`, and `ProgressBar` report their current numeric value and range. On a `RangeSlider`, each handle exposes its own value and can be moved independently by an assistive technology without moving the other handle (stopping when it meets the other handle).
 - **Dialogs, popups, menus, and tool tips**: While a `Dialog`, `Popup`, `Menu`, or `ToolTip` is closed, it is absent from the accessibility tree. When a `Dialog` opens, it enters the tree as a `dialog` node named after its `title`, holds its child controls inside its node, and moves keyboard focus inside the dialog until it closes (a plain `Popup` enters as an unnamed `dialog` node). Activating a dialog button or `MenuItem` from a screen reader triggers the item and closes the dialog with its result. An open `Menu` is named by its `title`, and a visible `ToolTip` is named by its `text`.
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Controls
 
