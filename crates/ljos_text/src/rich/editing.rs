@@ -1313,6 +1313,7 @@ mod tests {
         RichText::parse(TextFormat::Rich, source, &OPTIONS, &hex)
     }
 
+    #[cfg(feature = "markdown")]
     fn md(source: &str) -> RichText {
         RichText::parse(TextFormat::Markdown, source, &OPTIONS, &hex)
     }
@@ -1657,6 +1658,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "markdown")]
     fn a_code_block_of_markdown_is_written_as_a_pre() {
         // A fenced one does not wrap, an indented one does.
         // Qt 6.11: either is a monospace paragraph (6.12 the same).
@@ -1673,6 +1675,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "markdown")]
     fn markdown_reads_back_as_qt_writes_it() {
         let t = md("a **bold** c\n\nsecond *it*");
         assert_eq!(t.text(), "a bold c\nsecond it");
@@ -1687,12 +1690,14 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "markdown")]
     fn markdown_lists_and_headings() {
         let t = md("# Title\n\n- one\n- two\n\nafter");
         assert_eq!(t.markdown(), "# Title\n\n- one\n- two\n\nafter\n\n");
     }
 
     #[test]
+    #[cfg(feature = "markdown")]
     fn code_blocks_of_one_fence_run_on() {
         // Qt 6.12 the same. The editor keeps no edge between them: read
         // back, the lines and their fence are as they were, and only the
@@ -1706,6 +1711,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "markdown")]
     fn code_blocks_of_two_fences_stay_apart() {
         for (source, written) in [
             (
@@ -1724,6 +1730,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "markdown")]
     fn an_indented_code_block_after_a_list_is_written_apart_from_it() {
         let t = md("- a\n\n<!-- -->\n\n    x\n    y\n");
         let kinds: Vec<_> = t.blocks.iter().map(|b| b.kind).collect();
@@ -1734,6 +1741,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "markdown")]
     fn a_pre_line_runs_on_with_a_fence_written_as_it_is() {
         let mut t = md("```\nx\ny\n```\n");
         Arc::make_mut(&mut t.blocks[0]).fence = None;
@@ -1743,6 +1751,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "markdown")]
     fn a_list_item_s_second_paragraph_is_written_in_the_item() {
         // Measured on Qt 6.12 (hal-c2/ljos-ui#327).
         for (source, written) in [
@@ -1764,6 +1773,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "markdown")]
     fn a_nested_list_is_written_in_the_item_it_is_in() {
         // hal-c2/ljos-ui#333: written where each item reads back at its
         // depth, numbered within its own list.
@@ -1792,6 +1802,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "markdown")]
     fn the_code_of_an_item_is_written_in_the_item() {
         for (source, written) in [
             ("- a\n\n  ```\n  x\n  ```\n", "- a\n\n  ```\n  x\n  ```\n\n"),
@@ -1818,6 +1829,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "markdown")]
     fn the_code_after_an_item_s_code_is_a_run_of_its_own() {
         // The same fence, or both indented, but at another column: the
         // item's code ends where the top-level code starts.
@@ -1850,6 +1862,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "markdown")]
     fn the_lines_of_a_pre_are_the_lines_of_one_fence() {
         // hal-c2/ljos-ui#323.
         for (source, written) in [
@@ -1867,6 +1880,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "markdown")]
     fn code_after_a_list_item_reads_back_as_code() {
         for (source, written) in [
             (
@@ -1887,6 +1901,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "markdown")]
     fn a_fence_is_longer_than_any_run_of_its_mark_in_the_block() {
         for (source, written) in [
             ("````\n```\nx\n```\n````\n", "````\n```\nx\n```\n````\n\n"),
@@ -1900,6 +1915,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "markdown")]
     fn a_block_of_html_comments_is_not_read() {
         assert_eq!(md("a\n\n<!-- note -->\n<!-- -->\n\nb\n"), md("a\n\nb\n"));
         assert_eq!(
@@ -2049,6 +2065,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "markdown")]
     fn what_is_written_reads_back_as_it_was() {
         // features/text/rich-text-white-space.feature: a block keeps its
         // kind and whether it wraps, and its text keeps its font.
