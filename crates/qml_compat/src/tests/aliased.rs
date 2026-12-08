@@ -487,10 +487,8 @@ fn named(aliased: &str, plain: &str, name: &str, types: &[&str]) {
     );
     for ty in types {
         for before in [" ", "\n"] {
-            expected = expected.replace(
-                &format!("{before}{ty} "),
-                &format!("{before}{name}.{ty} "),
-            );
+            expected =
+                expected.replace(&format!("{before}{ty} "), &format!("{before}{name}.{ty} "));
         }
     }
     assert_eq!(lowered.text, expected, "{aliased}");
