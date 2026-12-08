@@ -184,7 +184,7 @@ Rectangle {
 }
 ```
 
-To keep two or more properties in step without breaking their bindings, import `Qt.labs.synchronizer` and declare a `Synchronizer`:
+To keep two or more properties in step without breaking their bindings, import `Qt.labs.synchronizer` and declare a `Synchronizer`. This example is Qt's QML: `Synchronizer` has no home in Ljós's own API yet:
 
 ```qml
 import QtQuick
