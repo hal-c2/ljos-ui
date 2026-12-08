@@ -358,3 +358,30 @@ fn a_script_written_two_ways_is_found_by_either() {
     // One script: one key, one object at run time.
     assert!(compiled.file.scripts.iter().all(|s| s.key == "logic.ts"));
 }
+
+#[test]
+fn a_script_writes_the_root_context_as_context_d_ts_declares_it() {
+    // As a module's declarations are (DIALECT.md): a `const` is not
+    // rebound, and a `let` takes only its type. Reading either is as
+    // before.
+    let mut project = Project::new(Runtime::new());
+    project.add_declarations(
+        "context.d.ts",
+        "declare const externalScale: number;\ndeclare let zoom: number;\n",
+    );
+    project.add_ljos(
+        "Main",
+        "Item {\n    property real level: externalScale * zoom\n    function apply() {\n        \
+         externalScale = 2\n        zoom = \"bad\"\n        zoom = 3\n    }\n}\n",
+    );
+    let said = diagnostics(&project, "Main");
+    let found: Vec<(Code, u32)> = errors(&said)
+        .iter()
+        .map(|d| (d.code, d.span.line))
+        .collect();
+    assert_eq!(
+        found,
+        [(Code::TsReadonly, 4), (Code::TsAssignType, 5)],
+        "{said:#?}"
+    );
+}

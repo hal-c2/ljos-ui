@@ -82,6 +82,9 @@ pub(super) struct Exports<'a> {
     values: Vec<(&'a str, Ty)>,
     types: Vec<(&'a str, Ty)>,
     own: Vec<(&'a str, &'static str)>,
+    /// What an ambient file (the context's declarations) declares, each
+    /// with the word that declares it: whether a script may assign it.
+    ambient: Vec<(&'a str, &'static str)>,
 }
 
 /// How far a module is read.
@@ -509,6 +512,20 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     pub(super) fn context_value(&mut self, name: &str) -> Option<Ty> {
         let index = self.module_at(CONTEXT_DECLARATIONS)?;
         self.exported(index, name).0
+    }
+
+    /// The word the project's [`CONTEXT_DECLARATIONS`] declare the root
+    /// context's `name` with: `const`, `let`, `var` or `function`.
+    pub(super) fn context_word(&mut self, name: &str) -> Option<&'static str> {
+        let index = self.module_at(CONTEXT_DECLARATIONS)?;
+        let Read::Done(exports) = &self.read[index] else {
+            return None;
+        };
+        exports
+            .ambient
+            .iter()
+            .find(|(own, _)| *own == name)
+            .map(|(_, word)| *word)
     }
 
     /// Whether the file reaches a module at `key`.
@@ -1040,6 +1057,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                     if let Some(declaration) = other.as_declaration() {
                         for (name, word) in declared(declaration) {
                             self.export_local(&mut exports, name, name, !is_type_word(word));
+                            exports.ambient.push((name, word));
                         }
                     }
                 }

@@ -3684,7 +3684,20 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         if self.module.is_some() {
             return None;
         }
-        let resolution = self.c.lookup(name, id.span.start)?;
+        let Some(resolution) = self.c.lookup(name, id.span.start) else {
+            // What the program puts in the root context is written as
+            // `context.d.ts` declares it, as a module's declaration is.
+            let (ty, _) = self.context_name(name, id.span.start)?;
+            self.context_reads.push(id.span);
+            return Some(Place {
+                name: name.to_string(),
+                ty,
+                word: self.word(ty),
+                key: Some((name, None)),
+                exact: None,
+                resets: false,
+            });
+        };
         if resolution.aimed.is_some() || !resolution.roles.is_empty() {
             return None;
         }
@@ -4575,10 +4588,34 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             Some(Binding::Using) => format!(
                 "`{name}` is declared with `using`, which disposes of the value it is given when its block ends: it is not assigned; declare another name"
             ),
-            _ => return false,
+            Some(_) => return false,
+            None => match self.context_name(name, id.span.start) {
+                Some((_, "const")) => format!(
+                    "`{name}` is a constant of the root context, and keeps the value the program gives it: declare it with `let` in context.d.ts to assign it"
+                ),
+                Some((_, "function")) => format!(
+                    "`{name}` is a function of the root context, which a script calls and does not assign: declare it with `let` in context.d.ts to assign it"
+                ),
+                _ => return false,
+            },
         };
         self.report(Code::TsReadonly, message, id.span);
         true
+    }
+
+    /// What the root context has as `name`, where a script's `name` is
+    /// nothing nearer (a global, the page's, or anything of QML's scope):
+    /// its type, and the word `context.d.ts` declares it with.
+    fn context_name(&mut self, name: &str, at: u32) -> Option<(Ty, &'static str)> {
+        if self.module.is_some()
+            || builtins::global(name).is_some()
+            || super::web::global(name).is_some()
+            || self.c.lookup(name, at).is_some()
+        {
+            return None;
+        }
+        let ty = self.context_value(name)?;
+        Some((ty, self.context_word(name)?))
     }
 
     /// Whether `call` is the desugar's call of `name`: `$is`, `$extract` or
