@@ -92,6 +92,7 @@ Item {
         Accessible.name: t`Change label`
         activeFocusOnTab: true
         Keys.onSpacePressed: label.text = "clicked"
+        Keys.onReturnPressed: label.text = "clicked"
         anchors.fill: parent
         onClicked: label.text = "clicked"
         Rectangle {
