@@ -515,6 +515,51 @@ Feature: Ljós's own style: the controls of Ljos.Controls
         | light  |
         | dark   |
 
+  Rule: The palette's highlighted text reads at 4.5:1 on its highlight
+
+    # Basic's pair, #090909 on #0066ff, is 4.12:1 (#1018). The style's own
+    # pair is Ljos.Design's accent and the text on it, as the native styles
+    # draw a highlight.
+    Scenario: A file of Ljos.Controls has the accent as its highlight
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls
+        Rectangle {
+          width: 200; height: 100; color: Theme.canvas
+          Label { objectName: "l"; text: "A" }
+        }
+        """
+      Then the property "palette.highlight" of "l" is "#007cb7"
+      And the property "palette.highlightedText" of "l" is "#ffffff"
+
+    Scenario Outline: A list's current row in the palette's highlight, in <scheme>, has nothing to report
+      Given the system setting "color scheme" is "<scheme>"
+      And the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls
+        Rectangle {
+          width: 240; height: 120; color: Theme.canvas
+          ListView {
+            anchors.fill: parent
+            model: ["apple", "banana", "cherry"]
+            highlight: Rectangle { color: palette.highlight }
+            delegate: Text {
+              width: ListView.view.width; height: 28; text: modelData
+              font.pixelSize: 12; verticalAlignment: Text.AlignVCenter
+              color: ListView.isCurrentItem ? palette.highlightedText : Theme.text
+            }
+          }
+        }
+        """
+      Then the design audit finds nothing
+
+      Examples:
+        | scheme |
+        | light  |
+        | dark   |
+
   Rule: The ring of the focus shows where the keyboard is
 
     Scenario: A key that brings the focus to a button shows its ring
