@@ -272,7 +272,8 @@ pub(in crate::compile) fn modules<'a, O: TypeOracle>(
         // Declarations run nothing, so there is nothing to erase. The
         // faults of what was read are where it has them, as the
         // checker's own findings are.
-        let faults = if declarations {
+        // A broken one says where, as a script does.
+        let faults = if declarations && !broken {
             Vec::new()
         } else if text != source {
             erase::erase_text(&key, text).faults
