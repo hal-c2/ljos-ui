@@ -38,6 +38,12 @@
 //! observes it, and one made later looks up when it completes. Reading a
 //! colour costs what it did; setting one costs a walk of the items below.
 //!
+//! Where nothing above set one, a plain item reads the style's colours in
+//! the scheme shown, as a control or a window does: each item holds which
+//! style and scheme that is ([`PaletteLook`]), a pointer to colours made once,
+//! and a change of the scheme or the style walks every item
+//! (`features/controls/plain-item-palette-dark.feature`).
+//!
 //! Most objects never set any of them. Until the first one does, nothing
 //! walks the tree: one graph node per kind (an epoch, as `LayoutMirroring`
 //! has) tells every object when that changes.
@@ -84,7 +90,9 @@ use crate::text_area::TextArea;
 use crate::text_field::TextField;
 use crate::util::{author_set, check, warn};
 use crate::window::{ApplicationWindow, Window};
-use ljos_quick::palette::{FUSION_ROLES, ROLE_COUNT, ROLES, Role, group_props, role_props};
+use ljos_quick::palette::{
+    FUSION_ROLES, Look as PaletteLook, ROLE_COUNT, ROLES, Role, group_props, role_props,
+};
 
 use crate::popup::Popup;
 
@@ -316,6 +324,11 @@ struct PlainItems {
     /// This module is writing a colour of a group: the write is not an
     /// author's.
     grouping: Cell<bool>,
+    /// The look plain items read where nobody set a colour ([`look_now`]),
+    /// once something asked.
+    look: Cell<Option<PaletteLook>>,
+    /// An effect keeps [`PlainItems::look`].
+    look_kept: Cell<bool>,
     /// How many times a plain item looked for the colours above it.
     #[cfg(test)]
     looks: Cell<u64>,
@@ -1344,6 +1357,15 @@ fn over_groups(engine: &Engine, obj: ObjectId, kind: Kind, p: PropIndex, v: &Val
 /// whenever a colour of it changes; one made inside an item with colours
 /// takes them.
 fn item_palette_set(engine: &Engine, item: ObjectId, written: bool) {
+    // What read its colours while it was made read Basic's light ones.
+    if !written && kind_of(engine, item) == Some(Kind::Item) {
+        let look = look_now(engine);
+        if look != PaletteLook::default() && ljos_quick::palette::set_look(engine, item, look) {
+            // One with colours set while it was made has the others too.
+            let own = ljos_quick::palette::has_own(engine, item);
+            tell_look(engine, item, own);
+        }
+    }
     // Most items: no palette, and none set anywhere.
     let own = ljos_quick::palette::has_own(engine, item);
     if !written && !own && !engine.untrack(|| in_use(engine, Which::Palette)) {
@@ -1528,19 +1550,15 @@ fn take_from_above(engine: &Engine, item: ObjectId, roles: u32) {
     }
     let has_palette = ljos_quick::palette::has_own(engine, item);
     let plain = engine.extension::<PlainItems>();
-    let style = style_roles(engine).unwrap_or(&ROLES);
+    let look = look_now(engine);
     for at in (0..SLOTS).filter(|at| !mine[*at]) {
         let p = prop(at);
-        // Nothing above, and the item still has the style's colour.
+        // Nothing above, and the item still reads its look's colour.
         if inherited[at].is_none() && !has_palette && !engine.is_made_on_read(item, p) {
             continue;
         }
-        let role = &style[at % ROLE_COUNT];
-        let fallback = if at / ROLE_COUNT == DISABLED + 1 {
-            role.disabled
-        } else {
-            role.active
-        };
+        let enabled = at / ROLE_COUNT != DISABLED + 1;
+        let fallback = look.roles()[at % ROLE_COUNT].colour(look.dark, enabled);
         let c = Value::Color(inherited[at].unwrap_or(fallback));
         let done = if !engine.is_observed(item, p) {
             engine.make_on_read(item, p, move |_| c)
@@ -1635,6 +1653,76 @@ fn style_colour(
     match accent {
         Some(accent) if i == ACCENT && enabled => accent,
         _ => roles[i].colour(dark, enabled),
+    }
+}
+
+/// Which colours a plain item reads where nobody set one: the style's, in
+/// the scheme shown, as a control's are ([`resolve_palette`]). Kept by an
+/// effect made the first time it is asked, once the application's modules
+/// are known; when it changes, every item is told ([`relook`]).
+fn look_now(engine: &Engine) -> PaletteLook {
+    let plain = engine.extension::<PlainItems>();
+    if let Some(look) = plain.look.get() {
+        return look;
+    }
+    if !plain.look_kept.replace(true) {
+        let kept = engine.effect(|e| {
+            let look = PaletteLook {
+                fusion: style_roles(e).is_some(),
+                dark: palette_is_dark(e),
+            };
+            let was = e.extension::<PlainItems>().look.replace(Some(look));
+            if was.is_some_and(|was| was != look) {
+                e.untrack(|| e.batch(|| relook(e, look)));
+            }
+        });
+        check(engine, "palette", kept.map(|_| ()));
+    }
+    // An effect put off until a batch ends has not run yet.
+    let look = plain.look.get().unwrap_or_else(|| {
+        engine.untrack(|| PaletteLook {
+            fusion: style_roles(engine).is_some(),
+            dark: palette_is_dark(engine),
+        })
+    });
+    plain.look.set(Some(look));
+    look
+}
+
+/// The scheme or the style changed: each item reads the colours of `look`
+/// where nobody set one, and a plain item that was handed the style's
+/// colours is handed them again.
+fn relook(engine: &Engine, look: PaletteLook) {
+    let in_use = in_use(engine, Which::Palette);
+    for obj in engine.object_ids() {
+        // A control or a window resolves its own colours, and tells what
+        // reads them when they differ from what it read before: a look
+        // laid under them first would hide the change (resolve_palette).
+        if !engine.is_alive(obj)
+            || kind_of(engine, obj) != Some(Kind::Item)
+            || !ljos_quick::palette::set_look(engine, obj, look)
+        {
+            continue;
+        }
+        tell_look(engine, obj, in_use);
+    }
+}
+
+/// A plain item's look changed: what reads its colours reads them again,
+/// and with `again` the colours it holds of the style are handed to it
+/// anew ([`take_from_above`]). A control's are resolved again on their
+/// own ([`resolve_palette`]).
+fn tell_look(engine: &Engine, item: ObjectId, again: bool) {
+    if again {
+        engine.untrack(|| take_from_above(engine, item, ALL_ROLES));
+    }
+    let slots = roles_of(Kind::Item)
+        .iter()
+        .chain(groups_of(Kind::Item).iter().flatten());
+    for p in slots {
+        if engine.is_observed(item, *p) {
+            check(engine, "palette", engine.notify(item, *p));
+        }
     }
 }
 
