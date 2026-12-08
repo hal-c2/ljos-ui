@@ -37,7 +37,7 @@
 //! | Status | Means |
 //! |---|---|
 //! | 0 | Every file was read (a kept file is not a failure: it runs as written). |
-//! | 2 | A file could not be read or written, or a directory read as a project; the others were still handled. Or a file to be renamed to `<Name>.ljos` was kept, untouched, as another file has that name. Or the program's types could not be read, and nothing was. |
+//! | 2 | A file could not be read or written, or a directory read as a project; the others were still handled. Or a file the command would rename to `<Name>.ljos` (lowered whole, or already in Ljós's API) was kept, untouched, as another file has that name; a file kept for another reason gives that reason and leaves the status alone. Or the program's types could not be read, and nothing was. |
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -362,6 +362,21 @@ impl Migrate {
         // The modules the lowered files import are written below, to the
         // disk, by rules of the command's own.
         let _ = lowering.settle(&around);
+        // A file the pass lowers whose `.ljos` name another file has is
+        // kept, and with it the files it uses: lowered and renamed, they
+        // would be Ljós's API that the file left as Qt's reads.
+        let mut any_in_the_way = false;
+        for (key, file) in &shown {
+            if let Some(Outcome::Lowered(_)) = lowering.lowering(key)
+                && let Some(to) = ljos_in_the_way(file)
+            {
+                lowering.keep(key, qml_compat::Cause::InTheWay { to });
+                any_in_the_way = true;
+            }
+        }
+        if any_in_the_way {
+            let _ = lowering.settle(&around);
+        }
         if let Some(catalogue) = &catalogue {
             catalogue.translate(&mut lowering, &around, &shown);
         }
@@ -410,6 +425,11 @@ impl Migrate {
                 None => false,
             };
             match outcome {
+                Outcome::Kept(why) if matches!(why.cause, qml_compat::Cause::InTheWay { .. }) => {
+                    kept += 1;
+                    failed = true;
+                    outln!("kept {}: {}", file.display(), why.cause);
+                }
                 Outcome::Unchanged | Outcome::Kept(_) => {
                     use ljos_compiler::rename::{QtImports, ljos_syntax, qt_imports};
                     let why = match outcome {

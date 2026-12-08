@@ -204,6 +204,11 @@ pub enum Cause {
     /// A file found only through another, which `ljos migrate` was not
     /// named.
     NotNamed,
+    /// A file `ljos migrate` would lower and rename to `to`, a name another
+    /// file has: written, it would be Ljós's API in a `.qml` file.
+    InTheWay {
+        to: String,
+    },
     /// What the catalogue `ljos migrate --catalogue` reads says of the
     /// file's translated texts, as `why` says: two calls that would be one
     /// message are translated differently, or a translation is not one the
@@ -712,6 +717,9 @@ impl fmt::Display for Cause {
                 "`{path}` is a script of the project's, not the module of this file's rows"
             ),
             Cause::NotNamed => f.write_str("it is not named: name it too"),
+            Cause::InTheWay { to } => {
+                write!(f, "it would be renamed to {to}, but {to} is in the way")
+            }
             Cause::Catalogue { why } => f.write_str(why),
             Cause::Xhr(xhr) => xhr.fmt(f),
             Cause::QtNoHome { member } => {
