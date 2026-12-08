@@ -120,17 +120,36 @@ Keep in mind:
 
 `spacing` sets the gap between cells in both directions, while `rowSpacing` and `columnSpacing` override it for rows or columns. Within each cell, `horizontalItemAlignment` (`Grid.AlignLeft`, `Grid.AlignRight`, `Grid.AlignHCenter`) and `verticalItemAlignment` (`Grid.AlignTop`, `Grid.AlignBottom`, `Grid.AlignVCenter`) align each child. In a right-to-left `Grid`, columns count from the right and horizontal alignment flips (`effectiveHorizontalItemAlignment` reads `Grid.AlignRight`).
 
-```qml
-import QtQuick
+```ljos
+import Ljos.Ui
+import Ljos.Layout
 
 Grid {
-    columns: 2; spacing: 3; rowSpacing: 7
-    horizontalItemAlignment: Grid.AlignHCenter
-    verticalItemAlignment: Grid.AlignBottom
-    Rectangle { width: 40; height: 10; color: palette.accent }
-    Rectangle { width: 30; height: 20; color: palette.accent }
-    Rectangle { width: 45; height: 25; color: palette.accent }
-    Rectangle { width: 55; height: 31; color: palette.accent }
+    columns: 2
+    spacing: 3
+    rowSpacing: 7
+    horizontalItemAlignment: Align.HCenter
+    verticalItemAlignment: Align.Bottom
+    Rectangle {
+        width: 40
+        height: 10
+        fill: palette.accent
+    }
+    Rectangle {
+        width: 30
+        height: 20
+        fill: palette.accent
+    }
+    Rectangle {
+        width: 45
+        height: 25
+        fill: palette.accent
+    }
+    Rectangle {
+        width: 55
+        height: 31
+        fill: palette.accent
+    }
 }
 ```
 
