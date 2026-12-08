@@ -904,7 +904,10 @@ impl Options {
     ///
     /// With no root every file is one, and none is left out; nor is
     /// anything from a pack that carries its sources
-    /// ([`with_sources`](Self::with_sources)).
+    /// ([`with_sources`](Self::with_sources)), or by a build that does not
+    /// shake ([`Shake::None`], the default), as
+    /// [`dead_code`](Self::dead_code) and
+    /// [`carried_files`](Self::carried_files) say of it.
     pub fn pack_reached(
         &self,
         source: &MapSource,
@@ -929,7 +932,7 @@ impl Options {
         if self.sources {
             return Ok((self.pack(source, dirs)?, DeadCode::Kept));
         }
-        if reach.root.is_none() {
+        if self.shake() == Shake::None || reach.root.is_none() {
             return Ok((self.pack_with(source, dirs, None, true)?, DeadCode::Kept));
         }
         // Not `reach.unreached`: that leaves out what a computed address
@@ -1639,24 +1642,21 @@ impl Options {
         if found.root.is_none() || self.keep.is_empty() {
             return found;
         }
+        // Each kept file's root is walked, even of a file the reach has:
+        // reaching one of its inline components walks none of what its
+        // root makes, which a computed address may load. What only that
+        // root makes of another file's inline components is kept.
+        // DECISION: a walk per kept file, as before; one already reached
+        // costs a walk it did not before.
         let kept: Vec<&str> = compiled
             .iter()
             .filter(|(key, file)| {
                 let name = file.dialect.file_name(key);
-                !found.files.contains(&name)
-                    && self.keep.iter().any(|keep| reach::matches(keep, &name))
+                *key != self.root && self.keep.iter().any(|keep| reach::matches(keep, &name))
             })
             .map(|(key, _)| key.as_str())
             .collect();
         for key in kept {
-            // Reached by now from another kept file: nothing new.
-            let name = files
-                .iter()
-                .find(|file| file.key == key)
-                .map(|file| file.compiled.dialect.file_name(key));
-            if name.is_some_and(|name| found.files.contains(&name)) {
-                continue;
-            }
             merge(&mut found, reach::analyse(&files, Some(key), oracle).reach);
         }
         found
@@ -1892,9 +1892,9 @@ pub struct CompiledFile {
 
 const RUNTIME: &str = "::ljos::aot";
 
-/// Compiles the files of `source` to Rust as `out`. What the generator
-/// refuses of a component `dead` says the pack dropped is not reported:
-/// nothing runs it.
+/// Compiles the files of `source` to Rust as `out`. An expression of a
+/// component `dead` says the pack dropped has no Rust, and is neither
+/// compiled nor reported refused: nothing runs it.
 fn write_rust(
     source: &MapSource,
     dead: &DeadCode,
@@ -1908,7 +1908,7 @@ fn write_rust(
     let mut dropped: Vec<Vec<bool>> = Vec::new();
     for key in source.keys() {
         if let Some(file) = source.load(key) {
-            let left_out = dead
+            let left_out: Vec<bool> = dead
                 .components_of(&file.dialect.file_name(key))
                 .map(|names| {
                     let within = ljos_compiler::prune::written_in(&file, names);
@@ -1923,11 +1923,11 @@ fn write_rust(
                         .collect()
                 })
                 .unwrap_or_default();
-            dropped.push(left_out);
             generated.push((
                 key.to_owned(),
-                ljos_compiler::aot::generate(&file, oracle, RUNTIME),
+                ljos_compiler::aot::generate_without(&file, oracle, RUNTIME, &left_out),
             ));
+            dropped.push(left_out);
         }
     }
     let named: Vec<(&str, &ljos_aot::Generated)> =

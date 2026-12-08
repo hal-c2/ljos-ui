@@ -1000,6 +1000,19 @@ impl<'r, O: TypeOracle> Project<'r, O> {
             };
             self.members(here, set, Some(path), placed, &group.members, watched, w);
         }
+        // A Worker's thread calls its module's `onMessage`, which no file
+        // names: that export is read. Named `Worker` is enough, as the
+        // compiler ships the module of any object so named.
+        if type_name(&object.ty) == "Worker" || self.is_native(&object.ty, "Worker") {
+            for assignment in &object.members.assignments {
+                if assignment.name == "module"
+                    && let Literal::String(path) = &assignment.value
+                    && let Some(script) = script_key(here.compiled(), path)
+                {
+                    w.read(script, "onMessage");
+                }
+            }
+        }
         // A Binding's `value` is what it sets on its target's property.
         if self.is_native(&object.ty, "Binding")
             && let Some(format) = self.bound_format(here, at, object)

@@ -71,6 +71,11 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+# `--with inspector` builds the same program as `--inspector`, so it keeps
+# what that keeps.
+for part in "${features[@]}"; do
+  [ "$part" != inspector ] || inspector=true
+done
 case "$shake" in
   types | modules | none) ;;
   *) die "$(task_name): --shake is types, modules or none, not $shake" ;;
@@ -125,7 +130,7 @@ fi
 # everything carries them unless told to drop them, and a program that
 # links the compiler always carries them, for its author's tools.
 if [ "$inspector" = true ]; then
-  [ "$docs" != strip ] || echo "malleable: keeps its descriptions (--strip-docs is not for --inspector)"
+  [ "$docs" != strip ] || echo "malleable: keeps its descriptions (--strip-docs is not for the inspector)"
   docs=keep
 fi
 case "$docs" in
