@@ -77,8 +77,12 @@ fn builtin(cx: &Cx<'_, '_>, index: usize) -> Option<QtType> {
 /// The types a rule is about, each by its class in Qt's table and in
 /// Ljós's own (`qt_types::Type::is_a`).
 const ABSTRACT_BUTTON: &[&str] = &["QQuickAbstractButton", "QtQuick.Templates.AbstractButton"];
-const MOUSE_AREA: &[&str] = &["QQuickMouseArea", "QtQuick.MouseArea"];
-const TAP_HANDLER: &[&str] = &["QQuickTapHandler", "QtQuick.TapHandler"];
+const MOUSE_AREA: &[&str] = &[
+    "QQuickMouseArea",
+    "QtQuick.MouseArea",
+    "Ljos.Ui.PointerArea",
+];
+const TAP_HANDLER: &[&str] = &["QQuickTapHandler", "QtQuick.TapHandler", "Ljos.Ui.Tap"];
 const IMAGE: &[&str] = &["QQuickImage", "QtQuick.Image"];
 /// Items a screen reader reads by their `text` (a `Label` is a `Text`).
 const TEXT: &[&str] = &[
