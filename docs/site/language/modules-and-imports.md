@@ -13,10 +13,12 @@ After reading this page, you will be able to import built-in modules, local dire
 
 Every `.ljos` or `.qml` file declares the modules, directories, and scripts it uses with `import` statements at the top of the file:
 
-```qml group=imports
-import QtQuick
-import QtQuick.Controls as Controls
-import QtQuick.Templates as T
+```ljos group=imports
+// The pragma lets this file use rules.js, which has no rules.d.ts; a typed module is a .ts file.
+pragma Scripts: JavaScript
+import Ljos.Ui
+import Ljos.Core
+import Ljos.Controls as Controls
 import "parts"
 import "rules.js" as Rules
 
@@ -24,7 +26,7 @@ Item {
     id: root
     width: 240
     height: 120
-    property T.Control heldControl: actionButton
+    property Controls.AbstractButton heldControl: actionButton
     property int applied: 0
 
     Column {
@@ -32,8 +34,8 @@ Item {
 
         Controls.Button {
             id: actionButton
-            text: "Apply"
-            focusPolicy: Controls.Button.ClickFocus
+            text: t`Apply`
+            display: Controls.AbstractButton.TextOnly
             onClicked: root.applied += 1
         }
 
@@ -46,15 +48,15 @@ Item {
 
 `Badge` is `parts/Badge.qml`, a component of the imported directory:
 
-```qml file=parts/Badge.qml group=imports
-import QtQuick
+```ljos file=parts/Badge.ljos group=imports
+import Ljos.Ui
 
 Rectangle {
     property alias text: label.text
     width: label.width + 16
     height: label.height + 8
     radius: 4
-    color: palette.alternateBase
+    fill: palette.alternateBase
 
     Text {
         id: label
