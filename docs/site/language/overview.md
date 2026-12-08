@@ -17,6 +17,7 @@ A file of Ljós's own API imports its modules by concern: `Ljos.Ui` for items, t
 
 ```ljos
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Layout
 
 Rectangle {
@@ -31,7 +32,7 @@ Rectangle {
         spacing: 8
 
         Text {
-            text: `Pressed ${root.count} times`
+            text: plural(root.count, { one: "Pressed # time", other: "Pressed # times" })
             color: palette.buttonText
         }
     }
@@ -53,6 +54,7 @@ A file defines at most one root object and the tree of child objects nested insi
 
 ```ljos
 import Ljos.Ui
+import Ljos.Core
 
 Item {
     id: root
@@ -70,7 +72,7 @@ Item {
         id: label
         color: palette.windowText
         x: box.width + 10
-        text: "Ready"
+        text: t`Ready`
         font.weight: Font.Bold
         font.size: 16
     }
@@ -141,7 +143,7 @@ Item {
 
     Text {
         color: palette.windowText
-        text: `ticks ${root.ticks}, twice the step ${timer.twice}`
+        text: t`ticks ${root.ticks}, twice the step ${timer.twice}`
     }
 }
 ```

@@ -48,6 +48,7 @@ A step is any expression that uses `%`: a call, a method, an operator, a templat
 
 ```ljos
 import Ljos.Ui
+import Ljos.Core
 
 Window {
     color: palette.window
@@ -63,7 +64,7 @@ Window {
 
     Text {
         color: palette.windowText
-        text: `${listed} ${shouted} ${left}`
+        text: t`${listed} ${shouted} ${left}`
     }
 }
 ```
@@ -74,6 +75,7 @@ A step that is an arrow function, a conditional, an assignment or a `yield` is w
 
 ```ljos
 import Ljos.Ui
+import Ljos.Core
 
 Rectangle {
     fill: palette.window
@@ -83,7 +85,7 @@ Rectangle {
     property real level: -3
     property real shown: 0
     Accessible.role: Accessible.Button
-    Accessible.name: "Double the level"
+    Accessible.name: t`Double the level`
     activeFocusOnTab: true
     Keys.onSpacePressed: level |> (shown = % * 2)
     border.color: palette.highlight
@@ -103,6 +105,7 @@ A pipe inside a step has its own `%` for its own steps; its head reads the outer
 
 ```ljos
 import Ljos.Ui
+import Ljos.Core
 
 Window {
     color: palette.window
@@ -115,7 +118,7 @@ Window {
 
     Text {
         color: palette.windowText
-        text: `${nested} ${kept}`
+        text: t`${nested} ${kept}`
     }
 }
 ```
@@ -142,9 +145,9 @@ Window {
     function timeSinceEvent(published: string, now: number): string {
         return (now - Date.parse(published)) / 60000 |> Math.floor(%) |> match (%) {
             when if (% < 2): t`Just now`;
-            when if (% < 60): t`${%} minutes ago`;
+            when if (% < 60): plural(%, { one: "# minute ago", other: "# minutes ago" });
             when if (% < 120): t`1 hour ago`;
-            when if (% < 1440): Math.floor(% / 60) |> t`${%} hours ago`;
+            when if (% < 1440): Math.floor(% / 60) |> plural(%, { one: "# hour ago", other: "# hours ago" });
             default: Locale.current.formatDate(published, "yyyy-MM-dd");
         }
     }
@@ -170,6 +173,7 @@ export async function doubled(size: Promise<number>): Promise<string> {
 
 ```ljos group=sizes
 import Ljos.Ui
+import Ljos.Core
 import "sizes.lts" as Sizes
 
 Rectangle {
@@ -179,7 +183,7 @@ Rectangle {
     fill: palette.base
     property string shown: ""
     Accessible.role: Accessible.Button
-    Accessible.name: "Double 12"
+    Accessible.name: t`Double 12`
     activeFocusOnTab: true
     Keys.onSpacePressed: Sizes.doubled(Promise.resolve(12)).then(text => shown = text)
     border.color: palette.highlight

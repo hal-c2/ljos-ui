@@ -74,8 +74,8 @@ Item {
 A component can mark any property as `required`:
 
 ```ljos
-pragma Scripts: JavaScript
 import Ljos.Ui
+import Ljos.Core
 
 Rectangle {
     fill: palette.window
@@ -88,7 +88,7 @@ Rectangle {
     Text {
         color: palette.windowText
         anchors.centerIn: parent
-        text: parent.title + " (" + parent.count + ")"
+        text: t`${parent.title} (${parent.count})`
     }
 }
 ```
@@ -126,7 +126,7 @@ Item {
         onLoaded: root.events += "loaded "
     }
 
-    function unload() {
+    function unload(): void {
         loader.active = false
     }
 }
@@ -163,7 +163,7 @@ Item {
         id: labelComp
         Text {
             color: palette.windowText
-            text: "Dynamic"
+            text: t`Dynamic`
             font.italic: true
         }
     }
@@ -174,9 +174,9 @@ Item {
     }
 
     Component.onCompleted: {
-        const item = labelComp.createObject(column, {
-            "font.pixelSize": 20,
-            text: bind(() => "Size " + root.baseSize)
+        labelComp.createObject(column, {
+            "font.size": 20,
+            text: bind(() => t`Size ${root.baseSize}`)
         })
     }
 }
