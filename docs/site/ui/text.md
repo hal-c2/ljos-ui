@@ -166,21 +166,26 @@ Links written in `StyledText`, `RichText` or `MarkdownText` are drawn in blue un
 ```ljos
 import Ljos.Ui
 import Ljos.Core
+import Ljos.Controls
 
-Text {
-    id: links
-    color: palette.windowText
-    width: 240
-    format: Text.StyledText
-    text: t`Read the <a href="docs">guide</a> or the <a href="api">reference</a>.`
-    // A link is underlined, so it needs no colour of its own to be seen;
-    // the palette's light-scheme link blue is under 4.5:1 on a white
-    // window, and the window's text reaches it in either scheme.
-    linkColor: palette.windowText
-    wrap: Text.WordWrap
+ScrollView {
+    implicitWidth: 320
+    implicitHeight: 160
+    Text {
+        id: links
+        color: palette.windowText
+        width: 240
+        format: Text.StyledText
+        text: t`Read the <a href="docs">guide</a> or the <a href="api">reference</a>.`
+        // A link is underlined, so it needs no colour of its own to be seen;
+        // the palette's light-scheme link blue is under 4.5:1 on a white
+        // window, and the window's text reaches it in either scheme.
+        linkColor: palette.windowText
+        wrap: Text.WordWrap
 
-    onLinkActivated: link => console.log("pressed: " + link)
-    onLinkHovered: link => console.log("hover: " + link)
+        onLinkActivated: link => console.log("pressed: " + link)
+        onLinkHovered: link => console.log("hover: " + link)
+    }
 }
 ```
 

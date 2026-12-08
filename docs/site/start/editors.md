@@ -98,12 +98,17 @@ export function total(): number {
 ```ljos group=width
 import Ljos.Ui
 import Ljos.Core
+import Ljos.Controls
 import "line.ts" as Line
 
-Text {
-    color: palette.windowText
-    property int total: Line.total()
-    text: t`A thin and a thick line are ${total} wide`
+ScrollView {
+    implicitWidth: 320
+    implicitHeight: 160
+    Text {
+        color: palette.windowText
+        property int total: Line.total()
+        text: t`A thin and a thick line are ${total} wide`
+    }
 }
 ```
 
