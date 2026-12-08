@@ -220,6 +220,6 @@ Item {
 
 ## See also
 
-- [Quick Controls Overview](./overview.md)
+- [Controls Overview](./overview.md)
 - [Windows](./windows.md)
 - [Accessibility](./accessibility.md)
