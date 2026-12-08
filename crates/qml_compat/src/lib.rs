@@ -3338,7 +3338,8 @@ impl<'a> Visit<'a> for Script<'_, '_> {
         // work that does not, so the file is kept, saying whose key it is.
         // Only `Qt`'s keys: they are what such a read is mistaken for, and
         // what else a type is read for (a script's own global) is not.
-        if let Expression::Identifier(owner) = &it.object
+        // `(Button).ClickFocus` reads the same.
+        if let Expression::Identifier(owner) = it.object.without_parentheses()
             && name.starts_with(|c: char| c.is_ascii_uppercase())
             && owner.name != "Qt"
             && matches!(self.meaning(&owner.name, owner.span.start), Meaning::Type)
@@ -3354,7 +3355,8 @@ impl<'a> Visit<'a> for Script<'_, '_> {
                 .scope
                 .local_root(&owner.name, self.pass.scope.imported_root(&owner.name))
                 .is_none()
-            && self.pass.scope.native_type(&owner.name).is_none()
+            // The type the name holds, imported last: Qt's where it is
+            // imported after a program's type of that name.
             && let Ok(Ty::Exact(ty)) = self.pass.named_type(&owner.name, 0, 0)
             && ty.enum_value(name).is_none()
             && ty.enum_keys(name).is_none()
