@@ -82,8 +82,8 @@ pub(super) struct Exports<'a> {
     values: Vec<(&'a str, Ty)>,
     types: Vec<(&'a str, Ty)>,
     own: Vec<(&'a str, &'static str)>,
-    /// What an ambient file (the context's declarations) declares, each
-    /// with the word that declares it: whether a script may assign it.
+    /// The values an ambient file (the context's declarations) declares,
+    /// each with the word that declares it: whether a script may assign it.
     ambient: Vec<(&'a str, &'static str)>,
 }
 
@@ -1056,8 +1056,13 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 other if module.key == CONTEXT_DECLARATIONS => {
                     if let Some(declaration) = other.as_declaration() {
                         for (name, word) in declared(declaration) {
-                            self.export_local(&mut exports, name, name, !is_type_word(word));
-                            exports.ambient.push((name, word));
+                            let value = !is_type_word(word);
+                            self.export_local(&mut exports, name, name, value);
+                            // A type of the name is of the other namespace:
+                            // it says nothing of how the value is assigned.
+                            if value {
+                                exports.ambient.push((name, word));
+                            }
                         }
                     }
                 }

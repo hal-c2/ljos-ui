@@ -392,3 +392,22 @@ fn a_script_writes_the_root_context_as_context_d_ts_declares_it() {
         "{said:#?}"
     );
 }
+
+#[test]
+fn a_type_of_the_root_context_s_name_leaves_its_value_a_constant() {
+    // A type and a value of one name are of two namespaces, as in any
+    // `.d.ts`: the type declared first does not make the `const` one a
+    // script may assign.
+    let mut project = Project::new(Runtime::new());
+    project.add_declarations(
+        "context.d.ts",
+        "type externalScale = number;\ndeclare const externalScale: externalScale;\n",
+    );
+    project.add_ljos(
+        "Main",
+        "Item {\n    function apply() {\n        externalScale = 2\n    }\n}\n",
+    );
+    let said = diagnostics(&project, "Main");
+    let found: Vec<(Code, u32)> = said.iter().map(|d| (d.code, d.span.line)).collect();
+    assert_eq!(found, [(Code::TsReadonly, 3)], "{said:#?}");
+}
