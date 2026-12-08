@@ -1972,6 +1972,11 @@ frame), so the promise below holds both ways. It has every control
 import alone: it draws each of them in its own style, and `FileDialog`,
 `FolderDialog`, `AbstractButton`, `ButtonGroup` and the `Overlay` a
 popup attaches to reach its window's overlay are the same types in both.
+So is `AbstractControl`, the template every control is built on, which
+a property that takes a control of any kind is typed with (`property
+Controls.AbstractControl held: button`). The module's `Control` is a
+styled one that sizes by its content, as Qt's is, and a `Button` is no
+kind of it (`// Qt 6.11:` refuses `property Control held: button` too).
 A dialog's buttons are the style's own `DialogButtonBox`, whose button
 that accepts is filled.
 

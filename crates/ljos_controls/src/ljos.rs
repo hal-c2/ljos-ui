@@ -16,7 +16,7 @@ use ljos_platform::{FileDialog, FolderDialog};
 
 use crate::style::BASIC;
 use crate::util;
-use crate::{AbstractButton, ButtonGroup, Overlay};
+use crate::{AbstractButton, ButtonGroup, Control, Overlay};
 
 /// The module's name, as a file imports it.
 pub const MODULE: &str = "Ljos.Controls.Basic";
@@ -80,11 +80,29 @@ pub const TEMPLATES: &[fn() -> &'static MetaObject] = &[
     Overlay::static_meta,
 ];
 
+/// What the module calls the template every control is built on: its own
+/// `Control` is a styled one that sizes by its content, as Qt's is, and a
+/// `Button` is no such `Control`. A property that takes a control of any
+/// kind is of this type (docs/DIALECT.md §4.16).
+pub const BASE: &str = "AbstractControl";
+
+/// Registers the templates of [`TEMPLATES`] and the base of every control
+/// in `module`.
+pub(crate) fn register_templates(engine: &Engine, module: &str, version: Version) {
+    for meta in TEMPLATES {
+        engine.register_type(module, version, MetaRef::Static(meta()));
+    }
+    engine.register_type_as(
+        module,
+        version,
+        BASE,
+        MetaRef::Static(Control::static_meta()),
+    );
+}
+
 pub(crate) fn register(engine: &Engine, basic: &[String], own_basic: &[String]) {
     let version = Version::new(1, 0);
-    for meta in TEMPLATES {
-        engine.register_type(MODULE, version, MetaRef::Static(meta()));
-    }
+    register_templates(engine, MODULE, version);
     // QtQuick.Dialogs' own, as they are: the system's dialog when it has
     // one, else the one ljos_platform draws.
     for meta in [FileDialog::static_meta(), FolderDialog::static_meta()] {

@@ -151,6 +151,14 @@ impl Registry {
         self.register_slot(uri, version, name, Slot::Meta(meta));
     }
 
+    /// Registers `meta` under `name` rather than its own: a module that has
+    /// a type of its own by the type's name exports the type under another
+    /// (`Ljos.Controls`' `AbstractControl`, the template its styled
+    /// `Control` is built on).
+    pub fn register_type_as(&mut self, uri: &str, version: Version, name: &str, meta: MetaRef) {
+        self.register_slot(uri, version, Atom::intern(name), Slot::Meta(meta));
+    }
+
     /// Registers the type `name`, written in the library file `key`, to be
     /// described when it is first looked up.
     pub(crate) fn register_qml(&mut self, uri: &str, version: Version, name: &str, key: &str) {
@@ -322,7 +330,12 @@ impl Registry {
                             .order
                             .iter()
                             .filter_map(|n| {
-                                Some(type_entry(m.types[n].meta.meta()?, m.types[n].since))
+                                let mut entry =
+                                    type_entry(m.types[n].meta.meta()?, m.types[n].since);
+                                // The name the module exports it by, which
+                                // `register_type_as` makes another than its own.
+                                entry.name = n.to_string();
+                                Some(entry)
                             })
                             .collect(),
                     }
