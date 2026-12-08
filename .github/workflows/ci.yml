@@ -268,9 +268,7 @@ jobs:
           ls -la "$RUNNER_TEMP/bin"
       # Its module scenarios build a program from each scenario's own files, which a shard
       # with no Rust cannot: they run here first, and keep their programs for the shard.
-      # observe-modules.feature observes the program its inspector scenario builds (the same
-      # flags and files, so the same program), and needs it kept too.
-      - if: contains(needs.changes.outputs.features, 'runtime-modules.feature') || contains(needs.changes.outputs.features, 'observe-modules.feature')
+      - if: contains(needs.changes.outputs.features, 'runtime-modules.feature')
         run: bash mise-tasks/features/run --backend ljos features/tooling/runtime-modules.feature
         env:
           LJOS_BDD_FEATURES_BIN: ${{ runner.temp }}/bin/features
