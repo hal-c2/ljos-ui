@@ -192,12 +192,7 @@ Feature: A TextArea attached to a Flickable keeps its background in place
             root.oneOut = one.parent === null && one.background.parent === one
             root.follows = flick.contentHeight === two.implicitHeight
           }
-          function leaveAndGrow() {
-            move()
-            var height = flick.contentHeight
-            one.text = "line\n".repeat(9)
-            root.kept = flick.contentHeight === height && height !== one.implicitHeight
-          }
+          function leaveAndGrow() { move(); var h = flick.contentHeight; one.text = "line\n".repeat(9); root.kept = flick.contentHeight === h && h !== one.implicitHeight }
           TextArea { id: two; objectName: "two"; text: "x" }
           Flickable {
             id: flick; objectName: "flick"
