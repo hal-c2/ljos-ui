@@ -17,7 +17,7 @@ The pipe is TC39's pipe proposal, its Hack form, with `%` as the topic. Ljós ad
 
 A discount, kept at zero or more, as a share of the old price, rounded:
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Core
 
@@ -46,7 +46,7 @@ Written inside out, the same binding is `Math.round(Math.max(oldPrice - newPrice
 
 A step is any expression that uses `%`: a call, a method, an operator, a template, an array. The head is worked out once, however many times the step reads `%`.
 
-```qml
+```ljos
 import Ljos.Ui
 
 Window {
@@ -72,7 +72,7 @@ In `% % 3`, the first `%` is the topic and the second is the remainder: where an
 
 A step that is an arrow function, a conditional, an assignment or a `yield` is written in parentheses, so it cannot be read as part of the pipe around it:
 
-```qml
+```ljos
 import Ljos.Ui
 
 Rectangle {
@@ -95,7 +95,7 @@ Rectangle {
 
 A pipe inside a step has its own `%` for its own steps; its head reads the outer one. A function inside a step that reads `%` keeps the value it saw.
 
-```qml
+```ljos
 import Ljos.Ui
 
 Window {
@@ -120,7 +120,7 @@ Window {
 
 A pipe hands a `match` its subject, and the arms read `%` (see [Pattern matching](match.md)). How long ago an article came out, in minutes, chosen among guards:
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Core
 
@@ -162,7 +162,7 @@ export async function doubled(size: Promise<number>): Promise<string> {
 }
 ```
 
-```qml group=sizes
+```ljos group=sizes
 import Ljos.Ui
 import "sizes.lts" as Sizes
 

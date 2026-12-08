@@ -103,7 +103,7 @@ A `url` property keeps a relative address as it is written, as in Qt 6. What use
 
 A singleton is a `.ljos` or `.qml` file that begins with `pragma Singleton` and is registered with a `singleton` line in `qmldir` (or imported from a directory):
 
-```qml file=Theme.ljos group=theme
+```ljos file=Theme.ljos group=theme
 // Theme.ljos
 pragma Singleton
 pragma Scripts: JavaScript
@@ -119,7 +119,7 @@ Object {
 }
 ```
 
-```qml group=theme
+```ljos group=theme
 // Main.ljos
 pragma Scripts: JavaScript
 import Ljos.Ui

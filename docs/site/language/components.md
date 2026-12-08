@@ -15,7 +15,7 @@ Every `.ljos` or `.qml` file whose name starts with an upper-case letter and tha
 
 Form files ending in `.ui.ljos`, such as `PanelForm.ui.ljos`, define a component named by the part before `.ui.ljos` (`PanelForm`), as the `.ui.qml` files visual design tools write do. A companion `Panel.ljos` file can use `PanelForm` as its root element and attach bindings and signal handlers to the objects exposed through aliases on the form:
 
-```qml file=PanelForm.ui.ljos group=panel
+```ljos file=PanelForm.ui.ljos group=panel
 // PanelForm.ui.ljos
 import Ljos.Ui
 
@@ -32,7 +32,7 @@ Item {
 }
 ```
 
-```qml group=panel
+```ljos group=panel
 // Panel.ljos
 import Ljos.Ui
 
@@ -46,7 +46,7 @@ PanelForm {
 
 You can declare reusable components inside a `.ljos` file using the `component <Name>: <BaseType> { ... }` syntax. Inline components can extend built-in types or file components, declare their own properties and default aliases, and be instantiated anywhere in the file or tested with `instanceof`:
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Layout
 
@@ -73,7 +73,7 @@ Item {
 
 A component can mark any property as `required`:
 
-```qml
+```ljos
 pragma Scripts: JavaScript
 import Ljos.Ui
 
@@ -99,7 +99,7 @@ When a component has required properties, every caller that instantiates it must
 
 An inline `Component { ... }` block wraps a QML object tree as a factory without instantiating it immediately. A `Loader` instantiates a single item from either a `component` or a `source` URL, and destroys the item when `active` becomes `false` or `component` is reset to `undefined`:
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Core
 
@@ -148,7 +148,7 @@ You can create objects imperatively in three ways:
 2. Call `incubateObject(parent, properties, Qt.Synchronous)` on a `Component`, which returns an incubator whose `.object` holds the created instance.
 3. Call `Qt.createQmlObject(qmlText, parent, url)` to compile and instantiate a string of QML source at run time.
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Core
 import Ljos.Layout

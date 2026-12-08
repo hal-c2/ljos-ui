@@ -13,7 +13,7 @@ After reading this page, you will be able to declare and emit signals, write sig
 
 You declare a signal on an object with the `signal` keyword, a name starting with a lower-case letter, and an optional parameter list in parentheses. Signal names cannot start with an upper-case letter or use reserved global names such as `print`, `gc`, or `Qt`.
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Core
 
@@ -38,7 +38,7 @@ To emit a signal, call it like a method (`ping(3, "start")` or `first.ping(3)`).
 
 Every signal `<name>` has a corresponding handler attribute named `on<Name>`, with the first letter of the signal's name capitalised. You can write a handler as an arrow function or function expression that declares the parameters it uses:
 
-```qml
+```ljos
 import Ljos.Ui
 
 Item {
@@ -65,7 +65,7 @@ When a component exposes a child object through a property or an `alias`, you ca
 
 Every property `<name>` automatically has a change signal `<name>Changed` and a corresponding handler `on<Name>Changed`. Attached properties also have change handlers, such as `LayoutMirroring.onEnabledChanged`.
 
-```qml
+```ljos
 import Ljos.Ui
 
 Item {
@@ -99,7 +99,7 @@ If a change handler writes a new value back to its own property (`onNChanged: if
 
 To handle signals emitted by another object without writing the handler on that object itself, use a `Connections` item with `function on<Signal>(...)` methods:
 
-```qml
+```ljos
 pragma Scripts: JavaScript
 import Ljos.Ui
 import Ljos.Core
@@ -138,7 +138,7 @@ In JavaScript, reading a signal on an object returns a function object that emit
 
 For time-based and deferred callbacks, QML provides `Timer` and `later`:
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Core
 

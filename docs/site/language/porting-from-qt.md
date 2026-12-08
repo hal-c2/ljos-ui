@@ -76,7 +76,7 @@ Rectangle {
 
 `ljos migrate --write` leaves every line where it was and changes the names, and writes it as `Main.ljos`:
 
-```qml
+```ljos
 import Ljos.Ui
 
 Rectangle {

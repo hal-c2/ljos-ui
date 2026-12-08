@@ -15,7 +15,7 @@ A Ljós interface is a tree of objects you declare, with TypeScript for what it 
 
 A file of Ljós's own API imports its modules by concern: `Ljos.Ui` for items, text, images, gestures and states, `Ljos.Layout` for `Row`, `Column`, `Box`, `Grid` and `Flow`, `Ljos.Controls` for controls, `Ljos.Models` for models, `Ljos.Core` for `Timer`, `Connections` and other non-visual objects, and `Ljos.Design` for design tokens.
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Layout
 
@@ -51,7 +51,7 @@ Files that import `QtQuick` and the other modules existing QML uses run too, wit
 
 A file defines at most one root object and the tree of child objects nested inside it; a file holding only `export component` declarations has none. Every file begins with its `import` statements, followed by its declarations. Inside an object's braces, you write property assignments, property declarations, signals, JavaScript functions, and child objects.
 
-```qml
+```ljos
 import Ljos.Ui
 
 Item {
@@ -96,7 +96,7 @@ When an expression reads an unqualified name, Ljós resolves it in a fixed order
 
 A component written inside another, such as an inline delegate inside a `Repeater`, can read and assign to names belonging to the component around it. If the file starts with `pragma ComponentBehavior: Bound`, outer-context lookup is restricted so the component only sees names it declares or receives through required properties.
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Core
 
@@ -119,7 +119,7 @@ Item {
 
 The name `parent` depends on the type of object it is read from. An `Item` has a visual `parent` property, and a `Timer` has a `parent` property that points to the object it is declared in. A plain `QtObject` has no `parent` property of its own, so reading `parent` inside a `QtObject` looks further out and resolves to `parent` on the root object of the file.
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Core
 
@@ -154,7 +154,7 @@ In a script expression, a QML type name is also a value that can appear on the r
 
 Values written directly in QML source are checked against their property's type when the file is read. Assigning `"tall"` to `height`, `1` to a `bool` property, `2.5` to an `int` property, or a primitive to a `list` property stops the file from loading and reports the line and column of the mistake.
 
-```qml
+```ljos
 import Ljos.Ui
 
 Item {
