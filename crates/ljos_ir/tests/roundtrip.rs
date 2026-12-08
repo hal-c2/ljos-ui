@@ -365,6 +365,7 @@ fn sample() -> CompiledFile {
             in_project: false,
             stands_in: false,
             stood_in: None,
+            implicit: false,
         }],
         pragmas: vec![Pragma {
             name: "ComponentBehavior".into(),

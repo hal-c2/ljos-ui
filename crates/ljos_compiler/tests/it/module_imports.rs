@@ -89,6 +89,31 @@ fn a_module_the_file_imports_is_not_imported_twice() {
 }
 
 #[test]
+fn a_prelude_module_the_file_imports_keeps_its_place() {
+    // The engine looks for a name in the imports the file writes, last to
+    // first, and in the prelude after them, as the checker does: an
+    // `import Ljos.Ui` written after `Styles` is one the file writes, and
+    // only what the compiler adds is the implicit prelude.
+    let mut project = Project::new(Runtime::new());
+    project.add_ljos("Main", "import Styles\nimport Ljos.Ui\nItem { }\n");
+    let compiled = compiled(&project, "Main");
+    let imports: Vec<(&ImportSource, bool)> = compiled
+        .file
+        .imports
+        .iter()
+        .map(|i| (&i.source, i.implicit))
+        .collect();
+    assert_eq!(
+        imports,
+        [
+            (&ImportSource::Module("Styles".into()), false),
+            (&ImportSource::Module("Ljos.Ui".into()), false),
+            (&ImportSource::Module("Ljos.Core".into()), true)
+        ]
+    );
+}
+
+#[test]
 fn a_file_that_says_prelude_none_has_none() {
     let mut project = Project::new(Runtime::new());
     project.add_ljos("Main", "pragma Prelude: none\nItem { }\n");

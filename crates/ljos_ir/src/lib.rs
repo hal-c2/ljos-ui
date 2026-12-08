@@ -40,7 +40,7 @@ pub const PRELUDE: &[&str] = &["Ljos.Ui", "Ljos.Layout", "Ljos.Core"];
 /// Bumped whenever the serialised shape changes, or what the compiled
 /// functions ask of the engine, so a cache written by an older compiler is
 /// rebuilt instead of misread.
-pub const IR_VERSION: u32 = 21;
+pub const IR_VERSION: u32 = 22;
 
 macro_rules! index {
     ($(#[$doc:meta])* $name:ident) => {
@@ -278,6 +278,12 @@ pub struct Import {
     /// the file loses nothing of the module. `None` for a module none of
     /// whose types the runtime builds, which the import itself tells.
     pub stood_in: Option<Vec<StoodIn>>,
+    /// The compiler added it, as the prelude of a `.ljos` file that does not
+    /// import the module itself: a name is looked for in it after every
+    /// import the file writes. One the file writes keeps its place among
+    /// them, though [`CompiledFile::from_prelude`] says it is the prelude's
+    /// too.
+    pub implicit: bool,
 }
 
 impl Import {
@@ -298,6 +304,7 @@ impl Import {
             && self.alias == other.alias
             && self.in_project == other.in_project
             && self.stands_in == other.stands_in
+            && self.implicit == other.implicit
             && same_types
     }
 }
