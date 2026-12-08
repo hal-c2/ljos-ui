@@ -108,7 +108,7 @@ Canvas {
     height: 80
 
     onPaint: {
-        var ctx = getContext("2d")
+        const ctx = getContext("2d")
         ctx.fillStyle = "#2060a0"
         ctx.fillRect(10, 10, 60, 40)
     }

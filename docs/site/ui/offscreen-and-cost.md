@@ -24,8 +24,8 @@ By default `reuseItems` is `false`. Setting `reuseItems: true` recycles delegate
 - Turning `reuseItems` back to `false` destroys the pooled delegates.
 
 ```ljos
-pragma Scripts: JavaScript
 import Ljos.Ui
+import Ljos.Core
 
 ListView {
     width: 200; height: 300
@@ -37,12 +37,12 @@ ListView {
         required property int index
         width: ListView.view.width
         height: 30
-        fill: index % 2 ? palette.alternateBase : palette.base
+        fill: index % 2 === 1 ? palette.alternateBase : palette.base
 
         Text {
             color: palette.windowText
             anchors.centerIn: parent
-            text: "Row " + index
+            text: t`Row ${index}`
         }
     }
 }
@@ -76,7 +76,7 @@ Rectangle {
     Text {
         color: palette.windowText
         anchors.centerIn: parent
-        text: "Ticks: " + page.ticks
+        text: t`Ticks: ${page.ticks}`
     }
 }
 ```

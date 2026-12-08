@@ -62,6 +62,7 @@ fn main() {
 Once `holder` is exposed to your UI (for example, through `App::context_property` or as an `ObjectId` property on a native controller), you can bind it to the `model` property of a `ListView`, `GridView`, `Repeater` or `Instantiator`:
 
 ```ljos
+// The pragma stays: `titlesModel` is set from Rust, and `ljos check` has no declaration of it.
 pragma Scripts: JavaScript
 import Ljos.Ui
 
@@ -78,6 +79,7 @@ Item {
             color: palette.windowText
             width: ListView.view.width
             height: 32
+            elide: Text.ElideRight
             text: title
         }
     }

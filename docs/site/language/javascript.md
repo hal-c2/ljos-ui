@@ -30,16 +30,16 @@ In `.ljos` files, bindings are checked against the strict TypeScript rules above
 You can declare methods on any object with `function <name>(...) { ... }`. Method names must start with a lower-case letter and cannot use reserved global names such as `print`, `console`, `undefined`, `qsTr`, or `parseInt`. Calling a method on another object passes values directly: `-0` keeps its sign, objects and arrays are passed by reference without copying, and exceptions thrown inside the callee can be caught by the caller with `try ... catch`.
 
 ```ljos
-pragma Scripts: JavaScript
 import Ljos.Ui
+import Ljos.Core
 
 Item {
     id: root
     property int count: 7
     property real ratio: 2.5
-    property string label: "%1 items (%2px)".arg(count).arg(ratio * 4)
+    property string label: t`${count} items (${ratio * 4}px)`
 
-    function twice(v) {
+    function twice(v: real): real {
         return v * 2
     }
 }
@@ -64,6 +64,7 @@ function clamp(v, low, high) {
 
 ```ljos group=lib
 // Main.ljos
+// The pragma lets this file use lib.js, which has no lib.d.ts; a typed module is a .ts file.
 pragma Scripts: JavaScript
 import Ljos.Ui
 import "lib.js" as Lib
@@ -94,15 +95,15 @@ Item {
     Text {
         id: label
         color: palette.windowText
-        text: "Hello"
+        text: t`Hello`
     }
 
-    function moveAndStyle() {
+    function moveAndStyle(): void {
         const p = spot
         p.x = 5
         const f = label.font
         f.bold = true
-        f.pixelSize = 24
+        f.size = 24
     }
 }
 ```

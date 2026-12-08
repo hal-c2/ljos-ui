@@ -69,6 +69,7 @@ When `editable` is true, `ComboBox` holds a text field whose `editText` starts a
 
 ```ljos
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Layout
 import Ljos.Controls
 
@@ -84,7 +85,7 @@ Column {
 
     Text {
         color: palette.windowText
-        text: "Current: " + colours.currentText
+        text: t`Current: ${colours.currentText}`
     }
 }
 ```
@@ -99,6 +100,7 @@ Holding an up or down button on a `SpinBox` steps repeatedly. By default, number
 
 ```ljos
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Layout
 import Ljos.Controls
 
@@ -108,13 +110,13 @@ Column {
 
     TextField {
         width: 200
-        Accessible.name: "Name"
-        placeholderText: "Name"
+        Accessible.name: t`Name`
+        placeholderText: t`Name`
         text: "Ljós"
     }
 
     SpinBox {
-        Accessible.name: "Count"
+        Accessible.name: t`Count`
         from: 0
         to: 99
         value: 5
@@ -127,6 +129,7 @@ Column {
 
 ```ljos
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Layout
 import Ljos.Controls
 
@@ -137,8 +140,8 @@ Column {
 
     TextArea {
         width: parent.width - 24
-        Accessible.name: "Notes"
-        placeholderText: "Notes"
+        Accessible.name: t`Notes`
+        placeholderText: t`Notes`
         wrapMode: TextEdit.Wrap
     }
 }

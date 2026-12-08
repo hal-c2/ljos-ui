@@ -36,13 +36,14 @@ Controller {
 
 ```ljos group=breakpoint
 import Ljos.Ui
+import Ljos.Core
 
 Rectangle {
     id: page
     width: 480
     height: 240
     Accessible.role: Accessible.Button
-    Accessible.name: "Resize"
+    Accessible.name: t`Resize`
     activeFocusOnTab: true
     Keys.onSpacePressed: page.width = page.width === 480 ? 320 : 480
     border.color: palette.highlight
@@ -59,7 +60,7 @@ Rectangle {
     Text {
         color: palette.windowText
         anchors.centerIn: parent
-        text: `${page.width} wide, ${size.compact ? "compact" : "not compact"}: tap to resize`
+        text: size.compact ? t`${page.width} wide, compact: tap to resize` : t`${page.width} wide, not compact: tap to resize`
     }
 }
 ```
@@ -93,6 +94,7 @@ Controller {
 
 ```ljos group=orbit
 import Ljos.Ui
+import Ljos.Core
 
 Rectangle {
     width: 320
@@ -104,7 +106,7 @@ Rectangle {
     }
     Text {
         color: palette.windowText
-        text: "at " + orbit.distance.toFixed(1) + ", clip " + orbit.clipNear + " to " + orbit.clipFar
+        text: t`at ${orbit.distance.toFixed(1)}, clip ${orbit.clipNear} to ${orbit.clipFar}`
     }
 }
 ```
@@ -131,6 +133,7 @@ export const Breakpoint = controller({
 
 ```ljos group=module
 import Ljos.Ui
+import Ljos.Core
 import "breakpoint.ts" as Size
 
 Rectangle {
@@ -139,7 +142,7 @@ Rectangle {
     width: 480
     height: 240
     Accessible.role: Accessible.Button
-    Accessible.name: "Resize"
+    Accessible.name: t`Resize`
     activeFocusOnTab: true
     Keys.onSpacePressed: page.width = page.width === 480 ? 320 : 480
     border.color: palette.highlight
@@ -156,7 +159,7 @@ Rectangle {
     Text {
         color: palette.windowText
         anchors.centerIn: parent
-        text: `${page.width} wide, ${breakpoint.compact ? "compact" : "not compact"}: tap to resize`
+        text: breakpoint.compact ? t`${page.width} wide, compact: tap to resize` : t`${page.width} wide, not compact: tap to resize`
     }
 }
 ```
@@ -183,7 +186,7 @@ Rectangle {
     property int turns: 0
     property int taps: 0
     Accessible.role: Accessible.Button
-    Accessible.name: "Count taps"
+    Accessible.name: t`Count taps`
     activeFocusOnTab: true
     Keys.onSpacePressed: root.taps = root.taps + 1
     border.color: palette.highlight
@@ -197,7 +200,7 @@ Rectangle {
     }
     Text {
         color: palette.windowText
-        text: root.taps + " taps, changed in " + root.turns + " turns"
+        text: t`${plural(root.taps, { one: "# tap", other: "# taps" })}, changed in ${plural(root.turns, { one: "# turn", other: "# turns" })}`
     }
 }
 ```

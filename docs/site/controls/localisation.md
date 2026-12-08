@@ -106,6 +106,7 @@ QML written for Qt reads the direction as `Qt.application.layoutDirection === Qt
 A value in `` t`…` `` is shown as it is. To format a number according to the locale's digit grouping and numeral system, call `Locale.current.toString(number)` (or pass a partial or complete locale name to `Locale.named(name)`): Arabic locales use Arabic-Indic digits, English groups `1234567` as `"1,234,567"`, and German groups it as `"1.234.567"`. In a form of `plural`, `#` is the count grouped the same way. Controls and delegates created early (before the translation catalogue finishes loading) still resolve the active locale.
 
 ```ljos
+// The pragma stays until `ljos check` types a locale's `toString`.
 pragma Scripts: JavaScript
 import Ljos.Ui
 import Ljos.Core
@@ -117,7 +118,7 @@ Column {
     spacing: 8
 
     Label {
-        text: `${Locale.current.toString(1234567)} kg`
+        text: t`${Locale.current.toString(1234567)} kg`
     }
 
     Label {

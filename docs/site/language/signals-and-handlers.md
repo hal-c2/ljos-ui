@@ -77,7 +77,7 @@ Item {
         changes += 1
     }
 
-    function bump() {
+    function bump(): void {
         count = 5
         count = 5
     }
@@ -100,7 +100,6 @@ If a change handler writes a new value back to its own property (`onNChanged: if
 To handle signals emitted by another object without writing the handler on that object itself, use a `Connections` item with `function on<Signal>(...)` methods:
 
 ```ljos
-pragma Scripts: JavaScript
 import Ljos.Ui
 import Ljos.Core
 
@@ -123,7 +122,7 @@ Item {
     Connections {
         target: root.source
         enabled: root.listening
-        function onPing(n) {
+        function onPing(n: int): void {
             root.hits += n
         }
     }
@@ -155,12 +154,12 @@ Item {
         onTriggered: root.ticks += 1
     }
 
-    function queueWork() {
+    function queueWork(): void {
         later(finishBatch)
         later(finishBatch)
     }
 
-    function finishBatch() {
+    function finishBatch(): void {
         batches += 1
     }
 }

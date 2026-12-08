@@ -14,6 +14,7 @@ The topmost enabled `PointerArea` under the pointer receives a click, with event
 
 ```ljos
 import Ljos.Ui
+import Ljos.Core
 
 Item {
     id: root
@@ -23,7 +24,7 @@ Item {
     property int over: 0
     PointerArea {
         Accessible.role: Accessible.Button
-        Accessible.name: "Under"
+        Accessible.name: t`Under`
         activeFocusOnTab: true
         Keys.onSpacePressed: root.under++
         width: 100
@@ -37,7 +38,7 @@ Item {
     }
     PointerArea {
         Accessible.role: Accessible.Button
-        Accessible.name: "Over"
+        Accessible.name: t`Over`
         activeFocusOnTab: true
         Keys.onSpacePressed: root.over++
         width: 50
@@ -53,7 +54,7 @@ Item {
     Text {
         color: palette.windowText
         y: 110
-        text: `under ${root.under}, over ${root.over}`
+        text: t`under ${root.under}, over ${root.over}`
     }
 }
 ```
@@ -75,13 +76,14 @@ A gesture recognises input on the item it is declared in, without a separate chi
 
 ```ljos
 import Ljos.Ui
+import Ljos.Core
 
 Item {
     width: 300
     height: 200
     Rectangle {
         Accessible.role: Accessible.Button
-        Accessible.name: "Box"
+        Accessible.name: t`Box`
         activeFocusOnTab: true
         Keys.onSpacePressed: box.tapped = "single"
         border.color: palette.windowText
@@ -119,6 +121,7 @@ A `Wheel` accumulates mouse wheel turns in `rotation` (where one standard wheel 
 
 ```ljos
 import Ljos.Ui
+import Ljos.Core
 
 Item {
     width: 300
@@ -137,7 +140,7 @@ Item {
         }
         Text {
             color: palette.windowText
-            text: (hover.hovered ? "over" : "away") + " " + wheel.rotation
+            text: hover.hovered ? t`over ${wheel.rotation}` : t`away ${wheel.rotation}`
         }
     }
 }
@@ -148,8 +151,8 @@ Item {
 To build internal drag-and-drop interactions, attach `DragSource` (`DragSource.active`, `DragSource.hotSpot.x`, `DragSource.hotSpot.y`, `DragSource.keys`, `DragSource.proposedAction`, `DragSource.dragType`, and `DragSource.drop()`) to the dragged item, and place a `DropArea` (`containsDrag`, `keys`, and the signals `entered`, `exited`, and `dropped`) where items can be dropped.
 
 ```ljos
-pragma Scripts: JavaScript
 import Ljos.Ui
+import Ljos.Core
 
 Item {
     width: 300
@@ -157,9 +160,9 @@ Item {
     DropArea {
         x: 150; y: 150
         width: 140; height: 140
-        onEntered: (drag) => status.text = "entered"
-        onExited: status.text = "left"
-        onDropped: (drop) => status.text = "dropped " + drop.accepted
+        onEntered: status.text = t`entered`
+        onExited: status.text = t`left`
+        onDropped: (drop: DragEvent) => status.text = drop.accepted ? t`dropped, accepted` : t`dropped, refused`
     }
     Rectangle {
         id: box
@@ -170,7 +173,7 @@ Item {
         DragSource.hotSpot.y: 20
         PointerArea {
             Accessible.role: Accessible.Button
-            Accessible.name: "Drag box"
+            Accessible.name: t`Drag box`
             // a drag has no key form here: the keyboard passes it by
             Accessible.focusable: false
             anchors.fill: parent
