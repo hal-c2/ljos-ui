@@ -24,7 +24,7 @@ Everything else is what any object has: properties, functions, signals and child
 
 A file whose root is `Controller` is a type, named after the file. This one says whether its host is narrower than a width it is given:
 
-```qml file=Breakpoint.ljos group=breakpoint
+```ljos file=Breakpoint.ljos group=breakpoint
 // Breakpoint.ljos
 import Ljos.Core
 
@@ -34,7 +34,7 @@ Controller {
 }
 ```
 
-```qml group=breakpoint
+```ljos group=breakpoint
 import Ljos.Ui
 
 Rectangle {
@@ -64,7 +64,7 @@ Rectangle {
 
 The gestures of `Ljos.Ui` (`Tap`, `Drag`, `Pinch`, `Hover`, `Wheel` and `Pointer`) are Controllers too: their host is the item they act on. A gesture declared inside a Controller acts on the Controller's host, so a Controller can bundle the gestures of one behaviour. This one moves a viewpoint nearer or further with the wheel and back with a double tap. The view reads the clip planes from it, and they follow the distance through a conditional:
 
-```qml file=Orbit.ljos group=orbit
+```ljos file=Orbit.ljos group=orbit
 // Orbit.ljos
 import Ljos.Core
 import Ljos.Ui
@@ -85,7 +85,7 @@ Controller {
 }
 ```
 
-```qml group=orbit
+```ljos group=orbit
 import Ljos.Ui
 
 Rectangle {
@@ -123,7 +123,7 @@ export const Breakpoint = controller({
 })
 ```
 
-```qml group=module
+```ljos group=module
 import Ljos.Ui
 import "breakpoint.ts" as Size
 
@@ -159,7 +159,7 @@ A Controller acts on an item, so it is declared in one, or in a Controller that 
 
 `updated` costs nothing unless a Controller handles it: the engine follows the host's properties only for Controllers with an `onUpdated` handler (or an `updated` function in a module). It runs once a turn however many properties changed, and what its handlers write does not run it again, so a Controller that handles it never keeps an idle app awake:
 
-```qml
+```ljos
 import Ljos.Core
 import Ljos.Ui
 

@@ -15,7 +15,7 @@ Every `Item` has a `states` list and a `state` string property. When an item is 
 
 You enter a state either by assigning its name to `state` or by giving the `State` a boolean `when` binding. Leaving a state for `""` (or another state) restores the values and bindings the item had in the base state.
 
-```qml
+```ljos
 import Ljos.Ui
 
 Item {
@@ -62,7 +62,7 @@ Key rules for states:
 
 Inside a `State`, `PropertyChanges` specifies which properties or signal handlers change while the state is active. Each change names its object, as `id.property: value`:
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Core
 
@@ -191,7 +191,7 @@ Item {
 
 The `Binding` element applies a value or expression to another object's property for as long as its `when` condition is `true` (or from creation if `when` is omitted), and restores the previous value or binding when `when` becomes `false` (including for `unknown` properties holding arrays or objects):
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Core
 
@@ -220,7 +220,7 @@ You can specify the target property either with `target: panel; property: "width
 
 An item's `transitions` list defines animations and actions that run when `state` changes from `from` to `to`:
 
-```qml
+```ljos
 import Ljos.Ui
 
 Item {

@@ -41,7 +41,7 @@ QML includes structured value types (`point`, `size`, `rect`, `vector2d`, `vecto
 
 You can bind or assign individual fields of a value-type property, grouped property, or attached property using either dotted notation or a group block:
 
-```qml
+```ljos
 pragma Scripts: JavaScript
 import Ljos.Ui
 import Ljos.Core
@@ -94,7 +94,7 @@ You can also write a block binding in braces `{ ... }`. In QML, a block binding 
 
 An imperative assignment (`b = 10`) in a function or handler breaks an existing binding on `b`, even if the assigned value equals the value `b` already held. To install a new reactive binding from JavaScript, assign `bind(fn)` from `Ljos.Core` (Qt writes `Qt.binding(fn)`):
 
-```qml
+```ljos
 pragma Scripts: JavaScript
 import Ljos.Ui
 import Ljos.Core
@@ -122,7 +122,7 @@ If two bindings read each other and do not settle to the same value, Ljós stops
 
 An `alias` property forwards reads, writes, and bindings to another object, a property of an object, a grouped property, or a single member of a value-type property:
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Core
 
@@ -166,7 +166,7 @@ Wait: if a `url` property is set through an alias from a file in another directo
 
 Some built-in properties—such as `Item.width`, `Item.height`, `anchors.*`, `Text.baseUrl`, `Control.baselineOffset`, `Control.padding` (and side/axis paddings), `Pane.contentWidth`, `Pane.contentHeight`, `Loader.component`, and `LayoutMirroring.enabled`—have a default state they return to when assigned `undefined`. Properties without a reset state (and native Rust properties without `#[ljos(reset)]`) refuse `undefined` and keep their current value.
 
-```qml
+```ljos
 pragma Scripts: JavaScript
 import Ljos.Ui
 
