@@ -222,7 +222,7 @@ filtered=''
 for a in ${args[@]+"${args[@]}"}; do
   case "$a" in -t | --tags | -n | --name) filtered=1 ;; esac
 done
-# The flags of each `a program built with "--dylib…"` step in the feature file $1, one a line,
+# The flags of each `a program built with "…"` step in the feature file $1, one a line,
 # but a backlog scenario's: it does not run, and its flags may name a part not there yet.
 program_flags_of() {
   awk '
@@ -232,7 +232,7 @@ program_flags_of() {
     /^[[:space:]]*(Scenario|Scenario Outline|Scenario Template|Example|Background):/ {
       skip = (feature " " rule " " tags) ~ /@backlog/; tags = ""; next
     }
-    !skip && match($0, /a program built with "--dylib[^"]*"/) {
+    !skip && match($0, /a program built with "[^"]+"/) {
       flags = substr($0, RSTART, RLENGTH)
       sub(/^a program built with "/, "", flags); sub(/"$/, "", flags)
       print flags
@@ -277,9 +277,16 @@ if [ "${LJOS_BDD_BACKEND:-ljos}" != qt ] && [ -z "$filtered" ]; then
     printf 'import QtQuick\nimport Qt.labs.lottieqt\n\nItem {\n    LottieAnimation {}\n}\n' >"$program/Main.qml"
     for flags in "${program_flags[@]}"; do
       read -ra each <<<"$flags"
+      # As lay_out adds them: every module library to a program on the shared runtime,
+      # and STATIC_PROFILE to a static one whose flags name no profile.
+      case " $flags " in
+        *" --dylib "*) each+=(--with lottie) ;;
+        *" --profile "* | *" --profile="*) ;;
+        *) each+=(--profile dev) ;;
+      esac
       echo "features: building the runtime and the module libraries of programs built with $flags, before the scenarios start"
-      mise-tasks/bundle "$program" "${each[@]}" --with lottie --out "$sets/program${flags// /}" ||
-        die "features: the bundle could not build the module libraries (mise-tasks/bundle $program $flags --with lottie)"
+      mise-tasks/bundle "$program" "${each[@]}" --out "$sets/program${flags// /}" ||
+        die "features: the bundle could not build the module libraries (mise-tasks/bundle $program ${each[*]})"
     done
   fi
 fi

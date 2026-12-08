@@ -142,12 +142,12 @@ FEATURE_READERS = {
     "scripts/cua-sandbox.sh": ("tag", "@desktop"),
 }
 
-# A scenario that runs a program of a set it builds (`Given a program built with "--dylib…"`)
-# cannot build it on a features shard, which has no Rust: CI's features-build job builds and
+# A scenario that runs a program it builds (`Given a program built with "…"`, on a set's
+# runtime or static) cannot build it on a features shard, which has no Rust: CI's features-build job builds and
 # keeps those programs by running SET_PROGRAMS first, when it is among the files to run. A file
 # whose scenarios need one of them selects it too.
 SET_PROGRAMS = "features/tooling/runtime-modules.feature"
-SET_PROGRAM_STEP = re.compile(r'a program built with "--dylib')
+SET_PROGRAM_STEP = re.compile(r'a program built with "')
 
 # Crates the features runner links whose behaviour only a QML module they serve shows:
 # a change to one runs the feature files that import that module, or sit in the named

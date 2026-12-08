@@ -418,7 +418,8 @@ struct Claim {
 }
 
 impl Default for Options {
-    /// Sources when the build's own `ljos` has `user-qml` on: a build
+    /// Sources when the build's own `ljos` has `user-qml` (or
+    /// `user-qml-module`) on: a build
     /// script that names the feature builds for a program that has it.
     /// `dev` turns `user-qml` on too, and so does any other crate's
     /// build-dependency on `ljos` with either feature in the same build,
@@ -427,7 +428,7 @@ impl Default for Options {
     /// ships with them with [`with_sources`](Self::with_sources).
     fn default() -> Self {
         Self {
-            sources: cfg!(feature = "user-qml"),
+            sources: cfg!(feature = "user-qml-module"),
             files: FILE_KINDS.iter().map(|&kind| kind.to_owned()).collect(),
             root: "Main".to_owned(),
             shake: Shake::None,

@@ -42,6 +42,7 @@ impl std::fmt::Debug for Rereads {
         f.debug_struct("Rereads")
             .field("served", &self.is_served())
             .field("asked", &self.asked.get())
+            .field("waiting", &self.loaders.borrow().len())
             .finish_non_exhaustive()
     }
 }
@@ -91,6 +92,11 @@ impl Rereads {
     /// for the host, at the start of a frame.
     pub fn take_asked(&self) -> bool {
         self.asked.replace(false)
+    }
+
+    /// How many `ShellLoader`s asked and wait for the host's answer.
+    pub fn waiting(&self) -> usize {
+        self.loaders.borrow().len()
     }
 
     /// `loader` asked, and hears the answer.

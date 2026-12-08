@@ -43,8 +43,25 @@ pub static LJOS_RUNTIME: modules::RuntimeHeader = modules::RuntimeHeader::new(SE
 /// Built in the same cargo invocation as the program, it links the
 /// runtime from this library rather than its own copy, and only the
 /// module's own code is in its file.
+///
+/// A library that provides a capability rather than modules (the
+/// compiler a user's directory needs) registers no URI; the manifest
+/// names what it provides, and the runtime loads it by that name
+/// (`Engine::load_capability`):
+///
+/// ```ignore
+/// ljos_dylib::export_module!(provides, my_compiler::register);
+/// ```
 #[macro_export]
 macro_rules! export_module {
+    (provides, $register:path $(,)?) => {
+        #[unsafe(no_mangle)]
+        pub static LJOS_MODULE: $crate::modules::ModuleHeader = {
+            const URIS: &[$crate::modules::ModuleStr] = &[];
+            static LIST: $crate::modules::UriList = $crate::modules::UriList::new(URIS);
+            $crate::modules::ModuleHeader::new($crate::SET_ID, &LIST, $register)
+        };
+    };
     ([$($uri:literal),+ $(,)?], $register:path $(,)?) => {
         #[unsafe(no_mangle)]
         pub static LJOS_MODULE: $crate::modules::ModuleHeader = {

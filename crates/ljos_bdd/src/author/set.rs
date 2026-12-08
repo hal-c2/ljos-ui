@@ -426,6 +426,12 @@ const MODULE_HEADER: &[u8] = b"LJOSMOD\0\x01\0\0\0";
 /// What the steps' own QML writes once the item that imported a module is
 /// gone.
 const GONE: &str = "the item that imported the module is gone";
+/// What a file the steps write in the user's directory says when it is
+/// shown, before its name.
+const USERS_SHOWN: &str = "shown: the user's";
+/// What the program writes before a fault of the user's files
+/// (examples/packed-app, `UserQml::on_fault`).
+const USERS_FAULT: &str = "packed-app: ";
 
 /// A program of a set the scenario lays out from its own files: the flags
 /// it is built with, what the scenario does to the set before it runs,
@@ -435,6 +441,9 @@ pub struct Program {
     flags: Vec<String>,
     removed: Vec<String>,
     other_build: Vec<String>,
+    /// Whether the program is given a directory of its user's files
+    /// (`--user-dir`), empty when it starts.
+    user: bool,
     running: Option<Running>,
     /// What the program's threads ran while it was left alone, one line
     /// each; empty when none ran.
@@ -451,21 +460,28 @@ struct Running {
     set: PathBuf,
     child: Reaped,
     errors: PathBuf,
+    /// The user's directory the program was given.
+    user: Option<PathBuf>,
     /// How the program ended, when it did before it went idle.
     ended: Option<ExitStatus>,
 }
 
 impl Program {
     /// A program built with `flags`, which name `--dylib`, into a set that
-    /// carries every module library the bundle makes.
+    /// carries every module library the bundle makes; or, built with
+    /// `--with user-qml` and no `--dylib`, a static program its users
+    /// change, alone in the set's `bin/`.
     ///
     /// # Errors
-    /// The flags do not name `--dylib`: a static program loads no module.
+    /// The flags name neither: a static program loads no module.
     pub fn built_with(flags: &str) -> Result<Self, String> {
         let flags: Vec<String> = flags.split_whitespace().map(str::to_owned).collect();
-        if !flags.iter().any(|f| f == "--dylib") {
+        let users_change_it = flags
+            .windows(2)
+            .any(|w| w[0] == "--with" && w[1].split(',').any(|part| part == "user-qml"));
+        if !is_dylib(&flags) && !users_change_it {
             return Err(format!(
-                "a program that loads modules is built with --dylib; the scenario gave {flags:?}"
+                "a program that loads modules is built with --dylib, and a static one its users change with --with user-qml; the scenario gave {flags:?}"
             ));
         }
         Ok(Self {
@@ -496,6 +512,82 @@ impl Program {
         self.not_yet_run()?;
         self.other_build.push(file.to_owned());
         Ok(())
+    }
+
+    /// Gives the program a directory of its user's files, empty when it
+    /// starts (`--user-dir`): the set must have been built with
+    /// `--with user-qml`.
+    ///
+    /// # Errors
+    /// The program has run already.
+    pub fn with_user_dir(&mut self) -> Result<(), String> {
+        self.not_yet_run()?;
+        self.user = true;
+        Ok(())
+    }
+
+    /// Starts the program from QML of the steps' own, with its user's
+    /// directory, and waits until it is idle or has ended.
+    ///
+    /// # Errors
+    /// As [`Program::load`].
+    pub fn start(&mut self) -> Result<(), String> {
+        self.user = true;
+        let project =
+            tempfile::tempdir().map_err(|e| format!("cannot make a project directory: {e}"))?;
+        fs::write(project.path().join("Main.qml"), APPLICATIONS_MAIN)
+            .map_err(|e| format!("cannot write the program's Main.qml: {e}"))?;
+        self.load(project.path(), "Main")
+    }
+
+    /// Writes `name`, a QML file of the steps' own, in the user's
+    /// directory, starting the program first if it has not run, and waits
+    /// until the program shows it or says why not, and is idle again.
+    ///
+    /// # Errors
+    /// The program cannot start, has no user's directory, ends, or says
+    /// nothing of the file in time.
+    pub fn user_writes(&mut self, name: &str) -> Result<(), String> {
+        if self.running.is_none() {
+            self.start()?;
+        }
+        let dir = self.still_running()?.user.clone().ok_or_else(|| {
+            "the program has no user's directory; use `And the user's directory is empty`"
+                .to_owned()
+        })?;
+        fs::write(dir.join(name), users_file(name)?)
+            .map_err(|e| format!("cannot write the user's {name}: {e}"))?;
+        let shown = format!("{USERS_SHOWN} {name}");
+        let started = Instant::now();
+        loop {
+            let said = self.said()?;
+            if said.contains(&shown) || said.contains(USERS_FAULT) {
+                break;
+            }
+            self.still_running()?;
+            if started.elapsed() >= SETTLE {
+                return Err(format!(
+                    "the program said nothing of the user's {name} within {SETTLE:?}:\n{said}"
+                ));
+            }
+            std::thread::sleep(SAMPLE);
+        }
+        let running = self.running.as_mut().ok_or("the program has not run")?;
+        let errors = running.errors.clone();
+        settle("program", &mut running.child, &errors)
+    }
+
+    /// Whether the program showed the user's `name`, the file the steps
+    /// wrote in the user's directory, and was told of no fault.
+    ///
+    /// # Errors
+    /// It did not, or the program has not run.
+    pub fn shows_users(&self, name: &str) -> Result<(), String> {
+        let said = self.said()?;
+        if said.contains(USERS_FAULT) {
+            return Err(format!("the program was told of a fault:\n{said}"));
+        }
+        self.log_says(&format!("{USERS_SHOWN} {name}"))
     }
 
     fn not_yet_run(&self) -> Result<(), String> {
@@ -535,6 +627,14 @@ impl Program {
         // and no library path, so the program finds the runtime and the
         // runtime its modules only where the set puts them.
         let mut command = Command::new(set.join("bin").join("set"));
+        let user = if self.user {
+            let user = dir.path().join("user");
+            fs::create_dir(&user).map_err(|e| format!("cannot make the user's directory: {e}"))?;
+            command.arg(format!("--user-dir={}", user.display()));
+            Some(user)
+        } else {
+            None
+        };
         command
             .arg("--headless")
             .current_dir(dir.path())
@@ -568,6 +668,7 @@ impl Program {
             set,
             child,
             errors,
+            user,
             ended,
         });
         Ok(())
@@ -931,7 +1032,10 @@ fn provide(project: &Path, root: &str, flags: &[String], set: &Path) -> Result<(
                 program.display()
             ));
         }
-        copy_tree(&built.join("lib"), &set.join("lib"))?;
+        // A static program has no libraries.
+        if built.join("lib").exists() {
+            copy_tree(&built.join("lib"), &set.join("lib"))?;
+        }
         fs::create_dir_all(set.join("bin")).map_err(|e| format!("cannot make bin/: {e}"))?;
         copy_runnable(&program, &set.join("bin").join("set"))?;
         return Ok(());
@@ -941,7 +1045,7 @@ fn provide(project: &Path, root: &str, flags: &[String], set: &Path) -> Result<(
         let built = PathBuf::from(out).join(&flags_key);
         // The libraries are the same build for every program with these
         // flags: the first keeps them.
-        if !built.join("lib").exists() {
+        if !built.join("lib").exists() && set.join("lib").exists() {
             copy_tree(&set.join("lib"), &built.join("lib"))?;
         }
         fs::create_dir_all(built.join("bin")).map_err(|e| format!("cannot make bin/: {e}"))?;
@@ -1001,32 +1105,59 @@ fn copy_runnable(from: &Path, to: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether `flags` build a program of a set rather than a static one.
+fn is_dylib(flags: &[String]) -> bool {
+    flags.iter().any(|f| f == "--dylib")
+}
+
+/// The profile a static program is built in when the scenario names
+/// none. The bundle's own, `small`, links the whole program with fat LTO
+/// in one unit, which takes longer than a scenario's deadline; what the
+/// scenario reads is how the program behaves, not what it weighs.
+const STATIC_PROFILE: &str = "dev";
+
 /// Lays a set out from `project` with the bundle: the program built with
-/// `flags`, and every module library of [`MODULE_LIBRARIES`].
+/// `flags`, and every module library of [`MODULE_LIBRARIES`]; a static
+/// program, in [`STATIC_PROFILE`] unless the flags name one, goes alone
+/// into the set's `bin/`, under the name a set's program has.
 ///
 /// A cold build takes minutes, so the bundle writes to a log beside the
 /// set and the watchdog is told: a scenario it ends says it was building
 /// the set, and the line cargo had reached.
 fn lay_out(project: &Path, root: &str, flags: &[String], set: &Path) -> Result<(), String> {
     let workspace = testrun::workspace_root();
+    let mut args: Vec<String> = flags.to_vec();
+    if is_dylib(flags) {
+        args.extend(["--with".to_owned(), MODULE_LIBRARIES.to_owned()]);
+    } else if !flags
+        .iter()
+        .any(|f| f == "--profile" || f.starts_with("--profile="))
+    {
+        args.extend(["--profile".to_owned(), STATIC_PROFILE.to_owned()]);
+    }
+    let what = format!(
+        "building the set with flags {} (mise-tasks/bundle)",
+        args.join(" ")
+    );
+    args.extend(["--root".to_owned(), root.to_owned(), "--out".to_owned()]);
+    let out_path = if is_dylib(flags) {
+        set.to_path_buf()
+    } else {
+        set.join("bin").join("set")
+    };
     let log_path = PathBuf::from(format!("{}.bundle.log", set.display()));
     let log = fs::File::create(&log_path)
         .map_err(|e| format!("cannot make {}: {e}", log_path.display()))?;
     let log_err = log
         .try_clone()
         .map_err(|e| format!("cannot share {}: {e}", log_path.display()))?;
-    let what = format!(
-        "building the set with flags {} --with {MODULE_LIBRARIES} (mise-tasks/bundle)",
-        flags.join(" ")
-    );
     let started = Instant::now();
     let status = {
         let _busy = crate::watchdog::busy(&what, Some(&log_path));
         Command::new(workspace.join("mise-tasks/bundle"))
             .arg(project)
-            .args(flags)
-            .args(["--with", MODULE_LIBRARIES, "--root", root, "--out"])
-            .arg(set)
+            .args(&args)
+            .arg(&out_path)
             .current_dir(&workspace)
             .env_remove("MISE_ORIGINAL_CWD")
             .stdin(Stdio::null())
@@ -1044,6 +1175,35 @@ fn lay_out(project: &Path, root: &str, flags: &[String], set: &Path) -> Result<(
     Err(format!(
         "{what} failed ({status}) after {} s:\n{output}",
         started.elapsed().as_secs()
+    ))
+}
+
+/// The application's own root, which a user's file of the same name
+/// takes the place of.
+const APPLICATIONS_MAIN: &str = "import QtQuick
+Item {
+    Component.onCompleted: console.log(\"the application's own Main.qml is shown\")
+}
+";
+
+/// A QML file the user writes, which says it is shown.
+///
+/// Its root is a `Rectangle`, not the application's `Item`: a file whose
+/// root keeps its type is applied to the object already there, which does
+/// not run `Component.onCompleted` again (features/hot-reload/state.feature),
+/// so only a root of another type is made anew and says so.
+fn users_file(name: &str) -> Result<String, String> {
+    if !name.ends_with(".qml") {
+        return Err(format!(
+            "the steps write only QML in the user's directory, not {name:?}"
+        ));
+    }
+    Ok(format!(
+        r#"import QtQuick
+Rectangle {{
+    Component.onCompleted: console.log("{USERS_SHOWN} {name}")
+}}
+"#
     ))
 }
 

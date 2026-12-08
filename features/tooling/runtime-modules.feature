@@ -121,18 +121,26 @@ Feature: A program shares one runtime and loads a module when a file imports it
       Then the answer lists "Qt.labs.lottieqt" with its library path, its runtime build and how long it took to load
       And the answer lists the runtime itself with its build
 
+  # The program is given a directory of its user's files (packed-app's
+  # --user-dir), empty when it starts. The program and the runtime link no
+  # parser: the set's compiler module (lib/ljos/libljos_compiler.so) is
+  # loaded when the directory has a file. A static program links the
+  # compiler and applies the same file without a module.
   Rule: The compiler is a module a program loads when its user changes it
 
-    @backlog
     Scenario: A program its users may change loads the compiler only once they have a file
       Given a program built with "--dylib --with user-qml"
       And the user's directory is empty
       When the program starts
       Then the program's loaded modules are empty
 
-    @backlog
     Scenario: The user's first file loads the compiler
       Given a program built with "--dylib --with user-qml"
       When the user writes "Main.qml" in their directory
       Then the program's loaded modules are "compiler"
       And the program shows the user's "Main.qml"
+
+    Scenario: A static program its users may change applies their first file with the compiler it links
+      Given a program built with "--with user-qml"
+      When the user writes "Main.qml" in their directory
+      Then the program shows the user's "Main.qml"
