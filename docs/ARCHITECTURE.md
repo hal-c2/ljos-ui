@@ -774,7 +774,7 @@ Caret and selection geometry come from Parley's `Cursor`/`Selection`. Parley's `
 
 **Covered:**
 - shape layers, precomps (with `tm` time remap, `st` and `sr`), solid layers, null layers, and parenting;
-- groups with their own transforms (anchor, position joined or split, scale, rotation, opacity, skew);
+- groups with their own transforms (anchor, position joined or split, scale, rotation, opacity, skew along its axis);
 - rect (rounded), ellipse, path, star and polygon, drawn the other way round when their direction is 3, which a trim follows and a non-zero fill counts;
 - fill (non-zero or even-odd), stroke (caps, joins, miter, dashes), and linear and radial gradients with opacity stops and a highlight;
 - trim paths, simultaneous and sequential (in the shapes' order), reaching the shapes of the groups before them, measured in each shape's own coordinates, and cutting what a stroke before them draws as well;
@@ -789,7 +789,6 @@ DECISION: a hold keyframe holds, as the format says. Qt 6.11.2 does not hold it,
 - image and text layers;
 - expressions;
 - repeaters, merge paths, round corners, and star roundness;
-- the exact sign of skew;
 - clipping a precomp to its size, and clipping to the canvas;
 - 3D layers and auto-orient;
 - elliptical radial gradients and non-uniform stroke scaling;
